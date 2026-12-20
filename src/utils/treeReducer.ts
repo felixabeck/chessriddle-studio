@@ -882,6 +882,32 @@ export function longestBoardStatePath(root: TreeNode, states: readonly string[])
     return best;
 }
 
+/**
+ * The index path of the SAN moves `line` from `root`, or `null` when the tree does not play them. A
+ * tree can hold one move twice below a node: `preferred` is taken while it plays the line, else the
+ * first path that does.
+ */
+export function pathOfSanLine(
+    root: TreeNode,
+    line: readonly string[],
+    preferred?: readonly number[],
+): number[] | null {
+    if (line.length === 0) return [];
+    const first = preferred?.[0];
+    const rest = preferred?.slice(1);
+    const indexes = [...root.children.keys()];
+    // The preferred child is tried first, the others keep their order.
+    const at = indexes.findIndex((index) => index === first);
+    if (at !== -1) indexes.unshift(...indexes.splice(at, 1));
+    for (const index of indexes) {
+        const child = root.children[index];
+        if (child.san !== line[0]) continue;
+        const below = pathOfSanLine(child, line.slice(1), index === first ? rest : undefined);
+        if (below) return [index, ...below];
+    }
+    return null;
+}
+
 // The board state a move leads to, computed once per position and move: the repertoire coverage
 // asks it for every recorded move the tree does not hold, on each edit. Bounded like the cache above.
 const boardStateAfterMoveCache = new Map<string, string | null>();

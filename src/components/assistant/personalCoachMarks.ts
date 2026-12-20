@@ -1,10 +1,13 @@
 import { makeSanAndPlay, parseSan } from "chessops/san";
 import type { PersonalSegment } from "@/bindings";
 import { positionFromFen } from "@/utils/chessops";
+import { REPERTOIRE_MARK_PREFIX } from "@/utils/coach/repertoireLinks";
 
 /** What the inside of a mark of the Coach starts with that is no line (`answer.rs`). */
 const GAME_MARK_PREFIX = "game:";
 const PUZZLE_MARK_PREFIX = "puzzle:";
+/** Marks that name no words: nothing of them is shown until the answer is finished. */
+const LINK_PREFIXES = [GAME_MARK_PREFIX, PUZZLE_MARK_PREFIX, REPERTOIRE_MARK_PREFIX];
 const MOVE_MARK_PREFIX = "move:";
 /** What a line starts with that begins at another position of the game (`START_PREFIX`). */
 const START_PREFIX = "at:";
@@ -74,7 +77,7 @@ function legalLine(written: string, fen: string): string[] | null {
  * Text of the personal Coach as it is shown while it is written, in the form the finished answer
  * will have (`Answer::parse`), so that finishing changes as little as possible: a line that is
  * legal from `fen` is a line, any other bracket its words, a move mark the move it names, not yet
- * clickable, and a game or puzzle mark nothing. A line that starts elsewhere in the game (`at:`) is its words
+ * clickable, and a game, puzzle or repertoire mark nothing. A line that starts elsewhere in the game (`at:`) is its words
  * until the answer is checked: only the native side knows the position. A mark that is still being written is hidden. Without `fen`
  * (no board) there are no lines.
  */
@@ -94,8 +97,7 @@ export function streamedSegments(text: string, fen?: string): PersonalSegment[] 
         prose += rest.slice(0, open);
         const written = rest.slice(open + 2, close);
         rest = rest.slice(close + 2);
-        if (written.startsWith(GAME_MARK_PREFIX) || written.startsWith(PUZZLE_MARK_PREFIX))
-            continue;
+        if (LINK_PREFIXES.some((prefix) => written.startsWith(prefix))) continue;
         if (written.startsWith(MOVE_MARK_PREFIX)) {
             prose += withoutGame(written.slice(MOVE_MARK_PREFIX.length)).trim();
             continue;

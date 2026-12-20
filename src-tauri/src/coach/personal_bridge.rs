@@ -33,6 +33,7 @@ use super::{
     personal_databases::{resolve_position, LookupFailure, LookupList},
     personal_games::{date_key, search_text, DEFAULT_FOUND_GAMES},
     personal_tools::{bound_tool_result, coded_error_result, error_result},
+    repertoire_links::ResolvedRepertoireLink,
     review_cache::{normalized_game_id, MAX_FOUND_GAMES},
 };
 use crate::infra::path_authority::DatabaseHandle;
@@ -46,7 +47,7 @@ pub(crate) const REQUEST_REVIEWS: &str = "request_reviews";
 /// How long native code waits for the window's answer; the renderer answers `tooSlow` itself
 /// after 20 s, before this.
 pub(crate) const TOOL_ANSWER_DEADLINE: Duration = Duration::from_secs(25);
-/// Most bytes of an answer's text; must match `MAX_TOOL_ANSWER_BYTES` in the renderer.
+/// Most bytes of an answer's text or links; must match `MAX_TOOL_ANSWER_BYTES` in the renderer.
 pub(crate) const MAX_TOOL_ANSWER_BYTES: usize = 24 * 1024;
 /// Most requests waiting for an answer across every window; a turn runs its calls one at a time.
 const MAX_PENDING_REQUESTS: usize = 16;
@@ -118,6 +119,10 @@ pub(crate) enum PersonalToolCall {
     /// Puts own games, by their 12-character identifiers, at the front of the background review.
     #[serde(rename_all = "camelCase")]
     RequestReviews { games: Vec<String> },
+    /// What the repertoire codes of a finished answer name (`repertoire_links.rs`). Asked by the
+    /// turn itself, never by the model.
+    #[serde(rename_all = "camelCase")]
+    RepertoireLinks { codes: Vec<String> },
 }
 
 /// Emitted to the window that started the turn.
@@ -153,8 +158,29 @@ pub(crate) enum PersonalToolErrorCode {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", tag = "kind", deny_unknown_fields)]
 pub(crate) enum PersonalToolOutcome {
-    Ok { text: String },
-    Error { code: PersonalToolErrorCode },
+    Ok {
+        text: String,
+    },
+    /// The answer to [`PersonalToolCall::RepertoireLinks`]; a code that names nothing is left out.
+    RepertoireLinks {
+        links: Vec<ResolvedRepertoireLink>,
+    },
+    Error {
+        code: PersonalToolErrorCode,
+    },
+}
+
+impl PersonalToolOutcome {
+    /// The bytes [`MAX_TOOL_ANSWER_BYTES`] bounds: an answer's text, or its links as JSON.
+    fn size(&self) -> usize {
+        match self {
+            Self::Ok { text } => text.len(),
+            Self::RepertoireLinks { links } => {
+                serde_json::to_string(links).map_or(usize::MAX, |json| json.len())
+            }
+            Self::Error { .. } => 0,
+        }
+    }
 }
 
 struct Pending {
@@ -222,7 +248,7 @@ impl ToolRequests {
     }
 
     /// Delivers `window`'s answer to a pending call of `turn`. Refused (and logged) for an
-    /// unknown or finished call, another window, or a text over [`MAX_TOOL_ANSWER_BYTES`]; an
+    /// unknown or finished call, another window, or an answer over [`MAX_TOOL_ANSWER_BYTES`]; an
     /// oversized answer still ends the call, as unavailable, so the turn does not wait for it.
     pub(crate) fn answer(
         &self,
@@ -250,7 +276,7 @@ impl ToolRequests {
             }
         };
         drop(pending);
-        let oversized = matches!(&outcome, PersonalToolOutcome::Ok { text } if text.len() > MAX_TOOL_ANSWER_BYTES);
+        let oversized = outcome.size() > MAX_TOOL_ANSWER_BYTES;
         if oversized {
             log::warn!(
                 "personal_coach: the answer to tool call {call} of turn {turn} was refused: over \
@@ -445,7 +471,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             description: "What the player's repertoire files hold at a position, to their last \
                           line: each file and chapter where it occurs, the notes at the position \
                           itself, the continuation tree with the player's comments, arrows and \
-                          marked squares, and the practice state of those positions. Give the \
+                          marked squares, and the practice state of those positions. Each place \
+                          comes with its [[rep:<code>]] mark, which links to it. Give the \
                           position as a line of SAN moves from the start or as a FEN.",
             parameters: json!({
                 "type": "object",
@@ -612,6 +639,10 @@ impl<'a> BridgeTools<'a> {
         Some(match bridge.ask(request, &self.cancellation).await {
             Ok(PersonalToolOutcome::Ok { text }) => Ok(bound_tool_result(tag, &text)),
             Ok(PersonalToolOutcome::Error { code }) => Ok(error_code_result(code)),
+            // No tool the model calls is answered with links.
+            Ok(PersonalToolOutcome::RepertoireLinks { .. }) => {
+                Ok(error_code_result(PersonalToolErrorCode::Unavailable))
+            }
             Err(BridgeFailure::Unavailable) => {
                 Ok(error_code_result(PersonalToolErrorCode::Unavailable))
             }
@@ -751,7 +782,9 @@ fn request_reviews(arguments: &str) -> Result<PersonalToolCall, String> {
 
 fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
     match request {
-        PersonalToolCall::RepertoireLookup { .. } => PersonalActivity::reading_repertoire(),
+        PersonalToolCall::RepertoireLookup { .. } | PersonalToolCall::RepertoireLinks { .. } => {
+            PersonalActivity::reading_repertoire()
+        }
         PersonalToolCall::OpponentPreparation { player, .. } => {
             PersonalActivity::preparing_opponent(Some(player))
         }

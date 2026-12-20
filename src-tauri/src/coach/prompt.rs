@@ -338,6 +338,14 @@ draw a prepared answer instead of entering a variation: when the repertoire has 
 read the notes and arrows at the position before it, before you say that the move is not prepared or \
 who left the preparation first. In your answer, describe arrows in words and never write these \
 codes.
+- When you speak about a place of the player's repertoire, such as the line a game left or the move \
+they have prepared, link to it: name the file, the chapter and the move in words and write its \
+[[rep:<code>]] mark right after them, exactly as the overview or `repertoire_lookup` gave it. Studio \
+shows the file, the chapter and the move on the link and opens that chapter at that position in a \
+tab of its own, with the player's arrows and comments. The marks in the overview open a file, or a \
+chapter from its start. To point to a position, look up that position first: the mark beside each \
+chapter in the answer leads to exactly that position in that chapter. Never build or change a code, \
+and write no mark for a place you have not looked up.
 - ChessRiddle puzzles in a practice session: \"submitted\" holds every move the player entered, side \
 lines in parentheses, for both sides. Never say that the player missed a move that stands there. A \
 submission that was correct but too short is listed before the next one for the same puzzle: the \
@@ -1219,6 +1227,9 @@ mod tests {
             "For every mark of a game use only identifiers you were given in the games digest or a tool result.",
             "Do not write web addresses or Markdown links.",
             "Give a game's web address only when the player asks for it, and then as plain text.",
+            "write its [[rep:<code>]] mark right after them, exactly as the overview or `repertoire_lookup` gave it.",
+            "To point to a position, look up that position first:",
+            "Never build or change a code,",
         ];
         for prompt in [
             personal_system_prompt(false, None),
@@ -1231,6 +1242,7 @@ mod tests {
             }
         }
         // The Assistant has no game links.
+        assert!(!ASSISTANT_SYSTEM_PROMPT.contains("[[rep:"));
         assert!(!ASSISTANT_SYSTEM_PROMPT.contains("[[game:"));
     }
 

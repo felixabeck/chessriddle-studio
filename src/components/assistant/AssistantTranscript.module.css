@@ -13,7 +13,13 @@
   font-weight: 500;
   line-height: 1.4;
   vertical-align: baseline;
+  text-align: start;
   cursor: pointer;
+}
+
+/* A long label wraps beside its icons; they keep their size. */
+.link svg {
+  flex-shrink: 0;
 }
 
 .link:hover {

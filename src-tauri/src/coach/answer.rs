@@ -6,8 +6,8 @@
 //! after the moves before the bar, which are checked too. A line of another game names that game
 //! first, `[[at:<game>:25... Qxd4]]` ([`super::answer_games`]). Each bracket is resolved by the chess
 //! library; a line that is not legal, or whose start the game does not have, is never shown as a
-//! line. A game mark (`[[game:<id>]]`), a puzzle mark (`[[puzzle:<session>:<attempt>]]`) and a
-//! move mark (`[[move:19...hxg5]]`)
+//! line. A game mark (`[[game:<id>]]`), a puzzle mark (`[[puzzle:<session>:<attempt>]]`), a
+//! repertoire mark (`[[rep:<code>]]`) and a move mark (`[[move:19...hxg5]]`)
 //! are no lines: they stay in the prose exactly as written, for the Coach to resolve, and neither
 //! count toward [`MAX_ANSWER_LINES`] nor fail.
 
@@ -17,6 +17,7 @@ use super::{
     lines::{move_tokens, GameLine, GameMoveName, TurnPosition},
     personal_game_moves::{move_number, MOVE_MARK_PREFIX},
     puzzle_records::PUZZLE_MARK_PREFIX,
+    repertoire_links::REPERTOIRE_MARK_PREFIX,
 };
 
 /// The most lines one answer may carry as lines; further brackets stay prose.
@@ -221,9 +222,14 @@ impl Answer {
             text,
             |text| Segment::Text { text },
             |written| {
-                if [GAME_MARK_PREFIX, MOVE_MARK_PREFIX, PUZZLE_MARK_PREFIX]
-                    .iter()
-                    .any(|prefix| written.starts_with(prefix))
+                if [
+                    GAME_MARK_PREFIX,
+                    MOVE_MARK_PREFIX,
+                    PUZZLE_MARK_PREFIX,
+                    REPERTOIRE_MARK_PREFIX,
+                ]
+                .iter()
+                .any(|prefix| written.starts_with(prefix))
                     || !read_as_line(written, board)
                 {
                     return Bracket::AsWritten;
@@ -575,6 +581,21 @@ mod tests {
             kept.segments,
             [
                 text("Look at puzzle #7 [[puzzle:run-1:4]] again, then play "),
+                line(&["Nf3"], &["g1f3"]),
+                text("."),
+            ]
+        );
+        assert!(kept.failed.is_empty());
+    }
+
+    #[test]
+    fn a_repertoire_mark_is_kept_as_written_and_is_no_line() {
+        let written = "Your chapter [[rep:k3f9:5:17:x7q2]] has [[Nf3]].";
+        let kept = parse(written, &turn());
+        assert_eq!(
+            kept.segments,
+            [
+                text("Your chapter [[rep:k3f9:5:17:x7q2]] has "),
                 line(&["Nf3"], &["g1f3"]),
                 text("."),
             ]

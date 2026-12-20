@@ -122,7 +122,11 @@ async function answer(
     signal?: AbortSignal,
 ) {
     const outcome = await answerReviewTool(atoms, call, signal ?? new AbortController().signal);
-    return outcome.kind === "ok" ? outcome.text : `error ${outcome.code}`;
+    return outcome.kind === "ok"
+        ? outcome.text
+        : outcome.kind === "error"
+          ? `error ${outcome.code}`
+          : outcome.kind;
 }
 
 beforeEach(() => {

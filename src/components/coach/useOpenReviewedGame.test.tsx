@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   openReviewedGame: vi.fn(),
   openGameNoteOnBoard: vi.fn(),
   openDepartureInRepertoire: vi.fn(),
+  openRepertoireLink: vi.fn(),
   resolveSourceDatabase: vi.fn(),
   navigate: vi.fn(),
   notify: vi.fn(),
@@ -19,6 +20,10 @@ vi.mock("./openReviewedGame", () => ({ openReviewedGame: mocks.openReviewedGame 
 vi.mock("./openGameNote", () => ({ openGameNoteOnBoard: mocks.openGameNoteOnBoard }));
 vi.mock("./openDepartureInRepertoire", () => ({
   openDepartureInRepertoire: mocks.openDepartureInRepertoire,
+}));
+vi.mock("./openRepertoireLink", () => ({
+  openRepertoireLink: mocks.openRepertoireLink,
+  repertoireLinkKey: () => "repertoire-key",
 }));
 vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
@@ -365,6 +370,39 @@ describe("useOpenReviewedGame: Show in repertoire (sheet row 58)", () => {
       color: "warning",
       message: "Board.Analysis.Report.RepertoireIncomplete",
     });
+  });
+
+  test("a repertoire link's place that cannot be opened is told, each reason in its words", async () => {
+    const link = { fileKey: "f1", fileName: "Dutch", chapter: null };
+    const store = await mount();
+    for (const [status, message] of [
+      ["gone", "PersonalCoach.RepertoireLink.Gone"],
+      ["ambiguous", "PersonalCoach.RepertoireLink.Ambiguous"],
+      ["incomplete", "Board.Analysis.Report.RepertoireIncomplete"],
+    ]) {
+      mocks.openRepertoireLink.mockResolvedValueOnce({ status });
+      await act(async () => hook!.openLinkedRepertoire(link));
+      expect(mocks.notify).toHaveBeenLastCalledWith({ color: "warning", message });
+    }
+    expect(mocks.openRepertoireLink).toHaveBeenLastCalledWith(
+      link,
+      expect.objectContaining({ store }),
+    );
+
+    mocks.notify.mockClear();
+    for (const status of ["opened", "declined", "cancelled"]) {
+      mocks.openRepertoireLink.mockResolvedValueOnce({ status });
+      await act(async () => hook!.openLinkedRepertoire(link));
+    }
+    expect(mocks.notify).not.toHaveBeenCalled();
+
+    const error = new Error("unreadable");
+    mocks.openRepertoireLink.mockResolvedValueOnce({ status: "failed", error });
+    await act(async () => hook!.openLinkedRepertoire(link));
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith(
+      "PersonalCoach.RepertoireLink.Failed",
+      error,
+    );
   });
 
   test("a failed or changed open is told like a game open", async () => {

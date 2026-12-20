@@ -7,6 +7,7 @@ import type {
 } from "../src/bindings/generated";
 import {
     expect,
+    filesWorkspaceFixture,
     gameContentId,
     playBoardMove,
     scrollbarFreeScreenshot,
@@ -398,6 +399,152 @@ test("a game link in a board panel's answer opens the game in another tab and le
     await page.locator(`button[data-tab-id="${boardTabId}"]`).click();
     await expect(page.locator("#bottomRight")).toContainText("e4");
     await expect(page.locator("#bottomRight")).not.toContainText("Nf3");
+});
+
+/** A repertoire file with one chapter, whose position after 1. d4 f5 has an arrow and a square. */
+const DUTCH_FILE = {
+    ...filesWorkspaceFixture.pgnFile,
+    name: "Schw_Holländisch",
+    metadata: { type: "repertoire", tags: [] },
+    readError: null,
+};
+const DUTCH_DRAWINGS = "[%csl Ye4][%cal Yg7g6]";
+const DUTCH_CHAPTER = `[Event "fertig"]\n[White "1.d4 mit g3"]\n[Black "6.c4, 7.Sc3"]\n[Orientation "black"]\n[Result "*"]\n\n1. d4 f5 {${DUTCH_DRAWINGS}} 2. g3 Nf6 *`;
+
+function repertoireCommands() {
+    return {
+        list_file_workspace: { result: { entries: [DUTCH_FILE], unread: [] } },
+        file_revision: { result: "dutch-revision" },
+        count_pgn_games: { result: 1 },
+        read_game: {
+            result: {
+                pgn: DUTCH_CHAPTER,
+                stamp: "d".repeat(64),
+                revision: "dutch-revision",
+                present: true,
+            },
+        },
+        lex_pgn: {
+            pgnTokens: {
+                [DUTCH_CHAPTER]: [
+                    { type: "Header", value: { tag: "Event", value: "fertig" } },
+                    { type: "Header", value: { tag: "White", value: "1.d4 mit g3" } },
+                    { type: "Header", value: { tag: "Black", value: "6.c4, 7.Sc3" } },
+                    { type: "Header", value: { tag: "Orientation", value: "black" } },
+                    { type: "Header", value: { tag: "Result", value: "*" } },
+                    { type: "San", value: "d4" },
+                    { type: "San", value: "f5" },
+                    { type: "Comment", value: DUTCH_DRAWINGS },
+                    { type: "San", value: "g3" },
+                    { type: "San", value: "Nf6" },
+                    { type: "Outcome", value: "*" },
+                ],
+            },
+        },
+    };
+}
+
+test("a repertoire link opens the chapter at its position with its arrows and leaves the board's tab", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await prepareCoach(page);
+    await page.addInitScript(
+        (workspace) => localStorage.setItem("file-workspace", JSON.stringify(workspace)),
+        filesWorkspaceFixture.workspace,
+    );
+    const link = (line: string[]) => ({
+        type: "repertoire" as const,
+        link: {
+            fileKey: DUTCH_FILE.handle.id.id,
+            fileName: DUTCH_FILE.name,
+            chapter: {
+                number: 1,
+                title: "1.d4 mit g3 – 6.c4, 7.Sc3",
+                line,
+                path: [0, 0],
+                halfMoves: 2,
+                fen: "rnbqkbnr/ppppp1pp/8/5p2/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+                orientation: "black" as const,
+            },
+        },
+    });
+    const answer: PersonalTurnUpdate = {
+        type: "completed",
+        text: "You have prepared this [[rep:aaaa:1:2:bbbb]]. Older: [[rep:aaaa:1:9:cccc]].",
+        segments: [
+            { type: "text", text: "You have prepared this " },
+            link(["d4", "f5"]),
+            { type: "text", text: ". Older: " },
+            link(["d4", "e6"]),
+            { type: "text", text: "." },
+        ],
+        board: { failedLines: 0 },
+    };
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [answer], delay: 300 },
+            notebook_list_coach_changes: { result: [] },
+            ...repertoireCommands(),
+        },
+    });
+
+    await page.goto("/");
+    const body = await openBoardCoach(page, [["e2", "e4"]]);
+    await askCoach(body, "What have I prepared here?");
+    const shown = body.getByTestId("personal-coach-answer");
+    const name = "Open in your repertoire: Schw_Holländisch › 1.d4 mit g3 – 6.c4, 7.Sc3 › 1...f5";
+    const there = shown.getByRole("button", { name, exact: true });
+    await expect(there).toBeVisible();
+    await expect(shown).not.toContainText("[[");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(body).toHaveScreenshot("coach-board-repertoire-link.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    const tabs = page.locator("button[data-tab-id]");
+    const active = page.locator("button[data-tab-id][aria-selected='true']");
+    const boardTabId = await active.getAttribute("data-tab-id");
+    const before = await tabs.count();
+
+    // Pointing at the link shows the position from Black's side.
+    const preview = page.getByTestId("engine-line-preview");
+    await there.hover();
+    await expect(preview).toBeVisible();
+    await expect(preview.locator(".cg-wrap")).toHaveClass(/orientation-black/);
+    await page.mouse.move(10, 10);
+    await expect(preview).toBeHidden();
+
+    // A line the chapter no longer plays: told, and nothing opens.
+    await shown.getByRole("button", { name: /1\.\.\.e6$/ }).click();
+    await expect(page.getByText("Your repertoire no longer has this place.")).toBeVisible();
+    await expect(tabs).toHaveCount(before);
+
+    await there.click();
+    await expect(tabs).toHaveCount(before + 1);
+    await expect(active).not.toHaveAttribute("data-tab-id", boardTabId!);
+    const board = page.locator(".cg-wrap").first();
+    await expect(board.locator("svg.cg-shapes g[cgHash] line")).toHaveCount(1);
+    await expect(board.locator("svg.cg-shapes g[cgHash] rect.cg-square-mark")).toHaveCount(1);
+    await expect(board).toHaveClass(/orientation-black/);
+
+    // The board's tab holds its own game; a second click shows the chapter's tab again.
+    await page.locator(`button[data-tab-id="${boardTabId}"]`).click();
+    await expect(page.locator("#bottomRight")).toContainText("e4");
+    await page
+        .getByTestId("personal-coach-body")
+        .getByRole("button", { name, exact: true })
+        .click();
+    await expect(active).not.toHaveAttribute("data-tab-id", boardTabId!);
+    await expect(tabs).toHaveCount(before + 1);
 });
 
 test("a move and a line of another game open that game there, and the line goes into it", async ({

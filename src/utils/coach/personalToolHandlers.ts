@@ -2,6 +2,7 @@ import { Rating } from "ts-fsrs";
 import type {
     FileWorkspaceHandle,
     PersonalOverviewInput,
+    PersonalRepertoireLink,
     PersonalToolCall,
     PersonalToolOutcome,
 } from "@/bindings";
@@ -18,23 +19,35 @@ import {
     fileDeckKey,
 } from "@/state/practiceStorage";
 import {
-    chapterLabel,
     type IndexedRepertoireChapter,
     type IndexedRepertoireFile,
-    readRepertoireIndex,
-    refreshRepertoireIndex,
     type RepertoireSnapshot,
     repertoireContextWith,
     indexedRepertoireColor,
 } from "@/state/repertoireIndex";
+import { settledRepertoire } from "@/state/settledRepertoire";
 import { localTodayCalendarDate } from "@/utils/coach/week";
-import { clean, error, MAX_TOOL_ANSWER_BYTES, ok, within } from "@/utils/coach/personalToolAnswer";
+import {
+    clean,
+    error,
+    fittingLinks,
+    MAX_TOOL_ANSWER_BYTES,
+    ok,
+    within,
+} from "@/utils/coach/personalToolAnswer";
+import {
+    chapterLabel,
+    movesToNode,
+    titleText,
+    repertoireMark,
+    type RepertoirePlace,
+    repertoirePlaceOf,
+} from "@/utils/coach/repertoireLinks";
 import { answerReviewTool } from "@/utils/coach/reviewRequestTools";
 import { getDatabases } from "@/utils/db";
 import { formatNumberedLine } from "@/utils/format";
 import {
     DEFAULT_PREPARATION_MIN_GAMES,
-    movesToNode,
     PREPARATION_MIN_GAMES_OPTIONS,
     type PreparationLine,
     type PreparationMinGames,
@@ -48,7 +61,7 @@ import { getBoardState } from "@/utils/treeReducer";
 import { chapterOrientation } from "@/utils/preparationNotation";
 
 /** Most bytes of the overview; must match `MAX_OVERVIEW_BYTES` in `personal_overview.rs`. */
-export const MAX_OVERVIEW_BYTES = 4 * 1024;
+export const MAX_OVERVIEW_BYTES = 6 * 1024;
 /** The renderer answers `tooSlow` itself before native code stops waiting (25 s). */
 export const TOOL_DEADLINE_MS = 20_000;
 /** Plies of a chapter's main line in the overview. */
@@ -184,13 +197,6 @@ function cardText(card: Position): string {
     return `${due <= new Date() ? "due" : `due ${localTodayCalendarDate(due)}`}, ${card.card.reps} reviews, ${card.card.lapses} lapses`;
 }
 
-/** The repertoire index for the window's workspace, brought up to date. */
-async function repertoireSnapshot(workspace: FileWorkspaceHandle | null) {
-    if (!workspace) return null;
-    await refreshRepertoireIndex(workspace);
-    return readRepertoireIndex(workspace);
-}
-
 /** Whether the snapshot holds no readable chapter although files may exist. */
 function unreadable(snapshot: RepertoireSnapshot | null): boolean {
     return (
@@ -211,7 +217,7 @@ export async function buildCoachOverview(
     if (workspace === null) return { kind: "none" };
     let snapshot: RepertoireSnapshot | null;
     try {
-        snapshot = await repertoireSnapshot(workspace);
+        snapshot = await settledRepertoire(workspace);
     } catch {
         return { kind: "unavailable", reason: "repertoire" };
     }
@@ -234,7 +240,7 @@ export async function buildCoachOverview(
             ).size;
             const practice = await readFilePractice(file, chapters, reads);
             lines.push(
-                `- "${clean(file.file.name)}": ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceText(practice)}`,
+                `- "${clean(file.file.name)}" ${repertoireMark(file.workspaceKey)}: ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceText(practice)}`,
             );
             const namedStates = new Set<string>();
             // The board states the lines listed so far reach.
@@ -256,7 +262,7 @@ export async function buildCoachOverview(
                     if (states.length > 0 && states.every((state) => reached.has(state))) continue;
                     for (const state of states) reached.add(state);
                     lines.push(
-                        `  · ${clean(chapterLabel(chapter, chapter.chapter))}: ${end >= 0 ? lineText(chapter, end) : ""}`,
+                        `  · ${clean(chapterLabel(chapter))} ${repertoireMark(file.workspaceKey, chapter)}: ${end >= 0 ? lineText(chapter, end) : ""}`,
                     );
                 }
             }
@@ -278,7 +284,7 @@ async function repertoireLookup(
     request: Extract<PersonalToolCall, { kind: "repertoireLookup" }>,
 ): Promise<PersonalToolOutcome> {
     if (!workspace) return error("noRepertoire");
-    const snapshot = await repertoireSnapshot(workspace);
+    const snapshot = await settledRepertoire(workspace);
     if (unreadable(snapshot) || !snapshot || snapshot.files.length === 0) {
         return noRepertoire(snapshot);
     }
@@ -288,7 +294,6 @@ async function repertoireLookup(
         budget: MAX_TOOL_ANSWER_BYTES - LOOKUP_PRACTICE_BYTES,
         color,
         lineEnds: true,
-        chapterTitles: true,
     });
     if (!context.text) {
         return ok(
@@ -322,6 +327,44 @@ async function repertoireLookup(
     );
 }
 
+/** What a link of an answer needs to name, preview and find `place` again later. */
+function linkOf({ file, chapter }: RepertoirePlace): PersonalRepertoireLink {
+    const link = { fileKey: file.workspaceKey, fileName: file.file.name };
+    if (!chapter) return { ...link, chapter: null };
+    const { indexed, nodeIndex } = chapter;
+    const { boardState, halfMoves, path } = indexed.nodes[nodeIndex];
+    return {
+        ...link,
+        chapter: {
+            number: indexed.chapter + 1,
+            title: chapterLabel(indexed),
+            line: movesToNode(indexed.nodes, nodeIndex).moves,
+            path: [...path],
+            halfMoves,
+            fen: `${boardState} 0 ${Math.floor(halfMoves / 2) + 1}`,
+            orientation: colorOf(indexed, file),
+        },
+    };
+}
+
+/**
+ * The repertoire places the codes of a finished answer name, as the repertoire is now. A code that
+ * names nothing is left out, and so are the last links of an answer over the native bound.
+ */
+async function repertoireLinks(
+    workspace: FileWorkspaceHandle | null,
+    codes: readonly string[],
+): Promise<PersonalToolOutcome> {
+    if (!workspace) return error("noRepertoire");
+    const snapshot = await settledRepertoire(workspace);
+    if (!snapshot || unreadable(snapshot)) return error("unavailable");
+    const links = codes.flatMap((code) => {
+        const place = repertoirePlaceOf(snapshot.files, code);
+        return place ? [{ code, link: linkOf(place) }] : [];
+    });
+    return { kind: "repertoireLinks", links: fittingLinks(links) };
+}
+
 /** The largest minimum the Preparation tab offers that does not exceed `requested`. */
 function preparationMinGames(requested: number | null | undefined): PreparationMinGames {
     if (requested == null) return DEFAULT_PREPARATION_MIN_GAMES;
@@ -340,7 +383,7 @@ function preparationLineText(
 ): string {
     // The practice card at the line's last position, when the player practises it.
     const card = cards.get(line.workspaceKey)?.get(line.boardState);
-    const title = clean(line.chapterTitle.name ?? `Chapter ${line.chapter + 1}`);
+    const title = clean(titleText(line.chapterTitle, line.chapter));
     return `- "${clean(line.file.name)}", ${title}: ${formatNumberedLine(line.moves, line.startHalfMoves)} — chance ${chanceText(line.chance)}, ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
 }
 
@@ -458,7 +501,7 @@ async function practiceResults(
     signal: AbortSignal,
 ): Promise<PersonalToolOutcome> {
     if (!workspace) return error("noRepertoire");
-    const snapshot = await repertoireSnapshot(workspace);
+    const snapshot = await settledRepertoire(workspace);
     if (unreadable(snapshot) || !snapshot || snapshot.files.length === 0) {
         return noRepertoire(snapshot);
     }
@@ -546,6 +589,8 @@ export async function answerPersonalTool(
             switch (request.kind) {
                 case "repertoireLookup":
                     return await repertoireLookup(workspace, request);
+                case "repertoireLinks":
+                    return await repertoireLinks(workspace, request.codes);
                 case "opponentPreparation":
                     return await opponentPreparation(atoms, workspace, request, controller.signal);
                 case "practiceResults":

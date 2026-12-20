@@ -1,0 +1,74 @@
+import { BookOpen } from "lucide-react";
+import { useRef } from "react";
+import { useTranslation } from "react-i18next";
+import type { PersonalRepertoireLink } from "@/bindings";
+import { LINE_START, useEngineLinePreview } from "@/components/panels/analysis/EngineLinePreview";
+import { onKeyboardFocus } from "@/components/panels/analysis/previewFocus";
+import { useFormatSan } from "@/hooks/useFormatSan";
+import { formatMoveNumber } from "@/utils/format";
+import { stripPgnExtension } from "@/utils/tabFiles";
+import { PersonalCoachLink } from "./PersonalCoachLink";
+
+const NO_MOVES: string[] = [];
+
+/**
+ * A button in a Coach answer that opens a place of the player's repertoire: the file, the chapter
+ * and the move that leads to the position, as the repertoire named them when the answer was given.
+ * Hovering it or reaching it by keyboard shows the position on the preview board.
+ */
+export function PersonalCoachRepertoireLink({
+  link,
+  opening,
+  onOpen,
+}: {
+  link: PersonalRepertoireLink;
+  /** This place is being opened. */
+  opening: boolean;
+  onOpen: (link: PersonalRepertoireLink) => void;
+}) {
+  const { t } = useTranslation();
+  const formatSan = useFormatSan();
+  const ref = useRef<HTMLSpanElement>(null);
+  const { chapter } = link;
+  const lastMove = chapter?.line.at(-1);
+  const preview = useEngineLinePreview({
+    fen: chapter?.fen ?? "",
+    moves: NO_MOVES,
+    visibleCount: Infinity,
+    orientation: chapter?.orientation ?? "white",
+    anchor: ref,
+    // A file has no position, and a chapter's start says nothing.
+    inert: lastMove === undefined,
+    previewOnly: true,
+  });
+  const show = () => preview.hover(LINE_START);
+  const label = [
+    stripPgnExtension(link.fileName),
+    chapter?.title,
+    chapter && lastMove && `${formatMoveNumber(chapter.halfMoves)}${formatSan(lastMove)}`,
+  ]
+    .filter(Boolean)
+    .join(" › ");
+  return (
+    <span
+      ref={ref}
+      onMouseEnter={show}
+      onMouseLeave={preview.close}
+      onFocus={onKeyboardFocus(show)}
+      onBlur={preview.close}
+    >
+      <PersonalCoachLink
+        icon={<BookOpen size="0.9em" aria-hidden />}
+        label={label}
+        ariaLabel={t("PersonalCoach.RepertoireLink.Open", { label })}
+        testId="personal-coach-repertoire-link"
+        opening={opening}
+        onOpen={() => {
+          preview.close();
+          onOpen(link);
+        }}
+      />
+      {preview.board}
+    </span>
+  );
+}

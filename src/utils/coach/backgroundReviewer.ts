@@ -45,11 +45,8 @@ import {
     markedGameSourceKey,
     type OwnGamesIdentity,
 } from "@/state/ownGamesIdentity";
-import {
-    readRepertoireIndex,
-    refreshRepertoireIndex,
-    type RepertoireSnapshot,
-} from "@/state/repertoireIndex";
+import type { RepertoireSnapshot } from "@/state/repertoireIndex";
+import { settledRepertoire } from "@/state/settledRepertoire";
 import { pickReportEngine, type ReportGoMode, type ReportSettings } from "@/state/reportSettings";
 import { getMainLine, isNoOpeningFound, openingLineFens, parsePGN } from "@/utils/chess";
 import {
@@ -1712,9 +1709,7 @@ export function createProductionBackgroundReviewerNative(
         },
         async readRepertoireSnapshot() {
             const workspace = atomStore.get(fileWorkspaceAtom);
-            if (!workspace) return null;
-            await refreshRepertoireIndex(workspace);
-            return readRepertoireIndex(workspace);
+            return workspace ? settledRepertoire(workspace) : null;
         },
         subscribeDatabaseWrites,
         parsePgn: (pgn, initialFen, options) => parsePGN(pgn, initialFen, options),

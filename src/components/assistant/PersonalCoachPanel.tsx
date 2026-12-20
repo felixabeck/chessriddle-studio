@@ -38,6 +38,7 @@ import {
 import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNoticeModal";
 import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposalCard";
 import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksProposalCard";
+import { repertoireLinkKey } from "@/components/coach/openRepertoireLink";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
 import { ChatDropArea } from "@/components/panels/coach/ChatDropArea";
@@ -103,6 +104,7 @@ import type { TreeStore } from "@/state/store/tree";
 import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
 import { PersonalCoachGameLink } from "./PersonalCoachGameLink";
 import { PersonalCoachPuzzleLink } from "./PersonalCoachPuzzleLink";
+import { PersonalCoachRepertoireLink } from "./PersonalCoachRepertoireLink";
 import { gameLinkTarget, useAnswerGames } from "./useAnswerGames";
 import { puzzleLinkKey, useOpenRecordedPuzzle } from "./useOpenRecordedPuzzle";
 import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
@@ -580,26 +582,41 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const { t } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
   const navigate = useNavigate();
-  const { open: openGame, openingKey } = useOpenReviewedGame();
+  const { open: openGame, openLinkedRepertoire, openingKey } = useOpenReviewedGame();
   const { open: openPuzzle, openingKey: openingPuzzle } = useOpenRecordedPuzzle();
   const renderLink = useCallback<RenderLink>(
-    (target, key) =>
-      target.type === "puzzle" ? (
-        <PersonalCoachPuzzleLink
-          key={key}
-          puzzle={target.puzzle}
-          opening={openingPuzzle === puzzleLinkKey(target.puzzle)}
-          onOpen={(puzzle) => void openPuzzle(puzzle)}
-        />
-      ) : (
-        <PersonalCoachGameLink
-          key={key}
-          game={target.game}
-          opening={openingKey === reviewedGameKey(target.game)}
-          onOpen={(link) => void openGame(gameLinkTarget(link))}
-        />
-      ),
-    [openGame, openingKey, openPuzzle, openingPuzzle],
+    (target, key) => {
+      switch (target.type) {
+        case "puzzle":
+          return (
+            <PersonalCoachPuzzleLink
+              key={key}
+              puzzle={target.puzzle}
+              opening={openingPuzzle === puzzleLinkKey(target.puzzle)}
+              onOpen={(puzzle) => void openPuzzle(puzzle)}
+            />
+          );
+        case "repertoire":
+          return (
+            <PersonalCoachRepertoireLink
+              key={key}
+              link={target.link}
+              opening={openingKey === repertoireLinkKey(target.link)}
+              onOpen={(link) => void openLinkedRepertoire(link)}
+            />
+          );
+        case "game":
+          return (
+            <PersonalCoachGameLink
+              key={key}
+              game={target.game}
+              opening={openingKey === reviewedGameKey(target.game)}
+              onOpen={(link) => void openGame(gameLinkTarget(link))}
+            />
+          );
+      }
+    },
+    [openGame, openLinkedRepertoire, openingKey, openPuzzle, openingPuzzle],
   );
   const boardTab = board?.tab;
   const games = useAnswerGames(boardTab, openGame);

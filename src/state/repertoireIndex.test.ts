@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle, WorkspaceEntry } from "@/bindings";
+import { repertoirePlaceOf } from "@/utils/coach/repertoireLinks";
 import { lex } from "./tests/lexPgn";
 
 const mocks = vi.hoisted(() => ({
@@ -62,6 +63,9 @@ function folder(name: string, children: WorkspaceEntry[]): WorkspaceEntry {
     };
 }
 
+/** `text` without the codes that link to its places. */
+const withoutCodes = (text: string | null) => text?.replace(/ \[\[rep:[^\]]+\]\]/g, "");
+
 /** The games of each file by name; `readGame` serves them by index. */
 let games: Record<string, string[]> = {};
 /** The native revision of each file by name; a file without one has "r1". */
@@ -117,12 +121,12 @@ test("repertoire files anywhere in the workspace are indexed; other files are no
     mocks.readGame.mockClear();
     const context = await repertoireContext(AFTER_E4_E5.replace("0 2", "7 31"));
     expect(context.partial).toBe(false);
-    expect(context.text).toContain('Repertoire file "Open games", game 1:');
-    expect(context.text).toContain(
-        'Repertoire file "Open games", game 1:\n2. Nf3 {The main move.} Nc6 (2... Nf6 3. Nxe5) 3. Bb5',
+    expect(withoutCodes(context.text)).toContain(
+        'Repertoire file "Open games", chapter "Chapter 1":\n2. Nf3 {The main move.} Nc6 (2... Nf6 3. Nxe5) 3. Bb5',
     );
-    expect(context.text).toContain('Repertoire file "Vienna", game 1:');
-    expect(context.text).toContain('Repertoire file "Vienna", game 1:\n2. Nc3 Nf6');
+    expect(withoutCodes(context.text)).toContain(
+        'Repertoire file "Vienna", chapter "Chapter 1":\n2. Nc3 Nf6',
+    );
     expect(context.text).not.toContain("Ke2");
     expect(context.text).not.toContain("[FEN");
     // Only the games in which the position occurs are read again for the question.
@@ -258,7 +262,7 @@ test("a game the native side left out or reports as absent is skipped as unread"
     }));
     await refreshRepertoireIndex(workspace);
     const context = await repertoireContext(AFTER_E4_E5);
-    expect(context.text).toContain('Repertoire file "Open games", game 2:');
+    expect(context.text).toContain('Repertoire file "Open games", chapter "Chapter 2"');
     expect(context.partial).toBe(true);
 });
 
@@ -291,7 +295,9 @@ test("more than three games with the position are named as partly told", async (
     serve([file("Vienna", "repertoire", 5)]);
     await refreshRepertoireIndex(workspace);
     const context = await repertoireContext(AFTER_E4_E5);
-    expect(context.text!.match(/Repertoire file/g)).toHaveLength(3);
+    // The other two are only named.
+    expect(context.text!.match(/^Repertoire file/gm)).toHaveLength(3);
+    expect(context.text!.match(/Repertoire file/g)).toHaveLength(5);
     expect(context.partial).toBe(true);
 });
 
@@ -311,8 +317,12 @@ test("the end of one line does not hide the same position where another line goe
     const context = await repertoireContext(
         "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R b KQkq - 5 4",
     );
-    expect(context.text).toContain('Repertoire file "Ends", game 4:\n4... Bb4');
-    expect(context.text).toContain('Repertoire file "Italian", game 1:\n4... Bc5 5. d3');
+    expect(withoutCodes(context.text)).toContain(
+        'Repertoire file "Ends", chapter "Chapter 4":\n4... Bb4',
+    );
+    expect(withoutCodes(context.text)).toContain(
+        'Repertoire file "Italian", chapter "Chapter 1":\n4... Bc5 5. d3',
+    );
     expect(context.text!.match(/Repertoire file/g)).toHaveLength(2);
     expect(context.partial).toBe(false);
 });
@@ -644,26 +654,29 @@ test("the Coach's look-up reads one colour, names chapters by title and where li
     const white = await repertoireContextWith(AFTER_E4_E5, {
         ...options,
         color: "white",
-        chapterTitles: true,
         lineEnds: true,
     });
-    expect(white.text).toContain('Repertoire file "Vienna", Vienna main:\n2. Nc3 Nf6');
-    expect(white.text).toContain('Repertoire file "Vienna", Doe – Roe:\n2. Nc3 Nc6');
+    expect(withoutCodes(white.text)).toContain(
+        'Repertoire file "Vienna", chapter "Vienna main":\n2. Nc3 Nf6',
+    );
+    expect(withoutCodes(white.text)).toContain(
+        'Repertoire file "Vienna", chapter "Doe – Roe":\n2. Nc3 Nc6',
+    );
     expect(white.text).not.toContain("Defence");
 
     const black = await repertoireContextWith(AFTER_E4_E5, {
         ...options,
         color: "black",
-        chapterTitles: true,
         lineEnds: true,
     });
-    expect(black.text).toBe('Repertoire file "Defence", Open game as Black: the line ends here.');
+    expect(withoutCodes(black.text)).toBe(
+        'Repertoire file "Defence", chapter "Open game as Black": the line ends here.',
+    );
 
-    // Without the options: both colours, games by number, no line ends.
+    // Without the options: both colours, no line ends.
     const plain = await repertoireContextWith(AFTER_E4_E5, options);
-    expect(plain.text).toContain('Repertoire file "Vienna", game 2:');
+    expect(plain.text).toContain("Vienna main");
     expect(plain.text).not.toContain("the line ends here");
-    expect(plain.text).not.toContain("Vienna main");
 });
 
 test("a chapter that would lose content is marked unusable and its colour does not vote (CR-2)", async () => {
@@ -693,15 +706,17 @@ test("the Coach's look-up of one colour reads an uncoloured chapter with its rep
     };
     serve([file("Defence", "repertoire", 3)]);
     await refreshRepertoireIndex(workspace);
-    const options = { maxGames: 6, budget: 4096, chapterTitles: true };
+    const options = { maxGames: 6, budget: 4096 };
     const black = await repertoireContextWith(AFTER_E4_E5, { ...options, color: "black" });
-    expect(black.text).toContain('Repertoire file "Defence", Uncoloured:\n2. Nf3 Nc6');
+    expect(withoutCodes(black.text)).toContain(
+        'Repertoire file "Defence", chapter "Uncoloured":\n2. Nf3 Nc6',
+    );
     const white = await repertoireContextWith(AFTER_E4_E5, { ...options, color: "white" });
     expect(white.text).toBeNull();
 });
 
 describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
-    const options = { maxGames: 1, budget: 4096, chapterTitles: true };
+    const options = { maxGames: 1, budget: 4096 };
 
     test("a game repeating what an earlier game plays below the position is not read", async () => {
         games = {
@@ -714,10 +729,11 @@ describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
         await refreshRepertoireIndex(workspace);
         mocks.readGame.mockClear();
         const answer = await repertoireContextWith(AFTER_E4_E5, options);
-        expect(answer).toEqual({
-            text: 'Repertoire file "Lines", First:\n2. Nf3 Nc6',
-            partial: false,
-        });
+        expect(withoutCodes(answer.text)).toBe(
+            'Repertoire file "Lines", chapter "First":\n2. Nf3 Nc6\n\n' +
+                'The position is also in: Repertoire file "Lines", chapter "Second".',
+        );
+        expect(answer.partial).toBe(false);
         expect(mocks.readGame).toHaveBeenCalledOnce();
     });
 
@@ -733,8 +749,8 @@ describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
         // Two games to read, one allowed: the answer is partial.
         expect((await repertoireContextWith(AFTER_E4_E5, options)).partial).toBe(true);
         const both = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
-        expect(both.text).toContain("First:");
-        expect(both.text).toContain("Second:");
+        expect(both.text).toContain('chapter "First"');
+        expect(both.text).toContain('chapter "Second"');
         expect(both.partial).toBe(false);
     });
 
@@ -750,7 +766,7 @@ describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
         await refreshRepertoireIndex(workspace);
         mocks.readGame.mockClear();
         const answer = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
-        expect(answer.text).not.toContain("Second");
+        expect(answer.text).not.toMatch(/Second"[^\n]*:\n/);
         expect(answer.partial).toBe(false);
         expect(mocks.readGame).toHaveBeenCalledOnce();
     });
@@ -767,8 +783,8 @@ describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
         serve([file("Lines", "repertoire", 2)]);
         await refreshRepertoireIndex(workspace);
         const answer = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
-        expect(answer.text).toContain("First:");
-        expect(answer.text).toContain("Second:");
+        expect(answer.text).toContain('chapter "First"');
+        expect(answer.text).toContain('chapter "Second"');
     });
 
     test("with no colour asked, a white and a black game sharing the continuation are both read", async () => {
@@ -781,8 +797,140 @@ describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
         serve([file("Both", "repertoire", 2)]);
         await refreshRepertoireIndex(workspace);
         const answer = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
-        expect(answer.text).toContain("As White:");
-        expect(answer.text).toContain("As Black:");
+        expect(answer.text).toContain('chapter "As White"');
+        expect(answer.text).toContain('chapter "As Black"');
+    });
+});
+
+describe("codes that link into the repertoire", () => {
+    const options = { maxGames: 1, budget: 4096, lineEnds: true };
+    const placesOf = (text: string | null) => {
+        const { files } = readRepertoireIndex(workspace)!;
+        return [...(text ?? "").matchAll(/\[\[rep:([^\]]+)\]\]/g)].map(([, code]) => {
+            const { chapter } = repertoirePlaceOf(files, code)!;
+            return [
+                chapter!.indexed.headers.event,
+                chapter!.indexed.nodes[chapter!.nodeIndex].path,
+            ];
+        });
+    };
+
+    test("each chapter named at a position has the code of that position in it", async () => {
+        games = {
+            Lines: [
+                '[Event "Read"]\n\n1. d4 (1. e4 e5 2. Nf3) *',
+                '[Event "Over the bound"]\n\n1. e4 e5 2. Nc3 *',
+                '[Event "Repeats"]\n\n1. c4 (1. d4) (1. e4 e5 2. Nf3) *',
+                '[Event "Ends"]\n\n1. e4 e5 *',
+            ],
+        };
+        serve([file("Lines", "repertoire", 4)]);
+        await refreshRepertoireIndex(workspace);
+        const { text } = await repertoireContextWith(AFTER_E4_E5, options);
+        expect(placesOf(text)).toEqual([
+            ["Read", [1, 0]],
+            ["Ends", [0, 0]],
+            ["Over the bound", [0, 0]],
+            ["Repeats", [2, 0]],
+        ]);
+    });
+
+    test("a continuation found at another place than the index knows has no code", async () => {
+        // The position after 1. d4 Nf6 2. c4 e6, also by 1. c4 e6 2. d4 Nf6.
+        const twice = (first: string) =>
+            `[Event "Twice"]\n\n1. d4 (1. c4 e6 2. d4 Nf6 3. Nf3) 1... Nf6 2. c4 e6${first} *`;
+        games = { Lines: [twice(" 3. Nc3")] };
+        serve([file("Lines", "repertoire", 1)]);
+        await refreshRepertoireIndex(workspace);
+        // Edited after the index was built: the first place ends now, the second goes on.
+        games = { Lines: [twice("")] };
+        const { text } = await repertoireContextWith(
+            "rnbqkb1r/pppp1ppp/4pn2/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3",
+            options,
+        );
+        expect(text).toBe('Repertoire file "Lines", chapter "Twice":\n3. Nf3');
+    });
+
+    test("a chapter over the bound still tells its notes", async () => {
+        games = {
+            Lines: [
+                '[Event "Read"]\n\n1. e4 e5 2. Nf3 *',
+                '[Event "Over"]\n\n1. e4 e5 {[%cal Yd2d4]} 2. Nc3 *',
+            ],
+        };
+        serve([file("Lines", "repertoire", 2)]);
+        await refreshRepertoireIndex(workspace);
+        const { text, partial } = await repertoireContextWith(AFTER_E4_E5, options);
+        expect(withoutCodes(text)).toBe(
+            'Repertoire file "Lines", chapter "Read":\n2. Nf3\n\n' +
+                'Repertoire file "Lines", chapter "Over": this chapter reaches the position too.\n' +
+                "Notes at this position: {[%cal Yd2d4]}",
+        );
+        expect(partial).toBe(true);
+    });
+
+    test.each([
+        // Its notes are gone, or elsewhere with the same words as told before.
+        ["gone", '[Event "B"]\n\n1. d4 (1. e4 e5 2. Nf3) *'],
+        ["moved", '[Event "B"]\n\n1. d4 (1. c4) (1. e4 e5 {Same.} 2. Nf3) *'],
+    ])(
+        "a repeating chapter whose notes are %s now is not named with an old code",
+        async (_, now) => {
+            const told = '[Event "A"]\n\n1. e4 e5 {Same.} 2. Nf3 *';
+            games = { Lines: [told, '[Event "B"]\n\n1. d4 (1. e4 e5 {Same.} 2. Nf3) *'] };
+            serve([file("Lines", "repertoire", 2)]);
+            await refreshRepertoireIndex(workspace);
+            expect(placesOf((await repertoireContextWith(AFTER_E4_E5, options)).text)).toHaveLength(
+                2,
+            );
+            games = { Lines: [told, now] };
+            const { text } = await repertoireContextWith(AFTER_E4_E5, options);
+            expect(placesOf(text)).toEqual([["A", [0, 0]]]);
+        },
+    );
+
+    test("a repeating chapter whose notes cannot be read now is partial and not named", async () => {
+        const line = (notes: string) => `[Event "${notes}"]\n\n1. e4 e5 {${notes}} 2. Nf3 *`;
+        games = { Lines: [line("One."), line("Two.")] };
+        serve([file("Lines", "repertoire", 2)]);
+        await refreshRepertoireIndex(workspace);
+        games = { Lines: [line("One.")] };
+        const { text, partial } = await repertoireContextWith(AFTER_E4_E5, {
+            ...options,
+            maxGames: 2,
+        });
+        expect(placesOf(text)).toEqual([["One.", [0, 0]]]);
+        expect(partial).toBe(true);
+    });
+
+    test("named chapters and a long continuation stay within the budget together", async () => {
+        const long = `1. e4 e5 2. Nf3 {${"word ".repeat(600)}} *`;
+        games = {
+            Many: Array.from({ length: 12 }, (_, at) => `[Event "Chapter ${at}"]\n\n${long}`),
+        };
+        serve([file("Many", "repertoire", 12)]);
+        await refreshRepertoireIndex(workspace);
+        const { text } = await repertoireContextWith(AFTER_E4_E5, { ...options, budget: 2048 });
+        expect(text).toContain("The position is also in: ");
+        expect(new TextEncoder().encode(text!).length).toBeLessThanOrEqual(2048);
+    });
+
+    test("the chapters only named stay in their share of the text", async () => {
+        games = {
+            Many: Array.from(
+                { length: 40 },
+                (_, at) => `[Event "Chapter with a long title ${at}"]\n\n1. e4 e5 2. Nf3 Nc6 *`,
+            ),
+        };
+        serve([file("Many", "repertoire", 40)]);
+        await refreshRepertoireIndex(workspace);
+        const { text } = await repertoireContextWith(AFTER_E4_E5, { ...options, budget: 2048 });
+        const line = text!.split("\n").at(-1)!;
+        expect(line).toMatch(/^The position is also in: /);
+        expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(512);
+        expect(line.endsWith("]].")).toBe(true);
+        const wide = await repertoireContextWith(AFTER_E4_E5, { ...options, budget: 16_384 });
+        expect(placesOf(wide.text)).toHaveLength(13);
     });
 });
 
@@ -795,7 +943,7 @@ test("the index keeps which moves are marked as a mistake", async () => {
 });
 
 describe("the Coach's look-up tells a position's notes and arrows", () => {
-    const options = { maxGames: 6, budget: 4096, chapterTitles: true, lineEnds: true };
+    const options = { maxGames: 6, budget: 4096, lineEnds: true };
     const look = async (chapters: string[], fen: string, change: Partial<typeof options> = {}) => {
         games = { Dutch: chapters };
         serve([file("Dutch", "repertoire", chapters.length)]);
@@ -813,8 +961,8 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
             ],
             AFTER_NA6,
         );
-        expect(text).toBe(
-            'Repertoire file "Dutch", g3:\n' +
+        expect(withoutCodes(text)).toBe(
+            'Repertoire file "Dutch", chapter "g3":\n' +
                 "Notes at this position: {[%cal Rd8e8,Ra1b1,Yd1b3,Yd8b6,Rd1c2,Bd4d5,Be7e5,Cb2b4]Mine.}\n" +
                 "9. a3 {[%csl Ge5][%cal Od8e8]}",
         );
@@ -824,9 +972,10 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
     test("a line's end is told with its notes, also where plain ends are not asked for", async () => {
         const chapter = `[Event "g3"]\n\n1. ${DUTCH} {[%cal Yd1b3,Yd8b6]} *`;
         const expected =
-            'Repertoire file "Dutch", g3: the line ends here.\nNotes at this position: {[%cal Yd1b3,Yd8b6]}';
-        expect((await look([chapter], AFTER_NA6)).text).toBe(expected);
-        expect((await look([chapter], AFTER_NA6, { lineEnds: false })).text).toBe(expected);
+            'Repertoire file "Dutch", chapter "g3": the line ends here.\nNotes at this position: {[%cal Yd1b3,Yd8b6]}';
+        expect(withoutCodes((await look([chapter], AFTER_NA6)).text)).toBe(expected);
+        const plain = await look([chapter], AFTER_NA6, { lineEnds: false });
+        expect(withoutCodes(plain.text)).toBe(expected);
     });
 
     test("a chapter that repeats the moves still tells other notes, and equal notes once", async () => {
@@ -836,9 +985,11 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
             [line("A", "[%cal Yd2d4]"), line("B", "[%cal Yd2d4]"), line("C", "[%cal Bf2f4]")],
             AFTER_E4_E5,
         );
-        expect(text).toBe(
-            'Repertoire file "Dutch", A:\nNotes at this position: {[%cal Yd2d4]}\n2. Nf3\n\n' +
-                'Repertoire file "Dutch", C: this chapter reaches the position too.\nNotes at this position: {[%cal Bf2f4]}',
+        expect(withoutCodes(text)).toBe(
+            'Repertoire file "Dutch", chapter "A":\nNotes at this position: {[%cal Yd2d4]}\n2. Nf3\n\n' +
+                'Repertoire file "Dutch", chapter "C": this chapter reaches the position too.\nNotes at this position: {[%cal Bf2f4]}\n\n' +
+                // Nothing of its own to tell, but a link to it.
+                'The position is also in: Repertoire file "Dutch", chapter "B".',
         );
     });
 
@@ -850,7 +1001,7 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
             ],
             "rnbqkb1r/ppp1pppp/5n2/3p4/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 2 3",
         );
-        expect(text).toContain("B: this chapter reaches the position too.");
+        expect(withoutCodes(text)).toContain('chapter "B": this chapter reaches the position too.');
         expect(text).toContain("{[%cal Gc2c4]}");
     });
 
@@ -876,7 +1027,9 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
             ],
             AFTER_E4_E5,
         );
-        expect(text).toContain("End: the line ends here.\nNotes at this position: {[%cal Yd2d4]}");
+        expect(withoutCodes(text)).toContain(
+            'chapter "End": the line ends here.\nNotes at this position: {[%cal Yd2d4]}',
+        );
         expect(partial).toBe(true);
         expect(new TextEncoder().encode(text!).length).toBeLessThanOrEqual(4096);
     });
@@ -889,10 +1042,12 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
         serve([file("Dutch", "repertoire", 2), file("Other", "repertoire", 2)]);
         await refreshRepertoireIndex(workspace);
         const { text } = await repertoireContextWith(AFTER_E4_E5, options);
-        expect(text).toContain("Ends: the line ends here.\nNotes at this position: {Same.}");
+        expect(withoutCodes(text)).toContain(
+            'chapter "Ends": the line ends here.\nNotes at this position: {Same.}',
+        );
         expect(text!.match(/\{Same\.\}/g)).toHaveLength(3);
-        expect(text).toContain(
-            '"Other", Goes on: this chapter reaches the position too.\nNotes at this position: {Same.}',
+        expect(withoutCodes(text)).toContain(
+            '"Other", chapter "Goes on": this chapter reaches the position too.\nNotes at this position: {Same.}',
         );
     });
 
@@ -915,7 +1070,7 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
             AFTER_E4_E5,
         );
         const [moves, notes] = text!.split("\n\n");
-        expect(moves).toContain("Moves:\n2. Nf3 {move");
+        expect(withoutCodes(moves)).toContain('chapter "Moves":\n2. Nf3 {move');
         expect(moves.length).toBeGreaterThan(1900);
         expect(notes.length).toBeGreaterThan(1900);
         expect(text).not.toContain("Arrows and square marks");
@@ -927,7 +1082,7 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
             '[Event "B"]\n\n1. e4 e5 2. Nc3 {[%cal Gc3d5]} *',
             `[Event "C"]\n\n1. e4 e5 2. d4 {${"word ".repeat(155)}} *`,
         ];
-        const { text, partial } = await look(chapters, AFTER_E4_E5, { budget: 1000 });
+        const { text, partial } = await look(chapters, AFTER_E4_E5, { budget: 1105 });
         expect(text).toContain("[%cal Gf3e5]");
         expect(text).toContain("[%cal Gc3d5]");
         expect(text).not.toContain("left out here");
@@ -937,6 +1092,6 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
 
     test("a repertoire without notes reads as before", async () => {
         const { text } = await look(['[Event "A"]\n\n1. e4 e5 2. Nf3 {Why.} *'], AFTER_E4_E5);
-        expect(text).toBe('Repertoire file "Dutch", A:\n2. Nf3 {Why.}');
+        expect(withoutCodes(text)).toBe('Repertoire file "Dutch", chapter "A":\n2. Nf3 {Why.}');
     });
 });

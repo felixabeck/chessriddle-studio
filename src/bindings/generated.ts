@@ -5595,9 +5595,45 @@ attempt: number;
  */
 puzzleId: number }
 /**
+ * A place of the player's repertoire an answer links to, as it was when the answer was given.
+ */
+export type PersonalRepertoireLink = { 
+/**
+ * The file's workspace key, which a rename or a move in Studio keeps.
+ */
+fileKey: string; fileName: string; 
+/**
+ * The place in the file; null for the file itself.
+ */
+chapter: PersonalRepertoirePlace | null }
+/**
+ * A position of one chapter.
+ */
+export type PersonalRepertoirePlace = { 
+/**
+ * The chapter's number in the file, from 1.
+ */
+number: number; title: string; 
+/**
+ * The SAN moves from the chapter's start to the position; empty for the chapter itself.
+ */
+line: string[]; 
+/**
+ * The node's index path then: it tells two places with the same moves apart.
+ */
+path: number[]; 
+/**
+ * The position's absolute half-move count, as a tree node's `halfMoves`.
+ */
+halfMoves: number; fen: string; 
+/**
+ * The side the chapter is played with.
+ */
+orientation: PersonalColor }
+/**
  * One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
  * with a board part, unless it starts in a game it names), a link to one of the player's games
- * (D8) or recorded puzzles, or a checked move of the board's game or of a game it names.
+ * (D8), recorded puzzles or repertoire places, or a checked move of the board's game or of a game it names.
  */
 export type PersonalSegment = { type: "text"; text: string } | 
 /**
@@ -5608,6 +5644,10 @@ export type PersonalSegment = { type: "text"; text: string } |
  * A recorded ChessRiddle puzzle (`puzzle_records.rs`).
  */
 { type: "puzzle"; puzzle: PersonalPuzzleLink } | 
+/**
+ * A file, chapter or position of the player's repertoire (`repertoire_links.rs`).
+ */
+{ type: "repertoire"; link: PersonalRepertoireLink } | 
 /**
  * A move of a game that its main line confirms (`personal_game_moves.rs`).
  */
@@ -5647,7 +5687,12 @@ export type PersonalToolCall =
 /**
  * Puts own games, by their 12-character identifiers, at the front of the background review.
  */
-{ kind: "requestReviews"; games: string[] }
+{ kind: "requestReviews"; games: string[] } | 
+/**
+ * What the repertoire codes of a finished answer name (`repertoire_links.rs`). Asked by the
+ * turn itself, never by the model.
+ */
+{ kind: "repertoireLinks"; codes: string[] }
 /**
  * Emitted to the same window when native code stops waiting for a call.
  */
@@ -5659,7 +5704,11 @@ export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | 
 /**
  * The renderer's answer to one call.
  */
-export type PersonalToolOutcome = { kind: "ok"; text: string } | { kind: "error"; code: PersonalToolErrorCode }
+export type PersonalToolOutcome = { kind: "ok"; text: string } | 
+/**
+ * The answer to [`PersonalToolCall::RepertoireLinks`]; a code that names nothing is left out.
+ */
+{ kind: "repertoireLinks"; links: ResolvedRepertoireLink[] } | { kind: "error"; code: PersonalToolErrorCode }
 /**
  * Emitted to the window that started the turn.
  */
@@ -6346,6 +6395,10 @@ export type ReportPosition = { best: BestMoves[]; terminal: ReportTerminal | nul
  * library. Stalemate and insufficient material are both draws.
  */
 export type ReportTerminal = "checkmate" | "draw"
+/**
+ * What one code names.
+ */
+export type ResolvedRepertoireLink = { code: string; link: PersonalRepertoireLink }
 export type RestoreOutcome = "restored" | 
 /**
  * The current state could not be saved as a version first; nothing changed. The renderer

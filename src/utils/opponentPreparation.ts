@@ -21,6 +21,7 @@ import {
     refreshRepertoireIndex,
     indexedRepertoireColor,
 } from "@/state/repertoireIndex";
+import { movesToNode } from "@/utils/coach/repertoireLinks";
 import { latestGameYear } from "@/utils/gameYears";
 import { type LineTitle, lineTitleOf } from "@/utils/lineTitle";
 import { dateOrderKey } from "@/utils/pgnDate";
@@ -256,25 +257,6 @@ function shownPlace(graph: PreparationGraph, place: GraphOccurrence, group: Move
             ? movesToNode(chapter.nodes, place.nodeIndex)
             : pathThrough(graph, node.boardState, group)),
     };
-}
-
-type MovesFromRoot = { moves: string[]; startHalfMoves: number };
-
-export function movesToNode(
-    nodes: readonly RepertoireChapterNode[],
-    nodeIndex: number,
-): MovesFromRoot {
-    const reversed: string[] = [];
-    let current = nodeIndex;
-    let startHalfMoves = nodes[nodeIndex].halfMoves;
-    while (current >= 0) {
-        const node = nodes[current];
-        if (node.san !== null) reversed.push(node.san);
-        startHalfMoves = node.halfMoves;
-        current = node.parent;
-    }
-    reversed.reverse();
-    return { moves: reversed, startHalfMoves };
 }
 
 type Ranked = {

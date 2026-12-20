@@ -52,7 +52,7 @@ use super::{
     personal_tools::{self, copyable_messages, PersonalTools},
     picture_lessons::{self, PictureLessonTools},
     practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
-    prompt, puzzle_records,
+    prompt, puzzle_records, repertoire_links,
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
     scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
@@ -2102,6 +2102,22 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let segments = match puzzle_records::link_puzzles(
         segments,
         context.practice_sessions.as_ref(),
+        turn_id,
+        cancellation,
+    )
+    .await
+    {
+        Ok(segments) => segments,
+        Err(personal_game_links::LinkingCancelled) => {
+            return TurnOutcome::Failed {
+                error: CoachError::Cancelled,
+                text,
+            }
+        }
+    };
+    let segments = match repertoire_links::link_repertoire(
+        segments,
+        context.tool_bridge.as_ref(),
         turn_id,
         cancellation,
     )
@@ -10368,6 +10384,64 @@ pub(crate) mod tests {
         assert!(requests.pending_calls().is_empty());
         let first = user_text(seen[0].last().unwrap()).to_owned();
         assert!(first.contains("Overview of the player's repertoire and practice: not available"));
+    }
+
+    /// A finished answer's repertoire codes go to the window that asked: what it names is a link, the
+    /// rest is not shown, and the answer's text keeps every mark for the next question.
+    #[tokio::test]
+    async fn a_turn_links_the_repertoire_places_its_window_names() {
+        use crate::coach::{
+            personal_bridge::{BridgeFailure, PersonalToolCall, PersonalToolOutcome},
+            repertoire_links::{PersonalRepertoireLink, ResolvedRepertoireLink},
+        };
+        struct Window;
+        #[async_trait::async_trait]
+        impl PersonalToolBridge for Window {
+            async fn ask(
+                &self,
+                call: PersonalToolCall,
+                _cancellation: &CancellationToken,
+            ) -> Result<PersonalToolOutcome, BridgeFailure> {
+                let PersonalToolCall::RepertoireLinks { codes } = call else {
+                    return Err(BridgeFailure::Unavailable);
+                };
+                assert_eq!(codes, ["k3f9", "zzzz"]);
+                Ok(PersonalToolOutcome::RepertoireLinks {
+                    links: vec![ResolvedRepertoireLink {
+                        code: "k3f9".into(),
+                        link: dutch(),
+                    }],
+                })
+            }
+        }
+        fn dutch() -> PersonalRepertoireLink {
+            PersonalRepertoireLink {
+                file_key: "file-1".into(),
+                file_name: "Dutch".into(),
+                chapter: None,
+            }
+        }
+        let mut talk = Talk::new();
+        talk.tool_bridge = Some(Arc::new(Window));
+        let written = "See your Dutch file [[rep:k3f9]], not [[rep:zzzz]]this.";
+        let backend = ScriptedBackend::new(vec![answer(written)]);
+        let request = page_request("What do I play against 1. d4?");
+        let TurnOutcome::Completed(answered) = talk.turn(&backend, &request, None).await else {
+            panic!("the turn failed");
+        };
+        assert_eq!(answered.text, written);
+        assert_eq!(
+            answered.segments,
+            [
+                PersonalSegment::Text {
+                    text: "See your Dutch file ".into()
+                },
+                PersonalSegment::Repertoire { link: dutch() },
+                PersonalSegment::Text {
+                    text: ", not this.".into()
+                },
+            ]
+        );
     }
 
     /// Step 19, E: a driven turn's `save_background` saves that turn's question (the turn wires

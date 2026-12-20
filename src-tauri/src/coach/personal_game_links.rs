@@ -21,6 +21,7 @@ use super::{
     answer_games::{AnswerGames, PersonalAnswerGame},
     brackets::{self, Bracket},
     puzzle_records::PersonalPuzzleLink,
+    repertoire_links::PersonalRepertoireLink,
     review_cache::{normalized_game_id, ReviewCache, ReviewCacheError, MAX_GAME_LINK_IDS},
 };
 
@@ -79,7 +80,7 @@ pub(crate) struct PersonalGameLink {
 
 /// One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
 /// with a board part, unless it starts in a game it names), a link to one of the player's games
-/// (D8) or recorded puzzles, or a checked move of the board's game or of a game it names.
+/// (D8), recorded puzzles or repertoire places, or a checked move of the board's game or of a game it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum PersonalSegment {
@@ -108,6 +109,10 @@ pub(crate) enum PersonalSegment {
     /// A recorded ChessRiddle puzzle (`puzzle_records.rs`).
     Puzzle {
         puzzle: PersonalPuzzleLink,
+    },
+    /// A file, chapter or position of the player's repertoire (`repertoire_links.rs`).
+    Repertoire {
+        link: PersonalRepertoireLink,
     },
     /// A move of a game that its main line confirms (`personal_game_moves.rs`).
     #[serde(rename_all = "camelCase")]

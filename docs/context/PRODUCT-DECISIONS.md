@@ -2021,3 +2021,12 @@ finding ids and date.
 - **Ruled out:** Sending everything: Studio adds the totals up before the Coach sees them, a Streak run ends with a mistake by design, and an unrated Duel is the player's own way to say that it does not count.
 - **Decided by the implementing session (not Felix's words):** the updated notice is accepted once more per connection; the Arena's name, rank and opponents are not sent. Technical record: `d-20261220-16`.
 - **Date:** 2026-12-20.
+
+## 2026-12-20 — The Coach links into the repertoire
+
+- **Question:** Felix's Coach suggested clickable repertoire links. What should a link open, and what may it never do?
+- **Choice (Felix, 2026-12-20, accepting the recommendation):** An answer can link to a repertoire file, a chapter or the exact position under discussion. A position opens the original chapter, not the combined tree, in a tab of its own with the chapter's arrows, squares and comments; the game on the board stays as it is. A place that is gone or could mean several is said and opens nothing. No identifiers are written into the PGN files.
+- **Felix's words (verbatim, 2026-12-20):** "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Opening the combined tree for a position, as "Show in repertoire" in the Insights usually does: the link names one chapter.
+- **Decided by the implementing session (not Felix's words):** the link shows file, chapter and move with a book icon and previews the position on hover, without arrows; a file link opens the combined tree; the Coach names chapters by White and Black like the rest of the app. Technical record: `d-20261220-17`.
+- **Date:** 2026-12-20.

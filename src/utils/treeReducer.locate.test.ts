@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { createTreeStore } from "@/state/store/tree";
 import {
     defaultTree,
@@ -6,6 +6,8 @@ import {
     getNodeAtPath,
     locateBoardState,
     locatePositionAt,
+    pathOfSanLine,
+    type TreeNode,
 } from "@/utils/treeReducer";
 
 /** Where a line that starts from `fen` can go in the tree now, as the Coach's insert asks it. */
@@ -135,4 +137,36 @@ test("a position is found at the half-move asked for, on the main line before a 
     expect(locatePositionAt(root, getNodeAtPath(root, variation).fen, 5)).toEqual(variation);
     expect(locatePositionAt(root, root.fen, 2)).toBeNull();
     expect(locatePositionAt(root, root.fen, -1)).toBeNull();
+});
+
+describe("pathOfSanLine", () => {
+    const node = (san: string | null, children: TreeNode[] = []): TreeNode => ({
+        ...defaultTree().root,
+        san,
+        children,
+    });
+    const root = node(null, [
+        node("d4", [node("d5")]),
+        node("e4", [node("e5"), node("e5"), node("e5")]),
+        node("d4", [node("f5"), node("d5")]),
+    ]);
+
+    test("follows the moves, also past a first move held twice that does not go on", () => {
+        expect(pathOfSanLine(root, [])).toEqual([]);
+        expect(pathOfSanLine(root, ["e4"])).toEqual([1]);
+        expect(pathOfSanLine(root, ["d4", "f5"])).toEqual([2, 0]);
+        expect(pathOfSanLine(root, ["d4", "c5"])).toBeNull();
+    });
+
+    test("takes the preferred one of two places with the same moves while it plays them", () => {
+        expect(pathOfSanLine(root, ["d4", "d5"])).toEqual([0, 0]);
+        expect(pathOfSanLine(root, ["d4", "d5"], [2, 1])).toEqual([2, 1]);
+        expect(pathOfSanLine(root, ["d4", "d5"], [1, 0])).toEqual([0, 0]);
+        expect(pathOfSanLine(root, ["d4", "d5"], [2, 0])).toEqual([2, 1]);
+        expect(pathOfSanLine(root, ["e4", "e5"], [1, 2])).toEqual([1, 2]);
+    });
+
+    test("drops the preferred path below a move that left it", () => {
+        expect(pathOfSanLine(root, ["e4", "e5"], [0, 1])).toEqual([1, 0]);
+    });
 });

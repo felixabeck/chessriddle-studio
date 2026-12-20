@@ -3,10 +3,9 @@ import { type FocusLanding, fileWorkspaceAtom } from "@/state/atoms";
 import {
     type IndexedRepertoireFile,
     type RepertoireSnapshot,
-    readRepertoireIndex,
-    refreshRepertoireIndex,
     indexedRepertoireColor,
 } from "@/state/repertoireIndex";
+import { settledRepertoire } from "@/state/settledRepertoire";
 import { openFile } from "@/utils/openFile";
 import {
     activateOrOpenTab,
@@ -105,11 +104,8 @@ export async function openDepartureInRepertoire(
 
     const workspace = deps.store.get(fileWorkspaceAtom);
     if (workspace === null) return { status: "not-in-repertoire", partial: false };
-    // Never rejects; a failed listing marks the index partial.
-    await refreshRepertoireIndex(workspace);
+    const snapshot = await settledRepertoire(workspace);
     if (signal?.aborted) return { status: "cancelled" };
-    const snapshot = readRepertoireIndex(workspace);
-    // Another refresh started meanwhile: the index is not settled, so not-found is not known.
     if (snapshot === null) return { status: "not-in-repertoire", partial: true };
 
     const position = findRepertoirePosition(

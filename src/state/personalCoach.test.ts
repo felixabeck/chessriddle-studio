@@ -297,8 +297,14 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
         });
     });
 
+    const repertoire: PersonalSegment = {
+        type: "repertoire",
+        link: { fileKey: "f", fileName: "Dutch", chapter: null },
+    };
+
     test("an answer with every mark the native side allows keeps its parts", () => {
-        // 80 lines, 80 moves of the game and 60 game links, with prose before, between and after.
+        // 80 lines, 80 moves of the game, 60 game, 12 puzzle and 12 repertoire links, with prose
+        // before, between and after.
         const marks: PersonalSegment[] = [
             ...Array<PersonalSegment>(80).fill({
                 type: "line",
@@ -314,6 +320,11 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
                 fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
             }),
             ...Array<PersonalSegment>(60).fill({ type: "game", game }),
+            ...Array<PersonalSegment>(12).fill({
+                type: "puzzle",
+                puzzle: { session: "s", attempt: 1, puzzleId: 1 },
+            }),
+            ...Array<PersonalSegment>(12).fill(repertoire),
         ];
         const prose: PersonalSegment = { type: "text", text: " " };
         const segments = [prose, ...marks.flatMap((mark) => [mark, prose])];
@@ -322,6 +333,18 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
             messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
         }).messages;
         expect(kept).toMatchObject({ segments });
+    });
+
+    test("an answer over the segment bound loses its repertoire links and adds no words for them", () => {
+        const segments: PersonalSegment[] = Array.from({ length: 501 }, (_, index) =>
+            index % 2 === 0 ? { type: "text", text: "a" } : repertoire,
+        );
+        const [fitted] = boundPersonalConversation({
+            id: "c",
+            messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
+        }).messages;
+        const shown = fitted.role === "assistant" ? fitted.segments : undefined;
+        expect(shown).toEqual([{ type: "text", text: "a".repeat(251) }]);
     });
 
     test("an answer over the segment bound keeps a move of the game as its number and move", () => {

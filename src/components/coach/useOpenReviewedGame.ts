@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useSetAtom, useStore as useJotaiStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { GameNote, GameNoteTakeaway } from "@/bindings";
+import type { GameNote, GameNoteTakeaway, PersonalRepertoireLink } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { addRecentFileAtom, backgroundReviewTriggerAtom, tabsAtom } from "@/state/atoms";
 import { resolveSourceDatabase } from "@/utils/coach/gameSources";
@@ -12,6 +12,7 @@ import {
     openDepartureInRepertoire,
 } from "./openDepartureInRepertoire";
 import { openGameNoteOnBoard } from "./openGameNote";
+import { openRepertoireLink, repertoireLinkKey } from "./openRepertoireLink";
 import {
     type OpenReviewedGameDeps,
     type OpenReviewedGameResult,
@@ -57,6 +58,11 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
         fileName: string;
     }) => Promise<void>;
     /**
+     * Opens the place of the repertoire a Coach answer links to (`openRepertoireLink`). A place
+     * that is gone, unclear or not known for sure is told as a warning and opens nothing.
+     */
+    openLinkedRepertoire: (link: PersonalRepertoireLink) => Promise<void>;
+    /**
      * Opens a game note on the board: the source game when it still resolves, otherwise a
      * reconstructed main line. Pending UI keys on the note's analysis key.
      */
@@ -69,7 +75,10 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
         target: ReviewedGameTarget,
         onShown?: OnShown,
     ) => Promise<OpenReviewedGameResult | null>;
-    /** `reviewedGameKey` of the game being opened, or a note's analysis key, or `null`. */
+    /**
+     * `reviewedGameKey` of the game being opened, `repertoireLinkKey` of a repertoire link, a
+     * note's analysis key, or `null`.
+     */
     openingKey: string | null;
 } {
     const { t } = useTranslation();
@@ -213,6 +222,25 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
         [run],
     );
 
+    const openLinkedRepertoire = useCallback(
+        (link: PersonalRepertoireLink) =>
+            withOpenDeps(repertoireLinkKey(link), async (deps) => {
+                const outcome = await openRepertoireLink(link, deps);
+                if (deps.signal?.aborted) return;
+                const warn = (message: string) => notifications.show({ color: "warning", message });
+                if (outcome.status === "gone") {
+                    warn(t("PersonalCoach.RepertoireLink.Gone"));
+                } else if (outcome.status === "ambiguous") {
+                    warn(t("PersonalCoach.RepertoireLink.Ambiguous"));
+                } else if (outcome.status === "incomplete") {
+                    warn(t("Board.Analysis.Report.RepertoireIncomplete"));
+                } else if (outcome.status === "failed") {
+                    notifyUnlessCancelled(t("PersonalCoach.RepertoireLink.Failed"), outcome.error);
+                }
+            }),
+        [t, withOpenDeps],
+    );
+
     const openNote = useCallback(
         (note: GameNote, takeaway?: GameNoteTakeaway) =>
             withOpenDeps(note.analysisKey, (deps) =>
@@ -226,5 +254,5 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
         [addRecentFile, t, withOpenDeps],
     );
 
-    return { open, openResult, openInRepertoire, openNote, openingKey };
+    return { open, openResult, openInRepertoire, openLinkedRepertoire, openNote, openingKey };
 }

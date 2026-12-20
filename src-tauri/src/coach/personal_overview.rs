@@ -9,7 +9,7 @@ use specta::Type;
 use super::{error::CoachError, prompt};
 
 /// Most bytes of the overview's text.
-pub(crate) const MAX_OVERVIEW_BYTES: usize = 4 * 1024;
+pub(crate) const MAX_OVERVIEW_BYTES: usize = 6 * 1024;
 
 /// Why the renderer could not build the overview. A practice deck that cannot be read is named
 /// inside the overview's text instead, beside its file.

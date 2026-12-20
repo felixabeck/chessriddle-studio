@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, FileWorkspaceHandle, PersonalToolCall } from "@/bindings";
 import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
 import type { IndexedRepertoireChapter, RepertoireSnapshot } from "@/state/repertoireIndex";
+import { repertoireMark } from "@/utils/coach/repertoireLinks";
 import { getBoardState } from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({
@@ -42,8 +43,9 @@ vi.mock("@/utils/db", async (importOriginal) => ({
     getDatabases: mocks.getDatabases,
 }));
 
-const { answerPersonalTool, buildCoachOverview } = await import("./personalToolHandlers");
-const { MAX_TOOL_ANSWER_BYTES } = await import("./personalToolAnswer");
+const { answerPersonalTool, buildCoachOverview, MAX_OVERVIEW_BYTES } =
+    await import("./personalToolHandlers");
+const { fittingLinks, MAX_TOOL_ANSWER_BYTES } = await import("./personalToolAnswer");
 
 const workspace = { id: { id: "ws" }, kind: "fileWorkspace" } as unknown as FileWorkspaceHandle;
 const database: DatabaseHandle = { id: "mega", kind: "database" } as unknown as DatabaseHandle;
@@ -133,8 +135,15 @@ const review = (fen: string, rating: number, at: string) => ({
     entry: JSON.stringify({ fen, rating, review: at }),
 });
 
+/** `text` without the codes that link to its places. */
+const withoutCodes = (text: string) => text.replace(/ \[\[rep:[^\]]+\]\]/g, "");
+
 const textOf = (outcome: Awaited<ReturnType<typeof answerPersonalTool>>) =>
-    outcome.kind === "ok" ? outcome.text : `error ${outcome.code}`;
+    outcome.kind === "ok"
+        ? outcome.text
+        : outcome.kind === "error"
+          ? `error ${outcome.code}`
+          : outcome.kind;
 
 beforeEach(() => {
     vi.resetAllMocks();
@@ -169,19 +178,19 @@ describe("buildCoachOverview", () => {
         expect(overview.kind).toBe("text");
         if (overview.kind !== "text") return;
         expect(overview.partial).toBe(false);
-        expect(overview.text).toContain("White repertoire:");
-        expect(overview.text).toContain("Black repertoire:");
-        expect(overview.text).toContain("· Open Sicilian: 1. e4 c5 2. Nf3 d6 3. d4");
-        expect(overview.text).toContain("· Open game: 1. e4 e5");
-        expect(overview.text).toContain("· From the middlegame: 12... Nf6");
+        expect(withoutCodes(overview.text)).toContain("White repertoire:");
+        expect(withoutCodes(overview.text)).toContain("Black repertoire:");
+        expect(withoutCodes(overview.text)).toContain("· Open Sicilian: 1. e4 c5 2. Nf3 d6 3. d4");
+        expect(withoutCodes(overview.text)).toContain("· Open game: 1. e4 e5");
+        expect(withoutCodes(overview.text)).toContain("· From the middlegame: 12... Nf6");
         // A chapter without event or players is named by its number.
-        expect(overview.text).toContain("· Chapter 4: 1. d4");
+        expect(withoutCodes(overview.text)).toContain("· Chapter 4: 1. d4");
         // Each colour counts only its own chapters' cards; the out-of-scope card is not counted;
         // the due card counts as practised at least once. The file's deck is read once.
-        expect(overview.text).toContain(
+        expect(withoutCodes(overview.text)).toContain(
             '"Sicilian.pgn": 2 chapter(s), 7 positions; practice: 1 due, 2 practised at least once, 0 never practised',
         );
-        expect(overview.text).toContain(
+        expect(withoutCodes(overview.text)).toContain(
             '"Sicilian.pgn": 2 chapter(s), 5 positions; practice: 0 due, 0 practised at least once, 1 never practised',
         );
         expect(mocks.readPracticeDeckPositions).toHaveBeenCalledExactlyOnceWith({
@@ -204,11 +213,13 @@ describe("buildCoachOverview", () => {
         const overview = await buildCoachOverview(workspace);
         if (overview.kind !== "text") throw new Error(overview.kind);
         // 11 positions of the first game (start included) and one more of the second.
-        expect(overview.text).toContain('"Sicilian.pgn": 3 chapter(s), 12 positions;');
-        expect(overview.text).toContain("· Najdorf: 1. e4 c5");
-        expect(overview.text).not.toContain("Najdorf again");
+        expect(withoutCodes(overview.text)).toContain(
+            '"Sicilian.pgn": 3 chapter(s), 12 positions;',
+        );
+        expect(withoutCodes(overview.text)).toContain("· Najdorf: 1. e4 c5");
+        expect(withoutCodes(overview.text)).not.toContain("Najdorf again");
         // A main line reaching a new position is listed.
-        expect(overview.text).toContain("· English Attack:");
+        expect(withoutCodes(overview.text)).toContain("· English Attack:");
     });
 
     test("a line already listed under a name keeps a later chapter's same main line out", async () => {
@@ -220,8 +231,8 @@ describe("buildCoachOverview", () => {
         );
         const overview = await buildCoachOverview(workspace);
         if (overview.kind !== "text") throw new Error(overview.kind);
-        expect(overview.text).toContain("· Sicilian: 1. e4 c5");
-        expect(overview.text).not.toContain("Plain Sicilian");
+        expect(withoutCodes(overview.text)).toContain("· Sicilian: 1. e4 c5");
+        expect(withoutCodes(overview.text)).not.toContain("Plain Sicilian");
     });
 
     test("a name not listed again does not keep out a main line its moves reach", async () => {
@@ -235,9 +246,9 @@ describe("buildCoachOverview", () => {
         );
         const overview = await buildCoachOverview(workspace);
         if (overview.kind !== "text") throw new Error(overview.kind);
-        expect(overview.text.match(/· Reti:/g)).toHaveLength(1);
+        expect(withoutCodes(overview.text).match(/· Reti:/g)).toHaveLength(1);
         // 1. c4 d5 was reached only by the line not listed: the English is listed.
-        expect(overview.text).toContain("· English: 1. c4 d5");
+        expect(withoutCodes(overview.text)).toContain("· English: 1. c4 d5");
     });
 
     test("a named position held by two games is listed once", async () => {
@@ -249,8 +260,8 @@ describe("buildCoachOverview", () => {
         );
         const overview = await buildCoachOverview(workspace);
         if (overview.kind !== "text") throw new Error(overview.kind);
-        expect(overview.text.match(/· Sicilian:/g)).toHaveLength(1);
-        expect(overview.text).toContain('"Sicilian.pgn": 2 chapter(s), 5 positions;');
+        expect(withoutCodes(overview.text).match(/· Sicilian:/g)).toHaveLength(1);
+        expect(withoutCodes(overview.text)).toContain('"Sicilian.pgn": 2 chapter(s), 5 positions;');
     });
 
     test("a chapter without a colour is listed with its repertoire's colour (f-20261212-08, O2)", async () => {
@@ -263,9 +274,9 @@ describe("buildCoachOverview", () => {
         );
         const overview = await buildCoachOverview(workspace);
         if (overview.kind !== "text") throw new Error(overview.kind);
-        expect(overview.text).toContain("Black repertoire:");
-        expect(overview.text).toContain("· Uncoloured: 1. c4 e5");
-        expect(overview.text).not.toContain("White repertoire:");
+        expect(withoutCodes(overview.text)).toContain("Black repertoire:");
+        expect(withoutCodes(overview.text)).toContain("· Uncoloured: 1. c4 e5");
+        expect(withoutCodes(overview.text)).not.toContain("White repertoire:");
     });
 
     test("names a file whose practice could not be read and strips control characters", async () => {
@@ -276,7 +287,7 @@ describe("buildCoachOverview", () => {
         const overview = await buildCoachOverview(workspace);
         const text = overview.kind === "text" ? overview.text : "";
         expect(text).toContain("the file's practice could not be read");
-        expect(text).toContain("· Line one two: 1. e4");
+        expect(withoutCodes(text)).toContain("· Line one two: 1. e4");
         expect([...text].some((char) => char !== "\n" && char.charCodeAt(0) < 0x20)).toBe(false);
     });
 
@@ -290,10 +301,12 @@ describe("buildCoachOverview", () => {
             ),
         );
         const overview = await buildCoachOverview(workspace);
-        expect(overview.kind === "text" && overview.partial).toBe(true);
-        expect(
-            overview.kind === "text" && new TextEncoder().encode(overview.text).length,
-        ).toBeLessThanOrEqual(4096);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        expect(overview.partial).toBe(true);
+        const bytes = new TextEncoder().encode(overview.text).length;
+        expect(bytes).toBeLessThanOrEqual(MAX_OVERVIEW_BYTES);
+        // The next line, shorter than 128 bytes, would not fit.
+        expect(bytes).toBeGreaterThan(MAX_OVERVIEW_BYTES - 128);
 
         expect(await buildCoachOverview(null)).toEqual({ kind: "none" });
         mocks.readRepertoireIndex.mockReturnValue({
@@ -328,6 +341,113 @@ describe("buildCoachOverview", () => {
     });
 });
 
+describe("links into the repertoire", () => {
+    const store = () => {
+        const atoms = createStore();
+        atoms.set(fileWorkspaceAtom, workspace);
+        return atoms;
+    };
+    const resolve = (codes: string[], atoms = store()) =>
+        answerPersonalTool(atoms, { kind: "repertoireLinks", codes }, new AbortController().signal);
+    const codesIn = (text: string) =>
+        [...text.matchAll(/\[\[rep:([^\]]+)\]\]/g)].map(([, code]) => code);
+
+    test("the overview's codes name its files and chapters", async () => {
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([
+                chapter(0, ["e4", "c5"], { white: "Sicilian", black: "Main", event: "done" }),
+                chapter(1, ["d4"], { white: "Queen's pawn", event: "done" }),
+            ]),
+        );
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        const outcome = await resolve(codesIn(overview.text));
+        if (outcome.kind !== "repertoireLinks") throw new Error(outcome.kind);
+        expect(outcome.links.map(({ link }) => [link.fileName, link.chapter?.title])).toEqual([
+            ["Sicilian.pgn", undefined],
+            ["Sicilian.pgn", "Sicilian – Main"],
+            ["Sicilian.pgn", "Queen's pawn"],
+        ]);
+    });
+
+    test("a position's code gives what the link shows and opens; an unknown one is left out", async () => {
+        const dutch = chapter(4, ["d4", "f5", "g3"], { white: "1.d4", orientation: "black" });
+        mocks.readRepertoireIndex.mockReturnValue(snapshot([dutch]));
+        const [code] = codesIn(repertoireMark("file-1", dutch, 2));
+        expect(await resolve(["zzzz", code, `${code}x`])).toEqual({
+            kind: "repertoireLinks",
+            links: [
+                {
+                    code,
+                    link: {
+                        fileKey: "file-1",
+                        fileName: "Sicilian.pgn",
+                        chapter: {
+                            number: 5,
+                            title: "1.d4",
+                            line: ["d4", "f5"],
+                            path: [0, 0],
+                            halfMoves: 2,
+                            fen: "rnbqkbnr/ppppp1pp/8/5p2/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+                            orientation: "black",
+                        },
+                    },
+                },
+            ],
+        });
+    });
+
+    test("the position after a White move keeps White's move number", async () => {
+        const dutch = chapter(0, ["d4", "f5"], { white: "1.d4" });
+        mocks.readRepertoireIndex.mockReturnValue(snapshot([dutch]));
+        const outcome = await resolve(codesIn(repertoireMark("file-1", dutch, 1)));
+        if (outcome.kind !== "repertoireLinks") throw new Error(outcome.kind);
+        expect(outcome.links[0].link.chapter?.fen).toMatch(/ b KQkq - 0 1$/);
+    });
+
+    test("links over the native bound are left out from the end", async () => {
+        const wide = chapter(0, ["e4"], { white: "x".repeat(15_000) });
+        mocks.readRepertoireIndex.mockReturnValue(snapshot([wide]));
+        const codes = [0, 1].map((node) => codesIn(repertoireMark("file-1", wide, node))[0]);
+        const outcome = await resolve(codes);
+        if (outcome.kind !== "repertoireLinks") throw new Error(outcome.kind);
+        expect(outcome.links.map(({ code }) => code)).toEqual([codes[0]]);
+        expect(JSON.stringify(outcome.links).length).toBeLessThanOrEqual(MAX_TOOL_ANSWER_BYTES);
+    });
+
+    test("links that fill the bound exactly are kept, one byte more is not", () => {
+        const link = (code: string, fileName: string) => ({
+            code,
+            link: { fileKey: "f", fileName, chapter: null },
+        });
+        const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+        // "ä" takes two bytes.
+        const first = link("aaaa", "ä".repeat(5_000));
+        const room = MAX_TOOL_ANSWER_BYTES - size([first, link("bbbb", "")]);
+        const full = [first, link("bbbb", "x".repeat(room))];
+        expect(size(full)).toBe(MAX_TOOL_ANSWER_BYTES);
+        expect(fittingLinks(full)).toEqual(full);
+        expect(fittingLinks([first, link("bbbb", "x".repeat(room + 1))])).toEqual([first]);
+    });
+
+    test("without a library or a settled index nothing is resolved", async () => {
+        expect(await resolve(["zzzz"], createStore())).toEqual({
+            kind: "error",
+            code: "noRepertoire",
+        });
+        const unavailable = { kind: "error", code: "unavailable" };
+        mocks.readRepertoireIndex.mockReturnValue(null);
+        expect(await resolve(["zzzz"])).toEqual(unavailable);
+        // A listing that failed is no empty repertoire.
+        mocks.readRepertoireIndex.mockReturnValue({
+            files: [],
+            partial: true,
+            partialReason: "listing-failed",
+        });
+        expect(await resolve(["zzzz"])).toEqual(unavailable);
+    });
+});
+
 describe("answerPersonalTool", () => {
     const atoms = () => {
         const store = createStore();
@@ -354,7 +474,7 @@ describe("answerPersonalTool", () => {
         );
         expect(mocks.repertoireContextWith).toHaveBeenCalledWith(
             fens[2],
-            expect.objectContaining({ color: "white", lineEnds: true, chapterTitles: true }),
+            expect.objectContaining({ color: "white", lineEnds: true }),
         );
         expect(textOf(outcome)).toContain(
             '"Sicilian.pgn": this position is a practice card (due, 3 reviews, 1 lapses)',
@@ -661,7 +781,7 @@ describe("answerPersonalTool", () => {
             workspaceKey: "file-1",
             file: { name: "Sicilian.pgn" },
             chapter: 0,
-            chapterTitle: { name: "Najdorf" },
+            chapterTitle: { name: "Najdorf", idea: "6. Bg5" },
             path: [0, 0],
             boardState: getBoardState(practised[2]),
             moves: ["e4", "c5"],
@@ -708,7 +828,7 @@ describe("answerPersonalTool", () => {
             ),
         );
         expect(text).toContain(
-            '"Sicilian.pgn", Najdorf: 1. e4 c5 — chance 42 %, 7 games, last 2025; practice card: never practised',
+            '"Sicilian.pgn", Najdorf – 6. Bg5: 1. e4 c5 — chance 42 %, 7 games, last 2025; practice card: never practised',
         );
         expect(text).toContain("after 1. e4 c5: c3 — chance 10 %, 2 games");
         expect(text).toContain("chance below 1 %, 30 games");

@@ -1,6 +1,7 @@
 use std::sync::Mutex as StdMutex;
 
 use super::*;
+use crate::coach::repertoire_links::PersonalRepertoireLink;
 use crate::{
     coach::personal_databases::{validate_lookup, LookupDatabaseInput, PersonalLookupInput},
     infra::path_authority::PathRef,
@@ -65,6 +66,30 @@ fn an_oversized_answer_ends_the_call_as_unavailable_and_the_bound_refuses_more()
             code: PersonalToolErrorCode::Unavailable
         }
     );
+
+    // Links are bounded together, by their JSON.
+    let links = |title: usize| PersonalToolOutcome::RepertoireLinks {
+        links: vec![ResolvedRepertoireLink {
+            code: "ab12".into(),
+            link: PersonalRepertoireLink {
+                file_key: "file".into(),
+                file_name: "x".repeat(title),
+                chapter: None,
+            },
+        }],
+    };
+    let (call, mut receiver, _guard) = requests.register("main", "t").unwrap();
+    assert_eq!(
+        requests.answer("main", "t", &call, links(MAX_TOOL_ANSWER_BYTES)),
+        Err(CoachError::InvalidInput)
+    );
+    assert!(matches!(
+        receiver.try_recv().unwrap(),
+        PersonalToolOutcome::Error { .. }
+    ));
+    let (call, mut receiver, _guard) = requests.register("main", "t").unwrap();
+    assert_eq!(requests.answer("main", "t", &call, links(10)), Ok(()));
+    assert_eq!(receiver.try_recv().unwrap(), links(10));
 
     let held: Vec<_> = (0..MAX_PENDING_REQUESTS)
         .map(|_| requests.register("main", "t").unwrap())
@@ -401,6 +426,11 @@ async fn failures_reach_the_model_as_codes_and_a_cancelled_turn_ends() {
             Ok(PersonalToolOutcome::Error {
                 code: PersonalToolErrorCode::Unavailable,
             }),
+            "unavailable",
+        ),
+        // Links answer a finished answer's codes, never a tool the model calls.
+        (
+            Ok(PersonalToolOutcome::RepertoireLinks { links: Vec::new() }),
             "unavailable",
         ),
         (Err(BridgeFailure::TooSlow), "tooSlow"),

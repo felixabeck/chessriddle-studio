@@ -211,8 +211,8 @@ export type PersonalBoardAnswerFields = {
 
 /**
  * The most segments an answer keeps; one with more keeps its words only. Room for all the native
- * side marks in one answer (80 lines, 80 moves of the game, 60 game links, 12 puzzle links) with prose
- * around each.
+ * side marks in one answer (80 lines, 80 moves of the game, 60 game links, 12 puzzle links, 12
+ * repertoire links) with prose around each.
  */
 export const MAX_PERSONAL_SEGMENTS = 500;
 
@@ -452,6 +452,7 @@ function segmentWords(segment: PersonalSegment): string {
             );
         case "game":
         case "puzzle":
+        case "repertoire":
             return "";
         case "gameMove":
             return `${formatMoveNumber(segment.halfMoves)}${segment.san}`;

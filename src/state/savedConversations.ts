@@ -73,6 +73,24 @@ const segmentSchema = z.discriminatedUnion("type", [
         puzzle: z.object({ session: z.string(), attempt: z.number(), puzzleId: z.number() }),
     }),
     z.object({
+        type: z.literal("repertoire"),
+        link: z.object({
+            fileKey: z.string(),
+            fileName: z.string(),
+            chapter: z
+                .object({
+                    number: z.number(),
+                    title: z.string(),
+                    line: z.array(z.string()),
+                    path: z.array(z.number().int().nonnegative()),
+                    halfMoves: z.number(),
+                    fen: z.string(),
+                    orientation: z.enum(["white", "black"]),
+                })
+                .nullable(),
+        }),
+    }),
+    z.object({
         type: z.literal("gameMove"),
         halfMoves: z.number(),
         san: z.string(),

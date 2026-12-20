@@ -486,7 +486,7 @@ export async function activateOrOpenTab(params: {
 }
 
 /** The open tab, not one that is closing, whose game has `origin`. */
-function openTabOf(store: OpenReviewedGameDeps["store"], origin: GameOrigin): Tab | null {
+export function openTabOf(store: OpenReviewedGameDeps["store"], origin: GameOrigin): Tab | null {
     const closing = store.get(closingTabsAtom);
     return (
         store
@@ -503,6 +503,6 @@ function openTabOf(store: OpenReviewedGameDeps["store"], origin: GameOrigin): Ta
  * BoardsPage hydrates from. `null` when there is no cached store and the persisted tree is
  * missing or unreadable (the landing cannot be checked here).
  */
-function currentTreeRootOf(tab: Tab): TreeNode | null {
+export function currentTreeRootOf(tab: Tab): TreeNode | null {
     return currentTabTreeState(tab)?.root ?? null;
 }

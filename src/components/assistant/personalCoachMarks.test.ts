@@ -1,6 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { MAX_STARTED_MARK_CHARS, streamedSegments, withoutCoachMarks } from "./personalCoachMarks";
 
+test("a repertoire mark shows nothing until the answer is finished", () => {
+    expect(withoutCoachMarks("See chapter 5 [[rep:k3f9:5:17:x7q2]].")).toBe("See chapter 5 .");
+    expect(streamedSegments("See chapter 5 [[rep:k3f9:5")).toEqual([
+        { type: "text", text: "See chapter 5 " },
+    ]);
+});
+
 describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
     test("removes complete game marks and the brackets around everything else", () => {
         expect(

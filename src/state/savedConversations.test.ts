@@ -222,6 +222,26 @@ describe("the stored projection", () => {
                     puzzle: { session: "run-1", attempt: 4, puzzleId: 770261 },
                 },
                 {
+                    type: "repertoire",
+                    link: {
+                        fileKey: "file-1",
+                        fileName: "Dutch",
+                        chapter: {
+                            number: 1,
+                            title: "1.d4",
+                            line: ["d4", "f5"],
+                            path: [0, 0],
+                            halfMoves: 2,
+                            fen: START_FEN,
+                            orientation: "black",
+                        },
+                    },
+                },
+                {
+                    type: "repertoire",
+                    link: { fileKey: "file-1", fileName: "Dutch", chapter: null },
+                },
+                {
                     type: "gameMove",
                     halfMoves: 45,
                     san: "Qb6",
