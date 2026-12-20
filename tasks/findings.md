@@ -35730,3 +35730,18 @@ Handled 2026-12-21 in f7f2dbdb2, option (A) as Felix chose ("do a"): the prepara
 
 Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--update-snapshots=changed`; only `files-detail-menu.png` moved, by the new Training group alone, and the test passes in the container without updating. Proof: the next `Test` run's `e2e (3/3)` job is green.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"551845e79ebcc4ef1ea7cd2635b8e362c915b2923770073647d25dda14e96759","header_sha256":"c5e30af5bd13d0e79963fb9e8bf350903af4546e7d2d09b47529b95c1b97b2b5","header_status":"handled","input_sha256":"84a8594dbfe4e670e75d44e6fe7179d5eefac2b08a6c642cc1a0424f9933c098","kind":"mutation-receipt","operation":"547fca6ee6f2d06e0b39e7a9f586fbb91f08e6d63d2885b3f1b5d7cef28e7783","options":{"section":null},"request_id_sha256":null,"results":["f-20261221-01"],"target":"f-20261221-01","v":1} -->
+
+---
+
+## 2026-12-20 — filed through the inbox spool
+
+### Setting a game's event can move another game of that name to a new event row
+
+* **ID:** f-20261220-08 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.5), 2026-12-20, review of the Coach's details undo (build coach-full-access, agy root-cause lens)
+* **Where:** `src-tauri/src/db/ops.rs`, `find_or_create_event_edition`; `src-tauri/src/db/event_editions.rs`, `plan_name`
+* **Failure scenario:** game B is the only game on event row 1 ("Open", year 2025, dated 2025.09.01). The player sets game A's event to "Open" and A is dated 2025.01.02. The write attaches A to row 1 because it matches name and year; the regrouping then splits A and B into two editions (more than 120 days apart), gives row 1 to the earlier one, A, and moves B to a new row. B's row stamp changes, so an open tab of B reports its game as changed and a pending Coach undo of B answers "changed".
+* **Defect:** observed 2026-12-20 in a disposable test of the details undo, which resolves the event as an edit by hand does: B's EventID went from 6 to 7. The lookup chooses an edition by name and the date's calendar year, while editions are defined by gaps between dates, so the regrouping corrects the attachment by moving whichever game loses the tie.
+* **Next step:** pick the edition by date proximity (the edition whose dates lie within 120 days) in the lookup, or let the regrouping keep a row for the games that held it before the write.
+* **Proof:** a test in `db/event_editions.rs` with the scenario above: B keeps EventID and stamp after A's event is set.
