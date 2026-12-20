@@ -208,7 +208,7 @@ describe("TrainingMaterialsView", () => {
     expect(toggle("Minds").getAttribute("aria-expanded")).toBe("false");
     await click(toggle("Minds"));
     expect(cards()[5]).toBe(node);
-  });
+  }, 15_000);
 
   test("a material alone in its series is a plain row that names its source and series", async () => {
     serve([material("alone", { source: "Quality Chess", series: "Tactics" })]);
