@@ -66,6 +66,8 @@ test("de-DE catalogue never says Spiel or Position for a chess game or position"
         "Engines.Options.UCI_Elo.Description":
             "Die Spielstärke, die die Engine bei aktiver Begrenzung anstrebt.",
         "Engines.Options.UCI_LimitStrength.Label": "Spielstärke auf eine Elo-Zahl begrenzen",
+        "Home.Prepare.PlaysBlack": "Spielt Schwarz",
+        "Home.Prepare.PlaysWhite": "Spielt Weiß",
         "Training.Settings.Categories.Phases": "Spielphase",
         "Coach.Profile.Field.Style": "Spielstil",
         "PersonalCoach.Notice.EveryQuestion.Profile":
