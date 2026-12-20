@@ -35561,3 +35561,20 @@ Removed the dead export `sheetMatchingEnded` from `src/state/trackingSheetImport
 
 Handled 2026-12-20 in cc327e4ae. Mantine's `useFocusTrap` scheduled its focus in timers nothing cancelled. A menu item picked before they ran closed the menu and moved focus to the traded window's name button, then the late timers focused the closing dropdown, which unmounted with the focus. Measured in the e2e container: an instant pick lost focus in 25 of 25 runs. `patches/@mantine__hooks@8.3.14.patch` cancels the pending focus when the trap ends, which covers every menu, popover and dialog. Proof: `src/components/common/mantineFocusTrap.test.tsx` (red before the patch) and an instant trade in `e2e/board-arrange.spec.ts` (25 of 25 green, whole board-arrange project 14 of 14). Reviewed by agy lenses. The repair owner 10414103 had ended without a repair.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b92a97bd6698fcf809bccd78e707d0282c834d0989004c193addaa6dc682c8e3","header_sha256":"abd4ea26efb7c0c737121a72d885bce23d4c6d00dbb8614fc42a5753eb4704f5","header_status":"handled","input_sha256":"d2df2acf4d5c9e7856ba62474b5f7e201f3dff879fc78ffb6cf23864b4725688","kind":"mutation-receipt","operation":"d5e63b07a11e61ee55f4743684b3582f46db9c15c02c1001f232b0ec39aaf9d0","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-14"],"target":"f-20261219-14","v":1} -->
+
+---
+
+## 2026-12-20 — filed through the inbox spool
+
+### The scaled install pop-up picture misses the notation's new Move button behind its corner
+
+* **ID:** f-20261220-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-20, red `e2e (1/3)` on 2cdc8df63 and 9ab552586 (`first-engine-install.spec.ts:75`, project `first-engine-install-scaled`)
+* **CI run:** 50579516612
+* **Repair owner:** 03c4a970-f95a-4a9f-b3b6-194c7ce33be9 on tuxedo-atlas, 2026-12-20T04:57:21Z
+* **Where:** `e2e/first-engine-install.spec.ts-snapshots/analysis-install-stockfish-first-engine-install-scaled.png`
+* **Failure scenario:** every `Test` run fails in that shard, which refuses every push.
+* **Defect:** the notation header's new "Move to second window" button lies behind the pop-up's bottom right corner at 200% text size, so two pixels there differ beyond the threshold. The difference was seen before the push and wrongly left out of the re-recorded pictures.
+* **Next step:** re-record this one picture.
+* **Proof:** the spec fails in the container before and passes after.
