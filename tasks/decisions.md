@@ -21734,3 +21734,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The list shows the games the figures above it count. The opening explorer keeps its own rule (a game without a readable time control counts by its event name, else as classical). Reversal path: drop `siteTimeControls` from the query and the `LastGamesList` property; return `classical` for an unreadable tag.
 * **Decided by:** Claude Code (Opus 5.5), 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7c2dc6717c453769a2c2d3002ec82a6cd8259f52a020145b71a47a66cd40459d","input_sha256":"d07fc06faa08662d59dd8110f3f992dd9d43cb46eb66d9e345aad19a64bc7c58","kind":"mutation-receipt","operation":"3634f48a0e8a43c6dbac1f61f632e76c3add5f3170d954279aaa576911e39608","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-04"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-05 — Which total bundle ceiling do Indonesian, Japanese and Hindi ship with?
+
+* **Question:** Three more languages (the whole interface and 25 Guide topics each) exceed the total ceiling of 4,635,000 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Total 5,042,000 B; Entry 758,000 B and largest lazy 798,000 B stay. Base `4e076e7d5`, built in a detached worktree: 756,579 B Entry, 796,239 B largest lazy (`src/routes/index.lazy.tsx`), 4,633,497 B total; candidate: 756,752 B Entry, 796,403 B largest lazy, 5,037,487 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +173 B Entry, +164 B largest lazy, +403,990 B total; no library was added.
+* **Rejected:** Downloading languages on demand, because the app must be complete offline and the installer grows by about 1 % per language. A language without the Guide, because no language ships half in English.
+* **Reason:** Each catalogue and each set of Guide topics is a chunk of its own that only its own interface loads, so start and navigation do not change for anyone else. Reversal path: take back about 130,000 B for each of these languages that leaves.
+* **Decided by:** Claude Code (Opus 5.5), 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"85107e010eb76642bbca9e2b4a520fc81d2e9cef55bd4f6875fb151beaad9d07","input_sha256":"38713b69876da5088cee46ab301c3344ae2a05c2896f1e509e88276e1e7a8948","kind":"mutation-receipt","operation":"aadd0e6a38f7e0eed4ed401f7f0bcd01987f8281875ffb1e9ac86fd7381c5cac","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-05"],"target":"decisions-ledger","v":1} -->
