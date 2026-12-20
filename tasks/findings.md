@@ -35589,7 +35589,7 @@ Handled 2026-12-20 in cc327e4ae. Mantine's `useFocusTrap` scheduled its focus in
 
 ### A range slider loses the last movement when the handle is released within one frame
 
-* **ID:** f-20261220-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261220-02 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.5) 2026-12-20, post-push CI wait for 4e076e7d5
 * **CI run:** 50607040804 (head 4e076e7d5, job e2e (1/3)). The same test passed on 4da2dad0d, locally on 4e076e7d5 and in 24 repeats, so the failure is intermittent.
@@ -35599,3 +35599,6 @@ Handled 2026-12-20 in cc327e4ae. Mantine's `useFocusTrap` scheduled its focus in
 * **Defect:** `useMove` applies the pending movement on release, but its document listener runs in the bubble phase, after the slider's capture handler has forgotten which handle is held, so the movement is dropped.
 * **Next step:** end the drag in the capture phase, where the document comes before the slider.
 * **Proof:** a component test that moves and releases within one frame.
+
+Handled 2026-12-20 in 37abf2b35 (Claude Opus 5.5, agy lenses). `patches/@mantine__hooks@8.3.14.patch` ends a drag in the document's capture phase, before RangeSlider forgets the held handle. Proof: `src/components/common/EloRangeSlider.test.tsx` moves and releases within one frame by mouse and by finger, red before (2900 instead of 2000), green after.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"66b90b2fafaa9b2dd8e3c7b5710eb5fc9ed02799a4c8f82203c25f42f758730a","header_sha256":"74cefe4b869cf0cd73b620e87fd1f840cfb91bbf1dace85066424f3698d1afb9","header_status":"handled","input_sha256":"7e062331a8c298a1c225a0cfdb106c4620b90e5125425402dafa3967d724f294","kind":"mutation-receipt","operation":"b8e4f196b08d6abce8409c8bacc68760b3d8f34bdfeb7dcca25c2bed7f081ea8","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-02"],"target":"f-20261220-02","v":1} -->
