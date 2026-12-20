@@ -23,6 +23,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - You can now tick several time controls at once on a player's card, for example classical and rapid without blitz and bullet. The same works on your own statistics under Accounts, in Overview and Openings.
 - "Last games" on a player's card follows the filter: it lists the last ten games of the time controls you ticked, and only those of the website you chose.
 - Games whose time control is not given have their own entry, "Not stated". They used to count as classical. Tick both to see them together.
+- Sliders with two handles, such as the period or a rating range, stop exactly where you let go, also when you let go quickly.
 
 ### Languages
 

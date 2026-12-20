@@ -73,6 +73,45 @@ test("updates the dragged thumb live during drag, commits once on release, and c
   expect(maxThumb.getAttribute("aria-valuenow")).toBe("2500");
 });
 
+test.each([
+  ["mouse", "mousedown", "mousemove", "mouseup"],
+  ["finger", "touchstart", "touchmove", "touchend"],
+])(
+  "a handle moved and released by %s over the track within one frame keeps that last movement",
+  async (_, down, move, up) => {
+    const onCommit = vi.fn<(value: [number, number]) => void>();
+    await renderSlider([0, ELO_FILTER_MAX], onCommit);
+    const track = host.querySelector<HTMLElement>(".mantine-RangeSlider-trackContainer")!;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 300, 20),
+    );
+    const pointer = (type: string, clientX: number) => {
+      const point = { clientX, clientY: 10 };
+      if (!type.startsWith("touch")) {
+        track.dispatchEvent(new MouseEvent(type, { bubbles: true, ...point }));
+        return;
+      }
+      const event = new TouchEvent(type, { bubbles: true });
+      for (const list of ["touches", "changedTouches"]) {
+        Object.defineProperty(event, list, { value: [point] });
+      }
+      track.dispatchEvent(event);
+    };
+
+    await act(async () => {
+      pointer(down, 290);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    // No frame passes between the movement and the release.
+    await act(async () => {
+      pointer(move, 200);
+      pointer(up, 200);
+      await vi.runAllTimersAsync();
+    });
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith([0, 2000]);
+  },
+);
+
 test("defaults thumbs to [0, ELO_FILTER_MAX] when value is null", async () => {
   await renderSlider(null, vi.fn());
   const [minThumb, maxThumb] = rangeSliderThumbs(host);

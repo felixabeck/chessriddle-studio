@@ -50,7 +50,7 @@ index 89286a86b49d4f001b2512cd1e002d61a42c0bb8..60339674dc5864d7456e201b4f96da84
    return setRef;
  }
 diff --git a/cjs/use-move/use-move.cjs b/cjs/use-move/use-move.cjs
-index 547aa02fa2e7baf989d66bcbfb2a690bb1ac1dad..af1c5df704fa924cefae3534b154bbea9645a4a3 100644
+index 547aa02fa2e7baf989d66bcbfb2a690bb1ac1dad..4aaa4e8fd030b4b506291d7208480426de8a110d 100644
 --- a/cjs/use-move/use-move.cjs
 +++ b/cjs/use-move/use-move.cjs
 @@ -14,6 +14,7 @@ function useMove(onChange, handlers, dir = "ltr") {
@@ -71,7 +71,7 @@ index 547aa02fa2e7baf989d66bcbfb2a690bb1ac1dad..af1c5df704fa924cefae3534b154bbea
            if (mounted.current && node) {
              node.style.userSelect = "none";
              const rect = node.getBoundingClientRect();
-@@ -42,7 +44,8 @@ function useMove(onChange, handlers, dir = "ltr") {
+@@ -42,19 +44,22 @@ function useMove(onChange, handlers, dir = "ltr") {
                });
              }
            }
@@ -80,8 +80,26 @@ index 547aa02fa2e7baf989d66bcbfb2a690bb1ac1dad..af1c5df704fa924cefae3534b154bbea
 +        frame.current = requestAnimationFrame(() => pendingMove.current?.());
        };
        const bindEvents = () => {
++        // The end is heard in the capture phase: RangeSlider forgets the held handle in its own
++        // capture handler, and the pending move is applied for that handle.
          document.addEventListener("mousemove", onMouseMove);
-@@ -69,6 +72,10 @@ function useMove(onChange, handlers, dir = "ltr") {
+-        document.addEventListener("mouseup", stopScrubbing);
++        document.addEventListener("mouseup", stopScrubbing, true);
+         document.addEventListener("touchmove", onTouchMove, { passive: false });
+-        document.addEventListener("touchend", stopScrubbing);
++        document.addEventListener("touchend", stopScrubbing, true);
+       };
+       const unbindEvents = () => {
+         document.removeEventListener("mousemove", onMouseMove);
+-        document.removeEventListener("mouseup", stopScrubbing);
++        document.removeEventListener("mouseup", stopScrubbing, true);
+         document.removeEventListener("touchmove", onTouchMove);
+-        document.removeEventListener("touchend", stopScrubbing);
++        document.removeEventListener("touchend", stopScrubbing, true);
+       };
+       const startScrubbing = () => {
+         if (!isSliding.current && mounted.current) {
+@@ -69,6 +74,10 @@ function useMove(onChange, handlers, dir = "ltr") {
            isSliding.current = false;
            setActive(false);
            unbindEvents();
@@ -144,7 +162,7 @@ index 4eafec07090cd7bd8eb5217682c8f3f51ab2d42e..f69bb2b2b42b644893210d3d4da99a6c
    return setRef;
  }
 diff --git a/esm/use-move/use-move.mjs b/esm/use-move/use-move.mjs
-index fed7c2ba903310a2141ba53724787fca21ec0e0a..b686f545a91948c9d2ef761e90097af9af70d260 100644
+index fed7c2ba903310a2141ba53724787fca21ec0e0a..2a01db76f4cc14956d8512dd4bf3d92e6ef0cde9 100644
 --- a/esm/use-move/use-move.mjs
 +++ b/esm/use-move/use-move.mjs
 @@ -12,6 +12,7 @@ function useMove(onChange, handlers, dir = "ltr") {
@@ -165,7 +183,7 @@ index fed7c2ba903310a2141ba53724787fca21ec0e0a..b686f545a91948c9d2ef761e90097af9
            if (mounted.current && node) {
              node.style.userSelect = "none";
              const rect = node.getBoundingClientRect();
-@@ -40,7 +42,8 @@ function useMove(onChange, handlers, dir = "ltr") {
+@@ -40,19 +42,22 @@ function useMove(onChange, handlers, dir = "ltr") {
                });
              }
            }
@@ -174,8 +192,26 @@ index fed7c2ba903310a2141ba53724787fca21ec0e0a..b686f545a91948c9d2ef761e90097af9
 +        frame.current = requestAnimationFrame(() => pendingMove.current?.());
        };
        const bindEvents = () => {
++        // The end is heard in the capture phase: RangeSlider forgets the held handle in its own
++        // capture handler, and the pending move is applied for that handle.
          document.addEventListener("mousemove", onMouseMove);
-@@ -67,6 +70,10 @@ function useMove(onChange, handlers, dir = "ltr") {
+-        document.addEventListener("mouseup", stopScrubbing);
++        document.addEventListener("mouseup", stopScrubbing, true);
+         document.addEventListener("touchmove", onTouchMove, { passive: false });
+-        document.addEventListener("touchend", stopScrubbing);
++        document.addEventListener("touchend", stopScrubbing, true);
+       };
+       const unbindEvents = () => {
+         document.removeEventListener("mousemove", onMouseMove);
+-        document.removeEventListener("mouseup", stopScrubbing);
++        document.removeEventListener("mouseup", stopScrubbing, true);
+         document.removeEventListener("touchmove", onTouchMove);
+-        document.removeEventListener("touchend", stopScrubbing);
++        document.removeEventListener("touchend", stopScrubbing, true);
+       };
+       const startScrubbing = () => {
+         if (!isSliding.current && mounted.current) {
+@@ -67,6 +72,10 @@ function useMove(onChange, handlers, dir = "ltr") {
            isSliding.current = false;
            setActive(false);
            unbindEvents();
