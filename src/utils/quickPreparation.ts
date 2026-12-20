@@ -24,8 +24,11 @@ import { countPreparationReference } from "@/utils/preparationReference";
 import { preparationTargets } from "@/utils/preparationRun";
 import { type PreparationStart, startPreparationRun } from "@/utils/startPreparationRun";
 
-/** How long a quick start waits for the general frequencies before it goes without them. */
-export const REFERENCE_WAIT_MS = 3_000;
+/**
+ * How long a quick start waits for the general frequencies. Stored ones answer at once; counting a
+ * repertoire anew in a database of 12 million games took 27 s.
+ */
+export const REFERENCE_WAIT_MS = 1_000;
 
 export type QuickPreparationResult =
     | (PreparationStart & { onlineFailed?: boolean })
@@ -36,25 +39,50 @@ export type QuickPreparationResult =
     /** The database or the opponent's games could not be read. */
     | { kind: "failed"; error: unknown };
 
-/** Counts within the wait, else none; a late or failed count never holds a training back. */
+/** The count of the last start, which may outlive it. At most one runs; the next start replaces it. */
+let lateCount: AbortController | null = null;
+
+/**
+ * The general frequencies, if they come within the wait. A count that takes longer holds nothing
+ * back, but goes on once the training has started: only a finished count is stored, so stopping it
+ * would make every later start wait in vain. `onLate` gets its answer; `stop` ends it.
+ */
 async function referenceWithin(
     files: readonly IndexedRepertoireFile[],
     opponentColor: PreparationColor,
     reference: ReferenceCountsSource | null,
     signal: AbortSignal,
-): Promise<PreparationReference> {
-    if (!reference) return { status: "none" };
-    const timeout = AbortSignal.timeout(REFERENCE_WAIT_MS);
+    onLate: (reference: PreparationReference) => void,
+): Promise<{ reference: PreparationReference; stop: () => void }> {
+    signal.throwIfAborted();
+    lateCount?.abort();
+    const counting = new AbortController();
+    lateCount = counting;
+    const stop = () => counting.abort();
+    if (!reference) return { reference: { status: "none" }, stop };
+    signal.addEventListener("abort", stop, { once: true });
+    const count = countPreparationReference(files, opponentColor, reference, counting.signal);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        return await countPreparationReference(
-            files,
-            opponentColor,
-            reference,
-            AbortSignal.any([signal, timeout]),
-        );
-    } catch {
+        const found = await Promise.race([
+            // It rejects only when it was stopped: with this start, or by a newer one.
+            count.catch(() => null),
+            new Promise<null>((resolve) => {
+                timer = setTimeout(() => resolve(null), REFERENCE_WAIT_MS);
+            }),
+        ]);
         signal.throwIfAborted();
-        return { status: "pending" };
+        if (found) return { reference: found, stop };
+        count.then(
+            (late) => {
+                if (!counting.signal.aborted) onLate(late);
+            },
+            () => undefined,
+        );
+        return { reference: { status: "pending" }, stop };
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
     }
 }
 
@@ -123,24 +151,42 @@ export async function quickPreparation({
             opponentName: opponentShortName(owner.playerName),
             settings,
         });
-        const preparation = withPreparationModel(found, {
-            reference: await referenceWithin(found.files, found.opponentColor, reference, signal),
-        });
+        const counted = await referenceWithin(
+            found.files,
+            found.opponentColor,
+            reference,
+            signal,
+            (late) => {
+                const current = store.get(opponentPreparationAtom);
+                if (current?.id !== found.id || current.reference.status !== "pending") return;
+                store.set(
+                    opponentPreparationAtom,
+                    withPreparationModel(current, { reference: late }),
+                );
+            },
+        );
+        const preparation = withPreparationModel(found, { reference: counted.reference });
         store.set(opponentPreparationAtom, preparation);
         const view = preparationViewForSource(preparation.views, preparation.source);
-        const start = await startPreparationRun({
-            store,
-            owner,
-            settings,
-            targets: preparationTargets(
-                view,
-                preparationSelection(view, preparation.ticks),
-                preparation.scope,
-            ),
-            signal,
-            openTab: () => newTabId,
-        });
-        return { ...start, onlineFailed: onlineFailed || result.onlineFailed };
+        let started = false;
+        try {
+            const start = await startPreparationRun({
+                store,
+                owner,
+                settings,
+                targets: preparationTargets(
+                    view,
+                    preparationSelection(view, preparation.ticks),
+                    preparation.scope,
+                ),
+                signal,
+                openTab: () => newTabId,
+            });
+            started = start.kind === "started";
+            return { ...start, onlineFailed: onlineFailed || result.onlineFailed };
+        } finally {
+            if (!started) counted.stop();
+        }
     } catch (error) {
         if (signal.aborted) return { kind: "cancelled" };
         throw error;

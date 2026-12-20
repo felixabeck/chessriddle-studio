@@ -11,6 +11,15 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach can also be moved from the side panel and stays open in the second window when no game is open. You can drop pictures on it there.
 - You can see the pieces move again when you step through a game. The movement used to lose its start while the rest of the window was still being drawn, so a piece could jump straight to its square. Every movement is now shown in full, and all three speeds of "Piece Animation" are a little slower. If you chose "Slow" because "Normal" was too short to see, try "Normal" again.
 
+### Opponent preparation
+
+- Preparing for an opponent now takes a few clicks. On the New Tab page, "Train openings" has "Prepare for an opponent": enter the name, choose the color and the minutes, and start. The training asks the moves that are most likely to come up against this opponent.
+- The training follows the lines the opponent really plays. Until now, one game from years ago could bring in a whole repertoire file. Now it asks your move in the positions the opponent's games reached, in whatever move order, and your next answer where those games end. Time left goes to the most common replies from your reference database, and Studio says how many of those there are. If you want everything below these lines, or only these lines, choose it under "Train".
+- Every line shows the chance that it comes up when you play your repertoire. Newer games count more, and the likeliest lines come first, also in the list of gaps.
+- You choose what to train: the lines are grouped by the opponent's first move, and each group and line has a tick. A first move the opponent gave up years ago starts unticked. Where your repertoire has several defenses, pick the one you want to play; Studio remembers it for the next opponent.
+- "Automatic" is the new period: the last 3 years, and more if the opponent has few games.
+- A preparation you trained is kept with its settings. It is listed under "Train openings" with the number of positions you have trained since, and "Continue" takes you straight back into it. The lines are read anew each time, so your changes to the repertoire and new games count.
+
 ### Coach
 
 - The Coach can now point to a move of any of your games, not only of the game on the board. Point at the move to see the position on a small board. Click it, and the game opens at exactly that move, while your board stays as it is. This works for your reviewed games and for games in your databases, also when you come back to an older answer with another game open.
