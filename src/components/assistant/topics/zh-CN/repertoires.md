@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、将章节显示为单棵树或列表、将变化归入分组、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库文件中的对局称为章节，例如每个变例一章。打开开局库文件时，所有章节会合并为一棵树显示（见下文）。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -23,6 +23,9 @@ source: 3709da53d3ea160c
 - 练习进度属于整个开局库文件：文件中的所有章节共用一套卡片。树练习并统计整棵树的卡片；某个章节的标签页练习并统计该章节的卡片，使用章节自己的颜色；章节没有颜色时，使用开局库的颜色。{{label:Common.Reset}} 会让文件中的所有章节重新开始，{{label:Board.Practice.ShowLogs}} 显示整个文件的复习记录。
 - 有待复习卡片的开局库也会显示在 [[page:new-tab]] 的 {{label:Home.Library.Due}} 筛选器下。点击其中一项时，如果有待复习卡片属于这棵树，就会打开树；否则打开包含第一张待复习卡片的章节。限时练习也会在同一位置训练每张卡片。
 - 在 [[settings-category:repertoire]]（[[setting:practice-grading]]、[[setting:practice-new-per-session]]）中配置间隔重复评分和每次练习的新卡片上限。
+
+暂停你现在不下的开局库：
+在 [[page:library]] 中选择一个开局库文件，然后在它的 ⋯ 菜单中选择 {{label:Files.TrainingPause.Pause}}；若只想暂停一个章节，就在列表中右键单击该章节。之后 {{label:Home.Card.TrainOpenings.Title}}、到期计数和对手备战都会将其排除，资料库会将该文件标为 {{label:Files.TrainingPause.Paused}} 或 {{label:Files.TrainingPause.PartlyPaused}}。它的着法和你的练习进度都会保留，你仍可以在它自己的标签页中练习它。未暂停的章节也有的局面仍留在训练中。{{label:Files.TrainingPause.Resume}} 可将其恢复；期间到期的卡片会立即到期。暂停以 [Training "paused"] 写入每个章节的 PGN，因此会随文件同步到你的其他设备。
 
 在分析棋盘的记谱中：
 - 只有一步长的分支会以虚线框标示为 {{label:Notation.OpenVariation}}，方便您发现未完成的分支。按 {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} 快捷键可跳转到下一个此类分支。只有开局库会显示此标记；在对局和其他文件中，只有一步的分支不会被标示。

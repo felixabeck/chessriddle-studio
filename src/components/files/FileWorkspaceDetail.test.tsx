@@ -2,11 +2,13 @@ import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { notifications } from "@mantine/notifications";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initializeI18n } from "@/i18n";
 import { tabsAtom } from "@/state/atoms";
 import { chooseLibraryMenuItem, libraryMenuItems, openLibraryMenuItem } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Tab } from "@/utils/tabs";
 import type { Directory, Entry, FileMetadata } from "./file";
 import type { FileWorkspace } from "./useFileWorkspace";
@@ -26,6 +28,25 @@ const mocks = vi.hoisted(() => ({
     decks: new Map<string, unknown>(),
   },
   dueInput: vi.fn(),
+  pauseState: vi.fn(),
+  fileRevision: vi.fn(),
+  setFileTrainingPaused: vi.fn(),
+  markFileTabsFreshness: vi.fn(),
+}));
+vi.mock("@/state/fileStructureEffects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/state/fileStructureEffects")>()),
+  markFileTabsFreshness: mocks.markFileTabsFreshness,
+}));
+vi.mock("@/components/library/TrainingPauseLabel", () => ({
+  useFilePauseState: (handle: unknown) => mocks.pauseState(handle),
+}));
+vi.mock("@/platform/tauri", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/tauri")>()),
+  tauri: { fileRevision: mocks.fileRevision },
+}));
+vi.mock("@/utils/files", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/files")>()),
+  setFileTrainingPaused: mocks.setFileTrainingPaused,
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("@/utils/openFile", () => ({ openFile: mocks.openFile }));
@@ -89,6 +110,9 @@ let root: Root;
 beforeEach(async () => {
   await initializeI18n();
   vi.clearAllMocks();
+  mocks.pauseState.mockReturnValue("none");
+  mocks.fileRevision.mockResolvedValue("r7");
+  mocks.setFileTrainingPaused.mockResolvedValue({ revision: "r8", stamps: ["a", "b"] });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -157,6 +181,11 @@ test("the ⋯ menu holds the file's actions, each with its icon, and ends with D
     ["Move", "lucide-folder-symlink", "Move this file to another folder."],
     ["Export to PGN", "lucide-file-output", "Save a copy of this file as PGN."],
     ["Version history", "lucide-history", "See and restore earlier versions of this file."],
+    [
+      "Pause training",
+      "lucide-circle-pause",
+      "Train openings and opponent preparation leave this repertoire out until you resume it. Its progress is kept.",
+    ],
     ["Delete", "lucide-trash-2", "Moves the file to the trash. You can restore it from there."],
   ];
   await openLibraryMenuItem("Rename");
@@ -184,6 +213,128 @@ test("the menu's entries act on the selected file", async () => {
   expect(requestMove).toHaveBeenCalledWith(openGames);
   await chooseLibraryMenuItem("Delete");
   expect(setDeleteTarget).toHaveBeenCalledWith(openGames);
+});
+
+describe("pausing a repertoire's training", () => {
+  test.each([
+    ["none", ["Pause training"], null],
+    ["partly", ["Pause training", "Resume training"], "Partly paused"],
+    ["all", ["Resume training"], "Paused"],
+    ["unknown", ["Pause training", "Resume training"], null],
+  ])("a file whose state is %s offers %j and shows %s", async (state, offered, label) => {
+    mocks.pauseState.mockReturnValue(state);
+    await render(openGames, [openGames]);
+    await openLibraryMenuItem("Rename");
+    const names = libraryMenuItems().map((item) => item.textContent);
+    expect(names.filter((name) => name?.endsWith("training"))).toEqual(offered);
+    expect(container.querySelector("[data-training-paused]")?.textContent ?? null).toBe(label);
+  });
+
+  test("a games file has no pause", async () => {
+    await render(games, [games]);
+    await openLibraryMenuItem("Rename");
+    expect(libraryMenuItems().some((item) => item.textContent?.endsWith("training"))).toBe(false);
+    expect(mocks.pauseState).toHaveBeenCalledWith(undefined);
+  });
+
+  test("Pause writes every chapter at the file's current revision and has its tabs read it again", async () => {
+    await render(openGames, [openGames]);
+    await chooseLibraryMenuItem("Pause training");
+    expect(mocks.setFileTrainingPaused).toHaveBeenCalledExactlyOnceWith(
+      openGames.handle,
+      "r7",
+      null,
+      true,
+    );
+    await vi.waitFor(() =>
+      expect(mocks.markFileTabsFreshness).toHaveBeenCalledWith(
+        expect.any(Array),
+        fileWorkspaceKey(openGames.handle),
+        "unverified",
+      ),
+    );
+  });
+
+  test("Resume writes the file's chapters back unpaused", async () => {
+    mocks.pauseState.mockReturnValue("all");
+    await render(openGames, [openGames]);
+    await chooseLibraryMenuItem("Resume training");
+    expect(mocks.setFileTrainingPaused).toHaveBeenCalledExactlyOnceWith(
+      openGames.handle,
+      "r7",
+      null,
+      false,
+    );
+  });
+
+  test("an open tab with unsaved changes to the file stops the pause", async () => {
+    const store = createStore();
+    const dirty = {
+      value: "tab-1",
+      name: "Najdorf",
+      type: "analysis",
+      gameOrigin: { kind: "file", gameNumber: 0, file: { handle: openGames.handle } },
+    } as unknown as Tab;
+    const blocking = vi.spyOn(await import("@/utils/fileGameWrite"), "firstBlockingTabOfFile");
+    blocking.mockReturnValue({
+      value: "tab-1",
+      name: "Najdorf",
+    } as never);
+    const show = vi.spyOn(notifications, "show");
+    await render(openGames, [openGames], { store });
+    store.set(tabsAtom, [dirty]);
+    await chooseLibraryMenuItem("Pause training");
+    expect(mocks.setFileTrainingPaused).not.toHaveBeenCalled();
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("Save or close Najdorf first") }),
+    );
+    blocking.mockRestore();
+  });
+
+  test("a write the file could not be read back after still has its tabs read it again", async () => {
+    mocks.setFileTrainingPaused.mockResolvedValue({ revision: null, stamps: null });
+    const show = vi.spyOn(notifications, "show");
+    await render(openGames, [openGames]);
+    await chooseLibraryMenuItem("Pause training");
+    await vi.waitFor(() =>
+      expect(mocks.markFileTabsFreshness).toHaveBeenCalledWith(
+        expect.any(Array),
+        fileWorkspaceKey(openGames.handle),
+        "unverified",
+      ),
+    );
+    expect(show).not.toHaveBeenCalled();
+    expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  });
+
+  test("a file changed since its revision was read says so, and its tabs read it again", async () => {
+    mocks.setFileTrainingPaused.mockRejectedValue({
+      tag: "backend-error",
+      category: "stale-game",
+      message: "stale",
+    });
+    const show = vi.spyOn(notifications, "show");
+    await render(openGames, [openGames]);
+    await chooseLibraryMenuItem("Pause training");
+    await vi.waitFor(() =>
+      expect(show).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "The file changed. Check the list and try again." }),
+      ),
+    );
+    expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+    expect(mocks.markFileTabsFreshness).toHaveBeenCalled();
+  });
+
+  test("any other failure is reported unless it was cancelled", async () => {
+    const failure = new Error("disk full");
+    mocks.setFileTrainingPaused.mockRejectedValue(failure);
+    await render(openGames, [openGames]);
+    await chooseLibraryMenuItem("Pause training");
+    await vi.waitFor(() =>
+      expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Error", failure),
+    );
+    expect(mocks.markFileTabsFreshness).toHaveBeenCalled();
+  });
 });
 
 const combineButton = () =>

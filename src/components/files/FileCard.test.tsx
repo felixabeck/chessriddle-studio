@@ -6,7 +6,7 @@ import { tabStorage } from "@/state/store/tabStorage";
 import type { GameMoveResult, StampedGame } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { createStore, getDefaultStore, Provider } from "jotai";
-import { moveNotationTypeAtom, tabsAtom } from "@/state/atoms";
+import { moveNotationTypeAtom, tabsAtom, trainingPauseRevisionAtom } from "@/state/atoms";
 import { createTreeStore } from "@/state/store/tree";
 import { libraryGamePositionAtom } from "@/components/library/memory";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -289,6 +289,15 @@ describe("FileCard", () => {
       fileWorkspaceKey(repertoire.handle),
       "unverified",
     );
+  });
+
+  test("a pause or resume elsewhere reads the list again, and a mount alone does not", async () => {
+    mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
+    const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
+    await renderWithMantine(<FileCard selected={repertoire} />, root);
+    expect(mocks.readGames).toHaveBeenCalledTimes(1);
+    await act(async () => getDefaultStore().set(trainingPauseRevisionAtom, (value) => value + 1));
+    await vi.waitFor(() => expect(mocks.readGames).toHaveBeenCalledTimes(2));
   });
 
   test("only Repertoire lists receive the production move flow and selection follows its line", async () => {

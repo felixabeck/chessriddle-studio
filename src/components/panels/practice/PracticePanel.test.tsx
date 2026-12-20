@@ -65,6 +65,7 @@ const fixtures = vi.hoisted(() => ({
   loadPracticeReviews: vi.fn(),
   repertoireFileColor: vi.fn(async (): Promise<"white" | "black" | null> => null),
   tabFile: undefined as unknown,
+  treeTab: false,
   destinationFile: undefined as unknown,
   node: { halfMoves: 0, san: "e4" },
   tree: {
@@ -208,7 +209,7 @@ vi.mock("@/utils/tabs", () => ({
   sameTabOwner: (current: unknown, captured: unknown) => current === captured,
   getTabFile: () => fixtures.tabFile,
   getTabStoredFile: () => fixtures.tabFile,
-  isTreeTab: () => false,
+  isTreeTab: () => fixtures.treeTab,
   getTabGameNumber: () => 0,
   getTabDestinationFile: () => fixtures.destinationFile,
 }));
@@ -451,6 +452,15 @@ beforeEach(() => {
     .mockReturnValue({ added: 0, positions: [], removed: 0, updated: 0, reordered: false });
   fixtures.tree.headers = { orientation: "white", start: [] };
   fixtures.tabFile = practiceFile;
+  fixtures.treeTab = false;
+  fixtures.repertoireDocument = {
+    status: "ready",
+    revision: "r1",
+    games: [],
+    complete: true,
+    color: "white",
+    tree: null,
+  };
   fixtures.destinationFile = practiceFile;
   fixtures.tree.root = {};
   fixtures.practiceState = { phase: "idle" };
@@ -1133,4 +1143,60 @@ test("the Train counts are marked busy while the deck is not synced with the edi
   // The counts went busy (from unset) and came back.
   expect(marked).toContain("unset");
   expect(counts()).toEqual([]);
+});
+
+async function remountPanel() {
+  // The fake tree store does not notify, so mount afresh on the changed fixtures.
+  await act(async () => root?.unmount());
+  container?.remove();
+  ({ root, container } = renderPanel());
+}
+
+function pauseNote() {
+  return container?.querySelector("[data-practice-paused]");
+}
+
+test("a paused chapter tab still trains and says where it is left out", async () => {
+  fixtures.tree.headers = {
+    orientation: "white",
+    start: [],
+    other: { Training: "paused" },
+  } as unknown as typeof fixtures.tree.headers;
+  await remountPanel();
+  await vi.waitFor(() => expect(pauseNote()?.getAttribute("data-practice-paused")).toBe("chapter"));
+  expect(pauseNote()?.textContent).toContain("Board.Practice.PausedChapter");
+});
+
+test("an unpaused chapter tab shows no pause note", async () => {
+  await remountPanel();
+  expect(pauseNote()).toBeNull();
+});
+
+test("a repertoire tab notes a wholly or partly paused file and nothing for an unread one", async () => {
+  const game = (trainingPaused: boolean) => ({ tree: {}, trainingPaused });
+  fixtures.treeTab = true;
+  fixtures.repertoireDocument = { ...fixtures.repertoireDocument, games: [game(true), game(true)] };
+  await remountPanel();
+  await vi.waitFor(() =>
+    expect(pauseNote()?.getAttribute("data-practice-paused")).toBe("repertoire"),
+  );
+  expect(pauseNote()?.textContent).toContain("Board.Practice.PausedRepertoire");
+
+  fixtures.repertoireDocument = {
+    ...fixtures.repertoireDocument,
+    games: [game(true), game(false)],
+  };
+  await remountPanel();
+  await vi.waitFor(() => expect(pauseNote()?.getAttribute("data-practice-paused")).toBe("some"));
+  expect(pauseNote()?.textContent).toContain("Board.Practice.PausedSome");
+
+  // A tree tab ignores the root headers; an unknown state shows nothing.
+  fixtures.tree.headers = {
+    orientation: "white",
+    start: [],
+    other: { Training: "paused" },
+  } as unknown as typeof fixtures.tree.headers;
+  fixtures.repertoireDocument = { ...fixtures.repertoireDocument, games: [{ tree: null }] };
+  await remountPanel();
+  expect(pauseNote()).toBeNull();
 });

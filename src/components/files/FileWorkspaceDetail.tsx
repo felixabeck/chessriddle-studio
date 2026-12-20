@@ -1,6 +1,16 @@
 import { Box, Center, Stack, Text } from "@mantine/core";
 import { useStore } from "jotai";
-import { FileOutput, FolderSymlink, History, Pencil, Tag, Trash2 } from "lucide-react";
+import { notifications } from "@mantine/notifications";
+import {
+  CirclePause,
+  CirclePlay,
+  FileOutput,
+  FolderSymlink,
+  History,
+  Pencil,
+  Tag,
+  Trash2,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { CollectionDescriptor, FileWorkspaceHandle } from "@/bindings";
@@ -18,10 +28,18 @@ import {
 } from "@/components/library/LinkedCollection";
 import { versionNameStamp } from "@/components/library/versionTime";
 import VersionHistoryModal from "@/components/library/VersionHistoryModal";
+import { useFilePauseState } from "@/components/library/TrainingPauseLabel";
+import { TrainingPauseText } from "@/components/library/TrainingPauseText";
+import { normalizeError } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
 import { tabsAtom } from "@/state/atoms";
+import { markFileTabsFreshness } from "@/state/fileStructureEffects";
+import { firstBlockingTabOfFile } from "@/utils/fileGameWrite";
+import { setFileTrainingPaused } from "@/utils/files";
 import { capitalize, formatNumber } from "@/utils/format";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { exportLibraryFile } from "./exportLibraryFile";
+import { notifyUnlessCancelled } from "./notifyError";
 import { parentFolderOf, type FileMetadata } from "./file";
 import { FolderOverview } from "./FolderOverview";
 import FileCard from "./FileCard";
@@ -131,6 +149,80 @@ function FileDetail({
   const [exporting, setExporting] = useState(false);
   const store = useStore();
   const workspace = files.workspace;
+  const repertoire = file.metadata.type === "repertoire";
+  const pause = useFilePauseState(repertoire ? file.handle : undefined);
+  const [pausing, setPausing] = useState(false);
+  // Pauses or resumes every chapter in one write of the file as it is now.
+  const writePause = async (paused: boolean) => {
+    const blocking = firstBlockingTabOfFile(store.get(tabsAtom), file.handle);
+    if (blocking) {
+      notifications.show({
+        color: "danger",
+        title: t("Common.Error"),
+        message: t("Files.LineSection.UnsavedTabNamed", { tab: blocking.name }),
+      });
+      return;
+    }
+    setPausing(true);
+    try {
+      const revision = await tauri.fileRevision(file.handle);
+      await setFileTrainingPaused(file.handle, revision, null, paused);
+    } catch (error) {
+      if (normalizeError(error).backendCategory === "stale-game") {
+        notifications.show({
+          color: "danger",
+          title: t("Common.Error"),
+          message: t("Files.LineSection.Stale"),
+        });
+      } else {
+        notifyUnlessCancelled(t("Common.Error"), error);
+      }
+    } finally {
+      // Open tabs of the file read it again before their next save.
+      markFileTabsFreshness(store.get(tabsAtom), fileWorkspaceKey(file.handle), "unverified");
+      setPausing(false);
+    }
+  };
+  const trainingActions: LibraryMenuGroup[] = repertoire
+    ? [
+        {
+          key: "training",
+          label: t("Files.TrainingPause.Group", { defaultValue: "Training" }),
+          actions: [
+            ...(pause === "all"
+              ? []
+              : [
+                  {
+                    key: "pause-training",
+                    label: t("Files.TrainingPause.Pause", { defaultValue: "Pause training" }),
+                    explanation: t("Files.TrainingPause.PauseDesc", {
+                      defaultValue:
+                        "Train openings and opponent preparation leave this repertoire out until you resume it. Its progress is kept.",
+                    }),
+                    icon: <CirclePause size={MENU_ICON_SIZE} aria-hidden />,
+                    disabled: pausing,
+                    onClick: () => void writePause(true),
+                  },
+                ]),
+            ...(pause === "none"
+              ? []
+              : [
+                  {
+                    key: "resume-training",
+                    label: t("Files.TrainingPause.Resume", { defaultValue: "Resume training" }),
+                    explanation: t("Files.TrainingPause.ResumeDesc", {
+                      defaultValue:
+                        "Train openings and opponent preparation use every chapter of this repertoire again.",
+                    }),
+                    icon: <CirclePlay size={MENU_ICON_SIZE} aria-hidden />,
+                    disabled: pausing,
+                    onClick: () => void writePause(false),
+                  },
+                ]),
+          ],
+        },
+      ]
+    : [];
   const fileActions: LibraryMenuGroup = {
     key: "file",
     label: t("Menu.File"),
@@ -197,11 +289,12 @@ function FileDetail({
         meta={t("Files.GameCountSuffix", {
           count: file.numGames,
           number: formatNumber(file.numGames),
-          context: file.metadata.type === "repertoire" ? "chapter" : undefined,
+          context: repertoire ? "chapter" : undefined,
         })}
-        groups={[fileActions, ...groups, deletion]}
-        pending={pending || exporting}
+        groups={[fileActions, ...trainingActions, ...groups, deletion]}
+        pending={pending || exporting || pausing}
       />
+      {repertoire && <TrainingPauseText state={pause} />}
       {notices}
       {workspace && historyOpen && (
         <VersionHistoryModal
@@ -210,7 +303,7 @@ function FileDetail({
           onClose={() => setHistoryOpen(false)}
           source={{ kind: "file", file: file.handle }}
           name={file.name}
-          repertoire={file.metadata.type === "repertoire"}
+          repertoire={repertoire}
           copyDestination={(version) => ({
             kind: "file",
             workspace,

@@ -8,6 +8,7 @@ import LineSectionEditor, { type LineMenuTarget } from "./LineSectionEditor";
 const mocks = vi.hoisted(() => ({
   readFileGame: vi.fn(),
   setFileGameSection: vi.fn(),
+  setFileTrainingPaused: vi.fn(),
   scanBlockingTabs: vi.fn(),
   tabs: [] as unknown[],
 }));
@@ -26,6 +27,7 @@ vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs })
 vi.mock("@/utils/files", () => ({
   readFileGame: mocks.readFileGame,
   setFileGameSection: mocks.setFileGameSection,
+  setFileTrainingPaused: mocks.setFileTrainingPaused,
 }));
 vi.mock("@/components/library/presentation", () => ({ libraryButtonProps: {} }));
 vi.mock("@/components/common/AppModal", () => ({
@@ -73,6 +75,7 @@ let root: Root;
 const onClose = vi.fn();
 const onSaved = vi.fn();
 const onRefresh = vi.fn();
+const onTrainingSaved = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -100,6 +103,7 @@ async function render(value: LineMenuTarget = target, onRename?: () => void) {
         onSaved={onSaved}
         onRefresh={onRefresh}
         onRename={onRename}
+        onTrainingSaved={onTrainingSaved}
       />,
     );
   });
@@ -301,5 +305,64 @@ test("refuses while the file's tree tab has unsaved changes, naming it (f-202612
   expect(mocks.setFileGameSection).not.toHaveBeenCalled();
   expect(vi.mocked(notifications.show).mock.calls[0][0].message).toBe(
     "Files.LineSection.UnsavedTabNamed Repertoire",
+  );
+});
+
+test("a list without the pause offers no pause item", async () => {
+  await render();
+  const labels = Array.from(host.querySelectorAll("button")).map((b) => b.textContent);
+  expect(labels).not.toContain("Files.TrainingPause.Pause");
+  expect(labels).not.toContain("Files.TrainingPause.Resume");
+});
+
+test.each([
+  { paused: false, item: "Files.TrainingPause.Pause" },
+  { paused: true, item: "Files.TrainingPause.Resume" },
+])(
+  "$item writes the chapter at the list's stamp and revision and shows it",
+  async ({ paused, item }) => {
+    mocks.setFileTrainingPaused.mockResolvedValue({
+      revision: "r2",
+      stamps: ["a", "b", "c", "s2"],
+    });
+    await render({ ...target, trainingPaused: paused });
+    await clickItem(item);
+    expect(mocks.setFileTrainingPaused).toHaveBeenCalledExactlyOnceWith(
+      file,
+      "r1",
+      [{ n: 3, stamp: "s1" }],
+      !paused,
+    );
+    expect(onTrainingSaved).toHaveBeenCalledExactlyOnceWith(3, !paused, {
+      stamp: "s2",
+      revision: "r2",
+    });
+    expect(onRefresh).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  },
+);
+
+test("a pause written but not read back has the list read the file again", async () => {
+  mocks.setFileTrainingPaused.mockResolvedValue({ revision: null, stamps: null });
+  await render({ ...target, trainingPaused: false });
+  await clickItem("Files.TrainingPause.Pause");
+  expect(onTrainingSaved).not.toHaveBeenCalled();
+  expect(onRefresh).toHaveBeenCalledOnce();
+});
+
+test("an open tab with unsaved changes to the chapter blocks the pause", async () => {
+  mocks.tabs = [
+    {
+      value: "tab-1",
+      name: "Najdorf",
+      gameOrigin: { kind: "file", gameNumber: 3, file: { handle: file } },
+    },
+  ];
+  mocks.scanBlockingTabs.mockReturnValue([{ value: "tab-1", name: "Najdorf" }]);
+  await render({ ...target, trainingPaused: false });
+  await clickItem("Files.TrainingPause.Pause");
+  expect(mocks.setFileTrainingPaused).not.toHaveBeenCalled();
+  expect(notifications.show).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "Files.LineSection.UnsavedTabNamed Najdorf" }),
   );
 });

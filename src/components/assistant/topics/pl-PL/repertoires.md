@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, przeglądaj jego rozdziały jako jedno drzewo lub jako listę, układaj jego warianty w grupy, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Partie pliku repertuaru nazywają się rozdziałami, na przykład po jednym na wariant. Otwarcie pliku repertuaru pokazuje wszystkie jego rozdziały połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
@@ -23,6 +23,9 @@ Buduj swój repertuar na karcie {{label:Board.Tabs.Repertoire}}:
 - Postęp treningu należy do całego pliku repertuaru: wszystkie jego rozdziały mają wspólny zestaw kart. Drzewo ćwiczy i liczy karty całego drzewa; karten rozdziału ćwiczy i liczy karty tego rozdziału, w jego własnym kolorze, a gdy rozdział go nie ma, w kolorze repertuaru. {{label:Common.Reset}} zaczyna od nowa wszystkie rozdziały pliku, a {{label:Board.Practice.ShowLogs}} pokazuje powtórki całego pliku.
 - Repertuary z kartami do powtórki pojawiają się także w {{label:Home.Library.Due}} na stronie [[page:new-tab]]. Kliknięcie takiego repertuaru otwiera drzewo, jeśli należy do niego jakaś karta do powtórki, a w przeciwnym razie rozdział zawierający pierwszą kartę do powtórki. Sesja na czas trenuje każdą kartę w tym samym miejscu.
 - Skonfiguruj ocenianie powtórek interwałowych i limity nowych kart w [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
+
+Wstrzymanie repertuaru, którego teraz nie grasz:
+W [[page:library]] wybierz plik repertuaru i w jego menu ⋯ wybierz {{label:Files.TrainingPause.Pause}} albo kliknij prawym przyciskiem rozdział na liście, aby wstrzymać tylko ten rozdział. {{label:Home.Card.TrainOpenings.Title}}, liczniki pozycji do powtórki i przygotowanie do przeciwnika go wtedy pomijają, a Biblioteka oznacza plik jako {{label:Files.TrainingPause.Paused}} lub {{label:Files.TrainingPause.PartlyPaused}}. Jego ruchy i twoje postępy zostają, a nadal możesz go ćwiczyć w jego własnej karcie. Pozycja, którą ma też niewstrzymany rozdział, zostaje w treningu. {{label:Files.TrainingPause.Resume}} go przywraca; karty, których termin minął w tym czasie, są od razu do powtórki. Wstrzymanie zapisuje się w PGN każdego rozdziału jako [Training "paused"], więc trafia razem z plikiem na twoje inne urządzenia.
 
 W notacji na tablicy analizy:
 - Odgałęzienie o długości zaledwie jednego ruchu ma przerywaną ramkę jako {{label:Notation.OpenVariation}}, co pomaga wychwycić niedokończone warianty. Naciśnij skrót {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, aby przejść do kolejnego. To oznaczenie występuje tylko w repertuarach; w partiach i innych plikach odgałęzienie złożone z jednego ruchu nie jest oznaczane.

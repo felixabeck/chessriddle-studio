@@ -38,6 +38,7 @@ import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { FILE_TYPES, findEntry, type Directory, type Entry, type FileMetadata } from "./file";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import classes from "./DirectoryTree.module.css";
+import TrainingPauseLabel from "@/components/library/TrainingPauseLabel";
 
 export type CollectionPeer = {
   type: "database";
@@ -546,6 +547,9 @@ export default function DirectoryTree({
               <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
                 {node.name}
               </Text>
+              {node.type === "file" && node.metadata.type === "repertoire" && (
+                <TrainingPauseLabel handle={node.handle} />
+              )}
             </div>
             <div className={classes.metadata}>
               {node.type === "file" && (

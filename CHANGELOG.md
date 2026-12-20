@@ -12,6 +12,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - You can see the pieces move again when you step through a game. The movement used to lose its start while the rest of the window was still being drawn, so a piece could jump straight to its square. Every movement is now shown, and all three speeds of "Piece Animation" are a little slower. If you chose "Slow" because "Normal" was too short to see, try "Normal" again.
 - Pieces glide more evenly from square to square, and they start moving sooner after you press a key. This is easiest to see when you step through a game quickly.
 
+### Repertoires
+
+- You can now pause the training of a repertoire you do not play at the moment. In the Library, choose "Pause training" in the file's ⋯ menu, or right-click a single chapter in its list. "Train openings", the due counts and opponent preparation then leave it out, and the Library marks the file "Paused". Its moves and your practice progress stay, and you can still practice it in its own tab. "Resume training" brings it back.
+- The pause is stored in the chapter's PGN, so it reaches your other computers through Library sync.
+
 ### Opponent preparation
 
 - Preparing for an opponent now takes a few clicks. On the New Tab page, "Train openings" has "Prepare for an opponent": enter the name, choose the color and the minutes, and start. The training asks the moves that are most likely to come up against this opponent.

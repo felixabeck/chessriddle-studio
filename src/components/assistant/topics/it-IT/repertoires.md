@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi i suoi capitoli come un unico albero o come elenco, ordina le sue linee in gruppi, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Le partite di un file di repertorio si chiamano capitoli, ad esempio uno per variante. Aprendo un file di repertorio, tutti i suoi capitoli vengono mostrati uniti in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -23,6 +23,9 @@ Esercita il tuo repertorio nella scheda {{label:Board.Tabs.Practice}}:
 - I progressi di allenamento appartengono all'intero file di repertorio: tutti i suoi capitoli condividono un unico insieme di schede. L’albero allena e conta le schede dell’intero albero; la scheda di un capitolo allena e conta le schede di quel capitolo, nel colore proprio del capitolo o, se non ne ha uno, nel colore del repertorio. {{label:Common.Reset}} riporta all'inizio tutti i capitoli del file e {{label:Board.Practice.ShowLogs}} mostra i ripassi dell'intero file.
 - I repertori con posizioni da ripassare compaiono anche sotto {{label:Home.Library.Due}} su [[page:new-tab]]. Facendo clic su uno si apre l’albero quando una carta da ripassare ne fa parte, altrimenti il capitolo che contiene la prima carta da ripassare. Una sessione a tempo allena ogni carta nello stesso posto.
 - Configura la valutazione della ripetizione dilazionata e il limite di nuove posizioni in [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
+
+Mettere in pausa un repertorio che ora non giochi:
+In [[page:library]], seleziona un file di repertorio e scegli {{label:Files.TrainingPause.Pause}} nel suo menu ⋯, oppure fai clic destro su un capitolo del suo elenco per mettere in pausa solo quel capitolo. {{label:Home.Card.TrainOpenings.Title}}, i conteggi in scadenza e la preparazione contro un avversario lo escludono, e la Biblioteca segna il file come {{label:Files.TrainingPause.Paused}} o {{label:Files.TrainingPause.PartlyPaused}}. Le sue mosse e i tuoi progressi restano, e puoi ancora allenarlo nella sua scheda. Una posizione condivisa da un capitolo non in pausa resta nell'allenamento. {{label:Files.TrainingPause.Resume}} lo riporta; le carte scadute nel frattempo sono subito da ripassare. La pausa è scritta nel PGN di ogni capitolo come [Training "paused"], così viaggia con il file sugli altri tuoi dispositivi.
 
 Nella notazione sulla scacchiera di analisi:
 - Una linea secondaria lunga una sola mossa viene incorniciata con bordo tratteggiato come {{label:Notation.OpenVariation}} per aiutarti a individuare rami incompleti. Premi la scorciatoia {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} per passare alla successiva. Questo segno appare solo nei repertori; nelle partite e negli altri file una linea secondaria di una sola mossa non viene evidenziata.

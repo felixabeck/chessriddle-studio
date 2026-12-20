@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertoar pembukaan
 summary: Buat repertoar, lihat babnya sebagai pohon atau daftar, kelompokkan varian, impor dan tambahkan varian, beri nama posisi dan kerjakan satu bagian, bangun cakupan terhadap basis data referensi, berlatih dengan pengulangan berjarak, simpan beberapa balasan sendiri dalam satu posisi, dan lacak varian terbuka serta transposisi. Daftar menampilkan varian di bawah sebuah posisi dan posisi dengan beberapa balasan Anda.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 Repertoar adalah berkas PGN berjenis Repertoar yang menambahkan tab {{label:Board.Tabs.Repertoire}} dan {{label:Board.Tabs.Practice}} ke papan analisis. Partai dalam berkas repertoar disebut bab, misalnya satu bab per varian. Membuka berkas repertoar menampilkan semua babnya digabung menjadi satu pohon (lihat di bawah). Papan sebuah repertoar terbuka di {{label:Board.Tabs.Repertoire}}.
@@ -23,6 +23,9 @@ Latih repertoar Anda di tab {{label:Board.Tabs.Practice}}:
 - Kemajuan latihan terikat pada seluruh berkas repertoar: semua babnya berbagi satu set kartu. Pohon melatih dan menghitung kartu seluruh pohon; tab sebuah bab melatih dan menghitung kartu bab itu, dengan warna bab itu sendiri atau, untuk bab tanpa warna, dengan warna repertoar. {{label:Common.Reset}} memulai ulang setiap bab dalam berkas, dan {{label:Board.Practice.ShowLogs}} menampilkan pengulangan seluruh berkas.
 - Repertoar dengan kartu jatuh tempo juga muncul di {{label:Home.Library.Due}} pada [[page:new-tab]]. Mengeklik salah satunya membuka pohon jika kartu jatuh tempo termasuk di dalamnya, jika tidak, bab yang memuat kartu jatuh tempo pertama. Latihan berwaktu melatih setiap kartu di tempat yang sama.
 - Atur penilaian pengulangan berjarak dan batas kartu baru di [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
+
+Menjeda repertoar yang sedang tidak Anda mainkan:
+Di [[page:library]], pilih file repertoar lalu pilih {{label:Files.TrainingPause.Pause}} di menu ⋯-nya, atau klik kanan sebuah bab di daftarnya untuk menjeda bab itu saja. {{label:Home.Card.TrainOpenings.Title}}, hitungan jatuh tempo, dan persiapan lawan lalu melewatinya, dan Pustaka menandai file itu {{label:Files.TrainingPause.Paused}} atau {{label:Files.TrainingPause.PartlyPaused}}. Langkah dan kemajuan latihan Anda tetap ada, dan Anda masih bisa melatihnya di tabnya sendiri. Posisi yang juga dimiliki bab yang tidak dijeda tetap ada dalam latihan. {{label:Files.TrainingPause.Resume}} mengembalikannya; kartu yang jatuh tempo selama itu langsung jatuh tempo. Jeda ditulis di PGN setiap bab sebagai [Training "paused"], jadi ikut bersama file ke perangkat Anda yang lain.
 
 Di notasi pada papan analisis:
 - Varian sampingan yang hanya sepanjang satu langkah diberi bingkai putus-putus sebagai {{label:Notation.OpenVariation}} agar Anda dapat mengenali cabang yang belum selesai. Tekan pintasan {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} untuk melompat ke yang berikutnya. Hanya repertoar yang menampilkan tanda ini; dalam partai dan berkas lain, varian sampingan sepanjang satu langkah dibiarkan seperti adanya.

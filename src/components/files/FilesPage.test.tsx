@@ -63,6 +63,7 @@ const stateAtoms = vi.hoisted(() => ({
   fileWorkspaceDisplayNameAtom: {},
   fontSizeAtom: {},
   tabsAtom: {},
+  trainingPauseRevisionAtom: {},
   updateRecentFilesAtom: {},
 }));
 
@@ -93,6 +94,7 @@ vi.mock("jotai", async (original) => ({
   useAtomValue: (atom: object) => {
     if (atom === stateAtoms.fontSizeAtom) return 100;
     if (atom === stateAtoms.tabsAtom) return mocks.tabs;
+    if (atom === stateAtoms.trainingPauseRevisionAtom) return 0;
     throw new Error("Unexpected atom");
   },
   useSetAtom: (atom: object) => {

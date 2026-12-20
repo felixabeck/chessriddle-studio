@@ -2,7 +2,7 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 챕터를 하나의 트리나 목록으로 보기, 변화를 그룹으로 정리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기. 목록으로 한 포지션 아래의 변화와 내 수가 여러 개인 포지션을 볼 수 있습니다.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 파일의 게임은 챕터라고 하며, 예를 들어 변화마다 하나씩 둡니다. 레퍼토리 파일을 열면 모든 챕터가 하나의 트리로 합쳐져 표시됩니다(아래 참조). 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다.
@@ -23,6 +23,9 @@ source: 3709da53d3ea160c
 - 연습 진행 상황은 레퍼토리 파일 전체에 속합니다. 파일의 모든 챕터가 하나의 카드 묶음을 함께 씁니다. 트리는 전체 트리의 카드를 연습하고 세며, 챕터 탭은 그 챕터의 카드를 챕터 자체의 색으로, 색이 없는 챕터이면 레퍼토리의 색으로 연습하고 셉니다. {{label:Common.Reset}}은 파일의 모든 챕터를 처음부터 다시 시작하고, {{label:Board.Practice.ShowLogs}}는 파일 전체의 복습 기록을 보여 줍니다.
 - 복습할 카드가 있는 레퍼토리는 [[page:new-tab]]의 {{label:Home.Library.Due}} 필터에도 표시됩니다. 항목을 클릭하면 복습할 카드가 트리에 포함된 경우 트리가 열리고, 그렇지 않으면 첫 번째 복습할 카드가 있는 챕터가 열립니다. 시간 제한 연습도 같은 곳에서 각 카드를 훈련합니다.
 - 간격 반복 채점 방식과 세션당 새 카드 제한은 [[settings-category:repertoire]]([[setting:practice-grading]], [[setting:practice-new-per-session]])에서 설정하세요.
+
+지금 두지 않는 레퍼토리 일시 중지하기:
+[[page:library]]에서 레퍼토리 파일을 선택하고 ⋯ 메뉴에서 {{label:Files.TrainingPause.Pause}}를 선택하거나, 목록에서 챕터를 마우스 오른쪽 버튼으로 클릭해 그 챕터만 일시 중지하세요. 그러면 {{label:Home.Card.TrainOpenings.Title}}, 복습 예정 수, 상대 준비에서 제외되고, 라이브러리는 파일에 {{label:Files.TrainingPause.Paused}} 또는 {{label:Files.TrainingPause.PartlyPaused}}를 표시합니다. 수와 연습 진행 상황은 그대로 남고, 파일 자체의 탭에서는 계속 연습할 수 있습니다. 일시 중지하지 않은 챕터에도 있는 포지션은 훈련에 남습니다. {{label:Files.TrainingPause.Resume}}으로 되돌릴 수 있으며, 그동안 기한이 된 카드는 곧바로 복습 대상이 됩니다. 일시 중지는 각 챕터의 PGN에 [Training "paused"]로 기록되므로 파일과 함께 다른 기기로도 전달됩니다.
 
 분석 보드의 기보에서:
 - 한 수만 이어진 곁가지 수순은 미완성 분기를 쉽게 찾을 수 있도록 {{label:Notation.OpenVariation}}으로 점선 테두리가 표시됩니다. 다음 미완성 수순으로 이동하려면 {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} 단축키를 누르세요. 이 표시는 레퍼토리에서만 나타나며, 게임과 다른 파일에서는 한 수짜리 곁가지 수순을 표시하지 않습니다.

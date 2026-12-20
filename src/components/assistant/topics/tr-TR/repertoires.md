@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, bölümlerini tek bir ağaç veya liste halinde görme, varyantlarını gruplara ayırma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir parça üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar dosyasının oyunlarına bölüm denir, örneğin her varyant için bir bölüm. Bir repertuvar dosyasını açmak tüm bölümlerini tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -23,6 +23,9 @@ Repertuvarını {{label:Board.Tabs.Practice}} sekmesinde çalış:
 - Çalışma ilerlemesi repertuvar dosyasının tamamına aittir: dosyadaki tüm bölümler tek bir kart setini paylaşır. Ağaç tüm ağacın kartlarını çalıştırır ve sayar; bir bölümün sekmesi o bölümün kartlarını, bölümün kendi renginde ya da rengi yoksa repertuvarın renginde çalıştırır ve sayar. {{label:Common.Reset}} dosyadaki tüm bölümleri yeniden başlatır, {{label:Board.Practice.ShowLogs}} ise tüm dosyanın tekrarlarını gösterir.
 - Tekrar zamanı gelmiş kartları olan repertuvarlar [[page:new-tab]] sayfasındaki {{label:Home.Library.Due}} filtresi altında da görünür. Birine tıklamak, tekrar zamanı gelmiş bir kart ağacın parçası olduğunda ağacı, aksi halde ilk tekrar zamanı gelmiş kartı içeren bölümü açar. Süreli bir alıştırma her kartı aynı yerde çalıştırır.
 - Aralıklı tekrar derecelendirmesini ve yeni kart sınırlarını [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]) içinde yapılandırın.
+
+Şu an oynamadığınız bir repertuvarı duraklatmak:
+[[page:library]] içinde bir repertuvar dosyası seçin ve ⋯ menüsünde {{label:Files.TrainingPause.Pause}} seçeneğini seçin ya da yalnızca bir bölümü duraklatmak için listesinde o bölüme sağ tıklayın. {{label:Home.Card.TrainOpenings.Title}}, tekrar sayıları ve rakibe hazırlık onu dışarıda bırakır, Kütüphane de dosyayı {{label:Files.TrainingPause.Paused}} veya {{label:Files.TrainingPause.PartlyPaused}} olarak işaretler. Hamleleri ve antrenman ilerlemeniz korunur, onu kendi sekmesinde çalışmaya devam edebilirsiniz. Duraklatılmamış bir bölümün de içerdiği bir pozisyon antrenmanda kalır. {{label:Files.TrainingPause.Resume}} onu geri getirir; bu sürede zamanı gelen kartlar hemen tekrar sırasına girer. Duraklatma her bölümün PGN'ine [Training "paused"] olarak yazılır, böylece dosyayla birlikte diğer cihazlarınıza da gider.
 
 Analiz tahtasındaki notasyonda:
 - Yalnızca bir hamle uzunluğundaki bir yan varyant, tamamlanmamış dalları fark edebilmeniz için {{label:Notation.OpenVariation}} olarak kesikli çerçeveyle gösterilir. Bir sonrakine atlamak için {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} kısayoluna basın. Bu işaret yalnızca repertuvarlarda görünür; oyunlarda ve diğer dosyalarda tek hamlelik bir yan varyant işaretlenmez.

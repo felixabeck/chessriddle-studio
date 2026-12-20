@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, affichez ses chapitres en un seul arbre ou en liste, classez ses lignes en groupes, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. Les parties d’un fichier de répertoire s’appellent des chapitres, par exemple un par variante. Ouvrir un fichier de répertoire affiche tous ses chapitres fusionnés en un seul arbre (voir ci-dessous). L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
@@ -23,6 +23,9 @@ Entraînez votre répertoire dans l’onglet {{label:Board.Tabs.Practice}} :
 - La progression d’entraînement appartient à tout le fichier de répertoire : tous ses chapitres partagent un même jeu de cartes. L’arbre entraîne et compte les cartes de tout l’arbre ; l’onglet d’un chapitre entraîne et compte les cartes de ce chapitre, dans la couleur propre du chapitre ou, s’il n’en a pas, dans la couleur du répertoire. {{label:Common.Reset}} remet à zéro tous les chapitres du fichier, et {{label:Board.Practice.ShowLogs}} montre les révisions de tout le fichier.
 - Les répertoires contenant des cartes à réviser apparaissent aussi sous {{label:Home.Library.Due}} sur [[page:new-tab]]. Cliquer sur l’un d’eux ouvre l’arbre lorsqu’une carte à réviser en fait partie, sinon le chapitre qui contient la première carte à réviser. Une séance chronométrée entraîne chaque carte au même endroit.
 - Configurez la notation de répétition espacée et le plafond de nouvelles cartes dans [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
+
+Mettre en pause un répertoire que vous ne jouez pas en ce moment :
+Dans [[page:library]], sélectionnez un fichier de répertoire et choisissez {{label:Files.TrainingPause.Pause}} dans son menu ⋯, ou faites un clic droit sur un chapitre de sa liste pour mettre ce seul chapitre en pause. {{label:Home.Card.TrainOpenings.Title}}, les décomptes à réviser et la préparation contre un adversaire le laissent alors de côté, et la Bibliothèque marque le fichier {{label:Files.TrainingPause.Paused}} ou {{label:Files.TrainingPause.PartlyPaused}}. Ses coups et votre progression restent, et vous pouvez toujours l'entraîner dans son propre onglet. Une position qu'un chapitre non mis en pause partage reste dans l'entraînement. {{label:Files.TrainingPause.Resume}} le réintègre ; les cartes arrivées à échéance entre-temps sont aussitôt à réviser. La pause est écrite dans le PGN de chaque chapitre sous la forme [Training "paused"] et suit donc le fichier sur vos autres appareils.
 
 Dans la notation sur l’échiquier d’analyse :
 - Une ligne secondaire d’un seul coup est encadrée en pointillés en tant que {{label:Notation.OpenVariation}} afin de repérer les branches inachevées. Appuyez sur le raccourci {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} pour passer à la suivante. Cette marque n’apparaît que dans les répertoires ; dans les parties et les autres fichiers, une ligne secondaire d’un seul coup n’est pas marquée.

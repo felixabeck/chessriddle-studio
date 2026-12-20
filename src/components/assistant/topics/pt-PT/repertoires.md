@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, veja os seus capítulos como uma única árvore ou como uma lista, organize as suas linhas em grupos, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. As partidas de um ficheiro de repertório chamam-se capítulos, por exemplo um por variante. Abrir um ficheiro de repertório mostra todos os seus capítulos fundidos numa única árvore (ver abaixo). O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -23,6 +23,9 @@ Pratica o teu repertório no separador {{label:Board.Tabs.Practice}}:
 - O progresso de treino pertence a todo o ficheiro de repertório: todos os seus capítulos partilham um mesmo conjunto de cartões. A árvore treina e conta os cartões de toda a árvore; o separador de um capítulo treina e conta os cartões desse capítulo, na cor própria do capítulo ou, se não tiver nenhuma, na cor do repertório. {{label:Common.Reset}} recomeça todos os capítulos do ficheiro e {{label:Board.Practice.ShowLogs}} mostra as revisões de todo o ficheiro.
 - Os repertórios com cartões por rever também aparecem em {{label:Home.Library.Due}} em [[page:new-tab]]. Clicar num deles abre a árvore quando um cartão por rever faz parte dela, ou então o capítulo que contém o primeiro cartão por rever. Uma sessão cronometrada treina cada cartão no mesmo local.
 - Configure a classificação por repetição espaçada e os limites de novos cartões em [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
+
+Pausar um repertório que não joga agora:
+Em [[page:library]], selecione um ficheiro de repertório e escolha {{label:Files.TrainingPause.Pause}} no seu menu ⋯, ou clique com o botão direito num capítulo da lista para pausar só esse capítulo. {{label:Home.Card.TrainOpenings.Title}}, as contagens pendentes e a preparação contra um adversário deixam-no de fora, e a Biblioteca marca o ficheiro como {{label:Files.TrainingPause.Paused}} ou {{label:Files.TrainingPause.PartlyPaused}}. Os lances e o seu progresso mantêm-se, e pode continuar a praticá-lo no seu próprio separador. Uma posição que um capítulo não pausado partilha continua no treino. {{label:Files.TrainingPause.Resume}} trá-lo de volta; os cartões que venceram entretanto ficam logo pendentes. A pausa fica escrita no PGN de cada capítulo como [Training "paused"], por isso viaja com o ficheiro para os seus outros dispositivos.
 
 Na notação do tabuleiro de análise:
 - Uma linha secundária com apenas um lance é destacada com uma moldura tracejada como {{label:Notation.OpenVariation}} para identificar ramos inacabados. Prima o atalho {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar para a próxima. Esta marca só aparece nos repertórios; em partidas e noutros ficheiros, uma linha secundária de um só lance não é assinalada.

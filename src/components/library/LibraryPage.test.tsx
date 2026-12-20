@@ -738,12 +738,15 @@ test("Database-choice original keeps its selected preview and role without old i
   for (const action of ["Search games", "Rebuild search index", "Add Games", "New game"])
     expect(button(action)).toBeUndefined();
   await openLibraryMenuItem("Rename");
+  // The repertoire's pause state is unread here, so both Pause and Resume are offered.
   expect(libraryMenuItems().map((item) => item.textContent)).toEqual([
     "Rename",
     "Edit metadata",
     "Move",
     "Export to PGN",
     "Version history",
+    "Pause training",
+    "Resume training",
     "Delete",
   ]);
 });

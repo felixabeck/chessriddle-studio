@@ -225,6 +225,16 @@ describe("planTreeSave", () => {
         expect(plan.replace[0].pgn).toContain('[White "Me"]');
     });
 
+    test("a paused chapter stays paused through a save of the tree", async () => {
+        const document = await documentOf([W("1. e4 e5", '\n[Training "paused"]'), W("1. d4")]);
+        const tree = edited(document);
+        play(at(tree.root, "e4", "e5"), "Nf3");
+        const plan = await planTreeSave(document, tree);
+        if (plan.status !== "plan") throw new Error(plan.reason);
+        expect(plan.replace.map((entry) => entry.index)).toEqual([0]);
+        expect(plan.replace[0].pgn).toContain('[Training "paused"]');
+    });
+
     test("every annotation the merge reads is written into every game holding the move", async () => {
         // c5 is a side line in its own game, so a comment before it has its place there.
         const texts = [W("1. e4 e5 (1... c5)"), W("1. e4 e5")];

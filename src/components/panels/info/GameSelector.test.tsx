@@ -135,14 +135,24 @@ vi.mock("./LineSectionEditor", () => ({
     onSaved,
     onRefresh,
     onRename,
+    onTrainingSaved,
   }: {
-    target: { index: number };
+    target: { index: number; trainingPaused?: boolean };
     onSaved: (index: number, section: string | undefined, written: object) => void;
     onRefresh: () => void;
     onRename?: () => void;
+    onTrainingSaved?: (index: number, paused: boolean, written: object) => void;
   }) => (
     <div>
       {onRename && <button data-testid="rename" onClick={onRename} />}
+      {onTrainingSaved && (
+        <button
+          data-testid="training-saved"
+          onClick={() =>
+            onTrainingSaved(target.index, !target.trainingPaused, { stamp: "s2", revision: "r2" })
+          }
+        />
+      )}
       <div data-testid="section-editor">{JSON.stringify(target)}</div>
       <button
         data-testid="saved"
@@ -1423,6 +1433,79 @@ test("right-clicking a loaded line opens the section editor where allowed", asyn
     nameFirst: false,
     sections: true,
   });
+});
+
+test("a repertoire's paused chapter is marked and its menu offers to resume it", async () => {
+  mocks.visibleIndices = [0, 1];
+  // `renamable` makes the harness a repertoire's list.
+  await renderSections(
+    [
+      [0, { name: "First", identity }],
+      [1, { name: "Second", identity, trainingPaused: true }],
+    ],
+    true,
+    true,
+  );
+  const [first, second] = Array.from(host.querySelectorAll<HTMLElement>('[role="listitem"]'));
+  expect(first.querySelector("[data-training-paused]")).toBeNull();
+  expect(second.querySelector('[data-training-paused="all"]')).not.toBeNull();
+  await act(async () =>
+    second.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  expect(editorTarget()).toMatchObject({ index: 1, trainingPaused: true });
+  // Resumed: the row loses its mark and takes the written stamp.
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-testid="training-saved"]')!.click(),
+  );
+  const resumed = host.querySelectorAll<HTMLElement>('[role="listitem"]')[1];
+  expect(resumed.querySelector("[data-training-paused]")).toBeNull();
+  // Paused again from the menu: the mark comes back.
+  await act(async () =>
+    resumed.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  expect(editorTarget()).toMatchObject({ index: 1, trainingPaused: false, stamp: "s2" });
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-testid="training-saved"]')!.click(),
+  );
+  expect(
+    host
+      .querySelectorAll<HTMLElement>('[role="listitem"]')[1]
+      .querySelector('[data-training-paused="all"]'),
+  ).not.toBeNull();
+});
+
+test("a repertoire's list reads a chapter's pause from its tags", async () => {
+  mocks.parsePGN.mockResolvedValue({
+    headers: { event: "Loaded game", other: { Training: " Paused " } },
+  });
+  mocks.readGames.mockResolvedValue([firstGame]);
+  const observed = { games: new Map<number, GameSelectorRow>() };
+  function Harness() {
+    const [games, setGames] = useState(new Map<number, GameSelectorRow>());
+    observed.games = games;
+    return (
+      <GameSelector
+        games={games}
+        setGames={setGames}
+        setPage={vi.fn()}
+        total={1}
+        path={path}
+        activePage={0}
+        repertoire
+      />
+    );
+  }
+  await act(async () => root.render(<Harness />));
+  await vi.waitFor(() => expect(observed.games.get(0)?.trainingPaused).toBe(true));
+});
+
+test("a games file's rows carry no pause, even with the tag", async () => {
+  mocks.parsePGN.mockResolvedValue({
+    headers: { event: "Loaded game", other: { Training: "paused" } },
+  });
+  mocks.readGames.mockResolvedValue([firstGame]);
+  const observed = await act(async () => renderPageLoader(vi.fn()));
+  expect(observed.games.get(0)?.trainingPaused).toBeUndefined();
 });
 
 function sectionButton() {

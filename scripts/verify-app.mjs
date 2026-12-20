@@ -317,6 +317,8 @@ const repertoireListsOnly = process.argv.includes("--repertoire-lists");
 // Combines fixture repertoire files in the Library root into one tree through the Library's dialog,
 // then keeps not-accepted replies and adds lines from another board.
 const repertoireCombineOnly = process.argv.includes("--repertoire-combine");
+// Pauses a repertoire and one chapter for automatic training, restarts, and resumes.
+const trainingPauseOnly = process.argv.includes("--training-pause");
 // Board panels in the second native window: live both ways, closed by its user, reload, restart.
 const secondWindowOnly = process.argv.includes("--second-window");
 
@@ -341,6 +343,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--scoresheet-paste",
   "--second-window",
   "--timed-run",
+  "--training-pause",
   "--workspace-restore",
 ];
 
@@ -976,7 +979,15 @@ function practicePositionsDocument(positions) {
   }));
 }
 
-async function seedNativePracticeDeck(practiceDirectory, fileId, game, positions, reviewCount) {
+/** `card`, when given, overrides fields of every seeded card (a review history, a due date). */
+async function seedNativePracticeDeck(
+  practiceDirectory,
+  fileId,
+  game,
+  positions,
+  reviewCount,
+  card = undefined,
+) {
   const hash = practiceDeckHash(fileId, game);
   const entries = Array.from({ length: reviewCount }, (_, index) => {
     const entry = { index, kind: "seed" };
@@ -1005,9 +1016,10 @@ async function seedNativePracticeDeck(practiceDirectory, fileId, game, positions
   }
   if (current.entries.length > 0) shards.push(current);
   // Exercise fifty automatic review writes without depending on the session's new-move limit.
-  const positionValues = practicePositionsDocument(positions).map((position, index) =>
-    index < 50 ? { ...position, card: { ...position.card, reps: 1 } } : position,
-  );
+  const positionValues = practicePositionsDocument(positions).map((position, index) => {
+    const seeded = index < 50 ? { ...position, card: { ...position.card, reps: 1 } } : position;
+    return card ? { ...seeded, card: { ...seeded.card, ...card } } : seeded;
+  });
   const lastEntry = entries.at(-1);
   const envelope = {
     version: PRACTICE_STORAGE_VERSION,
@@ -14400,52 +14412,27 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
     fixtureGamePgn("Combine reference", "Ref White", "Ref Black", "1. e4 e5 2. Nf3 Nc6 *"),
   );
   // One reviewed card in Open games' first chapter: its schedule must reach the new deck.
-  const seededPractice = await seedNativePracticeDeck(
+  await seedNativePracticeDeck(
     practiceDirectory,
     COMBINE_OPEN_GAMES_ID,
     0,
     [{ fen: COMBINE_CARRIED_FEN, answer: "Nf3" }],
     1,
-  );
-  const seededPositionsFile = join(
-    practiceDirectory,
-    `${practiceDeckHash(COMBINE_OPEN_GAMES_ID, 0)}-positions.json`,
-  );
-  const seededEnvelope = JSON.parse(await readFile(seededPositionsFile, "utf8"));
-  seededEnvelope.positions = seededPractice.positions.map((position) => ({
-    ...position,
-    card: {
-      ...position.card,
+    {
       reps: COMBINE_CARRIED_REPS,
       state: 2,
       last_review: COMBINE_CARRIED_REVIEW,
       due: "2026-12-24T10:00:00.000Z",
     },
-  }));
-  await writeFile(seededPositionsFile, JSON.stringify(seededEnvelope));
-  const caroPractice = await seedNativePracticeDeck(
+  );
+  await seedNativePracticeDeck(
     practiceDirectory,
     COMBINE_FOLDER_CARO_ID,
     0,
     [{ fen: COMBINE_FOLDER_DUE_FEN, answer: "c6" }],
     1,
+    { reps: 2, state: 2, last_review: "2026-11-01T10:00:00.000Z", due: "2026-11-15T10:00:00.000Z" },
   );
-  const caroPositionsFile = join(
-    practiceDirectory,
-    `${practiceDeckHash(COMBINE_FOLDER_CARO_ID, 0)}-positions.json`,
-  );
-  const caroEnvelope = JSON.parse(await readFile(caroPositionsFile, "utf8"));
-  caroEnvelope.positions = caroPractice.positions.map((position) => ({
-    ...position,
-    card: {
-      ...position.card,
-      reps: 2,
-      state: 2,
-      last_review: "2026-11-01T10:00:00.000Z",
-      due: "2026-11-15T10:00:00.000Z",
-    },
-  }));
-  await writeFile(caroPositionsFile, JSON.stringify(caroEnvelope));
   const seededDeckFiles = new Set(await readdir(practiceDirectory));
 
   await seedDatabaseProfile(profileDirectory, {
@@ -15006,6 +14993,437 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
     const quit = await session.quit();
     if (!quit.released)
       console.log(`  .. repertoire-combine WebDriver release returned: ${quit.error}`);
+  }
+}
+
+// --training-pause: pausing a repertoire and one chapter for automatic training in the real app
+// (d-20261220-21). A folder of two Black repertoires, each with one card due: the folder pane counts
+// both (TP1); Pause training in Sicilian's ⋯ menu writes the Training tag into each of its chapters
+// and labels the row (TP2); the pane then counts only Caro and marks Sicilian paused (TP3); Pause
+// training in the chapter list's right-click menu writes the tag into that chapter only (TP4);
+// Train openings counts and trains Caro alone (TP5); Train still opens the paused repertoire, with
+// the note and its card still due (TP6); the labels and tags survive a
+// restart (TP7); Resume training removes the tags and the pane counts both again (TP8).
+const PAUSE_ROOT_ID = "verify-pause-db-root";
+const PAUSE_REFERENCE_NAME = "verify-pause-reference";
+const PAUSE_FOLDER_NAME = "Black";
+const PAUSE_SICILIAN_ID = "verify-pause-sicilian-00000000-0000-4000-8000-000000000001";
+const PAUSE_CARO_ID = "verify-pause-caro-00000000-0000-4000-8000-000000000002";
+const PAUSE_TIMEOUT_MS = 60_000;
+// After 1. e4, Black to move: c5 for the Sicilian, c6 for the Caro-Kann.
+const PAUSE_DUE_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+const PAUSE_TAG = '[Training "paused"]';
+
+async function verifyTrainingPause(profileDirectory, screenshotDirectory) {
+  const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
+  const filesWorkspace = join(fixtureDirectory, "files-workspace");
+  const practiceDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/practice");
+  const folderDirectory = join(filesWorkspace, PAUSE_FOLDER_NAME);
+  const black = '[Orientation "black"]\n';
+  const sicilianPath = join(folderDirectory, "Sicilian.pgn");
+  const caroPath = join(folderDirectory, "Caro.pgn");
+  await mkdir(folderDirectory, { recursive: true });
+  await writeFile(
+    sicilianPath,
+    [
+      combineChapterPgn("Najdorf", "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6", black),
+      combineChapterPgn("Dragon", "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 g6", black),
+    ].join("\n"),
+  );
+  await writeFile(
+    caroPath,
+    [
+      combineChapterPgn("Advance", "1. e4 c6 2. d4 d5 3. e5 Bf5", black),
+      combineChapterPgn("Classical", "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5", black),
+    ].join("\n"),
+  );
+  for (const name of ["Sicilian", "Caro"]) {
+    await writeFile(
+      join(folderDirectory, `${name}.info`),
+      JSON.stringify({ type: "repertoire", tags: [] }),
+    );
+  }
+  await writeFile(
+    join(filesWorkspace, `${PAUSE_REFERENCE_NAME}.pgn`),
+    fixtureGamePgn("Pause reference", "Ref White", "Ref Black", "1. e4 e5 2. Nf3 Nc6 *"),
+  );
+  // One reviewed card each, due before today.
+  const due = {
+    reps: 2,
+    state: 2,
+    last_review: "2026-11-01T10:00:00.000Z",
+    due: "2026-11-15T10:00:00.000Z",
+  };
+  for (const [id, answer] of [
+    [PAUSE_SICILIAN_ID, "c5"],
+    [PAUSE_CARO_ID, "c6"],
+  ]) {
+    await seedNativePracticeDeck(
+      practiceDirectory,
+      id,
+      0,
+      [{ fen: PAUSE_DUE_FEN, answer }],
+      1,
+      due,
+    );
+  }
+  await seedDatabaseProfile(profileDirectory, {
+    flow: "training-pause",
+    filesWorkspace,
+    rootId: PAUSE_ROOT_ID,
+    extraEntries: [
+      await pathAuthorityEntry(
+        PAUSE_SICILIAN_ID,
+        "Sicilian",
+        sicilianPath,
+        "pgnFile",
+        ["readPgn", "writePgn"],
+        false,
+      ),
+      await pathAuthorityEntry(
+        PAUSE_CARO_ID,
+        "Caro",
+        caroPath,
+        "pgnFile",
+        ["readPgn", "writePgn"],
+        false,
+      ),
+    ],
+    databaseFilename: "verify-pause-reference.db3",
+    databaseTitle: "verify pause reference",
+    seedPgnName: PAUSE_REFERENCE_NAME,
+    extraStorage: (reference) => ({ "reference-database": JSON.stringify(reference) }),
+  });
+
+  const open = async (label) => {
+    const opened = await openAssertionSession({
+      label,
+      createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
+    });
+    await waitFor(`${label} renderer startup`, () => opened.session.execute(closeControlProbe));
+    await opened.session.call("POST", "/window/rect", { width: 1400, height: 900 });
+    return opened.session;
+  };
+  let session = await open("training-pause");
+  let tp = flowAssertion("training-pause", screenshotDirectory, session);
+  const tagCount = async (path) =>
+    ((await readFile(path, "utf8")).match(/\[Training "paused"\]/g) ?? []).length;
+  const folderPane = async (label, accept) => {
+    await showLibraryOverview(session);
+    // A click on the open folder closes it and gives up its selection; a second one opens it.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const row = await filesRowCoordinates(session, PAUSE_FOLDER_NAME);
+      await clickAt(session, row.x, row.y);
+      const shown = await waitFor(
+        "the folder pane",
+        () => session.execute("return !!document.querySelector('[data-folder-detail]');"),
+        { timeoutMs: 3_000 },
+      ).catch(() => false);
+      if (shown) break;
+    }
+    return waitFor(
+      label,
+      async () => {
+        const text = await session.execute(`
+          const pane = document.querySelector('[data-folder-detail]');
+          return pane ? pane.innerText.replace(/\\s+/g, ' ') : '';
+        `);
+        return /Loading/.test(text) || !accept(text) ? false : text;
+      },
+      { timeoutMs: PAUSE_TIMEOUT_MS },
+    );
+  };
+  // A file row inside the open Black folder: clicking the folder opens and selects it.
+  const selectFile = async (name) => {
+    await showLibraryOverview(session);
+    const opened = await session.execute(
+      `return !!document.querySelector('[role="treeitem"][aria-label=' + JSON.stringify(arguments[0]) + ']');`,
+      [name],
+    );
+    if (!opened) {
+      const folder = await filesRowCoordinates(session, PAUSE_FOLDER_NAME);
+      await clickAt(session, folder.x, folder.y);
+    }
+    const row = await filesRowCoordinates(session, name);
+    await clickAt(session, row.x, row.y);
+    await waitFor(`${name}'s detail pane`, () =>
+      session.execute(
+        `const header = document.querySelector('[data-library-detail-header]');
+         return !!header && header.textContent.includes(arguments[0]);`,
+        [name],
+      ),
+    );
+  };
+  const clickMenuItem = async (text) => {
+    const item = await reachableStableCoordinates(
+      session,
+      `the "${text}" menu item`,
+      `[...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent.trim() === arguments[0] && node.offsetParent !== null)`,
+      [text],
+      { timeoutMs: PAUSE_TIMEOUT_MS },
+    );
+    await clickAt(session, item.x, item.y);
+  };
+  const fileMenu = async (text) => {
+    const more = await reachableStableCoordinates(
+      session,
+      "the file's ⋯ button",
+      `document.querySelector('[data-library-detail-header] button[aria-label="More actions"]')`,
+      [],
+      { timeoutMs: PAUSE_TIMEOUT_MS },
+    );
+    await clickAt(session, more.x, more.y);
+    await clickMenuItem(text);
+  };
+  const rowLabel = (name) =>
+    session.execute(
+      `return document.querySelector('[role="treeitem"][aria-label=' + JSON.stringify(arguments[0]) + '] [data-training-paused]')?.getAttribute('data-training-paused') ?? null;`,
+      [name],
+    );
+  try {
+    await tp("TP1 the folder pane counts the due card of each repertoire", async () => {
+      const pane = await folderPane("the folder pane with both due figures", (text) =>
+        text.includes("2 positions due across 2 repertoires"),
+      );
+      console.log(`  .. training-pause folder pane before: ${pane}`);
+      if (/Paused/.test(pane)) throw new Error(`a repertoire is marked paused: ${pane}`);
+    });
+    await tp(
+      "TP2 Pause training in Sicilian's ⋯ menu writes the tag into each chapter and labels the row",
+      async () => {
+        await selectFile("Sicilian");
+        await fileMenu("Pause training");
+        await waitFor(
+          "Sicilian's two Training tags",
+          async () => (await tagCount(sicilianPath)) === 2,
+          {
+            timeoutMs: PAUSE_TIMEOUT_MS,
+            everyMs: 100,
+          },
+        );
+        if ((await tagCount(caroPath)) !== 0) throw new Error("Caro was written as well");
+        await waitFor(
+          "Sicilian's Paused label",
+          async () => (await rowLabel("Sicilian")) === "all",
+          {
+            timeoutMs: PAUSE_TIMEOUT_MS,
+          },
+        );
+        if ((await rowLabel("Caro")) !== null) throw new Error("Caro's row is labelled");
+        const marked = await waitFor(
+          "the chapter list's paused marks",
+          () =>
+            session.execute(
+              `const rows = [...document.querySelectorAll('[role="listitem"][data-line-index]')];
+             return rows.length === 2 && rows.every((row) => row.querySelector('[data-training-paused]'));`,
+            ),
+          { timeoutMs: PAUSE_TIMEOUT_MS },
+        );
+        if (!marked) throw new Error("the chapters are not marked paused");
+        await writeFlowScreenshot(
+          "training-pause",
+          screenshotDirectory,
+          "file-paused.png",
+          session,
+        );
+      },
+    );
+    await tp("TP3 the folder pane leaves the paused repertoire out of its due count", async () => {
+      const pane = await folderPane("the folder pane without Sicilian's due card", (text) =>
+        text.includes("1 position due across 1 repertoire"),
+      );
+      console.log(`  .. training-pause folder pane paused: ${pane}`);
+      for (const part of ["Caro 1 position due", "Sicilian Paused Train"]) {
+        if (!pane.includes(part)) throw new Error(`the folder pane lacks "${part}": ${pane}`);
+      }
+      await writeFlowScreenshot(
+        "training-pause",
+        screenshotDirectory,
+        "folder-paused.png",
+        session,
+      );
+    });
+    await tp(
+      "TP4 Pause training in a chapter's right-click menu writes the tag into that chapter only",
+      async () => {
+        await selectFile("Caro");
+        const point = await reachableStableCoordinates(
+          session,
+          "Caro's second chapter row",
+          `document.querySelector('[role="listitem"][data-line-index="1"]')`,
+          [],
+          { timeoutMs: PAUSE_TIMEOUT_MS },
+        );
+        // A pointer right-click leaves WebKitGTK's buttons pressed; the menu opens on the event.
+        await session.execute(
+          `document.querySelector('[role="listitem"][data-line-index="1"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: arguments[0], clientY: arguments[1], button: 2 }));
+           return true;`,
+          [point.x, point.y],
+        );
+        await clickMenuItem("Pause training");
+        await waitFor("Caro's one Training tag", async () => (await tagCount(caroPath)) === 1, {
+          timeoutMs: PAUSE_TIMEOUT_MS,
+          everyMs: 100,
+        });
+        const games = (await readFile(caroPath, "utf8")).split(/\r?\n(?=\[Event )/);
+        if (games[0].includes(PAUSE_TAG) || !games[1]?.includes(PAUSE_TAG)) {
+          throw new Error(`the tag is not on Classical alone:\n${games.join("\n---\n")}`);
+        }
+        await waitFor(
+          "Caro's Partly paused label",
+          async () => (await rowLabel("Caro")) === "partly",
+          {
+            timeoutMs: PAUSE_TIMEOUT_MS,
+          },
+        );
+        const pane = await folderPane(
+          "the folder pane with Caro still due",
+          (text) =>
+            text.includes("1 position due across 1 repertoire") && text.includes("Partly paused"),
+        );
+        if (!pane.includes("Caro Partly paused 1 position due")) {
+          throw new Error(`Caro's shared first move is no longer due: ${pane}`);
+        }
+        await writeFlowScreenshot(
+          "training-pause",
+          screenshotDirectory,
+          "chapter-paused.png",
+          session,
+        );
+      },
+    );
+    await tp("TP5 Train openings counts and trains only what is not paused", async () => {
+      await goToBoards(session);
+      await waitFor("the New Tab's Train openings action", () =>
+        session.execute(`
+          return location.pathname === '/' && [...document.querySelectorAll('[data-home-action]')]
+            .some((action) => ${ACCESSIBLE_TEXT}(action) === 'Train openings');
+        `),
+      );
+      await clickButton(session, "Train openings");
+      const popover = await waitFor(
+        "the Train openings popover with Caro's card alone",
+        () =>
+          session.execute(`
+            const popover = document.querySelector('[data-train-openings]');
+            const text = popover ? popover.innerText.replace(/\\s+/g, ' ').trim() : '';
+            return text.includes('1 position due across 1 repertoire') ? text : false;
+          `),
+        { timeoutMs: PAUSE_TIMEOUT_MS },
+      );
+      console.log(`  .. training-pause Train openings: ${popover}`);
+      await writeFlowScreenshot(
+        "training-pause",
+        screenshotDirectory,
+        "train-openings.png",
+        session,
+      );
+      await clickButton(session, "Start");
+      const run = await waitFor(
+        "the run's first position",
+        () =>
+          session.execute(`
+            const tab = document.querySelector('header [role="tablist"] [role="tab"][aria-selected="true"]');
+            return document.body.innerText.includes('Make your move')
+              ? { tab: tab ? tab.textContent.trim() : '' }
+              : false;
+          `),
+        { timeoutMs: PAUSE_TIMEOUT_MS },
+      );
+      console.log(`  .. training-pause run tab: ${run.tab}`);
+      // Caro's card is due in both its chapters; Classical is paused, so the run opens Advance.
+      if (run.tab !== "Advance") throw new Error(`the run trains ${run.tab}, not Caro's Advance`);
+    });
+    await tp(
+      "TP6 Train still opens the paused repertoire, and the Practice panel says so",
+      async () => {
+        await folderPane("the folder pane", (text) => text.includes("Sicilian"));
+        const train = await reachableStableCoordinates(
+          session,
+          "Sicilian's Train button",
+          `document.querySelector('[data-folder-detail] button[aria-label="Train Sicilian"]')`,
+          [],
+          { timeoutMs: PAUSE_TIMEOUT_MS },
+        );
+        await clickAt(session, train.x, train.y);
+        const note = await waitFor(
+          "the Practice panel's pause note",
+          () =>
+            session.execute(
+              `const note = document.querySelector('[data-practice-paused]');
+             return note ? { kind: note.getAttribute('data-practice-paused'), text: note.textContent } : false;`,
+            ),
+          { timeoutMs: PAUSE_TIMEOUT_MS },
+        );
+        console.log(`  .. training-pause note: ${JSON.stringify(note)}`);
+        if (note.kind !== "repertoire") throw new Error(`the note is ${JSON.stringify(note)}`);
+        // Paused only for automatic training: the tab still counts the card due.
+        const panel = await waitFor(
+          "the Practice panel's due figure",
+          () =>
+            session.execute(`
+            const note = document.querySelector('[data-practice-paused]');
+            const panel = note?.closest('[role="tabpanel"]') ?? document.body;
+            const text = panel.innerText.replace(/\\s+/g, ' ');
+            return /\\bDue\\b\\D{0,24}\\b1\\b/.test(text) ? text : false;
+          `),
+          { timeoutMs: PAUSE_TIMEOUT_MS },
+        ).catch(async () => {
+          const text = await session.execute(
+            "return document.body.innerText.replace(/\\s+/g, ' ');",
+          );
+          throw new Error(`the paused tab shows no due card: ${text.slice(0, 1200)}`);
+        });
+        console.log(`  .. training-pause practice panel: ${panel.slice(0, 300)}`);
+        await writeFlowScreenshot(
+          "training-pause",
+          screenshotDirectory,
+          "practice-note.png",
+          session,
+        );
+      },
+    );
+    await tp("TP7 the pauses survive a restart", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "training-pause restart");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`processes survived close: ${closed.survivors.join(", ")}`);
+      }
+      await session.quit().catch(() => undefined);
+      session = await open("training-pause restart");
+      tp = flowAssertion("training-pause", screenshotDirectory, session);
+      if ((await tagCount(sicilianPath)) !== 2 || (await tagCount(caroPath)) !== 1) {
+        throw new Error("the files changed across the restart");
+      }
+      await folderPane("the folder pane after the restart", (text) =>
+        text.includes("1 position due across 1 repertoire"),
+      );
+      await selectFile("Sicilian");
+      await waitFor(
+        "both labels after the restart",
+        async () => (await rowLabel("Sicilian")) === "all" && (await rowLabel("Caro")) === "partly",
+        { timeoutMs: PAUSE_TIMEOUT_MS },
+      );
+    });
+    await tp("TP8 Resume training removes Sicilian's tags and its card counts again", async () => {
+      await selectFile("Sicilian");
+      await fileMenu("Resume training");
+      await waitFor("Sicilian without tags", async () => (await tagCount(sicilianPath)) === 0, {
+        timeoutMs: PAUSE_TIMEOUT_MS,
+        everyMs: 100,
+      });
+      await waitFor("Sicilian's label gone", async () => (await rowLabel("Sicilian")) === null, {
+        timeoutMs: PAUSE_TIMEOUT_MS,
+      });
+      const pane = await folderPane("the folder pane with both due again", (text) =>
+        text.includes("2 positions due across 2 repertoires"),
+      );
+      console.log(`  .. training-pause folder pane resumed: ${pane}`);
+      await writeFlowScreenshot("training-pause", screenshotDirectory, "resumed.png", session);
+    });
+  } finally {
+    const quit = await session.quit();
+    if (!quit.released)
+      console.log(`  .. training-pause WebDriver release returned: ${quit.error}`);
   }
 }
 
@@ -18667,6 +19085,11 @@ async function main() {
       await verifyRepertoireCombine(
         profileDirectory,
         await flowScreenshotDirectory("repertoire-combine", screenshotDirectory),
+      );
+    } else if (trainingPauseOnly) {
+      await verifyTrainingPause(
+        profileDirectory,
+        await flowScreenshotDirectory("training-pause", screenshotDirectory),
       );
     } else if (databaseSelectionOnly) {
       await verifyDatabaseSelection(

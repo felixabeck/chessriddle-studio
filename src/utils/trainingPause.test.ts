@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { RepertoireDocument } from "@/state/repertoireDocument";
+import { headersToPGN } from "./chess";
 import { filePauseState, isTrainingPaused } from "./trainingPause";
 import { defaultTree } from "./treeReducer";
 
@@ -55,4 +56,9 @@ test("a file's pause state says none, partly, all or unknown", () => {
             error: { category: "unexpected", message: "unreadable" },
         }),
     ).toBe("unknown");
+});
+
+test("a chapter saved from its tab keeps its pause", () => {
+    const headers = { ...defaultTree().headers, other: { Training: "paused" } };
+    expect(headersToPGN(headers)).toContain('[Training "paused"]');
 });

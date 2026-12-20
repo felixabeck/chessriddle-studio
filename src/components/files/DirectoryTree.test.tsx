@@ -70,6 +70,12 @@ vi.mock("@/components/common/IconAction", () => ({
 }));
 vi.mock("@/utils/openFile", () => ({ openFile: mocks.openFile }));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: mocks.notify }));
+// The label reads the file's document; the tree only decides which rows carry it.
+vi.mock("@/components/library/TrainingPauseLabel", () => ({
+  default: ({ handle }: { handle: { id: { id: string } } }) => (
+    <span data-pause-label={handle.id.id} />
+  ),
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -1025,4 +1031,40 @@ test("database rows and database folders drag within the Databases tree only", a
     item(name).querySelector<HTMLButtonElement>("button[aria-label^='Library.Folders.Delete']")!;
   expect(deleteOf("Online games").disabled).toBe(true);
   expect(deleteOf("Opponents").disabled).toBe(false);
+});
+
+test("only repertoire file rows carry the training pause label", async () => {
+  const store = createStore();
+  store.set(fileWorkspaceAtom, handle("pause-workspace"));
+  store.set(expandedDirectoriesAtom, []);
+  store.set(tabsAtom, []);
+  store.set(activeTabAtom, null);
+  const repertoire: FileMetadata = {
+    ...rootFile,
+    handle: handle("opaque-repertoire"),
+    name: "Sicilian",
+    metadata: { type: "repertoire", tags: [] },
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <DirectoryTree
+          files={[directory, rootFile, repertoire]}
+          selectedFile={null}
+          setSelectedFile={vi.fn()}
+          onRequestDelete={vi.fn()}
+          search=""
+          filter=""
+        />
+      </Provider>,
+    ),
+  );
+  expect(
+    item("Sicilian").querySelector("[data-pause-label]")?.getAttribute("data-pause-label"),
+  ).toBe("opaque-repertoire");
+  expect(item("Root").querySelector("[data-pause-label]")).toBeNull();
+  expect(item("Folder").querySelector("[data-pause-label]")).toBeNull();
 });

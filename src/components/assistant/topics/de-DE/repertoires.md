@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, seine Kapitel als einen Baum oder als Liste sehen, seine Varianten in Gruppen ordnen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Die Partien einer Repertoiredatei heißen Kapitel, zum Beispiel eines pro Variante. Öffnest du eine Repertoiredatei, werden alle ihre Kapitel zu einem Baum zusammengeführt (siehe unten). Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}.
@@ -23,6 +23,9 @@ Baue dein Repertoire im Reiter {{label:Board.Tabs.Repertoire}} auf:
 - Der Übungsfortschritt gehört zur ganzen Repertoiredatei: Alle ihre Kapitel teilen sich einen Satz Lernkarten. Der Baum übt und zählt die Lernkarten des ganzen Baums; der Reiter eines Kapitels übt und zählt die Lernkarten dieses Kapitels, in seiner eigenen Farbe oder, wenn es keine hat, in der Farbe des Repertoires. {{label:Common.Reset}} setzt alle Kapitel der Datei zurück, und {{label:Board.Practice.ShowLogs}} zeigt die Wiederholungen der ganzen Datei.
 - Repertoires mit fälligen Karten erscheinen auch unter {{label:Home.Library.Due}} auf [[page:new-tab]]. Klickst du auf eines, öffnet sich der Baum, wenn eine fällige Karte zu ihm gehört, sonst das Kapitel, das die erste fällige Karte enthält. Eine zeitbegrenzte Übungseinheit trainiert jede Karte am selben Ort.
 - Stelle die Bewertung der verteilten Wiederholung und das Limit neuer Karten unter [[settings-category:repertoire]] ein ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
+
+Ein Repertoire pausieren, das du gerade nicht spielst:
+Wähle in [[page:library]] eine Repertoiredatei und dann {{label:Files.TrainingPause.Pause}} in ihrem ⋯-Menü, oder klicke ein Kapitel in ihrer Liste mit der rechten Maustaste an, um nur dieses Kapitel zu pausieren. {{label:Home.Card.TrainOpenings.Title}}, die fälligen Zahlen und die Gegnervorbereitung lassen es dann aus, und die Bibliothek kennzeichnet die Datei mit {{label:Files.TrainingPause.Paused}} oder {{label:Files.TrainingPause.PartlyPaused}}. Seine Züge und dein Übungsfortschritt bleiben, und du kannst es in seinem eigenen Tab weiter üben. Eine Stellung, die auch ein nicht pausiertes Kapitel enthält, bleibt im Training. {{label:Files.TrainingPause.Resume}} holt es zurück; Karten, die inzwischen fällig wurden, sind sofort fällig. Die Pause steht im PGN jedes Kapitels als [Training "paused"] und kommt so mit der Datei auf deine anderen Geräte.
 
 In der Notation auf dem Analysebrett:
 - Eine Nebenvariante, die nur einen Zug lang ist, wird mit gestricheltem Rahmen als {{label:Notation.OpenVariation}} markiert, damit du unfertige Zweige erkennst. Drücke das Tastenkürzel {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, um zur nächsten zu springen. Diese Markierung gibt es nur in Repertoires. In Partien und anderen Dateien bleibt eine Nebenvariante mit nur einem Zug unmarkiert.

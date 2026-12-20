@@ -12,6 +12,7 @@ import {
   dueTotalLabel,
   useLibraryDueCounts,
 } from "@/components/library/useLibraryDueCounts";
+import { TrainingPauseText } from "@/components/library/TrainingPauseText";
 import { tabsAtom } from "@/state/atoms";
 import { openFile } from "@/utils/openFile";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -168,18 +169,24 @@ function FolderPractice({ repertoires }: { repertoires: readonly FileMetadata[] 
             {/* Name over count; where they and Train do not fit on one line (a narrow pane or a
                 large font), Train moves below them, and the name wraps rather than being cut. */}
             <Stack gap={0} miw={0} style={{ flex: `1 1 ${ROW_TEXT_MIN_WIDTH}` }}>
-              <Text size="sm" miw={0} className="wrap-anywhere">
-                {row.file.name}
-              </Text>
-              <Text c="dimmed" size="xs">
-                {row.failed
-                  ? t("Home.DuePractice.LoadFailed")
-                  : row.count === null
-                    ? t("Common.Loading")
-                    : row.count > 0
-                      ? t("Home.DuePractice.Positions", { count: row.count })
-                      : t("Home.DuePractice.NothingDue")}
-              </Text>
+              <Group gap="xs" wrap="wrap" miw={0}>
+                <Text size="sm" miw={0} className="wrap-anywhere">
+                  {row.file.name}
+                </Text>
+                <TrainingPauseText state={row.pauseState} />
+              </Group>
+              {/* A wholly paused repertoire says Paused beside its name, never Nothing due. */}
+              {row.pauseState !== "all" && (
+                <Text c="dimmed" size="xs">
+                  {row.failed
+                    ? t("Home.DuePractice.LoadFailed")
+                    : row.count === null
+                      ? t("Common.Loading")
+                      : row.count > 0
+                        ? t("Home.DuePractice.Positions", { count: row.count })
+                        : t("Home.DuePractice.NothingDue")}
+                </Text>
+              )}
             </Stack>
             <Button
               size="xs"

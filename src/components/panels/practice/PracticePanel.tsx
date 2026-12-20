@@ -13,7 +13,7 @@ import {
   ThemeIcon,
 } from "@mantine/core";
 import { useToggle } from "@mantine/hooks";
-import { Undo2, Check, Info, Target, X } from "lucide-react";
+import { Undo2, Check, CirclePause, Info, Target, X } from "lucide-react";
 import { RepertoireIcon } from "@/components/common/iconCatalog";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -45,7 +45,8 @@ import {
 import { practiceColorOf } from "@/state/repertoireDocument";
 import { selectStripTab } from "@/state/stripTab";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
-import { getTabDestinationFile, getTabStoredFile } from "@/utils/tabs";
+import { getTabDestinationFile, getTabStoredFile, isTreeTab } from "@/utils/tabs";
+import { filePauseState, isTrainingPaused } from "@/utils/trainingPause";
 import { ChapterColorNotice } from "./ChapterColorNotice";
 import { collectOpenTabTrees, currentTabTree, fileDeckSources } from "./fileDeckSources";
 import { LogsModal, PositionsModal } from "./PracticeModals";
@@ -125,6 +126,19 @@ function PracticePanel() {
   // The tab trains its file's deck, built from every game of the file (its document).
   const repertoireDocument = useTabRepertoireDocument(tabFile?.handle, store, root);
   const repertoireColor = practiceColorOf(undefined, repertoireDocument);
+  // A paused chapter or repertoire still trains here; the note says where it is left out.
+  const filePause = filePauseState(repertoireDocument);
+  const pauseNote = !tabFile
+    ? null
+    : isTreeTab(currentTab)
+      ? filePause === "all"
+        ? "repertoire"
+        : filePause === "partly"
+          ? "some"
+          : null
+      : isTrainingPaused(headers)
+        ? "chapter"
+        : null;
 
   const {
     deck,
@@ -323,6 +337,27 @@ function PracticePanel() {
       >
         <Stack p="sm" gap="md">
           <ChapterColorNotice store={store} file={getTabDestinationFile(currentTab)} />
+          {pauseNote && (
+            <Group gap="xs" wrap="nowrap" align="flex-start" data-practice-paused={pauseNote}>
+              <CirclePause size={16} aria-hidden style={{ flex: "none", marginTop: 2 }} />
+              <Text fz="sm" c="dimmed">
+                {pauseNote === "chapter"
+                  ? t("Board.Practice.PausedChapter", {
+                      defaultValue:
+                        "This chapter's training is paused: Train openings and opponent preparation leave it out. You can still practice it here.",
+                    })
+                  : pauseNote === "repertoire"
+                    ? t("Board.Practice.PausedRepertoire", {
+                        defaultValue:
+                          "This repertoire's training is paused: Train openings and opponent preparation leave it out. You can still practice it here.",
+                      })
+                    : t("Board.Practice.PausedSome", {
+                        defaultValue:
+                          "Some chapters of this repertoire are paused: Train openings and opponent preparation leave them out. You can still practice them here.",
+                      })}
+              </Text>
+            </Group>
+          )}
           {timedRun?.phase === "running" && (
             <Text fz="sm" fw={500} style={{ fontVariantNumeric: "tabular-nums" }}>
               {t("Board.Practice.RunCountdown", { time: formatRunClock(remainingMs) })}

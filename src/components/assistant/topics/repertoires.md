@@ -23,6 +23,9 @@ Practise your repertoire in the {{label:Board.Tabs.Practice}} tab:
 - Repertoires with due cards also appear under {{label:Home.Library.Due}} on [[page:new-tab]]. Clicking one opens the tree when a due card is part of it, otherwise the chapter that holds the first due card. A timed run trains each card in the same place.
 - Configure spaced-repetition grading and new-card limits in [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 
+Pausing a repertoire you do not play now:
+In [[page:library]], select a repertoire file and choose {{label:Files.TrainingPause.Pause}} in its ⋯ menu, or right-click a chapter in its list to pause that chapter alone. {{label:Home.Card.TrainOpenings.Title}}, the due counts and opponent preparation then leave it out, and the Library marks the file {{label:Files.TrainingPause.Paused}} or {{label:Files.TrainingPause.PartlyPaused}}. Its moves and practice progress stay, and you can still practise it in its own tab. A position that an unpaused chapter shares stays in training. {{label:Files.TrainingPause.Resume}} brings it back; cards that fell due meanwhile are due at once. The pause is written into each chapter's PGN as [Training "paused"], so it travels with the file to your other devices.
+
 In the notation on the analysis board:
 - A side line that is only one move long is framed with a dashed border as an {{label:Notation.OpenVariation}} so you can spot unfinished branches. Press the {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} shortcut to jump to the next one. Only repertoires show this mark; in games and other files, a side line of one move is left as it is.
 - When a position appears in another branch of the same repertoire, a {{label:Notation.Transposition}} icon appears beside the move; click it to jump to the other branch.

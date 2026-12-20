@@ -148,6 +148,15 @@ now does (proof 2 below).
    Last it selects a fixture folder of two repertoire files and checks the folder pane's summary,
    each file's due practice (a seeded card due in the past), its Combine with the explanatory line,
    and that Train opens the due file with the Practice panel shown (`RC11`).
+   `pnpm verify:app --training-pause` seeds a folder of two Black repertoires with one due card
+   each and checks that the folder pane counts both (`TP1`), that Pause training in Sicilian's ⋯
+   menu writes `[Training "paused"]` into each of its chapters and labels its row and chapters
+   (`TP2`), that the pane then counts only Caro and marks Sicilian paused (`TP3`), that Pause
+   training in a chapter's right-click menu writes the tag into that chapter only while the shared
+   first move stays due (`TP4`), that Train openings counts and starts only the unpaused card
+   (`TP5`), that Train still opens the paused repertoire with the Practice panel's note and its
+   card due (`TP6`), that tags and labels survive a restart (`TP7`), and that Resume training
+   removes the tags (`TP8`). Opponent preparation and the Coach are left to unit tests.
    `pnpm verify:app --book-reader` opens a generated PDF from the New Tab page's recent books and
    checks whole pages turned by the wheel, Ctrl+wheel zoom (an event made in the page: the driver's
    scrolls carry no pressed key), the contents, a search, the same page

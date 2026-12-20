@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se kapitlene som ett tre eller som en liste, sorter linjene i grupper, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 3709da53d3ea160c
+source: 13d3fbea5b437a08
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Partiene i en repertoarfil kalles kapitler, for eksempel ett per variant. Når du åpner en repertoarfil, vises alle kapitlene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -23,6 +23,9 @@ Bygg repertoaret ditt i fanen {{label:Board.Tabs.Repertoire}}:
 - Treningsframdriften hører til hele repertoarfilen: alle kapitlene i den deler ett sett med kort. Treet trener og teller kortene i hele treet; fanen til et kapittel trener og teller kortene til det kapittelet, i kapittelets egen farge eller, for et kapittel uten farge, i repertoarets farge. {{label:Common.Reset}} starter alle kapitlene i filen på nytt, og {{label:Board.Practice.ShowLogs}} viser repetisjonene for hele filen.
 - Repertoarer med kort til repetisjon vises også under {{label:Home.Library.Due}} på [[page:new-tab]]. Klikker du på et, åpnes treet når et kort til repetisjon er en del av det, ellers kapittelet som inneholder det første kortet til repetisjon. En tidsbegrenset økt trener hvert kort på samme sted.
 - Konfigurer vurdering av tidsfordelt repetisjon og grenser for nye kort i [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
+
+Sette et repertoar du ikke spiller nå på pause:
+I [[page:library]] velger du en repertoarfil og så {{label:Files.TrainingPause.Pause}} i ⋯-menyen, eller høyreklikker et kapittel i listen for å sette bare det kapitlet på pause. {{label:Home.Card.TrainOpenings.Title}}, tallene for forfalte kort og forberedelsen mot en motstander utelater det da, og Biblioteket merker filen {{label:Files.TrainingPause.Paused}} eller {{label:Files.TrainingPause.PartlyPaused}}. Trekkene og treningsfremgangen din blir værende, og du kan fortsatt øve på det i sin egen fane. En stilling som et kapittel uten pause deler, blir værende i treningen. {{label:Files.TrainingPause.Resume}} henter det tilbake; kort som forfalt i mellomtiden, er forfalt med en gang. Pausen skrives inn i hvert kapittels PGN som [Training "paused"], så den følger filen til de andre enhetene dine.
 
 I notasjonen på analysebrettet:
 - En sidevariant som bare er ett trekk lang får en stiplet ramme som {{label:Notation.OpenVariation}} slik at du ser uferdige grener. Trykk hurtigtasten {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} for å hoppe til den neste. Bare repertoarer viser denne markeringen; i partier og andre filer blir en sidevariant på ett trekk ikke markert.

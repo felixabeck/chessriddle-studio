@@ -34,6 +34,8 @@ import classes from "./GameSelector.module.css";
 import LineRenameModal from "./LineRenameModal";
 import LineSectionEditor, { type LineMenuTarget } from "./LineSectionEditor";
 import { attachLineDragController, type DraggedLine } from "./lineDragController";
+import { TrainingPauseText } from "@/components/library/TrainingPauseText";
+import { isTrainingPaused } from "@/utils/trainingPause";
 
 // Opening load count; the requested end index is inclusive.
 const INITIAL_LOAD_ROWS = 11;
@@ -57,6 +59,8 @@ export type GameSelectorRow = {
   section?: string;
   omission?: StampedGame["omission"] | "unreadable";
   identity?: Pick<StampedGame, "stamp" | "revision">;
+  /** Its `[Training "paused"]` tag leaves the chapter out of automatic training. */
+  trainingPaused?: true;
 };
 
 export type DeleteGameSnapshot = FileGameSnapshot;
@@ -226,6 +230,9 @@ export default function GameSelector({
                       ...title,
                       name: title.name ?? "",
                       section: lineSectionOf(headers),
+                      ...(repertoire && isTrainingPaused(headers)
+                        ? { trainingPaused: true as const }
+                        : {}),
                       identity: game.present ? identity : undefined,
                     },
                   ] as const;
@@ -589,6 +596,12 @@ export default function GameSelector({
           onSaved={(index, section, written) =>
             showTagWrite(index, written, menuTarget.revision, (row) => ({ ...row, section }))
           }
+          onTrainingSaved={(index, paused, written) =>
+            showTagWrite(index, written, menuTarget.revision, (row) => {
+              const { trainingPaused: _, ...rest } = row;
+              return paused ? { ...rest, trainingPaused: true } : rest;
+            })
+          }
         />
       )}
       {renameTarget && (
@@ -725,6 +738,7 @@ function GameRow({
             y,
             nameFirst,
             sections: editableSections,
+            ...(repertoire ? { trainingPaused: game?.trainingPaused === true } : {}),
           })
       : undefined;
   const activation = gameRowActivation(index, onActivate ?? setPage);
@@ -834,6 +848,7 @@ function GameRow({
           <Text fz="sm" truncate flex={1} lh="sm">
             {title || game ? <GameTitle title={title ?? game!} repertoire={repertoire} /> : "..."}
           </Text>
+          {game?.trainingPaused && <TrainingPauseText state="all" />}
           {note && (
             <Text
               fz="xs"

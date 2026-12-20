@@ -6,10 +6,13 @@ import AppModal from "@/components/common/AppModal";
 import PointerContextMenu from "@/components/common/PointerContextMenu";
 import { LINE_SECTION_MAX_LENGTH, normalizeLineSection } from "@/components/files/lineSection";
 import { libraryButtonProps } from "@/components/library/presentation";
-import { readFileGame, setFileGameSection } from "@/utils/files";
-import { STALE_LINE, useLineTagWrite } from "./lineTagWrite";
+import { readFileGame, setFileGameSection, setFileTrainingPaused } from "@/utils/files";
+import { STALE_LINE, UNREAD_LINE, useLineTagWrite } from "./lineTagWrite";
 
-/** A line's context menu, opened at a point: renaming it and, where editable, its section. */
+/**
+ * A line's context menu, opened at a point: renaming it, where editable its section, and in a
+ * repertoire's list its training pause.
+ */
 export type LineMenuTarget = {
   index: number;
   section: string | undefined;
@@ -21,11 +24,14 @@ export type LineMenuTarget = {
   nameFirst: boolean;
   /** The menu offers the section items; false where the list shows no sections. */
   sections: boolean;
+  /** The chapter's training pause, offered in a repertoire's list; absent elsewhere. */
+  trainingPaused?: boolean;
 };
 
-type Mode = "menu" | "name" | "removing";
+/** `writing`: a write chosen in the menu runs without a dialog, and the menu is gone. */
+type Mode = "menu" | "name" | "writing";
 
-/** A line's context menu, and the section editing it leads to. */
+/** A line's context menu, and the section editing or training pause it leads to. */
 export default function LineSectionEditor({
   file,
   target,
@@ -33,6 +39,7 @@ export default function LineSectionEditor({
   onSaved,
   onRefresh,
   onRename,
+  onTrainingSaved,
 }: {
   file: FileWorkspaceHandle;
   target: LineMenuTarget;
@@ -40,6 +47,8 @@ export default function LineSectionEditor({
   /** Offered first in the menu: renames the line. */
   onRename?: () => void;
   onSaved: (index: number, section: string | undefined, written: WriteStamp) => void;
+  /** The chapter's training was paused or resumed. */
+  onTrainingSaved?: (index: number, paused: boolean, written: WriteStamp) => void;
   /** The list no longer matches the file. */
   onRefresh: () => void;
 }) {
@@ -65,10 +74,41 @@ export default function LineSectionEditor({
     );
   }
 
+  function savePause(paused: boolean) {
+    return write(
+      async () => {
+        const game = await readFileGame(file, target.index);
+        if (!game.present || game.omission) return STALE_LINE;
+        // The stamp pins this chapter, the revision the list it was read in.
+        const written = await setFileTrainingPaused(
+          file,
+          target.revision,
+          [{ n: target.index, stamp: target.stamp }],
+          paused,
+        );
+        const stamp = written.stamps?.[target.index];
+        return written.revision && stamp ? { stamp, revision: written.revision } : UNREAD_LINE;
+      },
+      (written) => onTrainingSaved?.(target.index, paused, written),
+    );
+  }
+
   if (mode === "menu") {
     return (
       <PointerContextMenu point={target} onClose={onClose} closeOnItemClick={false}>
         {onRename && <Menu.Item onClick={onRename}>{t("GameNameModal.RenameLine")}</Menu.Item>}
+        {target.trainingPaused !== undefined && (
+          <Menu.Item
+            onClick={() => {
+              setMode("writing");
+              void savePause(!target.trainingPaused);
+            }}
+          >
+            {target.trainingPaused
+              ? t("Files.TrainingPause.Resume", { defaultValue: "Resume training" })
+              : t("Files.TrainingPause.Pause", { defaultValue: "Pause training" })}
+          </Menu.Item>
+        )}
         {!target.sections ? null : target.section === undefined ? (
           <Menu.Item onClick={() => setMode("name")}>
             {t("Files.LineSection.Start", { defaultValue: "Start section here" })}
@@ -80,7 +120,7 @@ export default function LineSectionEditor({
             </Menu.Item>
             <Menu.Item
               onClick={() => {
-                setMode("removing");
+                setMode("writing");
                 void save(null);
               }}
             >
@@ -91,7 +131,7 @@ export default function LineSectionEditor({
       </PointerContextMenu>
     );
   }
-  if (mode === "removing") return null;
+  if (mode === "writing") return null;
 
   return (
     <AppModal
