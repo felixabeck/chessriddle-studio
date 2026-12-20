@@ -987,6 +987,7 @@ fn position_search_returns_scoresheet_photos_and_matching_stamp() {
         app.clone(),
         handle,
         query,
+        search::IndexBuild::Allowed,
         &token,
         None,
     )

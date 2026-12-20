@@ -89,6 +89,10 @@ pub struct PositionSearchQuery {
     /// The time controls a game must carry, by the site it was played on.
     #[specta(optional)]
     pub site_time_controls: Option<SiteTimeControls>,
+    /// Never build a search index: an unindexed database is refused with `not-indexed` (the
+    /// Coach's opponent preparation). Not part of the query a result is cached under.
+    #[specta(optional)]
+    pub read_only: Option<bool>,
 }
 
 impl From<PositionSearchQuery> for GameQuery {
@@ -2060,6 +2064,7 @@ pub async fn search_position(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
 ) -> Result<(Vec<PositionStats>, Vec<NormalizedGame>), Error> {
+    let build = index_build_for(query.read_only);
     dispatch_position_search(
         "search_position",
         tab_id,
@@ -2077,6 +2082,7 @@ pub async fn search_position(
                 app,
                 file,
                 query.into(),
+                build,
                 token,
                 #[cfg(test)]
                 None,
@@ -2345,6 +2351,8 @@ fn with_search_index<T>(
 // Individual Arc handles the closure must own: BlockingGateway::spawn is
 // `'static` and AppState is not Clone. A bundle type was rejected (plan
 // decision D-B).
+/// The position search under an index policy: `IndexBuild::Refused` answers only from an index
+/// that exists and is refused with `NotIndexed` otherwise.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn search_position_blocking<R: tauri::Runtime>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
@@ -2355,6 +2363,7 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     file: DatabaseHandle,
     query: GameQuery,
+    build: IndexBuild,
     cancellation: &CancellationToken,
     #[cfg(test)] progress_update: Option<&ProgressUpdateHook<'_>>,
 ) -> Result<(Vec<PositionStats>, Vec<NormalizedGame>), Error> {
@@ -2393,7 +2402,7 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
         &target,
         &database_handle,
         cancellation,
-        IndexBuild::Allowed,
+        build,
         &lease_phase_reporter(&app, &lease, cancellation),
         |db, identity, mmap_index, validate| {
             let cache_key = SearchResultKey::new(query.clone(), identity);
@@ -3053,6 +3062,7 @@ mod progress_error_tests {
             app.clone(),
             handle,
             query,
+            IndexBuild::Allowed,
             cancellation,
             Some(progress_update),
         )
@@ -3293,6 +3303,7 @@ pub(super) fn run_position_search(
         app.clone(),
         handle.clone(),
         query,
+        IndexBuild::Allowed,
         &CancellationToken::new(),
         None,
     )
@@ -3764,6 +3775,75 @@ pub(crate) mod imported_search_tests {
                 .len(),
             1
         );
+    }
+
+    /// A read-only position search (the Coach's opponent preparation reading the opponent's
+    /// games) is refused with `NotIndexed` and writes nothing beside an unindexed database; the
+    /// same search without it builds the index and answers as before.
+    #[test]
+    fn a_read_only_position_search_refuses_the_index_build() {
+        use tauri::Manager;
+        let source = include_str!("search.rs");
+        let command = &source[source
+            .find("pub async fn search_position(")
+            .expect("the command")..];
+        let command = &command[..command.find("\n}\n").expect("its end")];
+        assert!(
+            command.contains("index_build_for(query.read_only)"),
+            "{command}"
+        );
+
+        let (dir, app, handle, _database) =
+            imported_search_database("[Event \"A\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n");
+        let listing = || {
+            let mut names: Vec<_> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let search = |build| {
+            let state = app.state::<AppState>();
+            let progress = JobProgress::new(app.clone(), "read-only-position".into()).unwrap();
+            let permit = state.new_request.clone().try_acquire_owned().unwrap();
+            let query = GameQuery {
+                position: Some(PositionQueryJs {
+                    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                    type_: "exact".into(),
+                }),
+                ..GameQuery::default()
+            };
+            search_position_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                &state.search_cache,
+                permit,
+                progress.lease(),
+                app.clone(),
+                handle.clone(),
+                query,
+                build,
+                &CancellationToken::new(),
+                None,
+            )
+        };
+        let before = listing();
+        assert!(matches!(
+            search(index_build_for(Some(true))),
+            Err(Error::NotIndexed)
+        ));
+        assert_eq!(
+            listing(),
+            before,
+            "a read-only position search writes nothing"
+        );
+        let (_openings, games) = search(index_build_for(None)).unwrap();
+        assert_eq!(games.len(), 1);
+        // Once the index exists, the read-only search is answered from it.
+        app.state::<AppState>().search_cache.clear();
+        let (_openings, games) = search(index_build_for(Some(true))).unwrap();
+        assert_eq!(games.len(), 1);
     }
 
     /// Step 18, F: a read-only caller never builds the index. Before the explorer built it the
@@ -5812,9 +5892,12 @@ mod tests {
             "position": { "fen": "startpos", "type_": "exact" },
             "wantedResult": "draw", "timeClasses": ["rapid"],
             "includeUnknownResults": false, "sampleOrder": "date",
-            "siteTimeControls": { "lichess": ["600+5"], "chessCom": [], "other": [""] }
+            "siteTimeControls": { "lichess": ["600+5"], "chessCom": [], "other": [""] },
+            "readOnly": true
         }))
         .unwrap();
+        // The index policy travels beside the query, never in what a result is cached under.
+        assert_eq!(query.read_only, Some(true));
         let expected = GameQuery {
             player1: Some(1),
             player2: Some(2),
@@ -6151,6 +6234,7 @@ mod tests {
             app.clone(),
             handle,
             GameQuery::new(),
+            IndexBuild::Allowed,
             &CancellationToken::new(),
             None,
         );
@@ -6804,6 +6888,7 @@ mod tests {
                         app.clone(),
                         handle.clone(),
                         query.clone(),
+                        IndexBuild::Allowed,
                         &cancellation,
                         None,
                     )
@@ -7295,6 +7380,7 @@ mod tests {
             app.clone(),
             handle,
             GameQuery::new(),
+            IndexBuild::Allowed,
             &cancellation,
             None,
         );
@@ -7329,6 +7415,7 @@ mod tests {
             app.clone(),
             handle,
             exact_position_query(STARTING_FEN),
+            IndexBuild::Allowed,
             &cancellation,
             None,
         );
@@ -7753,6 +7840,7 @@ mod tests {
             app.clone(),
             handle,
             exact_position_query(STARTING_FEN),
+            IndexBuild::Allowed,
             &cancellation,
             None,
         );
@@ -8456,6 +8544,7 @@ mod tests {
             app.clone(),
             handle.clone(),
             time_control_query(&["300+0"]),
+            IndexBuild::Allowed,
             &cancellation,
             None,
         );

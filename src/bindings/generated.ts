@@ -5954,7 +5954,12 @@ timeClasses?: ReviewTimeClass[] | null; includeUnknownResults?: boolean | null; 
 /**
  * The time controls a game must carry, by the site it was played on.
  */
-siteTimeControls?: SiteTimeControls | null }
+siteTimeControls?: SiteTimeControls | null; 
+/**
+ * Never build a search index: an unindexed database is refused with `not-indexed` (the
+ * Coach's opponent preparation). Not part of the query a result is cached under.
+ */
+readOnly?: boolean | null }
 export type PositionStats = { move: string; white: number; draw: number; black: number; unknown: number; last_played: string | null; year_counts: YearCount[]; recent: RecentGame[]; 
 /**
  * Rated games with a known result by rating band, ascending, empty bands left out.

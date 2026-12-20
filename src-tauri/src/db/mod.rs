@@ -9726,6 +9726,7 @@ mod tests {
             app.clone(),
             handle.clone(),
             query.clone(),
+            search::IndexBuild::Allowed,
             &CancellationToken::new(),
             None,
         )
