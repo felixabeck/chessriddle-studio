@@ -21714,3 +21714,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The bridge has to be installed before the first module registers a global listener, so it belongs to the entry. Reversal path: restore 755,000 / 795,000 / 4,485,000 B once the second window leaves.
 * **Decided by:** Claude Code (Opus 5.5), 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c236d2a48f86983e246a1b1cf4c8d694e2d449723e2c988ae0abd1b94b0d7a6d","input_sha256":"ed60c591955586aa40184d018946d20250a1d77c917e74c35cb780875b33823d","kind":"mutation-receipt","operation":"45779ea6e7e18abb8231de2e61375e61242235e88bc6ea7778187f9ffc3e27b5","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-02"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-03 — Which total bundle ceiling does the Dutch language ship with?
+
+* **Question:** A 17th language (4,572 interface texts and 24 Guide topics in Dutch) exceeds the total ceiling of 4,505,000 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Total 4,635,000 B; Entry 758,000 B and largest lazy 798,000 B stay. Base `273af7052`, built in a detached worktree: 756,487 B Entry, 796,166 B largest lazy (`src/routes/index.lazy.tsx`), 4,501,140 B total; candidate: 756,522 B Entry, 796,290 B largest lazy, 4,630,376 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +35 B Entry, +124 B largest lazy, +129,236 B total; no library was added.
+* **Rejected:** Downloading languages on demand, because the app must be complete offline and the installer grows by about 1 %. Dutch without the Guide, because no language ships half in English.
+* **Reason:** The catalogue and the Guide topics are two chunks of their own that only a Dutch interface loads, so start and navigation do not change for anyone else. Each further language costs about the same. Reversal path: restore 4,505,000 B once the language leaves.
+* **Decided by:** Claude Code (Opus 5.5), 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7f39d8e7b500af564a8d57d77e75db864ca432b6882e971d2059e2af26179e92","input_sha256":"b75eb5437947d9d1170a9d96ca4f24c1155ed56e04aadfd6bf3d459ef0441bb8","kind":"mutation-receipt","operation":"e92a6e0706fa1d58f6324a9d12a71a388d0f1c4db9115e004735e1136c6ff228","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-03"],"target":"decisions-ledger","v":1} -->
