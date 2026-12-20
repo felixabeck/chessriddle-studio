@@ -1,4 +1,4 @@
-//! The write and undo flows of the Coach's game comments over the change log, with an in-memory
+//! The write and undo flows of the Coach's changes of stored games over the change log, with an in-memory
 //! game store (the real stores are tested in `db::coach_game_write_tests`).
 
 use std::sync::{
@@ -13,26 +13,32 @@ use tokio_util::sync::CancellationToken;
 use super::{
     game_comment_edit::{Author, CommentOperation, MoveRef},
     game_comments::{
-        is_busy, undo_everywhere, undo_one_everywhere, write_game_comments, BusyGameInput,
-        CoachGameStore, CommentWrite, CommentWriteOutcome,
+        create_stored_game, is_busy, undo_everywhere, undo_one_everywhere, write_stored_game,
+        BusyGameInput, CoachGameStore, GameCreateOutcome, GameCreation, GameEdit, GameWrite,
+        GameWriteOutcome,
     },
     game_note_tools::ReviewSourceInput,
     material_file::MaterialFileStore,
     notebook::{
-        CoachChangeKind, CoachGameCommentRecord, CoachUndoSelection, NotebookError, NotebookStore,
-        MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN, MAX_COACH_GAME_COMMENT_CONTENTS,
+        CoachChangeAction, CoachChangeKind, CoachGameRecord, CoachUndoSelection,
+        CoachWriteEntryInput, NotebookEntryKind, NotebookError, NotebookStore,
+        MAX_COACH_GAME_CHANGES_PER_TURN, MAX_COACH_GAME_CONTENTS,
     },
 };
 use crate::{
     db::{
+        coach_game_details::{DetailsChange, DetailsOutcome, PreparedDetails},
         coach_game_write::{
-            CoachGameRef, GameForEdit, GameLocation, PreparedWrite, ReadOutcome, RestoreOutcome,
-            RestoreTarget,
+            prepare_write, CoachGameRef, GameForEdit, GameLocation, PreparedWrite, ReadOutcome,
+            RestoreOutcome, RestoreTarget,
         },
         encoding::encode_move,
+        InsertedDbGame,
     },
     error::Error,
-    infra::path_authority::{AppDataDir, DatabaseHandle, FileWorkspaceHandle, PathRef},
+    infra::path_authority::{
+        AppDataDir, DatabaseHandle, FileWorkspaceHandle, FileWorkspaceHandleKind, PathRef,
+    },
 };
 
 const TURN: &str = "turn-1";
@@ -54,6 +60,15 @@ struct MemoryGames {
     commit: Mutex<Answer>,
     restore: Mutex<Answer>,
     changed: Mutex<usize>,
+    linked: Mutex<bool>,
+    /// The PGN texts `create` took.
+    created: Mutex<Vec<String>>,
+    targets: Mutex<Vec<RestoreTarget>>,
+    /// Takes the open record away during the write, so it cannot be completed.
+    loses_record: Mutex<Option<Arc<NotebookStore>>>,
+    /// Reads during the write whether the open record offers its undo.
+    watches: Mutex<Option<Arc<NotebookStore>>>,
+    offered_during_write: Mutex<Option<bool>>,
 }
 
 impl MemoryGames {
@@ -64,6 +79,12 @@ impl MemoryGames {
             commit: Mutex::new(Answer::Normal),
             restore: Mutex::new(Answer::Normal),
             changed: Mutex::new(0),
+            linked: Mutex::new(false),
+            created: Mutex::new(Vec::new()),
+            targets: Mutex::new(Vec::new()),
+            loses_record: Mutex::new(None),
+            watches: Mutex::new(None),
+            offered_during_write: Mutex::new(None),
         })
     }
 
@@ -78,6 +99,28 @@ impl MemoryGames {
     fn changed(&self) -> usize {
         *self.changed.lock().unwrap()
     }
+
+    async fn lose_record(&self) {
+        let watching = self.watches.lock().unwrap().take();
+        if let Some(notebook) = watching {
+            let changes = notebook
+                .list_coach_changes(Some(TURN.into()))
+                .await
+                .unwrap();
+            *self.offered_during_write.lock().unwrap() = Some(changes[0].can_undo);
+        }
+        let notebook = self.loses_record.lock().unwrap().take();
+        if let Some(notebook) = notebook {
+            let changes = notebook
+                .list_coach_changes(Some(TURN.into()))
+                .await
+                .unwrap();
+            notebook
+                .void_coach_game_change(changes[0].id.clone())
+                .await
+                .unwrap();
+        }
+    }
 }
 
 #[async_trait]
@@ -90,11 +133,64 @@ impl CoachGameStore for MemoryGames {
         Ok(ReadOutcome::Found(Box::new(self.game())))
     }
 
+    /// Any change adds one move, so the write shows; White named "bad" is out of bounds.
+    async fn prepare_details(
+        &self,
+        game: &GameForEdit,
+        change: &DetailsChange,
+        token: &CancellationToken,
+    ) -> Result<DetailsOutcome, Error> {
+        if change.white.as_deref() == Some("bad") {
+            return Err(Error::InvalidInput("White cannot be bad".into()));
+        }
+        let mut moves = game.moves.clone();
+        moves.extend(encoded(&["e4"]));
+        let mut write = prepare_write(game, moves, token)?.expect("a write");
+        // As for a plain database: only the write tells the stamp.
+        write.written_stamp = String::new();
+        Ok(DetailsOutcome::Prepared(Box::new(PreparedDetails {
+            write,
+            previous: game.previous.clone(),
+        })))
+    }
+
+    async fn is_linked(
+        &self,
+        _database: &DatabaseHandle,
+        _token: &CancellationToken,
+    ) -> Result<bool, Error> {
+        Ok(*self.linked.lock().unwrap())
+    }
+
+    async fn create(
+        &self,
+        _database: DatabaseHandle,
+        pgn: String,
+        _token: &CancellationToken,
+    ) -> Result<InsertedDbGame, Error> {
+        match *self.commit.lock().unwrap() {
+            Answer::Fails => return Err(Error::Conflict("disk".into())),
+            Answer::Uncertain => {
+                return Err(Error::CommittedDurabilityUncertain(
+                    crate::error::DurabilityStage::PgnEdit,
+                ))
+            }
+            Answer::Stale | Answer::Normal => {}
+        }
+        self.created.lock().unwrap().push(pgn);
+        self.lose_record().await;
+        Ok(InsertedDbGame {
+            id: 12,
+            stamp: self.game().stamp,
+        })
+    }
+
     async fn commit(
         &self,
         write: &PreparedWrite,
         _token: &CancellationToken,
     ) -> Result<String, Error> {
+        self.lose_record().await;
         match *self.commit.lock().unwrap() {
             Answer::Stale => return Err(Error::StaleGame),
             Answer::Fails => return Err(Error::Conflict("disk".into())),
@@ -116,7 +212,7 @@ impl CoachGameStore for MemoryGames {
 
     async fn restore(
         &self,
-        _target: RestoreTarget,
+        target: RestoreTarget,
         written_stamp: &str,
         previous_stamp: &str,
         previous: Vec<u8>,
@@ -124,6 +220,16 @@ impl CoachGameStore for MemoryGames {
     ) -> Result<RestoreOutcome, Error> {
         if *self.restore.lock().unwrap() == Answer::Fails {
             return Err(Error::Conflict("disk".into()));
+        }
+        let created = matches!(target, RestoreTarget::Created { .. });
+        self.targets.lock().unwrap().push(target);
+        if created {
+            return Ok(RestoreOutcome::Restored {
+                location: GameLocation::Plain {
+                    database: self.database.clone(),
+                    game_id: 12,
+                },
+            });
         }
         let current = self.game().stamp;
         if current == previous_stamp {
@@ -211,11 +317,21 @@ async fn write(
     notebook: &Arc<NotebookStore>,
     operations: &[CommentOperation],
     busy: &[BusyGameInput],
-) -> CommentWriteOutcome {
-    write_game_comments(
+) -> GameWriteOutcome {
+    let edit = GameEdit::Comments(operations.to_vec());
+    write_edit(games, notebook, &edit, busy).await
+}
+
+async fn write_edit(
+    games: &MemoryGames,
+    notebook: &Arc<NotebookStore>,
+    edit: &GameEdit,
+    busy: &[BusyGameInput],
+) -> GameWriteOutcome {
+    write_stored_game(
         games,
         notebook,
-        CommentWrite {
+        GameWrite {
             turn_id: TURN,
             game: CoachGameRef::Database {
                 database: database(),
@@ -223,7 +339,7 @@ async fn write(
             },
             plain_source_key: Some(SOURCE),
             title: "White – Black".into(),
-            operations,
+            edit,
             busy,
             reviewed_key: None,
         },
@@ -239,7 +355,7 @@ async fn a_write_is_recorded_and_undo_restores_the_game_exactly() {
     let games = MemoryGames::new(e4_e5());
     let outcome = write(&games, &notebook, &comment("Centre."), &[]).await;
     assert!(
-        matches!(outcome, CommentWriteOutcome::Written { .. }),
+        matches!(outcome, GameWriteOutcome::Written { .. }),
         "{outcome:?}"
     );
     assert_ne!(games.moves(), e4_e5());
@@ -284,7 +400,7 @@ async fn a_write_refused_as_stale_leaves_no_record() {
     *games.commit.lock().unwrap() = Answer::Stale;
     let outcome = write(&games, &notebook, &comment("Late."), &[]).await;
     assert!(
-        matches!(outcome, CommentWriteOutcome::Refused(_)),
+        matches!(outcome, GameWriteOutcome::Refused(_)),
         "{outcome:?}"
     );
     assert!(notebook
@@ -297,7 +413,7 @@ async fn a_write_refused_as_stale_leaves_no_record() {
     *games.commit.lock().unwrap() = Answer::Fails;
     let outcome = write(&games, &notebook, &comment("Late."), &[]).await;
     assert!(
-        matches!(outcome, CommentWriteOutcome::Refused(_)),
+        matches!(outcome, GameWriteOutcome::Refused(_)),
         "{outcome:?}"
     );
     assert!(notebook
@@ -313,7 +429,11 @@ async fn an_unconfirmed_write_keeps_its_record_and_undo_still_works() {
     let games = MemoryGames::new(e4_e5());
     *games.commit.lock().unwrap() = Answer::Uncertain;
     let outcome = write(&games, &notebook, &comment("Maybe."), &[]).await;
-    let CommentWriteOutcome::Unconfirmed { change_id } = outcome else {
+    let GameWriteOutcome::Unconfirmed {
+        change_id,
+        undoable: true,
+    } = outcome
+    else {
         panic!("{outcome:?}");
     };
     assert_eq!(games.changed(), 1);
@@ -335,7 +455,7 @@ async fn a_record_whose_write_never_landed_is_reconciled_by_undo() {
     let (notebook, files, _dir) = stores();
     let games = MemoryGames::new(e4_e5());
     let outcome = write(&games, &notebook, &comment("Gone."), &[]).await;
-    let CommentWriteOutcome::Written { change_id, .. } = outcome else {
+    let GameWriteOutcome::Written { change_id, .. } = outcome else {
         panic!("{outcome:?}");
     };
     // As if the app had stopped between the record and the write: the game holds the original.
@@ -361,7 +481,7 @@ async fn a_record_whose_write_never_landed_is_reconciled_by_undo() {
 async fn undo_after_the_player_changed_the_game_is_skipped_and_a_failing_store_is_failed() {
     let (notebook, files, _dir) = stores();
     let games = MemoryGames::new(e4_e5());
-    let CommentWriteOutcome::Written { change_id, .. } =
+    let GameWriteOutcome::Written { change_id, .. } =
         write(&games, &notebook, &comment("Mine."), &[]).await
     else {
         panic!("not written");
@@ -440,15 +560,15 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
     }];
     let outcome = write(&games, &notebook, &comment("Busy."), &busy).await;
     assert!(
-        matches!(outcome, CommentWriteOutcome::Refused(_)),
+        matches!(outcome, GameWriteOutcome::Refused(_)),
         "{outcome:?}"
     );
     assert_eq!(games.moves(), e4_e5());
 
-    let unknown = write_game_comments(
+    let unknown = write_stored_game(
         &*games,
         &notebook,
-        CommentWrite {
+        GameWrite {
             turn_id: TURN,
             game: CoachGameRef::Database {
                 database: database(),
@@ -456,7 +576,7 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
             },
             plain_source_key: None,
             title: "x".into(),
-            operations: &comment("No source."),
+            edit: &GameEdit::Comments(comment("No source.")),
             busy: &[],
             reviewed_key: None,
         },
@@ -465,33 +585,38 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
     .await
     .unwrap();
     assert!(
-        matches!(unknown, CommentWriteOutcome::Refused(_)),
+        matches!(unknown, GameWriteOutcome::Refused(_)),
         "{unknown:?}"
     );
 
-    for index in 0..MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN {
+    for index in 0..MAX_COACH_GAME_CHANGES_PER_TURN {
         let outcome = write(&games, &notebook, &comment(&format!("Note {index}.")), &[]).await;
         assert!(
-            matches!(outcome, CommentWriteOutcome::Written { .. }),
+            matches!(outcome, GameWriteOutcome::Written { .. }),
             "{index}: {outcome:?}"
         );
     }
     let before = games.moves();
     let outcome = write(&games, &notebook, &comment("One too many."), &[]).await;
     assert!(
-        matches!(outcome, CommentWriteOutcome::Refused(_)),
+        matches!(outcome, GameWriteOutcome::Refused(_)),
         "{outcome:?}"
     );
     assert_eq!(games.moves(), before);
 }
 
 #[test]
-fn the_write_tool_is_offered_only_while_the_player_allows_it() {
-    use super::game_comment_tools::{tool_specs, WRITE_GAME_COMMENTS};
+fn the_write_tools_are_offered_only_while_the_player_allows_it() {
+    use super::{
+        game_comment_tools::{tool_specs, WRITE_GAME_COMMENTS},
+        game_detail_tools::{CREATE_GAME, WRITE_GAME_DETAILS},
+    };
     assert!(tool_specs(false).is_empty());
-    let specs = tool_specs(true);
-    assert_eq!(specs.len(), 1);
-    assert_eq!(specs[0].name, WRITE_GAME_COMMENTS);
+    let names: Vec<&str> = tool_specs(true).iter().map(|spec| spec.name).collect();
+    assert_eq!(
+        names,
+        [WRITE_GAME_COMMENTS, WRITE_GAME_DETAILS, CREATE_GAME]
+    );
 }
 
 #[test]
@@ -548,18 +673,18 @@ async fn two_writes_to_one_game_undo_newest_first_back_to_the_original() {
     let games = MemoryGames::new(e4_e5());
     let first = write(&games, &notebook, &comment("Centre."), &[]).await;
     assert!(
-        matches!(first, CommentWriteOutcome::Written { .. }),
+        matches!(first, GameWriteOutcome::Written { .. }),
         "{first:?}"
     );
     let second = write(&games, &notebook, &comment("The centre, again."), &[]).await;
     assert!(
-        matches!(second, CommentWriteOutcome::Written { .. }),
+        matches!(second, GameWriteOutcome::Written { .. }),
         "{second:?}"
     );
     // The same text again changes nothing and records nothing.
     let same = write(&games, &notebook, &comment("The centre, again."), &[]).await;
     assert!(
-        matches!(same, CommentWriteOutcome::Unchanged { .. }),
+        matches!(same, GameWriteOutcome::Unchanged { .. }),
         "{same:?}"
     );
     assert_eq!(
@@ -594,7 +719,7 @@ async fn the_last_answer_whose_restore_failed_is_reported_not_skipped() {
     let games = MemoryGames::new(e4_e5());
     let outcome = write(&games, &notebook, &comment("Centre."), &[]).await;
     assert!(
-        matches!(outcome, CommentWriteOutcome::Written { .. }),
+        matches!(outcome, GameWriteOutcome::Written { .. }),
         "{outcome:?}"
     );
     *games.restore.lock().unwrap() = Answer::Fails;
@@ -632,17 +757,23 @@ async fn the_last_answer_whose_restore_failed_is_reported_not_skipped() {
 }
 
 #[tokio::test]
-async fn only_the_newest_game_comment_changes_keep_the_content_their_undo_needs() {
+async fn only_the_newest_game_changes_keep_the_content_their_undo_needs() {
     let (notebook, _files, _dir) = stores();
     let mut ids = Vec::new();
-    for index in 0..=MAX_COACH_GAME_COMMENT_CONTENTS {
+    for index in 0..=MAX_COACH_GAME_CONTENTS {
         ids.push(
             notebook
-                .record_coach_game_comment(CoachGameCommentRecord {
+                .record_coach_game_change(CoachGameRecord {
                     turn_id: format!("turn-{index}"),
                     entry_id: format!("{SOURCE}#{index}"),
                     title: "White – Black".into(),
-                    previous_game: "{}".into(),
+                    action: CoachChangeAction::Changed,
+                    kind: if index % 2 == 0 {
+                        CoachChangeKind::GameComment
+                    } else {
+                        CoachChangeKind::Game
+                    },
+                    previous_game: Some("{}".into()),
                 })
                 .await
                 .unwrap(),
@@ -658,10 +789,297 @@ async fn only_the_newest_game_comment_changes_keep_the_content_their_undo_needs(
             changes[0].can_undo
         }
     };
-    assert_eq!(ids.len(), MAX_COACH_GAME_COMMENT_CONTENTS + 1);
+    assert_eq!(ids.len(), MAX_COACH_GAME_CONTENTS + 1);
     assert!(!can_undo(0).await, "the oldest lost its content");
     assert!(can_undo(1).await);
-    assert!(can_undo(MAX_COACH_GAME_COMMENT_CONTENTS).await);
+    assert!(can_undo(MAX_COACH_GAME_CONTENTS).await);
+}
+
+fn renamed(white: &str) -> GameEdit {
+    GameEdit::Details(DetailsChange {
+        white: Some(white.into()),
+        ..DetailsChange::default()
+    })
+}
+
+async fn undo_turn(games: &MemoryGames, notebook: &Arc<NotebookStore>) -> (u32, u32, u32) {
+    let dir = tempfile::tempdir().unwrap();
+    let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+    let undone = undo_everywhere(
+        notebook,
+        &files,
+        Some(games),
+        &sources(),
+        CoachUndoSelection::Turn(TURN.into()),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    (undone.undone(), undone.skipped(), undone.failed())
+}
+
+#[tokio::test]
+async fn changed_details_are_recorded_with_the_stamp_the_write_tells_and_undone() {
+    let (notebook, _files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let outcome = write_edit(&games, &notebook, &renamed("Anna"), &[]).await;
+    assert!(
+        matches!(outcome, GameWriteOutcome::Written { undoable: true, .. }),
+        "{outcome:?}"
+    );
+    let changes = notebook
+        .list_coach_changes(Some(TURN.into()))
+        .await
+        .unwrap();
+    assert_eq!(changes[0].entry_kind, CoachChangeKind::Game);
+    assert_eq!(changes[0].action, CoachChangeAction::Changed);
+    assert!(changes[0].can_undo);
+    assert_eq!(undo_turn(&games, &notebook).await, (1, 0, 0));
+    assert_eq!(games.moves(), e4_e5());
+    assert!(matches!(
+        games.targets.lock().unwrap()[0],
+        RestoreTarget::PlainDetails { game_id: 7, .. }
+    ));
+}
+
+#[tokio::test]
+async fn details_out_of_bounds_and_a_busy_game_are_refused_with_the_reason() {
+    let (notebook, _files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let outcome = write_edit(&games, &notebook, &renamed("bad"), &[]).await;
+    let GameWriteOutcome::Refused(reason) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(reason.contains("White cannot be bad"), "{reason}");
+    let busy = [BusyGameInput::Database {
+        database: database(),
+        game_id: 7,
+    }];
+    let outcome = write_edit(&games, &notebook, &renamed("Anna"), &busy).await;
+    assert!(matches!(outcome, GameWriteOutcome::Refused(_)));
+    assert_eq!(games.moves(), e4_e5());
+    assert!(notebook
+        .list_coach_changes(Some(TURN.into()))
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn a_change_whose_record_cannot_be_completed_says_it_cannot_be_undone() {
+    let (notebook, _files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    *games.loses_record.lock().unwrap() = Some(Arc::clone(&notebook));
+    let outcome = write_edit(&games, &notebook, &renamed("Anna"), &[]).await;
+    assert!(
+        matches!(
+            outcome,
+            GameWriteOutcome::Written {
+                undoable: false,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    *games.loses_record.lock().unwrap() = Some(Arc::clone(&notebook));
+    let outcome = create(&games, &notebook, "1. e4 *").await;
+    assert!(
+        matches!(
+            outcome,
+            GameCreateOutcome::Created {
+                undoable: false,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+}
+
+async fn create(
+    games: &MemoryGames,
+    notebook: &Arc<NotebookStore>,
+    pgn: &str,
+) -> GameCreateOutcome {
+    create_stored_game(
+        games,
+        notebook,
+        GameCreation {
+            turn_id: TURN,
+            database: database(),
+            source_key: SOURCE,
+            title: "Anna – Ben".into(),
+            pgn: pgn.into(),
+        },
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_created_game_is_undone_by_its_id_and_not_created_twice_in_one_answer() {
+    let (notebook, _files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let outcome = create(&games, &notebook, "1. e4 *").await;
+    assert!(
+        matches!(
+            outcome,
+            GameCreateOutcome::Created {
+                game_id: 12,
+                undoable: true,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(games.changed(), 1);
+    let again = create(&games, &notebook, "1. e4 *").await;
+    assert!(
+        matches!(&again, GameCreateOutcome::Refused(reason) if reason.contains("already created")),
+        "{again:?}"
+    );
+    create(&games, &notebook, "1. d4 *").await;
+    assert_eq!(*games.created.lock().unwrap(), ["1. e4 *", "1. d4 *"]);
+    let changes = notebook
+        .list_coach_changes(Some(TURN.into()))
+        .await
+        .unwrap();
+    assert_eq!(changes.len(), 2);
+    assert!(changes.iter().all(|change| change.can_undo
+        && change.action == CoachChangeAction::Written
+        && change.entry_kind == CoachChangeKind::Game));
+    assert_eq!(undo_turn(&games, &notebook).await, (2, 0, 0));
+    let targets = games.targets.lock().unwrap();
+    assert_eq!(targets.len(), 2);
+    assert!(targets
+        .iter()
+        .all(|target| matches!(target, RestoreTarget::Created { game_id: 12, .. })));
+}
+
+#[tokio::test]
+async fn a_game_that_was_not_or_may_not_be_created_leaves_no_undo() {
+    let (notebook, _files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let listed = || async {
+        notebook
+            .list_coach_changes(Some(TURN.into()))
+            .await
+            .unwrap()
+    };
+    *games.linked.lock().unwrap() = true;
+    let linked = create(&games, &notebook, "1. e4 *").await;
+    assert!(
+        matches!(&linked, GameCreateOutcome::Refused(reason) if reason.contains("linked")),
+        "{linked:?}"
+    );
+    *games.linked.lock().unwrap() = false;
+    *games.commit.lock().unwrap() = Answer::Fails;
+    assert!(matches!(
+        create(&games, &notebook, "1. e4 *").await,
+        GameCreateOutcome::Refused(_)
+    ));
+    assert!(listed().await.is_empty());
+    *games.commit.lock().unwrap() = Answer::Uncertain;
+    assert_eq!(
+        create(&games, &notebook, "1. e4 *").await,
+        GameCreateOutcome::Unconfirmed
+    );
+    let changes = listed().await;
+    assert_eq!(changes.len(), 1);
+    assert!(!changes[0].can_undo);
+}
+
+#[tokio::test]
+async fn details_offer_no_undo_before_the_write_told_their_stamp_and_none_when_unconfirmed() {
+    let (notebook, _files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    *games.watches.lock().unwrap() = Some(Arc::clone(&notebook));
+    write_edit(&games, &notebook, &renamed("Anna"), &[]).await;
+    assert_eq!(*games.offered_during_write.lock().unwrap(), Some(false));
+
+    *games.commit.lock().unwrap() = Answer::Uncertain;
+    let outcome = write_edit(&games, &notebook, &renamed("Ben"), &[]).await;
+    assert!(
+        matches!(
+            outcome,
+            GameWriteOutcome::Unconfirmed {
+                undoable: false,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    let changes = notebook
+        .list_coach_changes(Some(TURN.into()))
+        .await
+        .unwrap();
+    assert!(!changes[0].can_undo && changes[1].can_undo);
+}
+
+#[tokio::test]
+async fn only_a_live_change_of_a_stored_game_is_updated_voided_or_marked() {
+    let (notebook, _files, _dir) = stores();
+    let other = notebook
+        .coach_write_entry(CoachWriteEntryInput {
+            turn_id: TURN.into(),
+            kind: NotebookEntryKind::Note,
+            title: "Note".into(),
+            body: "Body".into(),
+            ..CoachWriteEntryInput::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(other.title, "Note");
+    let note_change = notebook
+        .list_coach_changes(Some(TURN.into()))
+        .await
+        .unwrap()
+        .remove(0)
+        .id;
+    for id in ["gone".to_owned(), note_change] {
+        let update = notebook.update_coach_game_change(id.clone(), "{}".into());
+        assert_eq!(update.await, Err(NotebookError::NotFound));
+        let void = notebook.void_coach_game_change(id.clone());
+        assert_eq!(void.await, Err(NotebookError::NotFound));
+        let mark = notebook.mark_coach_game_change_undone(id);
+        assert_eq!(mark.await, Err(NotebookError::NotFound));
+    }
+
+    let games = MemoryGames::new(e4_e5());
+    create(&games, &notebook, "1. e4 *").await;
+    let id = notebook
+        .list_coach_changes(Some(TURN.into()))
+        .await
+        .unwrap()
+        .remove(0)
+        .id;
+    let mark = notebook.mark_coach_game_change_undone(id.clone());
+    assert_eq!(mark.await, Ok(()));
+    let update = notebook.update_coach_game_change(id.clone(), "{}".into());
+    assert_eq!(update.await, Err(NotebookError::NotFound));
+    let void = notebook.void_coach_game_change(id);
+    assert_eq!(void.await, Err(NotebookError::NotFound));
+}
+
+#[test]
+fn a_library_files_game_blocks_by_its_place_like_a_linked_one() {
+    let file = FileWorkspaceHandle {
+        id: PathRef {
+            id: "repertoire".into(),
+        },
+        kind: FileWorkspaceHandleKind::FileWorkspace,
+    };
+    let busy = [BusyGameInput::File {
+        file: file.clone(),
+        game_number: 2,
+        stamp: None,
+    }];
+    let at = |ordinal| GameLocation::File {
+        file: file.clone(),
+        ordinal,
+    };
+    assert!(is_busy(&busy, &at(2), "s"));
+    assert!(!is_busy(&busy, &at(1), "s"));
 }
 
 mod tool {
@@ -671,12 +1089,15 @@ mod tool {
     use crate::coach::{
         backend::ToolCall,
         game_comment_tools::{BoardStoredGameInput, CommentWriteTools, WRITE_GAME_COMMENTS},
+        game_detail_tools::{CREATE_GAME, MAX_DETAILS_PER_CALL, WRITE_GAME_DETAILS},
         game_note_tools::tests::{
             add_twin, note_former_id, notebook, parse_result, review_id, reviewed_cache, RULES,
         },
         personal_databases::{
+            tests::{game as library_game, Fake},
             validate_lookup, LookupDatabaseInput, LookupList, PersonalLookupInput,
         },
+        personal_game_links::{new_resolved_turn_games, snapshot_resolved_games},
         review_cache::ReviewCache,
     };
 
@@ -753,20 +1174,23 @@ mod tool {
     }
 
     async fn call(tools: &CommentWriteTools<'_>, arguments: Value) -> Value {
-        let result = tools
+        parse_result(&call_text(tools, WRITE_GAME_COMMENTS, arguments).await)
+    }
+
+    async fn call_text(tools: &CommentWriteTools<'_>, name: &str, arguments: Value) -> String {
+        tools
             .execute(
                 &ToolCall {
                     id: "c".into(),
-                    name: WRITE_GAME_COMMENTS.into(),
+                    name: name.into(),
                     arguments: arguments.to_string(),
                     extra_content: None,
                 },
                 &mut |_| {},
             )
             .await
-            .expect("the comment tool")
-            .unwrap();
-        parse_result(&result)
+            .expect("a tool of these")
+            .unwrap()
     }
 
     fn on_e4(game: &str, text: &str) -> Value {
@@ -1037,5 +1461,189 @@ mod tool {
         assert_eq!(games[0]["outcome"], "notAttempted");
         assert_eq!(games[1]["outcome"], "notAttempted");
         assert_eq!(s.games.moves(), reviewed_moves());
+    }
+
+    #[tokio::test]
+    async fn details_are_written_per_game_and_a_wrong_one_refuses_only_itself() {
+        let s = setup(reviewed_moves()).await;
+        let tools = s.tools(true, true);
+        let answer = call_text(
+            &tools,
+            WRITE_GAME_DETAILS,
+            json!({ "games": [
+                { "game": "board", "white": "Anna", "result": "1-0", "white_elo": 1900 },
+                { "game": "board" },
+                { "game": "board", "moves": ["e4"] },
+                { "game": "board", "white_elo": "high" },
+            ] }),
+        )
+        .await;
+        let answer = parse_result(&answer);
+        let games = answer["games"].as_array().unwrap();
+        assert_eq!(games[0]["outcome"], "written", "{answer}");
+        assert!(games[0].get("now").is_none());
+        let reason = |index: usize| games[index]["reason"].as_str().unwrap();
+        assert!(reason(1).contains("at least one detail"));
+        assert!(reason(2).contains("nothing else"));
+        assert!(reason(3).contains("whole numbers"));
+
+        let many = vec![json!({ "game": "board", "white": "A" }); MAX_DETAILS_PER_CALL + 1];
+        let many = call_text(&tools, WRITE_GAME_DETAILS, json!({ "games": many })).await;
+        assert!(many.contains("Invalid arguments"), "{many}");
+        for name in [WRITE_GAME_DETAILS, CREATE_GAME] {
+            let off = call_text(&s.tools(false, true), name, json!({})).await;
+            assert!(off.contains("switched off"), "{off}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_game_is_created_from_its_moves_and_a_wrong_argument_creates_nothing() {
+        let s = setup(reviewed_moves()).await;
+        let tools = s.tools(true, false);
+        // The turn's write source is the same database under its review key.
+        let alias = s.alias();
+        let create = |arguments: Value| call_text(&tools, CREATE_GAME, arguments);
+        let answer = create(json!({
+            "database": alias, "white": "Anna \"The\" One", "date": "2026.12.20",
+            "result": "0-1", "moves": ["1.", "e4", "e5", "0-0-0"],
+        }))
+        .await;
+        assert!(answer.contains("2. O-O-O is not legal there"), "{answer}");
+        for (arguments, problem) in [
+            (
+                json!({ "database": "nope", "moves": ["e4"] }),
+                "no database 'nope'",
+            ),
+            (
+                json!({ "database": alias, "moves": [] }),
+                "at least one move",
+            ),
+            (json!({ "database": alias }), "moves is a list"),
+            (
+                json!({ "database": alias, "moves": ["e4"], "date": "yesterday" }),
+                "ate",
+            ),
+            (
+                json!({ "database": alias, "moves": ["e4"], "fen": "nothing" }),
+                "FEN",
+            ),
+            (
+                json!({ "database": alias, "moves": ["e4"], "elo": 3 }),
+                "nothing else",
+            ),
+        ] {
+            let answer = create(arguments.clone()).await;
+            assert!(
+                answer.contains("Nothing was created") && answer.contains(problem),
+                "{arguments}: {answer}"
+            );
+        }
+        assert!(s.games.created.lock().unwrap().is_empty());
+
+        let answer = create(json!({
+            "database": alias, "white": "Anna \"The\" One", "date": "2026.12.20",
+            "result": "0-1", "black_elo": 2100,
+            "fen": "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 3 20",
+            "moves": ["0-0", "O-O-O+"],
+        }))
+        .await;
+        assert!(answer.contains("\"created\""), "{answer}");
+        assert!(answer.contains(&format!("{alias}:12")), "{answer}");
+        assert_eq!(
+            s.games.created.lock().unwrap()[0],
+            "[White \"Anna \\\"The\\\" One\"]\n[Black \"?\"]\n[Event \"?\"]\n[Site \"?\"]\n\
+             [Round \"?\"]\n[Date \"2026.12.20\"]\n[Result \"0-1\"]\n[BlackElo \"2100\"]\n\
+             [SetUp \"1\"]\n[FEN \"r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 3 20\"]\n\n\
+             20... O-O 21. O-O-O 0-1\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_created_game_can_be_linked_and_a_failed_look_up_costs_only_the_link() {
+        let s = setup(reviewed_moves()).await;
+        let alias = s.alias();
+        let arguments = json!({ "database": alias, "moves": ["e4"] });
+        let failed: fn() -> Error = || Error::InvalidInput("database busy".into());
+        for (game, fail, links) in [
+            (Some(library_game(12)), None, 1),
+            (None, None, 0),
+            (Some(library_game(12)), Some(failed), 0),
+        ] {
+            let resolved = new_resolved_turn_games();
+            let mut tools = s.tools(true, false).with_resolved_games(resolved.clone());
+            tools.access = Some(Arc::new(Fake {
+                game,
+                fail,
+                ..Fake::default()
+            }));
+            tools.turn_id = format!("turn-{links}-{}", fail.is_some());
+            let answer = call_text(&tools, CREATE_GAME, arguments.clone()).await;
+            assert!(answer.contains("\"created\""), "{answer}");
+            let linkable = snapshot_resolved_games(&resolved);
+            assert_eq!(linkable.len(), links);
+            assert_eq!(linkable.contains_key(&format!("{alias}:12")), links == 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_answer_says_what_cannot_be_undone_or_confirmed() {
+        let s = setup(reviewed_moves()).await;
+        let tools = s.tools(true, true);
+        let lose = || *s.games.loses_record.lock().unwrap() = Some(Arc::clone(&s.notebook));
+        let details = json!({ "games": [{ "game": "board", "white": "Anna" }] });
+        let creation = json!({ "database": s.alias(), "moves": ["e4"] });
+        lose();
+        let answer = call_text(&tools, WRITE_GAME_DETAILS, details.clone()).await;
+        assert!(answer.contains("it cannot be undone"), "{answer}");
+        lose();
+        let answer = call_text(&tools, CREATE_GAME, creation.clone()).await;
+        assert!(answer.contains("it cannot be undone"), "{answer}");
+
+        *s.games.commit.lock().unwrap() = Answer::Uncertain;
+        let answer = call_text(&tools, WRITE_GAME_DETAILS, details).await;
+        assert!(answer.contains("cannot be undone from here"), "{answer}");
+        let answer = call_text(&tools, CREATE_GAME, creation).await;
+        assert!(
+            answer.contains("\"unconfirmed\"") && answer.contains("cannot be undone from here"),
+            "{answer}"
+        );
+        let comment = call(&tools, json!({ "games": [on_e4("board", "Maybe.")] })).await;
+        assert!(
+            comment.to_string().contains("or undo this change"),
+            "{comment}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chess960_game_is_created_from_its_own_start() {
+        let s = setup(reviewed_moves()).await;
+        let answer = call_text(
+            &s.tools(true, false),
+            CREATE_GAME,
+            json!({ "database": s.alias(), "moves": ["O-O", "0-0-0"],
+                    "fen": "1rk3r1/pppppppp/8/8/8/8/PPPPPPPP/1RK3R1 w GBgb - 0 1" }),
+        )
+        .await;
+        assert!(answer.contains("\"created\""), "{answer}");
+        let pgn = s.games.created.lock().unwrap()[0].clone();
+        assert!(pgn.ends_with("1. O-O O-O-O *\n"), "{pgn}");
+        assert!(pgn.contains("[FEN \"1rk3r1/"), "{pgn}");
+    }
+
+    #[tokio::test]
+    async fn an_empty_result_creates_a_game_without_one() {
+        let s = setup(reviewed_moves()).await;
+        let answer = call_text(
+            &s.tools(true, false),
+            CREATE_GAME,
+            json!({ "database": s.alias(), "moves": ["e4"], "result": "  " }),
+        )
+        .await;
+        assert!(answer.contains("\"created\""), "{answer}");
+        let pgn = s.games.created.lock().unwrap()[0].clone();
+        assert!(
+            pgn.contains("[Result \"*\"]") && pgn.ends_with("1. e4 *\n"),
+            "{pgn}"
+        );
     }
 }

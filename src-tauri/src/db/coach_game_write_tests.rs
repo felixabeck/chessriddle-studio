@@ -265,7 +265,7 @@ async fn a_linked_write_rewrites_only_its_game_and_undo_gives_back_the_file_byte
         assert!(stamp.is_none_or(|stamp| *stamp == kept.stamp));
     }
     let file = fixture.list().pop().unwrap().file;
-    let reread = found(state, CoachGameRef::LinkedFile { file, ordinal: 0 }).await;
+    let reread = found(state, CoachGameRef::File { file, ordinal: 0 }).await;
     assert_eq!(reread.stamp, stamp);
 
     let outcome = restore_game(
@@ -350,7 +350,7 @@ async fn a_linked_board_game_is_found_by_file_and_ordinal_and_undo_finds_it_by_s
     let file = fixture.list().pop().unwrap().file;
     let before = found(
         &fixture.state,
-        CoachGameRef::LinkedFile {
+        CoachGameRef::File {
             file: file.clone(),
             ordinal: 1,
         },
@@ -517,11 +517,7 @@ async fn undo_of_a_game_whose_previous_content_now_appears_twice_is_ambiguous() 
     let copy = game(None, "e4 e5", "same");
     let (fixture, _, collection) = linked_fixture(&format!("{copy}{copy}"));
     let file = fixture.list().pop().unwrap().file;
-    let before = found(
-        &fixture.state,
-        CoachGameRef::LinkedFile { file, ordinal: 0 },
-    )
-    .await;
+    let before = found(&fixture.state, CoachGameRef::File { file, ordinal: 0 }).await;
     let write = prepare_write(&before, edited(&before, "Mine."), &CancellationToken::new())
         .unwrap()
         .unwrap();

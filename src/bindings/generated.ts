@@ -4122,7 +4122,7 @@ export type CoachError =
 /**
  * A Coach write or restore changed a stored game: open views of it read it again. A plain
  * database's game names its database and id; a linked collection's game names its PGN file and
- * position.
+ * position, as does a game of any other PGN file.
  */
 export type CoachGameChanged = { database: DatabaseHandle | null; gameId: number | null; file: FileWorkspaceHandle | null; gameNumber: number | null }
 /**
@@ -5429,6 +5429,10 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  * The Coach writes its comments and variations into stored games (area 2).
  */
 "gameComment" | 
+/**
+ * The Coach corrects a stored game's details or creates a game.
+ */
+"gameDetails" | 
 /**
  * The Coach looks through the player's reviewed games (`find_games`, step 4b).
  */

@@ -86,8 +86,13 @@ test("a plain database's game refreshes its views and the open tabs", async () =
     }),
   );
   expect(mocks.refreshCoachGameTabs).toHaveBeenCalledWith(expect.anything(), payload);
-  const [host] = mocks.refreshCoachGameTabs.mock.calls[0] as unknown as [{ getTabs: () => Tab[] }];
+  const [host] = mocks.refreshCoachGameTabs.mock.calls[0] as unknown as [
+    { getTabs: () => Tab[]; setTabs: (update: (tabs: Tab[]) => Tab[]) => void },
+  ];
   expect(host.getTabs()).toEqual([tab]);
+  const unsaved: Tab = { ...tab, gameOrigin: { kind: "none" } };
+  await act(async () => host.setTabs(() => [unsaved]));
+  expect(store.get(tabsAtom)).toEqual([unsaved]);
 });
 
 test("a linked game's change only asks its tabs to check the file", async () => {

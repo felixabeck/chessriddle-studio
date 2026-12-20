@@ -79,6 +79,7 @@ export function boardStoredGame(
 /** What the reload of a plain-database tab needs from the app. */
 export type CoachGameTabsHost = {
     getTabs: () => readonly Tab[];
+    setTabs: (update: (tabs: Tab[]) => Tab[]) => void;
     /** Reads the database's game; `null` when it is gone. */
     readTree?: (event: {
         database: NonNullable<CoachGameChanged["database"]>;
@@ -107,16 +108,31 @@ function sameTab(host: CoachGameTabsHost, captured: Tab): boolean {
     );
 }
 
+/** A read that failed says nothing about the game, so its tabs stay as they are. */
+type GameRead = TreeState | null | "failed";
+
+/** A tab whose stored game is gone keeps its moves as an unsaved copy. */
+function keepAsUnsavedCopy(host: CoachGameTabsHost, tab: Tab): void {
+    host.setTabs((tabs) =>
+        tabs.map((candidate) =>
+            candidate.value === tab.value
+                ? { ...candidate, gameOrigin: { kind: "none" } }
+                : candidate,
+        ),
+    );
+}
+
 /**
  * Brings a clean plain-database tab to its game's new version: a loaded tab keeps its own state
  * (cursor, report, sessions) when the main line is the same; a tab only in tab storage gets the new
  * game and stamp there. Every check repeats after the read, so a tab that became dirty, moved to
- * another game or was loaded meanwhile is left alone; its next save meets the stamp check.
+ * another game or was loaded meanwhile is left alone; its next save meets the stamp check. When
+ * the game is gone (the undo of a game the Coach created), the tab becomes an unsaved copy of it.
  */
 async function reloadDatabaseTab(
     host: CoachGameTabsHost,
     tab: Tab,
-    tree: Promise<TreeState | null>,
+    tree: Promise<GameRead>,
 ): Promise<void> {
     const freshness = getFileFreshness(tab.value).state;
     if (freshness === "conflict" || freshness === "unavailable") return;
@@ -138,13 +154,19 @@ async function reloadDatabaseTab(
         capturedStamp = typeof state.sourceStamp === "string" ? state.sourceStamp : null;
     }
     const next = await tree;
-    if (!next || next.sourceStamp === capturedStamp || !sameTab(host, tab)) return;
+    if (next === "failed" || !sameTab(host, tab)) return;
+    if (next && next.sourceStamp === capturedStamp) return;
     const store = getCachedTreeStore(tab.value);
     if (store) {
         const state = store.getState();
         if (store !== cached || state.dirty || state.root !== capturedRoot) return;
         if ((state.sourceStamp ?? null) !== capturedStamp) return;
-        state.installStoredGame(next);
+        if (next === null) {
+            store.setState({ dirty: true, sourceStamp: null });
+            keepAsUnsavedCopy(host, tab);
+        } else {
+            state.installStoredGame(next);
+        }
         return;
     }
     if (cached) return;
@@ -153,6 +175,11 @@ async function reloadDatabaseTab(
     if (stored.kind !== "available") return;
     const state = stored.value.state as TreeState & { dirty?: unknown };
     if (state.dirty === true || (state.sourceStamp ?? null) !== capturedStamp) return;
+    if (next === null) {
+        tabStorage.seed(key, { ...state, dirty: true, sourceStamp: null });
+        keepAsUnsavedCopy(host, tab);
+        return;
+    }
     // Only the same game with other annotations is written into a tab that is not loaded.
     if (!sameMainLine(state.root, next.root)) return;
     tabStorage.seed(key, {
@@ -186,12 +213,12 @@ export async function refreshCoachGameTabs(
         );
         if (showing.length === 0) return;
         // One read serves every tab showing the game; a failed read leaves them as they were.
-        const tree = (host.readTree ?? readDatabaseTree)({
+        const tree: Promise<GameRead> = (host.readTree ?? readDatabaseTree)({
             database: event.database,
             gameId: event.gameId,
         }).catch((cause: unknown) => {
             warnSafely(`Coach game refresh: the game could not be read (${String(cause)})`);
-            return null;
+            return "failed" as const;
         });
         await Promise.all(showing.map((tab) => reloadDatabaseTab(host, tab, tree)));
         return;

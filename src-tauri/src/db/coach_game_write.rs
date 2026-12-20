@@ -1,13 +1,15 @@
-//! Reading and writing one stored game for the Coach's comments (Coach write access, area 2).
+//! Reading and writing one stored game for the Coach (Coach write access, area 2): its comments,
+//! its details, and the undo of both.
 //!
-//! One facade over both stores. A plain database keeps the game's move stream in
-//! `Games.Moves`; the Coach's write replaces only that column, under the game's stamp. A linked
-//! collection's PGN file is authoritative: the game's exact range is rewritten through the PGN
-//! write path (atomic replace, scan cache, index rebuild) under its stamp and the file's
+//! One facade over the stores. A plain database keeps the game's move stream in `Games.Moves` and
+//! its details beside it; a write replaces only the one or the other, under the game's stamp. A
+//! linked collection's PGN file is authoritative: the game's exact range is rewritten through the
+//! PGN write path (atomic replace, scan cache, index rebuild) under its stamp and the file's
 //! generation, keeping the header section and the bytes around the game, and only after the new
-//! text was read back to the same headers and the same edited move stream. Undo writes the kept
-//! previous content back under the stamp the Coach wrote, so the row or file is byte-identical
-//! to before the write.
+//! text was read back to the same headers and the same edited move stream. A game of any other
+//! Library PGN file is written the same way by its file and position, under its stamp alone. Undo
+//! writes the kept previous content back under the stamp the Coach wrote, so the row or file is
+//! byte-identical to before the write.
 
 use std::sync::Arc;
 
@@ -18,26 +20,27 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
+    coach_game_details::{delete_row, mutate_row, write_row_details, RowDetails},
     encoding::{database_start_position, decode_game_to_movetext_cancellable},
-    linked_collections::{CollectionOf, SourceGame, SourceGameKey, SourceGameLookup},
+    linked_collections::{CollectionOf, SourceGameKey, SourceGameLookup},
     load_game_scoresheet_photos,
     models::Game,
     queries::{game_row_stamp_with_photos, open_existing_database},
-    read_one_game_losslessly, resolve_database,
+    read_one_game_losslessly,
     schema::games,
-    update_game_with_stamp_check, with_validated_mutation,
+    update_game_with_stamp_check,
 };
 use crate::{
     error::Error,
     infra::{
         blocking::BLOCKING_GATEWAY,
-        path_authority::{DatabaseHandle, FileWorkspaceHandle, PathOperation},
+        path_authority::{DatabaseHandle, FileWorkspaceHandle},
     },
     pgn::{self, WriteExpectation},
     AppState,
 };
 
-/// Largest game content a Coach write keeps for its undo (`MAX_COACH_GAME_COMMENT_CONTENTS` of
+/// Largest game content a Coach write keeps for its undo (`MAX_COACH_GAME_CONTENTS` of
 /// them at most are kept).
 pub(crate) const MAX_PREVIOUS_GAME_BYTES: usize = 256 * 1024;
 /// Largest game content a Coach write produces: the kept limit plus room for the Coach's marks.
@@ -55,8 +58,9 @@ pub(crate) enum CoachGameRef {
         database: DatabaseHandle,
         game_id: i32,
     },
-    /// A linked collection's source game by its file and position (the board's game).
-    LinkedFile {
+    /// A game of a PGN file by its position: a linked collection's source game, or a game of a
+    /// Library file such as a repertoire's chapter.
+    File {
         file: FileWorkspaceHandle,
         ordinal: i32,
     },
@@ -75,17 +79,36 @@ pub(crate) enum GameLocation {
         ordinal: i32,
         generation: String,
     },
+    /// A Library PGN file that is no linked collection.
+    File {
+        file: FileWorkspaceHandle,
+        ordinal: i32,
+    },
 }
 
-/// A linked game's text around its movetext, kept verbatim.
+impl GameLocation {
+    /// The PGN file and position of a game that lives in one.
+    pub(crate) fn file(&self) -> Option<(&FileWorkspaceHandle, i32)> {
+        match self {
+            Self::Plain { .. } => None,
+            Self::Linked { file, ordinal, .. } | Self::File { file, ordinal } => {
+                Some((file, *ordinal))
+            }
+        }
+    }
+}
+
+/// A PGN file's game text around its movetext, kept verbatim.
 #[derive(Clone, Debug)]
-struct LinkedText {
-    header_section: String,
-    trailing: String,
-    line_ending: &'static str,
+pub(super) struct FileText {
+    pub(super) header_section: String,
+    /// The text after the header section, without the trailing whitespace.
+    pub(super) body: String,
+    pub(super) trailing: String,
+    pub(super) line_ending: &'static str,
     /// The headers and termination marker as the reader sees them; the rewritten text must read
     /// back to the same.
-    frame: GameFrame,
+    pub(super) frame: GameFrame,
 }
 
 /// A game read for an edit: its move stream from its own start position, its stamp and the
@@ -97,11 +120,11 @@ pub(crate) struct GameForEdit {
     start_fen: Option<String>,
     pub moves: Vec<u8>,
     pub stamp: String,
-    /// Plain: the previous `Moves` bytes; linked: the game's exact range bytes.
+    /// Plain: the previous `Moves` bytes; in a PGN file: the game's exact range bytes.
     pub previous: Vec<u8>,
-    linked: Option<LinkedText>,
+    pub(super) text: Option<FileText>,
     /// Plain: the row with its photos, for computing the stamp of the written row.
-    plain_row: Option<(Game, Option<String>)>,
+    pub(super) plain_row: Option<(Game, Option<String>)>,
 }
 
 impl GameForEdit {
@@ -125,17 +148,20 @@ impl GameForEdit {
             stamp: game_row_stamp_with_photos(&row, None),
             previous: moves.clone(),
             moves,
-            linked: None,
+            text: None,
             plain_row: Some((row, None)),
         }
     }
 }
 
 impl PreparedWrite {
-    /// The content the write installs (plain: the new `Moves`).
+    /// The bytes the write installs (plain: the new `Moves`).
     #[cfg(test)]
     pub(crate) fn content(&self) -> &[u8] {
-        &self.content
+        match &self.content {
+            WriteContent::Moves(bytes) | WriteContent::Text(bytes) => bytes,
+            WriteContent::Details(_) => panic!("a details write installs no bytes"),
+        }
     }
 }
 
@@ -174,7 +200,11 @@ pub(crate) async fn read_game_for_edit(
 ) -> Result<ReadOutcome, Error> {
     let authority = state.pgn_path_authority.clone();
     let repository = Arc::clone(&state.database_repository);
-    BLOCKING_GATEWAY
+    let in_file = match &game {
+        CoachGameRef::File { file, ordinal } => Some((file.clone(), *ordinal)),
+        CoachGameRef::Database { .. } => None,
+    };
+    let found = BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), move |token| {
             let service = authority.collections()?;
             let found = match (&game, &service) {
@@ -186,23 +216,80 @@ pub(crate) async fn read_game_for_edit(
                         token,
                     )?,
                 (CoachGameRef::Database { .. }, None) => SourceGameLookup::NotLinked,
-                (CoachGameRef::LinkedFile { file, ordinal }, Some(service)) => service
-                    .source_game(
-                        &authority,
-                        CollectionOf::File(file),
-                        SourceGameKey::Ordinal(*ordinal),
-                        token,
-                    )?,
-                (CoachGameRef::LinkedFile { .. }, None) => return Ok(ReadOutcome::Missing),
+                (CoachGameRef::File { file, ordinal }, Some(service)) => service.source_game(
+                    &authority,
+                    CollectionOf::File(file),
+                    SourceGameKey::Ordinal(*ordinal),
+                    token,
+                )?,
+                (CoachGameRef::File { .. }, None) => SourceGameLookup::NotLinked,
             };
             match (found, game) {
-                (SourceGameLookup::Found(found), _) => linked_for_edit(*found, token),
+                (SourceGameLookup::Found(found), _) => {
+                    let location = GameLocation::Linked {
+                        collection: found.collection,
+                        file: found.file,
+                        ordinal: found.ordinal,
+                        generation: found.generation,
+                    };
+                    file_game_for_edit(location, found.bytes, found.stamp, token).map(Some)
+                }
                 // A database that is no collection's index is a plain database.
                 (SourceGameLookup::NotLinked, CoachGameRef::Database { database, game_id }) => {
-                    read_plain(&authority, &repository, database, game_id, token)
+                    read_plain(&authority, &repository, database, game_id, token).map(Some)
                 }
-                _ => Ok(ReadOutcome::Missing),
+                // A PGN file that is no linked collection is read below.
+                (SourceGameLookup::NotLinked, CoachGameRef::File { .. }) => Ok(None),
+                _ => Ok(Some(ReadOutcome::Missing)),
             }
+        })
+        .await?;
+    match (found, in_file) {
+        (Some(found), _) => Ok(found),
+        (None, Some((file, ordinal))) => read_file_game(state, file, ordinal, cancellation).await,
+        (None, None) => Ok(ReadOutcome::Missing),
+    }
+}
+
+/// The game at `ordinal`; `None` past the end of the file, or when the file is gone or in the
+/// trash.
+async fn present_file_game(
+    state: &AppState,
+    file: &FileWorkspaceHandle,
+    ordinal: i32,
+    cancellation: &CancellationToken,
+) -> Result<Option<pgn::StampedGame>, Error> {
+    match pgn::read_workspace_game_or_absent(state, file, ordinal, cancellation).await {
+        Ok(game) => Ok(game.present.then_some(game)),
+        Err(Error::FileTrashed) => Ok(None),
+        Err(error) if error.is_missing_entry() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// A Library file's game through the byte-offset cache.
+async fn read_file_game(
+    state: &AppState,
+    file: FileWorkspaceHandle,
+    ordinal: i32,
+    cancellation: &CancellationToken,
+) -> Result<ReadOutcome, Error> {
+    let Some(game) = present_file_game(state, &file, ordinal, cancellation).await? else {
+        return Ok(ReadOutcome::Missing);
+    };
+    // The stamp is of the bytes in the file; a text that was decoded differently (not UTF-8)
+    // would not be written back exactly.
+    if pgn::game_stamp(game.pgn.as_bytes()) != game.stamp {
+        return Ok(ReadOutcome::Refused(ReadRefusal::NotLossless));
+    }
+    BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            file_game_for_edit(
+                GameLocation::File { file, ordinal },
+                game.pgn.into_bytes(),
+                game.stamp,
+                token,
+            )
         })
         .await
 }
@@ -253,7 +340,7 @@ fn read_plain(
         previous: moves.clone(),
         moves,
         stamp,
-        linked: None,
+        text: None,
         plain_row: Some((game, photos)),
     })))
 }
@@ -261,14 +348,14 @@ fn read_plain(
 /// A game's header pairs (name, raw value) in order, and its termination marker: `None` when the
 /// movetext has none, `Some(None)` for `*`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct GameFrame {
-    headers: Vec<(Vec<u8>, Vec<u8>)>,
-    termination: Option<Option<shakmaty::Outcome>>,
+pub(super) struct GameFrame {
+    pub(super) headers: Vec<(Vec<u8>, Vec<u8>)>,
+    pub(super) termination: Option<Option<shakmaty::Outcome>>,
 }
 
 impl GameFrame {
     /// The termination marker as movetext writes it.
-    fn termination_token(&self) -> Option<String> {
+    pub(super) fn termination_token(&self) -> Option<String> {
         self.termination
             .map(|outcome| outcome.map_or_else(|| "*".to_owned(), |outcome| outcome.to_string()))
     }
@@ -297,17 +384,22 @@ impl Visitor for FrameReader {
     fn end_game(&mut self) {}
 }
 
-fn game_frame(text: &str) -> Result<GameFrame, Error> {
+pub(super) fn game_frame(text: &str) -> Result<GameFrame, Error> {
     let mut reader = FrameReader(GameFrame::default());
     BufferedReader::new(text.as_bytes()).read_game(&mut reader)?;
     Ok(reader.0)
 }
 
-fn linked_for_edit(game: SourceGame, token: &CancellationToken) -> Result<ReadOutcome, Error> {
-    if game.bytes.len() > MAX_PREVIOUS_GAME_BYTES {
+fn file_game_for_edit(
+    location: GameLocation,
+    bytes: Vec<u8>,
+    stamp: String,
+    token: &CancellationToken,
+) -> Result<ReadOutcome, Error> {
+    if bytes.len() > MAX_PREVIOUS_GAME_BYTES {
         return Ok(ReadOutcome::Refused(ReadRefusal::TooLarge));
     }
-    let Ok(text) = std::str::from_utf8(&game.bytes) else {
+    let Ok(text) = std::str::from_utf8(&bytes) else {
         return Ok(ReadOutcome::Refused(ReadRefusal::NotLossless));
     };
     if has_escape_line(text) {
@@ -333,21 +425,17 @@ fn linked_for_edit(game: SourceGame, token: &CancellationToken) -> Result<ReadOu
     let line_ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let start = database_start_position(0, parsed.fen.as_deref())?;
     Ok(ReadOutcome::Found(Box::new(GameForEdit {
-        location: GameLocation::Linked {
-            collection: game.collection,
-            file: game.file,
-            ordinal: game.ordinal,
-            generation: game.generation,
-        },
+        location,
         start,
         start_fen: parsed.fen.clone(),
         moves: parsed.moves,
-        stamp: game.stamp,
-        previous: game.bytes.clone(),
-        linked: Some(LinkedText {
+        stamp,
+        previous: bytes.clone(),
+        text: Some(FileText {
             // The whole game's frame: a header after the cut (on a move line) refuses.
             frame: game_frame(text)?,
             header_section: header_section.to_owned(),
+            body: body.trim_end().to_owned(),
             trailing: trailing.to_owned(),
             line_ending,
         }),
@@ -403,10 +491,21 @@ pub(crate) struct PreparedWrite {
     pub location: GameLocation,
     /// The stamp the write expects the game to hold.
     pub expected_stamp: String,
-    /// The stamp the game holds after the write, computed before it.
+    /// The stamp the game holds after the write, computed before it; empty when only the write
+    /// can tell it (a plain database's details).
     pub written_stamp: String,
-    /// Plain: the new `Moves`; linked: the new range text.
-    content: Vec<u8>,
+    pub(super) content: WriteContent,
+}
+
+/// What a write installs.
+#[derive(Clone, Debug)]
+pub(super) enum WriteContent {
+    /// The new `Games.Moves` of a plain database's game.
+    Moves(Vec<u8>),
+    /// The new details of a plain database's game; its moves stay.
+    Details(Box<RowDetails>),
+    /// The new text of a PGN file's game.
+    Text(Vec<u8>),
 }
 
 /// Builds the write of `edited` (a move stream from [`GameForEdit::start`]). `None` when the
@@ -416,7 +515,7 @@ pub(crate) fn prepare_write(
     edited: Vec<u8>,
     cancellation: &CancellationToken,
 ) -> Result<Option<PreparedWrite>, Error> {
-    match (&game.plain_row, &game.linked) {
+    match (&game.plain_row, &game.text) {
         (Some(_), _) if edited.len() > MAX_WRITTEN_GAME_BYTES => Ok(None),
         (Some((row, photos)), _) => {
             let mut written = row.clone();
@@ -425,35 +524,35 @@ pub(crate) fn prepare_write(
                 location: game.location.clone(),
                 expected_stamp: game.stamp.clone(),
                 written_stamp: game_row_stamp_with_photos(&written, photos.as_deref()),
-                content: edited,
+                content: WriteContent::Moves(edited),
             }))
         }
-        (None, Some(linked)) => {
+        (None, Some(original)) => {
             let fen = match game.start_fen.as_deref() {
                 Some(fen) => fen.parse().map_err(|_| Error::StaleGame)?,
                 None => shakmaty::fen::Fen::default(),
             };
             let movetext = decode_game_to_movetext_cancellable(&edited, fen, cancellation)?;
-            let movetext = wrap_movetext(&movetext, MOVETEXT_LINE_BYTES, linked.line_ending);
-            let mut text = linked.header_section.clone();
+            let movetext = wrap_movetext(&movetext, MOVETEXT_LINE_BYTES, original.line_ending);
+            let mut text = original.header_section.clone();
             text.push_str(&movetext);
-            if let Some(token) = linked.frame.termination_token() {
+            if let Some(token) = original.frame.termination_token() {
                 if !movetext.is_empty() {
                     text.push(' ');
                 }
                 text.push_str(&token);
             }
-            text.push_str(if linked.trailing.is_empty() {
-                linked.line_ending
+            text.push_str(if original.trailing.is_empty() {
+                original.line_ending
             } else {
-                &linked.trailing
+                &original.trailing
             });
             let readable = text.split('\n').all(|line| line.len() < pgn::MAX_LINE_LEN);
             let read_back = read_one_game_losslessly(text.as_bytes(), cancellation)?;
             let same = readable
                 && read_back
                     .is_some_and(|parsed| parsed.moves == edited && parsed.fen == game.start_fen)
-                && game_frame(&text)? == linked.frame;
+                && game_frame(&text)? == original.frame;
             if !same || text.len() > MAX_WRITTEN_GAME_BYTES {
                 return Ok(None);
             }
@@ -461,7 +560,7 @@ pub(crate) fn prepare_write(
                 location: game.location.clone(),
                 expected_stamp: game.stamp.clone(),
                 written_stamp: pgn::game_stamp(text.as_bytes()),
-                content: text.into_bytes(),
+                content: WriteContent::Text(text.into_bytes()),
             }))
         }
         (None, None) => Err(Error::StaleGame),
@@ -482,38 +581,20 @@ async fn write_plain_moves(
     moves: Vec<u8>,
     cancellation: &CancellationToken,
 ) -> Result<String, Error> {
-    let authority = state.pgn_path_authority.clone();
-    let repository = Arc::clone(&state.database_repository);
-    let search_cache = Arc::clone(&state.search_cache);
-    BLOCKING_GATEWAY
-        .spawn_cancellable(cancellation.clone(), move |token| {
-            let target = resolve_database(&authority, &database, PathOperation::DatabaseMutate)?;
-            let mut written = None;
-            with_validated_mutation(
-                &repository,
-                &search_cache,
-                &target,
-                token,
-                &authority,
-                &database,
-                |db| {
-                    written = Some(update_game_with_stamp_check(
-                        db,
-                        game_id,
-                        &expected_stamp,
-                        no_metadata,
-                        |db, _existing| {
-                            Ok(diesel::update(games::table.filter(games::id.eq(game_id)))
-                                .set(games::moves.eq(&moves))
-                                .execute(db)?)
-                        },
-                    )?);
-                    Ok(())
-                },
-            )?;
-            written.ok_or_else(|| Error::InvalidInput("write returned no game stamp".into()))
-        })
-        .await
+    mutate_row(state, database, cancellation, move |db| {
+        update_game_with_stamp_check(
+            db,
+            game_id,
+            &expected_stamp,
+            no_metadata,
+            |db, _existing| {
+                Ok(diesel::update(games::table.filter(games::id.eq(game_id)))
+                    .set(games::moves.eq(&moves))
+                    .execute(db)?)
+            },
+        )
+    })
+    .await
 }
 
 /// Commits a prepared write; returns the stamp the game holds afterwards. `StaleGame` when the
@@ -524,44 +605,72 @@ pub(crate) async fn commit_write(
     write: &PreparedWrite,
     cancellation: &CancellationToken,
 ) -> Result<String, Error> {
-    match &write.location {
-        GameLocation::Plain { database, game_id } => {
+    match (&write.location, &write.content) {
+        (GameLocation::Plain { database, game_id }, WriteContent::Moves(moves)) => {
             write_plain_moves(
                 state,
                 database.clone(),
                 *game_id,
                 write.expected_stamp.clone(),
-                write.content.clone(),
+                moves.clone(),
                 cancellation,
             )
             .await
         }
-        GameLocation::Linked {
-            file,
-            ordinal,
-            generation,
-            ..
-        } => {
-            // The PGN write runs under its own operation; a stopped turn writes nothing.
-            if cancellation.is_cancelled() {
-                return Err(Error::Cancellation);
-            }
-            let text = String::from_utf8(write.content.clone())
-                .map_err(|_| Error::InvalidInput("linked game text is not UTF-8".into()))?;
-            let written = pgn::write_game_with_state(
+        (GameLocation::Plain { database, game_id }, WriteContent::Details(details)) => {
+            write_row_details(
                 state,
-                file.clone(),
-                *ordinal,
-                text,
-                WriteExpectation::LinkedGame {
-                    stamp: write.expected_stamp.clone(),
-                    revision: generation.clone(),
-                },
+                database.clone(),
+                *game_id,
+                write.expected_stamp.clone(),
+                (**details).clone(),
+                cancellation,
             )
-            .await?;
-            Ok(written.stamp.unwrap_or_else(|| write.written_stamp.clone()))
+            .await
         }
+        (
+            GameLocation::Linked {
+                file,
+                ordinal,
+                generation,
+                ..
+            },
+            WriteContent::Text(text),
+        ) => {
+            let expected = WriteExpectation::LinkedGame {
+                stamp: write.expected_stamp.clone(),
+                revision: generation.clone(),
+            };
+            commit_text(state, (file, *ordinal), text, expected, write, cancellation).await
+        }
+        (GameLocation::File { file, ordinal }, WriteContent::Text(text)) => {
+            let expected = WriteExpectation::Game {
+                stamp: write.expected_stamp.clone(),
+            };
+            commit_text(state, (file, *ordinal), text, expected, write, cancellation).await
+        }
+        _ => Err(Error::InvalidInput(
+            "the content does not belong to this kind of game".into(),
+        )),
     }
+}
+
+async fn commit_text(
+    state: &AppState,
+    (file, ordinal): (&FileWorkspaceHandle, i32),
+    text: &[u8],
+    expected: WriteExpectation,
+    write: &PreparedWrite,
+    cancellation: &CancellationToken,
+) -> Result<String, Error> {
+    // The PGN write runs under its own operation; a stopped turn writes nothing.
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    let text = String::from_utf8(text.to_vec())
+        .map_err(|_| Error::InvalidInput("game text is not UTF-8".into()))?;
+    let written = pgn::write_game_with_state(state, file.clone(), ordinal, text, expected).await?;
+    Ok(written.stamp.unwrap_or_else(|| write.written_stamp.clone()))
 }
 
 /// Where a game a Coach change wrote is found again for its undo.
@@ -573,6 +682,21 @@ pub(crate) enum RestoreTarget {
     },
     Linked {
         collection: Uuid,
+    },
+    /// A Library file's game: only this position is looked at.
+    File {
+        file: FileWorkspaceHandle,
+        ordinal: i32,
+    },
+    /// The details of a plain database's game.
+    PlainDetails {
+        database: DatabaseHandle,
+        game_id: i32,
+    },
+    /// A game the Coach created in a plain database: its undo deletes it.
+    Created {
+        database: DatabaseHandle,
+        game_id: i32,
     },
 }
 
@@ -590,6 +714,51 @@ pub(crate) enum RestoreOutcome {
     Ambiguous,
 }
 
+/// What a restore comes to without writing: the game is gone, already back, or changed since.
+fn settled(current: Option<&str>, written: &str, previous: &str) -> Option<RestoreOutcome> {
+    match current {
+        None => Some(RestoreOutcome::Missing),
+        Some(current) if current == previous => Some(RestoreOutcome::AlreadyRestored),
+        Some(current) if current != written => Some(RestoreOutcome::Changed),
+        Some(_) => None,
+    }
+}
+
+/// The stamp of a plain database's game as it is, whatever its size; `None` when it is gone.
+async fn plain_stamp(
+    state: &AppState,
+    database: &DatabaseHandle,
+    game_id: i32,
+    cancellation: &CancellationToken,
+) -> Result<Option<String>, Error> {
+    let authority = state.pgn_path_authority.clone();
+    let repository = Arc::clone(&state.database_repository);
+    let database = database.clone();
+    BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            Ok(
+                load_plain_row(&authority, &repository, &database, game_id, token)?
+                    .map(|(game, photos)| game_row_stamp_with_photos(&game, photos.as_deref())),
+            )
+        })
+        .await
+}
+
+fn row_restored(
+    written: Result<(), Error>,
+    database: DatabaseHandle,
+    game_id: i32,
+) -> Result<RestoreOutcome, Error> {
+    match written {
+        Ok(()) => Ok(RestoreOutcome::Restored {
+            location: GameLocation::Plain { database, game_id },
+        }),
+        Err(Error::StaleGame) => Ok(RestoreOutcome::Changed),
+        Err(Error::GameNotFound(_)) => Ok(RestoreOutcome::Missing),
+        Err(error) => Err(error),
+    }
+}
+
 /// Writes `previous` back over the game the Coach wrote, only while it still holds
 /// `written_stamp`.
 pub(crate) async fn restore_game(
@@ -602,26 +771,11 @@ pub(crate) async fn restore_game(
 ) -> Result<RestoreOutcome, Error> {
     match target {
         RestoreTarget::Plain { database, game_id } => {
-            // The stamp of the row as it is, whatever its size.
-            let authority = state.pgn_path_authority.clone();
-            let repository = Arc::clone(&state.database_repository);
-            let read_from = database.clone();
-            let row = BLOCKING_GATEWAY
-                .spawn_cancellable(cancellation.clone(), move |token| {
-                    load_plain_row(&authority, &repository, &read_from, game_id, token)
-                })
-                .await?;
-            let Some((game, photos)) = row else {
-                return Ok(RestoreOutcome::Missing);
-            };
-            let current = game_row_stamp_with_photos(&game, photos.as_deref());
-            if current == previous_stamp {
-                return Ok(RestoreOutcome::AlreadyRestored);
+            let current = plain_stamp(state, &database, game_id, cancellation).await?;
+            if let Some(settled) = settled(current.as_deref(), written_stamp, previous_stamp) {
+                return Ok(settled);
             }
-            if current != written_stamp {
-                return Ok(RestoreOutcome::Changed);
-            }
-            match write_plain_moves(
+            let written = write_plain_moves(
                 state,
                 database.clone(),
                 game_id,
@@ -629,13 +783,68 @@ pub(crate) async fn restore_game(
                 previous,
                 cancellation,
             )
-            .await
-            {
+            .await;
+            row_restored(written.map(|_| ()), database, game_id)
+        }
+        RestoreTarget::PlainDetails { database, game_id } => {
+            let current = plain_stamp(state, &database, game_id, cancellation).await?;
+            if let Some(settled) = settled(current.as_deref(), written_stamp, previous_stamp) {
+                return Ok(settled);
+            }
+            let details = serde_json::from_slice(&previous)
+                .map_err(|_| Error::InvalidInput("kept game details are unreadable".into()))?;
+            let written = write_row_details(
+                state,
+                database.clone(),
+                game_id,
+                written_stamp.to_owned(),
+                details,
+                cancellation,
+            )
+            .await;
+            row_restored(written.map(|_| ()), database, game_id)
+        }
+        RestoreTarget::Created { database, game_id } => {
+            let Some(current) = plain_stamp(state, &database, game_id, cancellation).await? else {
+                return Ok(RestoreOutcome::AlreadyRestored);
+            };
+            if current != written_stamp {
+                return Ok(RestoreOutcome::Changed);
+            }
+            let deleted = delete_row(
+                state,
+                database.clone(),
+                game_id,
+                written_stamp.to_owned(),
+                cancellation,
+            )
+            .await;
+            match deleted {
+                // Gone since the look above.
+                Err(Error::GameNotFound(_)) => Ok(RestoreOutcome::AlreadyRestored),
+                deleted => row_restored(deleted, database, game_id),
+            }
+        }
+        RestoreTarget::File { file, ordinal } => {
+            let current = present_file_game(state, &file, ordinal, cancellation)
+                .await?
+                .map(|game| game.stamp);
+            if let Some(settled) = settled(current.as_deref(), written_stamp, previous_stamp) {
+                return Ok(settled);
+            }
+            if cancellation.is_cancelled() {
+                return Err(Error::Cancellation);
+            }
+            let text = String::from_utf8(previous)
+                .map_err(|_| Error::InvalidInput("kept game text is not UTF-8".into()))?;
+            let expected = WriteExpectation::Game {
+                stamp: written_stamp.to_owned(),
+            };
+            match pgn::write_game_with_state(state, file.clone(), ordinal, text, expected).await {
                 Ok(_) => Ok(RestoreOutcome::Restored {
-                    location: GameLocation::Plain { database, game_id },
+                    location: GameLocation::File { file, ordinal },
                 }),
-                Err(Error::StaleGame) => Ok(RestoreOutcome::Changed),
-                Err(Error::GameNotFound(_)) => Ok(RestoreOutcome::Missing),
+                Err(Error::StaleGame | Error::Conflict(_)) => Ok(RestoreOutcome::Changed),
                 Err(error) => Err(error),
             }
         }

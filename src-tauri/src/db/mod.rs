@@ -43,6 +43,7 @@ pub(crate) use content_validation::{
 /// Schema version written by fixtures that build a database from `create.sql`.
 #[cfg(test)]
 pub(crate) const TEST_DATABASE_VERSION: &str = migrations::CURRENT_DATABASE_VERSION;
+pub(crate) mod coach_game_details;
 pub(crate) mod coach_game_write;
 pub(crate) mod encoding;
 mod event_editions;
@@ -50,7 +51,7 @@ mod event_summaries;
 pub(crate) mod linked_collections;
 mod migrations;
 mod models;
-pub(crate) use models::BoardOrientation;
+pub(crate) use models::{BoardOrientation, InsertedDbGame};
 pub(crate) use models::{Outcome, Player};
 mod game_comments;
 mod name_identity;
@@ -1678,6 +1679,8 @@ mod player_elo_fill_tests;
 mod player_tournaments_tests;
 
 #[cfg(test)]
+mod coach_game_details_tests;
+#[cfg(test)]
 mod coach_game_write_tests;
 #[cfg(test)]
 mod event_edition_tests;
@@ -3110,6 +3113,43 @@ fn write_db_game_headers_blocking(
     written_stamp.ok_or_else(|| Error::InvalidInput("Write returned no game stamp".into()))
 }
 
+/// A game row's headers, checked, with its names resolved to their ids.
+struct RowHeaders {
+    /// White, Black, event and site.
+    ids: (i32, i32, i32, i32),
+    round: Option<String>,
+    date: Option<String>,
+    result: Option<String>,
+    /// White's and Black's.
+    elos: (Option<i32>, Option<i32>),
+    fide_ids: (Option<i32>, Option<i32>),
+    time_control: Option<String>,
+}
+
+fn set_row_headers(
+    db: &mut SqliteConnection,
+    game_id: i32,
+    headers: &RowHeaders,
+) -> Result<usize, Error> {
+    let (white_id, black_id, event_id, site_id) = headers.ids;
+    Ok(diesel::update(games::table.filter(games::id.eq(game_id)))
+        .set((
+            games::event_id.eq(event_id),
+            games::site_id.eq(site_id),
+            games::date.eq(&headers.date),
+            games::round.eq(&headers.round),
+            games::white_id.eq(white_id),
+            games::white_elo.eq(headers.elos.0),
+            games::white_fide_id.eq(headers.fide_ids.0),
+            games::black_id.eq(black_id),
+            games::black_elo.eq(headers.elos.1),
+            games::black_fide_id.eq(headers.fide_ids.1),
+            games::result.eq(&headers.result),
+            games::time_control.eq(&headers.time_control),
+        ))
+        .execute(db)?)
+}
+
 fn write_validated_db_game_headers(
     db: &mut SqliteConnection,
     game_id: i32,
@@ -3132,30 +3172,19 @@ fn write_validated_db_game_headers(
                 validated.date.as_deref(),
             )?;
 
-            Ok(diesel::update(games::table.filter(games::id.eq(game_id)))
-                .set((
-                    games::event_id.eq(event_id),
-                    games::site_id.eq(site_id),
-                    games::date.eq(validated.date),
-                    games::round.eq(validated.round),
-                    games::white_id.eq(white_id),
-                    games::white_elo.eq(validated.white_elo),
-                    games::white_fide_id.eq(kept_fide_id(
-                        white_id,
-                        existing.white_id,
-                        existing.white_fide_id,
-                    )),
-                    games::black_id.eq(black_id),
-                    games::black_elo.eq(validated.black_elo),
-                    games::black_fide_id.eq(kept_fide_id(
-                        black_id,
-                        existing.black_id,
-                        existing.black_fide_id,
-                    )),
-                    games::result.eq(validated.result),
-                    games::time_control.eq(validated.time_control),
-                ))
-                .execute(db)?)
+            let headers = RowHeaders {
+                ids: (white_id, black_id, event_id, site_id),
+                round: validated.round,
+                date: validated.date,
+                result: validated.result,
+                elos: (validated.white_elo, validated.black_elo),
+                fide_ids: (
+                    kept_fide_id(white_id, existing.white_id, existing.white_fide_id),
+                    kept_fide_id(black_id, existing.black_id, existing.black_fide_id),
+                ),
+                time_control: validated.time_control,
+            };
+            set_row_headers(db, game_id, &headers)
         },
     )
 }

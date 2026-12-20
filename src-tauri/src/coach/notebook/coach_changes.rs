@@ -12,19 +12,19 @@ pub(crate) const MAX_COACH_LESSONS_PER_TURN: usize = 60;
 /// Maximum game-note changes the Coach may make in a single turn (Coach write access, area 1): a
 /// batch of 20 notes per call fits the turn's rounds.
 pub(crate) const MAX_COACH_GAME_NOTE_CHANGES_PER_TURN: usize = 60;
-/// Maximum game-comment changes the Coach may make in a single turn (Coach write access, area
-/// 2): one change per game written.
-pub(crate) const MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN: usize = 20;
+/// Maximum changes of stored games the Coach may make in a single turn (Coach write access, area
+/// 2): comments, details and created games, one change per game written.
+pub(crate) const MAX_COACH_GAME_CHANGES_PER_TURN: usize = 60;
 /// Maximum changes one undo by ids takes: every change a turn may make.
 pub(crate) const MAX_COACH_UNDO_IDS: usize = MAX_COACH_CHANGES_PER_TURN
     + MAX_COACH_LESSONS_PER_TURN
     + MAX_COACH_GAME_NOTE_CHANGES_PER_TURN
-    + MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN
+    + MAX_COACH_GAME_CHANGES_PER_TURN
     + coach_training::MAX_COACH_TRAINING_CHANGES_PER_TURN
     + coach_training::MAX_COACH_SORTED_MATERIALS_PER_TURN;
-/// The newest game-comment changes that keep the game content their undo restores; an older one
+/// The newest changes of stored games that keep the game content their undo restores; an older one
 /// keeps its record but can no longer be undone (each content is at most 256 KiB).
-pub(crate) const MAX_COACH_GAME_COMMENT_CONTENTS: usize = 100;
+pub(crate) const MAX_COACH_GAME_CONTENTS: usize = 100;
 /// Maximum number of Coach change log records retained; older records are pruned (C2).
 pub(crate) const MAX_COACH_CHANGES_LOG: usize = 500;
 /// Maximum number of Coach change log records returned in a single list query (C2, C7).
@@ -122,6 +122,9 @@ pub(crate) enum CoachChangeKind {
     /// A chapter or line the Coach added to a repertoire file (schema 19).
     Repertoire,
 }
+
+/// The kinds of [`CoachChangeKind::is_in_game_store`], as a condition on `CoachChanges`.
+const IN_GAME_STORE_SQL: &str = "EntryKind IN ('gameComment', 'game', 'repertoire')";
 
 impl CoachChangeKind {
     pub(super) fn as_str(self) -> &'static str {
@@ -1153,50 +1156,69 @@ impl NotebookStore {
         .await
     }
 
-    /// Records a Coach change of a stored game's comments before the game is written (area 2):
-    /// the change's `PreviousGame` holds the content its undo restores. Refused (`Full`) past
-    /// [`MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN`] changes in the turn. Only the newest
-    /// [`MAX_COACH_GAME_COMMENT_CONTENTS`] game-comment changes keep their content.
-    pub(crate) async fn record_coach_game_comment(
+    /// Records a Coach change of a stored game before the game is written (area 2): the change's
+    /// `PreviousGame` holds what its undo needs. Refused past
+    /// [`MAX_COACH_GAME_CHANGES_PER_TURN`] changes in the turn (`Full`), and for a creation the
+    /// turn has already recorded (`Conflict`). Only the newest [`MAX_COACH_GAME_CONTENTS`] changes
+    /// of games keep their content.
+    pub(crate) async fn record_coach_game_change(
         self: &Arc<Self>,
-        record: CoachGameCommentRecord,
+        record: CoachGameRecord,
     ) -> Result<String, NotebookError> {
         validate_id(&record.turn_id)?;
         let now = self.now_ms();
         self.run_db(
-            "record_coach_game_comment",
+            "record_coach_game_change",
             move |open, _max_entries, _cancel| {
                 let tx = open.connection.unchecked_transaction()?;
                 let count: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM CoachChanges WHERE TurnId = ?1 AND EntryKind = 'gameComment'",
-                params![record.turn_id],
-                |row| row.get(0),
-            )?;
-                if count >= MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN as i64 {
+                    &format!(
+                        "SELECT COUNT(*) FROM CoachChanges \
+                         WHERE TurnId = ?1 AND {IN_GAME_STORE_SQL}"
+                    ),
+                    params![record.turn_id],
+                    |row| row.get(0),
+                )?;
+                if count >= MAX_COACH_GAME_CHANGES_PER_TURN as i64 {
                     return Err(StoreOpError::Domain(NotebookError::Full));
+                }
+                let repeated = record.action == CoachChangeAction::Written
+                    && tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM CoachChanges \
+                             WHERE TurnId = ?1 AND EntryId = ?2 AND Action = 'written' \
+                               AND Undone = 0)",
+                        params![record.turn_id, record.entry_id],
+                        |row| row.get(0),
+                    )?;
+                if repeated {
+                    return Err(StoreOpError::Domain(NotebookError::Conflict));
                 }
                 let change_id = Uuid::new_v4().to_string();
                 tx.execute(
                     "INSERT INTO CoachChanges ( \
-                    Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, PreviousGame, \
-                    Undone \
-                 ) VALUES (?1, ?2, ?3, 'changed', ?4, 'gameComment', ?5, ?6, 0)",
+                        Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+                        PreviousGame, Undone \
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
                     params![
                         change_id,
                         now,
                         record.turn_id,
+                        record.action.as_str(),
                         record.entry_id,
+                        record.kind.as_str(),
                         record.title,
                         record.previous_game,
                     ],
                 )?;
                 prune_coach_changes_log(&tx)?;
                 tx.execute(
-                    "UPDATE CoachChanges SET PreviousGame = NULL \
-                 WHERE EntryKind = 'gameComment' AND PreviousGame IS NOT NULL AND Seq NOT IN ( \
-                     SELECT Seq FROM CoachChanges WHERE EntryKind = 'gameComment' \
-                     ORDER BY Seq DESC LIMIT ?1)",
-                    params![MAX_COACH_GAME_COMMENT_CONTENTS as i64],
+                    &format!(
+                        "UPDATE CoachChanges SET PreviousGame = NULL \
+                         WHERE {IN_GAME_STORE_SQL} AND PreviousGame IS NOT NULL AND Seq NOT IN ( \
+                             SELECT Seq FROM CoachChanges WHERE {IN_GAME_STORE_SQL} \
+                             ORDER BY Seq DESC LIMIT ?1)"
+                    ),
+                    params![MAX_COACH_GAME_CONTENTS as i64],
                 )?;
                 tx.commit()?;
                 Ok(change_id)
@@ -1205,60 +1227,71 @@ impl NotebookStore {
         .await
     }
 
-    /// Replaces a game-comment change's `PreviousGame` (the written stamp read back after the
-    /// write).
-    pub(crate) async fn update_coach_game_comment(
+    /// Replaces a game change's `PreviousGame` (what only the write could tell, such as the stamp
+    /// read back). `NotFound` when the record is gone, so the change cannot be undone.
+    pub(crate) async fn update_coach_game_change(
         self: &Arc<Self>,
         change_id: String,
         previous_game: String,
     ) -> Result<(), NotebookError> {
-        validate_id(&change_id)?;
-        self.run_db(
-            "update_coach_game_comment",
-            move |open, _max_entries, _cancel| {
-                open.connection.execute(
-                    "UPDATE CoachChanges SET PreviousGame = ?2 \
-                 WHERE Id = ?1 AND EntryKind = 'gameComment' AND Undone = 0",
-                    params![change_id, previous_game],
-                )?;
-                Ok(())
-            },
+        self.change_game_record(
+            "update_coach_game_change",
+            "UPDATE CoachChanges SET PreviousGame = ?2 WHERE Id = ?1 AND Undone = 0",
+            change_id,
+            Some(previous_game),
         )
         .await
     }
 
-    /// Removes the record of a game-comment change whose write never happened.
-    pub(crate) async fn void_coach_game_comment(
+    /// Removes the record of a game change whose write never happened.
+    pub(crate) async fn void_coach_game_change(
         self: &Arc<Self>,
         change_id: String,
     ) -> Result<(), NotebookError> {
+        self.change_game_record(
+            "void_coach_game_change",
+            "DELETE FROM CoachChanges WHERE Id = ?1 AND Undone = 0",
+            change_id,
+            None,
+        )
+        .await
+    }
+
+    /// Marks a game change undone after its game was restored (or found restored).
+    pub(crate) async fn mark_coach_game_change_undone(
+        self: &Arc<Self>,
+        change_id: String,
+    ) -> Result<(), NotebookError> {
+        self.change_game_record(
+            "mark_coach_game_change_undone",
+            "UPDATE CoachChanges SET Undone = 1 WHERE Id = ?1",
+            change_id,
+            None,
+        )
+        .await
+    }
+
+    /// Runs `sql` on exactly the game change `change_id`.
+    async fn change_game_record(
+        self: &Arc<Self>,
+        name: &'static str,
+        sql: &'static str,
+        change_id: String,
+        value: Option<String>,
+    ) -> Result<(), NotebookError> {
         validate_id(&change_id)?;
-        self.run_db("void_coach_game_comment", move |open, _max_entries, _cancel| {
-            open.connection.execute(
-                "DELETE FROM CoachChanges WHERE Id = ?1 AND EntryKind = 'gameComment' AND Undone = 0",
-                params![change_id],
-            )?;
-            Ok(())
+        self.run_db(name, move |open, _max_entries, _cancel| {
+            let sql = format!("{sql} AND {IN_GAME_STORE_SQL}");
+            let changed = match value {
+                Some(value) => open.connection.execute(&sql, params![change_id, value])?,
+                None => open.connection.execute(&sql, params![change_id])?,
+            };
+            if changed == 1 {
+                Ok(())
+            } else {
+                Err(StoreOpError::Domain(NotebookError::NotFound))
+            }
         })
-        .await
-    }
-
-    /// Marks a game-comment change undone after its game was restored (or found restored).
-    pub(crate) async fn mark_coach_game_comment_undone(
-        self: &Arc<Self>,
-        change_id: String,
-    ) -> Result<(), NotebookError> {
-        validate_id(&change_id)?;
-        self.run_db(
-            "mark_coach_game_comment_undone",
-            move |open, _max_entries, _cancel| {
-                open.connection.execute(
-                "UPDATE CoachChanges SET Undone = 1 WHERE Id = ?1 AND EntryKind = 'gameComment'",
-                params![change_id],
-            )?;
-                Ok(())
-            },
-        )
         .await
     }
 
@@ -1748,14 +1781,18 @@ pub(crate) enum CoachUndoSelection {
     LastAnswer { current_turn_id: String },
 }
 
-/// What a game-comment change records before its game is written (area 2).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CoachGameCommentRecord {
+/// A Coach change of a stored game, as it is recorded before the write (area 2).
+#[derive(Clone, Debug)]
+pub(crate) struct CoachGameRecord {
     pub(crate) turn_id: String,
+    pub(crate) action: CoachChangeAction,
+    /// One of [`CoachChangeKind::is_in_game_store`].
+    pub(crate) kind: CoachChangeKind,
     pub(crate) entry_id: String,
     pub(crate) title: String,
-    /// The content the undo restores and how to find the game, as JSON (`game_comments`).
-    pub(crate) previous_game: String,
+    /// What the undo restores and how it finds the game, as JSON (`game_comments`); `None` while
+    /// there is nothing to undo yet.
+    pub(crate) previous_game: Option<String>,
 }
 
 /// The changes one attempt of an undo takes.

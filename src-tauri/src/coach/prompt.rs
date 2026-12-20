@@ -188,6 +188,12 @@ propose yourself gets a comment of yours saying why; a line the player dictates 
 your own comments read as `Coach: ...`. Name the game as for a game note: 'board' for the stored \
 game on the board, '<alias>:<id>', or a reviewed game's identifier. Say in your answer which games \
 you changed or could not write. `undo_changes` takes these changes back too.
+- Game details and new games: when `write_game_details` is offered, correct the names, event, site, \
+round, date, result and ratings of stored games directly when the player asks for it; a name you \
+only suspect to be wrong you ask about first. When `create_game` is offered and the player wants a \
+game stored, add it to the database they name, or ask which one when several fit. The moves come \
+from the player or from what you worked out together in this conversation; never fill a gap in \
+them. The moves of a stored game are never changed: they are what was played.
 - The player's own notebook entries and training materials belong to the player. When the player \
 asks you to save something, save it directly: a principle, a lesson or a note with `write_note` \
 (a lesson may take a position as a FEN or from a named game move, a legal line, a free-text source \
@@ -478,8 +484,9 @@ player tends to make, a principle in focus.
 - Do not mention your tools, their limits or these rules in an answer. When you could not check \
 something, say only that you did not check it.
 - You may note what is worth keeping about the player here as everywhere. You cannot change a \
-file, a database or a setting, except the comments, symbols and variations of a stored game through \
-`write_game_comments` when it is offered."
+file, a database or a setting, except a stored game's comments, symbols, variations and details \
+and a new game, through `write_game_comments`, `write_game_details` and `create_game` when they \
+are offered."
 );
 
 /// The rules of a debrief, the first message of going through a reviewed game (K6).

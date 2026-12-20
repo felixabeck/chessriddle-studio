@@ -26,15 +26,17 @@ use super::{
         MAX_VARIATION_OPERATIONS, MAX_VARIATION_PLIES,
     },
     game_comments::{
-        source_key_of, write_game_comments, BusyGameInput, CoachGameStore, CommentWrite,
-        CommentWriteFailure, CommentWriteOutcome,
+        source_key_of, write_stored_game, BusyGameInput, CoachGameStore, GameEdit, GameWrite,
+        GameWriteFailure, GameWriteOutcome,
     },
+    game_detail_tools::{self, CREATE_GAME, WRITE_GAME_DETAILS},
     game_note_tools::{
         resolve_stored_game_name, BoardNoteGameInput, ReviewSourceInput, StoredGameName,
     },
     notebook::NotebookStore,
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
+    personal_game_links::ResolvedTurnGames,
     personal_tools::{bound_tool_result, error_result},
     review_cache::ReviewCache,
 };
@@ -48,6 +50,9 @@ pub(crate) const WRITE_GAME_COMMENTS: &str = "write_game_comments";
 const MAX_LINE_PLIES: usize = 200;
 /// The games one `write_game_comments` call writes at most.
 pub(crate) const MAX_GAMES_PER_CALL: usize = 5;
+
+/// What an answer says of a change whose record could not be completed.
+pub(super) const NOT_UNDOABLE: &str = "The change is stored, but it cannot be undone.";
 
 /// The stored game behind the board, sent only while the board's tab has no unsaved changes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
@@ -65,11 +70,12 @@ pub(crate) enum BoardStoredGameInput {
     },
 }
 
-/// The tool specifications: `write_game_comments` only while the player lets the Coach write
-/// game comments.
+/// The tool specifications, only while the player lets the Coach write into games.
 pub(crate) fn tool_specs(writes_game_comments: bool) -> Vec<ToolSpec> {
     if writes_game_comments {
-        vec![write_spec()]
+        let mut specs = vec![write_spec()];
+        specs.extend(game_detail_tools::tool_specs());
+        specs
     } else {
         Vec::new()
     }
@@ -428,19 +434,22 @@ struct NamedGame {
     link: Option<String>,
 }
 
+/// The tools that write into stored games: this one and those of [`super::game_detail_tools`].
 pub(crate) struct CommentWriteTools<'a> {
-    notebook: Arc<NotebookStore>,
-    store: Option<Arc<dyn CoachGameStore>>,
+    pub(super) notebook: Arc<NotebookStore>,
+    pub(super) store: Option<Arc<dyn CoachGameStore>>,
     review_cache: Arc<ReviewCache>,
     rules_version: u32,
-    turn_id: String,
+    pub(super) turn_id: String,
     writes_game_comments: bool,
-    list: &'a LookupList,
-    sources: &'a [ReviewSourceInput],
-    access: Option<Arc<dyn LookupDatabases>>,
+    pub(super) list: &'a LookupList,
+    pub(super) sources: &'a [ReviewSourceInput],
+    pub(super) access: Option<Arc<dyn LookupDatabases>>,
     board: Option<(&'a BoardStoredGameInput, Option<&'a BoardNoteGameInput>)>,
     busy: &'a [BusyGameInput],
-    cancellation: CancellationToken,
+    pub(super) cancellation: CancellationToken,
+    /// The games this turn's answer may link; a created game joins them.
+    pub(super) resolved_games: Option<ResolvedTurnGames>,
 }
 
 impl<'a> CommentWriteTools<'a> {
@@ -472,28 +481,45 @@ impl<'a> CommentWriteTools<'a> {
             board,
             busy,
             cancellation,
+            resolved_games: None,
         }
     }
 
-    /// Runs `call` when it is this tool; `None` otherwise.
+    pub(crate) fn with_resolved_games(mut self, resolved: ResolvedTurnGames) -> Self {
+        self.resolved_games = Some(resolved);
+        self
+    }
+
+    /// Runs `call` when it is one of these tools; `None` otherwise.
     pub(crate) async fn execute(
         &self,
         call: &ToolCall,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Option<Result<String, CoachError>> {
-        if call.name != WRITE_GAME_COMMENTS {
+        if ![WRITE_GAME_COMMENTS, WRITE_GAME_DETAILS, CREATE_GAME].contains(&call.name.as_str()) {
             return None;
         }
         if !self.writes_game_comments {
             return Some(Ok(error_result(
-                "The player has switched off writing game comments for the Coach.",
+                "The player has switched off writing into games for the Coach.",
             )));
         }
-        Some(self.write(&call.arguments, on_activity).await)
+        let Some(store) = self.store.clone() else {
+            return Some(Ok(error_result(
+                "The player's games cannot be written in this turn.",
+            )));
+        };
+        let arguments = call.arguments.as_str();
+        Some(match call.name.as_str() {
+            WRITE_GAME_DETAILS => self.write_details(&*store, arguments, on_activity).await,
+            CREATE_GAME => self.create_game(&*store, arguments, on_activity).await,
+            _ => self.write_comments(&*store, arguments, on_activity).await,
+        })
     }
 
-    async fn write(
+    async fn write_comments(
         &self,
+        store: &dyn CoachGameStore,
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
@@ -510,71 +536,109 @@ impl<'a> CommentWriteTools<'a> {
                 "Give 1 to {MAX_GAMES_PER_CALL} games per call."
             )));
         }
-        let Some(store) = self.store.clone() else {
-            return Ok(error_result(
-                "The player's games cannot be written in this turn.",
-            ));
-        };
         on_activity(PersonalActivity::with_text(
             PersonalActivitySource::GameComment,
             None,
         ));
-        let total = args.games.len();
+        let edits = args
+            .games
+            .iter()
+            .map(|game| {
+                let name = game.game.trim().to_owned();
+                (name, operations_of(game).map(GameEdit::Comments))
+            })
+            .collect();
+        self.write_games(store, WRITE_GAME_COMMENTS, edits).await
+    }
+
+    /// Writes one edit per named game, each with its own outcome in the answer. An edit that is
+    /// already refused keeps its reason.
+    pub(super) async fn write_games(
+        &self,
+        store: &dyn CoachGameStore,
+        tool: &'static str,
+        edits: Vec<(String, Result<GameEdit, String>)>,
+    ) -> Result<String, CoachError> {
+        let total = edits.len();
         let mut items = Vec::with_capacity(total);
-        for (index, game) in args.games.iter().enumerate() {
+        for (index, (name, edit)) in edits.into_iter().enumerate() {
             if self.cancellation.is_cancelled() {
                 return Err(CoachError::Cancelled);
             }
-            let name = game.game.trim().to_owned();
             let refused =
                 |reason: String| json!({ "game": name, "outcome": "refused", "reason": reason });
-            let operations = match operations_of(game) {
-                Ok(operations) => operations,
+            let edit = match edit {
+                Ok(edit) => edit,
                 Err(reason) => {
                     items.push(refused(reason));
                     continue;
                 }
             };
-            let named = match self.resolve(&name).await? {
+            let named = match self.resolve(&name, tool).await? {
                 Ok(named) => named,
                 Err(reason) => {
                     items.push(refused(reason));
                     continue;
                 }
             };
-            let outcome = write_game_comments(
-                &*store,
+            let outcome = write_stored_game(
+                store,
                 &self.notebook,
-                CommentWrite {
+                GameWrite {
                     turn_id: &self.turn_id,
                     game: named.game,
                     plain_source_key: named.plain_source_key.as_deref(),
                     title: named.title,
-                    operations: &operations,
+                    edit: &edit,
                     busy: self.busy,
                     reviewed_key: named.analysis_key.as_deref(),
                 },
                 &self.cancellation,
             )
             .await;
+            let comments = matches!(edit, GameEdit::Comments(_));
+            let with_places = |mut item: Value, touched: &[MoveAnnotations]| {
+                if comments {
+                    item["now"] = touched_json(touched);
+                }
+                item
+            };
             let mut item = match outcome {
-                Ok(CommentWriteOutcome::Written { change_id, touched }) => json!({
-                    "game": name, "outcome": "written", "change_id": change_id,
-                    "now": touched_json(&touched),
-                }),
-                Ok(CommentWriteOutcome::Unchanged { touched }) => json!({
-                    "game": name, "outcome": "unchanged", "now": touched_json(&touched),
-                }),
-                Ok(CommentWriteOutcome::Unconfirmed { change_id }) => json!({
+                Ok(GameWriteOutcome::Written {
+                    change_id,
+                    touched,
+                    undoable,
+                }) => {
+                    let mut item = with_places(
+                        json!({ "game": name, "outcome": "written", "change_id": change_id }),
+                        &touched,
+                    );
+                    if !undoable {
+                        item["note"] = json!(NOT_UNDOABLE);
+                    }
+                    item
+                }
+                Ok(GameWriteOutcome::Unchanged { touched }) => {
+                    with_places(json!({ "game": name, "outcome": "unchanged" }), &touched)
+                }
+                Ok(GameWriteOutcome::Unconfirmed {
+                    change_id,
+                    undoable,
+                }) => json!({
                     "game": name, "outcome": "unconfirmed", "change_id": change_id,
-                    "reason": "The game may have been written, but Studio could not confirm it. \
-                               Do not write it again; read it or undo this change.",
+                    "reason": if undoable {
+                        "The game may have been written, but Studio could not confirm it. Do not \
+                         write it again; read it or undo this change."
+                    } else {
+                        "The game may have been written, but Studio could not confirm it. Do not \
+                         write it again; read it first. It cannot be undone from here."
+                    },
                 }),
-                Ok(CommentWriteOutcome::Refused(reason)) => refused(reason),
-                Err(CommentWriteFailure::Cancelled) => return Err(CoachError::Cancelled),
-                Err(CommentWriteFailure::Notebook(err)) => {
+                Ok(GameWriteOutcome::Refused(reason)) => refused(reason),
+                Err(GameWriteFailure::Cancelled) => return Err(CoachError::Cancelled),
+                Err(GameWriteFailure::Notebook(err)) => {
                     log::warn!(
-                        "personal_coach: write_game_comments stopped (turn_id={}): the notebook store failed: {err:?}",
+                        "personal_coach: {tool} stopped (turn_id={}): the notebook store failed: {err:?}",
                         self.turn_id
                     );
                     items.push(json!({ "game": name, "outcome": "notAttempted",
@@ -591,12 +655,16 @@ impl<'a> CommentWriteTools<'a> {
             items.push(item);
         }
         Ok(bound_tool_result(
-            "write_game_comments_result",
+            &format!("{tool}_result"),
             &serde_json::to_string_pretty(&json!({ "games": items })).unwrap_or_default(),
         ))
     }
 
-    async fn resolve(&self, name: &str) -> Result<Result<NamedGame, String>, CoachError> {
+    async fn resolve(
+        &self,
+        name: &str,
+        tool: &'static str,
+    ) -> Result<Result<NamedGame, String>, CoachError> {
         if name == "board" {
             let Some((stored, header)) = self.board else {
                 return Ok(Err(
@@ -629,7 +697,7 @@ impl<'a> CommentWriteTools<'a> {
                 },
                 BoardStoredGameInput::File { file, game_number } => NamedGame {
                     plain_source_key: None,
-                    game: CoachGameRef::LinkedFile {
+                    game: CoachGameRef::File {
                         file: file.clone(),
                         ordinal: *game_number,
                     },
@@ -645,7 +713,7 @@ impl<'a> CommentWriteTools<'a> {
             self.sources,
             &self.review_cache,
             self.rules_version,
-            WRITE_GAME_COMMENTS,
+            tool,
             &self.turn_id,
         )
         .await?
@@ -656,7 +724,9 @@ impl<'a> CommentWriteTools<'a> {
                 game_id,
                 alias,
             }) => {
-                let title = self.title_of(database.clone(), game_id, &alias).await?;
+                let title = self
+                    .title_of(database.clone(), game_id, &alias, tool)
+                    .await?;
                 Ok(Ok(NamedGame {
                     plain_source_key: source_key_of(self.sources, &database).map(str::to_owned),
                     game: CoachGameRef::Database { database, game_id },
@@ -672,7 +742,7 @@ impl<'a> CommentWriteTools<'a> {
                 row,
             }) => {
                 let title = self
-                    .title_of(source.database.clone(), row, &target.source_id)
+                    .title_of(source.database.clone(), row, &target.source_id, tool)
                     .await?;
                 Ok(Ok(NamedGame {
                     plain_source_key: Some(source.source_id.clone()),
@@ -694,6 +764,7 @@ impl<'a> CommentWriteTools<'a> {
         database: DatabaseHandle,
         id: i32,
         label: &str,
+        tool: &'static str,
     ) -> Result<String, CoachError> {
         let Some(access) = self.access.clone() else {
             return Ok(format!("{label}:{id}"));
@@ -701,7 +772,7 @@ impl<'a> CommentWriteTools<'a> {
         let looked_up = bounded_lookup(
             &self.cancellation,
             LOOKUP_DEADLINE,
-            WRITE_GAME_COMMENTS,
+            tool,
             label,
             |token| async move { access.read_game(database, id, &token).await },
         )
@@ -715,7 +786,7 @@ impl<'a> CommentWriteTools<'a> {
     }
 }
 
-fn game_title(white: &str, black: &str, event: &str, date: Option<&str>) -> String {
+pub(super) fn game_title(white: &str, black: &str, event: &str, date: Option<&str>) -> String {
     let mut title = format!("{} – {}", white.trim(), black.trim());
     let details: Vec<&str> = [Some(event.trim()), date.map(str::trim)]
         .into_iter()

@@ -30,6 +30,8 @@ const file: FileMetadata = {
 const oldStamp = "a".repeat(64);
 const newStamp = "b".repeat(64);
 
+const setTabs = vi.fn();
+
 let nextId = 0;
 const created: string[] = [];
 
@@ -150,7 +152,7 @@ describe("busy games", () => {
         loaded(tree, game(oldStamp));
         setFileFreshness(tree.value, "verified");
         await refreshCoachGameTabs(
-            { getTabs: () => [tree] },
+            { setTabs, getTabs: () => [tree] },
             { database: null, gameId: null, file: handle, gameNumber: 2 },
         );
         expect(getFileFreshness(tree.value).state).toBe("unverified");
@@ -213,6 +215,70 @@ describe("the board's stored game", () => {
     });
 });
 
+/** The host of one tab whose changes the test reads back. */
+function hostOf(tab: Tab, readTree: () => Promise<TreeState | null>) {
+    let tabs = [tab];
+    return {
+        getTabs: () => tabs,
+        setTabs: (update: (tabs: Tab[]) => Tab[]) => {
+            tabs = update(tabs);
+        },
+        readTree,
+    };
+}
+
+describe("a game that is gone after the undo of its creation", () => {
+    test("leaves its loaded and its stored clean tab as an unsaved copy", async () => {
+        const open = databaseTab();
+        const store = loaded(open, game(oldStamp, "Kept"));
+        const openHost = hostOf(open, async () => null);
+        await refreshCoachGameTabs(openHost, event());
+        expect(openHost.getTabs()[0].gameOrigin).toEqual({ kind: "none" });
+        expect(store.getState()).toMatchObject({ dirty: true, sourceStamp: null });
+        expect(store.getState().root.children[0].children[0].comment).toBe("Kept");
+
+        const background = databaseTab();
+        stored(background, game(oldStamp, "Kept"));
+        const backgroundHost = hostOf(background, async () => null);
+        await refreshCoachGameTabs(backgroundHost, event());
+        expect(backgroundHost.getTabs()[0].gameOrigin).toEqual({ kind: "none" });
+        expect(storedState(background)).toMatchObject({ dirty: true, sourceStamp: null });
+    });
+
+    test("leaves a tab with unsaved changes, and every tab when the read fails", async () => {
+        const dirty = databaseTab();
+        loaded(dirty, game(oldStamp, "", true));
+        const dirtyHost = hostOf(dirty, async () => null);
+        await refreshCoachGameTabs(dirtyHost, event());
+        expect(dirtyHost.getTabs()[0]).toBe(dirty);
+
+        const clean = databaseTab();
+        const store = loaded(clean, game(oldStamp));
+        const failing = hostOf(clean, async () => {
+            throw new Error("database busy");
+        });
+        await refreshCoachGameTabs(failing, event());
+        expect(failing.getTabs()[0]).toBe(clean);
+        expect(store.getState()).toMatchObject({ dirty: false, sourceStamp: oldStamp });
+
+        const storedDirty = databaseTab();
+        stored(storedDirty, game(oldStamp, "", true));
+        const storedDirtyHost = hostOf(storedDirty, async () => null);
+        await refreshCoachGameTabs(storedDirtyHost, event());
+        expect(storedDirtyHost.getTabs()[0]).toBe(storedDirty);
+        expect(storedState(storedDirty)).toMatchObject({ dirty: true, sourceStamp: oldStamp });
+
+        const background = databaseTab();
+        stored(background, game(oldStamp));
+        const failingBackground = hostOf(background, async () => {
+            throw new Error("database busy");
+        });
+        await refreshCoachGameTabs(failingBackground, event());
+        expect(failingBackground.getTabs()[0]).toBe(background);
+        expect(storedState(background)).toMatchObject({ dirty: false, sourceStamp: oldStamp });
+    });
+});
+
 describe("refreshing tabs after a Coach write or restore", () => {
     test("a loaded clean tab gets the new version and keeps its own state", async () => {
         const tab = databaseTab();
@@ -220,7 +286,11 @@ describe("refreshing tabs after a Coach write or restore", () => {
         const report = { ...store.getState().report };
         store.setState({ report });
         await refreshCoachGameTabs(
-            { getTabs: () => [tab], readTree: async () => game(newStamp, "The Coach's view") },
+            {
+                setTabs,
+                getTabs: () => [tab],
+                readTree: async () => game(newStamp, "The Coach's view"),
+            },
             event(),
         );
         const state = store.getState();
@@ -255,7 +325,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
         const documentId = store.getState().documentId;
         // The Coach's variation 1... c5 is undone: 1... e6 moves to index 1.
         await refreshCoachGameTabs(
-            { getTabs: () => [tab], readTree: async () => withLines(newStamp, ["e6"]) },
+            { setTabs, getTabs: () => [tab], readTree: async () => withLines(newStamp, ["e6"]) },
             event(),
         );
         expect(store.getState().position).toEqual([0, 1]);
@@ -272,7 +342,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
             tokens: ["e4"],
         });
         await refreshCoachGameTabs(
-            { getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
+            { setTabs, getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
             event(),
         );
         expect(getDefaultStore().get(focus)).toBeNull();
@@ -294,7 +364,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
                 const after = game(newStamp, "Noted");
                 after.headers = { ...after.headers, white: "A", black: "B", ...next };
                 await refreshCoachGameTabs(
-                    { getTabs: () => [tab], readTree: async () => after },
+                    { setTabs, getTabs: () => [tab], readTree: async () => after },
                     event(),
                 );
                 const state = store ? store.getState() : storedState(tab);
@@ -318,7 +388,10 @@ describe("refreshing tabs after a Coach write or restore", () => {
         const other = game(newStamp);
         other.root.children[0].san = "d4";
         other.root.children[0].move = { from: 11, to: 27 };
-        await refreshCoachGameTabs({ getTabs: () => [tab], readTree: async () => other }, event());
+        await refreshCoachGameTabs(
+            { setTabs, getTabs: () => [tab], readTree: async () => other },
+            event(),
+        );
         expect(store.getState().root.children[0].san).toBe("d4");
         expect(store.getState().documentId).not.toBe(documentId);
         expect(store.getState().report).not.toBe(report);
@@ -333,7 +406,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
         before.position = [0, 1];
         stored(tab, before);
         await refreshCoachGameTabs(
-            { getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
+            { setTabs, getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
             event(),
         );
         expect(storedState(tab).position).toEqual([0]);
@@ -343,7 +416,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
         const tab = databaseTab();
         stored(tab, game(oldStamp));
         await refreshCoachGameTabs(
-            { getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
+            { setTabs, getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
             event(),
         );
         const state = storedState(tab);
@@ -368,7 +441,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
             };
             stored(tab, before);
             await refreshCoachGameTabs(
-                { getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
+                { setTabs, getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
                 event(),
             );
             expect(storedState(tab).sourceStamp).toBe(newStamp);
@@ -387,6 +460,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
         let finish!: (tree: TreeState) => void;
         const refresh = refreshCoachGameTabs(
             {
+                setTabs,
                 getTabs: () => [dirty, racing, other],
                 readTree: () => new Promise((resolve) => (finish = resolve)),
             },
@@ -405,7 +479,11 @@ describe("refreshing tabs after a Coach write or restore", () => {
         stored(tab, game(oldStamp));
         let finish!: (tree: TreeState) => void;
         const refresh = refreshCoachGameTabs(
-            { getTabs: () => [tab], readTree: () => new Promise((resolve) => (finish = resolve)) },
+            {
+                setTabs,
+                getTabs: () => [tab],
+                readTree: () => new Promise((resolve) => (finish = resolve)),
+            },
             event(),
         );
         tabStorage.seed(tab.value, game(oldStamp, "", true));
@@ -419,6 +497,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
         const store = loaded(tab, game(oldStamp));
         await refreshCoachGameTabs(
             {
+                setTabs,
                 getTabs: () => [tab],
                 readTree: async () => {
                     throw new Error("database busy");
@@ -436,6 +515,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
         let finish!: (tree: TreeState) => void;
         const refresh = refreshCoachGameTabs(
             {
+                setTabs,
                 getTabs: () => [current],
                 readTree: () => new Promise((resolve) => (finish = resolve)),
             },
@@ -453,7 +533,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
         for (const tab of [showing, elsewhere]) setFileFreshness(tab.value, "verified");
         created.push(showing.value, elsewhere.value);
         await refreshCoachGameTabs(
-            { getTabs: () => [showing, elsewhere] },
+            { setTabs, getTabs: () => [showing, elsewhere] },
             { database: null, gameId: null, file: handle, gameNumber: 1 },
         );
         expect(getFileFreshness(showing.value).state).toBe("unverified");

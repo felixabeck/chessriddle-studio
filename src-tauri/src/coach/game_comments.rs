@@ -1,6 +1,6 @@
-//! The Coach's edits to the comments, symbols and variations of the player's stored games (Coach
-//! write access, area 2):
-//! the write and the undo across the change log and the game's store.
+//! The Coach's changes of the player's stored games (Coach write access, area 2): comments,
+//! symbols, variations, details, and games it creates; the write and the undo across the change log
+//! and the game's store.
 //!
 //! A write is recorded before the game is written: the change holds the content its undo
 //! restores, the stamp the game had and the stamp it will have. The record is removed only when
@@ -9,6 +9,10 @@
 //! game holds the written stamp; a game changed since is skipped, a failing store is reported as
 //! failed, never as skipped. Every write and restore tells open views through
 //! [`CoachGameChanged`].
+//!
+//! Two writes learn the written stamp only from the write: a plain database's details and a created
+//! game. Their record is completed afterwards; when that fails, the change stays and is reported as
+//! one that cannot be undone.
 
 use std::sync::Arc;
 
@@ -26,23 +30,30 @@ use super::{
     material_file::MaterialFileStore,
     notebook::{
         undo_coach_change_with_file, undo_coach_changes_with_files, undo_material_text_change,
-        CoachChangeKind, CoachGameCommentRecord, CoachUndoItem, CoachUndoOutcome,
+        CoachChangeAction, CoachChangeKind, CoachGameRecord, CoachUndoItem, CoachUndoOutcome,
         CoachUndoSelection, MaterialTextUndo, NotebookError, NotebookStore, PlannedCoachChange,
     },
 };
 use crate::{
-    db::coach_game_write::{
-        commit_write, prepare_write, read_game_for_edit, restore_game, CoachGameRef, GameLocation,
-        PreparedWrite, ReadOutcome, RestoreOutcome, RestoreTarget,
+    db::{
+        coach_game_details::{
+            insert_game, is_linked_collection, prepare_details, DetailsChange, DetailsOutcome,
+        },
+        coach_game_write::{
+            commit_write, prepare_write, read_game_for_edit, restore_game, CoachGameRef,
+            GameForEdit, GameLocation, PreparedWrite, ReadOutcome, RestoreOutcome, RestoreTarget,
+        },
+        InsertedDbGame,
     },
     error::Error,
     infra::path_authority::{DatabaseHandle, FileWorkspaceHandle},
+    pgn::game_stamp,
     AppState,
 };
 
 /// A Coach write or restore changed a stored game: open views of it read it again. A plain
 /// database's game names its database and id; a linked collection's game names its PGN file and
-/// position.
+/// position, as does a game of any other PGN file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, tauri_specta::Event)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CoachGameChanged {
@@ -61,12 +72,14 @@ impl CoachGameChanged {
                 file: None,
                 game_number: None,
             },
-            GameLocation::Linked { file, ordinal, .. } => Self {
-                database: None,
-                game_id: None,
-                file: Some(file.clone()),
-                game_number: Some(*ordinal),
-            },
+            GameLocation::Linked { file, ordinal, .. } | GameLocation::File { file, ordinal } => {
+                Self {
+                    database: None,
+                    game_id: None,
+                    file: Some(file.clone()),
+                    game_number: Some(*ordinal),
+                }
+            }
         }
     }
 }
@@ -79,6 +92,26 @@ pub(crate) trait CoachGameStore: Send + Sync {
         game: CoachGameRef,
         token: &CancellationToken,
     ) -> Result<ReadOutcome, Error>;
+    /// Checks a change of the game's details and builds its write.
+    async fn prepare_details(
+        &self,
+        game: &GameForEdit,
+        change: &DetailsChange,
+        token: &CancellationToken,
+    ) -> Result<DetailsOutcome, Error>;
+    /// Whether the database's games live in the PGN files of a linked collection.
+    async fn is_linked(
+        &self,
+        database: &DatabaseHandle,
+        token: &CancellationToken,
+    ) -> Result<bool, Error>;
+    /// Adds one game to a plain database.
+    async fn create(
+        &self,
+        database: DatabaseHandle,
+        pgn: String,
+        token: &CancellationToken,
+    ) -> Result<InsertedDbGame, Error>;
     async fn commit(
         &self,
         write: &PreparedWrite,
@@ -124,6 +157,32 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
         read_game_for_edit(&self.state, game, token).await
     }
 
+    async fn prepare_details(
+        &self,
+        game: &GameForEdit,
+        change: &DetailsChange,
+        token: &CancellationToken,
+    ) -> Result<DetailsOutcome, Error> {
+        prepare_details(&self.state, game, change, token).await
+    }
+
+    async fn is_linked(
+        &self,
+        database: &DatabaseHandle,
+        token: &CancellationToken,
+    ) -> Result<bool, Error> {
+        is_linked_collection(&self.state, database, token).await
+    }
+
+    async fn create(
+        &self,
+        database: DatabaseHandle,
+        pgn: String,
+        token: &CancellationToken,
+    ) -> Result<InsertedDbGame, Error> {
+        insert_game(&self.state, database, pgn, token).await
+    }
+
     async fn commit(
         &self,
         write: &PreparedWrite,
@@ -159,12 +218,13 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
     }
 }
 
-/// How a game-comment change finds its game again and what its undo writes back, as recorded in
+/// How a game change finds its game again and what its undo writes back, as recorded in
 /// `CoachChanges.PreviousGame`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PreviousGame {
-    /// The game source's stable key (`collection:<uuid>` / `database:<fileName>`).
+    /// The game source's stable key (`collection:<uuid>` / `database:<fileName>`), or `file` for a
+    /// game of any other PGN file.
     pub source: String,
     #[serde(flatten)]
     pub game: KeptGame,
@@ -181,6 +241,18 @@ pub(crate) enum KeptGame {
     Plain { game_id: i32 },
     #[serde(rename_all = "camelCase")]
     Linked { collection: String },
+    /// A game of a PGN file that is no linked collection.
+    #[serde(rename_all = "camelCase")]
+    File {
+        file: FileWorkspaceHandle,
+        ordinal: i32,
+    },
+    /// The details of a plain database's game; its moves are not part of the undo.
+    #[serde(rename_all = "camelCase")]
+    PlainDetails { game_id: i32 },
+    /// A game the Coach created; the undo deletes it.
+    #[serde(rename_all = "camelCase")]
+    Created { game_id: i32 },
 }
 
 /// The source key of a database among the turn's sources.
@@ -194,12 +266,30 @@ pub(crate) fn source_key_of<'a>(
         .map(|source| source.source_id.as_str())
 }
 
-/// What one game's write came to.
+/// What a write changes in its game.
+#[derive(Clone, Debug)]
+pub(crate) enum GameEdit {
+    Comments(Vec<CommentOperation>),
+    Details(DetailsChange),
+}
+
+impl GameEdit {
+    fn kind(&self) -> CoachChangeKind {
+        match self {
+            Self::Comments(_) => CoachChangeKind::GameComment,
+            Self::Details(_) => CoachChangeKind::Game,
+        }
+    }
+}
+
+/// What one game's write came to. `touched` reads back the places a comment edit changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum CommentWriteOutcome {
+pub(crate) enum GameWriteOutcome {
     Written {
         change_id: String,
         touched: Vec<MoveAnnotations>,
+        /// `false` when the change is stored but its record could not be completed.
+        undoable: bool,
     },
     /// The game already held exactly this.
     Unchanged {
@@ -208,13 +298,14 @@ pub(crate) enum CommentWriteOutcome {
     /// The write may have happened (a step after installing it failed); its record stays.
     Unconfirmed {
         change_id: String,
+        undoable: bool,
     },
     Refused(String),
 }
 
 /// A failure that ends the whole call.
 #[derive(Debug)]
-pub(crate) enum CommentWriteFailure {
+pub(crate) enum GameWriteFailure {
     Cancelled,
     Notebook(NotebookError),
 }
@@ -244,37 +335,30 @@ pub(crate) enum BusyGameInput {
 pub(crate) const MAX_BUSY_GAMES: usize = 64;
 
 pub(super) fn is_busy(busy: &[BusyGameInput], location: &GameLocation, stamp: &str) -> bool {
-    busy.iter().any(|game| match (game, location) {
-        (
-            BusyGameInput::Database { database, game_id },
-            GameLocation::Plain {
-                database: at,
-                game_id: id,
-            },
-        ) => database == at && game_id == id,
-        (
-            BusyGameInput::File {
-                file,
-                game_number,
-                stamp: busy_stamp,
-            },
-            GameLocation::Linked {
-                file: at, ordinal, ..
-            },
-        ) => (file == at && game_number == ordinal) || busy_stamp.as_deref() == Some(stamp),
-        _ => false,
+    busy.iter().any(|game| match game {
+        BusyGameInput::Database { database, game_id } => matches!(
+            location,
+            GameLocation::Plain { database: at, game_id: id } if database == at && game_id == id
+        ),
+        BusyGameInput::File {
+            file,
+            game_number,
+            stamp: busy_stamp,
+        } => location.file().is_some_and(|(at, ordinal)| {
+            (file == at && *game_number == ordinal) || busy_stamp.as_deref() == Some(stamp)
+        }),
     })
 }
 
-/// What a write needs besides the operations: the turn, the game, the source key of a plain
+/// What a write needs besides the edit: the turn, the game, the source key of a plain
 /// database's game (a linked game's key is its collection), the change's title, the games open
 /// with unsaved changes and, for a reviewed game, its analysis key.
-pub(crate) struct CommentWrite<'a> {
+pub(crate) struct GameWrite<'a> {
     pub turn_id: &'a str,
     pub game: CoachGameRef,
     pub plain_source_key: Option<&'a str>,
     pub title: String,
-    pub operations: &'a [CommentOperation],
+    pub edit: &'a GameEdit,
     pub busy: &'a [BusyGameInput],
     /// A reviewed game's analysis key: the stored game must still be the one reviewed.
     pub reviewed_key: Option<&'a str>,
@@ -293,34 +377,46 @@ fn entry_id(source_key: &str, location: &GameLocation) -> String {
     match location {
         GameLocation::Plain { game_id, .. } => format!("{source_key}#{game_id}"),
         GameLocation::Linked { .. } => source_key.to_owned(),
+        GameLocation::File { file, ordinal } => {
+            format!("{source_key}:{}#{ordinal}", file.path_ref().id)
+        }
     }
 }
 
-fn kept_game(location: &GameLocation) -> KeptGame {
-    match location {
-        GameLocation::Plain { game_id, .. } => KeptGame::Plain { game_id: *game_id },
-        GameLocation::Linked { collection, .. } => KeptGame::Linked {
+fn kept_game(location: &GameLocation, edit: &GameEdit) -> KeptGame {
+    match (location, edit) {
+        (GameLocation::Plain { game_id, .. }, GameEdit::Comments(_)) => {
+            KeptGame::Plain { game_id: *game_id }
+        }
+        (GameLocation::Plain { game_id, .. }, GameEdit::Details(_)) => {
+            KeptGame::PlainDetails { game_id: *game_id }
+        }
+        (GameLocation::Linked { collection, .. }, _) => KeptGame::Linked {
             collection: collection.to_string(),
+        },
+        (GameLocation::File { file, ordinal }, _) => KeptGame::File {
+            file: file.clone(),
+            ordinal: *ordinal,
         },
     }
 }
 
-/// Writes the Coach's edits into one game: read, edit, record, write, confirm.
-pub(crate) async fn write_game_comments(
+/// Writes one change into one game: read, edit, record, write, confirm.
+pub(crate) async fn write_stored_game(
     store: &dyn CoachGameStore,
     notebook: &Arc<NotebookStore>,
-    write: CommentWrite<'_>,
+    write: GameWrite<'_>,
     token: &CancellationToken,
-) -> Result<CommentWriteOutcome, CommentWriteFailure> {
-    let refused = |text: &str| Ok(CommentWriteOutcome::Refused(text.to_owned()));
+) -> Result<GameWriteOutcome, GameWriteFailure> {
+    let refused = |text: &str| Ok(GameWriteOutcome::Refused(text.to_owned()));
     let game = match store.read(write.game.clone(), token).await {
         Ok(ReadOutcome::Found(game)) => game,
         Ok(ReadOutcome::Missing) => return refused("The game is not in its database."),
         Ok(ReadOutcome::Refused(refusal)) => return refused(refusal.text()),
-        Err(Error::Cancellation) => return Err(CommentWriteFailure::Cancelled),
+        Err(Error::Cancellation) => return Err(GameWriteFailure::Cancelled),
         Err(error) => {
             log::warn!(
-                "personal_coach: write_game_comments could not read a game (turn_id={}): {}",
+                "personal_coach: a game could not be read for a write (turn_id={}): {}",
                 write.turn_id,
                 error.diagnostic()
             );
@@ -333,6 +429,7 @@ pub(crate) async fn write_game_comments(
             None => return refused(NO_SOURCE),
         },
         GameLocation::Linked { collection, .. } => format!("collection:{collection}"),
+        GameLocation::File { .. } => "file".to_owned(),
     };
     if let Some(reviewed) = write.reviewed_key {
         // The analysis key of the stored main line, as a review computes it.
@@ -347,89 +444,262 @@ pub(crate) async fn write_game_comments(
     if is_busy(write.busy, &game.location, &game.stamp) {
         return refused(BUSY);
     }
-    let edited = match edit_game(&game.moves, &game.start, write.operations, token) {
-        Ok(Ok(edited)) => edited,
-        Ok(Err(refusal)) => return refused(&refusal.text()),
-        Err(_) => return Err(CommentWriteFailure::Cancelled),
-    };
-    if !edited.changed {
-        return Ok(CommentWriteOutcome::Unchanged {
-            touched: edited.touched,
-        });
-    }
-    let prepared = match prepare_write(&game, edited.moves, token) {
-        Ok(Some(prepared)) => prepared,
-        Ok(None) => return refused(&EditRefusal::NotEditable.text()),
-        Err(Error::Cancellation) => return Err(CommentWriteFailure::Cancelled),
-        Err(_) => return refused(&EditRefusal::NotEditable.text()),
+    let (prepared, previous, touched) = match write.edit {
+        GameEdit::Comments(operations) => {
+            let edited = match edit_game(&game.moves, &game.start, operations, token) {
+                Ok(Ok(edited)) => edited,
+                Ok(Err(refusal)) => return refused(&refusal.text()),
+                Err(_) => return Err(GameWriteFailure::Cancelled),
+            };
+            if !edited.changed {
+                return Ok(GameWriteOutcome::Unchanged {
+                    touched: edited.touched,
+                });
+            }
+            let prepared = match prepare_write(&game, edited.moves, token) {
+                Ok(Some(prepared)) => prepared,
+                Ok(None) => return refused(&EditRefusal::NotEditable.text()),
+                Err(Error::Cancellation) => return Err(GameWriteFailure::Cancelled),
+                Err(_) => return refused(&EditRefusal::NotEditable.text()),
+            };
+            (prepared, game.previous.clone(), edited.touched)
+        }
+        GameEdit::Details(change) => match store.prepare_details(&game, change, token).await {
+            Ok(DetailsOutcome::Prepared(prepared)) => {
+                (prepared.write, prepared.previous, Vec::new())
+            }
+            Ok(DetailsOutcome::Unchanged) => {
+                return Ok(GameWriteOutcome::Unchanged {
+                    touched: Vec::new(),
+                })
+            }
+            Ok(DetailsOutcome::NotEditable) => return refused(&EditRefusal::NotEditable.text()),
+            Err(Error::Cancellation) => return Err(GameWriteFailure::Cancelled),
+            Err(Error::InvalidInput(problem)) => {
+                return refused(&format!("{problem}. Nothing was changed."))
+            }
+            Err(Error::StaleGame) => return refused(STALE),
+            Err(error) => {
+                log::warn!(
+                    "personal_coach: a game's details could not be prepared (turn_id={}): {}",
+                    write.turn_id,
+                    error.diagnostic()
+                );
+                return refused("The game's database could not be read.");
+            }
+        },
     };
     if token.is_cancelled() {
-        return Err(CommentWriteFailure::Cancelled);
+        return Err(GameWriteFailure::Cancelled);
     }
     let mut previous = PreviousGame {
         source: source_key.clone(),
-        game: kept_game(&game.location),
+        game: kept_game(&game.location, write.edit),
         previous_stamp: game.stamp.clone(),
         written_stamp: prepared.written_stamp.clone(),
-        previous: base64::engine::general_purpose::STANDARD.encode(&game.previous),
+        previous: base64::engine::general_purpose::STANDARD.encode(&previous),
     };
-    let record = CoachGameCommentRecord {
+    let stamp_known = !previous.written_stamp.is_empty();
+    let record = CoachGameRecord {
         turn_id: write.turn_id.to_owned(),
+        action: CoachChangeAction::Changed,
+        kind: write.edit.kind(),
         entry_id: entry_id(&source_key, &game.location),
         title: write.title,
-        previous_game: serde_json::to_string(&previous)
-            .map_err(|_| CommentWriteFailure::Notebook(NotebookError::Storage))?,
+        // Without the stamp the undo cannot know its game: the record is completed after the write.
+        previous_game: stamp_known.then(|| kept_json(&previous)).transpose()?,
     };
-    let change_id = match notebook.record_coach_game_comment(record).await {
+    let change_id = match notebook.record_coach_game_change(record).await {
         Ok(change_id) => change_id,
         Err(NotebookError::Full) => return refused(TURN_LIMIT),
-        Err(NotebookError::Cancelled) => return Err(CommentWriteFailure::Cancelled),
-        Err(error) => return Err(CommentWriteFailure::Notebook(error)),
+        Err(NotebookError::Cancelled) => return Err(GameWriteFailure::Cancelled),
+        Err(error) => return Err(GameWriteFailure::Notebook(error)),
     };
     match store.commit(&prepared, token).await {
         Ok(stamp) => {
             store.changed(&game.location);
-            if stamp != previous.written_stamp {
+            let undoable = stamp == previous.written_stamp || {
                 previous.written_stamp = stamp;
-                if let Ok(json) = serde_json::to_string(&previous) {
-                    if let Err(error) = notebook
-                        .update_coach_game_comment(change_id.clone(), json)
-                        .await
-                    {
-                        log::warn!(
-                            "personal_coach: a game comment's stamp could not be recorded (turn_id={}): {error:?}",
-                            write.turn_id
-                        );
-                    }
-                }
-            }
-            Ok(CommentWriteOutcome::Written {
+                complete_record(notebook, &change_id, &previous).await
+            };
+            Ok(GameWriteOutcome::Written {
                 change_id,
-                touched: edited.touched,
+                touched,
+                undoable,
             })
         }
         Err(error) if installed_nothing(&error) => {
-            if let Err(void) = notebook.void_coach_game_comment(change_id).await {
-                log::warn!(
-                    "personal_coach: an unwritten game comment's record stays (turn_id={}): {void:?}",
-                    write.turn_id
-                );
-            }
+            void_record(notebook, change_id).await;
             match error {
-                Error::Cancellation => Err(CommentWriteFailure::Cancelled),
+                Error::Cancellation => Err(GameWriteFailure::Cancelled),
                 Error::StaleGame => refused(STALE),
                 _ => refused("The game could not be written; nothing was changed."),
             }
         }
         Err(error) => {
             log::warn!(
-                "personal_coach: a game comment's write is unconfirmed (turn_id={}, source={}): {}",
+                "personal_coach: a game's write is unconfirmed (turn_id={}, source={}): {}",
                 write.turn_id,
                 source_key,
                 error.diagnostic()
             );
             store.changed(&game.location);
-            Ok(CommentWriteOutcome::Unconfirmed { change_id })
+            Ok(GameWriteOutcome::Unconfirmed {
+                change_id,
+                undoable: stamp_known,
+            })
+        }
+    }
+}
+
+fn kept_json(previous: &PreviousGame) -> Result<String, GameWriteFailure> {
+    serde_json::to_string(previous).map_err(|_| GameWriteFailure::Notebook(NotebookError::Storage))
+}
+
+/// Completes a record with what only the write could tell; `false` when the change cannot be
+/// undone because that failed.
+async fn complete_record(
+    notebook: &Arc<NotebookStore>,
+    change_id: &str,
+    previous: &PreviousGame,
+) -> bool {
+    let completed = match serde_json::to_string(previous) {
+        Ok(json) => {
+            notebook
+                .update_coach_game_change(change_id.to_owned(), json)
+                .await
+        }
+        Err(_) => Err(NotebookError::Storage),
+    };
+    if let Err(error) = &completed {
+        log::warn!(
+            "personal_coach: a game change's record could not be completed (change={change_id}): {error:?}"
+        );
+    }
+    completed.is_ok()
+}
+
+/// Removes the record of a write that did not happen.
+async fn void_record(notebook: &Arc<NotebookStore>, change_id: String) {
+    if let Err(error) = notebook.void_coach_game_change(change_id.clone()).await {
+        log::warn!(
+            "personal_coach: an unwritten game change's record stays (change={change_id}): {error:?}"
+        );
+    }
+}
+
+/// A game the Coach creates in a plain database.
+pub(crate) struct GameCreation<'a> {
+    pub turn_id: &'a str,
+    pub database: DatabaseHandle,
+    pub source_key: &'a str,
+    pub title: String,
+    pub pgn: String,
+}
+
+/// What creating one game came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GameCreateOutcome {
+    Created {
+        change_id: String,
+        game_id: i32,
+        undoable: bool,
+    },
+    /// The game may have been added; the change cannot be undone, because its id is not known.
+    Unconfirmed,
+    Refused(String),
+}
+
+/// Adds one game: record, insert, complete the record with the id and the stamp. The same game
+/// twice in one turn is refused.
+pub(crate) async fn create_stored_game(
+    store: &dyn CoachGameStore,
+    notebook: &Arc<NotebookStore>,
+    creation: GameCreation<'_>,
+    token: &CancellationToken,
+) -> Result<GameCreateOutcome, GameWriteFailure> {
+    let refused = |text: &str| Ok(GameCreateOutcome::Refused(text.to_owned()));
+    let unreadable = "The database could not be read; nothing was created.";
+    match store.is_linked(&creation.database, token).await {
+        Ok(false) => {}
+        Ok(true) => {
+            return refused(
+                "This database is linked to PGN files, whose games Studio reads from there; name \
+                 another database.",
+            )
+        }
+        Err(Error::Cancellation) => return Err(GameWriteFailure::Cancelled),
+        Err(error) => {
+            log::warn!(
+                "personal_coach: a database could not be read for a new game (turn_id={}): {}",
+                creation.turn_id,
+                error.diagnostic()
+            );
+            return refused(unreadable);
+        }
+    }
+    let record = CoachGameRecord {
+        turn_id: creation.turn_id.to_owned(),
+        action: CoachChangeAction::Written,
+        kind: CoachChangeKind::Game,
+        entry_id: format!(
+            "{}#new:{}",
+            creation.source_key,
+            game_stamp(creation.pgn.as_bytes())
+        ),
+        title: creation.title,
+        previous_game: None,
+    };
+    let change_id = match notebook.record_coach_game_change(record).await {
+        Ok(change_id) => change_id,
+        Err(NotebookError::Full) => return refused(TURN_LIMIT),
+        Err(NotebookError::Conflict) => {
+            return refused("This answer has already created exactly this game.")
+        }
+        Err(NotebookError::Cancelled) => return Err(GameWriteFailure::Cancelled),
+        Err(error) => return Err(GameWriteFailure::Notebook(error)),
+    };
+    let database = creation.database;
+    match store.create(database.clone(), creation.pgn, token).await {
+        Ok(game) => {
+            store.changed(&GameLocation::Plain {
+                database,
+                game_id: game.id,
+            });
+            let previous = PreviousGame {
+                source: creation.source_key.to_owned(),
+                game: KeptGame::Created { game_id: game.id },
+                previous_stamp: String::new(),
+                written_stamp: game.stamp,
+                previous: String::new(),
+            };
+            Ok(GameCreateOutcome::Created {
+                undoable: complete_record(notebook, &change_id, &previous).await,
+                change_id,
+                game_id: game.id,
+            })
+        }
+        Err(error) if installed_nothing(&error) || matches!(error, Error::NoMovesFound) => {
+            void_record(notebook, change_id).await;
+            if matches!(error, Error::Cancellation) {
+                return Err(GameWriteFailure::Cancelled);
+            }
+            log::warn!(
+                "personal_coach: a game could not be created (turn_id={}, source={}): {}",
+                creation.turn_id,
+                creation.source_key,
+                error.diagnostic()
+            );
+            refused("The game could not be created; nothing was changed.")
+        }
+        Err(error) => {
+            log::warn!(
+                "personal_coach: a new game is unconfirmed (turn_id={}, source={}): {}",
+                creation.turn_id,
+                creation.source_key,
+                error.diagnostic()
+            );
+            Ok(GameCreateOutcome::Unconfirmed)
         }
     }
 }
@@ -447,7 +717,7 @@ fn installed_nothing(error: &Error) -> bool {
     )
 }
 
-/// What undoing one game-comment change came to.
+/// What undoing one game change came to.
 enum GameUndo {
     Undone,
     Skipped,
@@ -471,25 +741,37 @@ async fn undo_game_change(
     let Ok(content) = base64::engine::general_purpose::STANDARD.decode(&previous.previous) else {
         return Ok(GameUndo::Skipped);
     };
+    let database = || {
+        sources
+            .iter()
+            .find(|source| source.source_id == previous.source)
+            .map(|source| source.database.clone())
+    };
     let target = match &previous.game {
-        KeptGame::Plain { game_id } => {
-            let Some(source) = sources
-                .iter()
-                .find(|source| source.source_id == previous.source)
-            else {
-                return Ok(GameUndo::Skipped);
-            };
-            RestoreTarget::Plain {
-                database: source.database.clone(),
+        KeptGame::Plain { game_id } => database().map(|database| RestoreTarget::Plain {
+            database,
+            game_id: *game_id,
+        }),
+        KeptGame::PlainDetails { game_id } => {
+            database().map(|database| RestoreTarget::PlainDetails {
+                database,
                 game_id: *game_id,
-            }
+            })
         }
-        KeptGame::Linked { collection } => {
-            let Ok(collection) = Uuid::parse_str(collection) else {
-                return Ok(GameUndo::Skipped);
-            };
-            RestoreTarget::Linked { collection }
-        }
+        KeptGame::Created { game_id } => database().map(|database| RestoreTarget::Created {
+            database,
+            game_id: *game_id,
+        }),
+        KeptGame::Linked { collection } => Uuid::parse_str(collection)
+            .ok()
+            .map(|collection| RestoreTarget::Linked { collection }),
+        KeptGame::File { file, ordinal } => Some(RestoreTarget::File {
+            file: file.clone(),
+            ordinal: *ordinal,
+        }),
+    };
+    let Some(target) = target else {
+        return Ok(GameUndo::Skipped);
     };
     match store
         .restore(
@@ -504,13 +786,13 @@ async fn undo_game_change(
         Ok(RestoreOutcome::Restored { location }) => {
             store.changed(&location);
             notebook
-                .mark_coach_game_comment_undone(change.change_id.clone())
+                .mark_coach_game_change_undone(change.change_id.clone())
                 .await?;
             Ok(GameUndo::Undone)
         }
         Ok(RestoreOutcome::AlreadyRestored) => {
             notebook
-                .mark_coach_game_comment_undone(change.change_id.clone())
+                .mark_coach_game_change_undone(change.change_id.clone())
                 .await?;
             Ok(GameUndo::Undone)
         }

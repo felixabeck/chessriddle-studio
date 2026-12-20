@@ -359,6 +359,8 @@ pub(crate) enum PersonalActivitySource {
     GameNote,
     /// The Coach writes its comments and variations into stored games (area 2).
     GameComment,
+    /// The Coach corrects a stored game's details or creates a game.
+    GameDetails,
     /// The Coach looks through the player's reviewed games (`find_games`, step 4b).
     FindingGames,
     /// The Coach reads one of the player's games (`read_game`); the text names its players.
@@ -1446,7 +1448,8 @@ struct PersonalExecutor<'a, 'b> {
     board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `write_game_notes` and `undo_changes`, in every personal turn (area 1).
     game_notes: NoteWriteTools<'a>,
-    /// `write_game_comments`, while the player lets the Coach write them (area 2).
+    /// `write_game_comments`, `write_game_details` and `create_game`, while the player lets the
+    /// Coach write into games (area 2).
     game_comments: CommentWriteTools<'a>,
     /// `write_plan`, `write_calendar`, `write_review`, `edit_material` and `sort_materials`, while the player lets
     /// the Coach write the training side (area 3).
@@ -2008,7 +2011,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
                 .and_then(|board| Some((board.stored_game.as_ref()?, board.note_game.as_ref()))),
             &request.busy_games,
             cancellation.clone(),
-        ),
+        )
+        .with_resolved_games(resolved_games.clone()),
         training: TrainingWriteTools::new(
             Arc::clone(notebook),
             Arc::clone(material_files),
@@ -2204,6 +2208,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::Noting
                 | PersonalActivitySource::GameNote
                 | PersonalActivitySource::GameComment
+                | PersonalActivitySource::GameDetails
                 | PersonalActivitySource::FindingGames
                 | PersonalActivitySource::ReadingGame
                 | PersonalActivitySource::SearchingMaterials

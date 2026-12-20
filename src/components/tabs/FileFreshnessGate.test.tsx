@@ -1544,14 +1544,16 @@ test.each(["event first", "poll first"] as const)(
     });
     const getTabs = () => jotaiStore.get(tabsAtom);
     const event = { database: null, gameId: null, file: file.handle, gameNumber: 0 };
-    if (order === "event first") await act(async () => refreshCoachGameTabs({ getTabs }, event));
+    if (order === "event first")
+      await act(async () => refreshCoachGameTabs({ getTabs, setTabs: vi.fn() }, event));
     const stop = startFileRevisionPoll({
       getTabs,
       fileRevision: vi.fn(async () => "after-write"),
       subscribeFocus: () => () => undefined,
     });
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
-    if (order === "poll first") await act(async () => refreshCoachGameTabs({ getTabs }, event));
+    if (order === "poll first")
+      await act(async () => refreshCoachGameTabs({ getTabs, setTabs: vi.fn() }, event));
     await act(async () => vi.advanceTimersByTimeAsync(0));
 
     expect(getFileFreshness(tabId)).toMatchObject({
@@ -1572,13 +1574,13 @@ test("a Coach write event leaves a tab of another game or file unchecked", async
   const otherFile = { ...file.handle, id: { id: "other-file" } };
   await act(async () =>
     refreshCoachGameTabs(
-      { getTabs },
+      { getTabs, setTabs: vi.fn() },
       { database: null, gameId: null, file: file.handle, gameNumber: 1 },
     ),
   );
   await act(async () =>
     refreshCoachGameTabs(
-      { getTabs },
+      { getTabs, setTabs: vi.fn() },
       { database: null, gameId: null, file: otherFile, gameNumber: 0 },
     ),
   );

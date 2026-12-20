@@ -9860,11 +9860,13 @@ async fn migrates_a_v10_notebook_keeping_the_change_log() {
     assert_eq!(changes.len(), 1);
     assert!(changes[0].can_undo, "a v10 Coach entry keeps its undo");
     let recorded = store
-        .record_coach_game_comment(CoachGameCommentRecord {
+        .record_coach_game_change(CoachGameRecord {
             turn_id: "turn-v11".into(),
             entry_id: "database:games.db3#7".into(),
             title: "A - B".into(),
-            previous_game: "{}".into(),
+            action: CoachChangeAction::Changed,
+            kind: CoachChangeKind::GameComment,
+            previous_game: Some("{}".into()),
         })
         .await
         .unwrap();

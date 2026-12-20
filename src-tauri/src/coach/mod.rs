@@ -29,6 +29,7 @@ pub(crate) mod game_comments;
 #[cfg(test)]
 mod game_comments_tests;
 pub(crate) mod game_content_id;
+pub(crate) mod game_detail_tools;
 pub(crate) mod game_note_game;
 pub(crate) mod game_note_import;
 pub(crate) mod game_note_proposal;

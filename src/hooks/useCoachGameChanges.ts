@@ -32,7 +32,13 @@ export function useCoachGameChanges() {
             // Loaded on the first change, so the window's shell does not carry it.
             const refreshes: Promise<unknown>[] = [
                 import("@/state/coachGameTabs").then(({ refreshCoachGameTabs }) =>
-                    refreshCoachGameTabs({ getTabs: () => store.get(tabsAtom) }, payload),
+                    refreshCoachGameTabs(
+                        {
+                            getTabs: () => store.get(tabsAtom),
+                            setTabs: (update) => store.set(tabsAtom, update),
+                        },
+                        payload,
+                    ),
                 ),
             ];
             if (payload.database) {

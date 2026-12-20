@@ -1083,7 +1083,7 @@ pub(crate) fn edit_tag_pair(
 /// Sets an opening tag's value where the tag stands, so the tag order stays as written. A tag the
 /// game lacks, or repeats, goes through [`edit_tag_pair`], which leaves one copy after the others.
 /// `value` is already PGN-escaped.
-fn set_tag_value(pgn: &[u8], name: &str, value: &str) -> Result<Vec<u8>, Error> {
+pub(crate) fn set_tag_value(pgn: &[u8], name: &str, value: &str) -> Result<Vec<u8>, Error> {
     let decoded = crate::db::decode_pgn_lines(pgn);
     let text: &str = &decoded;
     let matching: Vec<_> = opening_tag_pairs(text)
@@ -1104,7 +1104,7 @@ fn escaped_section(value: &str) -> Result<String, Error> {
 
 /// A game name as its tag value; an empty name is the PGN unknown marker "?", which the Seven
 /// Tag Roster's White, Black and Event tags carry instead of being left out.
-fn escaped_game_name(value: &str) -> Result<String, Error> {
+pub(crate) fn escaped_game_name(value: &str) -> Result<String, Error> {
     let escaped = escaped_tag_value(value, MAX_GAME_NAME_UTF16_UNITS)?;
     Ok(if escaped.is_empty() {
         "?".to_owned()
@@ -2174,8 +2174,30 @@ async fn read_workspace_game(
     n: i32,
     cancellation: &CancellationToken,
 ) -> Result<StampedGame, Error> {
+    workspace_game_at(state, file, n, PastEnd::Refused, cancellation).await
+}
+
+/// The game at `n` of a Library file, read like [`read_workspace_game`], where every place past
+/// the last game is an absent game rather than only the one right after it.
+pub(crate) async fn read_workspace_game_or_absent(
+    state: &AppState,
+    file: &crate::infra::path_authority::FileWorkspaceHandle,
+    n: i32,
+    cancellation: &CancellationToken,
+) -> Result<StampedGame, Error> {
+    workspace_game_at(state, file, n, PastEnd::Absent, cancellation).await
+}
+
+async fn workspace_game_at(
+    state: &AppState,
+    file: &crate::infra::path_authority::FileWorkspaceHandle,
+    n: i32,
+    past_end: PastEnd,
+    cancellation: &CancellationToken,
+) -> Result<StampedGame, Error> {
     let resolved = resolve_readable_pgn(state, file)?;
-    let mut game = read_game_core(resolved, n, cancellation, &state.pgn_repository).await?;
+    let mut game =
+        read_game_slot(resolved, n, past_end, cancellation, &state.pgn_repository).await?;
     let authority = state.pgn_path_authority.clone();
     let file = file.clone();
     BLOCKING_GATEWAY
@@ -2196,9 +2218,27 @@ async fn read_workspace_game(
         .await
 }
 
+/// What a read past the last game gives: the place right after it is always the empty append
+/// slot; a place further on is refused, or absent too.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PastEnd {
+    Refused,
+    Absent,
+}
+
 async fn read_game_core(
     resolved: crate::infra::path_authority::ResolvedPath,
     n: i32,
+    cancellation: &CancellationToken,
+    repository: &PgnRepository,
+) -> Result<StampedGame, Error> {
+    read_game_slot(resolved, n, PastEnd::Refused, cancellation, repository).await
+}
+
+async fn read_game_slot(
+    resolved: crate::infra::path_authority::ResolvedPath,
+    n: i32,
+    past_end: PastEnd,
     cancellation: &CancellationToken,
     repository: &PgnRepository,
 ) -> Result<StampedGame, Error> {
@@ -2207,7 +2247,7 @@ async fn read_game_core(
         scan_and_read_ranges(resolved, repository, cancellation, move |_key, games| {
             if n < games.len() {
                 Ok((true, vec![games[n]]))
-            } else if n == games.len() {
+            } else if n == games.len() || past_end == PastEnd::Absent {
                 Ok((false, Vec::new()))
             } else {
                 Err(Error::InvalidInput("game index is out of bounds".into()))
