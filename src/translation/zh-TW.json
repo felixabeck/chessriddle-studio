@@ -3931,6 +3931,7 @@
     "TimeControl.Daily": "每日",
     "TimeControl.MinutesShort": "{{minutes}} 分鐘",
     "TimeControl.MovesInTime_other": "{{time}} 內走 {{count}} 步",
+    "TimeControl.NotStated": "未註明",
     "TimeControl.PeriodsWithIncrement": "{{periods}}，+ 每步 {{increment}}",
     "TimeControl.Rapid": "快棋",
     "TimeControl.ThenMovesInTime_other": "之後 {{time}} 內走 {{count}} 步",

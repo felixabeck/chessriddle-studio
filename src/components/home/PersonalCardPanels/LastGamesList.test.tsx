@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig, useSWRConfig, type ScopedMutator } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { DatabaseHandle, NormalizedGame, Player } from "@/bindings";
+import type { DatabaseHandle, NormalizedGame, Player, SiteTimeControls } from "@/bindings";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
 
 const mocks = vi.hoisted(() => ({
@@ -98,11 +98,14 @@ function game(
 let container: HTMLDivElement;
 let root: Root;
 
-async function renderList(swrValue?: React.ComponentProps<typeof SWRConfig>["value"]) {
+async function renderList(
+  swrValue?: React.ComponentProps<typeof SWRConfig>["value"],
+  timeControls?: SiteTimeControls,
+) {
   await act(async () => {
     root.render(
       <SWRConfig value={swrValue ?? { provider: () => new Map() }}>
-        <LastGamesList player={player} file={file} />
+        <LastGamesList player={player} file={file} timeControls={timeControls} />
       </SWRConfig>,
     );
   });
@@ -161,6 +164,26 @@ test("queries the player's last 10 games with sides Any, newest first", async ()
     },
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
+});
+
+test("the panel's time controls filter the list, refetch it, and an empty list says so", async () => {
+  const provider = new Map();
+  const swr = { provider: () => provider };
+  mocks.queryGames.mockResolvedValue({
+    data: [game({ id: 1, white: "Magnus", black: "Hikaru" })],
+    count: null,
+  });
+  await renderList(swr);
+  await vi.waitFor(() => expect(container.textContent).toContain("Hikaru"));
+  expect(mocks.queryGames.mock.lastCall![1].siteTimeControls).toBeUndefined();
+
+  mocks.queryGames.mockResolvedValue({ data: [], count: null });
+  const blitz = { lichess: [], chessCom: [], other: ["180+2"] };
+  await renderList(swr, blitz);
+  await vi.waitFor(() => expect(container.textContent).toContain("Databases.Game.NoGamesFound"));
+  expect(mocks.queryGames.mock.lastCall![1].siteTimeControls).toEqual(blitz);
+  // The unfiltered games are another list: they never stand in for the filtered one.
+  expect(container.textContent).not.toContain("Hikaru");
 });
 
 test("a linked collection generation change refetches last games and a pending lookup does not fetch", async () => {

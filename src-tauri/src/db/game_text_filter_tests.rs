@@ -1,4 +1,4 @@
-//! The game list's annotator and comment filters, and the stored annotator's round trips
+//! The game list's annotator, comment and time control filters, and the stored annotator's round trips
 //! (issue #10).
 
 use super::*;
@@ -28,13 +28,17 @@ impl Case {
     }
 
     fn insert(&self, annotator: Option<&str>, moves: &str) -> InsertedDbGame {
+        self.insert_pgn(&pgn(annotator, moves))
+    }
+
+    fn insert_pgn(&self, pgn: &str) -> InsertedDbGame {
         let state = self.state();
         insert_db_game_from_reader(
             &state.pgn_path_authority,
             &state.database_repository,
             &state.search_cache,
             self.handle.clone(),
-            pgn(annotator, moves).as_bytes(),
+            pgn.as_bytes(),
             &CancellationToken::new(),
         )
         .unwrap()
@@ -248,4 +252,51 @@ fn renumber_and_export_keep_the_annotator() {
     assert_eq!(exported.matches("[Annotator ").count(), 1);
     let parsed = parse_first_db_game(exported.as_bytes(), &CancellationToken::new()).unwrap();
     assert_eq!(parsed.annotator.as_deref(), Some(name));
+}
+
+#[test]
+fn the_time_control_filter_reads_each_value_at_its_own_site() {
+    let case = Case::new();
+    let insert = |site: &str, time_control: Option<&str>| {
+        let tag = time_control.map_or_else(String::new, |value| {
+            format!("[TimeControl \"{}\"]\n", escape_pgn_tag_value(value))
+        });
+        case.insert_pgn(&format!(
+            "[Site \"{site}\"]\n[White \"W\"]\n[Black \"B\"]\n[Result \"1-0\"]\n{tag}\n1. e4 1-0\n"
+        ))
+        .id
+    };
+    let lichess = insert("https://lichess.org/AbCdEfGh", Some("300+5"));
+    // The player statistics count this site name as Lichess too.
+    let lichess_by_name = insert("Lichess", Some("300+5"));
+    let chess_com = insert("Chess.com", Some("300+5"));
+    let classical = insert("Berlin GER", Some("90+30"));
+    let unstated = insert("Berlin GER", None);
+
+    let ids = |lichess: &[&str], chess_com: &[&str], other: &[&str]| {
+        let values = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
+        case.ids(GameListQuery {
+            site_time_controls: Some(SiteTimeControls {
+                lichess: values(lichess),
+                chess_com: values(chess_com),
+                other: values(other),
+            }),
+            ..GameListQuery::default()
+        })
+    };
+    assert_eq!(ids(&["300+5"], &[], &[]), [lichess, lichess_by_name]);
+    assert_eq!(ids(&[], &["300+5"], &["90+30"]), [chess_com, classical]);
+    assert_eq!(ids(&[], &[], &[""]), [unstated]);
+    assert_eq!(ids(&[], &[], &["90+30", ""]), [classical, unstated]);
+    assert!(ids(&[], &[], &["300+5"]).is_empty());
+    assert!(ids(&[], &[], &[]).is_empty());
+
+    let too_long = case.games(GameListQuery {
+        site_time_controls: Some(SiteTimeControls {
+            other: vec!["9".repeat(513)],
+            ..SiteTimeControls::default()
+        }),
+        ..GameListQuery::default()
+    });
+    assert!(matches!(too_long, Err(Error::InvalidInput(_))));
 }

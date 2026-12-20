@@ -1,6 +1,6 @@
 import { Box, Group, Loader, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import type { DatabaseHandle, NormalizedGame, Player } from "@/bindings";
+import type { DatabaseHandle, NormalizedGame, Player, SiteTimeControls } from "@/bindings";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
 import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
@@ -12,25 +12,35 @@ import classes from "./LastGamesList.module.css";
 
 const LAST_GAMES_LIMIT = 10;
 
-function LastGamesList({ player, file }: { player: Pick<Player, "id">; file: DatabaseHandle }) {
+function LastGamesList({
+  player,
+  file,
+  timeControls,
+}: {
+  player: Pick<Player, "id">;
+  file: DatabaseHandle;
+  /** The time controls the panel's filters leave; absent lists every game. */
+  timeControls?: SiteTimeControls;
+}) {
   const { t } = useTranslation();
   const gameOpen = useOpenDatabaseGame((game: NormalizedGame) => ({ game, database: file }));
   const { revision, unavailable } = useDatabaseContentRevision(file);
   const requestKey =
     revision && !unavailable
-      ? (["player-last-games", file, player.id, ...revision] as const)
+      ? (["player-last-games", file, player.id, timeControls, ...revision] as const)
       : null;
   const requestOwner = useNativeRequestOwner(requestKey);
   const { data, error, isLoading } = useSameSubjectSWR(
     requestKey,
-    `${capabilityKey(file)}:${player.id}`,
-    ([, database, playerId]) =>
+    `${capabilityKey(file)}:${player.id}:${JSON.stringify(timeControls)}`,
+    ([, database, playerId, siteTimeControls]) =>
       requestOwner!.run((signal) =>
         query_games(
           database,
           {
             player1: playerId,
             sides: "Any",
+            siteTimeControls,
             options: {
               sort: "newest",
               direction: "desc",
@@ -72,6 +82,11 @@ function LastGamesList({ player, file }: { player: Pick<Player, "id">; file: Dat
           <Loader size="sm" />
           <Text size="sm">{t("Common.Loading")}</Text>
         </Group>
+      )}
+      {!unavailable && !visibleError && !loading && data?.data.length === 0 && (
+        <Text c="dimmed" size="sm">
+          {t("Databases.Game.NoGamesFound")}
+        </Text>
       )}
       {!unavailable &&
         !visibleError &&

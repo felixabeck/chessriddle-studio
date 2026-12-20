@@ -4567,7 +4567,11 @@ annotator?: string | null;
 /**
  * A phrase one comment of the game must contain, in any case.
  */
-comment?: string | null }
+comment?: string | null; 
+/**
+ * The time controls a game must carry, by the site it was played on.
+ */
+siteTimeControls?: SiteTimeControls | null }
 export type GameMove = { uci: string; san: string; fenAfter: string; 
 /**
  * The mover's remaining clock after this move, including the increment.
@@ -6665,6 +6669,13 @@ export type SheetUserResult = "win" | "draw" | "loss" |
 export type SideMaterial = { queens?: CountRange | null; rooks?: CountRange | null; bishops?: CountRange | null; knights?: CountRange | null; pawns?: CountRange | null }
 export type Sides = "BlackWhite" | "WhiteBlack" | "Any"
 export type SiteStatsData = { site: string; player: string; daily: DailyStatsData[]; openings: OpeningStatsData[]; colors: ColorStatsData[]; latest: LatestRatingData[] }
+/**
+ * Verbatim `TimeControl` values to keep, by the site of the game: sites draw the line between
+ * blitz and rapid differently, so one value can be wanted from one site and not from another.
+ * The sites are those of the player statistics; "" also matches a missing value, and a site
+ * without values keeps none of its games.
+ */
+export type SiteTimeControls = { lichess: string[]; chessCom: string[]; other: string[] }
 export type SkipTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string }
 export type SortDirection = "asc" | "desc"
 export type StampedGame = { pgn: string; stamp: string; revision: string; present: boolean; omission?: GameOmission | null; linked?: LinkedGameLocator | null }

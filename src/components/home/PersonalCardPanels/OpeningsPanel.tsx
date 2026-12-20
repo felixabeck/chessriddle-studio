@@ -38,12 +38,14 @@ import {
   matchingTimeControls,
   type OpeningSort,
   type OpeningStats,
+  type OverviewFilters,
   sortOpenings,
   WEBSITE_SITE,
 } from "./overviewStatistics";
 import ResultsChart from "./ResultsChart";
 import filterClasses from "./StatisticsFilters.module.css";
-import TimeControlSelector from "./TimeControlSelector";
+import TimeControlFilter from "./TimeControlFilter";
+import { useTimeControlFilter } from "./useTimeControlFilter";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
 
 /** One account database of the player, with the statistics its filters are derived from. */
@@ -60,7 +62,7 @@ export type AccountOpeningSource = {
 /** The sources the Website, Account and Time control filters leave for the opening tree. */
 function filterOpeningSources(
   sources: AccountOpeningSource[],
-  filters: { website: string | null; account: string | null; timeControl: string | null },
+  filters: OverviewFilters,
 ): OpeningTreeSource[] {
   return sources
     .filter(
@@ -70,11 +72,11 @@ function filterOpeningSources(
     )
     .filter((source) => filters.account === ALL_ACCOUNTS || source.username === filters.account)
     .flatMap(({ key, label, file, player, info }) => {
-      if (!filters.timeControl || filters.timeControl === "any") {
+      if (filters.timeControls.length === 0) {
         return [{ key, label, file, player }];
       }
-      const timeControls = matchingTimeControls(info, filters.timeControl);
-      // A database without a game in the category has nothing to search.
+      const timeControls = matchingTimeControls(info.site_stats_data ?? [], filters.timeControls);
+      // A database without a game in these categories has nothing to search.
       return timeControls.length > 0 ? [{ key, label, file, player, timeControls }] : [];
     });
 }
@@ -96,12 +98,13 @@ function OpeningsPanel({
   const { t } = useTranslation();
   const [website, setWebsite] = useState<string | null>(ALL_WEBSITES);
   const [account, setAccount] = useState<string | null>(ALL_ACCOUNTS);
-  const [timeControl, setTimeControl] = useState<string | null>(null);
+  const timeControlFilter = useTimeControlFilter(info, website, account);
+  const timeControls = timeControlFilter.selected;
   const [view, setView] = useState<"list" | "board">("list");
   const [sort, setSort] = useState<OpeningSort>("games");
   const board = sources !== undefined && view === "board";
 
-  const openingData = filterPlayerStats(info, { website, account, timeControl }).flatMap(
+  const openingData = filterPlayerStats(info, { website, account, timeControls }).flatMap(
     (site) => site.openings,
   );
 
@@ -157,11 +160,7 @@ function OpeningsPanel({
             allowAll={true}
           />
         )}
-        <TimeControlSelector
-          website={website}
-          onTimeControlChange={setTimeControl}
-          allowAll={true}
-        />
+        <TimeControlFilter {...timeControlFilter} />
         {!board && (
           <Select
             classNames={{ dropdown: filterClasses.dropdown }}
@@ -213,7 +212,7 @@ function OpeningsPanel({
           <AccountOpeningTree
             key={playerKey}
             name={name}
-            sources={filterOpeningSources(sources, { website, account, timeControl })}
+            sources={filterOpeningSources(sources, { website, account, timeControls })}
           />
         </div>
       ) : (

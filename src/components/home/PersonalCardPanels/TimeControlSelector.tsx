@@ -1,66 +1,36 @@
 import { Select } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { PlayerTimeControl } from "@/utils/timeControl";
 import filterClasses from "./StatisticsFilters.module.css";
+import { timeControlOptions } from "./timeControlOptions";
 
-const LICHESS_TIME_CONTROLS = [
-  { value: "ultra_bullet", labelKey: "TimeControl.UltraBullet" },
-  { value: "bullet", labelKey: "TimeControl.Bullet" },
-  { value: "blitz", labelKey: "TimeControl.Blitz" },
-  { value: "rapid", labelKey: "TimeControl.Rapid" },
-  { value: "classical", labelKey: "TimeControl.Classical" },
-  { value: "correspondence", labelKey: "TimeControl.Correspondence" },
-];
-
-const CHESSCOM_TIME_CONTROLS = [
-  { value: "bullet", labelKey: "TimeControl.Bullet" },
-  { value: "blitz", labelKey: "TimeControl.Blitz" },
-  { value: "rapid", labelKey: "TimeControl.Rapid" },
-  { value: "daily", labelKey: "TimeControl.Daily" },
-];
-
-const ALL_TIME_CONTROLS = [
-  ...LICHESS_TIME_CONTROLS,
-  ...CHESSCOM_TIME_CONTROLS.filter(
-    (control) => !LICHESS_TIME_CONTROLS.some((existing) => existing.value === control.value),
-  ),
-];
+const DEFAULT_TIME_CONTROL: PlayerTimeControl = "rapid";
 
 interface TimeControlSelectorProps {
-  onTimeControlChange: (value: string | null) => void;
+  onTimeControlChange: (value: PlayerTimeControl) => void;
   website: string | null;
-  allowAll: boolean;
+  offerNotStated: boolean;
   /** The category selected first instead of the default. */
-  initialTimeControl?: string;
+  initialTimeControl?: PlayerTimeControl;
 }
 
+/**
+ * The Ratings panel's time control: one at a time, because the ratings of two time controls are
+ * different scales and one curve shows one scale.
+ */
 const TimeControlSelector = ({
   onTimeControlChange,
   website,
-  allowAll,
+  offerNotStated,
   initialTimeControl,
 }: TimeControlSelectorProps) => {
   const { t } = useTranslation();
-  const timeControls = useMemo(() => {
-    const categories =
-      website === "Chess.com"
-        ? CHESSCOM_TIME_CONTROLS
-        : website === "Lichess"
-          ? LICHESS_TIME_CONTROLS
-          : ALL_TIME_CONTROLS;
-    return [
-      ...(allowAll ? [{ value: "any", label: t("Board.Database.Local.Result.Any") }] : []),
-      ...categories.map((control) => ({
-        ...control,
-        label: t(control.labelKey),
-      })),
-    ];
-  }, [allowAll, t, website]);
-
-  const defaultTimeControl = allowAll ? "any" : "rapid";
-  const [timeControl, setTimeControl] = useState<string | null>(
-    initialTimeControl ?? defaultTimeControl,
+  const timeControls = useMemo(
+    () => timeControlOptions(website, offerNotStated, t),
+    [offerNotStated, t, website],
   );
+  const [timeControl, setTimeControl] = useState(initialTimeControl ?? DEFAULT_TIME_CONTROL);
 
   useEffect(() => {
     onTimeControlChange(timeControl);
@@ -68,9 +38,9 @@ const TimeControlSelector = ({
 
   useEffect(() => {
     if (!timeControls.some((control) => control.value === timeControl)) {
-      setTimeControl(defaultTimeControl);
+      setTimeControl(DEFAULT_TIME_CONTROL);
     }
-  }, [defaultTimeControl, timeControl, timeControls]);
+  }, [timeControl, timeControls]);
 
   return (
     <Select
@@ -78,7 +48,7 @@ const TimeControlSelector = ({
       pt="lg"
       label={t("Board.Database.TimeControl")}
       value={timeControl}
-      onChange={(value) => setTimeControl(value)}
+      onChange={(value) => value && setTimeControl(value as PlayerTimeControl)}
       data={timeControls}
       allowDeselect={false}
     />

@@ -83,8 +83,8 @@ describe("personal card selectors", () => {
   test.each([
     {
       website: "All websites",
+      offerNotStated: true,
       values: [
-        "any",
         "ultra_bullet",
         "bullet",
         "blitz",
@@ -92,67 +92,61 @@ describe("personal card selectors", () => {
         "classical",
         "correspondence",
         "daily",
-      ],
-    },
-    {
-      website: null,
-      values: [
-        "any",
-        "ultra_bullet",
-        "bullet",
-        "blitz",
-        "rapid",
-        "classical",
-        "correspondence",
-        "daily",
+        "not_stated",
       ],
     },
     {
       website: "Lichess",
-      values: ["any", "ultra_bullet", "bullet", "blitz", "rapid", "classical", "correspondence"],
+      offerNotStated: false,
+      values: ["ultra_bullet", "bullet", "blitz", "rapid", "classical", "correspondence"],
     },
-    { website: "Chess.com", values: ["any", "bullet", "blitz", "rapid", "daily"] },
-  ])("offers the expected time controls for $website", async ({ website, values }) => {
-    await act(async () => {
-      root.render(<TimeControlSelector website={website} allowAll onTimeControlChange={vi.fn()} />);
-    });
+    {
+      website: "Chess.com",
+      offerNotStated: false,
+      values: ["bullet", "blitz", "rapid", "daily"],
+    },
+  ])(
+    "offers the expected time controls for $website",
+    async ({ website, offerNotStated, values }) => {
+      await act(async () => {
+        root.render(
+          <TimeControlSelector
+            website={website}
+            offerNotStated={offerNotStated}
+            onTimeControlChange={vi.fn()}
+          />,
+        );
+      });
 
-    const select = container.querySelector<HTMLSelectElement>("select")!;
-    expect(Array.from(select.options, (option) => option.value)).toEqual(values);
-  });
+      const select = container.querySelector<HTMLSelectElement>("select")!;
+      expect(Array.from(select.options, (option) => option.value)).toEqual(values);
+    },
+  );
 
-  test("selects Daily across all websites and resets when switching to Lichess", async () => {
+  test("a time control the new website does not offer falls back to Rapid", async () => {
     const onTimeControlChange = vi.fn();
+    const renderFor = (website: string) =>
+      act(async () => {
+        root.render(
+          <TimeControlSelector
+            website={website}
+            offerNotStated={false}
+            onTimeControlChange={onTimeControlChange}
+          />,
+        );
+      });
 
-    await act(async () => {
-      root.render(
-        <TimeControlSelector
-          website="All websites"
-          allowAll
-          onTimeControlChange={onTimeControlChange}
-        />,
-      );
-    });
-
+    await renderFor("Chess.com");
     const select = container.querySelector<HTMLSelectElement>("select")!;
     await act(async () => {
       select.value = "daily";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(select.value).toBe("daily");
     expect(onTimeControlChange).toHaveBeenLastCalledWith("daily");
 
-    await act(async () => {
-      root.render(
-        <TimeControlSelector
-          website="Lichess"
-          allowAll
-          onTimeControlChange={onTimeControlChange}
-        />,
-      );
-    });
-    expect(select.value).toBe("any");
-    expect(onTimeControlChange).toHaveBeenLastCalledWith("any");
+    await renderFor("Lichess");
+    expect(select.value).toBe("rapid");
+    expect(onTimeControlChange).toHaveBeenLastCalledWith("rapid");
   });
 
   test("notifies a replacement time-control callback with the current selection", async () => {
@@ -163,7 +157,7 @@ describe("personal card selectors", () => {
       root.render(
         <TimeControlSelector
           website="Lichess"
-          allowAll={false}
+          offerNotStated={false}
           onTimeControlChange={firstCallback}
         />,
       );
@@ -172,7 +166,7 @@ describe("personal card selectors", () => {
       root.render(
         <TimeControlSelector
           website="Lichess"
-          allowAll={false}
+          offerNotStated={false}
           onTimeControlChange={replacementCallback}
         />,
       );
@@ -244,7 +238,7 @@ describe("personal card selectors", () => {
       root.render(
         <TimeControlSelector
           website="Lichess"
-          allowAll={false}
+          offerNotStated={false}
           initialTimeControl="blitz"
           onTimeControlChange={onTimeControlChange}
         />,

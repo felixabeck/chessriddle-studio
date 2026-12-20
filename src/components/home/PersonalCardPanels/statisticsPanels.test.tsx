@@ -118,8 +118,21 @@ vi.mock("./ResultsChart", () => ({
   ),
 }));
 vi.mock("./LastGamesList", () => ({
-  default: ({ player, file }: { player: { id: number }; file: { id: { id: string } } }) => (
-    <div data-testid="last-games" data-player={player.id} data-file={file.id.id}>
+  default: ({
+    player,
+    file,
+    timeControls,
+  }: {
+    player: { id: number };
+    file: { id: { id: string } };
+    timeControls?: unknown;
+  }) => (
+    <div
+      data-testid="last-games"
+      data-player={player.id}
+      data-file={file.id.id}
+      data-time-controls={JSON.stringify(timeControls)}
+    >
       last-games
     </div>
   ),
@@ -128,25 +141,50 @@ vi.mock("./TimeControlSelector", () => ({
   default: ({
     onTimeControlChange,
     initialTimeControl,
-    website,
-    allowAll,
+    offerNotStated,
   }: {
     onTimeControlChange: (value: string) => void;
     initialTimeControl?: string;
-    website?: string | null;
-    allowAll?: boolean;
+    offerNotStated: boolean;
   }) => (
     <>
       <div
         data-testid="time-control-selector"
         data-initial={initialTimeControl}
-        data-website={website ?? ""}
-        data-allow-all={String(allowAll)}
+        data-offer-not-stated={String(offerNotStated)}
       />
       <button data-testid="select-rapid" onClick={() => onTimeControlChange("rapid")}>
         Rapid
       </button>
-      <button data-testid="select-any" onClick={() => onTimeControlChange("any")}>
+    </>
+  ),
+}));
+vi.mock("./TimeControlFilter", () => ({
+  default: ({
+    options,
+    selected,
+    setSelected,
+  }: {
+    options: { value: string }[];
+    selected: string[];
+    setSelected: (value: string[]) => void;
+  }) => (
+    <>
+      <div
+        data-testid="time-control-filter"
+        data-options={options.map(({ value }) => value).join(",")}
+        data-selected={selected.join(",")}
+      />
+      <button data-testid="select-rapid" onClick={() => setSelected(["rapid"])}>
+        Rapid
+      </button>
+      <button data-testid="select-blitz-and-rapid" onClick={() => setSelected(["blitz", "rapid"])}>
+        Blitz and rapid
+      </button>
+      <button data-testid="select-daily" onClick={() => setSelected(["daily"])}>
+        Daily
+      </button>
+      <button data-testid="select-any" onClick={() => setSelected([])}>
         Any
       </button>
     </>
@@ -1410,6 +1448,14 @@ test("the board's sources follow the website, account and time-control filters",
     expect.objectContaining({ key: "c:3", timeControls: ["600+0"] }),
   ]);
 
+  // Several ticked categories are searched together.
+  await press("[data-testid='select-blitz-and-rapid']");
+  expect(lastTreeSources()).toEqual([
+    expect.objectContaining({ key: "a:1", timeControls: ["300+0", "600+0", "900+10"] }),
+    expect.objectContaining({ key: "c:3", timeControls: ["300+0", "600+0"] }),
+  ]);
+  await press("[data-testid='select-rapid']");
+
   await press("[data-testid='select-lichess']");
   expect(lastTreeSources()).toEqual([expect.objectContaining({ key: "a:1" })]);
 
@@ -1452,9 +1498,10 @@ test("database ratings have no filters; online ratings filter by site and time c
     initial: "Lichess",
   });
   expect(selector("time-control")?.dataset.initial).toBe("blitz");
-  // One site and one category at a time: neither filter offers "all".
+  // One site and one category at a time: the website filter offers no "all", and the time
+  // control is the single choice, not the Overview's filter.
   expect(selector("website")?.dataset.allowAll).toBe("false");
-  expect(selector("time-control")?.dataset.allowAll).toBe("false");
+  expect(container.querySelector("[data-testid='time-control-filter']")).toBeNull();
 });
 
 test("online ratings from one site offer no Website filter but keep the time control", async () => {
@@ -1476,7 +1523,9 @@ test("the online Overview offers the Website filter only for games from more tha
   );
   expect(selector("website")).toBeNull();
   // The time controls offered are that one site's.
-  expect(selector("time-control")?.dataset.website).toBe("Lichess");
+  expect(
+    container.querySelector<HTMLElement>("[data-testid='time-control-filter']")?.dataset.options,
+  ).toBe("ultra_bullet,bullet,blitz,rapid,classical,correspondence");
 
   await render(
     <OverviewPanel
@@ -1549,4 +1598,96 @@ test("the online Overview lists the online player's last games", async () => {
   );
   const lastGames = container.querySelector<HTMLElement>("[data-testid='last-games']");
   expect(lastGames?.dataset).toMatchObject({ player: "9", file: "online-db" });
+});
+
+test("online last games follow the Website filter, and a tick it no longer offers stops filtering", async () => {
+  const info: PlayerGameInfo = {
+    fide_id: null,
+    site_stats_data: ["Lichess", "Chess.com"].map((site) => ({
+      site,
+      player: "Thomzilla",
+      daily: [
+        {
+          date: "2026.11.01",
+          time_control: site === "Lichess" ? "180+0" : "1/86400",
+          won: 1,
+          drawn: 0,
+          lost: 0,
+          max_player_elo: 2140,
+          event_classes: [],
+          online: true,
+        },
+      ],
+      openings: [],
+      colors: [],
+      latest: [],
+    })),
+  };
+  await render(
+    <OverviewPanel
+      playerKey=""
+      info={info}
+      isDatabase
+      databasePlayer={{ player: { id: 9 }, file: { id: { id: "online-db" }, kind: "database" } }}
+      onlineSites={["lichess", "chesscom"]}
+    />,
+  );
+  const timeControls = () => {
+    const sent = container.querySelector<HTMLElement>("[data-testid='last-games']")!.dataset
+      .timeControls;
+    return sent === undefined ? undefined : JSON.parse(sent);
+  };
+  const filter = () =>
+    container.querySelector<HTMLElement>("[data-testid='time-control-filter']")!.dataset;
+  expect(timeControls()).toBeUndefined();
+
+  await press("[data-testid='select-daily']");
+  expect(filter().selected).toBe("daily");
+  expect(timeControls()).toEqual({ lichess: [], chessCom: ["1/86400"], other: [] });
+
+  // Lichess has no Daily: the tick would otherwise hide every game without being shown.
+  await press("[data-testid='select-lichess']");
+  expect(filter().selected).toBe("");
+  expect(timeControls()).toEqual({ lichess: ["180+0"], chessCom: [], other: [] });
+});
+
+test("Ratings offers Not stated for such games, also before a website is known", async () => {
+  const info = (time_control: string): PlayerGameInfo => ({
+    fide_id: null,
+    site_stats_data: [
+      {
+        site: "Lichess",
+        player: "Thomzilla",
+        daily: [
+          {
+            date: "2026.11.01",
+            time_control,
+            won: 1,
+            drawn: 0,
+            lost: 0,
+            max_player_elo: null,
+            event_classes: [],
+            online: true,
+          },
+        ],
+        openings: [],
+        colors: [],
+        latest: [],
+      },
+    ],
+  });
+  for (const [timeControl, offered] of [
+    ["", "true"],
+    ["180+0", "false"],
+  ]) {
+    await render(
+      <RatingsPanel
+        playerKey=""
+        info={info(timeControl)}
+        isDatabase
+        onlineFilters={{ sites: ["lichess"], initial: null }}
+      />,
+    );
+    expect(selector("time-control")?.dataset.offerNotStated).toBe(offered);
+  }
 });

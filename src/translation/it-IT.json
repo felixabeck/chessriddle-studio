@@ -4227,6 +4227,7 @@
     "TimeControl.MovesInTime_one": "{{count}} mossa in {{time}}",
     "TimeControl.MovesInTime_many": "{{count}} mosse in {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} mosse in {{time}}",
+    "TimeControl.NotStated": "Non indicata",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} per mossa",
     "TimeControl.Rapid": "Rapid",
     "TimeControl.ThenMovesInTime_one": "poi {{count}} mossa in {{time}}",

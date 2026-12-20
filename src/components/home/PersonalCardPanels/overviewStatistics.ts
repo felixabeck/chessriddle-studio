@@ -5,11 +5,12 @@ import type {
     OpeningStatsData,
     PlayerGameInfo,
     SiteStatsData,
+    SiteTimeControls,
 } from "@/bindings";
 import type { Color } from "chessops";
 import type { AccountSite } from "@/utils/session";
 import { fidePerformanceRating } from "@/utils/fideRating";
-import { getTimeControl } from "@/utils/timeControl";
+import { getTimeControl, type PlayerTimeControl } from "@/utils/timeControl";
 
 export type OpeningStats = {
     name: string;
@@ -66,7 +67,8 @@ export const WEBSITE_SITE: Record<string, AccountSite> = {
 export type OverviewFilters = {
     website: string | null;
     account: string | null;
-    timeControl: string | null;
+    /** The time controls to keep; empty keeps every game. */
+    timeControls: readonly PlayerTimeControl[];
 };
 
 export function aggregateOpenings(data: OpeningStatsData[], color: Color): OpeningStats[] {
@@ -113,10 +115,13 @@ export function sortOpenings(openings: OpeningStats[], sort: OpeningSort): Openi
     return [...scored, ...openings.filter((opening) => opening.games < MIN_SCORED_GAMES)];
 }
 
-/** The verbatim time-control values of these statistics that fall into the selected category. */
-export function matchingTimeControls(info: PlayerGameInfo, selected: string): string[] {
+/** The verbatim time-control values of these statistics that fall into a selected category. */
+export function matchingTimeControls(
+    sites: readonly SiteStatsData[],
+    selected: readonly PlayerTimeControl[],
+): string[] {
     const values = new Set<string>();
-    for (const site of info.site_stats_data ?? []) {
+    for (const site of sites) {
         for (const rows of [site.daily, site.openings, site.colors, site.latest]) {
             for (const row of rows) {
                 if (matchesTimeControl(site.site, selected, row.time_control)) {
@@ -126,6 +131,40 @@ export function matchingTimeControls(info: PlayerGameInfo, selected: string): st
         }
     }
     return [...values].sort();
+}
+
+/**
+ * The game list's form of the Website and Time control filters, so a list of games shows exactly
+ * the games these statistics count; `undefined` when neither filters.
+ */
+export function siteTimeControls(
+    info: PlayerGameInfo,
+    { website, timeControls }: Pick<OverviewFilters, "website" | "timeControls">,
+): SiteTimeControls | undefined {
+    const sites = info.site_stats_data ?? [];
+    const shown = sites.filter((site) => website === ALL_WEBSITES || site.site === website);
+    if (shown.length === sites.length && timeControls.length === 0) return undefined;
+    const valuesWhere = (matches: (site: string) => boolean) =>
+        matchingTimeControls(
+            shown.filter(({ site }) => matches(site)),
+            timeControls,
+        );
+    return {
+        lichess: valuesWhere((site) => site === "Lichess"),
+        chessCom: valuesWhere((site) => site === "Chess.com"),
+        other: valuesWhere((site) => !(site in WEBSITE_SITE)),
+    };
+}
+
+/** Whether some games the Website and Account filters leave do not state their time control. */
+export function hasUnstatedTimeControl(
+    info: PlayerGameInfo,
+    website: string | null,
+    account: string | null,
+): boolean {
+    return filterPlayerStats(info, { website, account, timeControls: ["not_stated"] }).some(
+        (site) => site.colors.length > 0 || site.daily.length > 0,
+    );
 }
 
 export function scoreFraction(won: number, drawn: number, lost: number): number {
@@ -157,10 +196,10 @@ export function compareLatestRating(a: LatestRatingData, b: LatestRatingData): n
 
 export function matchesTimeControl(
     website: string | null,
-    selected: string | null,
+    selected: readonly PlayerTimeControl[],
     timeControl: string,
 ): boolean {
-    return !selected || selected === "any" || getTimeControl(website, timeControl) === selected;
+    return selected.length === 0 || selected.includes(getTimeControl(website, timeControl));
 }
 
 export function filterPlayerStats(info: PlayerGameInfo, filters: OverviewFilters): SiteStatsData[] {
@@ -170,16 +209,16 @@ export function filterPlayerStats(info: PlayerGameInfo, filters: OverviewFilters
         .map((site) => ({
             ...site,
             daily: site.daily.filter((row) =>
-                matchesTimeControl(site.site, filters.timeControl, row.time_control),
+                matchesTimeControl(site.site, filters.timeControls, row.time_control),
             ),
             openings: site.openings.filter((row) =>
-                matchesTimeControl(site.site, filters.timeControl, row.time_control),
+                matchesTimeControl(site.site, filters.timeControls, row.time_control),
             ),
             colors: site.colors.filter((row) =>
-                matchesTimeControl(site.site, filters.timeControl, row.time_control),
+                matchesTimeControl(site.site, filters.timeControls, row.time_control),
             ),
             latest: site.latest.filter((row) =>
-                matchesTimeControl(site.site, filters.timeControl, row.time_control),
+                matchesTimeControl(site.site, filters.timeControls, row.time_control),
             ),
         }));
 }
@@ -330,8 +369,11 @@ export function statisticsSites(info: PlayerGameInfo): AccountSite[] {
  */
 export function busiestRatingLine(
     info: PlayerGameInfo,
-): { website: string; timeControl: string } | null {
-    const counts = new Map<string, { website: string; timeControl: string; games: number }>();
+): { website: string; timeControl: PlayerTimeControl } | null {
+    const counts = new Map<
+        string,
+        { website: string; timeControl: PlayerTimeControl; games: number }
+    >();
     for (const site of info.site_stats_data ?? []) {
         if (!(site.site in WEBSITE_SITE)) continue;
         for (const row of site.daily) {
@@ -343,7 +385,7 @@ export function busiestRatingLine(
             counts.set(key, line);
         }
     }
-    let busiest: { website: string; timeControl: string; games: number } | null = null;
+    let busiest: { website: string; timeControl: PlayerTimeControl; games: number } | null = null;
     for (const line of counts.values()) {
         if (busiest === null || line.games > busiest.games) busiest = line;
     }

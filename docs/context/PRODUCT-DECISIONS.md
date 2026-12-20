@@ -1974,3 +1974,11 @@ finding ids and date.
 - **Ruled out:** Shipping a language with the Guide still in English.
 - **Decided by the implementing session (not Felix's words):** informal address ("je"), chess terms as on the website except "penning" for a pin, where the website says "Pin"; "tab" for the panels beside the board and "tabblad" for the window's tabs; the settings list the language as "Nederlands"; the website's recorded Dutch voice is used for the visualization puzzles. No native speaker has checked the wording yet. Technical record: `d-20261220-03`.
 - **Date:** 2026-12-20.
+
+## 2026-12-20 — A player's statistics take several time controls at once
+
+- **Question:** Felix, on a player's card in Mega Database: "Currently for time control I can only select one choice. Do you think it would be better to make this a filter where I can select multiple time controls because for example I am only interested in classical and rapid but not blitz and bullet and this is currently not possible to select?"
+- **Choice (Felix, 2026-12-20, accepting the recommendation):** The Time control filter of Overview and Openings takes any combination, with "Any" first and nothing ticked meaning all, like the Coach's Insights. "Last games" follows the filter. Games without a stated time control leave Classical and get their own entry "Not stated", offered only when the player has such games. Ratings stays a single choice, because the ratings of two time controls are different scales.
+- **Felix's words (verbatim, 2026-12-20):** "Do everything as you recommend. Full auto on a separate worktree."
+- **Decided by the implementing session (not Felix's words):** "Last games" also follows the Website filter of online games. The Openings tab of a database player has no time control filter yet, so it is unchanged; the Openings filter is the one on the personal statistics.
+- **Date:** 2026-12-20.

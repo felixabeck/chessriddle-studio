@@ -4375,6 +4375,7 @@
     "TimeControl.MovesInTime_few": "{{count}} хады за {{time}}",
     "TimeControl.MovesInTime_many": "{{count}} хадоў за {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} хаду за {{time}}",
+    "TimeControl.NotStated": "Не ўказаны",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} за ход",
     "TimeControl.Rapid": "Рапід",
     "TimeControl.ThenMovesInTime_one": "потым {{count}} ход за {{time}}",

@@ -13,6 +13,8 @@ test.each([
     ["120+12", "rapid"],
     ["300+5", "blitz"],
     ["1/86400", "daily"],
+    ["", "not_stated"],
+    ["?", "not_stated"],
 ] as const)("classifies Chess.com time control %s as %s", (timeControl, expected) => {
     expect(getTimeControl("Chess.com", timeControl)).toBe(expected);
 });
@@ -39,7 +41,8 @@ describe("getTimeControl", () => {
         ["15+10", "rapid"],
         ["Rapid", "rapid"],
         ["-", "correspondence"],
-        ["?", "classical"],
+        ["?", "not_stated"],
+        ["", "not_stated"],
     ] as const)(
         "classifies an over-the-board or Lichess time control %s as %s",
         (raw, expected) => {

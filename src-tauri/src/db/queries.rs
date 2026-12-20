@@ -191,6 +191,49 @@ pub struct GameListQuery {
     #[serde(default)]
     #[specta(optional)]
     pub comment: Option<String>,
+    /// The time controls a game must carry, by the site it was played on.
+    #[serde(default)]
+    #[specta(optional)]
+    pub site_time_controls: Option<SiteTimeControls>,
+}
+
+/// Verbatim `TimeControl` values to keep, by the site of the game: sites draw the line between
+/// blitz and rapid differently, so one value can be wanted from one site and not from another.
+/// The sites are those of the player statistics; "" also matches a missing value, and a site
+/// without values keeps none of its games.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, Hash, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SiteTimeControls {
+    pub lichess: Vec<String>,
+    pub chess_com: Vec<String>,
+    pub other: Vec<String>,
+}
+
+/// The key of a game's site and time control, as `SiteTimeControls::keys` writes them. `NULL`,
+/// so no match, for a site without a name, which the player statistics leave out too.
+const SITE_TIME_CONTROL_KEY_SQL: &str = "(SELECT CASE \
+     WHEN Sites.Name = 'Lichess' OR Sites.Name GLOB 'https://lichess.org/*' THEN 'lichess:' \
+     WHEN Sites.Name = 'Chess.com' THEN 'chessCom:' \
+     WHEN Sites.Name IS NOT NULL THEN 'other:' END \
+     FROM Sites WHERE Sites.ID = Games.SiteID) || coalesce(Games.TimeControl, '')";
+
+impl SiteTimeControls {
+    /// The wanted keys as a JSON array for `json_each`.
+    fn keys(&self) -> Result<String, Error> {
+        let sites = [
+            ("lichess", &self.lichess),
+            ("chessCom", &self.chess_com),
+            ("other", &self.other),
+        ];
+        let mut keys = Vec::new();
+        for (site, values) in sites {
+            search::check_time_control_values(values)?;
+            keys.extend(values.iter().map(|value| format!("{site}:{value}")));
+        }
+        serde_json::to_string(&keys).map_err(|error| {
+            Error::InvalidInput(format!("time controls cannot be encoded: {error}"))
+        })
+    }
 }
 
 impl From<GameListQuery> for GameQuery {
@@ -213,6 +256,7 @@ impl From<GameListQuery> for GameQuery {
             eco_to: query.eco_to,
             annotator: query.annotator,
             comment: query.comment,
+            site_time_controls: query.site_time_controls,
             ..Self::default()
         }
     }
@@ -264,6 +308,9 @@ pub struct GameQuery {
     /// Game list only: a phrase one comment must contain.
     #[specta(optional)]
     pub comment: Option<String>,
+    /// Game list only: the time controls a game must carry, by site.
+    #[specta(optional)]
+    pub site_time_controls: Option<SiteTimeControls>,
     /// Position search only: the time classes a game must count as (`db::time_class`); at
     /// least one. `None` applies no filter.
     #[specta(optional)]
@@ -1281,8 +1328,8 @@ enum GameListResult {
 }
 
 /// The filters of a game list on the games' content, checked: the preset mask, the custom pattern
-/// as the JSON the SQL function reads, the ECO bounds, the annotator's LIKE patterns and the
-/// comment needle.
+/// as the JSON the SQL function reads, the ECO bounds, the annotator's LIKE patterns, the comment
+/// needle and the JSON keys of the wanted time controls.
 struct ContentFilters {
     preset_mask: Option<i64>,
     custom_spec: Option<String>,
@@ -1290,6 +1337,7 @@ struct ContentFilters {
     eco_to: Option<String>,
     annotator: Vec<String>,
     comment: Option<String>,
+    site_time_controls: Option<String>,
 }
 
 /// The renderer's `MAX_VIEW_TEXT`, so a filter it can store is one this list accepts.
@@ -1357,6 +1405,11 @@ fn content_filters(query: &GameQuery) -> Result<ContentFilters, Error> {
             .comment
             .as_deref()
             .and_then(game_comments::comment_needle),
+        site_time_controls: query
+            .site_time_controls
+            .as_ref()
+            .map(SiteTimeControls::keys)
+            .transpose()?,
     })
 }
 
@@ -1505,6 +1558,15 @@ fn game_list(
                         name_identity::normalized_name(games::annotator)
                             .like(pattern.clone())
                             .escape('\\'),
+                    );
+                }
+                if let Some(keys) = &content_filters.site_time_controls {
+                    filtered = filtered.filter(
+                        diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
+                            "({SITE_TIME_CONTROL_KEY_SQL} IN (SELECT value FROM json_each("
+                        ))
+                        .bind::<Text, _>(keys.clone())
+                        .sql(")))"),
                     );
                 }
                 // The conditions that read the moves come last, after every cheap one.

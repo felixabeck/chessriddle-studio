@@ -4079,6 +4079,7 @@
     "TimeControl.MinutesShort": "{{minutes}} Min.",
     "TimeControl.MovesInTime_one": "{{count}} Zug in {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} Züge in {{time}}",
+    "TimeControl.NotStated": "Nicht angegeben",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} pro Zug",
     "TimeControl.Rapid": "Rapid",
     "TimeControl.ThenMovesInTime_one": "danach {{count}} Zug in {{time}}",

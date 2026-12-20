@@ -4227,6 +4227,7 @@
     "TimeControl.MovesInTime_one": "{{count}} lance em {{time}}",
     "TimeControl.MovesInTime_many": "{{count}} lances em {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} lances em {{time}}",
+    "TimeControl.NotStated": "Não indicado",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} por lance",
     "TimeControl.Rapid": "Rápidas",
     "TimeControl.ThenMovesInTime_one": "depois {{count}} lance em {{time}}",

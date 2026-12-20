@@ -4227,6 +4227,7 @@
     "TimeControl.MovesInTime_one": "{{count}} coup en {{time}}",
     "TimeControl.MovesInTime_many": "{{count}} coups en {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} coups en {{time}}",
+    "TimeControl.NotStated": "Non indiqué",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} par coup",
     "TimeControl.Rapid": "Rapide",
     "TimeControl.ThenMovesInTime_one": "puis {{count}} coup en {{time}}",

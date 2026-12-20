@@ -127,26 +127,35 @@ export function classifyReviewTimeControl(
     return classForSeconds(estimatedSeconds(stated.periods));
 }
 
+/** The player card's time-control categories; "not_stated" is a tag that tells nothing. */
+export type PlayerTimeControl =
+    | ReviewTimeClass
+    | "ultra_bullet"
+    | "correspondence"
+    | "daily"
+    | "not_stated";
+
 /**
  * The player card's time-control category of a game. Chess.com games keep Chess.com's own bounds
  * and daily games. Every other source reads the tag through `readTimeControl`, so an
- * over-the-board "90+30" is classical; "-" is correspondence, a game under 30 s ultra-bullet, and
- * a tag that tells nothing counts as classical.
+ * over-the-board "90+30" is classical; "-" is correspondence and a game under 30 s ultra-bullet.
  */
-export function getTimeControl(website: string | null, timeControl: string) {
+export function getTimeControl(website: string | null, timeControl: string): PlayerTimeControl {
     if (website === "Chess.com") {
         const [initial, increment = 0] = timeControl.split("+").map(Number);
         if (timeControl.startsWith("1/")) {
             return "daily";
         }
         const total = initial + increment * 40;
+        // A missing tag reads as 0, an unreadable one as NaN.
+        if (!(total > 0)) return "not_stated";
         return total < 180 ? "bullet" : total < 600 ? "blitz" : "rapid";
     }
     if (timeControl === "-") {
         return "correspondence";
     }
     const stated = readTimeControl(timeControl);
-    if (!stated) return "classical";
+    if (!stated) return "not_stated";
     if (stated.timeClass) return stated.timeClass;
     const total = estimatedSeconds(stated.periods);
     return total < 30 ? "ultra_bullet" : classForSeconds(total);

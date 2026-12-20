@@ -3931,6 +3931,7 @@
     "TimeControl.Daily": "데일리",
     "TimeControl.MinutesShort": "{{minutes}}분",
     "TimeControl.MovesInTime_other": "{{time}} 동안 {{count}}수",
+    "TimeControl.NotStated": "표시 없음",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + 수당 {{increment}}",
     "TimeControl.Rapid": "래피드",
     "TimeControl.ThenMovesInTime_other": "이후 {{time}} 동안 {{count}}수",

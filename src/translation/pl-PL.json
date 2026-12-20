@@ -4375,6 +4375,7 @@
     "TimeControl.MovesInTime_few": "{{count}} ruchy w {{time}}",
     "TimeControl.MovesInTime_many": "{{count}} ruchów w {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} ruchu w {{time}}",
+    "TimeControl.NotStated": "Nie podano",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} na ruch",
     "TimeControl.Rapid": "Rapid",
     "TimeControl.ThenMovesInTime_one": "następnie {{count}} ruch w {{time}}",

@@ -922,7 +922,8 @@ fn take_game_id_load_hook() -> Option<Result<HashSet<i32>, Error>> {
 
 /// Bounds of the renderer-supplied time-control allow-list.
 const MAX_TIME_CONTROLS: usize = 1024;
-const MAX_TIME_CONTROL_BYTES: usize = 64;
+/// Over-the-board databases spell whole time controls out in the tag.
+const MAX_TIME_CONTROL_BYTES: usize = 512;
 
 /// The cache-key form of a time-class filter: an empty list is refused (the renderer sends none
 /// instead), the rest is sorted and de-duplicated so equivalent lists share one collision lock and
@@ -946,12 +947,8 @@ fn canonical_time_class_filter(
     Ok(())
 }
 
-/// Refuses an oversized allow-list, then sorts and de-duplicates it so
-/// equivalent lists share one collision lock and one cache entry.
-fn normalize_time_controls(time_controls: &mut Option<Vec<String>>) -> Result<(), Error> {
-    let Some(values) = time_controls else {
-        return Ok(());
-    };
+/// Refuses an oversized allow-list of verbatim `TimeControl` values.
+pub(super) fn check_time_control_values(values: &[String]) -> Result<(), Error> {
     if values.len() > MAX_TIME_CONTROLS {
         return Err(Error::InvalidInput(format!(
             "time control filter exceeds {MAX_TIME_CONTROLS} entries"
@@ -965,6 +962,16 @@ fn normalize_time_controls(time_controls: &mut Option<Vec<String>>) -> Result<()
             "time control filter entry exceeds {MAX_TIME_CONTROL_BYTES} bytes"
         )));
     }
+    Ok(())
+}
+
+/// Checks an allow-list, then sorts and de-duplicates it so equivalent lists
+/// share one collision lock and one cache entry.
+fn normalize_time_controls(time_controls: &mut Option<Vec<String>>) -> Result<(), Error> {
+    let Some(values) = time_controls else {
+        return Ok(());
+    };
+    check_time_control_values(values)?;
     values.sort_unstable();
     values.dedup();
     Ok(())
@@ -8354,7 +8361,7 @@ mod tests {
             matches!(
                 &result,
                 Err(Error::InvalidInput(message))
-                    if message == "time control filter entry exceeds 64 bytes"
+                    if message == "time control filter entry exceeds 512 bytes"
             ),
             "{:?}",
             result.as_ref().err()

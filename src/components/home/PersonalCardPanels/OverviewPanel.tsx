@@ -17,7 +17,7 @@ import type { AccountSite } from "@/utils/session";
 import LastGamesList from "./LastGamesList";
 import ResultsChart from "./ResultsChart";
 import filterClasses from "./StatisticsFilters.module.css";
-import TimeControlSelector from "./TimeControlSelector";
+import TimeControlFilter from "./TimeControlFilter";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
 import {
   type ColorOverview,
@@ -27,8 +27,10 @@ import {
   filterPlayerStats,
   formatResultCounts,
   formatScorePercent,
+  siteTimeControls,
   websiteOf,
 } from "./overviewStatistics";
+import { useTimeControlFilter } from "./useTimeControlFilter";
 
 export function fillMissingMonths(data: MonthResults[]): MonthResults[] {
   const validData = data.filter(({ name }) => /^\d{4}-(0[1-9]|1[0-2])$/.test(name));
@@ -97,10 +99,11 @@ function OverviewPanel({
     onlineSites?.length === 1 ? websiteOf(onlineSites[0]) : ALL_WEBSITES,
   );
   const [account, setAccount] = useState<string | null>("All accounts");
-  const [timeControl, setTimeControl] = useState<string | null>(null);
+  const timeControlFilter = useTimeControlFilter(info, website, account);
+  const timeControls = timeControlFilter.selected;
 
   const stats = deriveOverviewStatistics(
-    filterPlayerStats(info, { website, account, timeControl }),
+    filterPlayerStats(info, { website, account, timeControls }),
   );
 
   return (
@@ -115,11 +118,7 @@ function OverviewPanel({
             sites={onlineSites}
           />
         )}
-        <TimeControlSelector
-          website={website}
-          onTimeControlChange={setTimeControl}
-          allowAll={true}
-        />
+        <TimeControlFilter {...timeControlFilter} />
       </div>
 
       <Stack gap="xs" data-testid="overview-headline" pt="md">
@@ -210,7 +209,12 @@ function OverviewPanel({
         </Stack>
       )}
 
-      {databasePlayer && <LastGamesList {...databasePlayer} />}
+      {databasePlayer && (
+        <LastGamesList
+          {...databasePlayer}
+          timeControls={siteTimeControls(info, { website, timeControls })}
+        />
+      )}
     </Stack>
   );
 }

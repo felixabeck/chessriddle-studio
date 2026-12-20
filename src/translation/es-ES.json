@@ -4227,6 +4227,7 @@
     "TimeControl.MovesInTime_one": "{{count}} jugada en {{time}}",
     "TimeControl.MovesInTime_many": "{{count}} jugadas en {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} jugadas en {{time}}",
+    "TimeControl.NotStated": "No indicado",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} por jugada",
     "TimeControl.Rapid": "Rápida",
     "TimeControl.ThenMovesInTime_one": "luego {{count}} jugada en {{time}}",

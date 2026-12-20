@@ -1,0 +1,14 @@
+/* The list, not the dropdown around it, scrolls: it is what the field's keys move through. */
+.dropdown {
+  display: flex;
+  flex-direction: column;
+}
+
+.options {
+  min-height: 0;
+  overflow-y: auto;
+  /* Keeps fractional option edges reachable at the ends, as in Combobox.module.css. */
+  margin-block: -1px;
+  padding-block: 1px;
+  scroll-padding-block: 1px;
+}

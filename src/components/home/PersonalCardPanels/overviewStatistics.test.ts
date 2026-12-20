@@ -1,3 +1,4 @@
+import type { PlayerTimeControl } from "@/utils/timeControl";
 import { describe, expect, test } from "vitest";
 import type {
     ColorStatsData,
@@ -15,7 +16,9 @@ import {
     filterPlayerStats,
     formatResultCounts,
     formatScorePercent,
+    hasUnstatedTimeControl,
     matchingTimeControls,
+    siteTimeControls,
     MIN_SCORED_GAMES,
     type OpeningStats,
     playerGameCount,
@@ -285,11 +288,11 @@ describe("latest rating chronology", () => {
 describe("filtering", () => {
     test.each([
         {
-            selected: "rapid",
+            selected: "rapid" as const,
             timeControls: { "Chess.com": "1800+0", Lichess: "1800+0" },
         },
         {
-            selected: "daily",
+            selected: "daily" as const,
             timeControls: { "Chess.com": "1/86400", Lichess: "-" },
         },
     ])(
@@ -337,7 +340,7 @@ describe("filtering", () => {
             const filtered = filterPlayerStats(info, {
                 website: "All websites",
                 account: "All accounts",
-                timeControl: selected,
+                timeControls: [selected],
             });
             for (const key of ["daily", "openings", "colors", "latest"] as const) {
                 expect(filtered[0][key]).toEqual(info.site_stats_data[0][key]);
@@ -417,7 +420,7 @@ describe("filtering", () => {
         const filtered = filterPlayerStats(info, {
             website: "Lichess",
             account: "Magnus",
-            timeControl: "rapid",
+            timeControls: ["rapid"],
         });
         expect(filtered).toHaveLength(1);
         expect(filtered[0].daily).toHaveLength(1);
@@ -570,9 +573,58 @@ describe("matchingTimeControls", () => {
                 site("Chess.com", ["480+0", "600+0"], []),
             ],
         };
-        expect(matchingTimeControls(info, "rapid")).toEqual(["480+0", "600+0", "900+10"]);
-        expect(matchingTimeControls(info, "blitz")).toEqual(["300+0", "480+0"]);
-        expect(matchingTimeControls(info, "classical")).toEqual([]);
+        const matching = (...selected: PlayerTimeControl[]) =>
+            matchingTimeControls(info.site_stats_data, selected);
+        expect(matching("rapid")).toEqual(["480+0", "600+0", "900+10"]);
+        expect(matching("blitz")).toEqual(["300+0", "480+0"]);
+        expect(matching("classical")).toEqual([]);
+        expect(matching("classical", "blitz")).toEqual(["300+0", "480+0"]);
+
+        // A game list keeps the sites apart, so Lichess' 480+0 is no blitz game there.
+        const all = "All websites";
+        expect(siteTimeControls(info, { website: all, timeControls: ["blitz"] })).toEqual({
+            lichess: ["300+0"],
+            chessCom: ["480+0"],
+            other: [],
+        });
+        expect(siteTimeControls(info, { website: "Lichess", timeControls: [] })).toEqual({
+            lichess: ["300+0", "480+0", "900+10"],
+            chessCom: [],
+            other: [],
+        });
+        expect(siteTimeControls(info, { website: all, timeControls: [] })).toBeUndefined();
+    });
+
+    test("a game without a stated time control is offered as its own category", () => {
+        const info = (time_control: string) => ({
+            fide_id: null,
+            site_stats_data: [
+                site({
+                    site: "Berlin GER",
+                    colors: [color({ is_player_white: true, time_control, won: 1 })],
+                }),
+                site({
+                    site: "Hamburg GER",
+                    colors: [color({ is_player_white: true, time_control: "90+30", won: 1 })],
+                }),
+            ],
+        });
+        const all = ["All websites", "All accounts"] as const;
+        expect(hasUnstatedTimeControl(info(""), ...all)).toBe(true);
+        expect(hasUnstatedTimeControl(info("600+5"), ...all)).toBe(false);
+        // Only the games the Website and Account filters leave count.
+        expect(hasUnstatedTimeControl(info(""), "Berlin GER", all[1])).toBe(true);
+        expect(hasUnstatedTimeControl(info(""), "Hamburg GER", all[1])).toBe(false);
+        expect(hasUnstatedTimeControl(info(""), all[0], "Nobody")).toBe(false);
+        expect(
+            siteTimeControls(info(""), { website: all[0], timeControls: ["not_stated"] }),
+        ).toEqual({ lichess: [], chessCom: [], other: [""] });
+        expect(
+            siteTimeControls(info(""), {
+                website: all[0],
+                timeControls: ["classical", "not_stated"],
+            }),
+        ).toEqual({ lichess: [], chessCom: [], other: ["", "90+30"] });
     });
 });
 

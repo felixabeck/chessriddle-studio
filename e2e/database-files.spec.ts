@@ -3219,6 +3219,87 @@ for (const width of [320, 1250]) {
     });
 }
 
+test("database-files: a player's Overview takes several time controls and the last games follow", async ({
+    page,
+    mockScenario,
+}) => {
+    const color = (time_control: string, won: number) => ({
+        time_control,
+        is_player_white: true,
+        won,
+        drawn: 0,
+        lost: 0,
+        rated_won: 0,
+        rated_drawn: 0,
+        rated_lost: 0,
+        opponent_elo_sum: 0,
+    });
+    await mockScenario({
+        commands: {
+            ...databaseLayoutCommands,
+            get_players_game_info: {
+                result: {
+                    fide_id: null,
+                    site_stats_data: [
+                        {
+                            site: "Berlin GER",
+                            player: "First White",
+                            daily: [],
+                            openings: [],
+                            latest: [],
+                            colors: [
+                                color("90+30", 1),
+                                color("15+10", 2),
+                                color("3+2", 4),
+                                color("", 8),
+                            ],
+                        },
+                    ],
+                },
+            },
+        },
+    });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("tab", { name: "Players", exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name: "Players", exact: true });
+    await panel.locator('[data-database-pane="table"] tbody tr').click();
+    const overview = panel.getByRole("tabpanel", { name: "Overview", exact: true });
+    const headline = overview.getByTestId("overview-headline");
+    const filter = overview.getByRole("textbox", { name: "Time control", exact: true });
+    await expect(filter).toHaveValue("Any");
+    await expect(headline).toContainText("15 Games");
+
+    await filter.click();
+    const list = page.getByRole("listbox", { name: "Time control", exact: true });
+    await list.getByRole("option", { name: "Rapid", exact: true }).click();
+    await list.getByRole("option", { name: "Classical", exact: true }).click();
+    await expect(filter).toHaveValue("Rapid, Classical");
+    await expect(headline).toContainText("3 Games");
+    await expect
+        .poll(() =>
+            page.evaluate(
+                () =>
+                    (
+                        window.__E2E_TAURI__
+                            .invocations()
+                            .filter((call) => call.command === "get_games")
+                            .at(-1)?.args as { query?: { siteTimeControls?: unknown } } | undefined
+                    )?.query?.siteTimeControls,
+            ),
+        )
+        .toEqual({ lichess: [], chessCom: [], other: ["15+10", "90+30"] });
+    await expect(list.getByRole("option", { name: "Not stated", exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot("player-overview-time-controls.png");
+
+    // The list scrolls where the window is small, so its first entry stays reachable.
+    await list.getByRole("option", { name: "Any", exact: true }).click();
+    await expect(filter).toHaveValue("Any");
+    await expect(headline).toContainText("15 Games");
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(filter).toBeFocused();
+});
+
 const { openingDirectory, pgnFile } = filesWorkspaceFixture;
 
 test("database-files: long player metadata leaves nested preview tabs and charts reachable", async ({

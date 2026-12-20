@@ -28,7 +28,13 @@ import DateRangeTabs, {
 } from "./DateRangeTabs";
 import { parseCompleteDailyDate, summarizeDailyStats } from "./dailyStatsSummary";
 import type { AccountSite } from "@/utils/session";
-import { filterPlayerStats, officialRatingWebsite } from "./overviewStatistics";
+import type { PlayerTimeControl } from "@/utils/timeControl";
+import {
+  ALL_WEBSITES,
+  filterPlayerStats,
+  hasUnstatedTimeControl,
+  officialRatingWebsite,
+} from "./overviewStatistics";
 import PlotInsetsReporter from "./PlotInsetsReporter";
 import {
   gradientStops,
@@ -99,13 +105,13 @@ function RatingsPanel({
    */
   onlineFilters?: {
     sites: AccountSite[];
-    initial: { website: string; timeControl: string } | null;
+    initial: { website: string; timeControl: PlayerTimeControl } | null;
   };
 }) {
   const { t, i18n } = useTranslation();
   const [dateRange, setDateRange] = useState(DateRange.AllTime);
   // The online line's category from the first render: the selector reports it only after mount.
-  const [timeControl, setTimeControl] = useState<string | null>(
+  const [timeControl, setTimeControl] = useState<PlayerTimeControl | null>(
     onlineFilters?.initial?.timeControl ?? null,
   );
   const [website, setWebsite] = useState<string | null>(onlineFilters?.initial?.website ?? null);
@@ -172,9 +178,9 @@ function RatingsPanel({
 
   const dailyStats = useMemo(() => {
     const days = filterPlayerStats(info, {
-      website: website || "All websites",
+      website: website || ALL_WEBSITES,
       account,
-      timeControl,
+      timeControls: timeControl ? [timeControl] : [],
     }).flatMap((site) => site.daily);
     if (!overTheBoardSystem || !shownKind) return days;
     if (onlineShown) return days.filter((day) => day.online);
@@ -283,7 +289,7 @@ function RatingsPanel({
             <TimeControlSelector
               onTimeControlChange={setTimeControl}
               website={website}
-              allowAll={false}
+              offerNotStated={hasUnstatedTimeControl(info, website || ALL_WEBSITES, account)}
               initialTimeControl={onlineFilters?.initial?.timeControl}
             />
           )}

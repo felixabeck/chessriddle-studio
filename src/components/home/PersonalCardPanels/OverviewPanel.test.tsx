@@ -6,12 +6,18 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import type { PlayerGameInfo } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import enUS from "@/translation/en-US.json";
 import OverviewPanel from "./OverviewPanel";
 
-vi.mock("./LastGamesList", () => ({ default: () => null }));
-vi.mock("./TimeControlSelector", () => ({ default: () => null }));
+const lastGames = vi.hoisted(() => ({ timeControls: undefined as unknown }));
+vi.mock("./LastGamesList", () => ({
+  default: ({ timeControls }: { timeControls: unknown }) => {
+    lastGames.timeControls = timeControls;
+    return null;
+  },
+}));
 vi.mock("./WebsiteAccountSelector", () => ({ default: () => null }));
 vi.mock("recharts", () => ({
   Bar: () => null,
@@ -106,4 +112,79 @@ test("Overview headline real ResultsChart hover labels are Wins and Losses in en
       sections[index].dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
     });
   }
+});
+
+test("the time control filter combines classical and rapid for the figures and the last games", async () => {
+  const restoreScrollIntoView = stubScrollIntoView();
+  const i18n = createInstance();
+  await i18n.init({ lng: "en-US", resources: { "en-US": enUS }, keySeparator: false });
+  const color = (time_control: string, won: number) => ({
+    time_control,
+    is_player_white: true,
+    won,
+    drawn: 0,
+    lost: 0,
+    rated_won: 0,
+    rated_drawn: 0,
+    rated_lost: 0,
+    opponent_elo_sum: 0,
+  });
+  const info: PlayerGameInfo = {
+    fide_id: null,
+    site_stats_data: [
+      {
+        site: "Berlin GER",
+        player: "Pressler, Paul",
+        daily: [],
+        openings: [],
+        latest: [],
+        colors: [color("90+30", 1), color("15+10", 2), color("3+2", 4), color("", 8)],
+      },
+    ],
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root!.render(
+      <I18nextProvider i18n={i18n}>
+        <MantineProvider>
+          <OverviewPanel
+            playerKey=""
+            info={info}
+            isDatabase
+            databasePlayer={{ player: { id: 7 }, file: { id: { id: "mega" }, kind: "database" } }}
+          />
+        </MantineProvider>
+      </I18nextProvider>,
+    ),
+  );
+  const headline = () =>
+    container!.querySelector("[data-testid='overview-headline']")!.firstElementChild!.textContent;
+  const trigger = container.querySelector<HTMLInputElement>("input[readonly]")!;
+  const option = (label: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (element) => element.textContent === label,
+    )!;
+  const tick = (label: string) => act(async () => option(label).click());
+
+  expect(trigger.value).toBe("Any");
+  expect(headline()).toBe("15 Games");
+  expect(lastGames.timeControls).toBeUndefined();
+
+  await act(async () => trigger.click());
+  await tick("Rapid");
+  await tick("Classical");
+  expect(trigger.value).toBe("Rapid, Classical");
+  expect(headline()).toBe("3 Games");
+  expect(lastGames.timeControls).toEqual({ lichess: [], chessCom: [], other: ["15+10", "90+30"] });
+
+  // The games without a stated time control are their own category.
+  await tick("Not stated");
+  expect(headline()).toBe("11 Games");
+
+  await tick("Any");
+  expect(trigger.value).toBe("Any");
+  expect(headline()).toBe("15 Games");
+  restoreScrollIntoView();
 });

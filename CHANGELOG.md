@@ -20,6 +20,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - The period in a player's Ratings tab is easier to choose. The buttons, the chart and the slider now stand together, the first and last day are always shown below the slider, and the game count names its period. The slider runs evenly through time: half of it is half of the years. Move it back to its full width, and "All time" is chosen again.
 - A player in a database now has the buttons 1 year, 5 years, 10 years and All time. Ratings of online accounts keep the short periods from 7 days.
+- You can now tick several time controls at once on a player's card, for example classical and rapid without blitz and bullet. The same works on your own statistics under Accounts, in Overview and Openings.
+- "Last games" on a player's card follows the filter: it lists the last ten games of the time controls you ticked, and only those of the website you chose.
+- Games whose time control is not given have their own entry, "Not stated". They used to count as classical. Tick both to see them together.
 
 ### Languages
 

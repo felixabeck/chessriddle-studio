@@ -990,7 +990,9 @@ async function expectHomeSummaryDropdown(
     page: Page,
     assertNoHorizontalOverflow: () => Promise<void>,
 ) {
-    const dropdown = page.locator(".mantine-Select-dropdown:visible");
+    const dropdown = page.locator(
+        ".mantine-Select-dropdown:visible, .mantine-Combobox-dropdown:visible",
+    );
     await expect(dropdown).toHaveCount(1);
     await expect
         .poll(
@@ -1430,7 +1432,8 @@ for (const corner of [
             await capture(`home-summary-${corner.width}-${corner.scale}-${tab}-dropdown`);
             await time.press("Enter");
             await expect(time).toHaveValue(copy["TimeControl.Correspondence"]);
-            await time.click();
+            // Ratings takes one time control; the other filters stay open to take more.
+            if (tab === "Ratings") await time.click();
             await expectHomeSummaryDropdown(page, assertNoHorizontalOverflow);
             await page
                 .getByRole("option", {

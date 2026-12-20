@@ -4079,6 +4079,7 @@
     "TimeControl.MinutesShort": "{{minutes}} min",
     "TimeControl.MovesInTime_one": "{{count}} zet in {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} zetten in {{time}}",
+    "TimeControl.NotStated": "Niet vermeld",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} per zet",
     "TimeControl.Rapid": "Rapid",
     "TimeControl.ThenMovesInTime_one": "dan {{count}} zet in {{time}}",

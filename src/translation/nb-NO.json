@@ -4079,6 +4079,7 @@
     "TimeControl.MinutesShort": "{{minutes}} min",
     "TimeControl.MovesInTime_one": "{{count}} trekk på {{time}}",
     "TimeControl.MovesInTime_other": "{{count}} trekk på {{time}}",
+    "TimeControl.NotStated": "Ikke oppgitt",
     "TimeControl.PeriodsWithIncrement": "{{periods}}, + {{increment}} per trekk",
     "TimeControl.Rapid": "Hurtig",
     "TimeControl.ThenMovesInTime_one": "deretter {{count}} trekk på {{time}}",
