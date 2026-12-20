@@ -21864,3 +21864,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** It reuses the mark, segment and opening routes of the game and puzzle links. Reversal path: remove the `rep:` mark from the prompt and the look-up texts; stored answers keep their segments.
 * **Decided by:** Claude Code (Opus 5.5), direct work, 2026-12-20, on Felix's order "Do everything as you recommend" · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"905dd12cd560b10c68da8a5a011c950cc5e03451bfdcf4f003499611b70fba4e","input_sha256":"3de2931f9b75fc22e3ff00c08daea23a01bd630710470e48d995371c72fc9db4","kind":"mutation-receipt","operation":"f8da7fb4580475bb8f624dbfaa2e6364c84c59c8a56e110128afc3e78ee25324","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-17"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-18 — Which bundle ceilings do the Coach's repertoire links ship with?
+
+* **Question:** The codes in the repertoire texts, their look-up, the link with its preview, and 4 new strings in each of the 20 catalogues exceed the Entry and the total ceiling.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 762,000 B and total 5,094,000 B; largest lazy stays at 800,000 B. Base `f60cd07d0`, built in a detached worktree: 759,433 B Entry, 798,265 B largest lazy (`src/routes/index.lazy.tsx`), 5,084,027 B total; candidate: 760,491 B Entry, 798,373 B largest lazy, 5,089,274 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +1,058 B Entry, +108 B largest lazy, +5,247 B total; no library was added. This replaces the total ceiling of d-20261220-14 and the Entry ceiling of d-20261220-11.
+* **Rejected:** Loading the codes on demand: they are part of the repertoire index, which the app's start already loads, and every question needs them.
+* **Reason:** 0.8 KiB of the Entry growth is that chunk, the rest the strings and the generated bindings. Reversal path: restore 760,000 and 5,088,000 B once a smaller production build fits them.
+* **Decided by:** Claude Code (Opus 5.5), direct work, 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"07d57f8cc85f6d488190b141ebcf987eb8e995b8a08bab2c5f60831359b7f039","input_sha256":"7c16d482e3fc2beb6c80b4d04ea8d0801711c93cf8e361cca58512e0598257a5","kind":"mutation-receipt","operation":"b7d953e99484394198edf17f47689d00121f517cfc9149943ada81aa40637515","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-18"],"target":"decisions-ledger","v":1} -->
