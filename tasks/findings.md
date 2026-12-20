@@ -35661,7 +35661,7 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 
 ### coach-board-ways.png at 320 px differs on a byte-identical bundle
 
-* **ID:** f-20261220-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261220-06 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** f0bac05b-3cc1-4b53-9fd4-2ba9ab193f85
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), 2026-12-20, drain session for f-20261220-05 after its push
@@ -35672,3 +35672,5 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Next step:** reproduce with `node scripts/run-e2e-container.mjs -- --project=coach-board-320 --repeat-each=20 --grep "way back to its question"` and compare the diff image of run 50630458442's `frontend-browser-audit-1` artifact; pin the scroll position before the screenshot.
 * **Proof:** the repeat run above passes 20 of 20, and `e2e (1/3)` of the repair push is green.
 * **Repair owner:** f0bac05b-3cc1-4b53-9fd4-2ba9ab193f85 on tuxedo-felix, 2026-12-20T14:15:00Z
+* **Closed** 2026-12-20 by drain session 7d8726db: the repair is `84f8e0866` (test(coach): wait for the figurine font before reading the transcript), written by the repair owner f0bac05b and already on master. Cause: the figurine font arrives with the first answer and rewraps lines after `readFrom` scrolled; the transcript held the reader's line only to a pixel, giving the 3025-pixel diff. `readFrom` now awaits `waitForFontsSettled` before measuring. Proof as named: `node scripts/run-e2e-container.mjs -- --project=coach-board-320 --repeat-each=20 --grep "way back to its question"` passed 20 of 20 locally, and `e2e (1/3)` of Test run 50636267085 on 84f8e0866 completed success.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"da1af027a8153f9e583805aed68c1b74484b58c3cc5c47d8eebc5f14e0f3f358","header_sha256":"09303272b2aaf352493801fc1d5ee1819e5c742daa664731964bc3e38ab2b238","header_status":"handled","input_sha256":"1f3f5536bddfa4b61cb78e72e15cd379e7089af35b228a5123a7730d43152619","kind":"mutation-receipt","operation":"001b99a928365369d280fce7e1a51e213a953a86350746204d524f4b832708dc","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-06"],"target":"f-20261220-06","v":1} -->
