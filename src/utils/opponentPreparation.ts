@@ -20,6 +20,7 @@ import {
     readRepertoireIndex,
     refreshRepertoireIndex,
     indexedRepertoireColor,
+    withoutPausedChapters,
 } from "@/state/repertoireIndex";
 import { movesToNode } from "@/utils/coach/repertoireLinks";
 import { latestGameYear } from "@/utils/gameYears";
@@ -591,7 +592,8 @@ export function computePreparationViews(
     };
 }
 
-export type EmptyRepertoireReason = "no-workspace" | "no-files" | "no-color-chapters";
+/** `paused`: the colour's chapters exist, but their training is paused (`trainingPause.ts`). */
+export type EmptyRepertoireReason = "no-workspace" | "no-files" | "no-color-chapters" | "paused";
 
 /** One source of the opponent's games: a database and the opponent's player id in it. */
 export type PreparationRunSource = { file: DatabaseHandle; playerId: number };
@@ -754,15 +756,18 @@ export async function runOpponentPreparation({
     if (!snapshot) return { kind: "repertoire-failed" };
 
     const userColor = userColorForOpponent(opponentColor);
-    const hasMatchingChapter = snapshot.files.some((indexedFile) =>
-        indexedFile.chapters.some(
-            (chapter) =>
-                chapterOrientation(
-                    chapter.headers.orientation,
-                    indexedRepertoireColor(indexedFile),
-                ) === userColor,
-        ),
-    );
+    const hasChapterFor = (files: readonly IndexedRepertoireFile[]) =>
+        files.some((indexedFile) =>
+            indexedFile.chapters.some(
+                (chapter) =>
+                    chapterOrientation(
+                        chapter.headers.orientation,
+                        indexedRepertoireColor(indexedFile),
+                    ) === userColor,
+            ),
+        );
+    // A read failure is judged on every chapter, paused or not; paused chapters then stay out.
+    const hasMatchingChapter = hasChapterFor(snapshot.files);
     if (snapshot.partialReason === "listing-failed" || (snapshot.partial && !hasMatchingChapter)) {
         return { kind: "repertoire-failed" };
     }
@@ -770,8 +775,10 @@ export async function runOpponentPreparation({
     if (!hasMatchingChapter) {
         return { kind: "empty-repertoire", reason: "no-color-chapters", files: snapshot.files };
     }
+    const files = snapshot.files.flatMap((file) => withoutPausedChapters(file) ?? []);
+    if (!hasChapterFor(files)) return { kind: "empty-repertoire", reason: "paused" };
 
-    const fens = collectPreparationFens(snapshot.files, opponentColor);
+    const fens = collectPreparationFens(files, opponentColor);
     const windows: readonly OpponentPeriod[] = period === "auto" ? AUTO_PERIODS : [period];
     for (const window of windows) {
         const found = await searchPeriod({
@@ -795,14 +802,14 @@ export async function runOpponentPreparation({
         return {
             kind: "ready",
             period: window,
-            files: snapshot.files,
+            files,
             partial: snapshot.partial,
             otbStats,
             onlineStats,
             games,
             onlineFailed,
             views: computePreparationViews(
-                snapshot.files,
+                files,
                 opponentColor,
                 otbStats,
                 onlineStats,

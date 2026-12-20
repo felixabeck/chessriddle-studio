@@ -20,6 +20,7 @@ import { defaultPreparationSettings, withStartedPreparation } from "@/state/save
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import TrainOpeningsPopover, { type TrainOpeningsDue } from "./TrainOpeningsPopover";
+import { getBoardState } from "@/utils/treeReducer";
 
 vi.mock("@/state/atoms", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/state/atoms")>();
@@ -415,13 +416,16 @@ test("the due total pluralises positions and the repertoires that have a count",
         { file: repertoireRow("file-a"), count: 5, failed: false },
         { file: repertoireRow("file-b"), count: 0, failed: false },
         { file: repertoireRow("file-c"), count: null, failed: true },
+        // A wholly paused repertoire is no repertoire to train; a partly paused one is.
+        { file: repertoireRow("file-d"), count: 0, failed: false, pauseState: "all" },
+        { file: repertoireRow("file-e"), count: 0, failed: false, pauseState: "partly" },
       ],
       total: 5,
     }),
   );
   await open();
   expect(dropdown()?.textContent).toContain(
-    "Home.DuePractice.Total(Home.DuePractice.Positions#5|Home.DuePractice.Repertoires#2)",
+    "Home.DuePractice.Total(Home.DuePractice.Positions#5|Home.DuePractice.Repertoires#3)",
   );
 });
 
@@ -499,6 +503,92 @@ test("Start launches at once and hands the files without weights to the backgrou
     files: [{ file: unweighted.row.key, document: unweighted.document }],
     weights: null,
   });
+});
+
+/** A white file of the given games; `paused` games carry `[Training "paused"]`. */
+async function pausedRepertoire(
+  key: string,
+  games: { moves: string[]; paused: boolean; weight?: number }[],
+) {
+  const { buildDocument } = await import("@/state/repertoireDocument");
+  const { createTreeStore } = await import("@/state/store/tree");
+  const { buildFromTree } = await import("@/components/files/opening");
+  const trees = games.map(({ moves, paused }) => {
+    const builder = createTreeStore();
+    expect(builder.getState().makeMoves({ payload: moves }).success).toBe(true);
+    const state = builder.getState();
+    return {
+      ...state,
+      headers: {
+        ...state.headers,
+        orientation: "white" as const,
+        other: (paused ? { Training: "paused" } : {}) as Record<string, string>,
+      },
+    };
+  });
+  const document = buildDocument(
+    "r1",
+    trees.map((tree, index) => ({ index, stamp: `s${index}`, parsed: { tree, losses: [] } })),
+    null,
+  );
+  const cards = trees.map((tree, index) =>
+    buildFromTree(tree.root, "white", []).map((card) =>
+      games[index].weight === undefined ? card : { ...card, weight: games[index].weight },
+    ),
+  );
+  const deck: PracticeDeckValue = { ...readyDeck(false), positions: cards.flat() };
+  return { row: repertoireRow(key), document, deck, cards };
+}
+
+test("Start trains no card only a paused chapter holds and leaves out a wholly paused file", async () => {
+  mocks.realTraining = true;
+  // The paused chapter's cards have no weight: they must not ask for a count either.
+  const partly = await pausedRepertoire("file-a", [
+    { moves: ["e4", "e5", "Nf3", "Nc6", "Bc4"], paused: false, weight: 0.5 },
+    { moves: ["d4", "d5", "c4"], paused: true },
+  ]);
+  const wholly = await pausedRepertoire("file-b", [{ moves: ["c4", "e5", "Nc3"], paused: true }]);
+  const files = [partly, wholly];
+  for (const file of files) {
+    mocks.documents.set(file.row.key, file.document);
+    store.set(deckAtomFamily(fileDeckKey(file.row.key)), file.deck);
+  }
+  mocks.resolution.selectedReference = reference;
+  mocks.resolution.referenceDb = reference;
+  store.set(practiceNewPerSessionAtom, 10);
+  await renderPopover(
+    dueState({
+      decks: new Map(files.map((file) => [file.row.key, file.deck])),
+      rows: files.map((file) => ({ file: file.row, count: 0, failed: false })),
+    }),
+  );
+  await open();
+  await clickStart();
+  const launched = store.get(timedRunLaunchAtom)!;
+  const keys = (cards: Position[]) => cards.map((card) => getBoardState(card.fen));
+  expect(launched.candidates.map((candidate) => candidate.positionKey).sort()).toEqual(
+    keys(partly.cards[0]).sort(),
+  );
+  expect(launched.chapters.map((chapter) => [chapter.file, chapter.game])).toEqual([["file-a", 0]]);
+  expect(store.get(timedRunWeightsAtom)).toBeNull();
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+test("Start launches nothing when every due card belongs to a paused chapter", async () => {
+  mocks.realTraining = true;
+  const wholly = await pausedRepertoire("file-b", [{ moves: ["c4", "e5", "Nc3"], paused: true }]);
+  mocks.documents.set(wholly.row.key, wholly.document);
+  store.set(deckAtomFamily(fileDeckKey(wholly.row.key)), wholly.deck);
+  await renderPopover(
+    dueState({
+      decks: new Map([[wholly.row.key, wholly.deck]]),
+      rows: [{ file: wholly.row, count: 1, failed: false }],
+    }),
+  );
+  await open();
+  await clickStart();
+  expect(store.get(timedRunLaunchAtom)).toBeNull();
+  expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({ message: "Home.DuePractice.NothingDue" });
 });
 
 test("without a reference database nothing is counted and the run starts", async () => {
@@ -786,6 +876,8 @@ test("offers to prepare for an opponent, and goes on with or opens a saved prepa
     crypto.randomUUID(),
   );
   store.set(savedPreparationsAtom, []);
+  // Start below launches a run, which closes the popover.
+  store.set(deckAtomFamily(fileDeckKey("file-a")), readyDeck(true));
   await renderPopover(dueState());
   await open();
   const click = async (selector: string) => {

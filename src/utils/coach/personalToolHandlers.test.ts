@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
     getPlayers: vi.fn(),
     runOpponentPreparation: vi.fn(),
     getDatabases: vi.fn(),
+    document: vi.fn(),
+    trainable: vi.fn(),
 }));
 
 vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
@@ -34,6 +36,16 @@ vi.mock("@/state/practiceStorage", async (importOriginal) => ({
     loadPracticeReviews: mocks.loadPracticeReviews,
 }));
 vi.mock("@/platform/tauri", () => ({ tauri: { getPlayers: mocks.getPlayers } }));
+vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    currentRepertoireDocument: mocks.document,
+}));
+// What automatic training offers; tested on real documents in runPlanner.test.ts.
+vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    trainablePositions: (document: unknown, positions: unknown[]) =>
+        mocks.trainable(document, positions),
+}));
 vi.mock("@/utils/opponentPreparation", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     runOpponentPreparation: mocks.runOpponentPreparation,
@@ -152,6 +164,9 @@ beforeEach(() => {
     mocks.readPracticeEpoch.mockResolvedValue({ epoch: "e1" });
     mocks.loadPracticeReviews.mockResolvedValue({ entries: [], nextCursor: null });
     mocks.getDatabases.mockResolvedValue({ databases: [] });
+    // Without a readable document nothing counts as paused and every card counts.
+    mocks.document.mockRejectedValue(new Error("unreadable"));
+    mocks.trainable.mockImplementation((_document: unknown, positions: unknown[]) => positions);
 });
 
 describe("buildCoachOverview", () => {
@@ -197,6 +212,88 @@ describe("buildCoachOverview", () => {
             file: "file-1",
             deck: "file",
         });
+    });
+
+    test("a paused chapter's cards are left out of the counts, and the paused chapters are named", async () => {
+        const paused = {
+            ...chapter(1, ["d4", "d5", "c4"], { event: "Queen's Gambit" }),
+            trainingPaused: true as const,
+        };
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([chapter(0, ["e4", "e5", "Nf3"], { event: "Open game" }), paused]),
+        );
+        const now = Date.now();
+        const open = fensAfter(["e4", "e5"]);
+        const gambit = fensAfter(["d4", "d5"]);
+        mocks.readPracticeDeckPositions.mockResolvedValue([
+            card(open[2], 2, new Date(now - 1000).toISOString()),
+            card(gambit[2], 2, new Date(now - 1000).toISOString()),
+        ]);
+        const document = {
+            status: "ready",
+            complete: true,
+            games: [
+                { tree: {}, trainingPaused: false },
+                { tree: {}, trainingPaused: true },
+            ],
+        };
+        mocks.document.mockResolvedValue(document);
+        mocks.trainable.mockImplementation((_document: unknown, positions: { fen: string }[]) =>
+            positions.filter((position) => position.fen !== gambit[2]),
+        );
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        expect(withoutCodes(overview.text)).toContain(
+            'practice: 1 due, 1 practised at least once, 0 never practised; training paused for "Queen\'s Gambit"',
+        );
+        expect(mocks.document).toHaveBeenCalledOnce();
+
+        // A wholly paused file says so.
+        mocks.document.mockResolvedValue({
+            ...document,
+            games: document.games.map((game) => ({ ...game, trainingPaused: true })),
+        });
+        mocks.trainable.mockReturnValue([]);
+        const all = await buildCoachOverview(workspace);
+        if (all.kind !== "text") throw new Error(all.kind);
+        expect(withoutCodes(all.text)).toContain(
+            `"Sicilian.pgn": 2 chapter(s), 7 positions; training paused: left out of Train openings and preparations`,
+        );
+    });
+
+    test("a file whose pause cannot be read, or which was read in part, is counted whole and never called paused", async () => {
+        const paused = { ...chapter(1, ["d4", "d5", "c4"]), trainingPaused: true as const };
+        const now = Date.now();
+        mocks.readPracticeDeckPositions.mockResolvedValue([
+            card(fensAfter(["d4", "d5"])[2], 2, new Date(now - 1000).toISOString()),
+        ]);
+        // Unreadable document: the default.
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([chapter(0, ["e4", "e5", "Nf3"]), paused]),
+        );
+        const unread = await buildCoachOverview(workspace);
+        if (unread.kind !== "text") throw new Error(unread.kind);
+        expect(withoutCodes(unread.text)).toContain("practice: 1 due");
+        expect(unread.text).not.toContain("paused");
+
+        // Read in part: a partial index entry could name the wrong chapters.
+        mocks.document.mockResolvedValue({
+            status: "ready",
+            complete: true,
+            games: [
+                { tree: {}, trainingPaused: false },
+                { tree: {}, trainingPaused: true },
+            ],
+        });
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([chapter(0, ["e4", "e5", "Nf3"]), paused], true),
+        );
+        // Were the pause applied, the paused chapter's only card would go.
+        mocks.trainable.mockReturnValue([]);
+        const partial = await buildCoachOverview(workspace);
+        if (partial.kind !== "text") throw new Error(partial.kind);
+        expect(withoutCodes(partial.text)).toContain("practice: 1 due");
+        expect(partial.text).not.toContain("paused");
     });
 
     test("games sharing their opening count each position once and list a shared line once (f-20261212-07, O12)", async () => {
@@ -546,6 +643,8 @@ describe("answerPersonalTool", () => {
         expect(
             await answerPersonalTool(atoms(), { kind: "repertoireLookup", fen: "x" }, signal()),
         ).toEqual({ kind: "error", code: "unavailable" });
+        // A look-up tells every card, paused or not: it reads no document for the pause.
+        expect(mocks.document).not.toHaveBeenCalled();
     });
 
     test("repertoire_lookup names a future card's due day in the player's local day, not UTC", async () => {
@@ -647,6 +746,14 @@ describe("answerPersonalTool", () => {
         expect(await answerPersonalTool(atoms(), request, signal())).toEqual({
             kind: "error",
             code: "noRepertoire",
+        });
+        mocks.runOpponentPreparation.mockResolvedValue({
+            kind: "empty-repertoire",
+            reason: "paused",
+        });
+        expect(await answerPersonalTool(atoms(), request, signal())).toEqual({
+            kind: "error",
+            code: "repertoirePaused",
         });
         mocks.runOpponentPreparation.mockResolvedValue({ kind: "repertoire-failed" });
         expect(await answerPersonalTool(atoms(), request, signal())).toEqual({
@@ -870,6 +977,8 @@ describe("answerPersonalTool", () => {
                 100,
                 "e1",
             );
+            // Results count every card, paused or not: no document is read for the pause.
+            expect(mocks.document).not.toHaveBeenCalled();
         });
 
         test("pages through the log and stops at the newest 500 reviews of the file", async () => {

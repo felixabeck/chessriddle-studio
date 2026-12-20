@@ -100,7 +100,7 @@ vi.mock("@/hooks/useDatabaseList", async (importOriginal) => ({
 vi.mock("./useOnlineGames", () => ({ useOnlineGames: () => mocks.online }));
 vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
-  currentRepertoireDocument: async () => ({ status: "ready", complete: true }),
+  currentRepertoireDocument: async () => ({ status: "ready", complete: true, games: [] }),
 }));
 // Every card trains in game 0.
 vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({

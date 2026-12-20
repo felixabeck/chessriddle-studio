@@ -24,13 +24,26 @@ const mocks = vi.hoisted(() => ({
   dueTrainingTargetOf: vi.fn(),
   family: vi.fn(),
   workspace: null as unknown as PrimitiveAtom<FileWorkspaceHandle | null>,
+  pauseRevision: null as unknown as PrimitiveAtom<number>,
+  readDocument: vi.fn(),
 }));
 vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
   mocks.workspace = atom<FileWorkspaceHandle | null>(null);
-  return { deckAtomFamily: mocks.family, fileWorkspaceAtom: mocks.workspace };
+  mocks.pauseRevision = atom(0);
+  return {
+    deckAtomFamily: mocks.family,
+    fileWorkspaceAtom: mocks.workspace,
+    trainingPauseRevisionAtom: mocks.pauseRevision,
+  };
 });
+vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
+  currentRepertoireDocument: (handle: FileWorkspaceHandle) => mocks.readDocument(handle),
+}));
 vi.mock("@/utils/openTreeTab", () => ({ dueTrainingTargetOf: mocks.dueTrainingTargetOf }));
+// The fixtures play their moves on a tree store, which would play a sound.
+vi.mock("@/utils/moveSound", () => ({ playMoveSound: vi.fn() }));
 vi.mock("@/state/practiceStorage", () => ({
   fileDeckKey: (file: string) => ({ file, deck: "file" }),
 }));
@@ -95,7 +108,20 @@ async function settle(file: string, value: PracticeDeckValue) {
   await act(async () => store.set(decks.get(file)!, value));
 }
 
+/** A document of no chapters: nothing is paused, every card counts. */
+const PLAIN_DOCUMENT = {
+  status: "ready",
+  revision: "r1",
+  games: [],
+  complete: true,
+  gameCount: 0,
+  bytes: 0,
+  color: "white",
+  tree: null,
+} as const;
+
 beforeEach(() => {
+  mocks.readDocument.mockReset().mockResolvedValue(PLAIN_DOCUMENT);
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-09T12:00:00Z"));
   host = document.createElement("div");
@@ -295,4 +321,96 @@ test("a deck that is not counted opens the tree tab without reading the document
   for (const status of ["loading", "read-failed", "write-blocked"] as const)
     expect(await duePracticeChapterOf(practiceFile, deck(status))).toBeUndefined();
   expect(mocks.dueTrainingTargetOf).not.toHaveBeenCalled();
+});
+
+/** A white file of two chapters, the second paused, and its cards. */
+async function partlyPaused() {
+  const { buildDocument } = await import("@/state/repertoireDocument");
+  const { createTreeStore } = await import("@/state/store/tree");
+  const { buildFromTree } = await import("@/components/files/opening");
+  const trees = [
+    { moves: ["e4", "e5", "Nf3"], paused: false },
+    { moves: ["d4", "d5", "c4"], paused: true },
+  ].map(({ moves, paused }) => {
+    const builder = createTreeStore();
+    builder.getState().makeMoves({ payload: moves });
+    const state = builder.getState();
+    return {
+      ...state,
+      headers: {
+        ...state.headers,
+        orientation: "white" as const,
+        other: (paused ? { Training: "paused" } : {}) as Record<string, string>,
+      },
+    };
+  });
+  const document = buildDocument(
+    "r1",
+    trees.map((tree, index) => ({ index, stamp: `s${index}`, parsed: { tree, losses: [] } })),
+    null,
+  );
+  const due = (card: ReturnType<typeof buildFromTree>[number]) => ({
+    ...card,
+    card: { ...createEmptyCard(new Date(Date.now() - 1000)), reps: 2 },
+  });
+  const [active, paused] = trees.map((tree) => buildFromTree(tree.root, "white", []).map(due));
+  return { document, active, paused };
+}
+
+test("a paused chapter's own cards are not counted or handed out; the file says it is partly paused", async () => {
+  const { document, active, paused } = await partlyPaused();
+  const row = repertoire(0);
+  mocks.readDocument.mockResolvedValue(document);
+  await render([row]);
+  await settle(row.key, deck("ready", [...active, ...paused]));
+  expect(latest.rows[0]).toMatchObject({ count: active.length, pauseState: "partly" });
+  expect(latest.total).toBe(active.length);
+  expect(latest.decks.get(row.key)?.positions).toEqual(active);
+});
+
+test("a file's count waits for its document; one that cannot be read counts every card", async () => {
+  const { active, paused } = await partlyPaused();
+  const row = repertoire(0);
+  let release!: (document: unknown) => void;
+  mocks.readDocument.mockReturnValue(new Promise((resolve) => (release = resolve)));
+  await render([row]);
+  await settle(row.key, deck("ready", [...active, ...paused]));
+  expect(latest.rows[0].count).toBeNull();
+  expect(latest.incomplete).toBe(true);
+  expect(latest.discoveryPending).toBe(true);
+  await act(async () => release(null));
+  expect(latest.rows[0]).toMatchObject({
+    count: active.length + paused.length,
+    pauseState: "unknown",
+  });
+  expect(latest.discoveryPending).toBe(false);
+});
+
+test("a pause written in this session reads the documents again and counts anew", async () => {
+  const { document, active, paused } = await partlyPaused();
+  const row = repertoire(0);
+  await render([row]);
+  await settle(row.key, deck("ready", [...active, ...paused]));
+  expect(latest.rows[0]).toMatchObject({
+    count: active.length + paused.length,
+    pauseState: "none",
+  });
+  mocks.readDocument.mockResolvedValue(document);
+  await act(async () => store.set(mocks.pauseRevision, 1));
+  expect(mocks.readDocument).toHaveBeenCalledTimes(2);
+  expect(latest.rows[0]).toMatchObject({ count: active.length, pauseState: "partly" });
+});
+
+test("a repertoire without practice cards still says whether it is paused", async () => {
+  const { document } = await partlyPaused();
+  const wholly = {
+    ...document,
+    games: document.games.map((game) => ({ ...game, trainingPaused: true })),
+  };
+  const row = repertoire(0);
+  mocks.readDocument.mockResolvedValue(wholly);
+  await render([row]);
+  await settle(row.key, deck("ready", []));
+  expect(latest.rows[0]).toMatchObject({ count: 0, pauseState: "all" });
+  expect(mocks.readDocument).toHaveBeenCalledOnce();
 });

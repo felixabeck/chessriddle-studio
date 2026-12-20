@@ -30,7 +30,8 @@ import {
 import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { currentRepertoireDocument } from "@/state/repertoireDocument";
-import { cardTrainingGames } from "./fileDeckSources";
+import { cardTrainingGames, trainablePositions } from "./fileDeckSources";
+import type { FilePauseState } from "@/utils/trainingPause";
 import { fileNeedsWeights } from "./weighTimedRun";
 import {
   collectRunCandidates,
@@ -48,7 +49,7 @@ const SavedPreparations = lazy(() => import("./SavedPreparations"));
 type FileRow = Extract<LibraryRow, { kind: "file" }>;
 
 export type TrainOpeningsDue = {
-  rows: { file: FileRow; count: number | null; failed: boolean }[];
+  rows: { file: FileRow; count: number | null; failed: boolean; pauseState?: FilePauseState }[];
   total: number;
   incomplete: boolean;
   discoveryPending: boolean;
@@ -150,12 +151,11 @@ export default function TrainOpeningsPopover({
           skippedFiles += 1;
           continue;
         }
-        if (fileNeedsWeights(document, deck.positions)) unweighed.push({ file, document });
-        for (const chapter of trainingGameChapters(
-          file,
-          deck.positions,
-          cardTrainingGames(document),
-        )) {
+        // Cards only paused chapters train are left out; a wholly paused file offers nothing.
+        const positions = trainablePositions(document, deck.positions);
+        if (positions.length === 0) continue;
+        if (fileNeedsWeights(document, positions)) unweighed.push({ file, document });
+        for (const chapter of trainingGameChapters(file, positions, cardTrainingGames(document))) {
           snapshotSources.push(chapter);
           snapshotChapters.push({ file: chapter.file, game: chapter.game, metadata });
         }
@@ -165,6 +165,11 @@ export default function TrainOpeningsPopover({
           color: "warning",
           message: t("Home.TrainOpenings.FilesSkipped", { count: skippedFiles }),
         });
+      }
+      const run = collectRunCandidates(snapshotSources, new Date(), newPerSession);
+      if (run.candidates.length === 0) {
+        notifications.show({ message: t("Home.DuePractice.NothingDue") });
+        return;
       }
       const launchId = crypto.randomUUID();
       // A count can take minutes: the run starts in its order without it and takes it over between
@@ -177,7 +182,7 @@ export default function TrainOpeningsPopover({
         deadline: Date.now() + minutes * 60 * 1000,
         startedAt: Date.now(),
         newTabId,
-        ...collectRunCandidates(snapshotSources, new Date(), newPerSession),
+        ...run,
         chapters: snapshotChapters,
       });
       setOpened(false);
@@ -232,7 +237,11 @@ export default function TrainOpeningsPopover({
           <Stack gap="sm" data-train-openings>
             <TrainMinutesControl fullWidth value={minutes} onChange={setMinutes} />
             <Text size="sm" c="dimmed">
-              {dueTotalLabel(t, due.total, due.rows.filter((row) => row.count !== null).length)}
+              {dueTotalLabel(
+                t,
+                due.total,
+                due.rows.filter((row) => row.count !== null && row.pauseState !== "all").length,
+              )}
               {incomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
             </Text>
             {nothingDue && (

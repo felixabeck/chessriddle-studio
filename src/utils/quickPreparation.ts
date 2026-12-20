@@ -5,6 +5,7 @@ import {
     opponentLinksAtom,
     opponentPreparationAtom,
     type PreparationReference,
+    trainingPauseRevisionAtom,
 } from "@/state/atoms";
 import type { PreparationOwner, PreparationSettings } from "@/state/savedPreparations";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
@@ -120,6 +121,8 @@ export async function quickPreparation({
         });
         if (opponent.kind !== "found") return opponent;
         const { database, player, online, onlineFailed } = opponent;
+        // Read before the repertoire is: a pause during the search makes this result stale.
+        const pauseRevision = store.get(trainingPauseRevisionAtom);
         const result = await runOpponentPreparation({
             workspace,
             otb: { file: database.file, playerId: player.id },
@@ -147,6 +150,7 @@ export async function quickPreparation({
                 },
                 opponentColor: owner.opponentColor,
                 period: settings.period,
+                pauseRevision,
             },
             opponentName: opponentShortName(owner.playerName),
             settings,

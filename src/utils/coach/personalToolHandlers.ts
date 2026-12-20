@@ -25,7 +25,10 @@ import {
     repertoireContextWith,
     indexedRepertoireColor,
 } from "@/state/repertoireIndex";
+import { currentRepertoireDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { settledRepertoire } from "@/state/settledRepertoire";
+import { trainablePositions } from "@/components/panels/practice/fileDeckSources";
+import { filePauseState, type FilePauseState } from "@/utils/trainingPause";
 import { localTodayCalendarDate } from "@/utils/coach/week";
 import {
     clean,
@@ -114,6 +117,8 @@ type FilePractice = {
     unreadable: boolean;
     /** In-scope cards by position (`getBoardState`). */
     cards: Map<string, Position>;
+    /** With `documents`: whether its chapters' training is paused, as automatic training reads it. */
+    pause?: FilePauseState;
 };
 
 /**
@@ -141,12 +146,15 @@ function chapterCardStates(
 
 /**
  * The practice of one repertoire file from its file deck, read once through its deck step (A8).
- * With `chapters` (a colour split, a lookup) only those chapters' own cards count.
+ * With `chapters` (a colour split, a lookup) only those chapters' own cards count. With
+ * `documents` (the overview) only what automatic training offers counts: the cards of paused
+ * chapters are left out as Train openings leaves them out; look-ups and results count them all.
  */
 async function readFilePractice(
     file: IndexedRepertoireFile,
     chapters?: readonly IndexedRepertoireChapter[],
     reads?: Map<string, Promise<Position[] | null>>,
+    documents?: Map<string, Promise<RepertoireDocument | null>>,
 ): Promise<FilePractice> {
     const practice: FilePractice = {
         due: 0,
@@ -166,6 +174,16 @@ async function readFilePractice(
     if (positions === null) {
         practice.unreadable = true;
         return practice;
+    }
+    if (documents) {
+        let document = documents.get(file.workspaceKey);
+        if (!document) {
+            document = currentRepertoireDocument(file.file.handle).catch(() => null);
+            documents.set(file.workspaceKey, document);
+        }
+        const loaded = await document;
+        practice.pause = filePauseState(loaded);
+        positions = trainablePositions(loaded, positions);
     }
     if (chapters) {
         const states = new Set(
@@ -224,8 +242,9 @@ export async function buildCoachOverview(
     if (unreadable(snapshot)) return { kind: "unavailable", reason: "repertoire" };
     if (!snapshot || snapshot.files.length === 0) return { kind: "none" };
     const lines: string[] = [];
-    // Each file's deck is read once, then counted per colour.
+    // Each file's deck and document are read once, then counted per colour.
     const reads = new Map<string, Promise<Position[] | null>>();
+    const documents = new Map<string, Promise<RepertoireDocument | null>>();
     for (const color of ["white", "black"] as const) {
         const files = snapshot.files.filter((file) =>
             file.chapters.some((chapter) => colorOf(chapter, file) === color),
@@ -238,9 +257,27 @@ export async function buildCoachOverview(
             const positions = new Set(
                 chapters.flatMap((chapter) => chapter.nodes.map((node) => node.boardState)),
             ).size;
-            const practice = await readFilePractice(file, chapters, reads);
+            // A file the index read in part is counted whole and never called paused: its paused
+            // chapters could be named wrongly.
+            const practice = await readFilePractice(
+                file,
+                chapters,
+                reads,
+                file.partial ? undefined : documents,
+            );
+            const pause = practice.pause;
+            const pausedNames =
+                pause === "partly"
+                    ? chapters.filter((chapter) => chapter.trainingPaused).map(chapterLabel)
+                    : [];
+            // A wholly paused file trains nothing automatically; its kept progress is not "not
+            // practised".
+            const practiceState =
+                pause === "all"
+                    ? "training paused: left out of Train openings and preparations"
+                    : `${practiceText(practice)}${pausedNames.length > 0 ? `; training paused for ${pausedNames.map((name) => `"${clean(name)}"`).join(", ")}` : ""}`;
             lines.push(
-                `- "${clean(file.file.name)}" ${repertoireMark(file.workspaceKey)}: ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceText(practice)}`,
+                `- "${clean(file.file.name)}" ${repertoireMark(file.workspaceKey)}: ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceState}`,
             );
             const namedStates = new Set<string>();
             // The board states the lines listed so far reach.
@@ -440,7 +477,7 @@ async function opponentPreparation(
     if (result === null) return error("tooSlow");
     switch (result.kind) {
         case "empty-repertoire":
-            return error("noRepertoire");
+            return error(result.reason === "paused" ? "repertoirePaused" : "noRepertoire");
         case "repertoire-failed":
             return error("unavailable");
         case "search-failed":

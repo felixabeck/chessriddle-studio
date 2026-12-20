@@ -7,6 +7,7 @@ import {
     type PreparationIdentity,
     preparationIdentityKey,
     type StoredOpponentPreparation,
+    trainingPauseRevisionAtom,
 } from "@/state/atoms";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import type { PreparationSettings } from "@/state/savedPreparations";
@@ -80,6 +81,7 @@ export function useOpponentPreparation({
     const atoms = useStore();
     const workspace = useAtomValue(fileWorkspaceAtom);
     const stored = useAtomValue(opponentPreparationAtom);
+    const pauseRevision = useAtomValue(trainingPauseRevisionAtom);
 
     const workspaceKey = workspace ? fileWorkspaceKey(workspace) : "";
     const cardDatabaseKey = databaseHandleKey(file);
@@ -98,6 +100,7 @@ export function useOpponentPreparation({
                     : null,
             opponentColor,
             period,
+            pauseRevision,
         }),
         [
             workspaceKey,
@@ -107,6 +110,7 @@ export function useOpponentPreparation({
             onlinePlayerId,
             opponentColor,
             period,
+            pauseRevision,
         ],
     );
 

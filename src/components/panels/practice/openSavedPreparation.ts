@@ -32,19 +32,26 @@ export function preparationFailureText(
         case "empty-repertoire":
             if (result.reason === "no-workspace") return t("Databases.Preparation.NoWorkspace");
             if (result.reason === "no-files") return t("Databases.Preparation.NoRepertoireFiles");
-            return t("Databases.Preparation.NoColorChapters", {
-                color: t(
-                    userColorForOpponent(owner.opponentColor) === "white"
-                        ? "Fen.White"
-                        : "Fen.Black",
-                ),
-            });
+            return t(
+                result.reason === "paused"
+                    ? "Databases.Preparation.ChaptersPaused"
+                    : "Databases.Preparation.NoColorChapters",
+                {
+                    color: t(
+                        userColorForOpponent(owner.opponentColor) === "white"
+                            ? "Fen.White"
+                            : "Fen.Black",
+                    ),
+                },
+            );
         case "repertoire-failed":
             return t("Databases.Preparation.RepertoireReadFailed");
         case "no-positions":
             return t("Home.Prepare.NothingToTrain", { name });
         case "practice-unreadable":
             return t("Databases.Preparation.PracticeDataUnreadable");
+        case "paused":
+            return t("Databases.Preparation.TrainPaused");
         case "failed": {
             const fallback = t("Databases.LoadError.Title");
             return inlineFailureMessage(result.error, "database", fallback) ?? fallback;

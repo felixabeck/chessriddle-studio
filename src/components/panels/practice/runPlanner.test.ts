@@ -5,7 +5,7 @@ import { buildFromTree } from "@/components/files/opening";
 import { buildDocument } from "@/state/repertoireDocument";
 import { createTreeStore } from "@/state/store/tree";
 import { getBoardState, type TreeState } from "@/utils/treeReducer";
-import { cardTrainingGames, dueTrainingTarget } from "./fileDeckSources";
+import { cardTrainingGames, dueTrainingTarget, trainablePositions } from "./fileDeckSources";
 import {
     collectRunCandidates,
     trainingGameChapters,
@@ -426,6 +426,54 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
         const shared = buildFromTree(first.root, "white", [])[0];
         const games = cardTrainingGames(document);
         expect(games.get(getBoardState(shared.fen))).toBe("tree");
+    });
+
+    it("with a chapter paused no card goes to the tree, a shared card trains in the unpaused chapter and the paused chapter's own cards in none", () => {
+        const caroKann = game(["e4", "c6", "d4", "d5"], "black");
+        const sicilian = game(["e4", "c5", "Nf3", "d6"], "black");
+        const paused = {
+            ...sicilian,
+            headers: { ...sicilian.headers, other: { Training: "paused" } },
+        };
+        const read = (trees: TreeState[]) => {
+            const document = buildDocument(
+                "r1",
+                trees.map((tree, index) => ({
+                    index,
+                    stamp: `s${index}`,
+                    parsed: { tree, losses: [] },
+                })),
+                null,
+            );
+            if (document.status !== "ready") throw new Error("not ready");
+            return document;
+        };
+        const [afterE4, afterD4] = buildFromTree(caroKann.root, "black", []);
+        const [, afterNf3] = buildFromTree(sicilian.root, "black", []);
+        const key = (position: Position) => getBoardState(position.fen);
+
+        // Nothing paused: both chapters train in the tree tab.
+        const active = cardTrainingGames(read([caroKann, sicilian]));
+        expect([key(afterE4), key(afterD4), key(afterNf3)].map((k) => active.get(k))).toEqual([
+            "tree",
+            "tree",
+            "tree",
+        ]);
+
+        const document = read([caroKann, paused]);
+        const games = cardTrainingGames(document);
+        expect(games.get(key(afterE4))).toBe(0);
+        expect(games.get(key(afterD4))).toBe(0);
+        expect(games.has(key(afterNf3))).toBe(false);
+        expect([...games.values()]).not.toContain("tree");
+
+        const deck = [afterE4, afterD4, afterNf3];
+        expect(trainablePositions(document, deck)).toEqual([afterE4, afterD4]);
+        // With no chapter paused, or a pause that cannot be read, the deck stays whole.
+        expect(trainablePositions(read([caroKann, sicilian]), deck)).toBe(deck);
+        expect(trainablePositions({ ...document, complete: false }, deck)).toBe(deck);
+        // A wholly paused file offers nothing.
+        expect(trainablePositions(read([paused]), [afterNf3])).toEqual([]);
     });
 
     it("Home's due row trains in the tree tab when a due card is the tree's, else in the first due card's game", () => {

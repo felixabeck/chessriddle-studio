@@ -210,6 +210,11 @@ describe("the dialog", () => {
     [{ kind: "repertoire-failed" }, "Databases.Preparation.RepertoireReadFailed"],
     [{ kind: "no-positions" }, "Home.Prepare.NothingToTrain(Pressler)"],
     [{ kind: "practice-unreadable" }, "Databases.Preparation.PracticeDataUnreadable"],
+    [
+      { kind: "empty-repertoire", reason: "paused" },
+      "Databases.Preparation.ChaptersPaused(Fen.White)",
+    ],
+    [{ kind: "paused" }, "Databases.Preparation.TrainPaused"],
     [{ kind: "failed", error: undefined }, "Databases.LoadError.Title"],
   ])("%o says why and can be tried again or opened", async (result, text) => {
     mocks.quickPreparation.mockResolvedValue(result);

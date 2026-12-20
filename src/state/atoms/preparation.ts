@@ -25,6 +25,11 @@ export type PreparationIdentity = {
     onlineSource: { fileKey: string; playerId: number } | null;
     opponentColor: PreparationColor;
     period: PreparationPeriod;
+    /**
+     * `trainingPauseRevisionAtom` when the repertoire was read: a pause or resume since makes the
+     * stored preparation stale, so it is computed again without the paused chapters.
+     */
+    pauseRevision: number;
 };
 
 /**
@@ -50,6 +55,7 @@ export function preparationIdentityKey(identity: PreparationIdentity): string {
         online,
         identity.opponentColor,
         period,
+        String(identity.pauseRevision),
     ].join("\0");
 }
 

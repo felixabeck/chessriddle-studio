@@ -282,3 +282,93 @@ describe("the automatic period", () => {
         expect((await auto())?.kind).toBe("search-failed");
     });
 });
+
+describe("paused chapters", () => {
+    /** A chapter of the start and one later position, named by the chapter's index. */
+    const chapter = (index: number, orientation: "white" | "black" | null, paused: boolean) =>
+        ({
+            chapter: index,
+            ...(paused ? { trainingPaused: true } : {}),
+            headers: { orientation },
+            nodes: [
+                {
+                    boardState: getBoardState(START),
+                    parent: -1,
+                    san: null,
+                    path: [],
+                    halfMoves: 0,
+                    hasContinuation: true,
+                },
+                {
+                    boardState: `chapter-${index}`,
+                    parent: 0,
+                    san: "e4",
+                    path: [0],
+                    halfMoves: 1,
+                    hasContinuation: false,
+                },
+            ],
+        }) as never;
+    const searched = () => mocks.searchPositionsStats.mock.calls[0][1] as string[];
+    const file = (key: string, chapters: never[], partial = false) => ({
+        ...snapshot.files[0],
+        workspaceKey: key,
+        chapters,
+        partial,
+    });
+
+    beforeEach(() => {
+        vi.resetAllMocks();
+        mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
+        mocks.searchPositionsStats.mockResolvedValue([]);
+    });
+
+    test("are left out of the files a preparation works on, which keep their colour", async () => {
+        // The file is black by its paused majority; its unpaused chapters keep that colour, so
+        // the unoriented one stays black and only the white one matches.
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...snapshot,
+            files: [
+                file("black-file", [
+                    chapter(0, "black", true),
+                    chapter(1, "black", true),
+                    chapter(2, "white", false),
+                    chapter(3, null, false),
+                    // A white chapter that is paused: of the user's colour, yet not searched.
+                    chapter(4, "white", true),
+                    chapter(5, "black", true),
+                ]),
+                file("wholly-paused", [chapter(0, "white", true)]),
+            ],
+        });
+        // The opponent has Black, so the user's white chapters count.
+        const result = await run();
+        expect(result?.kind).toBe("ready");
+        if (result?.kind !== "ready") return;
+        expect(result.files.map((entry) => entry.workspaceKey)).toEqual(["black-file"]);
+        expect(
+            result.files[0].chapters.map((entry) => (entry as { chapter: number }).chapter),
+        ).toEqual([2, 3]);
+        // Only the unpaused white chapter's positions are searched; the unoriented one stays black.
+        expect(searched()).toContain("chapter-2");
+        expect(searched()).not.toContain("chapter-4");
+        expect(searched()).not.toContain("chapter-3");
+        // The views are built from the same chapters: the paused one has no place in them.
+        const { graph } = result.views.otb;
+        expect(graph.positions.has("chapter-2")).toBe(true);
+        expect(graph.positions.has("chapter-4")).toBe(false);
+        const { indexedRepertoireColor } = await import("@/state/repertoireIndex");
+        expect(indexedRepertoireColor(result.files[0])).toBe("black");
+    });
+
+    test("when only paused chapters match, the reason says paused, also beside a partly read file", async () => {
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...snapshot,
+            partial: true,
+            partialReason: "read-failed",
+            files: [file("white-file", [chapter(0, "white", true)]), file("unreadable", [], true)],
+        });
+        expect(await run()).toEqual({ kind: "empty-repertoire", reason: "paused" });
+        expect(mocks.searchPositionsStats).not.toHaveBeenCalled();
+    });
+});

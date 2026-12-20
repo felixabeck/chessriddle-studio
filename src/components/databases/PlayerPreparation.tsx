@@ -139,7 +139,7 @@ export default function PlayerPreparation({
   const [opening, setOpening] = useState(false);
   const openAbortRef = useRef<AbortController | null>(null);
   const [startingRun, setStartingRun] = useState(false);
-  const [trainError, setTrainError] = useState<"practice-unreadable" | null>(null);
+  const [trainError, setTrainError] = useState<"practice-unreadable" | "paused" | null>(null);
   const trainAbortRef = useRef<AbortController | null>(null);
 
   const online = useOnlineGames(player, file);
@@ -337,8 +337,8 @@ export default function PlayerPreparation({
           }),
         show: () => navigate({ to: "/" }),
       });
-      if (result.kind === "practice-unreadable") {
-        setTrainError("practice-unreadable");
+      if (result.kind === "practice-unreadable" || result.kind === "paused") {
+        setTrainError(result.kind);
       } else if (result.kind === "started") {
         notifySkippedChapters(result.skippedChapters, t);
       }
@@ -574,10 +574,16 @@ export default function PlayerPreparation({
                 ? t("Databases.Preparation.NoRepertoireFiles", {
                     defaultValue: "You have no repertoire files yet.",
                   })
-                : t("Databases.Preparation.NoColorChapters", {
-                    defaultValue: "You have no {{color}} repertoire chapters yet.",
-                    color: userColorName,
-                  })}
+                : state.reason === "paused"
+                  ? t("Databases.Preparation.ChaptersPaused", {
+                      defaultValue:
+                        "Your {{color}} repertoire chapters are paused for training. Resume them in the Library to prepare with them.",
+                      color: userColorName,
+                    })
+                  : t("Databases.Preparation.NoColorChapters", {
+                      defaultValue: "You have no {{color}} repertoire chapters yet.",
+                      color: userColorName,
+                    })}
           </Text>
           {state.reason === "no-color-chapters" && uncolored.length > 0 && (
             <Stack mt="xs">
@@ -691,6 +697,14 @@ export default function PlayerPreparation({
                     })}
                   </Text>
                 </Alert>
+              )}
+              {trainError === "paused" && (
+                <Text size="sm" c="dimmed" data-preparation-train-error="paused">
+                  {t("Databases.Preparation.TrainPaused", {
+                    defaultValue:
+                      "The chapters with these lines are paused for training. Resume them in the Library to train them.",
+                  })}
+                </Text>
               )}
             </Stack>
           </div>

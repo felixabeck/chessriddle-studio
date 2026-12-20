@@ -100,8 +100,13 @@ vi.mock("@/state/repertoireDocument", async (importOriginal) => {
 });
 vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/panels/practice/fileDeckSources")>()),
-  cardTrainingGames: (document: { workspaceKey: string }) => {
+  cardTrainingGames: (document: {
+    workspaceKey: string;
+    games: readonly { trainingPaused?: boolean }[];
+  }) => {
     const games = new Map<string, number>();
+    // A file whose chapters are paused trains none of them.
+    if (document.games.some((game) => game.trainingPaused)) return games;
     const snapshot = harness.readRepertoireIndex.mock.results.at(-1)?.value as
       | RepertoireSnapshot
       | undefined;
@@ -623,6 +628,31 @@ describe("PlayerPreparation training run", () => {
     expect(store.get(tabsAtom)).toEqual([]);
     expect(harness.navigate).not.toHaveBeenCalled();
     expect(startBtn.disabled).toBe(false);
+  });
+
+  test("when every position's chapter is paused, says so, launches nothing and opens no tab", async () => {
+    for (const workspaceKey of [keyA, keyB]) {
+      harness.documents.set(workspaceKey, {
+        status: "ready",
+        revision: "r1",
+        games: [{ trainingPaused: true }],
+        complete: true,
+        color: "black",
+        tree: null,
+        workspaceKey,
+      });
+    }
+    await renderWithOwner();
+    const startBtn = container.querySelector<HTMLButtonElement>("[data-preparation-train-start]")!;
+    await act(async () => startBtn.click());
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-preparation-train-error="paused"]')).not.toBeNull();
+    });
+    expect(container.querySelector('[data-preparation-train-error="paused"]')?.textContent).toBe(
+      "Databases.Preparation.TrainPaused",
+    );
+    expect(store.get(timedRunLaunchAtom)).toBeNull();
+    expect(store.get(tabsAtom)).toEqual([]);
   });
 
   test("when New Tab creation fails or is refused, launches nothing and reports only failures", async () => {

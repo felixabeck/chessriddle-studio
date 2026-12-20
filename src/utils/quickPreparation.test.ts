@@ -1,7 +1,12 @@
 import { createStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
-import { opponentPreparationAtom, preparationIdentityKey, timedRunLaunchAtom } from "@/state/atoms";
+import {
+    opponentPreparationAtom,
+    preparationIdentityKey,
+    timedRunLaunchAtom,
+    trainingPauseRevisionAtom,
+} from "@/state/atoms";
 import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import type { PracticeDeckValue } from "@/state/practiceStorage";
 import { defaultPreparationSettings, type PreparationOwner } from "@/state/savedPreparations";
@@ -23,6 +28,7 @@ const mocks = vi.hoisted(() => ({
     fetchBatchCounts: vi.fn(),
     readDecks: vi.fn(),
     document: vi.fn(),
+    cardTrainingGames: vi.fn(),
 }));
 vi.mock("@/utils/opponentSource", () => ({ resolveOpponent: mocks.resolveOpponent }));
 vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
@@ -48,10 +54,10 @@ vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
     currentRepertoireDocument: mocks.document,
 }));
-// Every card trains in game 0.
+// Every card trains in game 0 unless a test says otherwise.
 vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/components/panels/practice/fileDeckSources")>()),
-    cardTrainingGames: () => ({ get: () => 0 }),
+    cardTrainingGames: (document: unknown) => mocks.cardTrainingGames(document),
 }));
 
 const { quickPreparation, REFERENCE_WAIT_MS } = await import("./quickPreparation");
@@ -91,6 +97,7 @@ describe("a quick preparation", () => {
         vi.resetAllMocks();
         localStorage.clear();
         store = createStore();
+        store.set(trainingPauseRevisionAtom, 3);
         store.set(opponentPreparationAtom, null);
         store.set(savedPreparationsAtom, []);
         store.set(timedRunLaunchAtom, null);
@@ -107,7 +114,8 @@ describe("a quick preparation", () => {
             statsOfGames([{ moves: "e4 c5 Nf3 Nc6", year: 2026, count: 25 }]),
         );
         mocks.readDecks.mockResolvedValue(new Map([["file:Sicilian", deck]]));
-        mocks.document.mockResolvedValue({ status: "ready", complete: true });
+        mocks.document.mockResolvedValue({ status: "ready", complete: true, games: [] });
+        mocks.cardTrainingGames.mockReturnValue({ get: () => 0 });
     });
     afterEach(() => vi.useRealTimers());
 
@@ -144,6 +152,8 @@ describe("a quick preparation", () => {
                 onlineSource: null,
                 opponentColor: "white",
                 period: "auto",
+                // Read before the search, so a pause during it makes this result stale.
+                pauseRevision: 3,
             }),
         });
         // The reply that only fills the time is no progress.
@@ -346,6 +356,31 @@ describe("a quick preparation", () => {
             () => mocks.readDecks.mockResolvedValue(new Map()),
             { kind: "practice-unreadable" },
         ],
+        [
+            // A file whose practice data cannot be read is the cause, not the pause beside it.
+            "a paused chapter beside unreadable practice data",
+            () => {
+                mocks.document.mockResolvedValue({
+                    status: "ready",
+                    complete: true,
+                    games: [{ trainingPaused: true }],
+                });
+                mocks.readDecks.mockResolvedValue(new Map());
+            },
+            { kind: "practice-unreadable" },
+        ],
+        [
+            "positions whose chapters were paused since",
+            () => {
+                mocks.document.mockResolvedValue({
+                    status: "ready",
+                    complete: true,
+                    games: [{ trainingPaused: true }],
+                });
+                mocks.cardTrainingGames.mockReturnValue(new Map());
+            },
+            { kind: "paused" },
+        ],
     ])("%s is told, and nothing starts or is saved", async (_name, arrange, expected) => {
         arrange();
         expect(await run({ settings: { ...settings, scope: "strict" } })).toMatchObject(expected);
@@ -382,6 +417,16 @@ describe("a quick preparation", () => {
             expect(store.get(timedRunLaunchAtom)).toBeNull();
             expect(store.get(savedPreparationsAtom)).toEqual([]);
         }
+    });
+
+    test("a pause written while the opponent's games are searched makes the kept preparation stale", async () => {
+        mocks.fetchBatchStatistics.mockImplementation(async () => {
+            store.set(trainingPauseRevisionAtom, 4);
+            return statsOfGames([{ moves: "e4 c5 Nf3 Nc6", year: 2026, count: 25 }]);
+        });
+        await run();
+        const kept = store.get(opponentPreparationAtom)!;
+        expect(kept.identityKey.split("\0").at(-1)).toBe("3");
     });
 
     test("a start whose tab cannot be shown is taken back and not saved", async () => {

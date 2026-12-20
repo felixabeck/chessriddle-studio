@@ -21,6 +21,8 @@ export type PreparationStart =
     | { kind: "started"; skippedChapters: number }
     | { kind: "no-positions" }
     | { kind: "practice-unreadable" }
+    /** Nothing is left to train because the chapters that hold it are paused. */
+    | { kind: "paused" }
     /** Aborted, or the tab was refused. */
     | { kind: "cancelled" };
 
@@ -60,11 +62,13 @@ export async function startPreparationRun({
         // Each file's training games (A10), from a document read in full; without one the file's
         // chapters are left out and counted.
         const trainingGames = new Map<string, Map<string, TrainingTarget>>();
+        let paused = false;
         for (const [workspaceKey, file] of files) {
             const document = await currentRepertoireDocument(file.handle);
             signal.throwIfAborted();
             if (document.status === "ready" && document.complete) {
                 trainingGames.set(workspaceKey, cardTrainingGames(document));
+                paused ||= document.games.some((game) => game.trainingPaused);
             }
         }
         const { candidates, chapters, skippedChapters } = buildPreparationRunCandidates(
@@ -72,7 +76,9 @@ export async function startPreparationRun({
             decks,
             trainingGames,
         );
-        if (candidates.length === 0) return { kind: "practice-unreadable" };
+        if (candidates.length === 0) {
+            return { kind: skippedChapters === 0 && paused ? "paused" : "practice-unreadable" };
+        }
 
         const newTabId = await openTab();
         if (newTabId === null) return { kind: "cancelled" };

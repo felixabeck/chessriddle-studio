@@ -1,13 +1,16 @@
 import type { TFunction } from "i18next";
 import { useAtomValue, useStore } from "jotai";
-import { useEffect, useRef, useState } from "react";
-import { deckAtomFamily, fileWorkspaceAtom } from "@/state/atoms";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { deckAtomFamily, fileWorkspaceAtom, trainingPauseRevisionAtom } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
+import { currentRepertoireDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { capabilityKey } from "@/utils/pathCapabilities";
+import { filePauseState, type FilePauseState } from "@/utils/trainingPause";
 import type { FileMetadata } from "@/components/files/file";
 import { getStats } from "@/components/files/opening";
+import { trainablePositions } from "@/components/panels/practice/fileDeckSources";
 import { useDueFigures } from "@/components/panels/practice/useDueFigures";
-import type { LibraryRow } from "./libraryData";
+import { libraryFileMetadata, type LibraryRow } from "./libraryData";
 
 // Per mounted hook instance, at most four file-deck subscriptions hydrate at once across the
 // listed repertoires; each hydration runs the file's deck step (A8), so a never-opened
@@ -16,9 +19,15 @@ import type { LibraryRow } from "./libraryData";
 // failed file shows its problem state and the others continue. The effect's identity includes
 // the file workspace: a workspace change aborts the run and nothing it started is published.
 export const LIBRARY_DECK_CONCURRENCY = 4;
+// Each repertoire's document is read too, at most two at once, for the chapters whose training
+// is paused (`trainingPause.ts`); a document that cannot be read leaves its deck counted whole.
+const LIBRARY_DOCUMENT_CONCURRENCY = 2;
 type FileRow = Extract<LibraryRow, { kind: "file" }>;
 type FileDecks = Map<string, PracticeDeckValue>;
+/** Each file's document as read, `null` when it could not be read. */
+type FileDocuments = Map<string, RepertoireDocument | null>;
 const EMPTY_FILE_DECKS: FileDecks = new Map();
+const EMPTY_FILE_DOCUMENTS: FileDocuments = new Map();
 
 function deckFailed(deck: PracticeDeckValue): boolean {
     return deck.status === "read-failed" || deck.status === "write-blocked" || !!deck.error;
@@ -36,16 +45,45 @@ export function libraryRepertoires(rows: readonly LibraryRow[]): FileRow[] {
     );
 }
 
+/**
+ * The deck as automatic training sees it: without the cards only paused chapters train. The same
+ * deck while its document is unread or no chapter is paused.
+ */
+function trainableDeck(
+    deck: PracticeDeckValue,
+    document: RepertoireDocument | null | undefined,
+): PracticeDeckValue {
+    if (!document || !deckCountable(deck)) return deck;
+    const positions = trainablePositions(document, deck.positions);
+    return positions.length === deck.positions.length ? deck : { ...deck, positions };
+}
+
+/**
+ * Each repertoire's due count, from decks already reduced by `trainableDeck`. With `pauses` a
+ * file whose pause state is not known yet has no count; without, every deck counts.
+ */
 export function projectLibraryDueCounts(
     repertoires: readonly FileRow[],
     decks: ReadonlyMap<string, PracticeDeckValue>,
     pending: boolean,
+    pauses?: ReadonlyMap<string, FilePauseState>,
 ) {
     const rows = repertoires.map((file) => {
         const deck = decks.get(file.key);
         const failed = deck !== undefined && deckFailed(deck);
-        const stats = deck && !failed && deckCountable(deck) ? getStats(deck.positions) : null;
-        return { file, count: stats ? stats.due : null, nextDue: stats?.nextDue ?? null, failed };
+        const pauseState: FilePauseState | undefined = pauses?.get(file.key);
+        const documentSettled = !pauses || pauseState !== undefined;
+        const stats =
+            deck && documentSettled && !failed && deckCountable(deck)
+                ? getStats(deck.positions)
+                : null;
+        return {
+            file,
+            count: stats ? stats.due : null,
+            nextDue: stats?.nextDue ?? null,
+            failed,
+            pauseState: pauseState ?? ("unknown" as const),
+        };
     });
     return {
         rows,
@@ -87,27 +125,58 @@ export function dueTotalLabel(t: TFunction, positions: number, repertoires: numb
 export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
     const store = useStore();
     const workspace = useAtomValue(fileWorkspaceAtom);
+    const pauseRevision = useAtomValue(trainingPauseRevisionAtom);
     const repertoires = libraryRepertoires(libraryRows);
     const identity = JSON.stringify([
         workspace ? capabilityKey(workspace) : "",
         repertoires.map((row) => row.key).sort(),
+        pauseRevision,
     ]);
     const inputs = useRef(repertoires);
     inputs.current = repertoires;
-    const [state, setState] = useState<{ identity: string; decks: FileDecks; pending: boolean }>();
+    const [state, setState] = useState<{
+        identity: string;
+        decks: FileDecks;
+        documents: FileDocuments;
+        pending: boolean;
+    }>();
     useEffect(() => {
         const controller = new AbortController();
         const queue = [...new Set(inputs.current.map((row) => row.key))];
+        const documentQueue = [...new Map(inputs.current.map((row) => [row.key, row])).values()];
         const decks: FileDecks = new Map();
+        const documents: FileDocuments = new Map();
         const cleanups: (() => void)[] = [];
         let hydrating = 0;
+        let reading = 0;
         const publish = () => {
             if (controller.signal.aborted) return;
             setState({
                 identity,
                 decks: new Map(decks),
-                pending: queue.length > 0 || hydrating > 0,
+                documents: new Map(documents),
+                pending:
+                    queue.length > 0 || hydrating > 0 || documentQueue.length > 0 || reading > 0,
             });
+        };
+        const readDocuments = () => {
+            while (
+                !controller.signal.aborted &&
+                reading < LIBRARY_DOCUMENT_CONCURRENCY &&
+                documentQueue.length
+            ) {
+                const row = documentQueue.shift()!;
+                reading++;
+                void currentRepertoireDocument(libraryFileMetadata(row.file).handle)
+                    .catch(() => null)
+                    .then((document) => {
+                        if (controller.signal.aborted) return;
+                        reading--;
+                        documents.set(row.key, document);
+                        publish();
+                        readDocuments();
+                    });
+            }
         };
         const pump = () => {
             while (
@@ -135,6 +204,7 @@ export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
             }
         };
         pump();
+        readDocuments();
         publish();
         return () => {
             controller.abort();
@@ -142,11 +212,21 @@ export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
             cleanups.forEach((cleanup) => cleanup());
         };
     }, [store, identity]);
-    const decks = state?.identity === identity ? state.decks : EMPTY_FILE_DECKS;
-    const pending = state?.identity === identity ? state.pending : true;
+    const current = state?.identity === identity ? state : undefined;
+    const rawDecks = current?.decks ?? EMPTY_FILE_DECKS;
+    const documents = current?.documents ?? EMPTY_FILE_DOCUMENTS;
+    const pending = current?.pending ?? true;
+    const { decks, pauses } = useMemo(() => {
+        const reduced: FileDecks = new Map();
+        for (const [key, deck] of rawDecks)
+            reduced.set(key, trainableDeck(deck, documents.get(key)));
+        const states = new Map<string, FilePauseState>();
+        for (const [key, document] of documents) states.set(key, filePauseState(document));
+        return { decks: reduced, pauses: states };
+    }, [rawDecks, documents]);
     // Which cards are due, counted again once the next one falls due.
     const result = useDueFigures(
-        () => projectLibraryDueCounts(repertoires, decks, pending),
+        () => projectLibraryDueCounts(repertoires, decks, pending, pauses),
         (counts) => counts.nextDue,
         identity,
     );

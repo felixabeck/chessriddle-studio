@@ -19,6 +19,7 @@ import {
   tabFamily,
   tabPreparationViewFamily,
   tabsAtom,
+  trainingPauseRevisionAtom,
 } from "@/state/atoms";
 import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { createTreeStore } from "@/state/store/tree";
@@ -340,6 +341,34 @@ describe("PlayerPreparation", () => {
     await vi.waitFor(() => {
       expect(container.querySelector("[data-preparation-lines]")).not.toBeNull();
     });
+    expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
+  });
+
+  test("a preparation is computed again once a chapter is paused or resumed, and says when all are paused", async () => {
+    mocks.readRepertoireIndex.mockReturnValue(makeSnapshot());
+    await renderTab();
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-preparation-lines]")).not.toBeNull();
+    });
+    expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
+
+    // The only chapter of the user's colour is paused.
+    const [file] = makeSnapshot().files;
+    mocks.readRepertoireIndex.mockReturnValue(
+      makeSnapshot({
+        files: [{ ...file, chapters: [{ ...file.chapters[0], trainingPaused: true }] }],
+      }),
+    );
+    await act(async () => store.set(trainingPauseRevisionAtom, (count) => count + 1));
+    await vi.waitFor(() => {
+      expect(
+        container.querySelector('[data-preparation-empty-repertoire="paused"]'),
+      ).not.toBeNull();
+    });
+    expect(
+      container.querySelector('[data-preparation-empty-repertoire="paused"]')?.textContent,
+    ).toContain("Databases.Preparation.ChaptersPaused");
+    expect(container.querySelector("[data-preparation-lines]")).toBeNull();
     expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
   });
 

@@ -18,6 +18,7 @@ import {
     isTreeTab,
     type Tab,
 } from "@/utils/tabs";
+import { filePauseState } from "@/utils/trainingPause";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 
 /**
@@ -186,13 +187,16 @@ type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
  * Each card's training target (A10, C6): `"tree"` for a card of the merged tree under the
  * repertoire's colour, trained in the tree tab; else the first usable game of the file, in file
  * order, in which the position is a card under that game's colour and Start. A card no game on
- * disk asks has none.
+ * disk asks has none. A paused game (`[Training "paused"]`) is no target, and while any game is
+ * paused no card goes to the merged tree, which would also ask the paused game's moves.
  */
 export function cardTrainingGames(document: ReadyDocument): Map<string, TrainingTarget> {
     const games = new Map<string, TrainingTarget>();
-    for (const boardState of mergedTreeCardKeys(document) ?? []) games.set(boardState, "tree");
+    if (!document.games.some((game) => game.trainingPaused)) {
+        for (const boardState of mergedTreeCardKeys(document) ?? []) games.set(boardState, "tree");
+    }
     for (const game of document.games) {
-        if (!game.usable || !game.tree) continue;
+        if (!game.usable || !game.tree || game.trainingPaused) continue;
         const cards = buildFromSources([
             { root: game.tree.root, color: game.color, start: game.start, stable: true },
         ]);
@@ -202,6 +206,21 @@ export function cardTrainingGames(document: ReadyDocument): Map<string, Training
         }
     }
     return games;
+}
+
+/**
+ * The deck positions automatic training offers (Train openings, due counts): with a chapter
+ * paused only the cards an unpaused chapter trains, so a position an unpaused chapter shares
+ * stays; every position while no chapter is paused or the pause cannot be read.
+ */
+export function trainablePositions(
+    document: RepertoireDocument | null | undefined,
+    positions: Position[],
+): Position[] {
+    const pause = filePauseState(document);
+    if (pause === "none" || pause === "unknown" || document?.status !== "ready") return positions;
+    const targets = cardTrainingGames(document);
+    return positions.filter((position) => targets.has(getBoardState(position.fen)));
 }
 
 /** The merged tree's own cards (user to move), by board state. Null without a merged tree. */
