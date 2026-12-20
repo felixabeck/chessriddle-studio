@@ -35654,3 +35654,21 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Proof:** with a warm cache, add a catalogue file and its locale, then run `pnpm exec vitest run src/components/settings/SettingsPage.test.tsx`: it fails before the fix and passes after it.
 * **Handled 2026-12-20 (5e38fe494):** the cause was narrower than the cache key. Vitest already refuses to cache a module whose raw source contains `import.meta.glob(`, but its substring check misses the TypeScript form `import.meta.glob<T>(` used by `src/tests/catalogues.ts` and ten test files. `createVitestCacheKeyPlugin` now returns `false` (Vitest's bail-out) for any module mentioning `import.meta.glob`. Regression test in `scripts/vite-worker-budget.test.mjs`. Proof on a real warm cache: with an extra `src/translation/xx-XX.json`, `SettingsPage.test.tsx` sees the new catalogue with the fix and stays stale-green without it. Rejected: hashing the glob's expanded file names into the key — it would have to resolve every glob pattern itself, where the bail-out matches Vitest's own policy for exactly this case.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1bf114952e1ff321e6046e8a4982826c58d8192234a5abf718ac8b5df99837d5","header_sha256":"bff0fdb9ba7842bf09fa16f21f4113346101787fc5b80ef024e2e730863381aa","header_status":"handled","input_sha256":"8e021a657545fedf2546efe027ddb73eb8b3e6abee6405dc1a317bebd82cab2a","kind":"mutation-receipt","operation":"99b6a7d581c294aa068e08a72deeaf6b5885c782ed341991e2dd16445656d499","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-05"],"target":"f-20261220-05","v":1} -->
+
+---
+
+## 2026-12-20 — filed through the inbox spool
+
+### coach-board-ways.png at 320 px differs on a byte-identical bundle
+
+* **ID:** f-20261220-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** f0bac05b-3cc1-4b53-9fd4-2ba9ab193f85
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), 2026-12-20, drain session for f-20261220-05 after its push
+* **CI run:** 50630458442 (head 847e71a3f, job `e2e (1/3)`, first red; the previous run 50627673193 on 7ff9e01b2 was green)
+* **Where:** `e2e/coach-board.spec.ts:1076` ("a long answer offers the way back to its question (f-20261215-20)"), project `coach-board-320`, snapshot `coach-board-ways-coach-board-320.png`
+* **Failure scenario:** a push whose bundle is unchanged turns `e2e (1/3)` red, which refuses every later push on master until it is owned and green again.
+* **Defect:** observed 2026-12-20: the screenshot was stable twice and differed by 3025 pixels (ratio 0.03) both times. The range 7ff9e01b2..847e71a3f changes only Vitest's cache-key plugin and a script test; `dist/` built with the old and the new `vite.config.ts` hashes identically (sha256 over every file, d900eb68…). So the snapshot state depends on something other than the shipped code, most likely where `readFrom(transcript, "First 6:")` leaves the transcript scrolled at 320 px.
+* **Next step:** reproduce with `node scripts/run-e2e-container.mjs -- --project=coach-board-320 --repeat-each=20 --grep "way back to its question"` and compare the diff image of run 50630458442's `frontend-browser-audit-1` artifact; pin the scroll position before the screenshot.
+* **Proof:** the repeat run above passes 20 of 20, and `e2e (1/3)` of the repair push is green.
+* **Repair owner:** f0bac05b-3cc1-4b53-9fd4-2ba9ab193f85 on tuxedo-felix, 2026-12-20T14:15:00Z
