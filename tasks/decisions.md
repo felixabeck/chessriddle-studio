@@ -21914,3 +21914,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The PGN travels with Library sync and survives rename, move and type edits; Studio keeps unknown tags on save. Reversal path: read a second source (a sidecar field) beside the tag and migrate the tags.
 * **Decided by:** Claude Code (Opus 5.5), build run, 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"2630a3363537897a72785b94778d44bbf5ccc2acfc126226a400ee349e361c8e","input_sha256":"c209450a5b1d7e84fb1b5a430804c0242d7d729396dd9de83bd262726066a2a4","kind":"mutation-receipt","operation":"3aa2d8f07d0780ec3b48de7a6e31656cae5421c6f3e2c2464910c7d4bfa586e3","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-21"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-22 — Which total bundle ceiling does the training pause's skipping ship with?
+
+* **Question:** Leaving paused chapters out of Train openings, the due counts, opponent preparation and the Coach overview (its reads of each repertoire's document, the paused texts and 2 new strings in each of the 20 catalogues) exceeds the total ceiling.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Total 5,099,000 B; Entry stays 762,000 B and largest lazy 800,000 B. Base `d4e6ec091`, built in a detached worktree: 760,740 B Entry, 798,415 B largest lazy (`src/routes/index.lazy.tsx`), 5,091,332 B total; candidate: 761,072 B Entry, 798,972 B largest lazy, 5,094,364 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +332 B Entry, +557 B largest lazy, +3,032 B total; no library was added. This replaces the total ceiling of d-20261220-18.
+* **Rejected:** Loading the pause reading on demand: the due counts on the New Tab need it at once, and it is a few hundred bytes of code; most of the growth is the native command's generated binding and the strings.
+* **Reason:** Margins after the change: Entry 928 B, largest lazy 1,028 B, total 4,636 B. Reversal path: restore 5,094,000 B once a smaller production build fits it.
+* **Decided by:** Claude Code (Opus 5.5), build run, 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d846fd44cd465c9a2cc5c3cb554bbeaec07f7a12f4c56e9e2a9685a2f8c2f5e6","input_sha256":"90917b8aca7d37c2af20ace395a83e334441c4c841556cd80b530b590c1dde7b","kind":"mutation-receipt","operation":"f2eb9e35f5f46cbb02fd7b267ed3e171011f7c11648b957f7e7873168f5af94d","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-22"],"target":"decisions-ledger","v":1} -->
