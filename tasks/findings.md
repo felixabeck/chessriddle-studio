@@ -35602,3 +35602,19 @@ Handled 2026-12-20 in cc327e4ae. Mantine's `useFocusTrap` scheduled its focus in
 
 Handled 2026-12-20 in 37abf2b35 (Claude Opus 5.5, agy lenses). `patches/@mantine__hooks@8.3.14.patch` ends a drag in the document's capture phase, before RangeSlider forgets the held handle. Proof: `src/components/common/EloRangeSlider.test.tsx` moves and releases within one frame by mouse and by finger, red before (2900 instead of 2000), green after.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"66b90b2fafaa9b2dd8e3c7b5710eb5fc9ed02799a4c8f82203c25f42f758730a","header_sha256":"74cefe4b869cf0cd73b620e87fd1f840cfb91bbf1dace85066424f3698d1afb9","header_status":"handled","input_sha256":"7e062331a8c298a1c225a0cfdb106c4620b90e5125425402dafa3967d724f294","kind":"mutation-receipt","operation":"b8e4f196b08d6abce8409c8bacc68760b3d8f34bdfeb7dcca25c2bed7f081ea8","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-02"],"target":"f-20261220-02","v":1} -->
+
+---
+
+## 2026-12-20 — filed through the inbox spool
+
+### Scheduled Mutation run 50601230729: tree-path red with eight survivors in locatePositionAt
+
+* **ID:** f-20261220-03 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5) 2026-12-20, `pnpm ci:remote:check` before the push of the three languages
+* **CI run:** 50601230729 (head 2e366764c, job `frontend-mutation (tree-path)`)
+* **Where:** `src/utils/treeReducer.ts`, `locatePositionAt`, added in 4263d55ae
+* **Failure scenario:** the job ended at 98.70 under its threshold of 100, and `pnpm ci:remote:check` refuses every code push without an owner for this red.
+* **Defect:** the function builds a main line path to prefer the main line's node, but `treeIterator` already visits the whole main line before any variation, and the half-move check already excludes a position before the root. The eight surviving mutations change code that cannot change a result.
+* **Next step:** remove the path and the depth check, and pin the main line preference with a test.
+* **Proof:** the simplified function keeps its callers' tests green, and the next scheduled `tree-path` job is green.
