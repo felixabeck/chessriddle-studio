@@ -3556,6 +3556,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "Bekleyen soru en fazla {{max}} resim taşıyabilir. Önce ↑ ile düzenleyin.",
     "PersonalCoach.WritingGameComments": "Oyuna yorum yazıyor…",
     "PersonalCoach.WritingGameDetails": "Oyunların güncelleniyor…",
+    "PersonalCoach.WritingRepertoire": "Repertuvarın güncelleniyor…",
     "PersonalCoach.WritingGameNote": "Oyun notunu yazıyor…",
     "PgnInput.Comments": "Yorumlar",
     "PgnInput.Editor": "PGN düzenleyicisi",

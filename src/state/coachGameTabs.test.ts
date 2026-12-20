@@ -125,21 +125,15 @@ describe("busy games", () => {
         ]);
     });
 
-    test("a tree tab with unsaved changes makes every game of its file busy", () => {
+    test("a tree tab with unsaved changes makes its whole file busy, however large", () => {
         const tree: Tab = {
             value: tabId(),
             name: "Repertoire",
             type: "analysis",
-            gameOrigin: { kind: "repertoireTree", file },
+            gameOrigin: { kind: "repertoireTree", file: { ...file, numGames: MAX_BUSY_GAMES * 3 } },
         };
         loaded(tree, game(oldStamp, "", true));
-        expect(busyGames([tree])).toEqual(
-            [0, 1, 2].map((gameNumber) => ({
-                kind: "file",
-                file: handle,
-                gameNumber,
-            })),
-        );
+        expect(busyGames([tree])).toEqual([{ kind: "wholeFile", file: handle }]);
     });
 
     test("a Coach write to one game sends the file's verified tree tab to be checked", async () => {

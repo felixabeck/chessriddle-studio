@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
     attachConsole: vi.fn(),
     useConversionProgress: vi.fn(),
     useLibrarySyncWrites: vi.fn(),
+    useLibraryListingCache: vi.fn(),
     useCoachGameChanges: vi.fn(),
     useDatabaseContentValidation: vi.fn(),
     useDocumentLanguage: vi.fn(),
@@ -114,6 +115,9 @@ vi.mock("@/components/ErrorComponent", () => ({ default: () => null }));
 vi.mock("@/styles/ThemeVariantSync", () => ({ default: mocks.themeVariantSync }));
 vi.mock("@/hooks/useCoachGameChanges", () => ({
   useCoachGameChanges: mocks.useCoachGameChanges,
+}));
+vi.mock("@/state/libraryListingCache", () => ({
+  useLibraryListingCache: mocks.useLibraryListingCache,
 }));
 vi.mock("@/hooks/useLibrarySyncWrites", () => ({
   useLibrarySyncWrites: mocks.useLibrarySyncWrites,
@@ -212,6 +216,7 @@ beforeEach(() => {
   mocks.createAppTheme.mockReset().mockReturnValue({});
   mocks.useConversionProgress.mockReset();
   mocks.useLibrarySyncWrites.mockReset();
+  mocks.useLibraryListingCache.mockReset();
   mocks.useCoachGameChanges.mockReset();
   mocks.useDatabaseContentValidation.mockReset();
   mocks.useDocumentLanguage.mockReset();
@@ -896,6 +901,7 @@ describe("App", () => {
 
     expect(mocks.useConversionProgress).toHaveBeenCalled();
     expect(mocks.useLibrarySyncWrites).toHaveBeenCalled();
+    expect(mocks.useLibraryListingCache).toHaveBeenCalled();
     expect(mocks.useCoachGameChanges).toHaveBeenCalled();
     expect(mocks.sessionPersistenceNotice).toHaveBeenCalled();
     expect(mocks.automaticStockfishNotice).toHaveBeenCalled();

@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
-    personal::PersonalActivity,
+    personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{resolve_position, LookupFailure, LookupList},
     personal_games::{date_key, search_text, DEFAULT_FOUND_GAMES},
     personal_tools::{bound_tool_result, coded_error_result, error_result},
@@ -123,6 +123,14 @@ pub(crate) enum PersonalToolCall {
     /// turn itself, never by the model.
     #[serde(rename_all = "camelCase")]
     RepertoireLinks { codes: Vec<String> },
+    /// Creates a repertoire file in the Library's root (`d-20261220-20`). Native code built and
+    /// checked its chapters; `pgn` is the whole file.
+    #[serde(rename_all = "camelCase")]
+    CreateRepertoire {
+        name: String,
+        color: PersonalColor,
+        pgn: String,
+    },
 }
 
 /// Emitted to the window that started the turn.
@@ -154,6 +162,10 @@ pub(crate) enum PersonalToolErrorCode {
     // Every repertoire chapter that would answer is paused for training.
     RepertoirePaused,
     ReviewsUnavailable,
+    /// A file of that name is there already; nothing was created.
+    NameTaken,
+    /// The window started the work but could not confirm it.
+    Unconfirmed,
 }
 
 /// The renderer's answer to one call.
@@ -298,14 +310,23 @@ impl ToolRequests {
     pub(crate) fn pending_calls(&self) -> Vec<(String, String)> {
         self.lock().keys().cloned().collect()
     }
+
+    /// Drops every waiting call without an answer, as if its answer was lost.
+    #[cfg(test)]
+    pub(crate) fn lose_answers(&self) {
+        self.lock().clear();
+    }
 }
 
 /// Why a call got no answer from the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BridgeFailure {
+    /// The window was never asked.
     Unavailable,
     TooSlow,
     Cancelled,
+    /// The window was asked, and its answer was lost on the way back.
+    Lost,
 }
 
 /// How a turn asks the window for a renderer-served tool: the window in the app, a double in
@@ -392,7 +413,7 @@ impl<R: tauri::Runtime> PersonalToolBridge for WindowToolBridge<R> {
             return Err(BridgeFailure::Unavailable);
         }
         tokio::select! {
-            answer = receiver => answer.map_err(|_| BridgeFailure::Unavailable),
+            answer = receiver => answer.map_err(|_| BridgeFailure::Lost),
             () = tokio::time::sleep(self.deadline) => {
                 self.cancel(&call);
                 log::warn!(
@@ -596,6 +617,14 @@ fn error_code_result(code: PersonalToolErrorCode) -> String {
             "reviewsUnavailable",
             "Studio's store of reviews cannot be read right now. Nothing was requested.",
         ),
+        PersonalToolErrorCode::NameTaken => coded_error_result(
+            "nameTaken",
+            "A file of this name is there already; nothing was created.",
+        ),
+        PersonalToolErrorCode::Unconfirmed => coded_error_result(
+            "unconfirmed",
+            "Studio started this but could not confirm it. Look it up before trying again.",
+        ),
     }
 }
 
@@ -654,6 +683,8 @@ impl<'a> BridgeTools<'a> {
             Err(BridgeFailure::Unavailable) => {
                 Ok(error_code_result(PersonalToolErrorCode::Unavailable))
             }
+            // The window was asked: what it did is not known.
+            Err(BridgeFailure::Lost) => Ok(error_code_result(PersonalToolErrorCode::Unconfirmed)),
             Err(BridgeFailure::TooSlow) => Ok(error_code_result(PersonalToolErrorCode::TooSlow)),
             Err(BridgeFailure::Cancelled) => Err(CoachError::Cancelled),
         })
@@ -799,6 +830,9 @@ fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
         PersonalToolCall::PracticeResults { .. } => PersonalActivity::reading_practice(),
         PersonalToolCall::UnreviewedGames { .. } | PersonalToolCall::RequestReviews { .. } => {
             PersonalActivity::finding_games()
+        }
+        PersonalToolCall::CreateRepertoire { .. } => {
+            PersonalActivity::with_text(PersonalActivitySource::WritingRepertoire, None)
         }
     }
 }

@@ -45,6 +45,7 @@ pub(crate) use content_validation::{
 pub(crate) const TEST_DATABASE_VERSION: &str = migrations::CURRENT_DATABASE_VERSION;
 pub(crate) mod coach_game_details;
 pub(crate) mod coach_game_write;
+pub(crate) mod coach_repertoire;
 pub(crate) mod encoding;
 mod event_editions;
 mod event_summaries;

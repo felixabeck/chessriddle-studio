@@ -43,7 +43,7 @@ use crate::{
             commit_write, prepare_write, read_game_for_edit, restore_game, CoachGameRef,
             GameForEdit, GameLocation, PreparedWrite, ReadOutcome, RestoreOutcome, RestoreTarget,
         },
-        InsertedDbGame,
+        coach_repertoire::{append_chapter, read_chapters, FileChapters},
     },
     error::Error,
     infra::path_authority::{DatabaseHandle, FileWorkspaceHandle},
@@ -105,13 +105,19 @@ pub(crate) trait CoachGameStore: Send + Sync {
         database: &DatabaseHandle,
         token: &CancellationToken,
     ) -> Result<bool, Error>;
-    /// Adds one game to a plain database.
+    /// Adds one game: to a plain database, or after the last game of a Library file.
     async fn create(
         &self,
-        database: DatabaseHandle,
+        place: &NewGamePlace,
         pgn: String,
         token: &CancellationToken,
-    ) -> Result<InsertedDbGame, Error>;
+    ) -> Result<CreatedGame, Error>;
+    /// What a repertoire file's chapters are called and start from.
+    async fn chapters(
+        &self,
+        file: &FileWorkspaceHandle,
+        token: &CancellationToken,
+    ) -> Result<FileChapters, Error>;
     async fn commit(
         &self,
         write: &PreparedWrite,
@@ -176,11 +182,46 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
 
     async fn create(
         &self,
-        database: DatabaseHandle,
+        place: &NewGamePlace,
         pgn: String,
         token: &CancellationToken,
-    ) -> Result<InsertedDbGame, Error> {
-        insert_game(&self.state, database, pgn, token).await
+    ) -> Result<CreatedGame, Error> {
+        match place {
+            NewGamePlace::Database { database, .. } => {
+                let game = insert_game(&self.state, database.clone(), pgn, token).await?;
+                Ok(CreatedGame {
+                    location: GameLocation::Plain {
+                        database: database.clone(),
+                        game_id: game.id,
+                    },
+                    stamp: Some(game.stamp),
+                })
+            }
+            NewGamePlace::File {
+                file,
+                ordinal,
+                revision,
+            } => {
+                let stamp =
+                    append_chapter(&self.state, file, *ordinal, revision.clone(), pgn, token)
+                        .await?;
+                Ok(CreatedGame {
+                    location: GameLocation::File {
+                        file: file.clone(),
+                        ordinal: *ordinal,
+                    },
+                    stamp,
+                })
+            }
+        }
+    }
+
+    async fn chapters(
+        &self,
+        file: &FileWorkspaceHandle,
+        token: &CancellationToken,
+    ) -> Result<FileChapters, Error> {
+        read_chapters(&self.state, file, token).await
     }
 
     async fn commit(
@@ -253,6 +294,13 @@ pub(crate) enum KeptGame {
     /// A game the Coach created; the undo deletes it.
     #[serde(rename_all = "camelCase")]
     Created { game_id: i32 },
+    /// A chapter the Coach added at the end of a Library file; the undo deletes it while it is
+    /// the file's last.
+    #[serde(rename_all = "camelCase")]
+    Chapter {
+        file: FileWorkspaceHandle,
+        ordinal: i32,
+    },
 }
 
 /// The source key of a database among the turn's sources.
@@ -276,6 +324,15 @@ pub(crate) enum GameEdit {
 impl GameEdit {
     fn kind(&self) -> CoachChangeKind {
         match self {
+            // Lines added from a chapter's start are a change of the repertoire.
+            Self::Comments(operations)
+                if !operations.is_empty()
+                    && operations
+                        .iter()
+                        .all(|operation| matches!(operation, CommentOperation::AddLine { .. })) =>
+            {
+                CoachChangeKind::Repertoire
+            }
             Self::Comments(_) => CoachChangeKind::GameComment,
             Self::Details(_) => CoachChangeKind::Game,
         }
@@ -329,10 +386,23 @@ pub(crate) enum BusyGameInput {
         #[specta(optional)]
         stamp: Option<String>,
     },
+    /// A tab showing a whole file, such as a repertoire's tree: every game of the file, and a
+    /// chapter added to it, wait.
+    #[serde(rename_all = "camelCase")]
+    WholeFile { file: FileWorkspaceHandle },
 }
 
 /// The most busy games a turn names.
 pub(crate) const MAX_BUSY_GAMES: usize = 64;
+
+/// Whether any tab with unsaved work shows a game of `file`: a chapter added to the file waits
+/// for it, as a save of that tab would meet a changed file.
+fn file_is_busy(busy: &[BusyGameInput], file: &FileWorkspaceHandle) -> bool {
+    busy.iter().any(|game| match game {
+        BusyGameInput::Database { .. } => false,
+        BusyGameInput::File { file: at, .. } | BusyGameInput::WholeFile { file: at } => at == file,
+    })
+}
 
 pub(super) fn is_busy(busy: &[BusyGameInput], location: &GameLocation, stamp: &str) -> bool {
     busy.iter().any(|game| match game {
@@ -347,6 +417,7 @@ pub(super) fn is_busy(busy: &[BusyGameInput], location: &GameLocation, stamp: &s
         } => location.file().is_some_and(|(at, ordinal)| {
             (file == at && *game_number == ordinal) || busy_stamp.as_deref() == Some(stamp)
         }),
+        BusyGameInput::WholeFile { file } => location.file().is_some_and(|(at, _)| file == at),
     })
 }
 
@@ -588,13 +659,37 @@ async fn void_record(notebook: &Arc<NotebookStore>, change_id: String) {
     }
 }
 
-/// A game the Coach creates in a plain database.
+/// Where a game the Coach creates goes.
+#[derive(Clone, Debug)]
+pub(crate) enum NewGamePlace {
+    /// A plain database, with its source key in the turn.
+    Database {
+        database: DatabaseHandle,
+        source_key: String,
+    },
+    /// After the last game of a Library file: `ordinal` is the place after it and `revision` the
+    /// file as it was read, so a file changed since is not written.
+    File {
+        file: FileWorkspaceHandle,
+        ordinal: i32,
+        revision: String,
+    },
+}
+
+/// A game the store added, with its stamp when the write could tell it.
+#[derive(Clone, Debug)]
+pub(crate) struct CreatedGame {
+    pub location: GameLocation,
+    pub stamp: Option<String>,
+}
+
+/// A game the Coach creates.
 pub(crate) struct GameCreation<'a> {
     pub turn_id: &'a str,
-    pub database: DatabaseHandle,
-    pub source_key: &'a str,
+    pub place: NewGamePlace,
     pub title: String,
     pub pgn: String,
+    pub busy: &'a [BusyGameInput],
 }
 
 /// What creating one game came to.
@@ -602,15 +697,17 @@ pub(crate) struct GameCreation<'a> {
 pub(crate) enum GameCreateOutcome {
     Created {
         change_id: String,
-        game_id: i32,
+        location: GameLocation,
+        /// `false` when the game is stored but its record could not be completed.
         undoable: bool,
     },
-    /// The game may have been added; the change cannot be undone, because its id is not known.
+    /// The game may have been added; the change cannot be undone, because where it went is not
+    /// known.
     Unconfirmed,
     Refused(String),
 }
 
-/// Adds one game: record, insert, complete the record with the id and the stamp. The same game
+/// Adds one game: record, write, complete the record with the place and the stamp. The same game
 /// twice in one turn is refused.
 pub(crate) async fn create_stored_game(
     store: &dyn CoachGameStore,
@@ -619,34 +716,51 @@ pub(crate) async fn create_stored_game(
     token: &CancellationToken,
 ) -> Result<GameCreateOutcome, GameWriteFailure> {
     let refused = |text: &str| Ok(GameCreateOutcome::Refused(text.to_owned()));
-    let unreadable = "The database could not be read; nothing was created.";
-    match store.is_linked(&creation.database, token).await {
-        Ok(false) => {}
-        Ok(true) => {
-            return refused(
-                "This database is linked to PGN files, whose games Studio reads from there; name \
-                 another database.",
-            )
+    let (source, entry_source) = match &creation.place {
+        NewGamePlace::Database {
+            database,
+            source_key,
+        } => {
+            match store.is_linked(database, token).await {
+                Ok(false) => {}
+                Ok(true) => {
+                    return refused(
+                        "This database is linked to PGN files, whose games Studio reads from \
+                         there; name another database.",
+                    )
+                }
+                Err(Error::Cancellation) => return Err(GameWriteFailure::Cancelled),
+                Err(error) => {
+                    log::warn!(
+                        "personal_coach: a database could not be read for a new game \
+                         (turn_id={}): {}",
+                        creation.turn_id,
+                        error.diagnostic()
+                    );
+                    return refused("The database could not be read; nothing was created.");
+                }
+            }
+            (source_key.clone(), source_key.clone())
         }
-        Err(Error::Cancellation) => return Err(GameWriteFailure::Cancelled),
-        Err(error) => {
-            log::warn!(
-                "personal_coach: a database could not be read for a new game (turn_id={}): {}",
-                creation.turn_id,
-                error.diagnostic()
-            );
-            return refused(unreadable);
+        NewGamePlace::File { file, .. } => {
+            if file_is_busy(creation.busy, file) {
+                return refused(
+                    "The file is open in a tab with unsaved changes; ask the player to save or \
+                     close it first. Nothing was added.",
+                );
+            }
+            ("file".to_owned(), format!("file:{}", file.path_ref().id))
         }
-    }
+    };
+    let kind = match creation.place {
+        NewGamePlace::Database { .. } => CoachChangeKind::Game,
+        NewGamePlace::File { .. } => CoachChangeKind::Repertoire,
+    };
     let record = CoachGameRecord {
         turn_id: creation.turn_id.to_owned(),
         action: CoachChangeAction::Written,
-        kind: CoachChangeKind::Game,
-        entry_id: format!(
-            "{}#new:{}",
-            creation.source_key,
-            game_stamp(creation.pgn.as_bytes())
-        ),
+        kind,
+        entry_id: format!("{entry_source}#new:{}", game_stamp(creation.pgn.as_bytes())),
         title: creation.title,
         previous_game: None,
     };
@@ -659,46 +773,66 @@ pub(crate) async fn create_stored_game(
         Err(NotebookError::Cancelled) => return Err(GameWriteFailure::Cancelled),
         Err(error) => return Err(GameWriteFailure::Notebook(error)),
     };
-    let database = creation.database;
-    match store.create(database.clone(), creation.pgn, token).await {
-        Ok(game) => {
-            store.changed(&GameLocation::Plain {
-                database,
-                game_id: game.id,
-            });
-            let previous = PreviousGame {
-                source: creation.source_key.to_owned(),
-                game: KeptGame::Created { game_id: game.id },
-                previous_stamp: String::new(),
-                written_stamp: game.stamp,
-                previous: String::new(),
+    match store.create(&creation.place, creation.pgn, token).await {
+        Ok(created) => {
+            store.changed(&created.location);
+            let kept = match &created.location {
+                GameLocation::Plain { game_id, .. } => {
+                    Some(KeptGame::Created { game_id: *game_id })
+                }
+                GameLocation::File { file, ordinal } => Some(KeptGame::Chapter {
+                    file: file.clone(),
+                    ordinal: *ordinal,
+                }),
+                GameLocation::Linked { .. } => None,
+            };
+            // Without the stamp the undo could not tell the game from one changed since.
+            let undoable = match (kept, created.stamp) {
+                (Some(game), Some(written_stamp)) => {
+                    let previous = PreviousGame {
+                        source,
+                        game,
+                        previous_stamp: String::new(),
+                        written_stamp,
+                        previous: String::new(),
+                    };
+                    complete_record(notebook, &change_id, &previous).await
+                }
+                _ => false,
             };
             Ok(GameCreateOutcome::Created {
-                undoable: complete_record(notebook, &change_id, &previous).await,
                 change_id,
-                game_id: game.id,
+                location: created.location,
+                undoable,
             })
         }
         Err(error) if installed_nothing(&error) || matches!(error, Error::NoMovesFound) => {
             void_record(notebook, change_id).await;
-            if matches!(error, Error::Cancellation) {
-                return Err(GameWriteFailure::Cancelled);
+            match error {
+                Error::Cancellation => return Err(GameWriteFailure::Cancelled),
+                Error::StaleGame => return refused(STALE),
+                _ => {}
             }
             log::warn!(
-                "personal_coach: a game could not be created (turn_id={}, source={}): {}",
+                "personal_coach: a game could not be created (turn_id={}, source={source}): {}",
                 creation.turn_id,
-                creation.source_key,
                 error.diagnostic()
             );
             refused("The game could not be created; nothing was changed.")
         }
         Err(error) => {
             log::warn!(
-                "personal_coach: a new game is unconfirmed (turn_id={}, source={}): {}",
+                "personal_coach: a new game is unconfirmed (turn_id={}, source={source}): {}",
                 creation.turn_id,
-                creation.source_key,
                 error.diagnostic()
             );
+            // A chapter may be in its file by now: open views of the file look again.
+            if let NewGamePlace::File { file, ordinal, .. } = &creation.place {
+                store.changed(&GameLocation::File {
+                    file: file.clone(),
+                    ordinal: *ordinal,
+                });
+            }
             Ok(GameCreateOutcome::Unconfirmed)
         }
     }
@@ -766,6 +900,10 @@ async fn undo_game_change(
             .ok()
             .map(|collection| RestoreTarget::Linked { collection }),
         KeptGame::File { file, ordinal } => Some(RestoreTarget::File {
+            file: file.clone(),
+            ordinal: *ordinal,
+        }),
+        KeptGame::Chapter { file, ordinal } => Some(RestoreTarget::Chapter {
             file: file.clone(),
             ordinal: *ordinal,
         }),

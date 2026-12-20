@@ -16,7 +16,7 @@ use super::{
     game_comment_tools::{game_title, CommentWriteTools, NOT_UNDOABLE},
     game_comments::{
         create_stored_game, source_key_of, CoachGameStore, GameCreateOutcome, GameCreation,
-        GameEdit, GameWriteFailure,
+        GameEdit, GameWriteFailure, NewGamePlace,
     },
     lines::{normalize_move_token, resolve_move_token},
     personal::{PersonalActivity, PersonalActivitySource},
@@ -27,6 +27,7 @@ use super::{
 use crate::{
     db::{
         coach_game_details::{changed_tags, DetailsChange},
+        coach_game_write::GameLocation,
         encoding::database_start_position,
         DbGameLookup,
     },
@@ -71,7 +72,7 @@ pub(super) fn tool_specs() -> Vec<ToolSpec> {
         "game".to_owned(),
         json!({
             "type": "string",
-            "description": "'board', '<alias>:<id>' or a reviewed game's identifier."
+            "description": "'board', '<alias>:<id>', a reviewed game's identifier, or a repertoire chapter as '<file alias>:<chapter>'."
         }),
     );
     let mut creation = detail_properties();
@@ -371,8 +372,11 @@ impl CommentWriteTools<'_> {
         };
         let creation = GameCreation {
             turn_id: &self.turn_id,
-            database: database.clone(),
-            source_key,
+            place: NewGamePlace::Database {
+                database: database.clone(),
+                source_key: source_key.to_owned(),
+            },
+            busy: self.busy,
             title: game_title(
                 &name(&details.white),
                 &name(&details.black),
@@ -384,9 +388,13 @@ impl CommentWriteTools<'_> {
         match create_stored_game(store, &self.notebook, creation, &self.cancellation).await {
             Ok(GameCreateOutcome::Created {
                 change_id,
-                game_id,
+                location,
                 undoable,
             }) => {
+                // A database place always gives a database game.
+                let GameLocation::Plain { game_id, .. } = location else {
+                    return Ok(json!({ "outcome": "created", "change_id": change_id }).to_string());
+                };
                 let reference = format!("{alias}:{game_id}");
                 let mut answer = json!({
                     "outcome": "created", "game": reference, "change_id": change_id,

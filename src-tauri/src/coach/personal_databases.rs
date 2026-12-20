@@ -150,17 +150,28 @@ impl LookupList {
 /// A database's alias: `d` and the first hex digits of a hash of its handle, six unless an
 /// earlier database of the list took them (then more, up to the whole hash).
 fn alias_for(handle: &DatabaseHandle, taken: &[LookupDatabase]) -> String {
+    hashed_alias("d", "database", &handle.path_ref().id, |alias| {
+        taken.iter().any(|db| db.alias == alias)
+    })
+}
+
+/// An alias that stays the same between turns: `prefix` and the first hex digits of a hash of
+/// the handle's id under `kind`, six unless `is_taken` says an earlier entry has them (then more,
+/// up to the whole hash).
+pub(crate) fn hashed_alias(
+    prefix: &str,
+    kind: &str,
+    id: &str,
+    is_taken: impl Fn(&str) -> bool,
+) -> String {
     let digest = format!(
         "{:x}",
-        Sha256::digest(format!(
-            "chessriddle-coach-database:{}",
-            handle.path_ref().id
-        ))
+        Sha256::digest(format!("chessriddle-coach-{kind}:{id}"))
     );
     (6..=digest.len())
-        .map(|length| format!("d{}", &digest[..length]))
-        .find(|alias| taken.iter().all(|db| &db.alias != alias))
-        .unwrap_or_else(|| format!("d{digest}"))
+        .map(|length| format!("{prefix}{}", &digest[..length]))
+        .find(|alias| !is_taken(alias))
+        .unwrap_or_else(|| format!("{prefix}{digest}"))
 }
 
 /// Validates the renderer's list and names each database by its alias: more than

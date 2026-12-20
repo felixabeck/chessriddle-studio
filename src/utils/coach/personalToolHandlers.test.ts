@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
     getDatabases: vi.fn(),
     document: vi.fn(),
     trainable: vi.fn(),
+    createFile: vi.fn(),
+    reconcileWorkspaceListing: vi.fn(),
 }));
 
 vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
@@ -50,13 +52,23 @@ vi.mock("@/utils/opponentPreparation", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     runOpponentPreparation: mocks.runOpponentPreparation,
 }));
+vi.mock("@/utils/workspaceListing", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    reconcileWorkspaceListing: mocks.reconcileWorkspaceListing,
+}));
+vi.mock("@/utils/files", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createFile: mocks.createFile,
+}));
 vi.mock("@/utils/db", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     getDatabases: mocks.getDatabases,
 }));
 
-const { answerPersonalTool, buildCoachOverview, MAX_OVERVIEW_BYTES } =
+const { answerPersonalTool, buildCoachOverview, coachRepertoireFiles, MAX_OVERVIEW_BYTES } =
     await import("./personalToolHandlers");
+const { libraryListingCacheAtom } = await import("@/state/libraryListingCache");
+const { Result } = await import("@badrap/result");
 const { fittingLinks, MAX_TOOL_ANSWER_BYTES } = await import("./personalToolAnswer");
 
 const workspace = { id: { id: "ws" }, kind: "fileWorkspace" } as unknown as FileWorkspaceHandle;
@@ -1074,5 +1086,118 @@ describe("answerPersonalTool", () => {
         expect(
             await answerPersonalTool(atoms(), { kind: "practiceResults", days: 7 }, signal()),
         ).toEqual({ kind: "error", code: "unavailable" });
+    });
+});
+
+describe("the Coach's repertoire files", () => {
+    test("a turn names each readable file with its colour and chapters", async () => {
+        const file = {
+            id: { id: "caro" },
+            kind: "fileWorkspace",
+        } as unknown as FileWorkspaceHandle;
+        const read = snapshot([chapter(0, ["e4", "c6"], { orientation: "black" })]);
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...read,
+            files: [
+                { ...read.files[0], file: { name: "Caro", handle: file, numGames: 7 } as never },
+            ],
+        });
+        expect(await coachRepertoireFiles(workspace)).toEqual([
+            { handle: file, name: "Caro", color: "black", chapters: 7 },
+        ]);
+        expect(await coachRepertoireFiles(null)).toEqual([]);
+        // An unreadable repertoire names no file.
+        mocks.readRepertoireIndex.mockReturnValue(null);
+        expect(await coachRepertoireFiles(workspace)).toEqual([]);
+        // At most as many files as a turn may name.
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...read,
+            files: Array.from({ length: 70 }, (_, index) => ({
+                ...read.files[0],
+                file: { name: `File ${index}`, handle: file, numGames: 1 } as never,
+            })),
+        });
+        expect(await coachRepertoireFiles(workspace)).toHaveLength(64);
+    });
+
+    test("a new repertoire is created in the Library's root; a taken name creates nothing", async () => {
+        const store = createStore();
+        store.set(fileWorkspaceAtom, workspace);
+        const request: Extract<PersonalToolCall, { kind: "createRepertoire" }> = {
+            kind: "createRepertoire",
+            name: "Caro-Kann",
+            color: "black",
+            pgn: '[White "Main"]\n\n1. e4 c6 *\n',
+        };
+        const ask = () => answerPersonalTool(store, request, new AbortController().signal);
+        // Without the app's listing there is nothing to refresh, so nothing is made.
+        expect(await ask()).toEqual({ kind: "error", code: "unavailable" });
+        expect(mocks.createFile).not.toHaveBeenCalled();
+
+        const listingCache = { cache: new Map(), mutate: vi.fn() } as never;
+        store.set(libraryListingCacheAtom, listingCache);
+        mocks.reconcileWorkspaceListing.mockResolvedValue(undefined);
+        mocks.createFile.mockResolvedValueOnce(Result.ok({ name: "Caro-Kann" }));
+        expect(await ask()).toEqual({ kind: "ok", text: "Caro-Kann" });
+        // The Library shows the new file; a refresh that fails leaves the file made.
+        expect(mocks.reconcileWorkspaceListing).toHaveBeenCalledWith(workspace, listingCache);
+        mocks.reconcileWorkspaceListing.mockRejectedValueOnce(new Error("listing busy"));
+        mocks.createFile.mockResolvedValueOnce(Result.ok({ name: "Caro-Kann" }));
+        expect(await ask()).toEqual({ kind: "ok", text: "Caro-Kann" });
+        expect(mocks.createFile).toHaveBeenCalledWith({
+            filename: "Caro-Kann",
+            filetype: "repertoire",
+            content: { kind: "text", pgn: request.pgn },
+            workspace,
+            parent: workspace,
+            listingCache,
+        });
+        mocks.createFile.mockResolvedValueOnce(
+            // As a command's error reaches the window: its details say the name is taken.
+            Result.err(
+                Object.assign(new Error("workspace file already exists"), {
+                    details: { category: "validation", message: "exists", nameTaken: true },
+                }),
+            ),
+        );
+        expect(await ask()).toEqual({ kind: "error", code: "nameTaken" });
+        // A refused name made nothing; any other failure may have left the file.
+        mocks.createFile.mockResolvedValueOnce(
+            Result.err(
+                Object.assign(new Error("invalid file name"), {
+                    details: {
+                        category: "validation",
+                        backendCategory: "invalid-input",
+                        message: "invalid",
+                    },
+                }),
+            ),
+        );
+        expect(await ask()).toEqual({ kind: "error", code: "unavailable" });
+        // Other refusals of the same broad kind do not promise that nothing was made.
+        mocks.createFile.mockResolvedValueOnce(
+            Result.err(
+                Object.assign(new Error("changed meanwhile"), {
+                    details: { category: "validation", backendCategory: "conflict", message: "c" },
+                }),
+            ),
+        );
+        expect(await ask()).toEqual({ kind: "error", code: "unconfirmed" });
+        mocks.createFile.mockResolvedValueOnce(
+            Result.err(
+                Object.assign(new Error("created, then its clean-up failed"), {
+                    details: { category: "unexpected", message: "cleanup" },
+                }),
+            ),
+        );
+        expect(await ask()).toEqual({ kind: "error", code: "unconfirmed" });
+        mocks.createFile.mockResolvedValueOnce(
+            Result.err(
+                Object.assign(new Error("created, then failed"), {
+                    details: { category: "applied-despite-error", message: "created" },
+                }),
+            ),
+        );
+        expect(await ask()).toEqual({ kind: "error", code: "unconfirmed" });
     });
 });

@@ -3419,6 +3419,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "待機中の質問に付けられる画像は最大 {{max}} 枚です。先に ↑ で編集してください。",
     "PersonalCoach.WritingGameComments": "対局にコメントを書き込んでいます…",
     "PersonalCoach.WritingGameDetails": "対局を更新しています…",
+    "PersonalCoach.WritingRepertoire": "レパートリーを更新しています…",
     "PersonalCoach.WritingGameNote": "対局メモを書いています…",
     "PgnInput.Comments": "コメント",
     "PgnInput.Editor": "PGN エディター",

@@ -3556,6 +3556,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "The waiting question can carry at most {{max}} pictures. Edit it with ↑ first.",
     "PersonalCoach.WritingGameComments": "Writing comments into the game…",
     "PersonalCoach.WritingGameDetails": "Updating your games…",
+    "PersonalCoach.WritingRepertoire": "Updating your repertoire…",
     "PersonalCoach.WritingGameNote": "Writing down the game note…",
     "PgnInput.Comments": "Comments",
     "PgnInput.Editor": "PGN editor",

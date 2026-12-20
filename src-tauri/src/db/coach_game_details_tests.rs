@@ -693,7 +693,7 @@ async fn a_library_files_game_gets_details_and_the_undo_gives_back_the_file() {
     .unwrap();
     assert!(matches!(
         read_game_for_edit(state, reference, &reading).await,
-        Ok(ReadOutcome::Missing)
+        Ok(ReadOutcome::Refused(ReadRefusal::FileGone))
     ));
 }
 
@@ -817,5 +817,8 @@ async fn a_library_files_game_takes_comments_loses_a_rating_and_reads_what_it_ca
         Ok(ReadOutcome::Refused(ReadRefusal::NotLossless))
     ));
     std::fs::remove_file(&path).unwrap();
-    assert!(matches!(outcome(0).await, Ok(ReadOutcome::Missing)));
+    assert!(matches!(
+        outcome(0).await,
+        Ok(ReadOutcome::Refused(ReadRefusal::FileGone))
+    ));
 }

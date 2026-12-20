@@ -14,8 +14,8 @@ use super::{
     game_comment_edit::{Author, CommentOperation, MoveRef},
     game_comments::{
         create_stored_game, is_busy, undo_everywhere, undo_one_everywhere, write_stored_game,
-        BusyGameInput, CoachGameStore, GameCreateOutcome, GameCreation, GameEdit, GameWrite,
-        GameWriteOutcome,
+        BusyGameInput, CoachGameStore, CreatedGame, GameCreateOutcome, GameCreation, GameEdit,
+        GameWrite, GameWriteOutcome, NewGamePlace,
     },
     game_note_tools::ReviewSourceInput,
     material_file::MaterialFileStore,
@@ -30,10 +30,10 @@ use crate::{
         coach_game_details::{DetailsChange, DetailsOutcome, PreparedDetails},
         coach_game_write::{
             prepare_write, CoachGameRef, GameForEdit, GameLocation, PreparedWrite, ReadOutcome,
-            RestoreOutcome, RestoreTarget,
+            ReadRefusal, RestoreOutcome, RestoreTarget,
         },
+        coach_repertoire::FileChapters,
         encoding::encode_move,
-        InsertedDbGame,
     },
     error::Error,
     infra::path_authority::{
@@ -69,6 +69,18 @@ struct MemoryGames {
     /// Reads during the write whether the open record offers its undo.
     watches: Mutex<Option<Arc<NotebookStore>>>,
     offered_during_write: Mutex<Option<bool>>,
+    /// What `chapters` reads.
+    chapters: Mutex<FileChapters>,
+    /// The text a file's game reads as; a file game reads as the database game without it.
+    file_text: Mutex<Option<String>>,
+    /// An appended chapter's stamp is not told back.
+    chapter_stamp_unknown: Mutex<bool>,
+    /// `chapters` fails with this.
+    chapters_fail: Mutex<Option<fn() -> Error>>,
+    /// A file's game reads as this instead.
+    file_read: Mutex<Option<fn() -> ReadOutcome>>,
+    /// Where `changed` was told a game changed.
+    changed_at: Mutex<Vec<GameLocation>>,
 }
 
 impl MemoryGames {
@@ -85,6 +97,12 @@ impl MemoryGames {
             loses_record: Mutex::new(None),
             watches: Mutex::new(None),
             offered_during_write: Mutex::new(None),
+            chapters: Mutex::new(FileChapters::default()),
+            file_text: Mutex::new(None),
+            chapter_stamp_unknown: Mutex::new(false),
+            chapters_fail: Mutex::new(None),
+            file_read: Mutex::new(None),
+            changed_at: Mutex::new(Vec::new()),
         })
     }
 
@@ -127,10 +145,19 @@ impl MemoryGames {
 impl CoachGameStore for MemoryGames {
     async fn read(
         &self,
-        _game: CoachGameRef,
+        game: CoachGameRef,
         _token: &CancellationToken,
     ) -> Result<ReadOutcome, Error> {
-        Ok(ReadOutcome::Found(Box::new(self.game())))
+        if let (CoachGameRef::File { .. }, Some(read)) = (&game, *self.file_read.lock().unwrap()) {
+            return Ok(read());
+        }
+        let text = self.file_text.lock().unwrap().clone();
+        Ok(ReadOutcome::Found(Box::new(match (game, text) {
+            (CoachGameRef::File { file, ordinal }, Some(text)) => {
+                GameForEdit::file_for_test(file, ordinal, &text)
+            }
+            _ => self.game(),
+        })))
     }
 
     /// Any change adds one move, so the write shows; White named "bad" is out of bounds.
@@ -164,10 +191,10 @@ impl CoachGameStore for MemoryGames {
 
     async fn create(
         &self,
-        _database: DatabaseHandle,
+        place: &NewGamePlace,
         pgn: String,
         _token: &CancellationToken,
-    ) -> Result<InsertedDbGame, Error> {
+    ) -> Result<CreatedGame, Error> {
         match *self.commit.lock().unwrap() {
             Answer::Fails => return Err(Error::Conflict("disk".into())),
             Answer::Uncertain => {
@@ -177,12 +204,41 @@ impl CoachGameStore for MemoryGames {
             }
             Answer::Stale | Answer::Normal => {}
         }
+        let (location, stamp) = match place {
+            NewGamePlace::Database { database, .. } => (
+                GameLocation::Plain {
+                    database: database.clone(),
+                    game_id: 12,
+                },
+                self.game().stamp,
+            ),
+            NewGamePlace::File { file, ordinal, .. } => (
+                GameLocation::File {
+                    file: file.clone(),
+                    ordinal: *ordinal,
+                },
+                crate::pgn::game_stamp(pgn.as_bytes()),
+            ),
+        };
         self.created.lock().unwrap().push(pgn);
         self.lose_record().await;
-        Ok(InsertedDbGame {
-            id: 12,
-            stamp: self.game().stamp,
+        let unknown = matches!(place, NewGamePlace::File { .. })
+            && *self.chapter_stamp_unknown.lock().unwrap();
+        Ok(CreatedGame {
+            location,
+            stamp: (!unknown).then_some(stamp),
         })
+    }
+
+    async fn chapters(
+        &self,
+        _file: &FileWorkspaceHandle,
+        _token: &CancellationToken,
+    ) -> Result<FileChapters, Error> {
+        if let Some(fail) = *self.chapters_fail.lock().unwrap() {
+            return Err(fail());
+        }
+        Ok(self.chapters.lock().unwrap().clone())
     }
 
     async fn commit(
@@ -203,6 +259,16 @@ impl CoachGameStore for MemoryGames {
             }
             Answer::Normal => {}
         }
+        // A file's game is written as text.
+        let mut file_text = self.file_text.lock().unwrap();
+        if let Some(text) = file_text.as_mut() {
+            if crate::pgn::game_stamp(text.as_bytes()) == write.expected_stamp {
+                *text = String::from_utf8(write.content().to_vec()).unwrap();
+                *self.moves.lock().unwrap() = write.content().to_vec();
+                return Ok(crate::pgn::game_stamp(write.content()));
+            }
+        }
+        drop(file_text);
         if self.game().stamp != write.expected_stamp {
             return Err(Error::StaleGame);
         }
@@ -222,6 +288,43 @@ impl CoachGameStore for MemoryGames {
             return Err(Error::Conflict("disk".into()));
         }
         let created = matches!(target, RestoreTarget::Created { .. });
+        if let RestoreTarget::Chapter { file, ordinal } = &target {
+            // The chapter as it was appended, and nothing before it.
+            let appended = self.created.lock().unwrap().last().cloned();
+            let location = GameLocation::File {
+                file: file.clone(),
+                ordinal: *ordinal,
+            };
+            self.targets.lock().unwrap().push(target);
+            if !previous_stamp.is_empty()
+                || appended
+                    .map(|pgn| crate::pgn::game_stamp(pgn.as_bytes()))
+                    .as_deref()
+                    != Some(written_stamp)
+            {
+                return Ok(RestoreOutcome::Changed);
+            }
+            return Ok(RestoreOutcome::Restored { location });
+        }
+        if let RestoreTarget::File { file, ordinal } = &target {
+            let mut file_text = self.file_text.lock().unwrap();
+            if let Some(text) = file_text.as_mut() {
+                let current = crate::pgn::game_stamp(text.as_bytes());
+                let location = GameLocation::File {
+                    file: file.clone(),
+                    ordinal: *ordinal,
+                };
+                self.targets.lock().unwrap().push(target.clone());
+                if current == previous_stamp {
+                    return Ok(RestoreOutcome::AlreadyRestored);
+                }
+                if current != written_stamp {
+                    return Ok(RestoreOutcome::Changed);
+                }
+                *text = String::from_utf8(previous).unwrap();
+                return Ok(RestoreOutcome::Restored { location });
+            }
+        }
         self.targets.lock().unwrap().push(target);
         if created {
             return Ok(RestoreOutcome::Restored {
@@ -247,8 +350,9 @@ impl CoachGameStore for MemoryGames {
         })
     }
 
-    fn changed(&self, _location: &GameLocation) {
+    fn changed(&self, location: &GameLocation) {
         *self.changed.lock().unwrap() += 1;
+        self.changed_at.lock().unwrap().push(location.clone());
     }
 }
 
@@ -610,12 +714,21 @@ fn the_write_tools_are_offered_only_while_the_player_allows_it() {
     use super::{
         game_comment_tools::{tool_specs, WRITE_GAME_COMMENTS},
         game_detail_tools::{CREATE_GAME, WRITE_GAME_DETAILS},
+        repertoire_tools::{CREATE_REPERTOIRE, READ_REPERTOIRE, WRITE_REPERTOIRE},
     };
-    assert!(tool_specs(false).is_empty());
-    let names: Vec<&str> = tool_specs(true).iter().map(|spec| spec.name).collect();
+    let names = |writes| -> Vec<&str> { tool_specs(writes).iter().map(|spec| spec.name).collect() };
+    // Reading the repertoire files writes nothing.
+    assert_eq!(names(false), [READ_REPERTOIRE]);
     assert_eq!(
-        names,
-        [WRITE_GAME_COMMENTS, WRITE_GAME_DETAILS, CREATE_GAME]
+        names(true),
+        [
+            READ_REPERTOIRE,
+            WRITE_GAME_COMMENTS,
+            WRITE_GAME_DETAILS,
+            CREATE_GAME,
+            WRITE_REPERTOIRE,
+            CREATE_REPERTOIRE
+        ]
     );
 }
 
@@ -905,10 +1018,13 @@ async fn create(
         notebook,
         GameCreation {
             turn_id: TURN,
-            database: database(),
-            source_key: SOURCE,
+            place: NewGamePlace::Database {
+                database: database(),
+                source_key: SOURCE.into(),
+            },
             title: "Anna – Ben".into(),
             pgn: pgn.into(),
+            busy: &[],
         },
         &CancellationToken::new(),
     )
@@ -925,7 +1041,7 @@ async fn a_created_game_is_undone_by_its_id_and_not_created_twice_in_one_answer(
         matches!(
             outcome,
             GameCreateOutcome::Created {
-                game_id: 12,
+                location: GameLocation::Plain { game_id: 12, .. },
                 undoable: true,
                 ..
             }
@@ -1645,5 +1761,516 @@ mod tool {
             pgn.contains("[Result \"*\"]") && pgn.ends_with("1. e4 *\n"),
             "{pgn}"
         );
+    }
+
+    mod repertoire {
+        use std::sync::Mutex as StdMutex;
+
+        use super::*;
+        use crate::{
+            coach::game_comment_edit::MAX_VARIATION_PLIES,
+            coach::{
+                personal_bridge::{
+                    tests::FakeBridge, BridgeFailure, PersonalColor, PersonalToolBridge,
+                    PersonalToolCall, PersonalToolErrorCode, PersonalToolOutcome,
+                },
+                repertoire_files::{
+                    validate_repertoire_files, RepertoireFile, RepertoireFileInput,
+                },
+                repertoire_tools::{
+                    write_specs, CREATE_REPERTOIRE, READ_REPERTOIRE, WRITE_REPERTOIRE,
+                },
+            },
+            db::coach_repertoire::ChapterHead,
+        };
+
+        const SICILIAN: &str = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+        const CARO: &str = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+
+        fn files() -> Vec<RepertoireFile> {
+            validate_repertoire_files(vec![RepertoireFileInput {
+                handle: FileWorkspaceHandle::new(PathRef { id: "rep".into() }),
+                name: "Against 1. e4".into(),
+                color: Some(PersonalColor::Black),
+                chapters: 2,
+            }])
+            .unwrap()
+        }
+
+        fn head(title: &str, fen: Option<&str>) -> ChapterHead {
+            ChapterHead {
+                title: Some(title.into()),
+                idea: None,
+                fen: fen.map(str::to_owned),
+            }
+        }
+
+        fn holds(s: &Setup, heads: Vec<ChapterHead>) {
+            *s.games.chapters.lock().unwrap() = FileChapters {
+                revision: "rev".into(),
+                heads,
+                last: Some("[White \"Old\"]\n\n1. e4 *".into()),
+            };
+        }
+
+        #[tokio::test]
+        async fn a_repertoire_is_read_and_gets_lines_by_its_chapters() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            holds(
+                &s,
+                vec![head("Open games", None), head("Sicilian", Some(SICILIAN))],
+            );
+            let tools = s.tools(false, false).with_repertoire(&files, None);
+            let listing = call_text(&tools, READ_REPERTOIRE, json!({ "file": alias })).await;
+            assert!(
+                listing.contains(&format!("{alias}:1 Open games")),
+                "{listing}"
+            );
+            assert!(
+                listing.contains(&format!("{alias}:2 Sicilian [from {SICILIAN}]")),
+                "{listing}"
+            );
+            // Reading needs no write switch; writing does.
+            let off = call_text(
+                &tools,
+                WRITE_REPERTOIRE,
+                json!({ "file": alias, "add_lines": [{ "chapter": 1, "line": ["e4"] }] }),
+            )
+            .await;
+            assert!(off.contains("switched off"), "{off}");
+
+            *s.games.file_text.lock().unwrap() =
+                Some("[White \"Open games\"]\n\n1. e4 e5 *\n".into());
+            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let answer = call_text(
+                &tools,
+                WRITE_REPERTOIRE,
+                json!({ "file": alias, "add_lines": [
+                    { "chapter": 1, "line": ["1.", "e4", "e5", "2.", "Nf3"] },
+                    { "chapter": 1, "line": ["e4", "e5", "Nf3", "Nc6"], "comments": [{ "index": 1, "text": "Old." }] },
+                ] }),
+            )
+            .await;
+            // One chapter is one write: a refused line refuses its chapter, nothing is written.
+            assert!(
+                answer.contains("\"refused\"") && answer.contains("there already"),
+                "{answer}"
+            );
+            assert_eq!(s.games.moves(), e4_e5());
+            let answer = call_text(
+                &tools,
+                WRITE_REPERTOIRE,
+                json!({ "file": alias, "add_lines": [
+                    { "chapter": 1, "line": ["1.", "e4", "e5", "2.", "Nf3"] },
+                    { "chapter": 1, "line": ["e4", "e5", "Nf3", "Nc6"], "comments": [{ "index": 3, "text": "Main." }] },
+                ] }),
+            )
+            .await;
+            assert!(answer.contains("\"written\""), "{answer}");
+            assert_eq!(answer.matches("change_id").count(), 1, "{answer}");
+            let written = String::from_utf8(s.games.moves()).unwrap();
+            assert_eq!(
+                written,
+                "[White \"Open games\"]\n\n1. e4 e5 2. Nf3 Nc6 {[%crcoach Main.]} *\n"
+            );
+            for wrong in [
+                json!({ "file": "r000" }),
+                json!({ "file": alias, "chapter": 0 }),
+            ] {
+                let answer = call_text(&tools, READ_REPERTOIRE, wrong.clone()).await;
+                assert!(answer.contains("error"), "{wrong}: {answer}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_chapter_takes_the_files_start_and_waits_for_an_unsaved_tree() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            let add = |tools, chapter| add_chapter(tools, &alias, chapter);
+            let line = json!({ "title": "Panov", "line": ["d4", "d5", "exd5"] });
+            // The file's chapters start from two positions: a chapter names one of them.
+            holds(
+                &s,
+                vec![head("Sicilian", Some(SICILIAN)), head("Caro", Some(CARO))],
+            );
+            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let answer = add(&tools, line.clone()).await;
+            assert!(answer.contains("Give one of these as fen"), "{answer}");
+            assert!(
+                answer.contains(SICILIAN) && answer.contains(CARO),
+                "{answer}"
+            );
+            let mut named = line.clone();
+            // The same position with another move count is the same start.
+            named["fen"] = json!(CARO.replace(" 0 2", " 3 9"));
+            let answer = add(&tools, named).await;
+            assert!(
+                answer.contains("\"added\"") && answer.contains(&format!("{alias}:3")),
+                "{answer}"
+            );
+            let pgn = s.games.created.lock().unwrap()[0].clone();
+            assert!(pgn.starts_with("[White \"Panov\"]\n"), "{pgn}");
+            assert!(
+                pgn.contains("[Orientation \"black\"]\n[SetUp \"1\"]\n"),
+                "{pgn}"
+            );
+            assert!(pgn.ends_with("2. d4 d5 3. exd5 *\n"), "{pgn}");
+            // A start that is none of the file's is refused, whatever it is.
+            let mut elsewhere = line.clone();
+            elsewhere["fen"] = json!(CARO.replace("KQkq", "Qkq"));
+            let answer = add(&tools, elsewhere).await;
+            assert!(answer.contains("\"refused\""), "{answer}");
+
+            // An unsaved tree of the file holds every chapter, a new one too.
+            let busy = [BusyGameInput::WholeFile {
+                file: files[0].handle.clone(),
+            }];
+            let busy_tools = CommentWriteTools::new(
+                Arc::clone(&s.notebook),
+                Some(s.games.clone() as Arc<dyn CoachGameStore>),
+                Arc::clone(&s.cache),
+                RULES,
+                TURN.into(),
+                true,
+                &s.list,
+                &s.sources,
+                None,
+                None,
+                &busy,
+                CancellationToken::new(),
+            )
+            .with_repertoire(&files, None);
+            let mut named = line;
+            named["fen"] = json!(CARO);
+            let answer = add(&busy_tools, named).await;
+            assert!(answer.contains("unsaved changes"), "{answer}");
+            assert_eq!(s.games.created.lock().unwrap().len(), 1);
+        }
+
+        async fn add_chapter(tools: &CommentWriteTools<'_>, alias: &str, chapter: Value) -> String {
+            let arguments = json!({ "file": alias, "add_chapters": [chapter] });
+            call_text(tools, WRITE_REPERTOIRE, arguments).await
+        }
+
+        fn bridge(answer: Result<PersonalToolOutcome, BridgeFailure>) -> Arc<FakeBridge> {
+            Arc::new(FakeBridge {
+                answer,
+                asked: StdMutex::default(),
+            })
+        }
+
+        #[tokio::test]
+        async fn a_new_repertoire_is_made_by_the_window_and_a_lost_answer_is_unconfirmed() {
+            let s = setup(e4_e5()).await;
+            let create = json!({ "name": "Caro-Kann", "color": "black", "chapters": [
+                { "title": "Main", "line": ["e4", "c6"] },
+                { "title": "Advance", "line": ["e4", "c6", "d4", "d5", "e5"], "by_player": true,
+                  "comments": [{ "index": 4, "text": "My line." }] },
+            ] });
+            for (answer, expected) in [
+                (
+                    Ok(PersonalToolOutcome::Ok {
+                        text: "Caro-Kann".into(),
+                    }),
+                    "\"created\"",
+                ),
+                (
+                    Ok(PersonalToolOutcome::Error {
+                        code: PersonalToolErrorCode::NameTaken,
+                    }),
+                    "already there",
+                ),
+                (Err(BridgeFailure::Lost), "\"unconfirmed\""),
+                (Err(BridgeFailure::TooSlow), "\"unconfirmed\""),
+                (
+                    Ok(PersonalToolOutcome::Error {
+                        code: PersonalToolErrorCode::Unconfirmed,
+                    }),
+                    "\"unconfirmed\"",
+                ),
+                (
+                    Ok(PersonalToolOutcome::Error {
+                        code: PersonalToolErrorCode::TooSlow,
+                    }),
+                    "\"unconfirmed\"",
+                ),
+                (
+                    Ok(PersonalToolOutcome::Error {
+                        code: PersonalToolErrorCode::Unavailable,
+                    }),
+                    "could not be created",
+                ),
+                (Err(BridgeFailure::Unavailable), "cannot be reached"),
+            ] {
+                let fake = bridge(answer);
+                let window: Arc<dyn PersonalToolBridge> = fake.clone();
+                let tools = s.tools(true, false).with_repertoire(&[], Some(window));
+                let text = call_text(&tools, CREATE_REPERTOIRE, create.clone()).await;
+                assert!(text.contains(expected), "{expected}: {text}");
+                let asked = fake.asked.lock().unwrap();
+                let [PersonalToolCall::CreateRepertoire { name, color, pgn }] = asked.as_slice()
+                else {
+                    panic!("one creation asked: {asked:?}");
+                };
+                assert_eq!((name.as_str(), *color), ("Caro-Kann", PersonalColor::Black));
+                assert_eq!(pgn.matches("[Orientation \"black\"]").count(), 2, "{pgn}");
+                assert!(pgn.contains("3. e5 {My line.} *"), "{pgn}");
+            }
+            // Chapters from two starts make no file, and nothing is asked.
+            let fake = bridge(Ok(PersonalToolOutcome::Ok { text: "x".into() }));
+            let window: Arc<dyn PersonalToolBridge> = fake.clone();
+            let tools = s.tools(true, false).with_repertoire(&[], Some(window));
+            let two = json!({ "name": "Mixed", "color": "white", "chapters": [
+                { "title": "A", "line": ["e4"] },
+                { "title": "B", "line": ["d5"], "fen": CARO.replace(" w ", " b ") },
+            ] });
+            let text = call_text(&tools, CREATE_REPERTOIRE, two).await;
+            assert!(text.contains("Nothing was created"), "{text}");
+            assert!(fake.asked.lock().unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn lines_and_chapters_are_repertoire_changes_and_a_chapter_is_undone_by_its_place() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            holds(&s, vec![head("Open games", None)]);
+            *s.games.file_text.lock().unwrap() =
+                Some("[White \"Open games\"]\n\n1. e4 e5 *\n".into());
+            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let chapter = format!("{alias}:1");
+            let read = call_text(
+                &tools,
+                READ_REPERTOIRE,
+                json!({ "file": alias, "chapter": 1 }),
+            )
+            .await;
+            assert!(
+                read.contains(&chapter) && read.contains("1. e4 e5"),
+                "{read}"
+            );
+            // A chapter's comments go through the game tools by its name; that is a comment change.
+            let comment = call(&tools, json!({ "games": [on_e4(&chapter, "Centre.")] })).await;
+            assert_eq!(comment["games"][0]["outcome"], "written", "{comment}");
+            let answer = call_text(
+                &tools,
+                WRITE_REPERTOIRE,
+                json!({ "file": alias,
+                        "add_lines": [{ "chapter": 1, "line": ["e4", "e5", "Nf3"] }],
+                        "add_chapters": [{ "title": "Scotch", "line": ["e4", "e5", "Nf3", "Nc6", "d4"] }] }),
+            )
+            .await;
+            assert!(
+                answer.contains("\"written\"") && answer.contains("\"added\""),
+                "{answer}"
+            );
+            let changes = s
+                .notebook
+                .list_coach_changes(Some(TURN.into()))
+                .await
+                .unwrap();
+            let kinds: Vec<_> = changes.iter().map(|change| change.entry_kind).collect();
+            assert_eq!(
+                kinds
+                    .iter()
+                    .filter(|kind| **kind == CoachChangeKind::Repertoire)
+                    .count(),
+                2,
+                "{kinds:?}"
+            );
+            assert!(kinds.contains(&CoachChangeKind::GameComment), "{kinds:?}");
+            assert!(changes.iter().all(|change| change.can_undo));
+            let (undone, skipped, failed) = undo_turn(&s.games, &s.notebook).await;
+            assert_eq!((undone, failed), (3, 0), "skipped {skipped}");
+            assert!(s
+                .games
+                .targets
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|target| matches!(target, RestoreTarget::Chapter { ordinal: 1, .. })));
+        }
+
+        #[tokio::test]
+        async fn a_chapter_waits_for_any_unsaved_tab_of_its_file_and_is_not_added_twice() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            holds(&s, vec![head("Open games", None)]);
+            let other_file = FileWorkspaceHandle::new(PathRef { id: "other".into() });
+            let line = json!({ "title": "Scotch", "line": ["e4", "e5", "Nf3", "Nc6", "d4"] });
+            let tools_with_busy = |busy| {
+                CommentWriteTools::new(
+                    Arc::clone(&s.notebook),
+                    Some(s.games.clone() as Arc<dyn CoachGameStore>),
+                    Arc::clone(&s.cache),
+                    RULES,
+                    TURN.into(),
+                    true,
+                    &s.list,
+                    &s.sources,
+                    None,
+                    None,
+                    busy,
+                    CancellationToken::new(),
+                )
+                .with_repertoire(&files, None)
+            };
+            // A dirty tab of the first chapter holds the file; another file's tree does not.
+            let busy = [BusyGameInput::File {
+                file: files[0].handle.clone(),
+                game_number: 0,
+                stamp: None,
+            }];
+            let answer = add_chapter(&tools_with_busy(&busy), &alias, line.clone()).await;
+            assert!(answer.contains("unsaved changes"), "{answer}");
+            let elsewhere = [BusyGameInput::WholeFile { file: other_file }];
+            let answer = add_chapter(&tools_with_busy(&elsewhere), &alias, line.clone()).await;
+            assert!(answer.contains("\"added\""), "{answer}");
+            // The file's last chapter is this one now, written with other line endings.
+            let created = s.games.created.lock().unwrap()[0].clone();
+            *s.games.chapters.lock().unwrap() = FileChapters {
+                revision: "rev2".into(),
+                heads: vec![head("Open games", None), head("Scotch", None)],
+                last: Some(created.replace('\n', "\r\n")),
+            };
+            let answer = add_chapter(&tools_with_busy(&[]), &alias, line).await;
+            assert!(answer.contains("exactly this one"), "{answer}");
+            assert_eq!(s.games.created.lock().unwrap().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn a_chapter_without_a_known_stamp_or_confirmation_offers_no_undo() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            holds(&s, vec![head("Open games", None)]);
+            let tools = s.tools(true, false).with_repertoire(&files, None);
+            *s.games.chapter_stamp_unknown.lock().unwrap() = true;
+            let line = json!({ "title": "Scotch", "line": ["e4", "e5", "Nf3", "Nc6", "d4"] });
+            let answer = add_chapter(&tools, &alias, line).await;
+            assert!(
+                answer.contains("\"added\"") && answer.contains("cannot be undone"),
+                "{answer}"
+            );
+            let changes = s
+                .notebook
+                .list_coach_changes(Some(TURN.into()))
+                .await
+                .unwrap();
+            assert!(!changes[0].can_undo);
+            // A write that may have happened: unconfirmed, and the file's views look again.
+            *s.games.commit.lock().unwrap() = Answer::Uncertain;
+            let changed = s.games.changed();
+            let line = json!({ "title": "Italian", "line": ["e4", "e5", "Nf3", "Nc6", "Bc4"] });
+            let answer = add_chapter(&tools, &alias, line).await;
+            assert!(answer.contains("\"unconfirmed\""), "{answer}");
+            assert_eq!(s.games.changed(), changed + 1);
+            assert_eq!(
+                s.games.changed_at.lock().unwrap().last(),
+                Some(&GameLocation::File {
+                    file: files[0].handle.clone(),
+                    ordinal: 1
+                })
+            );
+        }
+
+        #[tokio::test]
+        async fn a_file_that_cannot_be_read_says_why_and_a_bad_file_name_makes_nothing() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            let tools = s.tools(true, false).with_repertoire(&files, None);
+            for (fail, words) in [
+                ((|| Error::FileTrashed) as fn() -> Error, "in the trash"),
+                (|| Error::ResourceLimit("big".into()), "too large"),
+                (|| Error::Conflict("odd".into()), "could not be read"),
+                (
+                    || Error::Io(Box::new(std::io::ErrorKind::NotFound.into())),
+                    "no longer there",
+                ),
+            ] {
+                *s.games.chapters_fail.lock().unwrap() = Some(fail);
+                let listing = call_text(&tools, READ_REPERTOIRE, json!({ "file": alias })).await;
+                assert!(listing.contains(words), "{words}: {listing}");
+                let line = json!({ "title": "Scotch", "line": ["e4"] });
+                let answer = add_chapter(&tools, &alias, line).await;
+                assert!(answer.contains(words), "{words}: {answer}");
+            }
+            // A chapter of a file that is gone says so, to read and to write.
+            *s.games.file_read.lock().unwrap() =
+                Some(|| ReadOutcome::Refused(ReadRefusal::FileGone));
+            let read = call_text(
+                &tools,
+                READ_REPERTOIRE,
+                json!({ "file": alias, "chapter": 1 }),
+            )
+            .await;
+            assert!(read.contains("no longer in the Library"), "{read}");
+            let comment = call(
+                &tools,
+                json!({ "games": [on_e4(&format!("{alias}:1"), "x")] }),
+            )
+            .await;
+            assert_eq!(comment["games"][0]["outcome"], "refused", "{comment}");
+            let reason = comment["games"][0]["reason"].as_str().unwrap();
+            assert!(reason.contains("no longer in the Library"), "{reason}");
+            // A file that is there but ends earlier has no such chapter; the file is not read
+            // again for it (reading its chapters fails here).
+            *s.games.file_read.lock().unwrap() = Some(|| ReadOutcome::Missing);
+            let read = call_text(
+                &tools,
+                READ_REPERTOIRE,
+                json!({ "file": alias, "chapter": 9 }),
+            )
+            .await;
+            assert!(read.contains("no such chapter"), "{read}");
+            let fake = bridge(Ok(PersonalToolOutcome::Ok { text: "x".into() }));
+            let window: Arc<dyn PersonalToolBridge> = fake.clone();
+            let tools = s.tools(true, false).with_repertoire(&[], Some(window));
+            for name in ["Caro/Kann", "e4: main", ".hidden", "a|b"] {
+                let create = json!({ "name": name, "color": "black",
+                                     "chapters": [{ "title": "Main", "line": ["e4", "c6"] }] });
+                let text = call_text(&tools, CREATE_REPERTOIRE, create).await;
+                assert!(text.contains("Nothing was created"), "{name}: {text}");
+            }
+            assert!(fake.asked.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn lines_and_chapters_say_whose_comments_they_carry() {
+            let specs = write_specs();
+            let write = specs
+                .iter()
+                .find(|spec| spec.name == WRITE_REPERTOIRE)
+                .unwrap();
+            let properties = &write.parameters["properties"];
+            for part in ["add_lines", "add_chapters"] {
+                assert!(
+                    properties[part]["items"]["properties"]["by_player"].is_object(),
+                    "{part}"
+                );
+            }
+            // A new chapter's line is as long as a variation may be; a line added later is longer.
+            let max =
+                |part: &str| properties[part]["items"]["properties"]["line"]["maxItems"].clone();
+            assert_eq!(max("add_chapters"), json!(MAX_VARIATION_PLIES));
+            assert!(max("add_lines").as_u64() > max("add_chapters").as_u64());
+            let create = specs
+                .iter()
+                .find(|spec| spec.name == CREATE_REPERTOIRE)
+                .unwrap();
+            let fen = &create.parameters["properties"]["chapters"]["items"]["properties"]["fen"];
+            assert!(
+                fen["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains("the same for every chapter"),
+                "{fen}"
+            );
+        }
     }
 }

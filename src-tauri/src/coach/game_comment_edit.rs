@@ -1,7 +1,8 @@
 //! The Coach's edits to the annotations of a stored game (Coach write access, area 2).
 //!
 //! The Coach may rewrite, add to or delete any comment, any variation and any move symbol of a
-//! game, the player's included; it never changes the moves played (the main line). Each move
+//! game, the player's included; it never changes the moves played (the main line), and only a
+//! line added to a repertoire's chapter from its start may go on past their end. Each move
 //! holds two kinds of comment: the player's (plain text around any embedded commands) and the
 //! Coach's, stored as the Studio command `[%crcoach <encoded text>]`
 //! (`src/utils/coach/coachCommentCases.json` pins the encoding); a variation the Coach adds
@@ -380,6 +381,15 @@ pub(crate) enum CommentOperation {
     },
     /// Deletes the whole variation whose first move is the move named.
     RemoveVariation { at: MoveRef },
+    /// Adds a line from the game's start: the moves the game has already are followed, and the
+    /// rest becomes a variation beside the move where the line parts from them, or goes on at
+    /// the end of a line, the main line included. Only repertoire writes use it. `comments` go
+    /// after moves that are new, by index into `moves`.
+    AddLine {
+        author: Author,
+        moves: Vec<String>,
+        comments: Vec<(usize, String)>,
+    },
 }
 
 impl CommentOperation {
@@ -389,6 +399,7 @@ impl CommentOperation {
             Self::AddVariation { .. }
                 | Self::ContinueVariation { .. }
                 | Self::RemoveVariation { .. }
+                | Self::AddLine { .. }
         )
     }
 }
@@ -450,6 +461,15 @@ pub(crate) enum EditRefusal {
         label: String,
         first: String,
     },
+    /// Move `index` of a line from the start is not legal there.
+    IllegalLineMove {
+        index: usize,
+        san: String,
+    },
+    /// A comment of a line names a move the game has already.
+    KnownMoveComment {
+        index: usize,
+    },
 }
 
 impl EditRefusal {
@@ -503,6 +523,15 @@ impl EditRefusal {
             Self::NotLineStart { label, first } => format!(
                 "{label} is inside a variation; delete the variation by naming its first move, \
                  {first}."
+            ),
+            Self::IllegalLineMove { index, san } => format!(
+                "Move {} of the line ({san}) is not legal there; nothing was added.",
+                index + 1
+            ),
+            Self::KnownMoveComment { index } => format!(
+                "Move {} of the line is there already; comment it as a move of the chapter \
+                 instead. Nothing was added.",
+                index + 1
             ),
         }
     }
@@ -765,25 +794,8 @@ fn locate(
         let Some(wanted) = parse_san(&position, san) else {
             return Ok(Err(not_found()));
         };
-        let fork_list = list_at(nodes, &fork_path).ok_or(Error::StaleGame)?;
-        let mut found = Vec::new();
-        let mut continuation_san = String::new();
-        for (number, (path, index)) in fork_moves(fork_list, &fork_path, fork_index)
-            .into_iter()
-            .enumerate()
-        {
-            let list = list_at(nodes, &path).ok_or(Error::StaleGame)?;
-            let RawGameNode::Move { byte, san: stored } = &list[index] else {
-                return Err(Error::StaleGame);
-            };
-            if number == 0 {
-                continuation_san = stored.clone();
-            }
-            let mv = decode_move(*byte, &position).ok_or(Error::StaleGame)?;
-            if mv == wanted {
-                found.push((path, index, mv, stored.clone()));
-            }
-        }
+        let (mut found, continuation_san) =
+            fork_matches(nodes, &fork_path, fork_index, &position, &wanted)?;
         if found.len() > 1 {
             return Ok(Err(EditRefusal::Ambiguous {
                 label: line_label(&target.label, &at.line[..=step]),
@@ -816,6 +828,37 @@ fn locate(
         };
     }
     Ok(Ok(current))
+}
+
+/// A move of a fork that is the move wanted: its list, index, move and stored SAN.
+type ForkMatch = (Vec<usize>, usize, Move, String);
+
+/// The moves of the fork of the move at `index` of the list at `path` that are `wanted` in
+/// `position`, and the SAN of the fork's continuation move.
+fn fork_matches(
+    nodes: &[RawGameNode],
+    path: &[usize],
+    index: usize,
+    position: &Chess,
+    wanted: &Move,
+) -> Result<(Vec<ForkMatch>, String), Error> {
+    let fork_list = list_at(nodes, path).ok_or(Error::StaleGame)?;
+    let mut found = Vec::new();
+    let mut continuation_san = String::new();
+    for (number, (path, index)) in fork_moves(fork_list, path, index).into_iter().enumerate() {
+        let list = list_at(nodes, &path).ok_or(Error::StaleGame)?;
+        let RawGameNode::Move { byte, san: stored } = &list[index] else {
+            return Err(Error::StaleGame);
+        };
+        if number == 0 {
+            continuation_san = stored.clone();
+        }
+        let mv = decode_move(*byte, position).ok_or(Error::StaleGame)?;
+        if &mv == wanted {
+            found.push((path, index, mv, stored.clone()));
+        }
+    }
+    Ok((found, continuation_san))
 }
 
 fn find_move<'a>(main: &'a [MainMove], at: &MoveRef) -> Result<&'a MainMove, EditRefusal> {
@@ -863,6 +906,8 @@ fn symbol_of(payload: &[u8]) -> String {
 enum Place {
     Start,
     At(MoveRef),
+    /// Nothing is read back.
+    Unread,
 }
 
 /// Applies `operations` to a stored move stream starting at `start`. `Ok(Err(_))` is a refusal
@@ -902,9 +947,20 @@ pub(crate) fn edit_game(
     }
     let mut edited = Vec::with_capacity(moves.len() + 256);
     encode_raw_nodes(&nodes, &mut edited);
-    // The moves played are never changed: ply count, material, pawn home and the analysis key
-    // derived from them stay valid.
-    if !iter_mainline_move_bytes(&edited).eq(iter_mainline_move_bytes(moves)) {
+    // The moves played are never changed or cut: ply count, material, pawn home and the
+    // analysis key derived from them stay valid. Only a line added from the start (a
+    // repertoire's chapter, which records no game played) may go on past their end.
+    let lengthens = operations
+        .iter()
+        .any(|operation| matches!(operation, CommentOperation::AddLine { .. }));
+    let kept = if lengthens {
+        let old: Vec<_> = iter_mainline_move_bytes(moves).collect();
+        let new: Vec<_> = iter_mainline_move_bytes(&edited).collect();
+        new.starts_with(&old)
+    } else {
+        iter_mainline_move_bytes(&edited).eq(iter_mainline_move_bytes(moves))
+    };
+    if !kept {
         return Ok(Err(EditRefusal::NotEditable));
     }
     let touched = annotations_of(&nodes, start, &places)?;
@@ -943,6 +999,11 @@ fn apply(
         | CommentOperation::AddVariation { at, .. }
         | CommentOperation::ContinueVariation { at, .. }
         | CommentOperation::RemoveVariation { at } => at,
+        CommentOperation::AddLine {
+            author,
+            moves,
+            comments,
+        } => return add_line(nodes, start, *author, moves, comments),
     };
     let target = match locate(nodes, start, at)? {
         Ok(target) => target,
@@ -1050,7 +1111,9 @@ fn apply(
         // A main-line move: the moves played are never deleted.
         CommentOperation::RemoveVariation { .. } => Err(EditRefusal::MainLine { label }),
         // Answered above.
-        CommentOperation::AddVariation { .. } | CommentOperation::SetGameComment { .. } => Ok(here),
+        CommentOperation::AddVariation { .. }
+        | CommentOperation::SetGameComment { .. }
+        | CommentOperation::AddLine { .. } => Ok(here),
     };
     Ok(applied)
 }
@@ -1306,15 +1369,117 @@ fn add_variation(
     let Some(list) = list_at_mut(nodes, &target.fork_path) else {
         return Err(EditRefusal::NotEditable);
     };
-    let range = region(list, target.fork_index);
-    // A new variation goes after the fork's existing variations.
+    insert_variation(list, target.fork_index, children);
+    Ok(())
+}
+
+/// Puts a new variation into the fork of the move at `index`, after its existing variations.
+fn insert_variation(list: &mut Vec<RawGameNode>, index: usize, children: Vec<RawGameNode>) {
+    let range = region(list, index);
     let insert_at = range
         .clone()
         .rev()
-        .find(|&index| matches!(list[index], RawGameNode::Variation(_)))
-        .map_or(range.end, |index| index + 1);
+        .find(|&at| matches!(list[at], RawGameNode::Variation(_)))
+        .map_or(range.end, |at| at + 1);
     list.insert(insert_at, RawGameNode::Variation(children));
-    Ok(())
+}
+
+/// Adds a line from the game's start (see [`CommentOperation::AddLine`]).
+fn add_line(
+    nodes: &mut Vec<RawGameNode>,
+    start: &Chess,
+    author: Author,
+    moves: &[String],
+    comments: &[(usize, String)],
+) -> Result<Result<Place, EditRefusal>, Error> {
+    let label = line_label(START_LABEL, moves);
+    let mut position = start.clone();
+    let mut wanted = Vec::with_capacity(moves.len());
+    for (index, san) in moves.iter().enumerate() {
+        let Some(mv) = parse_san(&position, san) else {
+            return Ok(Err(EditRefusal::IllegalLineMove {
+                index,
+                san: san.clone(),
+            }));
+        };
+        position.play_unchecked(&mv);
+        wanted.push(mv);
+    }
+    if let Some((index, _)) = comments.iter().find(|(index, _)| *index >= moves.len()) {
+        return Ok(Err(EditRefusal::CommentIndex {
+            label,
+            index: *index,
+        }));
+    }
+    // Follow the stored moves: from the first move of the game, then from the next move of the
+    // line last followed, each time among that move and its alternatives.
+    let mut position = start.clone();
+    let mut current: Option<(Vec<usize>, usize)> = None;
+    let mut fork = None;
+    let mut followed = 0;
+    while followed < wanted.len() {
+        let next = match &current {
+            None => first_move(nodes).map(|index| (Vec::new(), index)),
+            Some((path, index)) => {
+                let list = list_at(nodes, path).ok_or(Error::StaleGame)?;
+                next_move(list, *index).map(|next| (path.clone(), next))
+            }
+        };
+        let Some((path, index)) = next else {
+            break;
+        };
+        let (mut found, _) = fork_matches(nodes, &path, index, &position, &wanted[followed])?;
+        if found.len() > 1 {
+            return Ok(Err(EditRefusal::Ambiguous {
+                label: line_label(START_LABEL, &moves[..=followed]),
+            }));
+        }
+        let Some((step_path, step_index, ..)) = found.pop() else {
+            fork = Some((path, index));
+            break;
+        };
+        position.play_unchecked(&wanted[followed]);
+        current = Some((step_path, step_index));
+        followed += 1;
+    }
+    if let Some((index, _)) = comments.iter().find(|(index, _)| *index < followed) {
+        return Ok(Err(EditRefusal::KnownMoveComment { index: *index }));
+    }
+    if followed == wanted.len() {
+        return Ok(Ok(Place::Unread));
+    }
+    let new_comments: Vec<(usize, String)> = comments
+        .iter()
+        .map(|(index, text)| (index - followed, text.clone()))
+        .collect();
+    // A Coach line that opens a variation carries the line mark; one that goes on does not.
+    let line_mark = fork.is_some() && author == Author::Coach;
+    let built = build_line(
+        &position,
+        &moves[followed..],
+        &new_comments,
+        author,
+        line_mark,
+        &label,
+    );
+    let (children, _) = match built {
+        Ok(built) => built,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    match fork {
+        Some((path, index)) => {
+            let list = list_at_mut(nodes, &path).ok_or(Error::StaleGame)?;
+            insert_variation(list, index, children);
+        }
+        None => {
+            let list = match &current {
+                None => nodes,
+                Some((path, _)) => list_at_mut(nodes, path).ok_or(Error::StaleGame)?,
+            };
+            list.extend(children);
+        }
+    }
+    Ok(Ok(Place::Unread))
 }
 
 /// The annotations in `range` of `list` (a move's region), as the Coach reads them back, with the
@@ -1394,6 +1559,7 @@ fn annotations_of(
                     String::new(),
                 ));
             }
+            Place::Unread => {}
             Place::At(at) => {
                 let Ok(found) = locate(nodes, start, at)? else {
                     continue;
@@ -2295,5 +2461,164 @@ mod tests {
             coach_readable_movetext("1. e4 {plain} e5"),
             "1. e4 {plain} e5"
         );
+    }
+
+    fn add_line_op(moves: &[&str], comments: &[(usize, &str)], author: Author) -> CommentOperation {
+        CommentOperation::AddLine {
+            author,
+            moves: moves.iter().map(|san| (*san).to_owned()).collect(),
+            comments: comments
+                .iter()
+                .map(|(index, text)| (*index, (*text).to_owned()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_line_follows_the_moves_there_and_adds_the_rest_where_it_parts() {
+        let start = Chess::default();
+        let bytes = stream(&start, &["e4", "e5", "Nf3", "(", "Nc3", ")", "Nc6"]);
+        let line = |moves: &[&str], comments: &[(usize, &str)], author| {
+            edit(&start, &bytes, &[add_line_op(moves, comments, author)])
+        };
+        // Through the variation 2. Nc3 to its end, where it goes on.
+        let on = line(
+            &["e4", "e5", "Nc3", "Nf6"],
+            &[(3, "Vienna.")],
+            Author::Player,
+        )
+        .unwrap();
+        assert_eq!(
+            render(START, &on.moves),
+            "1. e4 e5 2. Nf3 (2. Nc3 Nf6 {Vienna.}) 2... Nc6"
+        );
+        assert!(on.changed && on.touched.is_empty());
+        // Parting from the main line opens a variation beside the move there, after the others;
+        // a Coach line carries the line mark.
+        let beside = line(&["e4", "e5", "Bc4"], &[], Author::Coach).unwrap();
+        assert_eq!(
+            render(START, &beside.moves),
+            format!("1. e4 e5 2. Nf3 (2. Nc3) (2. Bc4 {{[%{COACH_LINE_COMMAND}]}}) 2... Nc6")
+        );
+        // Past the main line's end it lengthens the main line; nothing else moves.
+        let longer = line(&["e4", "e5", "Nf3", "Nc6", "Bb5"], &[], Author::Coach).unwrap();
+        assert_eq!(
+            render(START, &longer.moves),
+            "1. e4 e5 2. Nf3 (2. Nc3) 2... Nc6 3. Bb5"
+        );
+        // A line that is there already changes nothing.
+        let there = line(&["e4", "e5", "Nc3"], &[], Author::Coach).unwrap();
+        assert!(!there.changed);
+        assert_eq!(there.moves, bytes);
+    }
+
+    #[test]
+    fn a_line_parts_inside_a_variation_and_follows_a_nested_alternative() {
+        let start = Chess::default();
+        // 1. e4 (1. d4 d5 (1... Nf6 2. c4)) 1... e5: Nf6 is nested at d5's place.
+        let bytes = stream(
+            &start,
+            &["e4", "(", "d4", "d5", "(", "Nf6", "c4", ")", ")", "e5"],
+        );
+        let line =
+            |moves: &[&str], author| edit(&start, &bytes, &[add_line_op(moves, &[], author)]);
+        // Into the nested alternative and on at its end.
+        let nested = line(&["d4", "Nf6", "c4", "e6"], Author::Coach).unwrap();
+        assert_eq!(
+            render(START, &nested.moves),
+            "1. e4 (1. d4 d5 (1... Nf6 2. c4 e6)) 1... e5"
+        );
+        // Parting inside the variation 1. d4: a variation beside 1... d5, a player's without the
+        // Coach's mark.
+        let parted = line(&["d4", "e6"], Author::Player).unwrap();
+        assert_eq!(
+            render(START, &parted.moves),
+            "1. e4 (1. d4 d5 (1... Nf6 2. c4) (1... e6)) 1... e5"
+        );
+    }
+
+    #[test]
+    fn a_line_into_an_empty_game_is_its_main_line() {
+        let start = Chess::default();
+        let edited = edit(
+            &start,
+            &[],
+            &[add_line_op(
+                &["d4", "d5", "c4"],
+                &[(2, "Queen's Gambit.")],
+                Author::Coach,
+            )],
+        )
+        .unwrap();
+        assert_eq!(
+            render(START, &edited.moves),
+            "1. d4 d5 2. c4 {[%crcoach Queen's Gambit.]}"
+        );
+    }
+
+    #[test]
+    fn a_line_is_refused_when_it_is_illegal_ambiguous_or_comments_old_moves() {
+        let start = Chess::default();
+        let bytes = stream(&start, &["e4", "e5", "Nf3"]);
+        let refusal = |moves: &[&str], comments: &[(usize, &str)]| {
+            edit(
+                &start,
+                &bytes,
+                &[add_line_op(moves, comments, Author::Coach)],
+            )
+            .unwrap_err()
+        };
+        assert_eq!(
+            refusal(&["e4", "e5", "Ke3"], &[]),
+            EditRefusal::IllegalLineMove {
+                index: 2,
+                san: "Ke3".into()
+            }
+        );
+        assert_eq!(
+            refusal(&["e4", "e5", "Nc3"], &[(1, "Old.")]),
+            EditRefusal::KnownMoveComment { index: 1 }
+        );
+        assert!(matches!(
+            refusal(&["e4", "e5", "Nc3"], &[(3, "Past the end.")]),
+            EditRefusal::CommentIndex { index: 3, .. }
+        ));
+        // Two lines of the game start with the same move: which one is meant is not known.
+        let twice = stream(
+            &start,
+            &["e4", "(", "d4", "d5", ")", "(", "d4", "Nf6", ")", "e5"],
+        );
+        assert!(matches!(
+            edit(
+                &start,
+                &twice,
+                &[add_line_op(&["d4", "e6"], &[], Author::Coach)]
+            )
+            .unwrap_err(),
+            EditRefusal::Ambiguous { .. }
+        ));
+    }
+
+    #[test]
+    fn only_a_line_from_the_start_may_lengthen_the_moves_played() {
+        let start = Chess::default();
+        let bytes = stream(&start, &["e4", "e5"]);
+        let longer = edit(
+            &start,
+            &bytes,
+            &[add_line_op(&["e4", "e5", "Nf3"], &[], Author::Coach)],
+        );
+        assert!(longer.unwrap().changed);
+        // A variation continued at the main line's end is still refused.
+        let continued = CommentOperation::ContinueVariation {
+            at: at(1, Color::Black, "e5"),
+            author: Author::Coach,
+            moves: vec!["Nf3".into()],
+            comments: Vec::new(),
+        };
+        assert!(matches!(
+            edit(&start, &bytes, &[continued]).unwrap_err(),
+            EditRefusal::MainLine { .. }
+        ));
     }
 }

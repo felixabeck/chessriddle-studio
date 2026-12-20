@@ -3556,6 +3556,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "Die wartende Frage trägt höchstens {{max}} Bilder. Bearbeite sie zuerst mit ↑.",
     "PersonalCoach.WritingGameComments": "Schreibt Kommentare in die Partie…",
     "PersonalCoach.WritingGameDetails": "Aktualisiert deine Partien…",
+    "PersonalCoach.WritingRepertoire": "Aktualisiert dein Repertoire…",
     "PersonalCoach.WritingGameNote": "Schreibt die Partienotiz auf…",
     "PgnInput.Comments": "Kommentare",
     "PgnInput.Editor": "PGN-Editor",

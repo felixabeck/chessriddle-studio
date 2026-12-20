@@ -49,10 +49,9 @@ export function busyGames(tabs: readonly Tab[]): BusyGameInput[] | null {
                 ...(stamp ? { stamp } : {}),
             });
         } else if (origin.kind === "repertoireTree") {
-            // A tree tab with unsaved work holds every game of its file (f-20261212-08, O7).
-            for (let gameNumber = 0; gameNumber < origin.file.numGames; gameNumber++) {
-                busy.push({ kind: "file", file: origin.file.handle, gameNumber });
-            }
+            // A tree tab with unsaved work holds every game of its file, and a chapter added to it
+            // (f-20261212-08, O7): one entry, whatever the file's size.
+            busy.push({ kind: "wholeFile", file: origin.file.handle });
         }
     }
     return busy.length > MAX_BUSY_GAMES ? null : busy;
@@ -226,6 +225,7 @@ export async function refreshCoachGameTabs(
     if (event.file && event.gameNumber !== null) {
         const key = fileWorkspaceKey(event.file);
         for (const tab of tabs) {
+            // A tree shows every game of its file, a chapter the Coach added or took back too.
             const treeOfFile =
                 isTreeTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === key;
             if (!treeOfFile && !isTabOfFileGame(tab, event.file, event.gameNumber)) continue;

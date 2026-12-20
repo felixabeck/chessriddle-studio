@@ -152,6 +152,22 @@ impl GameForEdit {
             plain_row: Some((row, None)),
         }
     }
+
+    /// A Library file's game read from `text`, for tests of the write flow.
+    #[cfg(test)]
+    pub(crate) fn file_for_test(file: FileWorkspaceHandle, ordinal: i32, text: &str) -> Self {
+        let location = GameLocation::File { file, ordinal };
+        let stamp = pgn::game_stamp(text.as_bytes());
+        match file_game_for_edit(
+            location,
+            text.as_bytes().to_vec(),
+            stamp,
+            &CancellationToken::new(),
+        ) {
+            Ok(ReadOutcome::Found(game)) => *game,
+            _ => panic!("a test game reads losslessly"),
+        }
+    }
 }
 
 impl PreparedWrite {
@@ -172,6 +188,8 @@ pub(crate) enum ReadRefusal {
     /// whole (a `;` comment, an unplayable move, unparsed text).
     NotLossless,
     TooLarge,
+    /// The game's Library file is gone or in the trash.
+    FileGone,
 }
 
 impl ReadRefusal {
@@ -182,6 +200,10 @@ impl ReadRefusal {
                  was changed."
             }
             Self::TooLarge => "This game is too large for a Coach write with undo.",
+            Self::FileGone => {
+                "The game's file is no longer in the Library or is in the trash; nothing was \
+                 changed."
+            }
         }
     }
 }
@@ -251,18 +273,36 @@ pub(crate) async fn read_game_for_edit(
     }
 }
 
-/// The game at `ordinal`; `None` past the end of the file, or when the file is gone or in the
-/// trash.
-async fn present_file_game(
+/// What a Library file holds at a place.
+pub(super) enum FileGameAt {
+    Present(pgn::StampedGame),
+    /// The file is there and ends before the place.
+    PastEnd,
+    /// The file is gone or in the trash.
+    Gone,
+}
+
+impl FileGameAt {
+    fn present(self) -> Option<pgn::StampedGame> {
+        match self {
+            Self::Present(game) => Some(game),
+            Self::PastEnd | Self::Gone => None,
+        }
+    }
+}
+
+/// The game at `ordinal` of a Library file.
+pub(super) async fn file_game_at(
     state: &AppState,
     file: &FileWorkspaceHandle,
     ordinal: i32,
     cancellation: &CancellationToken,
-) -> Result<Option<pgn::StampedGame>, Error> {
+) -> Result<FileGameAt, Error> {
     match pgn::read_workspace_game_or_absent(state, file, ordinal, cancellation).await {
-        Ok(game) => Ok(game.present.then_some(game)),
-        Err(Error::FileTrashed) => Ok(None),
-        Err(error) if error.is_missing_entry() => Ok(None),
+        Ok(game) if game.present => Ok(FileGameAt::Present(game)),
+        Ok(_) => Ok(FileGameAt::PastEnd),
+        Err(Error::FileTrashed) => Ok(FileGameAt::Gone),
+        Err(error) if error.is_missing_entry() => Ok(FileGameAt::Gone),
         Err(error) => Err(error),
     }
 }
@@ -274,8 +314,10 @@ async fn read_file_game(
     ordinal: i32,
     cancellation: &CancellationToken,
 ) -> Result<ReadOutcome, Error> {
-    let Some(game) = present_file_game(state, &file, ordinal, cancellation).await? else {
-        return Ok(ReadOutcome::Missing);
+    let game = match file_game_at(state, &file, ordinal, cancellation).await? {
+        FileGameAt::Present(game) => game,
+        FileGameAt::PastEnd => return Ok(ReadOutcome::Missing),
+        FileGameAt::Gone => return Ok(ReadOutcome::Refused(ReadRefusal::FileGone)),
     };
     // The stamp is of the bytes in the file; a text that was decoded differently (not UTF-8)
     // would not be written back exactly.
@@ -698,6 +740,12 @@ pub(crate) enum RestoreTarget {
         database: DatabaseHandle,
         game_id: i32,
     },
+    /// A chapter the Coach added at the end of a Library file: its undo deletes it while it is
+    /// the file's last.
+    Chapter {
+        file: FileWorkspaceHandle,
+        ordinal: i32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -826,8 +874,9 @@ pub(crate) async fn restore_game(
             }
         }
         RestoreTarget::File { file, ordinal } => {
-            let current = present_file_game(state, &file, ordinal, cancellation)
+            let current = file_game_at(state, &file, ordinal, cancellation)
                 .await?
+                .present()
                 .map(|game| game.stamp);
             if let Some(settled) = settled(current.as_deref(), written_stamp, previous_stamp) {
                 return Ok(settled);
@@ -847,6 +896,16 @@ pub(crate) async fn restore_game(
                 Err(Error::StaleGame | Error::Conflict(_)) => Ok(RestoreOutcome::Changed),
                 Err(error) => Err(error),
             }
+        }
+        RestoreTarget::Chapter { file, ordinal } => {
+            super::coach_repertoire::delete_added_chapter(
+                state,
+                &file,
+                ordinal,
+                written_stamp,
+                cancellation,
+            )
+            .await
         }
         RestoreTarget::Linked { collection } => {
             let authority = state.pgn_path_authority.clone();

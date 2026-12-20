@@ -798,22 +798,29 @@ pub(crate) fn tag_pairs(line: &str) -> Option<Vec<(String, String)>> {
         spans
             .into_iter()
             .map(|span| {
-                let name = line[span.name].to_owned();
-                let mut value = String::new();
-                let mut chars = line[span.value].chars();
-                while let Some(ch) = chars.next() {
-                    if ch == '\\' {
-                        if let Some(next) = chars.next() {
-                            value.push(next);
-                        }
-                    } else {
-                        value.push(ch);
-                    }
-                }
-                (name, value)
+                (
+                    line[span.name].to_owned(),
+                    unescape_tag_value(&line[span.value]),
+                )
             })
             .collect(),
     )
+}
+
+/// A tag value as written between its quotes, without its escapes.
+pub(crate) fn unescape_tag_value(raw: &str) -> String {
+    let mut value = String::new();
+    let mut chars = raw.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.next() {
+                value.push(next);
+            }
+        } else {
+            value.push(ch);
+        }
+    }
+    value
 }
 
 fn is_tag_header(line: &str, in_brace_comment: bool) -> bool {
@@ -2175,6 +2182,45 @@ async fn read_workspace_game(
     cancellation: &CancellationToken,
 ) -> Result<StampedGame, Error> {
     workspace_game_at(state, file, n, PastEnd::Refused, cancellation).await
+}
+
+/// Every game of a Library file as text, with the file's revision. A file of more than
+/// [`MAX_PGN_BYTES`] is a resource limit; a file in the trash is [`Error::FileTrashed`].
+pub(crate) async fn read_workspace_texts(
+    state: &AppState,
+    file: &crate::infra::path_authority::FileWorkspaceHandle,
+    cancellation: &CancellationToken,
+) -> Result<(String, Vec<String>), Error> {
+    let resolved = resolve_readable_pgn(state, file)?;
+    let (key, (), values) = scan_and_read_ranges(
+        resolved,
+        &state.pgn_repository,
+        cancellation,
+        |_key, games| {
+            let mut total = 0_u64;
+            for range in games {
+                total = total.saturating_add(range.byte_len()?);
+            }
+            if total > MAX_PGN_BYTES as u64 {
+                return Err(Error::ResourceLimit(
+                    "the file is too large to read whole".into(),
+                ));
+            }
+            Ok(((), games.to_vec()))
+        },
+    )
+    .await?;
+    let authority = state.pgn_path_authority.clone();
+    let file = file.clone();
+    BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |_token| {
+            authority.with_mut(|authority| authority.ensure_pgn_not_trashed(&file))?
+        })
+        .await?;
+    Ok((
+        revision_string_for_key(&key),
+        values.into_iter().map(|value| value.pgn).collect(),
+    ))
 }
 
 /// The game at `n` of a Library file, read like [`read_workspace_game`], where every place past
@@ -4614,21 +4660,32 @@ pub async fn delete_game(
     revision: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
+    delete_workspace_game(&state, &file, n, stamp, revision).await
+}
+
+/// Deletes game `n` of a Library file while it holds `stamp` and the file `revision`, as the
+/// `delete_game` command does.
+pub(crate) async fn delete_workspace_game(
+    state: &AppState,
+    file: &crate::infra::path_authority::FileWorkspaceHandle,
+    n: i32,
+    stamp: String,
+    revision: String,
+) -> Result<(), Error> {
     let lease = state.operations.accept("delete_game")?;
     let resolved = resolve_pgn(
-        &state,
-        &file,
+        state,
+        file,
         crate::infra::path_authority::PathOperation::WritePgn,
     )?;
-    let repository = state.pgn_repository.clone();
-    let rebind = PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &file);
+    let rebind = PgnCapabilityRebind::new(state.pgn_path_authority.clone(), file);
     delete_game_core(
         lease,
         resolved,
         n,
         stamp,
         revision,
-        repository,
+        state.pgn_repository.clone(),
         Some(rebind),
     )
     .await

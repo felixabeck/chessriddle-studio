@@ -61,7 +61,9 @@ pub(crate) mod picture_position;
 pub(crate) mod practice_sessions;
 pub(crate) mod prompt;
 pub(crate) mod puzzle_records;
+pub(crate) mod repertoire_files;
 pub(crate) mod repertoire_links;
+pub(crate) mod repertoire_tools;
 pub(crate) mod responses;
 pub(crate) mod review_cache;
 pub(crate) mod run_records;
@@ -2668,6 +2670,7 @@ mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
         }
@@ -2923,6 +2926,7 @@ mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
         };
@@ -3130,6 +3134,7 @@ mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
         };

@@ -3830,6 +3830,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "Ожидающий вопрос может содержать не больше {{max}} изображений. Сначала отредактируйте его через ↑.",
     "PersonalCoach.WritingGameComments": "Записывает комментарии в партию…",
     "PersonalCoach.WritingGameDetails": "Обновляет ваши партии…",
+    "PersonalCoach.WritingRepertoire": "Обновляет ваш репертуар…",
     "PersonalCoach.WritingGameNote": "Записывает заметку о партии…",
     "PgnInput.Comments": "Комментарии",
     "PgnInput.Editor": "Редактор PGN",

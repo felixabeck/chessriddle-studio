@@ -1,5 +1,6 @@
 import type {
     BusyGameInput,
+    RepertoireFileInput,
     CoachChangeRecord,
     PersonalBoardInput,
     PersonalLookupInput,
@@ -13,11 +14,11 @@ import type {
 } from "@/bindings";
 import { coachNotebookRevisionAtom } from "@/components/coach/coachPageState";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
-import { warnSafely } from "@/platform/errors";
+import { normalizeError, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
 import { loadTurnDatabases } from "@/utils/coach/lookupDatabases";
-import { buildCoachOverview } from "@/utils/coach/personalToolHandlers";
+import { buildCoachOverview, coachRepertoireFiles } from "@/utils/coach/personalToolHandlers";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { charCount } from "@/utils/coach/charCount";
 import {
@@ -153,6 +154,8 @@ type PersonalTurnPrepared = {
      * `null` when there are too many to name, so the turn writes no comments.
      */
     busyGames?: BusyGameInput[] | null;
+    /** The player's repertoire files, which the Coach reads and adds to (d-20261220-20). */
+    repertoireFiles?: RepertoireFileInput[];
 };
 
 let nextChangeRequestToken = 0;
@@ -355,13 +358,22 @@ const controller = createAiTurnController<
                 return { digest: { kind: "cancelled" }, pageText, board };
         }
         // A pattern review's packet was read before its start question; it replaces the digest.
-        const [digest, { lookup, reviewSources }, overview] = await Promise.all([
+        const [digest, { lookup, reviewSources }, overview, repertoireFiles] = await Promise.all([
             request.gamesPacket !== undefined
                 ? { kind: "packet" as const, text: request.gamesPacket }
                 : loadGamesDigest(request.now),
             loadTurnDatabases(atoms),
             buildCoachOverview(atoms.get(fileWorkspaceAtom)).catch(
                 (): PersonalOverviewInput => ({ kind: "unavailable", reason: "repertoire" }),
+            ),
+            // Without the list the Coach reads and adds to no repertoire file.
+            coachRepertoireFiles(atoms.get(fileWorkspaceAtom)).catch(
+                (cause: unknown): RepertoireFileInput[] => {
+                    warnSafely(
+                        `personal Coach: the repertoire files could not be read: ${normalizeError(cause).message}`,
+                    );
+                    return [];
+                },
             ),
         ]);
         // Read last, when the turn is about to start: the games open with unsaved changes, and the
@@ -380,6 +392,7 @@ const controller = createAiTurnController<
             overview,
             reviewSources,
             busyGames: busyGames(tabs),
+            repertoireFiles,
         };
     },
     isPrepareCancelled: (prepared) =>
@@ -418,6 +431,9 @@ const controller = createAiTurnController<
             // Area 3: the plan, the calendar, the training log, reviews and material details.
             writesTraining: atoms.get(coachWritesAtom).training,
             ...(prepared.busyGames?.length ? { busyGames: prepared.busyGames } : {}),
+            ...(prepared.repertoireFiles?.length
+                ? { repertoireFiles: prepared.repertoireFiles }
+                : {}),
             ...(prepared.reviewSources?.length ? { reviewSources: prepared.reviewSources } : {}),
         };
         // The window serves the repertoire, preparation and practice tools of this turn; the

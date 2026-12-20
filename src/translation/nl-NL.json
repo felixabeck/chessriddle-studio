@@ -3556,6 +3556,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "De wachtende vraag kan hoogstens {{max}} afbeeldingen bevatten. Bewerk die eerst met ↑.",
     "PersonalCoach.WritingGameComments": "Commentaar wordt in de partij geschreven…",
     "PersonalCoach.WritingGameDetails": "Je partijen worden bijgewerkt…",
+    "PersonalCoach.WritingRepertoire": "Je repertoire wordt bijgewerkt…",
     "PersonalCoach.WritingGameNote": "De partijnotitie wordt geschreven…",
     "PgnInput.Comments": "Commentaar",
     "PgnInput.Editor": "PGN-editor",

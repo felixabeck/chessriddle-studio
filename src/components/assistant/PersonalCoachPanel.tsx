@@ -382,6 +382,8 @@ function formatRunningActivity(
       return t("PersonalCoach.WritingGameComments");
     case "gameDetails":
       return t("PersonalCoach.WritingGameDetails");
+    case "writingRepertoire":
+      return t("PersonalCoach.WritingRepertoire");
     case "findingGames":
       return t("PersonalCoach.FindingGames");
     case "readingGame":

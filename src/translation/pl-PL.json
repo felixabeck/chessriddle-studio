@@ -3830,6 +3830,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "Oczekujące pytanie może mieć najwyżej {{max}} obrazy. Najpierw je edytuj przez ↑.",
     "PersonalCoach.WritingGameComments": "Zapisuje komentarze w partii…",
     "PersonalCoach.WritingGameDetails": "Aktualizuje Twoje partie…",
+    "PersonalCoach.WritingRepertoire": "Aktualizuje Twój repertuar…",
     "PersonalCoach.WritingGameNote": "Zapisuje notatkę do partii…",
     "PgnInput.Comments": "Komentarze",
     "PgnInput.Editor": "Edytor PGN",

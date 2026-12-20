@@ -3693,6 +3693,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "La domanda in attesa può avere al massimo {{max}} immagini. Modificala prima con ↑.",
     "PersonalCoach.WritingGameComments": "Sta scrivendo commenti nella partita…",
     "PersonalCoach.WritingGameDetails": "Aggiorna le tue partite…",
+    "PersonalCoach.WritingRepertoire": "Aggiorna il tuo repertorio…",
     "PersonalCoach.WritingGameNote": "Sta scrivendo la nota della partita…",
     "PgnInput.Comments": "Commenti",
     "PgnInput.Editor": "Editor PGN",

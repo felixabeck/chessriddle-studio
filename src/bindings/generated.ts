@@ -3782,7 +3782,12 @@ hasText: boolean }
  * not write it. A linked game blocks by its file and position whatever the stamp, and by its
  * stamp.
  */
-export type BusyGameInput = { kind: "database"; database: DatabaseHandle; gameId: number } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number; stamp?: string | null }
+export type BusyGameInput = { kind: "database"; database: DatabaseHandle; gameId: number } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number; stamp?: string | null } | 
+/**
+ * A tab showing a whole file, such as a repertoire's tree: every game of the file, and a
+ * chapter added to it, wait.
+ */
+{ kind: "wholeFile"; file: FileWorkspaceHandle }
 /**
  * A date the player entered: a tournament, a club evening, or another date.
  */
@@ -5434,6 +5439,10 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "gameDetails" | 
 /**
+ * The Coach adds lines or chapters to the player's repertoire files, or creates one.
+ */
+"writingRepertoire" | 
+/**
  * The Coach looks through the player's reviewed games (`find_games`, step 4b).
  */
 "findingGames" | 
@@ -5738,7 +5747,12 @@ export type PersonalToolCall =
  * What the repertoire codes of a finished answer name (`repertoire_links.rs`). Asked by the
  * turn itself, never by the model.
  */
-{ kind: "repertoireLinks"; codes: string[] }
+{ kind: "repertoireLinks"; codes: string[] } | 
+/**
+ * Creates a repertoire file in the Library's root (`d-20261220-20`). Native code built and
+ * checked its chapters; `pgn` is the whole file.
+ */
+{ kind: "createRepertoire"; name: string; color: PersonalColor; pgn: string }
 /**
  * Emitted to the same window when native code stops waiting for a call.
  */
@@ -5746,7 +5760,15 @@ export type PersonalToolCancel = { turn: string; call: string }
 /**
  * Why the renderer could not answer, as the model reads it.
  */
-export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "repertoirePaused" | "reviewsUnavailable"
+export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "repertoirePaused" | "reviewsUnavailable" | 
+/**
+ * A file of that name is there already; nothing was created.
+ */
+"nameTaken" | 
+/**
+ * The window started the work but could not confirm it.
+ */
+"unconfirmed"
 /**
  * The renderer's answer to one call.
  */
@@ -5840,6 +5862,11 @@ writesTraining?: boolean | null;
  * the Coach writes none of them.
  */
 busyGames?: BusyGameInput[] | null; 
+/**
+ * The player's repertoire files in the Library (`d-20261220-20`); an older renderer sends
+ * none.
+ */
+repertoireFiles?: RepertoireFileInput[] | null; 
 /**
  * The stored practice session a feedback turn is about (f-20261212-03): present exactly when
  * the work is `practiceFeedback`.
@@ -6435,6 +6462,11 @@ renumbered: RenumberedGame[] }
  * A tracked game's new number, and its new stamp when the tracked stamp was still current.
  */
 export type RenumberedGame = { old: number; new: number; stamp: string | null }
+export type RepertoireFileInput = { handle: FileWorkspaceHandle; name: string; 
+/**
+ * The side the file is played from; absent when its chapters do not agree.
+ */
+color?: PersonalColor | null; chapters: number }
 /**
  * One mainline position of a report: entry `i` of [`GameAnalysis::positions`] is the position
  * after `i` mainline moves. `best` is White-relative; a terminal position is never searched and

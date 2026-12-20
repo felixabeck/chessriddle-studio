@@ -144,6 +144,19 @@ async fn the_window_bridge_waits_for_the_answer_and_removes_the_call_on_every_ex
     assert_eq!(answer, Ok(ok("due: 3")));
     assert!(requests.pending_calls().is_empty());
 
+    // An answer lost after the window was asked is not "never asked".
+    let losing = {
+        let requests = Arc::clone(&requests);
+        async move {
+            while requests.pending_calls().is_empty() {
+                tokio::task::yield_now().await;
+            }
+            requests.lose_answers();
+        }
+    };
+    let (answer, ()) = tokio::join!(bridge.ask(request(), &token), losing);
+    assert_eq!(answer, Err(BridgeFailure::Lost));
+
     // No answer: the deadline answers tooSlow, tells the window to stop, and the call is gone.
     let app = bridge_app();
     let cancels = Arc::new(StdMutex::new(Vec::<(String, String)>::new()));
@@ -199,9 +212,9 @@ async fn the_window_bridge_waits_for_the_answer_and_removes_the_call_on_every_ex
 }
 
 /// Records the requests and answers each with `answer`.
-struct FakeBridge {
-    answer: Result<PersonalToolOutcome, BridgeFailure>,
-    asked: StdMutex<Vec<PersonalToolCall>>,
+pub(crate) struct FakeBridge {
+    pub(crate) answer: Result<PersonalToolOutcome, BridgeFailure>,
+    pub(crate) asked: StdMutex<Vec<PersonalToolCall>>,
 }
 
 #[async_trait]
@@ -441,6 +454,8 @@ async fn failures_reach_the_model_as_codes_and_a_cancelled_turn_ends() {
         ),
         (Err(BridgeFailure::TooSlow), "tooSlow"),
         (Err(BridgeFailure::Unavailable), "unavailable"),
+        // Asked, but what the window did is not known.
+        (Err(BridgeFailure::Lost), "unconfirmed"),
     ] {
         let (tools, _) = tools_with(&list, answer);
         let result = run(&tools, call(PRACTICE_RESULTS, json!({})))

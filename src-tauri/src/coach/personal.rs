@@ -54,6 +54,7 @@ use super::{
     picture_lessons::{self, PictureLessonTools},
     practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
     prompt, puzzle_records, repertoire_links,
+    repertoire_files::{self, RepertoireFile, RepertoireFileInput},
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
     scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
@@ -292,6 +293,11 @@ pub(crate) struct PersonalTurnInput {
     #[serde(default)]
     #[specta(optional)]
     pub busy_games: Option<Vec<BusyGameInput>>,
+    /// The player's repertoire files in the Library (`d-20261220-20`); an older renderer sends
+    /// none.
+    #[serde(default)]
+    #[specta(optional)]
+    pub repertoire_files: Option<Vec<RepertoireFileInput>>,
     /// The stored practice session a feedback turn is about (f-20261212-03): present exactly when
     /// the work is `practiceFeedback`.
     #[serde(default)]
@@ -361,6 +367,8 @@ pub(crate) enum PersonalActivitySource {
     GameComment,
     /// The Coach corrects a stored game's details or creates a game.
     GameDetails,
+    /// The Coach adds lines or chapters to the player's repertoire files, or creates one.
+    WritingRepertoire,
     /// The Coach looks through the player's reviewed games (`find_games`, step 4b).
     FindingGames,
     /// The Coach reads one of the player's games (`read_game`); the text names its players.
@@ -676,6 +684,8 @@ pub(crate) struct PersonalTurnRequest {
     pub writes_training: bool,
     /// The stored games the Coach does not write (area 2).
     pub busy_games: Vec<BusyGameInput>,
+    /// The player's repertoire files, by their aliases.
+    pub repertoire_files: Vec<RepertoireFile>,
     /// The practice session a feedback turn carries (f-20261212-03).
     pub practice_session: Option<String>,
 }
@@ -890,6 +900,8 @@ impl PersonalTurnInput {
         if busy_games.len() > game_comments::MAX_BUSY_GAMES {
             return Err(CoachError::InvalidInput);
         }
+        let repertoire_files =
+            repertoire_files::validate_repertoire_files(self.repertoire_files.unwrap_or_default())?;
         // A practice feedback turn names its session, and only such a turn names one; it is not a
         // debrief.
         let feedback = self.work == Some(PersonalTurnWork::PracticeFeedback);
@@ -925,6 +937,7 @@ impl PersonalTurnInput {
                 writes_game_comments: self.writes_game_comments.unwrap_or(false),
                 writes_training: self.writes_training.unwrap_or(false),
                 busy_games,
+                repertoire_files,
                 practice_session: self.practice_session,
             },
             board_claim,
@@ -1039,6 +1052,7 @@ fn compose_turn_body(
             Block::Briefing
             | Block::Overview
             | Block::Databases
+            | Block::Repertoire
             | Block::Activity
             | Block::Games
             | Block::OpenPage => parts.push(text.clone()),
@@ -1818,6 +1832,12 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             format_open_page_section(request.page, request.page_text.as_deref()),
         ),
     ];
+    if !request.repertoire_files.is_empty() {
+        blocks.push((
+            Block::Repertoire,
+            repertoire_files::format_repertoire_files_block(&request.repertoire_files),
+        ));
+    }
     // The board's blocks, the position first. Neither the engine nor the database is asked here:
     // the model decides what the question is about and looks up what it needs (f-20261215-17).
     if let (Some((board, _)), Some(parts)) = (&board, &notebook_parts) {
@@ -2012,7 +2032,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             &request.busy_games,
             cancellation.clone(),
         )
-        .with_resolved_games(resolved_games.clone()),
+        .with_resolved_games(resolved_games.clone())
+        .with_repertoire(&request.repertoire_files, context.tool_bridge.clone()),
         training: TrainingWriteTools::new(
             Arc::clone(notebook),
             Arc::clone(material_files),
@@ -2209,6 +2230,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::GameNote
                 | PersonalActivitySource::GameComment
                 | PersonalActivitySource::GameDetails
+                | PersonalActivitySource::WritingRepertoire
                 | PersonalActivitySource::FindingGames
                 | PersonalActivitySource::ReadingGame
                 | PersonalActivitySource::SearchingMaterials
@@ -3108,6 +3130,7 @@ pub(crate) mod tests {
             writes_game_comments: false,
             writes_training: false,
             busy_games: Vec::new(),
+            repertoire_files: Vec::new(),
             practice_session: None,
             review_sources: Vec::new(),
         }
@@ -3166,6 +3189,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
         };
@@ -3198,6 +3222,7 @@ pub(crate) mod tests {
                 writes_game_comments: None,
                 writes_training: None,
                 busy_games: None,
+                repertoire_files: None,
                 practice_session: None,
                 review_sources: None,
             };
@@ -3250,6 +3275,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
         };
@@ -3288,6 +3314,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
         };
@@ -3312,6 +3339,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
             history: vec![],
@@ -3345,6 +3373,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
         };
@@ -6784,6 +6813,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            repertoire_files: None,
             practice_session: None,
             review_sources: None,
         }

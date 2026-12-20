@@ -46,6 +46,7 @@ import ThemeVariantSync from "@/styles/ThemeVariantSync";
 import { useConversionProgress } from "@/hooks/useConversionProgress";
 import { useCoachGameChanges } from "@/hooks/useCoachGameChanges";
 import { useLibrarySyncWrites } from "@/hooks/useLibrarySyncWrites";
+import { useLibraryListingCache } from "@/state/libraryListingCache";
 import { useDatabaseContentValidation } from "@/hooks/useDatabaseContentValidation";
 import { useDocumentLanguage } from "@/hooks/useDocumentLanguage";
 import { routeTree } from "./routeTree.gen";
@@ -262,6 +263,7 @@ export default function App() {
   useDocumentLanguage();
   useConversionProgress();
   useLibrarySyncWrites();
+  useLibraryListingCache();
   useCoachGameChanges();
   useDatabaseContentValidation();
 

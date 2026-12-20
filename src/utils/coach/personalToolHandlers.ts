@@ -5,10 +5,14 @@ import type {
     PersonalRepertoireLink,
     PersonalToolCall,
     PersonalToolOutcome,
+    RepertoireFileInput,
 } from "@/bindings";
 import { getCardStatus, getStats, inScopeCards } from "@/components/files/opening";
-import { normalizeError } from "@/platform/errors";
+import { normalizeError, warnSafely } from "@/platform/errors";
 import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
+import { libraryListingCacheAtom } from "@/state/libraryListingCache";
+import { createFile } from "@/utils/files";
+import { reconcileWorkspaceListing } from "@/utils/workspaceListing";
 import type { Atoms } from "@/state/aiTurnController";
 import { isLookupOn, lookupSourceOf } from "@/state/coachLookup";
 import {
@@ -309,6 +313,67 @@ export async function buildCoachOverview(
     if (lines.length === 0) return { kind: "none" };
     const { text, cut } = within(lines, MAX_OVERVIEW_BYTES);
     return { kind: "text", text, partial: cut || snapshot.partial };
+}
+
+/** The most repertoire files a turn names, as native code bounds them. */
+const MAX_REPERTOIRE_FILES = 64;
+
+/**
+ * The player's repertoire files as a turn names them (d-20261220-20): none when the Library has no
+ * folder or its repertoire cannot be read.
+ */
+export async function coachRepertoireFiles(
+    workspace: FileWorkspaceHandle | null,
+): Promise<RepertoireFileInput[]> {
+    if (workspace === null) return [];
+    const snapshot = await repertoireSnapshot(workspace);
+    if (!snapshot || unreadable(snapshot)) {
+        warnSafely("personal Coach: the repertoire files could not be read for the turn");
+        return [];
+    }
+    return snapshot.files.slice(0, MAX_REPERTOIRE_FILES).map((file) => ({
+        handle: file.file.handle,
+        name: file.file.name,
+        color: indexedRepertoireColor(file),
+        chapters: file.file.numGames,
+    }));
+}
+
+/**
+ * Creates the repertoire file native code built, in the Library's root, through the same path as
+ * creating one by hand; the Library's listing is refreshed. A taken name creates nothing.
+ */
+async function createRepertoire(
+    atoms: Pick<Atoms, "get">,
+    workspace: FileWorkspaceHandle | null,
+    request: Extract<PersonalToolCall, { kind: "createRepertoire" }>,
+): Promise<PersonalToolOutcome> {
+    const listingCache = atoms.get(libraryListingCacheAtom);
+    if (!workspace || !listingCache) return error("unavailable");
+    const created = await createFile({
+        filename: request.name,
+        filetype: "repertoire",
+        content: { kind: "text", pgn: request.pgn },
+        workspace,
+        parent: workspace,
+        listingCache,
+    });
+    if (created.isErr) {
+        const failure = normalizeError(created.error);
+        if (failure.nameTaken === true) return error("nameTaken");
+        // A refused name made nothing; any other failure may have left the file, such as one
+        // whose clean-up failed, so the Coach looks before trying again.
+        return failure.backendCategory === "invalid-input"
+            ? error("unavailable")
+            : error("unconfirmed");
+    }
+    // The Library shows the new file, as after making one by hand; the file is made either way.
+    await reconcileWorkspaceListing(workspace, listingCache).catch((cause: unknown) =>
+        warnSafely(
+            `personal Coach: the Library's listing was not refreshed: ${normalizeError(cause).message}`,
+        ),
+    );
+    return ok(created.value.name);
 }
 
 /** The answer when the repertoire has nothing to read: unreadable, or no files at all. */
@@ -635,6 +700,8 @@ export async function answerPersonalTool(
                 case "unreviewedGames":
                 case "requestReviews":
                     return await answerReviewTool(atoms, request, controller.signal);
+                case "createRepertoire":
+                    return await createRepertoire(atoms, workspace, request);
             }
         } catch (cause) {
             return normalizeError(cause).backendCategory === "not-indexed"

@@ -98,6 +98,8 @@ pub(crate) enum Block {
     Overview,
     /// The databases the Coach may look up, by alias (step 18, E).
     Databases,
+    /// The player's repertoire files, by alias (`d-20261220-20`).
+    Repertoire,
     /// The briefing's daily part: date and counts, recent training, the newest reviews (step 18).
     Activity,
     /// The games digest, or a pattern review's packet.
@@ -121,6 +123,7 @@ impl Block {
             Self::Briefing => "briefing",
             Self::Overview => "overview",
             Self::Databases => "databases",
+            Self::Repertoire => "repertoire files",
             Self::Activity => "activity",
             Self::Games => "games",
             Self::OpenPage => "open page",

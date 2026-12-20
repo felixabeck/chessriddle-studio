@@ -3419,6 +3419,7 @@
     "PersonalCoach.Waiting.TooManyPictures": "等待中的問題最多可帶 {{max}} 張圖片。請先用 ↑ 編輯它。",
     "PersonalCoach.WritingGameComments": "正在向對局寫入評註…",
     "PersonalCoach.WritingGameDetails": "正在更新你的對局…",
+    "PersonalCoach.WritingRepertoire": "正在更新你的開局庫…",
     "PersonalCoach.WritingGameNote": "正在寫對局筆記…",
     "PgnInput.Comments": "註解",
     "PgnInput.Editor": "PGN 編輯器",

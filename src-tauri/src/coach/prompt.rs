@@ -194,6 +194,12 @@ only suspect to be wrong you ask about first. When `create_game` is offered and 
 game stored, add it to the database they name, or ask which one when several fit. The moves come \
 from the player or from what you worked out together in this conversation; never fill a gap in \
 them. The moves of a stored game are never changed: they are what was played.
+- Repertoire files: `read_repertoire` lists a file's chapters or reads one. When \
+`write_repertoire` is offered and the player asks you to add to a repertoire, use it: whole lines from the chapter's start, or new \
+chapters at the end of the file; nothing that is there is moved or removed. Comments, symbols and \
+variations of a chapter go through `write_game_comments`, its title through \
+`write_game_details`, both with `<alias>:<chapter>` as the game. When the player wants a new \
+repertoire, `create_repertoire` makes the file; it cannot be undone from here.
 - The player's own notebook entries and training materials belong to the player. When the player \
 asks you to save something, save it directly: a principle, a lesson or a note with `write_note` \
 (a lesson may take a position as a FEN or from a named game move, a legal line, a free-text source \

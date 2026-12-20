@@ -3,8 +3,8 @@
 //!
 //! `write_game_comments` writes up to [`MAX_GAMES_PER_CALL`] games in one call. Each names its
 //! game like a game note (area 1): `board` (the stored game behind a clean board tab), a Library
-//! game `<alias>:<id>`, or a reviewed game's identifier, whose stored game must still be the one
-//! reviewed. The operations rewrite, add or delete the player's or the Coach's comment, a symbol or
+//! game `<alias>:<id>`, a repertoire chapter `<file alias>:<chapter>`, or a reviewed game's
+//! identifier, whose stored game must still be the one reviewed. The operations rewrite, add or delete the player's or the Coach's comment, a symbol or
 //! a variation at any move (a main-line move, or a move inside a variation named by its line), or
 //! the player's comment before the first move, and never change the moves played
 //! ([`super::game_comment_edit`]); the write, its change record and its undo are
@@ -35,9 +35,12 @@ use super::{
     },
     notebook::NotebookStore,
     personal::{PersonalActivity, PersonalActivitySource},
+    personal_bridge::PersonalToolBridge,
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
     personal_game_links::ResolvedTurnGames,
     personal_tools::{bound_tool_result, error_result},
+    repertoire_files::{chapter_ref, find_chapter, RepertoireFile},
+    repertoire_tools::{self, CREATE_REPERTOIRE, READ_REPERTOIRE, WRITE_REPERTOIRE},
     review_cache::ReviewCache,
 };
 use crate::{
@@ -71,14 +74,16 @@ pub(crate) enum BoardStoredGameInput {
 }
 
 /// The tool specifications, only while the player lets the Coach write into games.
+/// Reading the repertoire files is always offered; the writing tools while the player lets the
+/// Coach write into games and repertoires.
 pub(crate) fn tool_specs(writes_game_comments: bool) -> Vec<ToolSpec> {
+    let mut specs = vec![repertoire_tools::read_spec()];
     if writes_game_comments {
-        let mut specs = vec![write_spec()];
+        specs.push(write_spec());
         specs.extend(game_detail_tools::tool_specs());
-        specs
-    } else {
-        Vec::new()
+        specs.extend(repertoire_tools::write_specs());
     }
+    specs
 }
 
 fn move_properties() -> Value {
@@ -138,19 +143,8 @@ fn write_spec() -> ToolSpec {
         "items": { "type": "string" },
         "description": "For add and continue: the moves in SAN."
     });
-    variation["comments"] = json!({
-        "type": "array",
-        "items": {
-            "type": "object",
-            "properties": {
-                "index": { "type": "integer", "minimum": 0, "description": "Index into moves." },
-                "text": { "type": "string" }
-            },
-            "required": ["index", "text"],
-            "additionalProperties": false
-        },
-        "description": "Comments after moves of the added moves."
-    });
+    variation["comments"] =
+        line_comments_schema("moves", "Comments after moves of the added moves.");
     variation["by_player"] = json!({
         "type": "boolean",
         "description": "true for a line the player dictates: no Coach mark, and its comments are \
@@ -183,7 +177,7 @@ fn write_spec() -> ToolSpec {
                         "properties": {
                             "game": {
                                 "type": "string",
-                                "description": "'board', '<alias>:<id>' or a reviewed game's identifier."
+                                "description": "'board', '<alias>:<id>', a reviewed game's identifier, or a repertoire chapter as '<file alias>:<chapter>'."
                             },
                             "game_comment": {
                                 "type": "string",
@@ -282,11 +276,41 @@ struct VariationArg {
     by_player: bool,
 }
 
+/// A comment after a move of a line, by its index into the line's moves.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LineCommentArg {
+pub(super) struct LineCommentArg {
     index: usize,
     text: String,
+}
+
+/// The comments of a line as an edit takes them.
+pub(super) fn line_comments(comments: &[LineCommentArg]) -> Vec<(usize, String)> {
+    comments
+        .iter()
+        .map(|comment| (comment.index, comment.text.clone()))
+        .collect()
+}
+
+/// The schema of a line's comments, indexing into the argument `moves`.
+pub(super) fn line_comments_schema(moves: &str, description: &str) -> Value {
+    json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": format!("Index into {moves}.")
+                },
+                "text": { "type": "string" }
+            },
+            "required": ["index", "text"],
+            "additionalProperties": false
+        },
+        "description": description
+    })
 }
 
 fn color_of(side: &str) -> Option<Color> {
@@ -368,11 +392,7 @@ fn operations_of(game: &GameArg) -> Result<Vec<CommentOperation>, String> {
         } else {
             Author::Coach
         };
-        let comments: Vec<(usize, String)> = variation
-            .comments
-            .iter()
-            .map(|comment| (comment.index, comment.text.clone()))
-            .collect();
+        let comments = line_comments(&variation.comments);
         let needs_moves = !matches!(variation.action, VariationAction::Delete);
         if needs_moves && variation.moves.is_empty() {
             return Err("add and continue need at least one move in moves.".to_owned());
@@ -446,10 +466,14 @@ pub(crate) struct CommentWriteTools<'a> {
     pub(super) sources: &'a [ReviewSourceInput],
     pub(super) access: Option<Arc<dyn LookupDatabases>>,
     board: Option<(&'a BoardStoredGameInput, Option<&'a BoardNoteGameInput>)>,
-    busy: &'a [BusyGameInput],
+    pub(super) busy: &'a [BusyGameInput],
     pub(super) cancellation: CancellationToken,
     /// The games this turn's answer may link; a created game joins them.
     pub(super) resolved_games: Option<ResolvedTurnGames>,
+    /// The player's repertoire files the turn names.
+    pub(super) repertoire_files: &'a [RepertoireFile],
+    /// The window, which creates a new repertoire file.
+    pub(super) bridge: Option<Arc<dyn PersonalToolBridge>>,
 }
 
 impl<'a> CommentWriteTools<'a> {
@@ -482,7 +506,19 @@ impl<'a> CommentWriteTools<'a> {
             busy,
             cancellation,
             resolved_games: None,
+            repertoire_files: &[],
+            bridge: None,
         }
+    }
+
+    pub(crate) fn with_repertoire(
+        mut self,
+        files: &'a [RepertoireFile],
+        bridge: Option<Arc<dyn PersonalToolBridge>>,
+    ) -> Self {
+        self.repertoire_files = files;
+        self.bridge = bridge;
+        self
     }
 
     pub(crate) fn with_resolved_games(mut self, resolved: ResolvedTurnGames) -> Self {
@@ -496,10 +532,24 @@ impl<'a> CommentWriteTools<'a> {
         call: &ToolCall,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Option<Result<String, CoachError>> {
-        if ![WRITE_GAME_COMMENTS, WRITE_GAME_DETAILS, CREATE_GAME].contains(&call.name.as_str()) {
+        let name = call.name.as_str();
+        if ![
+            WRITE_GAME_COMMENTS,
+            WRITE_GAME_DETAILS,
+            CREATE_GAME,
+            READ_REPERTOIRE,
+            WRITE_REPERTOIRE,
+            CREATE_REPERTOIRE,
+        ]
+        .contains(&name)
+        {
             return None;
         }
-        if !self.writes_game_comments {
+        let arguments = call.arguments.as_str();
+        if name == CREATE_REPERTOIRE && self.writes_game_comments {
+            return Some(self.create_repertoire(arguments, on_activity).await);
+        }
+        if name != READ_REPERTOIRE && !self.writes_game_comments {
             return Some(Ok(error_result(
                 "The player has switched off writing into games for the Coach.",
             )));
@@ -509,10 +559,11 @@ impl<'a> CommentWriteTools<'a> {
                 "The player's games cannot be written in this turn.",
             )));
         };
-        let arguments = call.arguments.as_str();
-        Some(match call.name.as_str() {
+        Some(match name {
             WRITE_GAME_DETAILS => self.write_details(&*store, arguments, on_activity).await,
             CREATE_GAME => self.create_game(&*store, arguments, on_activity).await,
+            READ_REPERTOIRE => self.read_repertoire(&*store, arguments, on_activity).await,
+            WRITE_REPERTOIRE => self.write_repertoire(&*store, arguments, on_activity).await,
             _ => self.write_comments(&*store, arguments, on_activity).await,
         })
     }
@@ -559,6 +610,21 @@ impl<'a> CommentWriteTools<'a> {
         tool: &'static str,
         edits: Vec<(String, Result<GameEdit, String>)>,
     ) -> Result<String, CoachError> {
+        let (items, _) = self.write_game_items(store, tool, edits).await?;
+        Ok(bound_tool_result(
+            &format!("{tool}_result"),
+            &serde_json::to_string_pretty(&json!({ "games": items })).unwrap_or_default(),
+        ))
+    }
+
+    /// The outcome of each edit of [`Self::write_games`], and whether more may be written: not
+    /// after the change log failed.
+    pub(super) async fn write_game_items(
+        &self,
+        store: &dyn CoachGameStore,
+        tool: &'static str,
+        edits: Vec<(String, Result<GameEdit, String>)>,
+    ) -> Result<(Vec<Value>, bool), CoachError> {
         let total = edits.len();
         let mut items = Vec::with_capacity(total);
         for (index, (name, edit)) in edits.into_iter().enumerate() {
@@ -646,7 +712,7 @@ impl<'a> CommentWriteTools<'a> {
                     for _ in index + 1..total {
                         items.push(json!({ "outcome": "notAttempted" }));
                     }
-                    break;
+                    return Ok((items, false));
                 }
             };
             if let Some(link) = &named.link {
@@ -654,10 +720,7 @@ impl<'a> CommentWriteTools<'a> {
             }
             items.push(item);
         }
-        Ok(bound_tool_result(
-            &format!("{tool}_result"),
-            &serde_json::to_string_pretty(&json!({ "games": items })).unwrap_or_default(),
-        ))
+        Ok((items, true))
     }
 
     async fn resolve(
@@ -705,6 +768,15 @@ impl<'a> CommentWriteTools<'a> {
                     analysis_key: None,
                     link: None,
                 },
+            }));
+        }
+        if let Some((file, chapter)) = find_chapter(self.repertoire_files, name) {
+            return Ok(Ok(NamedGame {
+                plain_source_key: None,
+                game: chapter_ref(file, chapter),
+                title: format!("{} {chapter}", file.name),
+                analysis_key: None,
+                link: None,
             }));
         }
         match resolve_stored_game_name(
