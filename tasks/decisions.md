@@ -21894,3 +21894,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** agy's design probe 2026-12-20 and Claude agree; Felix asked for exactly this joint conclusion. Reversal path: `FIRST_MOVE_HALF_LIFE_YEARS` in `preparationLikelihood`.
 * **Decided by:** Claude Code (Opus 5.5) with agy, build, full auto, 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"22f117eb8ef37bafe7ea442c1ebd31ff0cecdc192ff6a6a67e1540d2e1775273","input_sha256":"4a760bed39ec270520aa1990d919e6bb88fd2d862ce9fcfeeccfcae3bd12d467","kind":"mutation-receipt","operation":"0eb30c1f97b5f8b3a1867f0b2b576e9b4d1f9e5ac7c0a876a84eb4b06f280e00","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-24"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-25 — Which total bundle ceiling holds the preparation's transpositions?
+
+* **Question:** Following the opponent's games through another move order (the game search and its reduction, the transpositions in the preparation graph, the line note; 1 new string in each of the 20 catalogues and one Guide sentence in 19 languages) takes the total over its ceiling of 5,094,000 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Total 5,100,000 B; Entry stays 762,000 B and largest lazy 800,000 B. Base `d4e6ec091`, built in a detached worktree: 760,740 B Entry, 798,415 B largest lazy (`src/routes/index.lazy.tsx`), 5,091,332 B total; candidate: 760,789 B Entry, 798,665 B largest lazy, 5,095,197 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +49 B Entry, +250 B largest lazy, +3,865 B total; no library was added. Margins: Entry 1,211 B, largest lazy 1,335 B, total 4,803 B. It supersedes the total ceiling of d-20261220-18.
+* **Rejected:** Leaving the Guide without the sentence: the Lines list shows a new note the Guide would not explain. A shorter sentence: already shortened once, still 1.2 KiB over.
+* **Reason:** The growth is the Guide's text in 19 languages and the feature's code, both needed. Reversal path: restore 5,094,000 B once a smaller production build fits it.
+* **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c37dcdaec5d9aa57162870dad6b1de53bff8ce1a81061a4851e0fe7b5d6ec344","input_sha256":"6c182ab4c9f46208d5ae639074192574292b2451a7140a98b549bf5f9e559f2f","kind":"mutation-receipt","operation":"eb60382ae6360dd5feb9ed46e798ae1bf7f211383247a856185454040a9ba82b","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-25"],"target":"decisions-ledger","v":1} -->
