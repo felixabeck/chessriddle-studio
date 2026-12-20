@@ -1,8 +1,9 @@
-//! The account's stored puzzle attempts, for the Coach: the judged attempts of a period, and one
-//! attempt in full.
+//! The account's stored puzzle attempts and Arena answers, for the Coach: the judged ones of a
+//! period, and one of them in full.
 //!
-//! Both answers describe the past, so they are read tolerantly: an attempt this version cannot
-//! read is skipped and counted, and what an old attempt does not hold stays absent. Nothing here
+//! An Arena writes no attempt, so the server lists its answers apart and only once it is over.
+//! Both reads describe the past, so they are read tolerantly: an answer this version cannot
+//! read is skipped and counted, and what an old one does not hold stays absent. Nothing here
 //! reaches the renderer.
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -18,14 +19,25 @@ use super::{
 use crate::chessriddle::AccountError;
 
 pub(crate) const PERIOD_ROUTE: &str = "/users/me/attempts/period";
-/// Room for the 5,000 attempts the server answers at most, at about 330 bytes each.
-pub(crate) const MAX_PERIOD_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+/// Room for the 5,000 attempts and 5,000 Arena answers the server sends at most, at about 360 and
+/// 260 bytes each.
+pub(crate) const MAX_PERIOD_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 /// A submitted tree may hold hundreds of moves.
 pub(crate) const MAX_REVIEW_RESPONSE_BYTES: usize = 512 * 1024;
 
-/// The route of one attempt in full.
-pub(crate) fn review_route(attempt: i32) -> String {
-    format!("/users/me/attempts/{attempt}/review")
+/// What the server numbers apart: an attempt, or an answer in an Arena.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StoredAnswer {
+    Attempt(i32),
+    Arena(i32),
+}
+
+/// The route of one attempt or Arena answer in full.
+pub(crate) fn review_route(answer: StoredAnswer) -> String {
+    match answer {
+        StoredAnswer::Attempt(id) => format!("/users/me/attempts/{id}/review"),
+        StoredAnswer::Arena(id) => format!("/users/me/arena-answers/{id}/review"),
+    }
 }
 
 /// The bounds of a period as the server reads them; `None` for a moment no date has.
@@ -66,7 +78,25 @@ pub(crate) enum AttemptPlace {
     Unknown,
 }
 
-/// One judged attempt of the account, without the puzzle and the moves.
+/// What an answer was given in. Only a rated Duel writes an attempt, so every Duel here is one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AnswerMode {
+    Training,
+    Duel,
+    Arena,
+}
+
+impl AnswerMode {
+    /// The mode of an attempt by what served its puzzle.
+    fn of_attempt(origin: Option<&str>) -> Self {
+        match origin {
+            Some("duel_serve") => Self::Duel,
+            _ => Self::Training,
+        }
+    }
+}
+
+/// One judged attempt or Arena answer of the account, without the puzzle and the moves.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AccountAttempt {
     pub id: i32,
@@ -83,10 +113,22 @@ pub(crate) struct AccountAttempt {
     pub reject_code: Option<String>,
     /// The half-move of the submitted line that was wrong, from 1.
     pub wrong_half_move: Option<usize>,
+    /// Unknown for an Arena answer, whose device the server does not tell.
     pub place: AttemptPlace,
+    pub mode: AnswerMode,
 }
 
-/// The account's attempts of a period, oldest first.
+/// The account's answers in the finished Arenas of a period, oldest first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ArenaPeriod {
+    pub answers: Vec<AccountAttempt>,
+    /// Older answers of the period were left out by the server.
+    pub truncated: bool,
+    /// Answers this version could not read.
+    pub skipped: usize,
+}
+
+/// The account's attempts of a period, oldest first, and its Arena answers apart.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct AccountPeriod {
     pub attempts: Vec<AccountAttempt>,
@@ -94,6 +136,8 @@ pub(crate) struct AccountPeriod {
     pub truncated: bool,
     /// Attempts this version could not read.
     pub skipped: usize,
+    /// `None` from a server that does not tell them.
+    pub arenas: Option<ArenaPeriod>,
 }
 
 fn account_attempt(row: Value) -> Option<AccountAttempt> {
@@ -113,6 +157,8 @@ fn account_attempt(row: Value) -> Option<AccountAttempt> {
         reject_code: Option<String>,
         wrong_half_move: Option<usize>,
         client_surface: Option<String>,
+        #[serde(default)]
+        origin: Option<String>,
     }
     let wire: Wire = serde_json::from_value(row).ok()?;
     Some(AccountAttempt {
@@ -133,7 +179,51 @@ fn account_attempt(row: Value) -> Option<AccountAttempt> {
             Some("desktop") => AttemptPlace::Studio,
             _ => AttemptPlace::Unknown,
         },
+        mode: AnswerMode::of_attempt(wire.origin.as_deref()),
     })
+}
+
+fn arena_answer(row: Value) -> Option<AccountAttempt> {
+    #[derive(Deserialize)]
+    struct Wire {
+        id: i32,
+        puzzle_id: i32,
+        puzzle_type: String,
+        created_at: DateTime<Utc>,
+        is_correct: bool,
+        time_taken_ms: i64,
+        puzzle_rating: i32,
+        reject_code: Option<String>,
+        wrong_half_move: Option<usize>,
+    }
+    let wire: Wire = serde_json::from_value(row).ok()?;
+    Some(AccountAttempt {
+        id: wire.id,
+        puzzle: wire.puzzle_id,
+        kind: attempt_kind(&wire.puzzle_type)?,
+        at: wire.created_at.timestamp_millis(),
+        correct: wire.is_correct,
+        solution_shown: false,
+        rating_change: None,
+        time_ms: wire.time_taken_ms.max(0),
+        puzzle_rating: Some(wire.puzzle_rating),
+        reject_code: wire.reject_code,
+        wrong_half_move: wire.wrong_half_move.filter(|half_move| *half_move > 0),
+        place: AttemptPlace::Unknown,
+        mode: AnswerMode::Arena,
+    })
+}
+
+/// The rows `read` understands, oldest first, and how many it does not.
+fn rows(
+    rows: Vec<Value>,
+    read: impl Fn(Value) -> Option<AccountAttempt>,
+) -> (Vec<AccountAttempt>, usize) {
+    let sent = rows.len();
+    let mut attempts: Vec<AccountAttempt> = rows.into_iter().filter_map(read).collect();
+    attempts.sort_by_key(|attempt| (attempt.at, attempt.id));
+    let skipped = sent - attempts.len();
+    (attempts, skipped)
 }
 
 pub(crate) fn period(body: &[u8]) -> Result<AccountPeriod, AccountError> {
@@ -141,27 +231,33 @@ pub(crate) fn period(body: &[u8]) -> Result<AccountPeriod, AccountError> {
     struct Wire {
         attempts: Vec<Value>,
         truncated: bool,
+        #[serde(default)]
+        arena_answers: Option<Vec<Value>>,
+        #[serde(default)]
+        arena_answers_truncated: bool,
     }
     let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
-    let sent = wire.attempts.len();
-    let mut attempts: Vec<AccountAttempt> = wire
-        .attempts
-        .into_iter()
-        .filter_map(account_attempt)
-        .collect();
-    attempts.sort_by_key(|attempt| (attempt.at, attempt.id));
+    let (attempts, skipped) = rows(wire.attempts, account_attempt);
     Ok(AccountPeriod {
-        skipped: sent - attempts.len(),
-        truncated: wire.truncated,
         attempts,
+        truncated: wire.truncated,
+        skipped,
+        arenas: wire.arena_answers.map(|sent| {
+            let (answers, skipped) = rows(sent, arena_answer);
+            ArenaPeriod {
+                answers,
+                truncated: wire.arena_answers_truncated,
+                skipped,
+            }
+        }),
     })
 }
 
 // ---------------------------------------------------------------------------------------------
-// One attempt in full
+// One attempt or Arena answer in full
 // ---------------------------------------------------------------------------------------------
 
-/// One stored attempt with its puzzle, what was submitted and how it was judged.
+/// One stored attempt or Arena answer with its puzzle, what was submitted and how it was judged.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AttemptReview {
     pub puzzle: i32,
@@ -188,6 +284,7 @@ pub(crate) struct AttemptReview {
     pub wrong_move: Option<String>,
     pub right_move: Option<String>,
     pub solution: Vec<String>,
+    pub mode: AnswerMode,
 }
 
 /// The moves of a UCI line in SAN; empty when one of them is not legal.
@@ -263,7 +360,22 @@ fn evaluation(result: &Value, guess: Option<f64>) -> Option<EvaluationVerdict> {
     })
 }
 
-pub(crate) fn review(body: &[u8]) -> Result<AttemptReview, AccountError> {
+/// What both answers of the server say about one puzzle the player answered.
+struct AnswerWire {
+    at: DateTime<Utc>,
+    is_correct: bool,
+    is_rated: bool,
+    rating_change: i32,
+    solution_shown: bool,
+    time_ms: Option<u64>,
+    mode: AnswerMode,
+    puzzle: PuzzleWire,
+    solution: Value,
+    submission: Value,
+    result: Value,
+}
+
+fn attempt_wire(body: &[u8]) -> serde_json::Result<AnswerWire> {
     #[derive(Deserialize)]
     struct Wire {
         created_at: DateTime<Utc>,
@@ -271,6 +383,8 @@ pub(crate) fn review(body: &[u8]) -> Result<AttemptReview, AccountError> {
         is_rated: bool,
         rating_change: i32,
         solution_shown: bool,
+        #[serde(default)]
+        origin: Option<String>,
         puzzle: PuzzleWire,
         #[serde(default)]
         solution: Value,
@@ -279,7 +393,62 @@ pub(crate) fn review(body: &[u8]) -> Result<AttemptReview, AccountError> {
         #[serde(default)]
         result: Value,
     }
-    let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
+    let wire: Wire = serde_json::from_slice(body)?;
+    Ok(AnswerWire {
+        at: wire.created_at,
+        is_correct: wire.is_correct,
+        is_rated: wire.is_rated,
+        rating_change: wire.rating_change,
+        solution_shown: wire.solution_shown,
+        time_ms: wire.result.get("time_ms").and_then(Value::as_u64),
+        mode: AnswerMode::of_attempt(wire.origin.as_deref()),
+        puzzle: wire.puzzle,
+        solution: wire.solution,
+        submission: wire.submission,
+        result: wire.result,
+    })
+}
+
+/// An Arena changes no rating and shows no solution before the answer.
+fn arena_wire(body: &[u8]) -> serde_json::Result<AnswerWire> {
+    #[derive(Deserialize)]
+    struct Verdict {
+        is_correct: bool,
+    }
+    #[derive(Deserialize)]
+    struct Wire {
+        answered_at: DateTime<Utc>,
+        time_ms: Option<u64>,
+        puzzle: PuzzleWire,
+        #[serde(default)]
+        solution: Value,
+        #[serde(default)]
+        submission: Value,
+        result: Value,
+    }
+    let wire: Wire = serde_json::from_slice(body)?;
+    Ok(AnswerWire {
+        at: wire.answered_at,
+        is_correct: Verdict::deserialize(&wire.result)?.is_correct,
+        is_rated: false,
+        rating_change: 0,
+        solution_shown: false,
+        time_ms: wire.time_ms,
+        mode: AnswerMode::Arena,
+        puzzle: wire.puzzle,
+        solution: wire.solution,
+        submission: wire.submission,
+        result: wire.result,
+    })
+}
+
+/// Reads the server's answer about `answer`.
+pub(crate) fn review(answer: StoredAnswer, body: &[u8]) -> Result<AttemptReview, AccountError> {
+    let wire = match answer {
+        StoredAnswer::Attempt(_) => attempt_wire(body),
+        StoredAnswer::Arena(_) => arena_wire(body),
+    }
+    .map_err(|_| AccountError::Server)?;
     // The mistakes, too, are stored puzzles of every type; the source itself is not read here.
     let puzzle = puzzle_object(wire.puzzle, TrainingSource::Mistakes, false)?;
     let kind = puzzle.kind.ok_or(AccountError::Server)?;
@@ -349,7 +518,7 @@ pub(crate) fn review(body: &[u8]) -> Result<AttemptReview, AccountError> {
     Ok(AttemptReview {
         puzzle: puzzle.id,
         kind,
-        at: wire.created_at.timestamp_millis(),
+        at: wire.at.timestamp_millis(),
         fen: Fen::from_position(start, EnPassantMode::Legal).to_string(),
         game: puzzle.game,
         selected_ply,
@@ -360,10 +529,7 @@ pub(crate) fn review(body: &[u8]) -> Result<AttemptReview, AccountError> {
         tree,
         guess,
         solution_shown: wire.solution_shown,
-        time_ms: result
-            .get("time_ms")
-            .and_then(Value::as_u64)
-            .and_then(|time| u32::try_from(time).ok()),
+        time_ms: wire.time_ms.and_then(|time| u32::try_from(time).ok()),
         player_rating_before: player_rating
             .zip(rating_change)
             .map(|(after, change)| after - f64::from(change)),
@@ -390,6 +556,7 @@ pub(crate) fn review(body: &[u8]) -> Result<AttemptReview, AccountError> {
         wrong_move,
         right_move,
         solution: san_line(&solution_start, line),
+        mode: wire.mode,
     })
 }
 

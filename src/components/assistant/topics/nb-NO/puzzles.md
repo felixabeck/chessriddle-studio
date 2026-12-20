@@ -2,7 +2,7 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: 28c758e742e78786
+source: a5b1d8376f9aa35e
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
@@ -22,7 +22,7 @@ Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Sou
 - I {{label:Training.Conversion.Mode}} står du klart bedre, i {{label:Training.Resistance.Mode}} står du dårligere. Finn det sterkeste trekket. Begge krever nøyaktig ett trekk, som kan være opptil 1 bonde dårligere enn det beste, og begge teller for den posisjonelle ratingen din.
 - Etter en posisjonell oppgave, eller {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} eller {{label:Training.Resistance.Mode}}, forteller {{label:Training.Explanation.Title}} med ord hvorfor løsningen virker, hvis chessriddle.com har en tekst. Klikk på trekket ved siden av for å se det på brettet.
 - Utfør trekkene for begge sider på brettet og send inn løsningen din.
-- Med en KI-tilkobling lar {{label:Training.CoachFeedback}} treneren se på oppgavene i den pågående økten din. Treneren ser hver variant du sendte inn, og hvorfor en oppgave gikk galt. Etter hver oppgave kan du skrive et kort notat til treneren: {{label:Training.Note.Title}} etter en feil oppgave, {{label:Training.Note.Add}} etter en løst, eller trykk `N`. Å lagre et notat starter ikke treneren. Be treneren når som helst om å gå gjennom treningen din for en uke eller en annen periode: Treneren får resultatene dine ved siden av perioden før, alle notatene dine og oppgavene du ikke løste. Når ChessRiddle-kontoen din er tilkoblet, er også oppgavene du løste på chessriddle.com, i appen eller i Studio på en annen datamaskin med. Når treneren nevner en av oppgavene dine, klikker du på nummeret for å åpne den på et analysebrett.
+- Med en KI-tilkobling lar {{label:Training.CoachFeedback}} treneren se på oppgavene i den pågående økten din. Treneren ser hver variant du sendte inn, og hvorfor en oppgave gikk galt. Etter hver oppgave kan du skrive et kort notat til treneren: {{label:Training.Note.Title}} etter en feil oppgave, {{label:Training.Note.Add}} etter en løst, eller trykk `N`. Å lagre et notat starter ikke treneren. Be treneren når som helst om å gå gjennom treningen din for en uke eller en annen periode: Treneren får resultatene dine ved siden av perioden før, alle notatene dine og oppgavene du ikke løste. Når ChessRiddle-kontoen din er tilkoblet, er også oppgavene du løste på chessriddle.com, i appen eller i Studio på en annen datamaskin med. Ratede dueller teller også, avsluttede arenaer står for seg selv, og Riddle Streak og uratede dueller er ikke med. Når treneren nevner en av oppgavene dine, klikker du på nummeret for å åpne den på et analysebrett.
 - Klikk {{label:Training.Settings.Title}} for å velge {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} og {{label:Training.Settings.TimerMode}}.
 - Klikk {{label:Training.Shortcuts.Title}} (eller trykk `?`) for å se hurtigtastene for trening.
 

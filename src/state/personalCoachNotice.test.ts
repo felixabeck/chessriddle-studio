@@ -28,7 +28,8 @@ const V20_KEY = "personal-coach-notice-accepted-v20";
 const V21_KEY = "personal-coach-notice-accepted-v21";
 const V22_KEY = "personal-coach-notice-accepted-v22";
 const V23_KEY = "personal-coach-notice-accepted-v23";
-const NEW_KEY = "personal-coach-notice-accepted-v24";
+const V24_KEY = "personal-coach-notice-accepted-v24";
+const NEW_KEY = "personal-coach-notice-accepted-v25";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -192,7 +193,7 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
     test("the notice names the account's puzzles in every language", () => {
         const key = "PersonalCoach.Notice.LookUp.AccountPuzzles";
         expect(enUS.translation[key]).toBe(
-            "With a connected ChessRiddle account, your puzzle attempts from the website, the app and Studio on other computers: results, ratings, times and why a puzzle failed, and for a puzzle the Coach looks at closely also the position, every line or estimate you submitted and the solution",
+            "With a connected ChessRiddle account, your puzzle attempts from the website, the app and Studio on other computers, including rated Duels and finished Arenas: results, ratings, times and why a puzzle failed, and for a puzzle the Coach looks at closely also the position, every line or estimate you submitted and the solution",
         );
         const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
             "../translation/*-*.json",
@@ -206,6 +207,10 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(
             texts.filter(({ text }) => !text.includes("ChessRiddle") || !text.includes("Studio")),
         ).toEqual([]);
+        // -v25: each one names the Duels and the Arenas.
+        const duel = /duel|düello|pojedyn|дуэл|дуел|द्वंद्व|対決|대결|对决|對決/i;
+        const arena = /aren|arèn|арен|арэн|अरीना|アリーナ|아레나|竞技场|競技場/i;
+        expect(texts.filter(({ text }) => !duel.test(text) || !arena.test(text))).toEqual([]);
         // Every language but the two English ones has a text of its own.
         const translated = texts.filter(({ english }) => !english).map(({ text }) => text);
         expect(new Set([enUS.translation[key], ...translated]).size).toBe(
@@ -309,6 +314,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V21_KEY,
         V22_KEY,
         V23_KEY,
+        V24_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -329,7 +335,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(24);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(25);
     });
 
     test("without any earlier key nothing has changed", async () => {

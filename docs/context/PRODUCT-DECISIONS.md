@@ -2012,3 +2012,12 @@ finding ids and date.
 - **Ruled out for now:** A setting for the meaning of colors, with arrows counted as prepared moves in the review, the statistics and the gap list. It comes back if the review should flag these moments without the Coach, or if false gaps disturb him.
 - **Decided by the implementing session (not Felix's words):** the Coach's notice names the arrows, so every connection is asked once more; arrows of later moves give way first when a look-up is too long.
 - **Date:** 2026-12-20.
+
+## 2026-12-20 — The Coach sees Arenas on their own and Duels by name
+
+- **Question:** Which of the website's other ways to solve puzzles should reach the Coach: rated Duels, unrated Duels, Riddle Streak, Arenas? Or everything, and the Coach decides what matters?
+- **Choice (Felix, 2026-12-20, accepting the recommendation):** Arenas reach the Coach as a group of their own, never mixed into the training totals, and only once the Arena is over. Rated Duels stay in the training and are named as Duels. Riddle Streak and unrated Duels stay out, and the Coach's overview says so.
+- **Felix's words (verbatim, 2026-12-20):** "When I do serious training, I use the training plan or the normal training. That a rated duel goes in is good as well. But when a duel is unrated, and I also think that riddle streak is not really appropriate, And arena might be interesting." On the recommendation: "Do everything as you recommend."
+- **Ruled out:** Sending everything: Studio adds the totals up before the Coach sees them, a Streak run ends with a mistake by design, and an unrated Duel is the player's own way to say that it does not count.
+- **Decided by the implementing session (not Felix's words):** the updated notice is accepted once more per connection; the Arena's name, rank and opponents are not sent. Technical record: `d-20261220-16`.
+- **Date:** 2026-12-20.

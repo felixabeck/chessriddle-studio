@@ -2,7 +2,7 @@
 id: puzzles
 title: 퍼즐과 전술 훈련
 summary: ChessRiddle 온라인 훈련 또는 오프라인 퍼즐 데이터베이스로 전술 문제 풀기.
-source: 28c758e742e78786
+source: a5b1d8376f9aa35e
 ---
 
 퍼즐을 풀려면 [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을(를) 클릭하세요.
@@ -22,7 +22,7 @@ ChessRiddle 훈련을 사용할 수 있을 때는 퍼즐 패널 상단의 소스
 - {{label:Training.Conversion.Mode}}에서는 내가 분명히 우세하고, {{label:Training.Resistance.Mode}}에서는 불리합니다. 가장 강한 수를 찾으세요. 둘 다 정확히 한 수만 두며, 최선의 수보다 최대 1폰까지 나빠도 됩니다. 둘 다 포지션 레이팅에 반영됩니다.
 - 포지션 문제와 {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}}, {{label:Training.Resistance.Mode}} 문제를 푼 뒤에는 chessriddle.com에 글이 있으면 {{label:Training.Explanation.Title}}에서 해답이 왜 맞는지 글로 알려 줍니다. 옆의 수를 클릭하면 보드에 표시됩니다.
 - 보드에서 양쪽의 수를 입력한 뒤 해답을 제출합니다.
-- AI 연결이 있으면 {{label:Training.CoachFeedback}}(으)로 코치가 현재 진행 중인 퍼즐들을 살펴봅니다. 코치는 제출한 모든 변화수와 퍼즐이 틀린 이유를 봅니다. 퍼즐을 풀 때마다 코치에게 짧은 메모를 남길 수 있습니다. 틀린 퍼즐 뒤에는 {{label:Training.Note.Title}}, 맞힌 퍼즐 뒤에는 {{label:Training.Note.Add}}을(를) 클릭하거나 `N` 키를 누르세요. 메모를 저장해도 코치는 시작되지 않습니다. 원할 때 한 주나 다른 기간의 훈련을 검토해 달라고 코치에게 요청하세요. 코치는 이전 기간과 나란히 놓인 결과, 모든 메모, 풀지 못한 퍼즐을 받습니다. ChessRiddle 계정이 연결되어 있으면 chessriddle.com, 앱 또는 다른 컴퓨터의 Studio에서 푼 퍼즐도 포함됩니다. 코치가 내 퍼즐을 언급하면 번호를 클릭해 분석 보드에서 여세요.
+- AI 연결이 있으면 {{label:Training.CoachFeedback}}(으)로 코치가 현재 진행 중인 퍼즐들을 살펴봅니다. 코치는 제출한 모든 변화수와 퍼즐이 틀린 이유를 봅니다. 퍼즐을 풀 때마다 코치에게 짧은 메모를 남길 수 있습니다. 틀린 퍼즐 뒤에는 {{label:Training.Note.Title}}, 맞힌 퍼즐 뒤에는 {{label:Training.Note.Add}}을(를) 클릭하거나 `N` 키를 누르세요. 메모를 저장해도 코치는 시작되지 않습니다. 원할 때 한 주나 다른 기간의 훈련을 검토해 달라고 코치에게 요청하세요. 코치는 이전 기간과 나란히 놓인 결과, 모든 메모, 풀지 못한 퍼즐을 받습니다. ChessRiddle 계정이 연결되어 있으면 chessriddle.com, 앱 또는 다른 컴퓨터의 Studio에서 푼 퍼즐도 포함됩니다. 레이팅 대결도 포함되고, 끝난 아레나는 따로 표시되며, Riddle Streak와 레이팅 없는 대결은 포함되지 않습니다. 코치가 내 퍼즐을 언급하면 번호를 클릭해 분석 보드에서 여세요.
 - {{label:Training.Settings.Title}}을(를) 클릭해 {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}}, {{label:Training.Settings.TimerMode}}을(를) 선택하세요.
 - 훈련 단축키를 보려면 {{label:Training.Shortcuts.Title}}을(를) 클릭하거나 `?` 키를 누르세요.
 

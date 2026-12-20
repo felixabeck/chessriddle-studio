@@ -3,7 +3,7 @@
 use crate::{
     chessriddle_training::{
         self as training,
-        history::{self, AccountPeriod, AttemptReview},
+        history::{self, AccountPeriod, AttemptReview, StoredAnswer},
         runs::{self, RunFeedback, RunPlan, RunPosition, RunStart, RunSubmission, TrainingRun},
         CoordinatesSaved, CoordinatesSubmission, TrainingClassification, TrainingClassifyRequest,
         TrainingHintRequest, TrainingNextRequest, TrainingPuzzle, TrainingSettings,
@@ -490,7 +490,7 @@ enum HistoryRequest {
         from: i64,
         to: i64,
     },
-    Review(i32),
+    Review(StoredAnswer),
 }
 
 enum Action {
@@ -632,9 +632,12 @@ impl AccountOwner {
         }
     }
 
-    /// One of the account's attempts in full.
-    pub(crate) async fn attempt_review(&self, attempt: i32) -> Result<AttemptReview, AccountError> {
-        let request = HistoryRequest::Review(attempt);
+    /// One of the account's attempts or Arena answers in full.
+    pub(crate) async fn answer_review(
+        &self,
+        answer: StoredAnswer,
+    ) -> Result<AttemptReview, AccountError> {
+        let request = HistoryRequest::Review(answer);
         match self.request(Action::History(request)).await? {
             Reply::Review(review) => Ok(*review),
             _ => Err(AccountError::Server),
@@ -1213,8 +1216,8 @@ impl Worker {
                     .to_vec(),
                 history::MAX_PERIOD_RESPONSE_BYTES,
             ),
-            HistoryRequest::Review(attempt) => (
-                history::review_route(*attempt),
+            HistoryRequest::Review(answer) => (
+                history::review_route(*answer),
                 Vec::new(),
                 history::MAX_REVIEW_RESPONSE_BYTES,
             ),
@@ -1230,8 +1233,8 @@ impl Worker {
             .await?;
         match (status, request) {
             (200, HistoryRequest::Period { .. }) => history::period(&body).map(Reply::Period),
-            (200, HistoryRequest::Review(_)) => {
-                history::review(&body).map(|review| Reply::Review(Box::new(review)))
+            (200, HistoryRequest::Review(answer)) => {
+                history::review(answer, &body).map(|review| Reply::Review(Box::new(review)))
             }
             // Only the server's own answer says so; a server without the route also has a 404.
             (404, HistoryRequest::Review(_))

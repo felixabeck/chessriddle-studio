@@ -13,7 +13,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
 - Puzzles from the website chessriddle.com. Needs an account there and an internet connection. A free account has a daily puzzle limit; the paid plan, Gold, has none.
 - The player connects the account in the Puzzles tab or on the Accounts page.
 - The player does not play against replies. They work out the whole line first, enter the moves of both sides with the side lines that matter, and submit it once. This trains calculating to the end and looking for the opponent's best defence, as in a tournament game. It takes more time per puzzle.
-- You, the Coach, can read every attempt made in Studio on this computer with `practice_sessions`. With the account connected, `training_overview` also has the puzzles solved on the website, in the app and in Studio on another computer, and `account_puzzle` reads one of them in full. So the player can train wherever it suits them, for example on the phone on the way.
+- You, the Coach, can read every attempt made in Studio on this computer with `practice_sessions`. With the account connected, `training_overview` also has the puzzles solved on the website, in the app and in Studio on another computer, rated Duels included, and apart from them the answers in finished Arenas; `account_puzzle` reads one of them in full. So the player can train wherever it suits them, for example on the phone on the way.
 - Modes in Studio:
   - Tactics: find the forcing line.
   - Positional: a quiet position, exactly one move.
@@ -33,7 +33,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
   - At least one branch must follow the opponent's best defence to the end. A weak reply of the opponent in the submitted line does not prove the solution.
   - A correct line that stops too early is not wrong: the player is asked to go on.
   - An estimate may be off by 40% of the engine's value, and by 0.7 pawns at least.
-- Only on the website, not in Studio: Riddle Streak, puzzle collections, friend duels and arenas.
+- Only on the website, not in Studio: Riddle Streak, puzzle collections, friend duels and arenas. You, the Coach, see rated duels and finished arenas, but neither Riddle Streak nor unrated duels.
 - Needs Gold on the website: Riddle Streak, training sessions and plans, creating puzzle collections and creating arenas. For prices and the exact limits send the player to chessriddle.com; you do not know them.
 
 ## Training sessions

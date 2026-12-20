@@ -3303,7 +3303,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "自分の言葉で書いたプロフィール：棋風、長所、弱点、時間の使い方、メンタル、その他書いた内容。チェスの経歴を保存しているかどうか、その長さと最終変更日も含みます",
     "PersonalCoach.Notice.EveryQuestion.Title": "質問のたびに",
     "PersonalCoach.Notice.Intro": "{{provider}} についてのこの確認事項に同意すると、コーチへの質問の際に次の内容が {{provider}} に送信されます。",
-    "PersonalCoach.Notice.LookUp.AccountPuzzles": "ChessRiddle アカウントを接続している場合、ウェブサイト、アプリ、ほかのコンピューターの Studio で解いたパズルの記録：結果、レーティング、時間、失敗した理由。コーチが詳しく見るパズルでは、局面、送信したすべての手順や評価、解答も含みます",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "ChessRiddle アカウントを接続している場合、ウェブサイト、アプリ、ほかのコンピューターの Studio で解いたパズルの記録（レート対象の対決と終了したアリーナを含む）：結果、レーティング、時間、失敗した理由。コーチが詳しく見るパズルでは、局面、送信したすべての手順や評価、解答も含みます",
     "PersonalCoach.Notice.LookUp.Background": "チェスの経歴",
     "PersonalCoach.Notice.LookUp.Databases": "データベースのプレイヤー、対局、手の統計（オフにしたものを除く）と、それらから作成した対戦相手への準備",
     "PersonalCoach.Notice.LookUp.File": "教材の添付ファイル：名前、各部分のタイトル、検索結果、コーチが読む部分、局面を読み取る画像",

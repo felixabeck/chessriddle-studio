@@ -3303,7 +3303,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "用你自己的话写的个人资料：下棋风格、优点、弱点、时间分配、心理状态以及你写的其他内容，以及你是否保存了国际象棋经历、它有多长和最后修改时间",
     "PersonalCoach.Notice.EveryQuestion.Title": "每次提问",
     "PersonalCoach.Notice.Intro": "为 {{provider}} 同意此说明后，你向教练提出的问题会将以下内容发送给 {{provider}}。",
-    "PersonalCoach.Notice.LookUp.AccountPuzzles": "连接 ChessRiddle 账户后，你在网站、应用以及其他电脑上的 Studio 中的题目尝试：结果、等级分、用时和出错原因；对于 Coach 仔细查看的题目，还包括局面、你提交的每个变例或估值以及解答",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "连接 ChessRiddle 账户后，你在网站、应用以及其他电脑上的 Studio 中的题目尝试（包括计分对决和已结束的竞技场）：结果、等级分、用时和出错原因；对于 Coach 仔细查看的题目，还包括局面、你提交的每个变例或估值以及解答",
     "PersonalCoach.Notice.LookUp.Background": "你的国际象棋经历",
     "PersonalCoach.Notice.LookUp.Databases": "你的数据库中的棋手、对局和着法统计（已关闭的数据库除外），以及据此做的对手准备",
     "PersonalCoach.Notice.LookUp.File": "附加到训练资料的文件：文件名、各部分的标题、搜索结果以及教练读取的部分，以及它从中读取局面的图片",

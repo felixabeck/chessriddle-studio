@@ -692,7 +692,7 @@ Felix wants to write notes while he trains and ask the Coach for a review later,
 - **The look-up (`training_overview`, `training_overview.rs`):** offered in every personal turn. It takes `start_date` and `end_date` (local days, at most 92 apart) and `offset`. Nothing is prepared ahead or stored: the overview is made when the Coach asks.
 - **What it counts:** every stored attempt by the moment it ended, so a session that goes on over midnight belongs to both days. Each total stands beside the same number of days before the period: time, sessions and answers per surface, coordinates rounds, and per puzzle type the share solved, the rating change of the settled rated puzzles, the reasons and the averages (`puzzle_totals`). Then the kinds of mistakes the notes name.
 - **What it lists:** every puzzle with a note, solved or not, then every other puzzle not solved, each with its `[[puzzle:…]]` mark, in pages within the 24 KiB tool bound. Each listed puzzle is on exactly one page.
-- **What it says about its limits:** fewer than 20 judged puzzles of a type in either period are called too few to compare; a period that begins before the oldest stored session says that nothing is known about that time; sessions that reached their attempt bound are named; offline puzzles, endgames and coordinates rounds played outside this Studio are not in it.
+- **What it says about its limits:** fewer than 20 judged puzzles of a type in either period are called too few to compare; a period that begins before the oldest stored session says that nothing is known about that time; sessions that reached their attempt bound are named; offline puzzles, endgames, coordinates rounds played outside this Studio, Riddle Streak, unrated Duels and Arenas that are not over yet are not in it.
 - **No new notice:** it sends only what `practice_sessions` already sends. Since the same day the next section adds to it.
 
 #### Puzzles solved elsewhere (2026-12-19)
@@ -707,6 +707,16 @@ Most puzzles of players who connected Studio are solved on the website or in the
 - **The account's owner** serves one request at a time, so each read has its own limit of 10 seconds and then leaves the account to the next submission.
 - **Fixtures:** `chessriddle_training_samples/attempt_review_*.json` and `attempts_of_period.json` are answers of the server's own serializers.
 - **Notice (`personal-coach-notice-accepted-v23`):** a look-up line of its own names the attempts. A connection accepted under `-v22` is asked once more. There is no separate setting.
+
+#### Arenas and Duels (2026-12-20)
+
+Felix trains with plans and normal puzzles and finds a rated Duel fine as training, an unrated Duel and Riddle Streak not, an Arena interesting. Decision `d-20261220-16`.
+
+- **Arenas stand apart:** an Arena writes no attempt on the server. `GET /users/me/attempts/period` lists its judged answers as `arena_answers`, only of Arenas that are over, so the Coach never sees a solution while one runs. They become `AccountPeriod::arenas`, a section of their own with totals beside the period before and per type, and the last group of missed puzzles. They are in no other total, because a competition against the clock says something else than training.
+- **`account_puzzle` with `arena_answer`:** one answer in full (`GET /users/me/arena-answers/{id}/review`). Arena answers and attempts have numbers of their own, so the argument says which one is meant. The server keeps the Arena review's own gates.
+- **Duels:** only a rated Duel writes an attempt. It counts as training and is named as a Duel in the totals, in the list and in the full text (`origin` is `duel_serve`).
+- **Left out:** Riddle Streak (a run goes on until it fails) and unrated Duels. The overview says so. A server that does not send the Arenas yet is named too.
+- **Notice (`personal-coach-notice-accepted-v25`):** the account line names rated Duels and finished Arenas, so every connection is asked once more.
 
 #### Ways to train (2026-12-17)
 

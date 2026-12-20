@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzle e allenamento tattico
 summary: Risolvi esercizi tattici con l’allenamento online di ChessRiddle oppure con i database di puzzle offline.
-source: 28c758e742e78786
+source: a5b1d8376f9aa35e
 ---
 
 Per iniziare a risolvere puzzle, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Puzzle.Title}}.
@@ -22,7 +22,7 @@ Quando l’allenamento ChessRiddle è disponibile, puoi passare tra {{label:Puzz
 - In {{label:Training.Conversion.Mode}} stai chiaramente meglio, in {{label:Training.Resistance.Mode}} stai peggio. Trova la mossa più forte. Entrambe richiedono esattamente una mossa, che può essere fino a 1 pedone peggiore della migliore, e contano per il tuo punteggio posizionale.
 - Dopo un esercizio posizionale, o di {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} o {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} ti dice a parole perché la soluzione funziona, se chessriddle.com ha un testo. Fai clic sulla mossa accanto per vederla sulla scacchiera.
 - Inserisci le mosse per entrambi i colori sulla scacchiera, poi invia la tua sequenza.
-- Con una connessione IA, {{label:Training.CoachFeedback}} permette al Coach di esaminare i problemi della tua serie attuale. Vede ogni variante che hai inviato e perché un problema è andato storto. Dopo ogni problema puoi scrivergli una breve nota: {{label:Training.Note.Title}} dopo uno sbagliato, {{label:Training.Note.Add}} dopo uno risolto, oppure premi `N`. Salvare una nota non avvia il Coach. Quando vuoi, chiedigli di rivedere il tuo allenamento di una settimana o di qualsiasi altro periodo: riceve i tuoi risultati accanto a quelli del periodo precedente, tutte le tue note e i problemi sbagliati. Con il tuo account ChessRiddle collegato, ne fanno parte anche i problemi risolti su chessriddle.com, nell'app o in Studio su un altro computer. Quando il Coach nomina uno dei tuoi problemi, fai clic sul suo numero per aprirlo su una scacchiera di analisi.
+- Con una connessione IA, {{label:Training.CoachFeedback}} permette al Coach di esaminare i problemi della tua serie attuale. Vede ogni variante che hai inviato e perché un problema è andato storto. Dopo ogni problema puoi scrivergli una breve nota: {{label:Training.Note.Title}} dopo uno sbagliato, {{label:Training.Note.Add}} dopo uno risolto, oppure premi `N`. Salvare una nota non avvia il Coach. Quando vuoi, chiedigli di rivedere il tuo allenamento di una settimana o di qualsiasi altro periodo: riceve i tuoi risultati accanto a quelli del periodo precedente, tutte le tue note e i problemi sbagliati. Con il tuo account ChessRiddle collegato, ne fanno parte anche i problemi risolti su chessriddle.com, nell'app o in Studio su un altro computer. Contano anche i duelli classificati, le arene concluse sono elencate a parte, mentre Riddle Streak e i duelli non classificati restano esclusi. Quando il Coach nomina uno dei tuoi problemi, fai clic sul suo numero per aprirlo su una scacchiera di analisi.
 - Fai clic su {{label:Training.Settings.Title}} per scegliere {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} e {{label:Training.Settings.TimerMode}}.
 - Fai clic su {{label:Training.Shortcuts.Title}} (o premi `?`) per vedere le scorciatoie da tastiera dell’allenamento.
 

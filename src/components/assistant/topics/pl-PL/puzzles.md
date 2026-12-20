@@ -2,7 +2,7 @@
 id: puzzles
 title: Zagadki i trening taktyczny
 summary: Rozwiązuj zadania taktyczne w internetowym treningu ChessRiddle lub z lokalnych baz zagadek offline.
-source: 28c758e742e78786
+source: a5b1d8376f9aa35e
 ---
 
 Aby zacząć rozwiązywać zagadki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Puzzle.Title}}.
@@ -22,7 +22,7 @@ Gdy dostępny jest trening ChessRiddle, możesz przełączać się między {{lab
 - W trybie {{label:Training.Conversion.Mode}} stoisz wyraźnie lepiej, a w trybie {{label:Training.Resistance.Mode}} gorzej. Znajdź najsilniejszy ruch. Oba wymagają dokładnie jednego ruchu, który może być do 1 pionka gorszy od najlepszego, i oba liczą się do twojego rankingu pozycyjnego.
 - Po zadaniu pozycyjnym oraz w trybach {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} i {{label:Training.Resistance.Mode}} {{label:Training.Explanation.Title}} mówi słowami, dlaczego rozwiązanie działa, jeśli chessriddle.com ma taki tekst. Kliknij ruch obok, aby zobaczyć go na szachownicy.
 - Wykonuj ruchy dla obu stron na szachownicy, a następnie wyślij swój wariant.
-- Gdy masz połączenie z AI, {{label:Training.CoachFeedback}} pozwala trenerowi obejrzeć zagadki z bieżącej serii. Widzi on każdy przesłany wariant i powód, dla którego zagadka się nie udała. Po każdej zagadce możesz napisać dla niego krótką notatkę: {{label:Training.Note.Title}} po błędnej, {{label:Training.Note.Add}} po rozwiązanej, albo naciśnij `N`. Zapisanie notatki nie uruchamia trenera. Kiedy zechcesz, poproś go o omówienie treningu z tygodnia lub innego okresu: dostaje twoje wyniki obok wyników z poprzedniego okresu, wszystkie twoje notatki i nierozwiązane zagadki. Przy połączonym koncie ChessRiddle obejmuje to także zagadki rozwiązywane na chessriddle.com, w aplikacji lub w Studio na innym komputerze. Gdy trener wymienia jedną z twoich zagadek, kliknij jej numer, aby otworzyć ją na szachownicy analizy.
+- Gdy masz połączenie z AI, {{label:Training.CoachFeedback}} pozwala trenerowi obejrzeć zagadki z bieżącej serii. Widzi on każdy przesłany wariant i powód, dla którego zagadka się nie udała. Po każdej zagadce możesz napisać dla niego krótką notatkę: {{label:Training.Note.Title}} po błędnej, {{label:Training.Note.Add}} po rozwiązanej, albo naciśnij `N`. Zapisanie notatki nie uruchamia trenera. Kiedy zechcesz, poproś go o omówienie treningu z tygodnia lub innego okresu: dostaje twoje wyniki obok wyników z poprzedniego okresu, wszystkie twoje notatki i nierozwiązane zagadki. Przy połączonym koncie ChessRiddle obejmuje to także zagadki rozwiązywane na chessriddle.com, w aplikacji lub w Studio na innym komputerze. Pojedynki rankingowe też się liczą, zakończone areny są pokazane osobno, a Riddle Streak i pojedynki bez rankingu nie są uwzględniane. Gdy trener wymienia jedną z twoich zagadek, kliknij jej numer, aby otworzyć ją na szachownicy analizy.
 - Kliknij {{label:Training.Settings.Title}}, aby wybrać {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} i {{label:Training.Settings.TimerMode}}.
 - Kliknij {{label:Training.Shortcuts.Title}} (lub naciśnij `?`), aby zobaczyć skróty klawiszowe treningu.
 

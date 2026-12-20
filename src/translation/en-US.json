@@ -3439,7 +3439,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "Your profile in your own words: playing style, strengths, weaknesses, time management, mental game and anything else you wrote, and whether you saved a chess background, how long it is and when it last changed",
     "PersonalCoach.Notice.EveryQuestion.Title": "With every question",
     "PersonalCoach.Notice.Intro": "Once you accept this notice for {{provider}}, your questions to the Coach send the following to {{provider}}.",
-    "PersonalCoach.Notice.LookUp.AccountPuzzles": "With a connected ChessRiddle account, your puzzle attempts from the website, the app and Studio on other computers: results, ratings, times and why a puzzle failed, and for a puzzle the Coach looks at closely also the position, every line or estimate you submitted and the solution",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "With a connected ChessRiddle account, your puzzle attempts from the website, the app and Studio on other computers, including rated Duels and finished Arenas: results, ratings, times and why a puzzle failed, and for a puzzle the Coach looks at closely also the position, every line or estimate you submitted and the solution",
     "PersonalCoach.Notice.LookUp.Background": "Your chess background",
     "PersonalCoach.Notice.LookUp.Databases": "Players, games and move statistics from your databases, except those you switched off, and the opponent preparation built from them",
     "PersonalCoach.Notice.LookUp.File": "A file attached to a training material: its name, the titles of its parts, search results and the parts the Coach reads and the pictures whose positions it reads",

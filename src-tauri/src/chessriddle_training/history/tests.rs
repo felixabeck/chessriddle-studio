@@ -1,4 +1,5 @@
-//! The samples are answers of the ChessRiddle server's own serializers (2026-12-19).
+//! The samples are answers of the ChessRiddle server's own serializers (2026-12-19, those of Arenas
+//! 2026-12-20).
 
 use serde_json::{json, Value};
 
@@ -19,6 +20,11 @@ pub(crate) const EVALUATION: &str =
 pub(crate) const OPENING: &str =
     include_str!("../../chessriddle_training_samples/attempt_review_opening.json");
 
+pub(crate) const ARENA_TACTIC: &str =
+    include_str!("../../chessriddle_training_samples/arena_answer_tactic.json");
+pub(crate) const ARENA_EVALUATION: &str =
+    include_str!("../../chessriddle_training_samples/arena_answer_evaluation.json");
+
 /// `sample` after `change`.
 pub(crate) fn changed(sample: &str, change: impl FnOnce(&mut Value)) -> String {
     let mut value = serde_json::from_str(sample).unwrap();
@@ -27,7 +33,11 @@ pub(crate) fn changed(sample: &str, change: impl FnOnce(&mut Value)) -> String {
 }
 
 fn read(sample: &str) -> AttemptReview {
-    review(sample.as_bytes()).unwrap()
+    review(StoredAnswer::Attempt(7), sample.as_bytes()).unwrap()
+}
+
+fn read_arena(sample: &str) -> Result<AttemptReview, AccountError> {
+    review(StoredAnswer::Arena(7), sample.as_bytes())
 }
 
 #[test]
@@ -52,8 +62,12 @@ fn a_period_is_read_oldest_first() {
             reject_code: Some("player_move_not_best".into()),
             wrong_half_move: Some(3),
             place: AttemptPlace::App,
+            mode: AnswerMode::Training,
         }
     );
+    let modes: Vec<_> = period.attempts.iter().map(|attempt| attempt.mode).collect();
+    assert_eq!(modes[..5], [AnswerMode::Training; 5]);
+    assert_eq!(modes[5], AnswerMode::Duel);
     let places: Vec<_> = period
         .attempts
         .iter()
@@ -73,6 +87,104 @@ fn a_period_is_read_oldest_first() {
     // Unrated, and rated but not settled yet.
     assert_eq!(period.attempts[1].rating_change, None);
     assert_eq!(period.attempts[3].rating_change, None);
+}
+
+#[test]
+fn the_answers_in_arenas_stand_apart() {
+    let arenas = period(PERIOD.as_bytes()).unwrap().arenas.unwrap();
+    assert_eq!((arenas.truncated, arenas.skipped), (false, 0));
+    let [solved, missed] = &arenas.answers[..] else {
+        panic!("{arenas:?}")
+    };
+    assert!(solved.correct && solved.at < missed.at);
+    assert_eq!(
+        missed,
+        &AccountAttempt {
+            id: missed.id,
+            puzzle: missed.puzzle,
+            kind: TrainingPuzzleType::Tactic,
+            at: 1_765_793_220_000,
+            correct: false,
+            solution_shown: false,
+            rating_change: None,
+            time_ms: 20_000,
+            puzzle_rating: Some(1650),
+            reject_code: Some("player_move_not_best".into()),
+            wrong_half_move: Some(3),
+            place: AttemptPlace::Unknown,
+            mode: AnswerMode::Arena,
+        }
+    );
+
+    let later = changed(PERIOD, |period| {
+        period["arena_answers"][0]["puzzle_type"] = json!("ENDGAME");
+        period["arena_answers"][1]["time_taken_ms"] = json!(-1);
+        period["arena_answers"][1]["wrong_half_move"] = json!(0);
+        period["arena_answers_truncated"] = json!(true);
+    });
+    let later = period(later.as_bytes()).unwrap();
+    assert_eq!((later.skipped, later.truncated), (0, false));
+    let arenas = later.arenas.unwrap();
+    assert_eq!((arenas.answers.len(), arenas.skipped), (1, 1));
+    assert!(arenas.truncated);
+    let left = &arenas.answers[0];
+    assert_eq!((left.time_ms, left.wrong_half_move), (0, None));
+}
+
+#[test]
+fn a_server_without_arenas_and_origins_is_still_read() {
+    let old = changed(PERIOD, |period| {
+        let period = period.as_object_mut().unwrap();
+        period.remove("arena_answers");
+        period.remove("arena_answers_truncated");
+        for attempt in period["attempts"].as_array_mut().unwrap() {
+            attempt.as_object_mut().unwrap().remove("origin");
+        }
+    });
+    let old = period(old.as_bytes()).unwrap();
+    assert_eq!((old.attempts.len(), old.skipped, old.arenas), (6, 0, None));
+    assert!(old
+        .attempts
+        .iter()
+        .all(|attempt| attempt.mode == AnswerMode::Training));
+}
+
+#[test]
+fn an_answer_in_an_arena_reads_like_an_attempt() {
+    let review = read_arena(ARENA_TACTIC).unwrap();
+    assert_eq!(review.kind, TrainingPuzzleType::Tactic);
+    assert_eq!(
+        (review.at, review.time_ms),
+        (1_765_793_220_000, Some(20_000))
+    );
+    assert_eq!(review.wrong_move.as_deref(), Some("Nxe4"));
+    assert_eq!(review.right_move.as_deref(), Some("d5"));
+    assert_eq!(review.solution, ["Nf6", "Ng5", "d5", "exd5", "Na5"]);
+    assert_eq!(review.verdict.puzzle_rating, 1650.0);
+    assert_eq!((review.rating_change, review.verdict.rated), (None, false));
+    assert_eq!(review.mode, AnswerMode::Arena);
+    assert!(!review.verdict.is_correct && !review.solution_shown);
+
+    let review = read_arena(ARENA_EVALUATION).unwrap();
+    assert!(review.verdict.is_correct);
+    assert_eq!(review.guess, Some(1.5));
+    assert_eq!(review.verdict.evaluation.unwrap().actual, 1.79);
+
+    // Without a verdict there is nothing to tell, and the two answers are not each other's.
+    for sample in [
+        changed(ARENA_TACTIC, |review| review["result"] = json!(null)),
+        changed(ARENA_TACTIC, |review| review["answered_at"] = json!(null)),
+        TACTIC.to_owned(),
+    ] {
+        assert_eq!(read_arena(&sample), Err(AccountError::Server));
+    }
+}
+
+#[test]
+fn a_review_tells_a_rated_duel() {
+    let duel = changed(TACTIC, |review| review["origin"] = json!("duel_serve"));
+    assert_eq!(read(&duel).mode, AnswerMode::Duel);
+    assert_eq!(read(TACTIC).mode, AnswerMode::Training);
 }
 
 #[test]
@@ -237,6 +349,7 @@ fn an_opening_is_answered_after_the_move_the_player_named() {
 fn an_unknown_type_is_no_review() {
     for change in [json!("ENDGAME"), json!("MIXED")] {
         let sample = changed(TACTIC, |review| review["puzzle"]["puzzle_type"] = change);
-        assert_eq!(review(sample.as_bytes()).unwrap_err(), AccountError::Server);
+        let answer = review(StoredAnswer::Attempt(7), sample.as_bytes());
+        assert_eq!(answer.unwrap_err(), AccountError::Server);
     }
 }

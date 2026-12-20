@@ -4,8 +4,9 @@
 //! bounded number of look-ups, so a week with many sessions stayed incomplete. Here Studio adds up
 //! every stored attempt of the period beside the same number of days before it, and lists all of
 //! the player's notes and then the other puzzles not solved, in pages. The ChessRiddle puzzles the
-//! player solved elsewhere with the connected account follow from `account_training.rs`. Nothing
-//! is stored or prepared ahead: the overview is made when the Coach asks.
+//! player solved elsewhere with the connected account follow from `account_training.rs`, and their
+//! answers in finished Arenas apart from all training. Nothing is stored or prepared ahead: the
+//! overview is made when the Coach asks.
 
 use chrono::{Days, NaiveDate, TimeZone};
 use serde::Deserialize;
@@ -27,7 +28,7 @@ use super::{
     },
 };
 use crate::chessriddle_training::{
-    history::{AccountAttempt, AttemptPlace},
+    history::{AccountAttempt, AccountPeriod, AnswerMode, AttemptPlace},
     TrainingPuzzleType,
 };
 
@@ -48,7 +49,8 @@ pub(crate) fn tool_spec() -> ToolSpec {
                       reasons for failures, every note the player wrote about a puzzle and every \
                       other puzzle not solved, each with its link. With a connected ChessRiddle \
                       account also the puzzles solved elsewhere: on the website, in the app or in \
-                      Studio on another computer. Use it first for a review of a week or any \
+                      Studio on another computer, and apart from them the answers in finished \
+                      Arenas. Use it first for a review of a week or any \
                       other period. Read a single attempt in full with practice_sessions, one \
                       made elsewhere with account_puzzle.",
         parameters: json!({
@@ -133,15 +135,26 @@ pub(crate) fn overview(
         AccountHistory::Read(period) => solved_elsewhere(&period.attempts, &records.attempts),
         AccountHistory::NotConnected | AccountHistory::Unreadable => Vec::new(),
     };
-    let split = elsewhere.partition_point(|attempt| attempt.at < request.from);
-    let elsewhere = elsewhere.split_at(split);
-    let puzzles = listed_puzzles(now, elsewhere.1);
+    let arenas: Vec<&AccountAttempt> = match history {
+        AccountHistory::Read(AccountPeriod {
+            arenas: Some(arenas),
+            ..
+        }) => arenas.answers.iter().collect(),
+        _ => Vec::new(),
+    };
+    let now_begins = |attempts: &[&AccountAttempt]| {
+        attempts.partition_point(|attempt| attempt.at < request.from)
+    };
+    let elsewhere = elsewhere.split_at(now_begins(&elsewhere));
+    let arenas = arenas.split_at(now_begins(&arenas));
+    let puzzles = listed_puzzles(now, elsewhere.1, arenas.1);
     if request.offset > 0 && request.offset >= puzzles.len() {
         return Err(puzzles.len() as u32);
     }
     let mut text = if request.offset == 0 {
         let mut text = totals_text(request, records, history, before, now, time);
         text.push_str(&elsewhere_totals(elsewhere, before, now));
+        text.push_str(&arena_totals(arenas));
         text
     } else {
         format!(
@@ -162,7 +175,9 @@ pub(crate) fn overview(
             ListedPuzzle::Noted(attempt, puzzle) | ListedPuzzle::Failed(attempt, puzzle) => {
                 puzzle_line(attempt, puzzle, time)
             }
-            ListedPuzzle::Elsewhere(attempt) => elsewhere_line(attempt, time),
+            ListedPuzzle::Elsewhere(attempt) | ListedPuzzle::Arena(attempt) => {
+                elsewhere_line(attempt, time)
+            }
         });
         if shown > request.offset && text.len() + part.len() > max_bytes {
             break;
@@ -191,6 +206,8 @@ enum ListedPuzzle<'a> {
     Failed(&'a PeriodAttempt, &'a PracticePuzzle),
     /// Not solved, and not among Studio's records.
     Elsewhere(&'a AccountAttempt),
+    /// Not solved in an Arena.
+    Arena(&'a AccountAttempt),
 }
 
 impl ListedPuzzle<'_> {
@@ -202,16 +219,26 @@ impl ListedPuzzle<'_> {
                 "Puzzles solved elsewhere with the account and not solved right, oldest first. \
                  They have no link and no note; read one in full with account_puzzle:"
             }
+            Self::Arena(_) => {
+                "Puzzles not solved in Arenas, oldest first. They have no link and no note; read \
+                 one in full with account_puzzle and its arena_answer number:"
+            }
         }
     }
 }
 
 /// The puzzles the overview names one by one: those with a note, then the others not solved, then
-/// those not solved elsewhere.
+/// those not solved elsewhere and in Arenas.
 fn listed_puzzles<'a>(
     now: &'a [PeriodAttempt],
     elsewhere: &[&'a AccountAttempt],
+    arenas: &[&'a AccountAttempt],
 ) -> Vec<ListedPuzzle<'a>> {
+    fn missed<'a, 'b>(
+        attempts: &'b [&'a AccountAttempt],
+    ) -> impl Iterator<Item = &'a AccountAttempt> + use<'a, 'b> {
+        attempts.iter().copied().filter(|attempt| !attempt.correct)
+    }
     let recorded = || {
         now.iter()
             .filter_map(|attempt| Some((attempt, attempt.row.puzzle.as_ref()?)))
@@ -226,12 +253,8 @@ fn listed_puzzles<'a>(
                 })
                 .map(|(attempt, puzzle)| ListedPuzzle::Failed(attempt, puzzle)),
         )
-        .chain(
-            elsewhere
-                .iter()
-                .filter(|attempt| !attempt.correct)
-                .map(|attempt| ListedPuzzle::Elsewhere(attempt)),
-        )
+        .chain(missed(elsewhere).map(ListedPuzzle::Elsewhere))
+        .chain(missed(arenas).map(ListedPuzzle::Arena))
         .collect()
 }
 
@@ -239,12 +262,17 @@ fn elsewhere_line(attempt: &AccountAttempt, time: &dyn Fn(i64) -> String) -> Str
     let rating = attempt
         .puzzle_rating
         .map_or_else(String::new, |rating| format!(", rating {rating}"));
+    let place = place_text(attempt.place);
+    let (name, setting) = match attempt.mode {
+        AnswerMode::Training => ("attempt", place.to_owned()),
+        AnswerMode::Duel => ("attempt", format!("{place} in a rated Duel")),
+        AnswerMode::Arena => ("arena answer", "in an Arena".to_owned()),
+    };
     format!(
-        "- puzzle #{} (attempt {}), {}, {}, {}{rating}, not solved, reason: {}",
+        "- puzzle #{} ({name} {}), {}, {setting}, {}{rating}, not solved, reason: {}",
         attempt.puzzle,
         attempt.id,
         time(attempt.at),
-        place_text(attempt.place),
         kind_text(attempt.kind),
         PuzzleReason::of_account(attempt).label()
     )
@@ -306,7 +334,8 @@ fn totals_text(
     let days = (request.end - request.start).num_days() + 1;
     let mut text = format!(
         "Training from {} to {} ({days} days), beside the {days} days from {} on. Not in it: \
-         offline puzzles, endgames, and coordinates rounds played outside this Studio.\n{}",
+         offline puzzles, endgames, coordinates rounds played outside this Studio, Riddle Streak, \
+         unrated Duels, and Arenas that are not over yet.\n{}",
         request.start,
         request.end,
         request.before_start,
@@ -345,17 +374,11 @@ fn totals_text(
     }) {
         text.push_str(&format!("\n\nCoordinates rounds{line}"));
     }
-    let mut kinds: Vec<TrainingPuzzleType> = Vec::new();
-    for puzzle in records
+    let recorded = records
         .attempts
         .iter()
-        .filter_map(|attempt| attempt.row.puzzle.as_ref())
-    {
-        if !kinds.contains(&puzzle.kind) {
-            kinds.push(puzzle.kind);
-        }
-    }
-    for kind in kinds {
+        .filter_map(|attempt| Some(attempt.row.puzzle.as_ref()?.kind));
+    for kind in kinds_of(recorded) {
         if let Some(line) = both(before, now, |part| kind_totals(kind, part)) {
             text.push_str(&format!("\n\nPuzzle type {}{line}", kind_text(kind)));
             let count = |part| judged(kind, part).count();
@@ -379,12 +402,13 @@ fn history_text(
     let period = match history {
         AccountHistory::NotConnected => {
             return "No ChessRiddle account is connected, so puzzles solved on the website, in the \
-                    app or in Studio on another computer are not in it."
+                    app, in Arenas or in Studio on another computer are not in it."
                 .to_owned()
         }
         AccountHistory::Unreadable => {
             return "The player's ChessRiddle account could not be read just now. Puzzles solved on \
-                    the website, in the app or in Studio on another computer are therefore missing: \
+                    the website, in the app, in Arenas or in Studio on another computer are \
+                    therefore missing: \
                     tell the player so, and do not read these figures as their whole training."
                 .to_owned()
         }
@@ -395,21 +419,45 @@ fn history_text(
                     in the app or in Studio on another computer) are in it, apart from this \
                     Studio's own records."
             .to_owned();
-    if period.truncated {
-        let from = period
-            .attempts
-            .first()
-            .map_or_else(|| request.start.to_string(), |attempt| time(attempt.at));
-        text.push_str(&format!(
-            " The account has more attempts than one read holds: those before {from} are missing."
-        ));
-    }
-    if period.skipped > 0 {
-        text.push_str(&format!(
-            " {} attempts of the account are of a kind this version of Studio cannot read and are \
-             missing.",
-            period.skipped
-        ));
+    let mut missing = |name: &str, read: &[AccountAttempt], truncated: bool, skipped: usize| {
+        if truncated {
+            let from = read.first().map_or_else(
+                || request.before_start.to_string(),
+                |attempt| time(attempt.at),
+            );
+            text.push_str(&format!(
+                " The account has more {name} than one read holds: those before {from} are missing."
+            ));
+        }
+        if skipped > 0 {
+            text.push_str(&format!(
+                " {skipped} {name} of the account are of a kind this version of Studio cannot read \
+                 and are missing."
+            ));
+        }
+    };
+    missing(
+        "attempts",
+        &period.attempts,
+        period.truncated,
+        period.skipped,
+    );
+    match &period.arenas {
+        Some(arenas) => {
+            missing(
+                "Arena answers",
+                &arenas.answers,
+                arenas.truncated,
+                arenas.skipped,
+            );
+            text.push_str(
+                " The player's answers in finished Arenas stand apart from all training.",
+            );
+        }
+        None => text.push_str(
+            " The player's answers in Arenas could not be read and are missing: say so when they \
+             matter for the answer.",
+        ),
     }
     text
 }
@@ -502,13 +550,7 @@ fn elsewhere_totals(
         return String::new();
     };
     let mut text = format!("\n\nChessRiddle puzzles solved elsewhere with the account{all}");
-    let mut kinds: Vec<TrainingPuzzleType> = Vec::new();
-    for attempt in before.iter().chain(now) {
-        if !kinds.contains(&attempt.kind) {
-            kinds.push(attempt.kind);
-        }
-    }
-    for kind in kinds {
+    for kind in kinds_of(before.iter().chain(now).map(|attempt| attempt.kind)) {
         let of_kind = |part: &[&AccountAttempt]| {
             Judged::elsewhere(part.iter().copied().filter(|attempt| attempt.kind == kind))
         };
@@ -538,13 +580,52 @@ fn elsewhere_totals(
     text
 }
 
-/// How many puzzles were solved where, and in what time.
-fn places_text(part: &[&AccountAttempt]) -> Option<String> {
+/// The totals of the Arenas, which are in no other total: a competition against the clock says
+/// something else than training. Empty when there are none.
+fn arena_totals((before, now): (&[&AccountAttempt], &[&AccountAttempt])) -> String {
+    let Some(all) = both(before, now, |part| Some(format!("{}.", timed_text(part)?))) else {
+        return String::new();
+    };
+    let mut text = format!(
+        "\n\nArenas, the timed competitions of chessriddle.com (unrated, and in none of the totals \
+         above){all}"
+    );
+    for kind in kinds_of(before.iter().chain(now).map(|attempt| attempt.kind)) {
+        let name = kind_text(kind);
+        if let Some(line) = both(before, now, |part| elsewhere_kind(kind, part)) {
+            text.push_str(&format!("\n\nPuzzle type {name}, in Arenas{line}"));
+        }
+        let count =
+            |part: &[&AccountAttempt]| part.iter().filter(|attempt| attempt.kind == kind).count();
+        text.push_str(&too_few(count(before), count(now)).unwrap_or_default());
+    }
+    text
+}
+
+/// Each type of puzzle once, in the order they come up.
+fn kinds_of(all: impl IntoIterator<Item = TrainingPuzzleType>) -> Vec<TrainingPuzzleType> {
+    let mut kinds = Vec::new();
+    for kind in all {
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    kinds
+}
+
+/// What was solved, and in what time.
+fn timed_text(part: &[&AccountAttempt]) -> Option<String> {
     let sum = Judged::elsewhere(part.iter().copied()).text()?;
     let active_ms = part
         .iter()
         .map(|attempt| attempt.time_ms.min(MAX_ACTIVE_GAP_MS))
         .sum();
+    Some(format!("{sum}, about {} min", active_minutes(active_ms)))
+}
+
+/// How many puzzles were solved where, and in what time, and how many of them in Duels.
+fn places_text(part: &[&AccountAttempt]) -> Option<String> {
+    let timed = timed_text(part)?;
     let places: Vec<String> = [
         AttemptPlace::Website,
         AttemptPlace::App,
@@ -557,11 +638,16 @@ fn places_text(part: &[&AccountAttempt]) -> Option<String> {
         (count > 0).then(|| format!("{count} {}", place_text(place)))
     })
     .collect();
-    Some(format!(
-        "{sum}, about {} min; {}.",
-        active_minutes(active_ms),
-        places.join(", ")
-    ))
+    let duels = Judged::elsewhere(
+        part.iter()
+            .copied()
+            .filter(|attempt| attempt.mode == AnswerMode::Duel),
+    )
+    .text()
+    .map_or_else(String::new, |duels| {
+        format!("; of these in rated Duels: {duels}")
+    });
+    Some(format!("{timed}; {}{duels}.", places.join(", ")))
 }
 
 /// One type of puzzle solved elsewhere, with the reasons and the average rating.

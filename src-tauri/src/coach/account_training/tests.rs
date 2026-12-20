@@ -14,7 +14,8 @@ use axum::{
 use super::*;
 use crate::{
     chessriddle_training::history::tests::{
-        changed, EVALUATION, OPENING, PERIOD, TACTIC, TACTIC_BARE, TACTIC_SHORT, TACTIC_SHOWN,
+        changed, ARENA_TACTIC, EVALUATION, OPENING, PERIOD, TACTIC, TACTIC_BARE, TACTIC_SHORT,
+        TACTIC_SHOWN,
     },
     coach::{
         practice_sessions::tests::{recorded, riddle, store},
@@ -84,6 +85,10 @@ pub(crate) async fn connected(
             .route("/api/v1/desktop-auth/token", post(token))
             .route("/api/v1/users/me/attempts/period", get(attempts))
             .route("/api/v1/users/me/attempts/:attempt/review", get(attempts))
+            .route(
+                "/api/v1/users/me/arena-answers/:answer/review",
+                get(attempts),
+            )
             .with_state(Arc::clone(server)),
     );
     let origin = running.url("");
@@ -135,15 +140,17 @@ async fn a_period_is_asked_for_once_per_turn_and_another_one_by_itself() {
 /// Both answers may be longer than the 64 KiB that bound the account's other answers.
 #[tokio::test]
 async fn long_answers_are_read_whole() {
-    let pad = |sample: &str| {
+    let pad = |sample: &str, kib: usize| {
         changed(sample, |answer| {
-            answer["later"] = "x".repeat(300 * 1024).into()
+            answer["later"] = "x".repeat(kib * 1024).into()
         })
     };
-    let (owner, _running, _dir) = connected(&Server::answering(&pad(PERIOD))).await;
+    // Two full lists of attempts and of Arena answers.
+    let full = pad(PERIOD, 3 * 1024);
+    let (owner, _running, _dir) = connected(&Server::answering(&full)).await;
     let history = training(Some(owner)).history(0, 1000).await.unwrap();
     assert!(matches!(*history, AccountHistory::Read(_)));
-    let text = puzzle(&Server::answering(&pad(TACTIC))).await;
+    let text = puzzle(&Server::answering(&pad(TACTIC, 300))).await;
     assert!(text.contains("Attempt 7"), "{text}");
 }
 
@@ -237,6 +244,34 @@ async fn a_puzzle_reads_in_full() {
 }
 
 #[tokio::test]
+async fn an_arena_answer_and_a_duel_are_named() {
+    let server = Server::answering(ARENA_TACTIC);
+    let (owner, _running, _dir) = connected(&server).await;
+    let text = training(Some(owner))
+        .run_puzzle(r#"{"arena_answer":7}"#, stamp)
+        .await
+        .unwrap();
+    assert_eq!(server.asked(), ["/api/v1/users/me/arena-answers/7/review"]);
+    for expected in [
+        "Arena answer 7, puzzle #",
+        "t1765793220 [wrong] tactical, puzzle rating 1650",
+        "submitted after 20",
+        "reason: own later move wrong, wrong move 4...Nxe4",
+        "right move d5; solution Nf6 Ng5 d5 exd5 Na5",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n\n{text}");
+    }
+    assert!(!text.contains("; rating "), "{text}");
+
+    let duel = changed(TACTIC, |review| review["origin"] = "duel_serve".into());
+    let text = puzzle(&Server::answering(&duel)).await;
+    assert!(
+        text.contains("Attempt 7, in a rated Duel, puzzle #"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn an_answer_without_moves_is_told_for_what_it_is() {
     for (sample, expected, other) in [
         (
@@ -313,6 +348,8 @@ async fn every_failure_of_a_puzzle_is_an_answer_of_the_tool() {
         r#"{"attempt":0}"#,
         r#"{"attempt":"7"}"#,
         r#"{"attempt":7,"x":1}"#,
+        r#"{"arena_answer":0}"#,
+        r#"{"attempt":7,"arena_answer":7}"#,
     ] {
         let text = training.run_puzzle(arguments, stamp).await.unwrap();
         assert!(
@@ -344,6 +381,7 @@ pub(crate) fn attempt(id: i32, puzzle: i32, at: i64, place: AttemptPlace) -> Acc
         reject_code: None,
         wrong_half_move: Some(1),
         place,
+        mode: AnswerMode::Training,
     }
 }
 

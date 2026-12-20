@@ -3,7 +3,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::chessriddle_training::history::AccountPeriod;
+use crate::chessriddle_training::history::{AccountPeriod, ArenaPeriod};
 use crate::coach::{
     account_training::tests::attempt,
     backend::ToolCall,
@@ -403,7 +403,7 @@ async fn the_tool_asks_for_both_periods_and_counts_its_own_puzzles_once() {
     .unwrap();
     assert!(text.contains("- This period: 5 judged"), "{text}");
     assert!(
-        text.contains("; 5 in Studio on another computer."),
+        text.contains("; 5 in Studio on another computer; of these in rated Duels: 1 judged"),
         "{text}"
     );
     assert!(!text.contains(&format!("(attempt {own})")), "{text}");
@@ -421,8 +421,19 @@ async fn the_tool_asks_for_both_periods_and_counts_its_own_puzzles_once() {
 }
 
 fn account(attempts: Vec<AccountAttempt>) -> AccountHistory {
+    account_with_arenas(attempts, Vec::new())
+}
+
+fn account_with_arenas(
+    attempts: Vec<AccountAttempt>,
+    answers: Vec<AccountAttempt>,
+) -> AccountHistory {
     AccountHistory::Read(AccountPeriod {
         attempts,
+        arenas: Some(ArenaPeriod {
+            answers,
+            ..ArenaPeriod::default()
+        }),
         ..AccountPeriod::default()
     })
 }
@@ -502,31 +513,128 @@ async fn puzzles_solved_elsewhere_stand_beside_this_studios() {
 }
 
 #[tokio::test]
+async fn arenas_are_in_no_total_of_the_training() {
+    let (store, _dir) = store();
+    append(&store, "r1", vec![solved(MONDAY, 1)]).await;
+    let now = MONDAY as i64;
+    let arena = |id, puzzle, at| AccountAttempt {
+        rating_change: None,
+        mode: AnswerMode::Arena,
+        ..attempt(id, puzzle, at, AttemptPlace::Unknown)
+    };
+    let training = vec![attempt(90, 7, now + 1000, AttemptPlace::Website)];
+    let history = account_with_arenas(
+        training.clone(),
+        vec![
+            arena(1, 30, now - DAY as i64),
+            AccountAttempt {
+                correct: true,
+                ..arena(2, 31, now)
+            },
+            // The number of an attempt as well, which is another answer.
+            arena(90, 32, now + 60_000),
+        ],
+    );
+    let (text, tail) = page_with(&store, &history, 0).await;
+    assert_eq!(tail, None);
+    for expected in [
+        "Riddle Streak, unrated Duels, and Arenas that are not over yet.",
+        "answers in finished Arenas stand apart from all training.",
+        "\n\nArenas, the timed competitions of chessriddle.com (unrated, and in none of the totals \
+         above)\n- This period: 2 judged, 1 solved (50%), about 2 min.\n- Before: 1 judged, 0 solved \
+         (0%), about 1 min.",
+        "\n\nPuzzle type tactical, in Arenas\n- This period: 2 judged, 1 solved (50%); not right: 1 \
+         own first move wrong; average puzzle rating 1700.\n- Before: 1 judged, 0 solved (0%); not \
+         right: 1 own first move wrong; average puzzle rating 1700.\n- Fewer than 20 puzzles",
+        "account_puzzle and its arena_answer number:\n- puzzle #32 (arena answer 90), d0, in an \
+         Arena, tactical, rating 1700, not solved, reason: own first move wrong",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n\n{text}");
+    }
+    assert!(!text.contains("(arena answer 1)"), "{text}");
+    assert!(
+        text.find("(attempt 90)") < text.find("(arena answer 90)"),
+        "{text}"
+    );
+    // Without the Arenas every other total is the same.
+    let (plain, _) = page_with(&store, &account(training), 0).await;
+    let start = text.find("\n\nArenas, the timed").unwrap();
+    let end = text.find("\n\nPuzzles solved elsewhere with").unwrap();
+    let missed = text.find("\n\nPuzzles not solved in Arenas").unwrap();
+    assert_eq!(format!("{}{}", &text[..start], &text[end..missed]), plain);
+}
+
+#[tokio::test]
+async fn rated_duels_count_as_training_and_are_named() {
+    let (store, _dir) = store();
+    let now = MONDAY as i64;
+    let duel = |id, correct| AccountAttempt {
+        mode: AnswerMode::Duel,
+        correct,
+        ..attempt(id, id, now + i64::from(id), AttemptPlace::Website)
+    };
+    let history = account(vec![
+        duel(1, true),
+        duel(2, false),
+        attempt(3, 3, now + 3, AttemptPlace::App),
+    ]);
+    let (text, _) = page_with(&store, &history, 0).await;
+    for expected in [
+        "- This period: 3 judged, 1 solved (33%), rating change -24 over 3 rated ones, about 3 min; \
+         2 on the website, 1 in the app; of these in rated Duels: 2 judged, 1 solved (50%), rating \
+         change -16 over 2 rated ones.",
+        "(attempt 2), d0, on the website in a rated Duel, tactical",
+        "(attempt 3), d0, in the app, tactical",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n\n{text}");
+    }
+    assert!(!text.contains("Arenas, the timed"), "{text}");
+}
+
+#[tokio::test]
 async fn what_the_account_cannot_tell_is_said() {
     let (store, _dir) = store();
     let period = AccountPeriod {
         attempts: vec![attempt(1, 7, MONDAY as i64, AttemptPlace::App)],
         truncated: true,
         skipped: 3,
+        arenas: Some(ArenaPeriod {
+            truncated: true,
+            skipped: 2,
+            ..ArenaPeriod::default()
+        }),
     };
+    let without_arenas = AccountPeriod::default();
     for (history, expected) in [
         (
             AccountHistory::NotConnected,
-            "No ChessRiddle account is connected, so puzzles",
+            "on the website, in the app, in Arenas or in Studio on another computer are not in it.",
         ),
         (
             AccountHistory::Unreadable,
-            "therefore missing: tell the player so, and do not read",
+            "in Arenas or in Studio on another computer are therefore missing: tell the player so",
         ),
         (
-            AccountHistory::Read(period),
+            AccountHistory::Read(period.clone()),
             "than one read holds: those before d0 are missing. 3 attempts of the account are of a \
              kind",
+        ),
+        (
+            AccountHistory::Read(without_arenas),
+            "The player's answers in Arenas could not be read and are missing",
         ),
     ] {
         let (text, _) = page_with(&store, &history, 0).await;
         assert!(text.contains(expected), "missing {expected}\n\n{text}");
     }
+    let (text, _) = page_with(&store, &AccountHistory::Read(period), 0).await;
+    assert!(
+        text.contains(
+            "more Arena answers than one read holds: those before 2025-12-08 are missing. 2 Arena \
+             answers of the account are of a kind"
+        ),
+        "{text}"
+    );
     let (text, _) = page_with(&store, &account(Vec::new()), 0).await;
     assert!(!text.contains("missing"), "{text}");
     assert!(
@@ -540,19 +648,19 @@ async fn puzzles_from_elsewhere_go_on_over_the_pages() {
     let (store, _dir) = store();
     let here = (0..60).map(|n| recorded(MONDAY + f64::from(n), n + 1));
     append(&store, "r1", here.collect()).await;
-    let history = account(
-        (0..300)
-            .map(|n| {
-                attempt(
-                    n + 1,
-                    n + 1000,
-                    MONDAY as i64 + i64::from(n),
-                    AttemptPlace::App,
-                )
-            })
-            .collect(),
+    let answers = |mode, place| {
+        let answer = |n| AccountAttempt {
+            mode,
+            ..attempt(n + 1, n + 1000, MONDAY as i64 + i64::from(n), place)
+        };
+        (0..300).map(answer).collect()
+    };
+    let history = account_with_arenas(
+        answers(AnswerMode::Training, AttemptPlace::App),
+        answers(AnswerMode::Arena, AttemptPlace::Unknown),
     );
     let (mut offset, mut pages, mut seen) = (0, 0, Vec::new());
+    let mut arenas = Vec::new();
     let mut here = Vec::new();
     loop {
         let (text, tail) = page_with(&store, &history, offset).await;
@@ -560,8 +668,10 @@ async fn puzzles_from_elsewhere_go_on_over_the_pages() {
         for mark in text.split("[[puzzle:r1:").skip(1) {
             here.push(mark.split(']').next().unwrap().parse::<u32>().unwrap());
         }
-        for line in text.split("(attempt ").skip(1) {
-            seen.push(line.split(')').next().unwrap().parse::<u32>().unwrap());
+        for (name, seen) in [("(attempt ", &mut seen), ("(arena answer ", &mut arenas)] {
+            for line in text.split(name).skip(1) {
+                seen.push(line.split(')').next().unwrap().parse::<u32>().unwrap());
+            }
         }
         pages += 1;
         let Some(tail) = tail else { break };
@@ -577,6 +687,7 @@ async fn puzzles_from_elsewhere_go_on_over_the_pages() {
     assert!(pages > 1);
     assert_eq!(here, (1..=60).collect::<Vec<_>>());
     assert_eq!(seen, (1..=300).collect::<Vec<_>>());
+    assert_eq!(arenas, seen);
 }
 
 #[test]

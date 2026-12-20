@@ -1,0 +1,110 @@
+{
+  "item_ordinal": 1,
+  "served": {
+    "puzzle_id": 46,
+    "type": "tactic",
+    "fen_position": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+    "entrance_move_uci": "f1c4",
+    "solution_ply_count": 5,
+    "opening_moves_san": null,
+    "selectable_ply_max": null,
+    "move_number": null,
+    "pre_moves_san": null,
+    "pre_moves_start_fen": null,
+    "pre_moves_start_ply": null
+  },
+  "item_count": 20,
+  "puzzle": {
+    "id": 46,
+    "go_deeper_rated_pin": null,
+    "puzzle_type": "TACTIC",
+    "rating_window_clamp": null,
+    "explanation": null,
+    "tactic_puzzle": {
+      "tactic_rating": 1650,
+      "fen_position": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+      "principal_variation": "f1c4 g8f6 f3g5 d7d5 e4d5 c6a5",
+      "rating_deviation": 76,
+      "popularity": 90
+    },
+    "positional_puzzle": null,
+    "pieceless_puzzle": null,
+    "pre_moves_puzzle": null,
+    "opening_blunder_puzzle": null,
+    "evaluation_puzzle": null,
+    "strategy_puzzle": null,
+    "mixed_puzzle": null,
+    "committed_classification": null,
+    "classification": null
+  },
+  "solution": {
+    "resolved_type": "TACTIC",
+    "source_game_url": null,
+    "correct_variation": "g8f6 f3g5 d7d5 e4d5 c6a5",
+    "correct_move_uci": "g8f6",
+    "actual_eval": null,
+    "actual_blunder_ply": null
+  },
+  "submission": {
+    "eval_guess": null,
+    "item_ordinal": 1,
+    "selected_ply": null,
+    "classified_as": null,
+    "active_time_ms": null,
+    "client_time_ms": null,
+    "variation_tree": {
+      "move": "g8f6",
+      "children": [
+        {
+          "move": "f3g5",
+          "children": [
+            {
+              "move": "f6e4",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "result": {
+    "incorrect_move_uci": "f6e4",
+    "correct_move_uci": "d7d5",
+    "incorrect_move_path": [
+      0,
+      0
+    ],
+    "moves_correct": false,
+    "feedback": null,
+    "feedback_descriptor": {
+      "code": "player_move_not_best",
+      "params": {
+        "move": "Nxe4"
+      }
+    },
+    "correct_variation": "g8f6 f3g5 d7d5 e4d5 c6a5",
+    "actual_eval": null,
+    "eval_error": null,
+    "eval_guess": null,
+    "uncapped_eval": null,
+    "eval_scale_engine": null,
+    "engine_version": null,
+    "engine_depth": null,
+    "resolved_type": null,
+    "actual_blunder_ply": null,
+    "selected_ply": null,
+    "item_ordinal": 1,
+    "puzzle_rating": 1650,
+    "is_correct": false,
+    "void_reason": null,
+    "admitted_at": "2025-12-15T10:07:00Z",
+    "settled_at": "2025-12-15T10:07:00Z",
+    "score": 0,
+    "score_delta": -1,
+    "correct_count": 1,
+    "wrong_count": 1,
+    "current_ordinal": 2
+  },
+  "answered_at": "2025-12-15T10:07:00Z",
+  "time_ms": 20000
+}

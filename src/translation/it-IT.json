@@ -3575,7 +3575,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "Il tuo profilo con parole tue: stile di gioco, punti di forza, punti deboli, gestione del tempo, aspetto mentale e tutto il resto che hai scritto, e se hai salvato un percorso scacchistico, quanto è lungo e quando è cambiato l'ultima volta",
     "PersonalCoach.Notice.EveryQuestion.Title": "A ogni domanda",
     "PersonalCoach.Notice.Intro": "Dopo che hai accettato questo avviso per {{provider}}, le tue domande al Coach inviano a {{provider}} quanto segue.",
-    "PersonalCoach.Notice.LookUp.AccountPuzzles": "Con un account ChessRiddle collegato, i tuoi tentativi di problemi sul sito web, nell'app e in Studio su altri computer: risultati, punteggi, tempi e perché un problema è fallito, e per un problema che il Coach guarda da vicino anche la posizione, ogni variante o stima inviata e la soluzione",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "Con un account ChessRiddle collegato, i tuoi tentativi di problemi sul sito web, nell'app e in Studio su altri computer, compresi i duelli classificati e le arene concluse: risultati, punteggi, tempi e perché un problema è fallito, e per un problema che il Coach guarda da vicino anche la posizione, ogni variante o stima inviata e la soluzione",
     "PersonalCoach.Notice.LookUp.Background": "Il tuo percorso scacchistico",
     "PersonalCoach.Notice.LookUp.Databases": "Giocatori, partite e statistiche delle mosse dai tuoi database, tranne quelli che hai disattivato, e la preparazione contro un avversario ricavata da essi",
     "PersonalCoach.Notice.LookUp.File": "Un file allegato a un materiale di allenamento: il suo nome, i titoli delle sue parti, i risultati di ricerca e le parti che il Coach legge e le immagini di cui legge le posizioni",

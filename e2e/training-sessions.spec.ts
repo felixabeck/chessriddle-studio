@@ -280,7 +280,7 @@ test("the summary hands the whole session to the Coach", async ({ page, mockScen
         }),
     );
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v24", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v25", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),

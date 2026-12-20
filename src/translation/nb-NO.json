@@ -3439,7 +3439,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "Profilen din med dine egne ord: spillestil, styrker, svakheter, tidsbruk, mental side og alt annet du har skrevet, og om du har lagret en sjakkbakgrunn, hvor lang den er og når den sist ble endret",
     "PersonalCoach.Notice.EveryQuestion.Title": "Med hvert spørsmål",
     "PersonalCoach.Notice.Intro": "Når du har godtatt denne merknaden for {{provider}}, sender spørsmålene dine til treneren følgende til {{provider}}.",
-    "PersonalCoach.Notice.LookUp.AccountPuzzles": "Med en tilkoblet ChessRiddle-konto, oppgaveforsøkene dine fra nettstedet, appen og Studio på andre datamaskiner: resultater, ratinger, tider og hvorfor en oppgave gikk galt, og for en oppgave Coachen ser nærmere på, også stillingen, hver variant eller vurdering du sendte inn og løsningen",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "Med en tilkoblet ChessRiddle-konto, oppgaveforsøkene dine fra nettstedet, appen og Studio på andre datamaskiner, også fra ratede dueller og avsluttede arenaer: resultater, ratinger, tider og hvorfor en oppgave gikk galt, og for en oppgave Coachen ser nærmere på, også stillingen, hver variant eller vurdering du sendte inn og løsningen",
     "PersonalCoach.Notice.LookUp.Background": "Din sjakkbakgrunn",
     "PersonalCoach.Notice.LookUp.Databases": "Spillere, partier og trekkstatistikk fra databasene dine, unntatt dem du har slått av, og motstanderforberedelsen som bygges på dem",
     "PersonalCoach.Notice.LookUp.File": "En fil lagt ved et treningsmateriell: navnet, titlene på delene, søkeresultater og delene treneren leser og bildene den leser stillingene fra",

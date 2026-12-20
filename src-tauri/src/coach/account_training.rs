@@ -1,5 +1,5 @@
 //! The account's ChessRiddle puzzles in the Coach's look-ups: what the player solved on the
-//! website, in the app or in Studio on another computer.
+//! website, in the app or in Studio on another computer, and their answers in finished Arenas.
 //!
 //! `training_overview` adds the attempts this Studio has no record of to the ones it has, and
 //! `account_puzzle` reads one of them in full. Nothing is stored here: the server holds the
@@ -30,7 +30,9 @@ use super::{
 use crate::{
     chessriddle::{AccountError, AccountOwner},
     chessriddle_training::{
-        history::{AccountAttempt, AccountPeriod, AttemptPlace, AttemptReview},
+        history::{
+            AccountAttempt, AccountPeriod, AnswerMode, AttemptPlace, AttemptReview, StoredAnswer,
+        },
         TrainingPuzzleType,
     },
 };
@@ -46,17 +48,17 @@ pub(crate) fn tool_spec() -> ToolSpec {
     ToolSpec {
         name: ACCOUNT_PUZZLE,
         description: "One ChessRiddle puzzle the player solved elsewhere with the connected \
-                      account (on the website, in the app or in Studio on another computer), in \
-                      full: the position, every submitted move with its side lines or the estimate \
+                      account (on the website, in the app or in Studio on another computer) or \
+                      answered in an Arena, in full: the position, every submitted move with its side lines or the estimate \
                       beside the engine's value, why it failed, the right move, the solution and \
                       the ratings. Use it for the few puzzles worth a closer look, with the \
-                      attempt number training_overview gives.",
+                      number training_overview gives: either attempt or arena_answer, never both.",
         parameters: json!({
             "type": "object",
             "properties": {
-                "attempt": { "type": "integer", "description": "The attempt number from training_overview." }
+                "attempt": { "type": "integer", "description": "The attempt number from training_overview." },
+                "arena_answer": { "type": "integer", "description": "The Arena answer number from training_overview." }
             },
-            "required": ["attempt"],
             "additionalProperties": false
         }),
     }
@@ -127,32 +129,37 @@ impl AccountTraining {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Args {
-            attempt: i32,
+            #[serde(default)]
+            attempt: Option<i32>,
+            #[serde(default)]
+            arena_answer: Option<i32>,
         }
-        let attempt = serde_json::from_str::<Args>(arguments)
+        let answer = serde_json::from_str::<Args>(arguments)
             .ok()
-            .map(|args| args.attempt)
-            .filter(|attempt| *attempt > 0);
-        let Some(attempt) = attempt else {
+            .and_then(|args| match (args.attempt, args.arena_answer) {
+                (Some(id), None) if id > 0 => Some(StoredAnswer::Attempt(id)),
+                (None, Some(id)) if id > 0 => Some(StoredAnswer::Arena(id)),
+                _ => None,
+            });
+        let Some(answer) = answer else {
             return Ok(coded_error_result(
                 "invalidArguments",
-                "Invalid arguments: expected { attempt: an attempt number from \
-                 training_overview }.",
+                "Invalid arguments: expected { attempt: an attempt number } or { arena_answer: an \
+                 Arena answer number }, both from training_overview.",
             ));
         };
         let read = self
-            .ask(&format!("attempt {attempt}"), |owner| async move {
-                owner.attempt_review(attempt).await
+            .ask(&format!("{answer:?}"), |owner| async move {
+                owner.answer_review(answer).await
             })
             .await?;
         Ok(match read {
-            Ok(review) => bound_tool_result(
-                "account_puzzle_result",
-                &review_text(attempt, review, &time),
-            ),
+            Ok(review) => {
+                bound_tool_result("account_puzzle_result", &review_text(answer, review, &time))
+            }
             Err(AccountError::NotFound) => coded_error_result(
                 "notFound",
-                "The account has no attempt with this number that can be read.",
+                "The account has no answer with this number that can be read.",
             ),
             Err(AccountError::NotConnected) => coded_error_result(
                 "notConnected",
@@ -160,7 +167,7 @@ impl AccountTraining {
             ),
             Err(_) => coded_error_result(
                 "unavailable",
-                "Studio could not read this attempt from the ChessRiddle account just now.",
+                "Studio could not read this answer from the ChessRiddle account just now.",
             ),
         })
     }
@@ -257,15 +264,26 @@ pub(crate) fn place_text(place: AttemptPlace) -> &'static str {
     }
 }
 
-/// One attempt in the words of a recorded one.
-fn review_text(attempt: i32, review: AttemptReview, time: &dyn Fn(i64) -> String) -> String {
+/// One attempt or Arena answer in the words of a recorded attempt.
+fn review_text(
+    answer: StoredAnswer,
+    review: AttemptReview,
+    time: &dyn Fn(i64) -> String,
+) -> String {
     let result = if review.verdict.is_correct {
         PracticeAttemptResult::Right
     } else {
         PracticeAttemptResult::Wrong
     };
+    let name = match answer {
+        StoredAnswer::Attempt(id) if review.mode == AnswerMode::Duel => {
+            format!("Attempt {id}, in a rated Duel")
+        }
+        StoredAnswer::Attempt(id) => format!("Attempt {id}"),
+        StoredAnswer::Arena(id) => format!("Arena answer {id}"),
+    };
     let mut line = format!(
-        "Attempt {attempt}, puzzle #{}, {} [{}]",
+        "{name}, puzzle #{}, {} [{}]",
         review.puzzle,
         time(review.at),
         result.key()
