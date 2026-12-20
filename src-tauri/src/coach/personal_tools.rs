@@ -420,8 +420,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             name: ARCHIVE_NOTE,
             description: "Archive an active notebook entry: your own notes when they no longer \
                           hold, an entry the player wrote only when the player asked for it or \
-                          agreed in this conversation. A principle in the player's focus is \
-                          refused.",
+                          agreed in this conversation. A principle in focus leaves it.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1777,13 +1776,9 @@ fn map_write_store_error(
 fn entry_outcome_result(status: &str, outcome: CoachEntryOutcome) -> String {
     match outcome {
         CoachEntryOutcome::Done(entry) => write_result(status, &entry),
-        CoachEntryOutcome::Refused(CoachEntryRefusal::Archived) => error_result(
-            "Refused: the entry is archived. Only active entries can be changed or archived.",
-        ),
-        CoachEntryOutcome::Refused(CoachEntryRefusal::InFocus) => error_result(
-            "Refused: this principle is in the player's focus, which is theirs to change. Ask the \
-             player to take it out of focus first.",
-        ),
+        CoachEntryOutcome::Refused(CoachEntryRefusal::Archived) => {
+            error_result("Refused: the entry is archived. Bring it back with restore_note first.")
+        }
     }
 }
 

@@ -147,7 +147,7 @@ pub(crate) fn mark_player_write(
 // ---------------------------------------------------------------------------
 
 /// Snapshot keys starting with this mark notes of the change itself, not columns.
-const NOTE_KEY_PREFIX: char = '_';
+pub(super) const NOTE_KEY_PREFIX: char = '_';
 
 fn sql_to_json(value: SqlValue) -> Value {
     match value {
@@ -172,7 +172,7 @@ fn json_to_sql(value: &Value) -> Option<SqlValue> {
 }
 
 /// Every column of the rows `sql` selects, as JSON objects.
-fn snapshot_rows<P: rusqlite::Params>(
+pub(super) fn snapshot_rows<P: rusqlite::Params>(
     conn: &Connection,
     sql: &str,
     params: P,
@@ -228,20 +228,19 @@ fn table_columns(conn: &Connection, table: &str) -> rusqlite::Result<HashSet<Str
     rows.collect()
 }
 
-fn corrupt(change_id: &str, reason: &str) -> StoreOpError<NotebookError> {
-    log::warn!(
-        "notebook: coach training change {change_id}: {reason} (category=coach_change_corrupt)"
-    );
+pub(super) fn corrupt(change_id: &str, reason: &str) -> StoreOpError<NotebookError> {
+    log::warn!("notebook: coach change {change_id}: {reason} (category=coach_change_corrupt)");
     StoreOpError::Domain(NotebookError::Storage)
 }
 
 /// Puts a snapshot row back: inserted when gone, updated in place when present. Never a delete
 /// and reinsert, which the enforced foreign keys would answer by clearing every link to the row
 /// (a task's material, say). Every key must be one of the table's columns (keys of change notes
-/// are skipped); anything else is a corrupt record.
-fn restore_row(
+/// are skipped); anything else is a corrupt record. `key` is the table's key column.
+pub(super) fn restore_row(
     conn: &Connection,
     table: &str,
+    key: &str,
     row: &Map<String, Value>,
     change_id: &str,
 ) -> Result<(), StoreOpError<NotebookError>> {
@@ -264,8 +263,8 @@ fn restore_row(
     if names.is_empty() {
         return Err(corrupt(change_id, "empty snapshot"));
     }
-    if !row.contains_key("Id") {
-        return Err(corrupt(change_id, "snapshot has no id"));
+    if !row.contains_key(key) {
+        return Err(corrupt(change_id, "snapshot has no key"));
     }
     let placeholders = (1..=names.len())
         .map(|i| format!("?{i}"))
@@ -273,7 +272,7 @@ fn restore_row(
         .join(", ");
     let updates = names
         .iter()
-        .filter(|name| name.as_str() != "\"Id\"")
+        .filter(|name| name.trim_matches('"') != key)
         .map(|name| format!("{name} = excluded.{name}"))
         .collect::<Vec<_>>();
     let on_conflict = if updates.is_empty() {
@@ -283,7 +282,7 @@ fn restore_row(
     };
     conn.execute(
         &format!(
-            "INSERT INTO {table} ({}) VALUES ({placeholders}) ON CONFLICT(Id) {on_conflict}",
+            "INSERT INTO {table} ({}) VALUES ({placeholders}) ON CONFLICT({key}) {on_conflict}",
             names.join(", ")
         ),
         rusqlite::params_from_iter(values.iter()),
@@ -360,15 +359,15 @@ fn restore_plan(
     }
     conn.execute("DELETE FROM TrainingReviewQuestions", [])?;
     for area in area_rows {
-        restore_row(conn, "TrainingAreas", area, change_id)?;
+        restore_row(conn, "TrainingAreas", "Id", area, change_id)?;
     }
     for question in questions {
         let Some(question) = question.as_object() else {
             return Err(corrupt(change_id, "plan snapshot question is not a row"));
         };
-        restore_row(conn, "TrainingReviewQuestions", question, change_id)?;
+        restore_row(conn, "TrainingReviewQuestions", "Id", question, change_id)?;
     }
-    restore_row(conn, "TrainingPlan", plan, change_id)?;
+    restore_row(conn, "TrainingPlan", "Id", plan, change_id)?;
     Ok(())
 }
 
@@ -1776,7 +1775,12 @@ pub(super) fn check_undoable(
                 return Err(StoreOpError::Domain(NotebookError::InvalidInput));
             }
         }
-        CoachChangeAction::Archived => return Err(corrupt(change_id, "a training item archived")),
+        CoachChangeAction::Archived
+        | CoachChangeAction::Focused
+        | CoachChangeAction::Unfocused
+        | CoachChangeAction::Restored => {
+            return Err(corrupt(change_id, "not a change of a training item"))
+        }
     }
     Ok(table)
 }
@@ -1820,9 +1824,18 @@ fn restore_training_change(
                 return Err(corrupt(change_id, "snapshot is of another item"));
             }
             drop_missing_refs(conn, &mut snapshot)?;
-            restore_row(conn, table.table(), &snapshot, change_id)?;
+            restore_row(conn, table.table(), "Id", &snapshot, change_id)?;
+            if table == OwnedTable::Materials && record.action == CoachChangeAction::Deleted {
+                super::coach_access::relink_material(conn, &snapshot, change_id)?;
+            }
         }
-        (CoachChangeAction::Archived, _) => unreachable!("refused above"),
+        (
+            CoachChangeAction::Archived
+            | CoachChangeAction::Focused
+            | CoachChangeAction::Unfocused
+            | CoachChangeAction::Restored,
+            _,
+        ) => unreachable!("refused above"),
     }
     Ok(())
 }
@@ -1831,13 +1844,15 @@ fn restore_training_change(
 /// day it falls on. `c` is the `CoachChanges` row.
 pub(super) const TRAINING_CAN_UNDO_SQL: &str = "\
     (c.EntryKind IN ('plan', 'task', 'event', 'sessionNote', 'review') \
-     OR (c.EntryKind = 'material' AND c.Action = 'changed')) \
+     OR (c.EntryKind = 'material' AND c.Action IN ('changed', 'deleted'))) \
     AND CASE c.Action \
         WHEN 'deleted' THEN NOT EXISTS ( \
             SELECT 1 FROM TrainingTasks WHERE c.EntryKind = 'task' AND Id = c.EntryId \
             UNION ALL SELECT 1 FROM CalendarEvents WHERE c.EntryKind = 'event' AND Id = c.EntryId \
             UNION ALL SELECT 1 FROM TrainingSessionNotes \
-                WHERE c.EntryKind = 'sessionNote' AND Id = c.EntryId) \
+                WHERE c.EntryKind = 'sessionNote' AND Id = c.EntryId \
+            UNION ALL SELECT 1 FROM TrainingMaterials \
+                WHERE c.EntryKind = 'material' AND Id = c.EntryId) \
         ELSE COALESCE(( \
             SELECT CoachChangeId FROM TrainingTasks WHERE c.EntryKind = 'task' AND Id = c.EntryId \
             UNION ALL SELECT CoachChangeId FROM CalendarEvents \
@@ -2417,7 +2432,7 @@ mod tests {
                 let mut row = Map::new();
                 row.insert("Id".into(), Value::from("x"));
                 row.insert("Evil\"; DROP TABLE Entries; --".into(), Value::from(1));
-                restore_row(&open.connection, "TrainingTasks", &row, "c-1")
+                restore_row(&open.connection, "TrainingTasks", "Id", &row, "c-1")
             })
             .await;
         assert_eq!(result, Err(NotebookError::Storage));

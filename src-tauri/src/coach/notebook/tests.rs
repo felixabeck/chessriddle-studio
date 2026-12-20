@@ -13,7 +13,7 @@ fn test_clock(start: i64) -> ClockFn {
 }
 
 /// A locked store in a fresh directory with the default entry limit (step 18 tests).
-pub(super) async fn test_store() -> (Arc<NotebookStore>, tempfile::TempDir) {
+pub(crate) async fn test_store() -> (Arc<NotebookStore>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
     (store, dir)
@@ -82,7 +82,7 @@ fn procedure_input(title: &str) -> CreateNotebookEntryInput {
     }
 }
 
-fn lesson_input(title: &str) -> CreateNotebookEntryInput {
+pub(super) fn lesson_input(title: &str) -> CreateNotebookEntryInput {
     CreateNotebookEntryInput {
         kind: NotebookEntryKind::Lesson,
         title: title.into(),
@@ -2010,7 +2010,7 @@ fn sample_analysis_key(byte_hex: &str) -> String {
     byte_hex.repeat(32)
 }
 
-fn sample_game_note_input(analysis_key: String) -> SaveGameNoteInput {
+pub(super) fn sample_game_note_input(analysis_key: String) -> SaveGameNoteInput {
     SaveGameNoteInput {
         analysis_key,
         white: "Carlsen".into(),
@@ -6978,10 +6978,10 @@ async fn undo_of_a_change_to_a_players_entry_restores_text_and_the_previous_mark
 }
 
 /// Step 21, D: a Coach change of a lesson keeps its position, line and picture; archiving a
-/// principle in focus is refused with its own reason; an archive of the player's entry is
+/// principle in focus takes it out of focus; an archive of the player's entry is
 /// undone with its mark.
 #[tokio::test]
-async fn the_coach_keeps_a_lessons_position_and_never_archives_a_focused_principle() {
+async fn the_coach_keeps_a_lessons_position_and_archives_a_focused_principle() {
     let dir = tempfile::tempdir().unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
     let mut input = lesson_input("Lesson");
@@ -7015,17 +7015,13 @@ async fn the_coach_keeps_a_lessons_position_and_never_archives_a_focused_princip
     principle.kind = NotebookEntryKind::Principle;
     principle.in_focus = true;
     let principle = store.create_entry(principle).await.unwrap();
-    assert_eq!(
-        store
-            .coach_archive_entry("t2".into(), principle.id.clone())
-            .await,
-        Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::InFocus))
-    );
-    assert!(store
-        .list_coach_changes(Some("t2".into()))
+    // A principle in focus is archived too and leaves the focus.
+    let archived_principle = store
+        .coach_archive_entry("t2".into(), principle.id.clone())
         .await
         .unwrap()
-        .is_empty());
+        .done();
+    assert!(archived_principle.archived && !archived_principle.in_focus);
 
     let note = store
         .create_entry(user_note_input("Old idea"))
@@ -7150,9 +7146,13 @@ async fn user_actions_claim_coach_entries_and_block_the_coachs_undo() {
         .await
         .unwrap();
     assert_eq!(p1_focused.writer, NotebookEntryWriter::User);
-    assert_eq!(
-        store.coach_archive_entry("t5".into(), p1.id.clone()).await,
-        Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::InFocus))
+    assert!(
+        store
+            .coach_archive_entry("t5".into(), p1.id.clone())
+            .await
+            .unwrap()
+            .done()
+            .archived
     );
 }
 
@@ -8050,7 +8050,7 @@ async fn the_import_save_stores_nothing_when_one_entry_is_refused_or_the_noteboo
 // Schema 6: a lesson's picture (photo store id) and the photo sweep's read
 // -----------------------------------------------------------------------
 
-fn photo_id(hex: char) -> String {
+pub(super) fn photo_id(hex: char) -> String {
     std::iter::repeat_n(hex, crate::coach::scoresheet_photo_store::PHOTO_ID_HEX_LEN).collect()
 }
 
@@ -8859,7 +8859,7 @@ async fn a_task_with_a_coach_material_ends_its_undo() {
 // ---- Coach write access, area 1: the Coach writes game notes ----
 
 /// A 64-hex analysis key from a short hex pattern.
-fn note_key(pattern: &str) -> String {
+pub(super) fn note_key(pattern: &str) -> String {
     pattern.repeat(64 / pattern.len())
 }
 
@@ -8881,7 +8881,7 @@ fn coach_note_header(key: &str) -> GameNoteHeader {
     }
 }
 
-fn coach_takeaway(moves_before: Option<u32>, text: &str) -> CoachGameNoteTakeaway {
+pub(super) fn coach_takeaway(moves_before: Option<u32>, text: &str) -> CoachGameNoteTakeaway {
     match moves_before {
         Some(n) => CoachGameNoteTakeaway {
             moves_before: Some(n),
@@ -8902,7 +8902,7 @@ fn coach_takeaway(moves_before: Option<u32>, text: &str) -> CoachGameNoteTakeawa
     }
 }
 
-fn coach_note_write(turn: &str, key: &str, conclusion: &str) -> CoachGameNoteWrite {
+pub(super) fn coach_note_write(turn: &str, key: &str, conclusion: &str) -> CoachGameNoteWrite {
     CoachGameNoteWrite {
         turn_id: turn.into(),
         header: coach_note_header(key),
@@ -8917,7 +8917,7 @@ fn coach_note_write(turn: &str, key: &str, conclusion: &str) -> CoachGameNoteWri
     }
 }
 
-fn created_change(outcome: CoachGameNoteOutcome) -> (GameNote, String) {
+pub(super) fn created_change(outcome: CoachGameNoteOutcome) -> (GameNote, String) {
     match outcome {
         CoachGameNoteOutcome::Created { note, change_id }
         | CoachGameNoteOutcome::Updated { note, change_id } => (note, change_id),
@@ -10795,7 +10795,7 @@ async fn migrates_a_v14_notebook_dropping_lesson_writer_check_and_adding_origin(
     assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V14);
 }
 
-fn review_input(entry_id: &str, reps: u32) -> RecordLessonReviewInput {
+pub(super) fn review_input(entry_id: &str, reps: u32) -> RecordLessonReviewInput {
     RecordLessonReviewInput {
         entry_id: entry_id.into(),
         due: 1_700_086_400_000.0,
@@ -11336,6 +11336,53 @@ async fn a_failed_v18_migration_leaves_the_notebook_at_v17() {
     store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
     assert_eq!(store.all_materials().await, Err(NotebookError::Unavailable));
     assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V17);
+}
+
+/// Schema 19 widens the change log: the records of version 18 and their undo stay.
+#[tokio::test]
+async fn migrates_a_v18_notebook_and_keeps_its_change_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let coach_dir = dir.path().join("coach");
+    fs::create_dir_all(&coach_dir).unwrap();
+    let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(&notebook_v18_schema_sql()).unwrap();
+        // An archive of version 18 kept no flags.
+        conn.execute_batch(
+            "INSERT INTO Entries (Id, Kind, Writer, Title, Body, Archived, SearchText, CreatedAt, \
+                 UpdatedAt, CoachChangeId) \
+             VALUES ('e-1', 'principle', 'user', 'Old', 'Body', 1, 'old', 1, 2, 'c-1'); \
+             INSERT INTO CoachChanges (Id, ChangedAt, TurnId, Action, EntryId, EntryKind, \
+                 EntryTitle, PreviousLesson) \
+             VALUES ('c-1', 3, 't-1', 'archived', 'e-1', 'principle', 'Old', 'kept');",
+        )
+        .unwrap();
+    }
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    let changes = store.list_coach_changes(Some("t-1".into())).await.unwrap();
+    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+    assert_eq!(changes.len(), 1);
+    assert!(changes[0].can_undo);
+    let kept: String = Connection::open(&db_path)
+        .unwrap()
+        .query_row("SELECT PreviousLesson FROM CoachChanges", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(kept, "kept");
+    store.undo_coach_change("c-1".into()).await.unwrap();
+    assert!(
+        !store
+            .search_notebook_for_coach(None, None, 5)
+            .await
+            .unwrap()[0]
+            .archived
+    );
+    let backup = coach_dir
+        .join(BACKUPS_DIR_NAME)
+        .join(MIGRATION_V19_BACKUP_NAME);
+    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V18);
 }
 
 /// Rapid notes neither count in a classical statistic nor push classical ones out of its

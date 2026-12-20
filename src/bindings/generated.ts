@@ -3871,9 +3871,22 @@ export type ClockUpdateEvent = { gameId: string; session: bigint; revision: bigi
  */
 export type CoachChangeAction = "written" | "changed" | "archived" | 
 /**
- * A training item the Coach deleted (area 3); `PreviousRow` holds it for undo.
+ * An item the Coach deleted (area 3; schema 19: also entries, game notes, materials and kinds
+ * of mistake); the record holds it for undo.
  */
-"deleted"
+"deleted" | 
+/**
+ * A principle put in focus (schema 19).
+ */
+"focused" | 
+/**
+ * A principle taken out of focus (schema 19).
+ */
+"unfocused" | 
+/**
+ * An archived entry brought back (schema 19).
+ */
+"restored"
 /**
  * What a Coach change log record changed (C2; step 18 adds the profile, whose `entry_id` is the
  * field's name).
@@ -3915,7 +3928,19 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
 /**
  * A procedure (title, when-to-use, body) under Profile Coach notes.
  */
-"procedure"
+"procedure" | 
+/**
+ * A kind of mistake (schema 19); `entry_id` is its id.
+ */
+"mistakeKind" | 
+/**
+ * A stored game's details, or a game the Coach created (schema 19).
+ */
+"game" | 
+/**
+ * A chapter or line the Coach added to a repertoire file (schema 19).
+ */
+"repertoire"
 /**
  * One record from the Coach's change log (C2, C7).
  */

@@ -36,6 +36,7 @@ use super::{
     material_file::MaterialFileStore,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
     notebook::{NotebookError, NotebookStore, PersonalReadItem},
+    notebook_access_tools::{self, NotebookAccessTools},
     personal_bridge::{self, BridgeTools, PersonalToolBridge},
     personal_briefing::{
         self, MAX_GAMES_DIGEST_BYTES, MAX_GAMES_PACKET_BYTES, STORE_UNREADABLE_LINE,
@@ -1424,6 +1425,9 @@ fn apply_training_switch(tool_list: &mut Vec<ToolSpec>, writes_training: bool) {
 /// call for the next question of the conversation (step 7, S3).
 struct PersonalExecutor<'a, 'b> {
     notes: PersonalTools,
+    /// `set_focus`, `restore_note`, `write_mistake_kinds` and `delete_items`, in every personal
+    /// turn (`d-20261220-20`).
+    access: NotebookAccessTools,
     /// `find_games` and `read_game`, in every personal turn (step 4b L5).
     games: GameTools,
     /// The three file tools, in every personal turn (step 6 F8).
@@ -1459,6 +1463,9 @@ impl PersonalExecutor<'_, '_> {
         call: &ToolCall,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
+        if let Some(result) = self.access.execute(call, on_activity).await {
+            return result;
+        }
         if let Some(result) = self.game_notes.execute(call, on_activity).await {
             return result;
         }
@@ -1851,6 +1858,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         .is_some_and(|(_, tools)| tools.statistics.is_some());
     let debrief = request.board.as_ref().is_some_and(|board| board.debrief);
     let mut tool_list = personal_tools::tool_specs();
+    tool_list.extend(notebook_access_tools::tool_specs());
     tool_list.extend(personal_games::tool_specs());
     tool_list.extend(personal_materials::tool_specs());
     tool_list.extend(picture_lessons::tool_specs());
@@ -1919,6 +1927,12 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             request.board.as_ref().map(|board| board.mainline.clone()),
             resolved_games.clone(),
             cancellation.clone(),
+        ),
+        access: NotebookAccessTools::new(
+            Arc::clone(notebook),
+            turn_id.to_owned(),
+            request.writes_game_notes,
+            request.writes_training,
         ),
         games: GameTools::new(
             Arc::clone(review_cache),
@@ -13931,10 +13945,10 @@ pub(crate) mod tests {
             .is_empty());
     }
 
-    /// Step 21, D: through the tools the Coach changes the player's principle and lesson, names the
-    /// refusal of a principle in focus, and the briefing's map shows the player's groups.
+    /// Step 21, D: through the tools the Coach changes and archives the player's entries, a
+    /// principle in focus too (`d-20261220-20`), and the briefing's map follows.
     #[tokio::test]
-    async fn change_and_archive_reach_the_players_entries_and_name_the_focus_refusal() {
+    async fn change_and_archive_reach_the_players_entries_in_focus_too() {
         use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE};
         let (store, _dir) = test_notebook();
         let create = |kind: NotebookEntryKind, in_focus: bool| CreateNotebookEntryInput {
@@ -13976,14 +13990,14 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(changed.contains("\"changed\""), "{changed}");
-        let refused = tools
+        let in_focus = tools
             .execute(
                 &memory_call(ARCHIVE_NOTE, json!({ "id": principle.id })),
                 &mut |_| {},
             )
             .await
             .unwrap();
-        assert!(refused.contains("in the player's focus"), "{refused}");
+        assert!(in_focus.contains("\"archived\""), "{in_focus}");
         let archived = tools
             .execute(
                 &memory_call(ARCHIVE_NOTE, json!({ "id": note.id })),
@@ -14003,7 +14017,9 @@ pub(crate) mod tests {
         .await
         .unwrap();
         assert!(
-            briefing.contains("<notebook_map>\nPrinciples: 1 — groups: Endgames 1.\nLessons: none.\nNotes: none.\n</notebook_map>"),
+            briefing.contains(
+                "<notebook_map>\nPrinciples: none.\nLessons: none.\nNotes: none.\n</notebook_map>"
+            ),
             "{briefing}"
         );
     }

@@ -12,7 +12,11 @@ import { NotebookCommandError, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { loadTurnDatabases } from "@/utils/coach/lookupDatabases";
 import classes from "./CoachPage.module.css";
-import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
+import {
+  isInGameStore,
+  isNotebookStoreFatalError,
+  type NotebookStoreFatalState,
+} from "./coachPageState";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
 import { PROFILE_FIELDS, useProfileFieldLabel } from "./profileFields";
 
@@ -36,6 +40,12 @@ function formatChangeAction(
       return t("Coach.Notebook.Changes.Action.Archived");
     case "deleted":
       return t("Coach.Notebook.Changes.Action.Deleted");
+    case "focused":
+      return t("Coach.Notebook.Changes.Action.Focused");
+    case "unfocused":
+      return t("Coach.Notebook.Changes.Action.Unfocused");
+    case "restored":
+      return t("Coach.Notebook.Changes.Action.Restored");
   }
 }
 
@@ -65,12 +75,32 @@ function formatChangeKind(
       return t("Coach.Notebook.Changes.Kind.Review");
     case "procedure":
       return t("Coach.Notebook.Kind.Procedure");
+    case "mistakeKind":
+      return t("Coach.Notebook.Changes.Kind.MistakeKind");
+    case "game":
+      return t("Coach.Notebook.Changes.Kind.Game");
+    case "repertoire":
+      return t("Coach.Notebook.Changes.Kind.Repertoire");
     case "principle":
     case "note":
     case "coachNote":
     case "profile":
       return null;
   }
+}
+
+/** Whether "Open" has something to show: no game (the answer links it), and of a deleted item only
+ * its day or list. */
+function canOpenChange(change: CoachChangeRecord): boolean {
+  if (isInGameStore(change.entryKind)) return false;
+  if (change.action !== "deleted" || change.undone) return true;
+  // The day of a deleted task, date or session and the list of kinds are still there.
+  return (
+    change.entryKind === "task" ||
+    change.entryKind === "event" ||
+    change.entryKind === "sessionNote" ||
+    change.entryKind === "mistakeKind"
+  );
 }
 
 type UndoAllState =
@@ -80,9 +110,9 @@ type UndoAllState =
   | { status: "failed"; code: NotebookError };
 
 /**
- * The game sources an undo restores the Coach's game comments in (area 2): the Library's
- * databases and collections by their stable key, read when the player undoes. When game comments
- * are among the changes and the Library cannot be listed, the undo fails as "not restored", so
+ * The game sources an undo restores the Coach's changes of games in (area 2): the Library's
+ * databases and collections by their stable key, read when the player undoes. When changes of games
+ * are among them and the Library cannot be listed, the undo fails as "not restored", so
  * the player can try again, instead of reporting the games as changed in the meantime.
  */
 function useUndoSources() {
@@ -138,7 +168,7 @@ export function CoachUndoAll({
     setState({ status: "running" });
     try {
       const restoresGames = changes.some(
-        (change) => change.entryKind === "gameComment" && change.canUndo && !change.undone,
+        (change) => isInGameStore(change.entryKind) && change.canUndo && !change.undone,
       );
       const result = await tauri.notebookUndoCoachTurn(turnId, await undoSources(restoresGames));
       if (!mountedRef.current || requestTokenRef.current !== token) return;
@@ -243,7 +273,7 @@ export function CoachChangeLine({
     try {
       await tauri.notebookUndoCoachChange(
         change.id,
-        await undoSources(change.entryKind === "gameComment"),
+        await undoSources(isInGameStore(change.entryKind)),
       );
       if (!mountedRef.current || requestTokenRef.current !== token) return;
       setUndoState({ status: "undone" });
@@ -312,8 +342,8 @@ export function CoachChangeLine({
         </Group>
 
         <Group gap="xs" align="center" wrap="nowrap" className={classes.coachChangeLineActions}>
-          {/* A game comment's game is opened from the answer's game links. */}
-          {onOpen && change.entryKind !== "gameComment" && (
+          {/* A changed game is opened from the answer's game links. */}
+          {onOpen && canOpenChange(change) && (
             <Button
               size="xs"
               variant="subtle"

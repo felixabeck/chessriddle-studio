@@ -1382,6 +1382,43 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
     });
   });
 
+  test("Open on a change of the kinds of mistake shows the Game notes tab and opens no note", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    const change = makeChange({
+      id: "chg-kind",
+      action: "written",
+      entryKind: "mistakeKind",
+      entryId: "kind-1",
+      entryTitle: "Endgame",
+    });
+    store.set(personalConversationAtom, {
+      id: "conv-kind",
+      messages: [
+        { id: "u1", role: "user", text: "Add a kind" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Added.",
+          state: "completed",
+          turnId: "turn-kind",
+          changes: { status: "loaded", changes: [change] },
+        },
+      ],
+    });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    const requested = store.get(coachGameNoteOpenRequestAtom);
+    await click(el.querySelector('[data-testid="coach-change-open-chg-kind"]'));
+    expect(store.get(coachNotebookKindAtom)).toBe("gameNote");
+    expect(store.get(coachGameNoteOpenRequestAtom)).toBe(requested);
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/coach",
+      search: { section: "notebook", kind: "gameNote", view: undefined },
+    });
+  });
+
   test("undoing a later change of the same entry in one turn re-reads the log and restores Undo on the earlier write", async () => {
     const store = createStore();
     await store.set(coachConnectionsAtom);

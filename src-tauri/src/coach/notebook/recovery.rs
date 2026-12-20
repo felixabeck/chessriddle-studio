@@ -394,6 +394,9 @@ pub(crate) fn lesson_picture_ids_for_sweep(
         SCHEMA_VERSION_V6..=SCHEMA_VERSION => {}
         _ => return Err(ErrorCategory::Database),
     }
+    // One read transaction: an undo that brings a lesson back between the two reads cannot hide
+    // its picture from both.
+    let connection = connection.unchecked_transaction().map_err(db)?;
     let mut statement = connection
         .prepare("SELECT PictureId FROM Entries WHERE PictureId IS NOT NULL")
         .map_err(db)?;
@@ -407,6 +410,13 @@ pub(crate) fn lesson_picture_ids_for_sweep(
         if is_valid_photo_id(&id) {
             ids.push(id);
         }
+    }
+    drop(rows);
+    drop(statement);
+    // The pictures of lessons a Coach's delete can still bring back (schema 19). A record that
+    // cannot be read fails the whole read, so the sweep deletes nothing.
+    if version >= SCHEMA_VERSION_V19 {
+        ids.extend(deleted_lesson_pictures(&connection).map_err(db)?);
     }
     Ok(ids)
 }

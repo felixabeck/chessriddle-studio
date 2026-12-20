@@ -3,8 +3,8 @@
 
 use super::*;
 
-/// Maximum store changes of entries, profile fields and materials the Coach may make in a single
-/// turn (C2); game notes and new lessons have their own caps.
+/// Maximum store changes of entries, profile fields, materials and kinds of mistake the Coach may
+/// make in a single turn (C2); game notes and new lessons have their own caps.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 20;
 /// Maximum lessons the Coach may write in a single turn, apart from the other notebook changes: a
 /// batch of 20 lessons per call fits the turn's rounds.
@@ -41,8 +41,15 @@ pub(crate) enum CoachChangeAction {
     Written,
     Changed,
     Archived,
-    /// A training item the Coach deleted (area 3); `PreviousRow` holds it for undo.
+    /// An item the Coach deleted (area 3; schema 19: also entries, game notes, materials and kinds
+    /// of mistake); the record holds it for undo.
     Deleted,
+    /// A principle put in focus (schema 19).
+    Focused,
+    /// A principle taken out of focus (schema 19).
+    Unfocused,
+    /// An archived entry brought back (schema 19).
+    Restored,
 }
 
 impl CoachChangeAction {
@@ -52,6 +59,9 @@ impl CoachChangeAction {
             Self::Changed => "changed",
             Self::Archived => "archived",
             Self::Deleted => "deleted",
+            Self::Focused => "focused",
+            Self::Unfocused => "unfocused",
+            Self::Restored => "restored",
         }
     }
 
@@ -61,6 +71,9 @@ impl CoachChangeAction {
             "changed" => Ok(Self::Changed),
             "archived" => Ok(Self::Archived),
             "deleted" => Ok(Self::Deleted),
+            "focused" => Ok(Self::Focused),
+            "unfocused" => Ok(Self::Unfocused),
+            "restored" => Ok(Self::Restored),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 3,
                 rusqlite::types::Type::Text,
@@ -102,6 +115,12 @@ pub(crate) enum CoachChangeKind {
     Review,
     /// A procedure (title, when-to-use, body) under Profile Coach notes.
     Procedure,
+    /// A kind of mistake (schema 19); `entry_id` is its id.
+    MistakeKind,
+    /// A stored game's details, or a game the Coach created (schema 19).
+    Game,
+    /// A chapter or line the Coach added to a repertoire file (schema 19).
+    Repertoire,
 }
 
 impl CoachChangeKind {
@@ -121,7 +140,16 @@ impl CoachChangeKind {
             Self::SessionNote => "sessionNote",
             Self::Review => "review",
             Self::Procedure => "procedure",
+            Self::MistakeKind => "mistakeKind",
+            Self::Game => "game",
+            Self::Repertoire => "repertoire",
         }
+    }
+
+    /// Whether the change is in a game's own store, whose undo runs outside the notebook
+    /// (`game_comments::undo_everywhere`).
+    pub(crate) fn is_in_game_store(self) -> bool {
+        matches!(self, Self::GameComment | Self::Game | Self::Repertoire)
     }
 
     pub(super) fn from_db(value: &str) -> Result<Self, rusqlite::Error> {
@@ -140,6 +168,9 @@ impl CoachChangeKind {
             "sessionNote" => Ok(Self::SessionNote),
             "review" => Ok(Self::Review),
             "procedure" => Ok(Self::Procedure),
+            "mistakeKind" => Ok(Self::MistakeKind),
+            "game" => Ok(Self::Game),
+            "repertoire" => Ok(Self::Repertoire),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 5,
                 rusqlite::types::Type::Text,
@@ -276,8 +307,6 @@ pub(crate) struct CoachLessonOrigin {
 pub(crate) enum CoachEntryRefusal {
     /// The entry is archived.
     Archived,
-    /// A principle in focus: the focus is the player's, so the Coach does not archive it.
-    InFocus,
 }
 
 /// The answer to a Coach change or archive of an entry (step 21, D).
@@ -624,12 +653,7 @@ impl NotebookStore {
         let fail_log_insert = self.take_coach_change_log_fault();
 
         self.run_db("coach_change_entry", move |open, _max_entries, cancel| {
-            let (existing, mark) = match require_mutable_coach_entry(
-                &open.connection,
-                &turn_id,
-                &id,
-                CoachEntryMutation::Change,
-            )? {
+            let (existing, mark) = match require_mutable_coach_entry(&open.connection, &turn_id, &id)? {
                 Ok(found) => found,
                 Err(refusal) => return Ok(CoachEntryOutcome::Refused(refusal)),
             };
@@ -732,7 +756,8 @@ impl NotebookStore {
     }
 
     /// Archives an active entry by either writer, recording the archive and the previous mark in
-    /// `CoachChanges` in the same transaction (C2; step 21, D). A principle in focus is refused.
+    /// `CoachChanges` in the same transaction (C2; step 21, D). A principle in focus leaves it, and
+    /// its undo puts it back in focus.
     pub(crate) async fn coach_archive_entry(
         self: &Arc<Self>,
         turn_id: String,
@@ -748,15 +773,11 @@ impl NotebookStore {
         let fail_log_insert = self.take_coach_change_log_fault();
 
         self.run_db("coach_archive_entry", move |open, _max_entries, cancel| {
-            let (existing, mark) = match require_mutable_coach_entry(
-                &open.connection,
-                &turn_id,
-                &id,
-                CoachEntryMutation::Archive,
-            )? {
-                Ok(found) => found,
-                Err(refusal) => return Ok(CoachEntryOutcome::Refused(refusal)),
-            };
+            let (existing, mark) =
+                match require_mutable_coach_entry(&open.connection, &turn_id, &id)? {
+                    Ok(found) => found,
+                    Err(refusal) => return Ok(CoachEntryOutcome::Refused(refusal)),
+                };
 
             maybe_run_daily_backup(open, today, cancel);
 
@@ -783,7 +804,7 @@ impl NotebookStore {
                     previous_writer: None,
                     previous_coach_change_id: mark.as_deref(),
                     previous_game_note: None,
-                    previous_row: None,
+                    previous_row: Some(&coach_access::entry_state(&existing)),
                     previous_when_to_use: None,
                     previous_lesson: None,
                 },
@@ -984,7 +1005,13 @@ impl NotebookStore {
                                AND (e.Writer = 'coach' OR e.CoachChangeId = c.Id)) \
                               OR (pp.Field IS NOT NULL AND pp.Writer = 'coach') \
                               OR (gn.AnalysisKey IS NOT NULL AND gn.CoachChangeId = c.Id) \
-                              OR (c.EntryKind = 'gameComment' AND c.PreviousGame IS NOT NULL) \
+                              OR (c.EntryKind IN ('gameComment', 'game', 'repertoire') \
+                                  AND c.PreviousGame IS NOT NULL) \
+                              OR c.EntryKind = 'mistakeKind' \
+                              OR (c.Action = 'deleted' AND ( \
+                                  (c.EntryKind IN ('principle', 'lesson', 'note', 'coachNote', \
+                                       'procedure') AND e.Id IS NULL) \
+                                  OR (c.EntryKind = 'gameNote' AND gn.AnalysisKey IS NULL))) \
                               OR ({training_can_undo}) \
                               OR (c.Action = 'written' AND m.Id IS NOT NULL \
                                   AND m.CoachChangeId = c.Id \
@@ -994,7 +1021,8 @@ impl NotebookStore {
                                   AND NOT EXISTS ( \
                                       SELECT 1 FROM TrainingTasks t \
                                       WHERE t.MaterialId = m.Id))) \
-                         AND (c.EntryKind = 'gameComment' OR NOT EXISTS ( \
+                         AND (c.EntryKind IN ('gameComment', 'game', 'repertoire') \
+                              OR NOT EXISTS ( \
                              SELECT 1 FROM CoachChanges later \
                              WHERE later.EntryId = c.EntryId \
                                AND later.Seq > c.Seq \
@@ -1033,6 +1061,12 @@ impl NotebookStore {
                 }
                 changes.push(row?);
             }
+            for change in &mut changes {
+                if change.can_undo && change.entry_kind == CoachChangeKind::MistakeKind {
+                    change.can_undo =
+                        coach_access::can_undo_mistake_kind_change(&open.connection, &change.id)?;
+                }
+            }
             Ok(changes)
         })
         .await
@@ -1043,7 +1077,9 @@ impl NotebookStore {
     ///   returned so the caller removes the material's file);
     /// - `changed` -> restores the recorded previous title, body, and group, or the complete
     ///   previous game note;
-    /// - `archived` -> restores the entry (`Archived = 0`).
+    /// - `archived`, `focused`, `unfocused`, `restored` -> restores the entry's focus and archive
+    ///   flags;
+    /// - `deleted` -> brings the item back, or is refused when that cannot be exact.
     ///
     /// A change or archive restores the mark the change replaced. Already undone -> succeeds as a
     /// no-op. Missing log record or missing entry -> `NotFound`. Entry or material the player
@@ -1584,14 +1620,6 @@ pub(super) struct NewCoachChange<'a> {
     pub(super) previous_lesson: Option<&'a str>,
 }
 
-/// What the Coach is about to do with an entry (step 21, D): only an archive is refused for a
-/// principle in focus.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum CoachEntryMutation {
-    Change,
-    Archive,
-}
-
 /// An entry the Coach may change or archive with its mark, or why it may not (step 21, D).
 pub(super) type MutableCoachEntry = Result<(NotebookEntry, Option<String>), CoachEntryRefusal>;
 
@@ -1601,15 +1629,11 @@ pub(super) fn require_mutable_coach_entry(
     conn: &Connection,
     turn_id: &str,
     entry_id: &str,
-    mutation: CoachEntryMutation,
 ) -> Result<MutableCoachEntry, StoreOpError<NotebookError>> {
     let existing =
         fetch_entry_by_id(conn, entry_id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
     if existing.archived {
         return Ok(Err(CoachEntryRefusal::Archived));
-    }
-    if mutation == CoachEntryMutation::Archive && existing.in_focus {
-        return Ok(Err(CoachEntryRefusal::InFocus));
     }
     ensure_coach_turn_change_capacity(conn, turn_id)?;
     let mark = entry_coach_mark(conn, entry_id)?.flatten();
@@ -1975,7 +1999,12 @@ pub(super) fn undo_one_coach_change(
             profile::undo_profile_change(conn, &record, change_id, now)?;
             None
         }
-        CoachChangeKind::Material if record.action == CoachChangeAction::Changed => {
+        CoachChangeKind::Material
+            if matches!(
+                record.action,
+                CoachChangeAction::Changed | CoachChangeAction::Deleted
+            ) =>
+        {
             coach_training::undo_training_change(conn, &record, change_id)?;
             None
         }
@@ -1992,9 +2021,13 @@ pub(super) fn undo_one_coach_change(
             undo_coach_game_note(conn, &record, change_id)?;
             None
         }
+        CoachChangeKind::MistakeKind => {
+            coach_access::undo_mistake_kind_change(conn, &record, change_id)?;
+            None
+        }
         // A game's restore writes another store first (`game_comments::undo_everywhere`); it is
         // never undone inside a notebook transaction.
-        CoachChangeKind::GameComment => {
+        CoachChangeKind::GameComment | CoachChangeKind::Game | CoachChangeKind::Repertoire => {
             return Err(StoreOpError::Domain(NotebookError::InvalidInput))
         }
         CoachChangeKind::Principle
@@ -2020,6 +2053,9 @@ pub(super) fn undo_coach_entry(
     change_id: &str,
     now: i64,
 ) -> Result<(), StoreOpError<NotebookError>> {
+    if record.action == CoachChangeAction::Deleted {
+        return coach_access::undo_entry_delete(conn, record, change_id);
+    }
     let existing = fetch_entry_by_id(conn, &record.entry_id)?
         .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
     let mark = entry_coach_mark(conn, &record.entry_id)?.flatten();
@@ -2154,25 +2190,12 @@ pub(super) fn undo_coach_entry(
                 ],
             )?;
         }
-        CoachChangeAction::Deleted => {
-            log::warn!(
-                "notebook: coach change record {} of turn {} deletes entry {} (category=coach_change_corrupt)",
-                change_id,
-                record.turn_id,
-                record.entry_id
-            );
-            return Err(StoreOpError::Domain(NotebookError::Storage));
-        }
-        CoachChangeAction::Archived => {
-            conn.execute(
-                "UPDATE Entries SET Archived = 0, UpdatedAt = ?1, CoachChangeId = ?2 \
-                 WHERE Id = ?3",
-                params![
-                    now,
-                    record.previous_coach_change_id.as_deref(),
-                    &record.entry_id
-                ],
-            )?;
+        CoachChangeAction::Deleted => unreachable!("undone above"),
+        CoachChangeAction::Archived
+        | CoachChangeAction::Focused
+        | CoachChangeAction::Unfocused
+        | CoachChangeAction::Restored => {
+            coach_access::undo_entry_state(conn, record, change_id, now)?;
         }
     }
     Ok(())
@@ -2186,17 +2209,23 @@ pub(super) fn undo_coach_game_note(
     record: &StoredCoachChangeRow,
     change_id: &str,
 ) -> Result<(), StoreOpError<NotebookError>> {
-    let Some(mark) = game_note_coach_mark(conn, &record.entry_id)? else {
-        return Err(StoreOpError::Domain(NotebookError::NotFound));
+    let mark = game_note_coach_mark(conn, &record.entry_id)?;
+    let as_the_coach_left_it = if record.action == CoachChangeAction::Deleted {
+        mark.is_none()
+    } else {
+        let Some(mark) = mark else {
+            return Err(StoreOpError::Domain(NotebookError::NotFound));
+        };
+        mark.as_deref() == Some(change_id)
     };
-    if mark.as_deref() != Some(change_id) || has_later_live_change(conn, record)? {
+    if !as_the_coach_left_it || has_later_live_change(conn, record)? {
         return Err(StoreOpError::Domain(NotebookError::InvalidInput));
     }
     match record.action {
         CoachChangeAction::Written => {
             delete_game_note_rows(conn, &record.entry_id)?;
         }
-        CoachChangeAction::Changed => {
+        CoachChangeAction::Changed | CoachChangeAction::Deleted => {
             let corrupt = |reason: &str| {
                 log::warn!(
                     "notebook: coach change record {change_id} of turn {} for game note {}: {reason} (category=coach_change_corrupt)",
@@ -2226,6 +2255,7 @@ pub(super) fn undo_coach_game_note(
                     _ => None,
                 };
                 takeaways.push(ValidatedTakeaway {
+                    id: Some(takeaway.id),
                     moves_before: takeaway.moves_before,
                     position_fen: takeaway.position_fen,
                     move_san: takeaway.move_san,
@@ -2264,10 +2294,16 @@ pub(super) fn undo_coach_game_note(
                     coach_change_id: coach_change_id.as_deref(),
                 },
             )?;
+            if record.action == CoachChangeAction::Deleted {
+                coach_access::restore_note_time_class(conn, record, change_id)?;
+            }
         }
-        CoachChangeAction::Archived | CoachChangeAction::Deleted => {
+        CoachChangeAction::Archived
+        | CoachChangeAction::Focused
+        | CoachChangeAction::Unfocused
+        | CoachChangeAction::Restored => {
             log::warn!(
-                "notebook: coach change record {change_id} of turn {} archives game note {} (category=coach_change_corrupt)",
+                "notebook: coach change record {change_id} of turn {} is no change of game note {} (category=coach_change_corrupt)",
                 record.turn_id,
                 record.entry_id
             );
@@ -2478,7 +2514,7 @@ pub(super) fn ensure_coach_turn_change_capacity(
     let count: i64 = tx.query_row(
         "SELECT COUNT(*) FROM CoachChanges \
          WHERE TurnId = ?1 AND EntryKind IN ('principle', 'lesson', 'note', 'coachNote', 'procedure', \
-             'profile', 'material') \
+             'profile', 'material', 'mistakeKind') \
            AND NOT (EntryKind = 'material' AND Action = 'changed') \
            AND NOT (EntryKind = 'lesson' AND Action = 'written')",
         params![turn_id],

@@ -13,6 +13,7 @@
 use super::{
     backend::ToolCall,
     game_note_tools::{UNDO_CHANGES, WRITE_GAME_NOTES},
+    notebook_access_tools::{DELETE_ITEMS, RESTORE_NOTE, SET_FOCUS, WRITE_MISTAKE_KINDS},
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
         read_background_version, ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, PROPOSE_PLAN,
@@ -225,7 +226,8 @@ impl LookupRecord {
             // answer's own words anyway.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
             | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES | UNDO_CHANGES
-            | SORT_MATERIALS | WRITE_LESSONS => Noted {
+            | SORT_MATERIALS | WRITE_LESSONS | SET_FOCUS | RESTORE_NOTE | WRITE_MISTAKE_KINDS
+            | DELETE_ITEMS => Noted {
                 call: name,
                 result: None,
                 line: one_line(result),
@@ -352,6 +354,9 @@ mod tests {
             ),
             r#"{"status":"changed","field":"style"}"#,
         );
+        for name in [SET_FOCUS, RESTORE_NOTE, WRITE_MISTAKE_KINDS, DELETE_ITEMS] {
+            record.note(&call(name, r#"{"id": "BODY-MARKER"}"#), r#"{"done":1}"#);
+        }
         record.note(
             &call(SEARCH_NOTEBOOK, "{\"kind\": 3}"),
             r#"{"error":"Invalid arguments."}"#,
@@ -370,6 +375,10 @@ mod tests {
                  search_materials {{\"material\": \"m1\"}}\n\
                  write_note → {{\"status\":\"written\",\"id\":\"n1\"}}\n\
                  update_profile → {{\"status\":\"changed\",\"field\":\"style\"}}\n\
+                 set_focus → {{\"done\":1}}\n\
+                 restore_note → {{\"done\":1}}\n\
+                 write_mistake_kinds → {{\"done\":1}}\n\
+                 delete_items → {{\"done\":1}}\n\
                  search_notebook {{\"kind\": 3}} → {{\"error\":\"Invalid arguments.\"}}"
             )
         );

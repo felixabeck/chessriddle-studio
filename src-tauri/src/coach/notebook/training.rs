@@ -436,6 +436,21 @@ pub(crate) struct EarlierMonthlyRatings {
     pub(crate) ratings: Vec<TrainingReviewRatingLine>,
 }
 
+/// The tables that name a material in their `MaterialId`.
+pub(super) const MATERIAL_LINK_TABLES: [&str; 2] = ["TrainingTasks", "TrainingSessionNotes"];
+
+/// Deletes a material's row and the links to it.
+pub(super) fn delete_material_row(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+    for table in MATERIAL_LINK_TABLES {
+        conn.execute(
+            &format!("UPDATE {table} SET MaterialId = NULL WHERE MaterialId = ?1"),
+            [id],
+        )?;
+    }
+    conn.execute("DELETE FROM TrainingMaterials WHERE Id = ?1", [id])?;
+    Ok(())
+}
+
 impl NotebookStore {
     // -----------------------------------------------------------------------
     // Training plan & materials (T2, T3)
@@ -772,15 +787,7 @@ impl NotebookStore {
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "UPDATE TrainingSessionNotes SET MaterialId = NULL WHERE MaterialId = ?1",
-                [&id],
-            )?;
-            tx.execute(
-                "UPDATE TrainingTasks SET MaterialId = NULL WHERE MaterialId = ?1",
-                [&id],
-            )?;
-            tx.execute("DELETE FROM TrainingMaterials WHERE Id = ?1", [&id])?;
+            delete_material_row(&tx, &id)?;
             tx.commit()?;
             Ok(())
         })

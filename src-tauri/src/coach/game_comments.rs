@@ -552,13 +552,13 @@ pub(crate) async fn undo_everywhere(
         // later change of the same item is always undone before an earlier one.
         let mut others = Vec::new();
         for change in &group.changes {
-            let restores_elsewhere =
-                change.kind == Some(CoachChangeKind::GameComment) || change.material_text.is_some();
+            let restores_elsewhere = change.kind.is_some_and(CoachChangeKind::is_in_game_store)
+                || change.material_text.is_some();
             if restores_elsewhere && !others.is_empty() {
                 flush_notebook_undos(notebook, files, &mut others, &mut outcome).await?;
             }
             match change.kind {
-                Some(CoachChangeKind::GameComment) => {
+                Some(kind) if kind.is_in_game_store() => {
                     if change.undone {
                         continue;
                     }
@@ -657,7 +657,7 @@ pub(crate) async fn undo_one_everywhere(
             MaterialTextUndo::Failed => Err(NotebookError::Storage),
         };
     }
-    if change.kind != Some(CoachChangeKind::GameComment) {
+    if !change.kind.is_some_and(CoachChangeKind::is_in_game_store) {
         return undo_coach_change_with_file(notebook, files, change_id).await;
     }
     if change.undone {

@@ -34,6 +34,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 pub(crate) mod calendar;
+mod coach_access;
 mod coach_changes;
 mod coach_reads;
 pub(crate) mod coach_training;
@@ -45,6 +46,7 @@ mod recovery;
 mod schema;
 mod training;
 use calendar::V8_ADDITIONS_SQL;
+pub(crate) use coach_access::*;
 pub(crate) use coach_changes::*;
 pub(crate) use entries::*;
 pub(crate) use export::*;
@@ -633,4 +635,4 @@ fn map_native_export_error(export: &str, error: Error) -> NotebookError {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

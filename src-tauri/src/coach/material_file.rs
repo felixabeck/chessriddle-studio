@@ -1454,22 +1454,27 @@ impl MaterialFileStore {
         .await
     }
 
-    /// The sweep: reads the notebook's material identifiers, then deletes the rows of other
-    /// identifiers (two operations, one after the other). A notebook that cannot be read leaves
-    /// the rows; a cancelled read is `Cancelled`. Answers the identifiers it read, when it read them.
+    /// The sweep: reads the notebook's material identifiers and those of deleted materials a Coach
+    /// undo can still bring back, then deletes the rows of other identifiers (two operations, one
+    /// after the other). A notebook that cannot be read leaves
+    /// the rows; a cancelled read is `Cancelled`. Answers the identifiers
+    /// of the materials that exist, when it read them.
     async fn sweep(
         &self,
         notebook: &Arc<NotebookStore>,
     ) -> Result<Option<HashSet<String>>, MaterialStoreError> {
-        let ids = match notebook.material_titles().await {
-            Ok(titles) => titles.into_keys().collect::<HashSet<_>>(),
+        let (ids, restorable) = match notebook.material_ids_for_sweep().await {
+            Ok(ids) => ids,
             Err(NotebookError::Cancelled) => return Err(MaterialStoreError::Cancelled),
             Err(error) => {
                 log::warn!("material files: sweep skipped, notebook not readable: {error:?}");
                 return Ok(None);
             }
         };
-        match self.delete_other_than(ids.clone()).await {
+        match self
+            .delete_other_than(ids.union(&restorable).cloned().collect())
+            .await
+        {
             Ok(removed) => {
                 if removed > 0 {
                     log::info!("material files: swept the files of {removed} deleted materials");
@@ -2427,7 +2432,8 @@ mod tests {
 
     use super::*;
     use crate::coach::notebook::{
-        CreateTrainingMaterialInput, TrainingMaterialListQuery, MAX_ENTRIES,
+        CoachDeleteKind, CoachUndoSelection, CreateTrainingMaterialInput,
+        TrainingMaterialListQuery, MAX_ENTRIES,
     };
     use crate::infra::path_authority::{PathAuthority, SharedPathAuthority};
 
@@ -3983,6 +3989,34 @@ mod tests {
         let summaries = f.files.file_summaries(&f.notebook, None).await.unwrap();
         assert_eq!(summaries.keys().collect::<Vec<_>>(), [&kept]);
         assert!(f.files.parts("gone".into()).await.unwrap().is_empty());
+
+        // The file of a material the Coach deleted stays for the undo, and takes no new file.
+        f.notebook
+            .coach_delete("turn-1".into(), CoachDeleteKind::Material, kept.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(f.files.sweep(&f.notebook).await, Ok(Some(HashSet::new())));
+        assert!(!f.files.parts(kept.clone()).await.unwrap().is_empty());
+        let attached = keep_read_file(
+            &f.files,
+            &f.notebook,
+            kept.clone(),
+            ReadMaterialFile {
+                name: "new".into(),
+                source_bytes: 1,
+                text: sample(1),
+            },
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(attached, Err(CoachError::NotFound)));
+        f.notebook
+            .undo_coach_changes(CoachUndoSelection::Turn("turn-1".into()))
+            .await
+            .unwrap();
+        let summaries = f.files.file_summaries(&f.notebook, None).await.unwrap();
+        assert_eq!(summaries.keys().collect::<Vec<_>>(), [&kept]);
 
         // A notebook that cannot be read: the rows stay.
         let dir = tempfile::tempdir().unwrap();

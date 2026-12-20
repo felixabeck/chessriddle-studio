@@ -31,6 +31,7 @@ import {
   coachProfileViewAtom,
   coachProfileViewOfChange,
   coachSectionAtom,
+  isInGameStore,
   openPlanProposalReview,
   openTrainingCalendarDay,
   openTrainingChange,
@@ -680,11 +681,12 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       }
       // The training side (area 3) opens its tab or the Calendar on the item's day.
       if (openTrainingChange(atoms, navigate, change)) return;
-      const kind = change.entryKind;
-      // A game comment has no page of its own (the change line shows no Open for it); the
+      // The kinds of mistake belong to the game notes' tab.
+      const kind = change.entryKind === "mistakeKind" ? "gameNote" : change.entryKind;
+      // A change in a game has no page of its own (the change line shows no Open for it); the
       // training kinds were opened above.
       if (
-        kind === "gameComment" ||
+        isInGameStore(kind) ||
         kind === "material" ||
         kind === "plan" ||
         kind === "review" ||
@@ -697,7 +699,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       atoms.set(coachSectionAtom, "notebook");
       atoms.set(coachNotebookKindAtom, kind);
       // A game note opens itself in the Game notes tab (area 1).
-      if (kind === "gameNote" && !change.undone) {
+      if (change.entryKind === "gameNote" && !change.undone) {
         atoms.set(coachGameNoteOpenRequestAtom, change.entryId);
       }
       if (change.action === "archived" && !change.undone) {

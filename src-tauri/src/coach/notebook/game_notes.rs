@@ -392,6 +392,56 @@ pub(crate) async fn notebook_principle_counts(
         .await
 }
 
+// The row changes of the kinds of mistake, for the player's commands and the Coach's.
+
+pub(super) fn insert_mistake_category(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    sort_order: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO MistakeCategories (Id, Name, NameLower, SortOrder) VALUES (?1, ?2, ?3, ?4)",
+        params![id, name, name.to_lowercase(), sort_order],
+    )?;
+    Ok(())
+}
+
+pub(super) fn rename_mistake_category_row(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE MistakeCategories SET Name = ?1, NameLower = ?2 WHERE Id = ?3",
+        params![name, name.to_lowercase(), id],
+    )?;
+    Ok(())
+}
+
+/// Numbers the kinds in the order of `ids`.
+pub(super) fn write_mistake_category_order<'a>(
+    conn: &Connection,
+    ids: impl Iterator<Item = &'a str>,
+) -> rusqlite::Result<()> {
+    for (index, id) in ids.enumerate() {
+        conn.execute(
+            "UPDATE MistakeCategories SET SortOrder = ?1 WHERE Id = ?2",
+            params![index as i64, id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Deletes a kind; its takeaways stay without one. Answers the number of rows deleted.
+pub(super) fn delete_mistake_category_row(conn: &Connection, id: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE GameNoteTakeaways SET CategoryId = NULL WHERE CategoryId = ?1",
+        [id],
+    )?;
+    conn.execute("DELETE FROM MistakeCategories WHERE Id = ?1", [id])
+}
+
 impl NotebookStore {
     // -----------------------------------------------------------------------
     // Mistake categories (G3)
@@ -428,13 +478,9 @@ impl NotebookStore {
                             row.get(0)
                         })?;
                     if existing_count == 0 {
-                        for (index, (name, name_lower)) in validated_defaults.iter().enumerate() {
+                        for (index, (name, _)) in validated_defaults.iter().enumerate() {
                             let id = Uuid::new_v4().to_string();
-                            tx.execute(
-                                "INSERT INTO MistakeCategories (Id, Name, NameLower, SortOrder) \
-                                 VALUES (?1, ?2, ?3, ?4)",
-                                params![&id, name, name_lower, index as i64],
-                            )?;
+                            insert_mistake_category(&tx, &id, name, index as i64)?;
                         }
                     }
                     tx.execute(
@@ -491,11 +537,7 @@ impl NotebookStore {
                     [],
                     |row| row.get(0),
                 )?;
-                tx.execute(
-                    "INSERT INTO MistakeCategories (Id, Name, NameLower, SortOrder) \
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![&id, &validated, &name_lower, next_order],
-                )?;
+                insert_mistake_category(&tx, &id, &validated, next_order)?;
                 tx.execute(
                     "INSERT OR IGNORE INTO NotebookMeta (Key, Value) VALUES (?1, '1')",
                     params![META_DEFAULT_CATEGORIES_SEEDED],
@@ -553,10 +595,7 @@ impl NotebookStore {
                 maybe_run_daily_backup(open, today, cancel);
 
                 let tx = open.connection.unchecked_transaction()?;
-                tx.execute(
-                    "UPDATE MistakeCategories SET Name = ?1, NameLower = ?2 WHERE Id = ?3",
-                    params![&validated, &name_lower, &id],
-                )?;
+                rename_mistake_category_row(&tx, &id, &validated)?;
                 tx.commit()?;
 
                 Ok(MistakeCategory {
@@ -603,12 +642,7 @@ impl NotebookStore {
                 maybe_run_daily_backup(open, today, cancel);
 
                 let tx = open.connection.unchecked_transaction()?;
-                for (index, id) in ids.iter().enumerate() {
-                    tx.execute(
-                        "UPDATE MistakeCategories SET SortOrder = ?1 WHERE Id = ?2",
-                        params![index as i64, id],
-                    )?;
-                }
+                write_mistake_category_order(&tx, ids.iter().map(String::as_str))?;
                 tx.commit()?;
 
                 fetch_all_mistake_categories(&open.connection, cancel)
@@ -643,13 +677,7 @@ impl NotebookStore {
                 maybe_run_daily_backup(open, today, cancel);
 
                 let tx = open.connection.unchecked_transaction()?;
-                tx.execute(
-                    "UPDATE GameNoteTakeaways SET CategoryId = NULL WHERE CategoryId = ?1",
-                    params![&id],
-                )?;
-                let affected =
-                    tx.execute("DELETE FROM MistakeCategories WHERE Id = ?1", params![&id])?;
-                if affected == 0 {
+                if delete_mistake_category_row(&tx, &id)? == 0 {
                     return Err(StoreOpError::Domain(NotebookError::NotFound));
                 }
                 tx.commit()?;
@@ -1427,6 +1455,8 @@ pub(super) fn validate_move_label(raw: &str) -> Result<String, NotebookError> {
 }
 
 pub(super) struct ValidatedTakeaway {
+    /// The stored takeaway this one is; `None` finds it by its words ([`write_game_note`]).
+    pub(super) id: Option<String>,
     pub(super) moves_before: Option<u32>,
     pub(super) position_fen: Option<String>,
     pub(super) move_san: Option<String>,
@@ -1525,6 +1555,38 @@ impl GameNoteOwner<'static> {
     };
 }
 
+/// The id each takeaway of `note` is stored under. One that was there keeps its id, named or found
+/// by its place and words, because the undo of a deleted kind of mistake names takeaways by id.
+fn kept_takeaway_ids(conn: &Connection, note: &ValidatedGameNote) -> rusqlite::Result<Vec<String>> {
+    let mut stored: Vec<(String, Option<i64>, String)> = conn
+        .prepare(
+            "SELECT Id, MovesBefore, Text FROM GameNoteTakeaways WHERE AnalysisKey = ?1 \
+             ORDER BY SortIndex",
+        )?
+        .query_map([&note.analysis_key], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    stored.retain(|(id, ..)| !note.takeaways.iter().any(|t| t.id.as_ref() == Some(id)));
+    Ok(note
+        .takeaways
+        .iter()
+        .map(|takeaway| {
+            if let Some(id) = &takeaway.id {
+                return id.clone();
+            }
+            let place = takeaway.moves_before.map(i64::from);
+            stored
+                .iter()
+                .position(|(_, at, text)| *at == place && *text == takeaway.text)
+                .map_or_else(
+                    || Uuid::new_v4().to_string(),
+                    |found| stored.remove(found).0,
+                )
+        })
+        .collect())
+}
+
 /// Writes one validated game note with its takeaways and marks inside `tx`, as a note from the
 /// board is stored (G2): the note row (replacing the row of the same analysis key), then its
 /// takeaways and its marks in their order. Shared by the board's save, an import's save, the
@@ -1595,12 +1657,12 @@ pub(super) fn write_game_note(
         ],
     )?;
 
+    let takeaway_ids = kept_takeaway_ids(tx, note)?;
     tx.execute(
         "DELETE FROM GameNoteTakeaways WHERE AnalysisKey = ?1",
         params![&note.analysis_key],
     )?;
-    for (index, takeaway) in note.takeaways.iter().enumerate() {
-        let takeaway_id = Uuid::new_v4().to_string();
+    for (index, (takeaway, takeaway_id)) in note.takeaways.iter().zip(takeaway_ids).enumerate() {
         tx.execute(
             "INSERT INTO GameNoteTakeaways ( \
                 Id, AnalysisKey, MovesBefore, PositionFen, MoveSan, MoveLabel, \
@@ -1696,6 +1758,7 @@ pub(super) fn merge_into_note(
         .takeaways
         .into_iter()
         .map(|takeaway| ValidatedTakeaway {
+            id: Some(takeaway.id),
             moves_before: takeaway.moves_before,
             position_fen: takeaway.position_fen,
             move_san: takeaway.move_san,
@@ -1871,6 +1934,7 @@ pub(super) fn validate_game_note_input(
         }
 
         takeaways.push(ValidatedTakeaway {
+            id: None,
             moves_before,
             position_fen,
             move_san,

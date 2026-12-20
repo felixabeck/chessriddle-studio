@@ -97,6 +97,9 @@ describe("CoachChangeLine", () => {
       ["written", "Coach.Notebook.Changes.Action.Written"],
       ["changed", "Coach.Notebook.Changes.Action.Changed"],
       ["archived", "Coach.Notebook.Changes.Action.Archived"],
+      ["focused", "Coach.Notebook.Changes.Action.Focused"],
+      ["unfocused", "Coach.Notebook.Changes.Action.Unfocused"],
+      ["restored", "Coach.Notebook.Changes.Action.Restored"],
     ] as const) {
       const change = makeChange({ id: `chg-${action}`, action, entryTitle: `Title ${action}` });
       await act(async () => {
@@ -152,6 +155,9 @@ describe("CoachChangeLine", () => {
     { entryKind: "sessionNote" as const, label: "Coach.Notebook.Changes.Kind.SessionNote" },
     { entryKind: "review" as const, label: "Coach.Notebook.Changes.Kind.Review" },
     { entryKind: "procedure" as const, label: "Coach.Notebook.Kind.Procedure" },
+    { entryKind: "mistakeKind" as const, label: "Coach.Notebook.Changes.Kind.MistakeKind" },
+    { entryKind: "game" as const, label: "Coach.Notebook.Changes.Kind.Game" },
+    { entryKind: "repertoire" as const, label: "Coach.Notebook.Changes.Kind.Repertoire" },
   ])(
     "a $entryKind change names its kind beside its title (step 21)",
     async ({ entryKind, label }) => {
@@ -198,8 +204,36 @@ describe("CoachChangeLine", () => {
     expect(onOpen).toHaveBeenCalledWith(change);
   });
 
-  test("a game-comment change offers Undo but no Open button (area 2)", async () => {
-    const change = makeChange({ id: "chg-game", entryKind: "gameComment" });
+  test.each([
+    { entryKind: "principle" as const, undone: false, opens: false },
+    { entryKind: "gameNote" as const, undone: false, opens: false },
+    { entryKind: "material" as const, undone: false, opens: false },
+    { entryKind: "material" as const, undone: true, opens: true },
+    { entryKind: "task" as const, undone: false, opens: true },
+    { entryKind: "sessionNote" as const, undone: false, opens: true },
+    { entryKind: "mistakeKind" as const, undone: false, opens: true },
+  ])(
+    "a deleted $entryKind (undone: $undone) offers Open: $opens",
+    async ({ entryKind, undone, opens }) => {
+      const change = makeChange({ id: "chg-gone", action: "deleted", entryKind, undone });
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <CoachChangeLine change={change} onOpen={vi.fn()} />
+          </MantineProvider>,
+        );
+      });
+      const open = host.querySelector('[data-testid="coach-change-open-chg-gone"]');
+      expect(open !== null).toBe(opens);
+    },
+  );
+
+  test.each([
+    { entryKind: "gameComment" as const },
+    { entryKind: "game" as const },
+    { entryKind: "repertoire" as const },
+  ])("a $entryKind change offers Undo but no Open button (area 2)", async ({ entryKind }) => {
+    const change = makeChange({ id: "chg-game", entryKind });
     await act(async () => {
       root.render(
         <MantineProvider env="test">

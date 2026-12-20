@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { atom, type createStore } from "jotai";
 import type {
+    CoachChangeKind,
     CoachChangeRecord,
     NotebookError,
     PersonalPlanProposal,
@@ -30,6 +31,13 @@ export type NotebookStoreFatalState = "unavailable" | "damaged" | "tooNew";
 
 export function isNotebookStoreFatalError(code: NotebookError): code is NotebookStoreFatalState {
     return code === "unavailable" || code === "damaged" || code === "tooNew";
+}
+
+/** A change in a game's own store: its undo needs the Library's sources, and it has no page. */
+export function isInGameStore(
+    kind: CoachChangeKind,
+): kind is Extract<CoachChangeKind, "gameComment" | "game" | "repertoire"> {
+    return kind === "gameComment" || kind === "game" || kind === "repertoire";
 }
 
 /**
