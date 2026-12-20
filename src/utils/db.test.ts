@@ -1765,16 +1765,16 @@ describe("searchPosition query mapping", () => {
         ).toMatchObject({ includeUnknownResults: false, sampleOrder: "elo" });
     });
     it("sends the time-control allow-list only when one is set", async () => {
-        expect(await sentQuery(localOptions())).not.toHaveProperty("timeControls");
+        expect(await sentQuery(localOptions())).not.toHaveProperty("siteTimeControls");
         mocks.searchPosition.mockClear();
-        expect(await sentQuery(localOptions({ time_controls: ["300+0", ""] }))).toMatchObject({
-            timeControls: ["300+0", ""],
-        });
-        mocks.searchPosition.mockClear();
-        // An empty list is a filter that matches no game, not the absence of one.
-        expect(await sentQuery(localOptions({ time_controls: [] }))).toMatchObject({
-            timeControls: [],
-        });
+        // Empty lists are a filter that matches no game, not the absence of one.
+        for (const lichess of [["300+0", ""], []]) {
+            const site_time_controls = { lichess, chessCom: [], other: [] };
+            expect(await sentQuery(localOptions({ site_time_controls }))).toMatchObject({
+                siteTimeControls: site_time_controls,
+            });
+            mocks.searchPosition.mockClear();
+        }
     });
     const localOptions = (overrides: Partial<LocalOptions> = {}): LocalOptions => ({
         path: handle("local"),

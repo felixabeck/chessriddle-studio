@@ -36,7 +36,7 @@ vi.mock("@/utils/lichess/fide", async () => {
 vi.mock("./PersonalCardPanels/OpeningsPanel", () => ({
   default: () => <div data-accounts-openings />,
 }));
-const panels = vi.hoisted(() => ({ overview: vi.fn(), ratings: vi.fn() }));
+const panels = vi.hoisted(() => ({ overview: vi.fn(), ratings: vi.fn(), openingTree: vi.fn() }));
 vi.mock("./PersonalCardPanels/OverviewPanel", () => ({
   default: (props: unknown) => {
     panels.overview(props);
@@ -50,7 +50,10 @@ vi.mock("./PersonalCardPanels/RatingsPanel", () => ({
   },
 }));
 vi.mock("../databases/PlayerOpeningTree", () => ({
-  default: () => <div data-database-openings />,
+  default: (props: unknown) => {
+    panels.openingTree(props);
+    return <div data-database-openings />;
+  },
 }));
 vi.mock("../databases/PlayerTournamentsTable", () => ({
   PlayerTournamentsTable: ({
@@ -172,7 +175,7 @@ const onlineFile = { kind: "database" as const, id: { id: "online" } };
 
 async function renderCard(
   root: ReturnType<typeof createRoot>,
-  tab: "overview" | "ratings",
+  tab: "overview" | "ratings" | "openings",
   online?: OnlineStatistics,
   cardKey = "first",
 ) {
@@ -228,6 +231,22 @@ test("a player without downloaded online games has no source switch", async () =
     expect(panels.overview.mock.calls.at(-1)?.[0]).toMatchObject({
       info: boardInfo,
       databasePlayer,
+    });
+  });
+});
+
+test("the opening tree gets the statistics of both the over-the-board and the online games", async () => {
+  const online: OnlineStatistics = {
+    kind: "ready",
+    info: onlineInfo,
+    databasePlayer: { player: { id: 9 }, file: onlineFile },
+  };
+  await withCard(async (_container, root) => {
+    await renderCard(root, "openings", online);
+    expect(panels.openingTree.mock.calls.at(-1)?.[0]).toEqual({
+      ...databasePlayer,
+      info: boardInfo,
+      onlineInfo: online,
     });
   });
 });

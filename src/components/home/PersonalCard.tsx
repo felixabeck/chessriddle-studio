@@ -48,8 +48,8 @@ const SCROLLING_PANEL_STYLE: CSSProperties = {
 };
 
 /**
- * A database player's downloaded online games for the Overview and Ratings tabs. They are kept
- * apart from the over-the-board games: ratings of different sites are different scales.
+ * A database player's downloaded online games for the Overview, Ratings and Openings tabs. They
+ * are kept apart from the over-the-board games: ratings of different sites are different scales.
  */
 export type OnlineStatistics =
   | { kind: "pending" }
@@ -281,7 +281,7 @@ function PersonalPlayerCard({
           style={isDatabase && databasePlayer ? SCROLLING_PANEL_STYLE : { overflow: "hidden" }}
         >
           {isDatabase && databasePlayer ? (
-            <PlayerOpeningTree {...databasePlayer} />
+            <PlayerOpeningTree {...databasePlayer} info={info} onlineInfo={online} />
           ) : (
             <OpeningsPanel
               playerKey={playerKey ?? ""}

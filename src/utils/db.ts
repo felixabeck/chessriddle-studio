@@ -23,6 +23,7 @@ import type {
     PuzzleDatabaseInfo,
     QueryResponse,
     ReviewTimeClass,
+    SiteTimeControls,
 } from "@/bindings";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { collectSequential } from "@/utils/collectSequential";
@@ -882,8 +883,8 @@ export type LocalOptions = {
     time_classes?: ReviewTimeClass[];
     include_unknown_results?: boolean;
     sample_order?: NonNullable<PositionSearchQuery["sampleOrder"]>;
-    /** Verbatim TimeControl values a game must carry; "" also matches a missing value. */
-    time_controls?: string[];
+    /** The time controls a game must carry, by the site it was played on. */
+    site_time_controls?: SiteTimeControls;
 };
 
 export function getEffectiveLocalPlayer(
@@ -975,7 +976,7 @@ export async function searchPosition(options: LocalOptions, tab: string, signal?
                 ? { includeUnknownResults: options.include_unknown_results }
                 : {}),
             ...(options.sample_order !== undefined ? { sampleOrder: options.sample_order } : {}),
-            ...(options.time_controls !== undefined ? { timeControls: options.time_controls } : {}),
+            ...(options.site_time_controls ? { siteTimeControls: options.site_time_controls } : {}),
         } satisfies PositionSearchQuery,
         tab,
         { signal },

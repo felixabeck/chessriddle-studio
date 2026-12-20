@@ -53,7 +53,7 @@ use crate::{
     AppState, PositionStatsKey, SearchCache, SearchIndexIdentity, SearchResultKey,
 };
 
-use super::{GameQuery, SampleOrder};
+use super::{queries::site_time_control_filter, GameQuery, SampleOrder, SiteTimeControls};
 use crate::coach::review_cache::ReviewTimeClass;
 
 const MAX_SAMPLES: usize = 500;
@@ -86,9 +86,9 @@ pub struct PositionSearchQuery {
     pub include_unknown_results: Option<bool>,
     #[specta(optional)]
     pub sample_order: Option<SampleOrder>,
-    /// Allow-list of verbatim `TimeControl` values; see `GameQuery::time_controls`.
+    /// The time controls a game must carry, by the site it was played on.
     #[specta(optional)]
-    pub time_controls: Option<Vec<String>>,
+    pub site_time_controls: Option<SiteTimeControls>,
 }
 
 impl From<PositionSearchQuery> for GameQuery {
@@ -105,7 +105,7 @@ impl From<PositionSearchQuery> for GameQuery {
             time_classes: query.time_classes,
             include_unknown_results: query.include_unknown_results,
             sample_order: query.sample_order,
-            time_controls: query.time_controls,
+            site_time_controls: query.site_time_controls,
             ..Self::default()
         }
     }
@@ -965,24 +965,13 @@ pub(super) fn check_time_control_values(values: &[String]) -> Result<(), Error> 
     Ok(())
 }
 
-/// Checks an allow-list, then sorts and de-duplicates it so equivalent lists
-/// share one collision lock and one cache entry.
-fn normalize_time_controls(time_controls: &mut Option<Vec<String>>) -> Result<(), Error> {
-    let Some(values) = time_controls else {
-        return Ok(());
-    };
-    check_time_control_values(values)?;
-    values.sort_unstable();
-    values.dedup();
-    Ok(())
-}
-
-/// Ids of games whose `TimeControl` is one of `allowed`. The empty string
-/// also matches NULL, as the player statistics report a missing value as "".
+/// Ids of the games of the query's players that carry one of its time controls. The players
+/// bound the read through their indexes: a large database has millions of other games.
 /// Runs as the entire body of one `with_sqlite_cancellation` scope.
 fn load_time_control_game_ids(
     db: &mut SqliteConnection,
-    allowed: &[String],
+    query: &GameQuery,
+    time_controls: &SiteTimeControls,
 ) -> Result<HashSet<i32>, Error> {
     #[cfg(test)]
     if let Some(result) = take_game_id_load_hook() {
@@ -990,10 +979,13 @@ fn load_time_control_game_ids(
     }
     let mut matching = games::table
         .select(games::id)
-        .filter(games::time_control.eq_any(allowed))
+        .filter(site_time_control_filter(time_controls.keys()?))
         .into_boxed();
-    if allowed.iter().any(String::is_empty) {
-        matching = matching.or_filter(games::time_control.is_null());
+    if let Some(white) = query.player1 {
+        matching = matching.filter(games::white_id.eq(white));
+    }
+    if let Some(black) = query.player2 {
+        matching = matching.filter(games::black_id.eq(black));
     }
     let ids: Vec<i32> = matching.load(db)?;
     Ok(ids.into_iter().collect())
@@ -2383,7 +2375,9 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
     }
     // Refused before the collision lock, the index or a connection is touched.
     canonical_time_class_filter(&mut query.time_classes)?;
-    normalize_time_controls(&mut query.time_controls)?;
+    if let Some(time_controls) = &mut query.site_time_controls {
+        time_controls.normalize()?;
+    }
     let database_handle = file;
     let target = resolve_search_target(authority, &database_handle)?;
     let collision_lease = search_cache.collision_lock(query.clone(), &target);
@@ -2440,10 +2434,10 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
                 .as_deref()
                 .map(crate::db::time_class::time_class_mask);
 
-            let time_control_game_ids: Option<HashSet<i32>> = match &query.time_controls {
-                Some(allowed) => Some(super::sqlite_cancellation::with_sqlite_cancellation(
+            let time_control_game_ids: Option<HashSet<i32>> = match &query.site_time_controls {
+                Some(time_controls) => Some(super::sqlite_cancellation::with_sqlite_cancellation(
                     cancellation,
-                    || load_time_control_game_ids(db, allowed),
+                    || load_time_control_game_ids(db, &query, time_controls),
                 )?),
                 None => None,
             };
@@ -5818,7 +5812,7 @@ mod tests {
             "position": { "fen": "startpos", "type_": "exact" },
             "wantedResult": "draw", "timeClasses": ["rapid"],
             "includeUnknownResults": false, "sampleOrder": "date",
-            "timeControls": ["600+5", ""]
+            "siteTimeControls": { "lichess": ["600+5"], "chessCom": [], "other": [""] }
         }))
         .unwrap();
         let expected = GameQuery {
@@ -5836,7 +5830,11 @@ mod tests {
             time_classes: Some(vec![ReviewTimeClass::Rapid]),
             include_unknown_results: Some(false),
             sample_order: Some(SampleOrder::Date),
-            time_controls: Some(vec!["600+5".into(), String::new()]),
+            site_time_controls: Some(SiteTimeControls {
+                lichess: vec!["600+5".into()],
+                chess_com: Vec::new(),
+                other: vec![String::new()],
+            }),
             ..GameQuery::default()
         };
         assert_eq!(GameQuery::from(query), expected);
@@ -8251,7 +8249,10 @@ mod tests {
 
     fn time_control_query(values: &[&str]) -> GameQuery {
         let mut query = exact_position_query(STARTING_FEN);
-        query.time_controls = Some(values.iter().map(|value| (*value).to_string()).collect());
+        query.site_time_controls = Some(SiteTimeControls {
+            other: values.iter().map(|value| (*value).to_string()).collect(),
+            ..SiteTimeControls::default()
+        });
         query
     }
 
@@ -8290,6 +8291,63 @@ mod tests {
         )
         .unwrap();
         assert_eq!(counted_games(&unfiltered), 4);
+    }
+
+    #[test]
+    fn position_search_time_controls_read_each_value_at_its_own_site() {
+        let (_dir, app, handle, database) = time_control_search_database();
+        let mut db = SqliteConnection::establish(database.to_str().unwrap()).unwrap();
+        for (event, site, time_control) in [
+            ("Blitz Game", "https://lichess.org/abcdefgh", "480+0"),
+            ("Rapid Game", "Chess.com", "480+0"),
+        ] {
+            let site = create_site(&mut db, site).unwrap();
+            let event_ids = events::table
+                .filter(events::name.eq(event))
+                .select(events::id);
+            diesel::update(games::table.filter(games::event_id.eq_any(event_ids)))
+                .set((
+                    games::site_id.eq(site.id),
+                    games::time_control.eq(time_control),
+                ))
+                .execute(&mut db)
+                .unwrap();
+        }
+        drop(db);
+
+        let mut query = exact_position_query(STARTING_FEN);
+        query.site_time_controls = Some(SiteTimeControls {
+            lichess: vec!["480+0".into()],
+            chess_com: vec!["300+0".into()],
+            other: Vec::new(),
+        });
+        let found = run_position_search(&app, &handle, query, "tc-site").unwrap();
+        assert_eq!(sample_events(&found), vec!["Blitz Game"]);
+        assert_eq!(counted_games(&found), 1);
+    }
+
+    #[test]
+    fn the_time_control_read_is_bounded_by_the_searched_player() {
+        let (_dir, _app, _handle, database) = time_control_search_database();
+        let mut db = SqliteConnection::establish(database.to_str().unwrap()).unwrap();
+        let (game, white, black): (i32, i32, i32) = games::table
+            .filter(games::time_control.eq("300+0"))
+            .select((games::id, games::white_id, games::black_id))
+            .first(&mut db)
+            .unwrap();
+        let mut ids = |player1, player2| {
+            let query = GameQuery {
+                player1,
+                player2,
+                ..time_control_query(&["300+0", "600+5"])
+            };
+            let time_controls = query.site_time_controls.clone().unwrap();
+            load_time_control_game_ids(&mut db, &query, &time_controls).unwrap()
+        };
+        assert_eq!(ids(None, None).len(), 2);
+        assert_eq!(ids(Some(white), None), HashSet::from([game]));
+        assert_eq!(ids(None, Some(black)), HashSet::from([game]));
+        assert!(ids(None, Some(white)).is_empty());
     }
 
     #[test]
@@ -8333,12 +8391,10 @@ mod tests {
             reached.as_ref().err()
         );
 
-        let mut too_many = exact_position_query(STARTING_FEN);
-        too_many.time_controls = Some(
-            (0..=MAX_TIME_CONTROLS)
-                .map(|index| index.to_string())
-                .collect(),
-        );
+        let values: Vec<String> = (0..=MAX_TIME_CONTROLS)
+            .map(|index| index.to_string())
+            .collect();
+        let too_many = time_control_query(&values.iter().map(String::as_str).collect::<Vec<_>>());
         let result = run_position_search(&app, &handle, too_many, "tc-too-many");
         assert!(
             matches!(

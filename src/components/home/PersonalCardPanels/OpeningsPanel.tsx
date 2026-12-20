@@ -35,10 +35,10 @@ import {
   aggregateOpenings,
   filterPlayerStats,
   formatScorePercent,
-  matchingTimeControls,
   type OpeningSort,
   type OpeningStats,
   type OverviewFilters,
+  siteTimeControls,
   sortOpenings,
   WEBSITE_SITE,
 } from "./overviewStatistics";
@@ -75,9 +75,14 @@ function filterOpeningSources(
       if (filters.timeControls.length === 0) {
         return [{ key, label, file, player }];
       }
-      const timeControls = matchingTimeControls(info.site_stats_data ?? [], filters.timeControls);
+      const kept = siteTimeControls(info, {
+        website: ALL_WEBSITES,
+        timeControls: filters.timeControls,
+      });
       // A database without a game in these categories has nothing to search.
-      return timeControls.length > 0 ? [{ key, label, file, player, timeControls }] : [];
+      return kept && Object.values(kept).some((values) => values.length > 0)
+        ? [{ key, label, file, player, siteTimeControls: kept }]
+        : [];
     });
 }
 

@@ -3219,44 +3219,47 @@ for (const width of [320, 1250]) {
     });
 }
 
+const colorOf = (time_control: string, won: number) => ({
+    time_control,
+    is_player_white: true,
+    won,
+    drawn: 0,
+    lost: 0,
+    rated_won: 0,
+    rated_drawn: 0,
+    rated_lost: 0,
+    opponent_elo_sum: 0,
+});
+/** A player with classical, rapid and blitz games and games without a stated time control. */
+const mixedTimeControlStatistics = {
+    result: {
+        fide_id: null,
+        site_stats_data: [
+            {
+                site: "Berlin GER",
+                player: "First White",
+                daily: [],
+                openings: [],
+                latest: [],
+                colors: [
+                    colorOf("90+30", 1),
+                    colorOf("15+10", 2),
+                    colorOf("3+2", 4),
+                    colorOf("", 8),
+                ],
+            },
+        ],
+    },
+};
+
 test("database-files: a player's Overview takes several time controls and the last games follow", async ({
     page,
     mockScenario,
 }) => {
-    const color = (time_control: string, won: number) => ({
-        time_control,
-        is_player_white: true,
-        won,
-        drawn: 0,
-        lost: 0,
-        rated_won: 0,
-        rated_drawn: 0,
-        rated_lost: 0,
-        opponent_elo_sum: 0,
-    });
     await mockScenario({
         commands: {
             ...databaseLayoutCommands,
-            get_players_game_info: {
-                result: {
-                    fide_id: null,
-                    site_stats_data: [
-                        {
-                            site: "Berlin GER",
-                            player: "First White",
-                            daily: [],
-                            openings: [],
-                            latest: [],
-                            colors: [
-                                color("90+30", 1),
-                                color("15+10", 2),
-                                color("3+2", 4),
-                                color("", 8),
-                            ],
-                        },
-                    ],
-                },
-            },
+            get_players_game_info: mixedTimeControlStatistics,
         },
     });
     await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
@@ -3298,6 +3301,65 @@ test("database-files: a player's Overview takes several time controls and the la
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden();
     await expect(filter).toBeFocused();
+});
+
+test("database-files: a player's Openings tab takes several time controls and the board keeps them", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+    assertAccessible,
+}) => {
+    await mockScenario({
+        commands: {
+            ...databaseLayoutCommands,
+            get_players_game_info: mixedTimeControlStatistics,
+            get_progress: { result: null },
+            search_position: { result: [[], gameOpeningFixture.games.slice(0, 1)] },
+        },
+    });
+    await page.addInitScript(() => localStorage.setItem("font-size", "100"));
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("tab", { name: "Players", exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name: "Players", exact: true });
+    await panel.locator('[data-database-pane="table"] tbody tr').click();
+    await panel.getByRole("tab", { name: "Openings", exact: true }).click();
+    const tree = panel.locator("[data-player-opening-tree]");
+    const filter = tree.getByRole("textbox", { name: "Time control", exact: true });
+    await expect(filter).toHaveValue("Any");
+
+    await filter.click();
+    const list = page.getByRole("listbox", { name: "Time control", exact: true });
+    await expect(list.getByRole("option", { name: "Not stated", exact: true })).toBeVisible();
+    await list.getByRole("option", { name: "Rapid", exact: true }).click();
+    await list.getByRole("option", { name: "Classical", exact: true }).click();
+    await expect(filter).toHaveValue("Rapid, Classical");
+    const lastSearch = () =>
+        page.evaluate(
+            () =>
+                (
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .filter((call) => call.command === "search_position")
+                        .at(-1)?.args as { query?: Record<string, unknown> } | undefined
+                )?.query,
+        );
+    await expect
+        .poll(async () => (await lastSearch())?.siteTimeControls)
+        .toEqual({ lichess: [], chessCom: [], other: ["15+10", "90+30"] });
+    await waitForFontsSettled(page);
+    await expect(page).toHaveScreenshot("player-openings-time-controls.png");
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    // The pair without fast games is readable in the closed field.
+    expect(await filter.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
+    await assertNoHorizontalOverflow();
+    await assertAccessible("player openings time controls");
+
+    await tree.getByRole("button", { name: "Prepare on board", exact: true }).click();
+    await expect
+        .poll(async () => (await lastSearch())?.timeClasses)
+        .toEqual(["rapid", "classical"]);
 });
 
 const { openingDirectory, pgnFile } = filesWorkspaceFixture;

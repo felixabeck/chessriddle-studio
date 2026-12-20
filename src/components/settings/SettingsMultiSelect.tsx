@@ -30,7 +30,10 @@ export interface MultiSelectOption<Value extends string> {
   label: string;
 }
 
-type SettingsMultiSelectProps<Value extends string> = Pick<InputBaseProps, "label" | "pt"> & {
+type SettingsMultiSelectProps<Value extends string> = Pick<
+  InputBaseProps,
+  "label" | "pt" | "size" | "className" | "styles"
+> & {
   /** Names the filter where no visible `label` does. */
   "aria-label"?: string;
   /** The first entry, ticked while no option is. */
@@ -40,6 +43,7 @@ type SettingsMultiSelectProps<Value extends string> = Pick<InputBaseProps, "labe
   value: readonly Value[];
   onChange: (next: Value[]) => void;
   dropdownClassName?: string;
+  comboboxProps?: Pick<ComboboxProps, "width">;
 };
 
 /**
@@ -56,7 +60,9 @@ export default function SettingsMultiSelect<Value extends string>({
   value,
   onChange,
   dropdownClassName,
-  pt,
+  comboboxProps,
+  size,
+  ...inputProps
 }: SettingsMultiSelectProps<Value>) {
   const combobox = useCombobox({
     onDropdownClose: () => combobox.resetSelectedOption(),
@@ -70,6 +76,8 @@ export default function SettingsMultiSelect<Value extends string>({
   return (
     <Combobox
       store={combobox}
+      size={size}
+      {...comboboxProps}
       middlewares={FIT_TO_WINDOW}
       onOptionSubmit={(submitted) => {
         // "All" ticks nothing; an option flips its own tick.
@@ -86,7 +94,8 @@ export default function SettingsMultiSelect<Value extends string>({
         <InputBase
           readOnly
           pointer
-          pt={pt}
+          size={size}
+          {...inputProps}
           label={label}
           aria-label={ariaLabel}
           data-tooltip={summary}

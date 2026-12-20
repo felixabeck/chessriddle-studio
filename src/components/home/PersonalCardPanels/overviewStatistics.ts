@@ -138,7 +138,7 @@ export function matchingTimeControls(
  * the games these statistics count; `undefined` when neither filters.
  */
 export function siteTimeControls(
-    info: PlayerGameInfo,
+    info: Pick<PlayerGameInfo, "site_stats_data">,
     { website, timeControls }: Pick<OverviewFilters, "website" | "timeControls">,
 ): SiteTimeControls | undefined {
     const sites = info.site_stats_data ?? [];
@@ -158,7 +158,7 @@ export function siteTimeControls(
 
 /** Whether some games the Website and Account filters leave do not state their time control. */
 export function hasUnstatedTimeControl(
-    info: PlayerGameInfo,
+    info: Pick<PlayerGameInfo, "site_stats_data">,
     website: string | null,
     account: string | null,
 ): boolean {
@@ -202,7 +202,10 @@ export function matchesTimeControl(
     return selected.length === 0 || selected.includes(getTimeControl(website, timeControl));
 }
 
-export function filterPlayerStats(info: PlayerGameInfo, filters: OverviewFilters): SiteStatsData[] {
+export function filterPlayerStats(
+    info: Pick<PlayerGameInfo, "site_stats_data">,
+    filters: OverviewFilters,
+): SiteStatsData[] {
     return (info.site_stats_data ?? [])
         .filter((site) => filters.website === ALL_WEBSITES || site.site === filters.website)
         .filter((site) => filters.account === ALL_ACCOUNTS || site.player === filters.account)

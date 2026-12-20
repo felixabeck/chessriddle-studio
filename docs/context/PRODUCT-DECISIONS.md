@@ -1980,7 +1980,8 @@ finding ids and date.
 - **Question:** Felix, on a player's card in Mega Database: "Currently for time control I can only select one choice. Do you think it would be better to make this a filter where I can select multiple time controls because for example I am only interested in classical and rapid but not blitz and bullet and this is currently not possible to select?"
 - **Choice (Felix, 2026-12-20, accepting the recommendation):** The Time control filter of Overview and Openings takes any combination, with "Any" first and nothing ticked meaning all, like the Coach's Insights. "Last games" follows the filter. Games without a stated time control leave Classical and get their own entry "Not stated", offered only when the player has such games. Ratings stays a single choice, because the ratings of two time controls are different scales.
 - **Felix's words (verbatim, 2026-12-20):** "Do everything as you recommend. Full auto on a separate worktree."
-- **Decided by the implementing session (not Felix's words):** "Last games" also follows the Website filter of online games. The Openings tab of a database player has no time control filter yet, so it is unchanged; the Openings filter is the one on the personal statistics.
+- **Decided by the implementing session (not Felix's words):** "Last games" also follows the Website filter of online games.
+- **Extended the same day:** The Openings tab of a database player had no time control filter. Asked whether it should get the same one, to prepare against only an opponent's classical and rapid games, Felix answered: "y do it now". It filters the over-the-board and the online games. Decided by the implementing session: "Prepare on board" carries the choice into the board's time-control buttons, where games without a stated time control count as classical unless their event's name says otherwise.
 
 ## 2026-12-20 — Opponent preparation trains only the lines that will come up
 

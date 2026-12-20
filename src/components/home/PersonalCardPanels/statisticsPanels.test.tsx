@@ -1444,15 +1444,27 @@ test("the board's sources follow the website, account and time-control filters",
   await press("[data-testid='select-rapid']");
   // Each source gets its own matching raw values; one without any is left out.
   expect(lastTreeSources()).toEqual([
-    expect.objectContaining({ key: "a:1", timeControls: ["600+0", "900+10"] }),
-    expect.objectContaining({ key: "c:3", timeControls: ["600+0"] }),
+    expect.objectContaining({
+      key: "a:1",
+      siteTimeControls: { lichess: ["600+0", "900+10"], chessCom: [], other: [] },
+    }),
+    expect.objectContaining({
+      key: "c:3",
+      siteTimeControls: { lichess: [], chessCom: ["600+0"], other: [] },
+    }),
   ]);
 
   // Several ticked categories are searched together.
   await press("[data-testid='select-blitz-and-rapid']");
   expect(lastTreeSources()).toEqual([
-    expect.objectContaining({ key: "a:1", timeControls: ["300+0", "600+0", "900+10"] }),
-    expect.objectContaining({ key: "c:3", timeControls: ["300+0", "600+0"] }),
+    expect.objectContaining({
+      key: "a:1",
+      siteTimeControls: { lichess: ["300+0", "600+0", "900+10"], chessCom: [], other: [] },
+    }),
+    expect.objectContaining({
+      key: "c:3",
+      siteTimeControls: { lichess: [], chessCom: ["300+0", "600+0"], other: [] },
+    }),
   ]);
   await press("[data-testid='select-rapid']");
 

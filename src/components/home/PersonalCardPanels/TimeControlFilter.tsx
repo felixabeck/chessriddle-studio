@@ -1,14 +1,24 @@
+import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import SettingsMultiSelect from "@/components/settings/SettingsMultiSelect";
 import filterClasses from "./StatisticsFilters.module.css";
 import type { useTimeControlFilter } from "./useTimeControlFilter";
 
-/** The Time control filter of the Overview and Openings panels: any combination. */
+type Layout = Pick<
+  ComponentProps<typeof SettingsMultiSelect>,
+  "pt" | "size" | "className" | "styles" | "comboboxProps"
+>;
+
+/**
+ * The Time control filter of a player's card: any combination. It is laid out for the Overview
+ * and Openings panels' filter row unless told otherwise.
+ */
 export default function TimeControlFilter({
   options,
   selected,
   setSelected,
-}: ReturnType<typeof useTimeControlFilter>) {
+  ...layout
+}: ReturnType<typeof useTimeControlFilter> & Layout) {
   const { t } = useTranslation();
   return (
     <SettingsMultiSelect
@@ -19,6 +29,7 @@ export default function TimeControlFilter({
       value={selected}
       onChange={setSelected}
       dropdownClassName={filterClasses.dropdown}
+      {...layout}
     />
   );
 }

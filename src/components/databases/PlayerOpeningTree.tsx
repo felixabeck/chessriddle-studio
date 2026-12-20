@@ -26,13 +26,28 @@ import {
   useState,
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import type { DatabaseHandle, NormalizedGame, Player, PositionStats } from "@/bindings";
+import type {
+  DatabaseHandle,
+  NormalizedGame,
+  Player,
+  PlayerGameInfo,
+  PositionStats,
+  SiteTimeControls,
+} from "@/bindings";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { fitSelectProps } from "@/components/common/fitSelectProps";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
+import type { OnlineStatistics } from "@/components/home/PersonalCard";
+import {
+  ALL_ACCOUNTS,
+  ALL_WEBSITES,
+  siteTimeControls,
+} from "@/components/home/PersonalCardPanels/overviewStatistics";
 import ResultsChart from "@/components/home/PersonalCardPanels/ResultsChart";
+import TimeControlFilter from "@/components/home/PersonalCardPanels/TimeControlFilter";
+import { useTimeControlFilter } from "@/components/home/PersonalCardPanels/useTimeControlFilter";
 import DatabaseLoader from "@/components/panels/database/DatabaseLoader";
 import {
   type LocalExplorerResult,
@@ -47,6 +62,7 @@ import { formatNumberedMove, numberMoves } from "@/utils/format";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
 import { isTextField } from "@/utils/textField";
+import { reviewTimeClassesOf } from "@/utils/timeControl";
 import GamePreview from "./GamePreview";
 import { sectionYearTotals, summarizeRecentGames, type RecentGamesSummary } from "./openingRecency";
 import { type OnlineGames, useOnlineGames } from "./useOnlineGames";
@@ -71,8 +87,8 @@ export type OpeningTreeSource = {
   label: string;
   file: DatabaseHandle;
   player: number;
-  /** Verbatim TimeControl values to keep; absent applies no filter. */
-  timeControls?: string[];
+  /** The time controls to keep, by site; absent applies no filter. */
+  siteTimeControls?: SiteTimeControls;
 };
 
 type SourceQuery = { source: OpeningTreeSource; options: LocalOptions };
@@ -80,27 +96,81 @@ type SourceResult = { source: OpeningTreeSource; result: LocalExplorerResult };
 type OpeningTreeVariant = "database" | "account";
 type CombinedResults = ReturnType<typeof combineSourceResults>;
 
-export default function PlayerOpeningTree({
-  player,
-  file,
-}: {
+/** The online games' search, or why there is none. */
+type OnlineSearch =
+  | { kind: "found"; source: OpeningTreeSource }
+  | { kind: "pending" }
+  | { kind: "unavailable" };
+
+type DatabasePlayerTreeProps = {
   player: Player;
   file: DatabaseHandle;
-}) {
+  /** The statistics of the player's games in `file`; the Time control filter reads them. */
+  info: PlayerGameInfo;
+  /** The statistics of the linked opponent's online games. */
+  onlineInfo?: OnlineStatistics;
+};
+
+/** The opening tree of a database player; another player or database starts it anew. */
+export default function PlayerOpeningTree(props: DatabasePlayerTreeProps) {
+  const key = `${databaseHandleKey(props.file)}:${props.player.id}`;
+  return <DatabasePlayerTree key={key} sourceKey={key} {...props} />;
+}
+
+function DatabasePlayerTree({
+  player,
+  file,
+  info,
+  onlineInfo,
+  sourceKey,
+}: DatabasePlayerTreeProps & { sourceKey: string }) {
   const { t } = useTranslation();
-  const key = `${databaseHandleKey(file)}:${player.id}`;
   const online = useOnlineGames(player, file);
+  const onlineSites = onlineInfo?.kind === "ready" ? onlineInfo.info.site_stats_data : undefined;
+  const bothInfos = useMemo(
+    () => ({ site_stats_data: [...(info.site_stats_data ?? []), ...(onlineSites ?? [])] }),
+    [info, onlineSites],
+  );
+  const timeControlFilter = useTimeControlFilter(bothInfos, ALL_WEBSITES, ALL_ACCOUNTS);
+  const filters = { website: ALL_WEBSITES, timeControls: timeControlFilter.selected };
+  // The online games are searched for their own player, with the same filters and position.
+  const onlineSearch = (): OnlineSearch | undefined => {
+    if (!online) return undefined;
+    if (online.lookup.kind !== "found") return online.lookup;
+    const source: OpeningTreeSource = {
+      key: `online:${databaseHandleKey(online.file)}:${online.lookup.player}`,
+      label: "",
+      file: online.file,
+      player: online.lookup.player,
+    };
+    if (filters.timeControls.length === 0) return { kind: "found", source };
+    // Which time controls to ask for is known only from the online games' statistics.
+    if (onlineInfo?.kind !== "ready") return onlineInfo ?? { kind: "pending" };
+    return {
+      kind: "found",
+      source: { ...source, siteTimeControls: siteTimeControls(onlineInfo.info, filters) },
+    };
+  };
   return (
     <OpeningTree
-      key={key}
       variant="database"
       name={
         player.name?.split(",")[0].trim() ||
         t("Databases.OpeningTree.Player", { defaultValue: "Player" })
       }
       tabName={player.name ?? ""}
-      sources={[{ key, label: "", file, player: player.id }]}
+      sources={[
+        {
+          key: sourceKey,
+          label: "",
+          file,
+          player: player.id,
+          siteTimeControls: siteTimeControls(info, filters),
+        },
+      ]}
       online={online}
+      onlineSearch={onlineSearch()}
+      timeControlFilter={timeControlFilter}
     />
   );
 }
@@ -202,6 +272,8 @@ function OpeningTree({
   tabName,
   sources,
   online,
+  onlineSearch,
+  timeControlFilter,
 }: {
   variant: OpeningTreeVariant;
   name: string;
@@ -209,6 +281,10 @@ function OpeningTree({
   sources: OpeningTreeSource[];
   /** Shown as a second section here and as a second column on the board that "Prepare on board" opens. */
   online?: OnlineGames;
+  /** The search behind that section; given with `online`. */
+  onlineSearch?: OnlineSearch;
+  /** Absent offers no Time control filter. */
+  timeControlFilter?: ReturnType<typeof useTimeControlFilter>;
 }) {
   const { t } = useTranslation();
   const [color, setColor] = useState<Color>("white");
@@ -245,6 +321,10 @@ function OpeningTree({
     { value: "2", label: t("Databases.OpeningTree.TwoYears", { defaultValue: "2 years" }) },
     { value: "1", label: t("Databases.OpeningTree.OneYear", { defaultValue: "1 year" }) },
   ];
+  const slowPair = timeControlFilter?.options
+    .filter(({ value }) => value === "rapid" || value === "classical")
+    .map(({ label }) => label)
+    .join(", ");
   const queryFor = (source: OpeningTreeSource): SourceQuery => ({
     source,
     options: {
@@ -256,24 +336,15 @@ function OpeningTree({
       type: "exact",
       result: "any",
       ...(since.startDate ? { start_date: since.startDate } : {}),
-      ...(source.timeControls ? { time_controls: source.timeControls } : {}),
+      ...(source.siteTimeControls ? { site_time_controls: source.siteTimeControls } : {}),
     },
   });
   const queries = sources.map(queryFor);
-  // The online games are searched for their own player, with the same colour, period and position.
-  const onlineSource: OpeningTreeSource | undefined =
-    online?.lookup.kind === "found"
-      ? {
-          key: `online:${databaseHandleKey(online.file)}:${online.lookup.player}`,
-          label: "",
-          file: online.file,
-          player: online.lookup.player,
-        }
-      : undefined;
+  const onlineSource = onlineSearch?.kind === "found" ? onlineSearch.source : undefined;
   const searched = onlineSource ? [...queries, queryFor(onlineSource)] : queries;
   // A selection belongs to the sources and filters it was made under.
   const scope = JSON.stringify(
-    searched.map(({ source: { key, timeControls } }) => [key, timeControls]),
+    searched.map(({ source: { key, siteTimeControls } }) => [key, siteTimeControls]),
   );
   const [selected, setSelected] = useState<{
     source: OpeningTreeSource;
@@ -373,6 +444,7 @@ function OpeningTree({
               player: pinned.source.player,
               color,
               startDate: since.startDate,
+              timeClasses: reviewTimeClassesOf(timeControlFilter?.selected ?? []),
             },
           }
         : { color }),
@@ -433,6 +505,21 @@ function OpeningTree({
           data={sinceOptions}
           {...fitSelectProps(sinceOptions)}
         />
+        {timeControlFilter && (
+          <TimeControlFilter
+            options={timeControlFilter.options}
+            selected={timeControlFilter.selected}
+            setSelected={(next) => {
+              timeControlFilter.setSelected(next);
+              setKeyState(EMPTY_OPENING_KEY_STATE);
+            }}
+            className={classes.since}
+            pt={0}
+            size="xs"
+            // Wide enough to name the pair without fast games, "Rapid, Classical".
+            {...fitSelectProps([...timeControlFilter.options, slowPair ?? ""])}
+          />
+        )}
         <Text
           size="sm"
           className={classes.notation}
@@ -510,7 +597,7 @@ function OpeningTree({
                 ? combineSourceResults(
                     results.filter(({ source }) => source.key === onlineSource.key),
                   )
-                : online.lookup.kind === "pending"
+                : onlineSearch?.kind === "pending"
                   ? { ...EMPTY_RESULTS, loading: true }
                   : {
                       ...EMPTY_RESULTS,

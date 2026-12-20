@@ -10,7 +10,7 @@ import { timeControlOptions } from "./timeControlOptions";
  * account, and which of it is ticked. Nothing ticked means every game.
  */
 export function useTimeControlFilter(
-    info: PlayerGameInfo,
+    info: Pick<PlayerGameInfo, "site_stats_data">,
     website: string | null,
     account: string | null,
 ) {

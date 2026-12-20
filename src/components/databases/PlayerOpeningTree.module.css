@@ -6,8 +6,9 @@
   composes: toolbar from "./PlayerCardTab.module.css";
 }
 
+/* Beside the filters only with room for a few moves; else on the next row with its buttons. */
 .notation {
-  flex: 1 1 8rem;
+  flex: 1 1 12rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }

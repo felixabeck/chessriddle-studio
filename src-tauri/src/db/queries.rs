@@ -3,6 +3,10 @@
 use super::game_comments;
 use super::game_patterns::{self, GamePattern, GamePatternPreset};
 use super::*;
+use diesel::{
+    expression::{AsExpression, SqlLiteral, UncheckedBind},
+    sql_types::Bool,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Type)]
 pub enum Sides {
@@ -217,9 +221,33 @@ const SITE_TIME_CONTROL_KEY_SQL: &str = "(SELECT CASE \
      WHEN Sites.Name IS NOT NULL THEN 'other:' END \
      FROM Sites WHERE Sites.ID = Games.SiteID) || coalesce(Games.TimeControl, '')";
 
+/// The condition `SiteTimeControls::keys` puts on a query over `Games`.
+type SiteTimeControlFilter =
+    SqlLiteral<Bool, UncheckedBind<SqlLiteral<Bool>, <String as AsExpression<Text>>::Expression>>;
+
+/// Keeps the games whose site and time control are one of `keys`.
+pub(super) fn site_time_control_filter(keys: String) -> SiteTimeControlFilter {
+    diesel::dsl::sql::<Bool>(&format!(
+        "({SITE_TIME_CONTROL_KEY_SQL} IN (SELECT value FROM json_each("
+    ))
+    .bind::<Text, _>(keys)
+    .sql(")))")
+}
+
 impl SiteTimeControls {
+    /// Checks the lists, then sorts and de-duplicates them, so equivalent filters share one
+    /// collision lock and one cache entry of the position search.
+    pub(super) fn normalize(&mut self) -> Result<(), Error> {
+        for values in [&mut self.lichess, &mut self.chess_com, &mut self.other] {
+            search::check_time_control_values(values)?;
+            values.sort_unstable();
+            values.dedup();
+        }
+        Ok(())
+    }
+
     /// The wanted keys as a JSON array for `json_each`.
-    fn keys(&self) -> Result<String, Error> {
+    pub(super) fn keys(&self) -> Result<String, Error> {
         let sites = [
             ("lichess", &self.lichess),
             ("chessCom", &self.chess_com),
@@ -308,7 +336,7 @@ pub struct GameQuery {
     /// Game list only: a phrase one comment must contain.
     #[specta(optional)]
     pub comment: Option<String>,
-    /// Game list only: the time controls a game must carry, by site.
+    /// The time controls a game must carry, by site. `None` applies no filter.
     #[specta(optional)]
     pub site_time_controls: Option<SiteTimeControls>,
     /// Position search only: the time classes a game must count as (`db::time_class`); at
@@ -319,10 +347,6 @@ pub struct GameQuery {
     pub include_unknown_results: Option<bool>,
     #[specta(optional)]
     pub sample_order: Option<SampleOrder>,
-    /// Position search only: allow-list of verbatim `TimeControl` values, where
-    /// "" also matches a missing value. `None` applies no filter.
-    #[specta(optional)]
-    pub time_controls: Option<Vec<String>>,
     /// Internal row window `(limit, offset)` replacing the page fields. Never read from IPC.
     #[serde(skip)]
     #[specta(skip)]
@@ -1561,13 +1585,7 @@ fn game_list(
                     );
                 }
                 if let Some(keys) = &content_filters.site_time_controls {
-                    filtered = filtered.filter(
-                        diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
-                            "({SITE_TIME_CONTROL_KEY_SQL} IN (SELECT value FROM json_each("
-                        ))
-                        .bind::<Text, _>(keys.clone())
-                        .sql(")))"),
-                    );
+                    filtered = filtered.filter(site_time_control_filter(keys.clone()));
                 }
                 // The conditions that read the moves come last, after every cheap one.
                 if let Some(needle) = &content_filters.comment {

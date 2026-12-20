@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import timeControlCases from "./timeControl.cases.json";
-import { classifyReviewTimeControl, getTimeControl } from "./timeControl";
+import { classifyReviewTimeControl, getTimeControl, reviewTimeClassesOf } from "./timeControl";
 
 test.each([
     ["179", "bullet"],
@@ -49,4 +49,11 @@ describe("getTimeControl", () => {
             expect(getTimeControl("Berlin GER", raw)).toBe(expected);
         },
     );
+});
+
+test("the board's four time classes cover every category of the player card", () => {
+    expect(reviewTimeClassesOf([])).toEqual([]);
+    expect(reviewTimeClassesOf(["classical", "rapid"])).toEqual(["rapid", "classical"]);
+    expect(reviewTimeClassesOf(["ultra_bullet"])).toEqual(["bullet"]);
+    expect(reviewTimeClassesOf(["not_stated", "daily", "correspondence"])).toEqual(["classical"]);
 });

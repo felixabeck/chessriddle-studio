@@ -5903,9 +5903,9 @@ export type PositionSearchQuery = { player1?: number | null; player2?: number | 
  */
 timeClasses?: ReviewTimeClass[] | null; includeUnknownResults?: boolean | null; sampleOrder?: SampleOrder | null; 
 /**
- * Allow-list of verbatim `TimeControl` values; see `GameQuery::time_controls`.
+ * The time controls a game must carry, by the site it was played on.
  */
-timeControls?: string[] | null }
+siteTimeControls?: SiteTimeControls | null }
 export type PositionStats = { move: string; white: number; draw: number; black: number; unknown: number; last_played: string | null; year_counts: YearCount[]; recent: RecentGame[]; 
 /**
  * Rated games with a known result by rating band, ascending, empty bands left out.

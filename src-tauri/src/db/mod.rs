@@ -3467,32 +3467,6 @@ mod tests {
     }
 
     #[test]
-    fn query_dtos_accept_time_controls_on_position_search_only() {
-        use serde_json::json;
-
-        let query: search::PositionSearchQuery =
-            serde_json::from_value(json!({ "timeControls": ["300+0", ""] })).unwrap();
-        assert_eq!(
-            GameQuery::from(query).time_controls,
-            Some(vec!["300+0".to_string(), String::new()])
-        );
-        let omitted: search::PositionSearchQuery = serde_json::from_value(json!({})).unwrap();
-        assert_eq!(GameQuery::from(omitted).time_controls, None);
-        for invalid in [
-            json!({ "time_controls": ["300+0"] }),
-            json!({ "timeControls": "300+0" }),
-        ] {
-            assert!(serde_json::from_value::<search::PositionSearchQuery>(invalid).is_err());
-        }
-        assert!(
-            serde_json::from_value::<GameListQuery>(json!({ "timeControls": ["300+0"] }))
-                .unwrap_err()
-                .to_string()
-                .contains("unknown field")
-        );
-    }
-
-    #[test]
     fn query_dtos_require_camel_case_and_known_fields() {
         use serde_json::json;
 

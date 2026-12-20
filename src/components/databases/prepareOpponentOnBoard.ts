@@ -12,6 +12,7 @@ import { failureUnlessCancelled } from "@/platform/errors";
 import { tabsAtom } from "@/state/atoms";
 import { canonicalTabExplorerOptions, type TabExplorer } from "@/state/workspaceTypes";
 import { databaseHandleKey } from "@/utils/db";
+import type { ReviewTimeClass } from "@/utils/timeControl";
 import type { TreeState } from "@/utils/treeReducer";
 import { opponentPlayers } from "./opponentLookup";
 import { openPinnedDatabaseBoard, type PinnedDatabaseBoardDeps } from "./pinnedDatabaseBoard";
@@ -23,6 +24,8 @@ export type PrepareOpponentPin = {
     player: number;
     color: Color;
     startDate?: string | null;
+    /** The board's time-control filter; none keeps every game. */
+    timeClasses?: ReviewTimeClass[];
 };
 
 export type PrepareOpponentOnBoardInput = {
@@ -84,6 +87,7 @@ export async function prepareOpponentOnBoard({
             color: pin.color,
             ...(pin.startDate ? { start_date: pin.startDate } : {}),
             result: "any",
+            time_classes: pin.timeClasses,
         });
         explorer = {
             pinned: pin.file,

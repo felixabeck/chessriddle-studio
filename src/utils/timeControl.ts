@@ -135,6 +135,27 @@ export type PlayerTimeControl =
     | "daily"
     | "not_stated";
 
+const REVIEW_TIME_CLASS: Record<PlayerTimeControl, ReviewTimeClass> = {
+    ultra_bullet: "bullet",
+    bullet: "bullet",
+    blitz: "blitz",
+    rapid: "rapid",
+    classical: "classical",
+    correspondence: "classical",
+    daily: "classical",
+    not_stated: "classical",
+};
+
+/**
+ * The time classes the board explorer files these categories under. It has four: games without
+ * a stated time control count as classical there unless their event's name says otherwise.
+ */
+export function reviewTimeClassesOf(categories: readonly PlayerTimeControl[]): ReviewTimeClass[] {
+    return REVIEW_TIME_CLASSES.filter((timeClass) =>
+        categories.some((category) => REVIEW_TIME_CLASS[category] === timeClass),
+    );
+}
+
 /**
  * The player card's time-control category of a game. Chess.com games keep Chess.com's own bounds
  * and daily games. Every other source reads the tag through `readTimeControl`, so an

@@ -13,8 +13,10 @@ import type {
   PositionSearchQuery,
   NormalizedGame,
   Player,
+  PlayerGameInfo,
   PositionStats,
 } from "@/bindings";
+import type { OnlineStatistics } from "@/components/home/PersonalCard";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import DatabasePanel from "@/components/panels/database/DatabasePanel";
 import {
@@ -309,6 +311,39 @@ beforeEach(() => {
 });
 afterEach(() => document.documentElement.removeEventListener("keydown", recordPageKey));
 
+const noStatistics: PlayerGameInfo = { fide_id: null, site_stats_data: [] };
+/** Statistics of one game for each time control, all played at `site`. */
+const statistics = (site: string, timeControls: string[]): PlayerGameInfo => ({
+  fide_id: null,
+  site_stats_data: [
+    {
+      site,
+      player: "ignored",
+      daily: [],
+      openings: [],
+      latest: [],
+      colors: timeControls.map((time_control) => ({
+        time_control,
+        is_player_white: true,
+        won: 1,
+        drawn: 0,
+        lost: 0,
+        rated_won: 0,
+        rated_drawn: 0,
+        rated_lost: 0,
+        opponent_elo_sum: 0,
+      })),
+    },
+  ],
+});
+/** The statistics the card hands to the tree; every test starts without any. */
+let cardInfo = noStatistics;
+let cardOnlineInfo: OnlineStatistics | undefined;
+beforeEach(() => {
+  cardInfo = noStatistics;
+  cardOnlineInfo = undefined;
+});
+
 async function render(playerOverride = player, fileOverride = file, panelId?: string) {
   await act(async () =>
     root.render(
@@ -325,7 +360,12 @@ async function render(playerOverride = player, fileOverride = file, panelId?: st
                 </WorkspaceTabScope>
               </TreeStateContext.Provider>
             ) : (
-              <PlayerOpeningTree player={playerOverride} file={fileOverride} />
+              <PlayerOpeningTree
+                player={playerOverride}
+                file={fileOverride}
+                info={cardInfo}
+                onlineInfo={cardOnlineInfo}
+              />
             )}
           </SWRConfig>
         </Provider>
@@ -1457,22 +1497,29 @@ test("an account tree without sources is empty, not failed", async () => {
   expect(container.textContent).toContain("No games in this position");
 });
 
+const blitzAtLichess = { lichess: ["300+0"], chessCom: [], other: [] };
+const rapidAtLichess = { lichess: ["600+5"], chessCom: [], other: [] };
+
 test("a time-control filter reaches the search, stays off the board and clears the selection", async () => {
   answerPerDatabase();
-  await renderAccount([{ ...lichess, timeControls: ["300+0"] }]);
-  expect(mocks.searchPosition.mock.lastCall?.[1]).toMatchObject({ timeControls: ["300+0"] });
+  await renderAccount([{ ...lichess, siteTimeControls: blitzAtLichess }]);
+  expect(mocks.searchPosition.mock.lastCall?.[1]).toMatchObject({
+    siteTimeControls: blitzAtLichess,
+  });
   await click(gameRows()[0]);
   expect(container.querySelector("[data-opening-preview]")).not.toBeNull();
 
   // The same source under another filter: the previewed game may no longer match.
-  await renderAccount([{ ...lichess, timeControls: ["600+5"] }]);
-  expect(mocks.searchPosition.mock.lastCall?.[1]).toMatchObject({ timeControls: ["600+5"] });
+  await renderAccount([{ ...lichess, siteTimeControls: rapidAtLichess }]);
+  expect(mocks.searchPosition.mock.lastCall?.[1]).toMatchObject({
+    siteTimeControls: rapidAtLichess,
+  });
   expect(container.querySelector("[data-opening-preview]")).toBeNull();
   expect(container.querySelector('[aria-selected="true"]')).toBeNull();
   // Returning to the first filter does not bring the old selection back.
-  await renderAccount([{ ...lichess, timeControls: ["300+0"] }]);
+  await renderAccount([{ ...lichess, siteTimeControls: blitzAtLichess }]);
   expect(container.querySelector("[data-opening-preview]")).toBeNull();
-  await renderAccount([{ ...lichess, timeControls: ["600+5"] }]);
+  await renderAccount([{ ...lichess, siteTimeControls: rapidAtLichess }]);
 
   await click(button("Analyze on board"));
   const id = store.get(tabsAtom).at(-1)!.value;
@@ -1917,7 +1964,7 @@ test("→ highlights a row when several moves continue, ↓ moves it, Enter and 
   scroll.mockRestore();
 });
 
-test("‹ remembers the move like ←; playing another move or changing the colour or period forgets it", async () => {
+test("‹ remembers the move like ←; playing another move or changing the colour, period or time control forgets it", async () => {
   await render();
   await click(row("d4"));
   expect(sequence()).toBe("1. d4");
@@ -1933,7 +1980,7 @@ test("‹ remembers the move like ←; playing another move or changing the colo
   await press("ArrowRight");
   expect(highlighted()).toEqual(["primary:e4"]);
 
-  for (const forget of [black, () => since("1 year")]) {
+  for (const forget of [black, () => since("1 year"), () => tick("Rapid")]) {
     await press("Escape");
     await click(row("d4"));
     await press("ArrowLeft");
@@ -2128,4 +2175,105 @@ test("a press on the board, the moves or the line takes the keys; toolbar contro
   await press("ArrowRight", prepare);
   expect(highlighted()).toEqual(["primary:e4"]);
   expect(document.activeElement).toBe(treeRoot());
+});
+
+const timeControlInput = () =>
+  container.querySelector<HTMLInputElement>(
+    "[data-opening-toolbar] input.mantine-InputBase-input[aria-haspopup='listbox']:not(.mantine-Select-input)",
+  )!;
+
+async function tick(...labels: string[]) {
+  await click(timeControlInput());
+  for (const label of labels) {
+    await click(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (option) => option.textContent === label && option.hasAttribute("aria-checked"),
+      )!,
+    );
+  }
+  await click(timeControlInput());
+}
+const cardSearches = () =>
+  mocks.searchPosition.mock.calls.filter(([path]) => path === file).map(([, query]) => query);
+
+test("the Time control filter searches the ticked time controls, clears the selection and reaches the board", async () => {
+  cardInfo = statistics("Berlin GER", ["90+30", "15+10", "3+2", ""]);
+  await render();
+  expect(timeControlInput().value).toBe("Any");
+  expect(cardSearches().at(-1)).not.toHaveProperty("siteTimeControls");
+  await click(gameRows()[0]);
+  expect(container.querySelector("[data-opening-preview]")).not.toBeNull();
+
+  await tick("Classical", "Rapid");
+  expect(timeControlInput().value).toBe("Rapid, Classical");
+  expect(cardSearches().at(-1)).toMatchObject({
+    player1: 42,
+    siteTimeControls: { lichess: [], chessCom: [], other: ["15+10", "90+30"] },
+  });
+  expect(container.querySelector("[data-opening-preview]")).toBeNull();
+
+  await click(button("Prepare on board"));
+  const id = store.get(tabsAtom).at(-1)!.value;
+  expect(store.get(localOptionsFamily(id))).toMatchObject({
+    player: 42,
+    time_classes: ["rapid", "classical"],
+  });
+
+  await tick("Any");
+  expect(timeControlInput().value).toBe("Any");
+  await click(button("Prepare on board"));
+  expect(store.get(localOptionsFamily(store.get(tabsAtom).at(-1)!.value))).not.toHaveProperty(
+    "time_classes",
+  );
+});
+
+test("a time control the player never played leaves no games, and another player starts at Any", async () => {
+  cardInfo = statistics("Berlin GER", ["90+30"]);
+  await render();
+  await tick("Bullet");
+  expect(cardSearches().at(-1)).toMatchObject({
+    siteTimeControls: { lichess: [], chessCom: [], other: [] },
+  });
+  await render({ ...player, id: 43, name: "Another player" });
+  expect(timeControlInput().value).toBe("Any");
+  expect(cardSearches().at(-1)).not.toHaveProperty("siteTimeControls");
+});
+
+test("the Time control filter asks the online games for their own time controls", async () => {
+  linkOnlineGames("readable");
+  mocks.onlinePlayers.mockResolvedValue([{ id: 5, name: "selected_online" }]);
+  answerOnline();
+  cardInfo = statistics("Berlin GER", ["90+30"]);
+  cardOnlineInfo = { kind: "pending" };
+  await render();
+  await vi.waitFor(() => expect(onlineSearches()).not.toHaveLength(0));
+  expect(onlineSearches().at(-1)).not.toHaveProperty("siteTimeControls");
+
+  // Which values are blitz online is unknown until the statistics arrive, so nothing is shown.
+  const before = onlineSearches().length;
+  await tick("Blitz");
+  expect(onlineSearches()).toHaveLength(before);
+  expect(section("online").querySelector("[data-opening-skeleton]")).not.toBeNull();
+
+  cardOnlineInfo = { kind: "unavailable" };
+  await render();
+  expect(section("online").textContent).toContain("The online games could not be read.");
+
+  const site = (name: string) => statistics(name, ["480+0", "300+0", ""]).site_stats_data![0];
+  cardOnlineInfo = {
+    kind: "ready",
+    info: { fide_id: null, site_stats_data: [site("Lichess"), site("Chess.com")] },
+    databasePlayer: { player: { id: 5 }, file: online },
+  };
+  await render();
+  // 480+0 is blitz on Chess.com and rapid on Lichess.
+  await vi.waitFor(() =>
+    expect(onlineSearches().at(-1)).toMatchObject({
+      player1: 5,
+      siteTimeControls: { lichess: ["300+0"], chessCom: ["300+0", "480+0"], other: [] },
+    }),
+  );
+  // The online games alone state no time control for some games, and the filter offers that.
+  await tick("Not stated");
+  expect(timeControlInput().value).toBe("Blitz, Not stated");
 });
