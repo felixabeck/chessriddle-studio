@@ -21692,3 +21692,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A refactor that 13 prior findings on this file motivated, measured on an exact base; 795,000 B is the next multiple of 5,000 B and leaves 3,155 B. Reversal path: restore 790,000 B once a smaller production build fits it.
 * **Decided by:** Claude Code (Opus 5.5) drain, full auto, 2026-12-19 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"df26c0adf5a08f60a367a8da3c6913b734e7fa5609f06ac53b3be8b4b00691de","input_sha256":"ea599d0c941d85617e118670e83d9aab0571ae2bcee4ec8ebb695f4f0f361ee1","kind":"mutation-receipt","operation":"3e0f64cc06d2865c4290d7fc168fbc0a1b3cd0b1f558e55a58e035f8a00f8c38","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-23"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-20 — recorded through the decisions lock
+
+### d-20261220-01 — How do board panels reach a second screen?
+
+* **Question:** Felix asked for panels such as the database or the Coach on a second screen and ordered the recommended design (2026-12-19). Does the second window run its own renderer with synchronised state, or does the main renderer draw into it?
+* **Governs:** src-tauri/src/second_window.rs, src/secondWindow/, src/state/secondWindow.ts
+* **Chosen:** One linked native window (`window.open("about:blank")` answered by `on_new_window`), drawn by the main renderer through React portals. It loads nothing, runs no script and has no capability. A bridge mirrors the app's input listeners, builds observers from the element's own window and lets `instanceof` accept its elements. Panels, engine cards, the notation and the Coach move there; the stored board layouts never change, which is what returns a panel to its place. A missing screen at start keeps the panels in the main window.
+* **Rejected:** A second renderer with synchronised state: every store, engine stream and Coach turn would need a second owner and a protocol. Dragging panels between windows and several extra windows stay out for now.
+* **Reason:** A throwaway probe passed on Linux, Windows and macOS (run 50534224411), and `pnpm verify:app --second-window` passes in the real application on Linux. Limits: on Wayland the system places the window, and notifications stay in the main window. Reversal path: remove `src/secondWindow/`, `second_window.rs` and the Move and Return buttons; nothing else depends on them.
+* **Decided by:** Claude Code (Opus 5.5), 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"b3c6645f5b31cce277631bc908a6bf704db14089fe3b3fb95c974f032e288ee6","input_sha256":"c68f87c56919c55da821376753346dab19dc1ec235a1e7c1908314b1239b5380","kind":"mutation-receipt","operation":"b58e1e99672ab407159c3860a0ee12fc51b7fcf09b9f1eb0ed742ee90077dfc7","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-01"],"target":"decisions-ledger","v":1} -->
