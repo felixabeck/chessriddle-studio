@@ -10,9 +10,7 @@ import {
     type ManagedDatabaseInfo,
     type SuccessDatabaseInfo,
 } from "@/utils/db";
-
-/** A player of one database. */
-export type OpponentSource = { file: DatabaseHandle; playerId: number };
+import type { PreparationRunSource } from "@/utils/opponentPreparation";
 
 /** The player of exactly this name, the one with the most games when several carry it. */
 export async function exactPlayer(database: DatabaseHandle, name: string): Promise<Player | null> {
@@ -44,7 +42,7 @@ export async function linkedOnlineSource({
     listing: () => Promise<DatabaseList>;
     signal: AbortSignal;
     allowed?: (database: ManagedDatabaseInfo) => boolean;
-}): Promise<{ source: OpponentSource | null; failed: boolean }> {
+}): Promise<{ source: PreparationRunSource | null; failed: boolean }> {
     const none = { source: null, failed: false };
     const link = findOpponentLink(links, playerName);
     if (!link?.database) return none;
@@ -75,7 +73,7 @@ export type ResolvedOpponent =
           kind: "found";
           database: SuccessDatabaseInfo;
           player: Player;
-          online: OpponentSource | null;
+          online: PreparationRunSource | null;
           /** The linked online games could not be read. */
           onlineFailed: boolean;
       }

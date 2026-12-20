@@ -65,7 +65,7 @@ export function usePreparationReference(preparationId: string | null): (() => vo
         if (current.reference.status === "ready" && current.reference.key === source.key) return;
 
         const controller = new AbortController();
-        set({ status: "pending" });
+        set({ status: "pending", key: source.key });
         countPreparationReference(
             current.files,
             current.opponentColor,

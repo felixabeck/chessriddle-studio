@@ -227,6 +227,18 @@ describe("a quick preparation", () => {
             expect(store.get(opponentPreparationAtom)).toBe(counted);
         });
 
+        test("never answers for a reference database the card asks since", async () => {
+            await late();
+            const asked = {
+                ...store.get(opponentPreparationAtom)!,
+                reference: { status: "pending" as const, key: "ref:2" },
+            };
+            store.set(opponentPreparationAtom, asked);
+            pending[0].finish(new Map());
+            await vi.advanceTimersByTimeAsync(0);
+            expect(store.get(opponentPreparationAtom)).toBe(asked);
+        });
+
         test("is replaced by the next start and never reaches another preparation", async () => {
             await late();
             await late({ reference: null });

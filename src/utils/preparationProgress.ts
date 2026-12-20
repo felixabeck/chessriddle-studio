@@ -1,5 +1,5 @@
 import { MAX_PROGRESS_POSITIONS, type SavedPreparation } from "@/state/savedPreparations";
-import { tickKey } from "@/utils/preparationGraph";
+import { digest64 } from "@/utils/digest64";
 import type { PreparationTarget } from "@/utils/preparationRun";
 import { getBoardState } from "@/utils/treeReducer";
 
@@ -11,7 +11,7 @@ export function progressPositions(targets: readonly PreparationTarget[]): string
     return targets
         .filter((target) => target.tier === 0)
         .slice(0, MAX_PROGRESS_POSITIONS)
-        .map((target) => tickKey(target.boardState));
+        .map((target) => digest64(target.boardState));
 }
 
 type ReviewedPosition = { fen: string; card: { last_review?: Date | string | null } };
@@ -31,7 +31,7 @@ export function preparationProgress(
             // An unreadable date is no review.
             if (!card.last_review || !(new Date(card.last_review).getTime() >= entry.startedAt))
                 continue;
-            const key = tickKey(getBoardState(fen));
+            const key = digest64(getBoardState(fen));
             if (wanted.has(key)) done.add(key);
         }
     }

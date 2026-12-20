@@ -782,7 +782,6 @@ describe("minimum games", () => {
             lines: view.lines.map((line) => ({ moves: line.moves.join(" "), games: line.games })),
             gaps: view.gaps.map((gap) => `${gap.moves.join(" ")} ${gap.move}:${gap.games}`),
             bc4Played: view.playedPositions.has(posBc4),
-            bc4Counted: view.positionGames.has(posBc4),
         };
     }
 
@@ -795,7 +794,6 @@ describe("minimum games", () => {
             ],
             gaps: ["e4 e5 Nf3 Nc6 Bb5:3", "e4 e5 Nc3:2", "e4 e5 Bc4 Nf6 d3:1"],
             bc4Played: true,
-            bc4Counted: true,
         });
     });
 
@@ -805,7 +803,6 @@ describe("minimum games", () => {
             lines: [{ moves: "e4 e5 Nf3 Nc6", games: 3 }],
             gaps: ["e4 e5 Nf3 Nc6 Bb5:3", "e4 e5 Nc3:2"],
             bc4Played: false,
-            bc4Counted: false,
         });
         expect(summary(3).gaps).toEqual(["e4 e5 Nf3 Nc6 Bb5:3"]);
     });
@@ -816,7 +813,6 @@ describe("minimum games", () => {
             lines: [{ moves: "e4 e5", games: 6 }],
             gaps: [],
             bc4Played: false,
-            bc4Counted: false,
         });
     });
 
@@ -1039,7 +1035,13 @@ describe("groups and likelihood order", () => {
             { moves: "Nf3 d5", year: 2020, count: 3 },
         ]);
         const view = computePreparationView(files, "white", stats, 1);
-        expect(view.groups.map(({ moves, games, old }) => [moves.join(" "), games, old])).toEqual([
+        expect(
+            view.groups.map(({ key, moves, games }) => [
+                moves.join(" "),
+                games,
+                view.oldGroups.has(key!),
+            ]),
+        ).toEqual([
             ["Nf3", 3, false],
             ["e4", 20, true],
         ]);
@@ -1058,7 +1060,7 @@ describe("groups and likelihood order", () => {
                     { moves: "Nf3 d5", year: 2020 },
                 ]),
                 1,
-            ).groups.find((group) => group.moves[0] === "e4")!.old;
+            ).oldGroups.size > 0;
         expect(oldAt(2015)).toBe(true);
         expect(oldAt(2016)).toBe(false);
     });

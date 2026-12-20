@@ -380,7 +380,7 @@ export default function PlayerPreparation({
       .map(([boardState, moves]) => ({
         boardState,
         moves,
-        halfMoves: positions.get(boardState)?.halfMoves ?? 0,
+        halfMoves: positions.get(boardState)!.halfMoves,
       }));
   }, [activeView]);
 

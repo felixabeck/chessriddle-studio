@@ -79,7 +79,7 @@ async function referenceWithin(
             },
             () => undefined,
         );
-        return { reference: { status: "pending" }, stop };
+        return { reference: { status: "pending", key: reference.key }, stop };
     } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
@@ -158,7 +158,15 @@ export async function quickPreparation({
             signal,
             (late) => {
                 const current = store.get(opponentPreparationAtom);
-                if (current?.id !== found.id || current.reference.status !== "pending") return;
+                const waiting = current?.reference;
+                // The card may have asked another reference database since.
+                if (
+                    current?.id !== found.id ||
+                    waiting?.status !== "pending" ||
+                    waiting.key !== reference?.key
+                ) {
+                    return;
+                }
                 store.set(
                     opponentPreparationAtom,
                     withPreparationModel(current, { reference: late }),

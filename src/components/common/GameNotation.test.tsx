@@ -3360,7 +3360,6 @@ describe("opponent preparation notation filtering", () => {
       gaps: [],
       total: 10,
       playedPositions: new Set(played),
-      positionGames: new Map(played.map((fen) => [fen, 1])),
       ...emptyModel(),
     };
     return {
@@ -3751,7 +3750,6 @@ describe("opponent preparation notation filtering", () => {
         gaps: [],
         total: 10,
         playedPositions: new Set(keys),
-        positionGames: new Map(keys.map((k) => [k, 1])),
         ...emptyModel(),
       };
     };
@@ -4507,7 +4505,6 @@ describe("repertoire view: focus and folding", () => {
           gaps: [],
           total: 10,
           playedPositions: played,
-          positionGames: new Map(),
           ...emptyModel(),
         },
         online: null,

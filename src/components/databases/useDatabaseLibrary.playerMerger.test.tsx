@@ -78,7 +78,11 @@ beforeEach(() => {
     value: vi.fn(),
   });
   mocks.data = { databases: [database], unread: [] };
-  mocks.getPlayers.mockResolvedValue({ data: players, count: 2 });
+  // Like the database, which alone decides what a typed name finds.
+  mocks.getPlayers.mockImplementation(async (_file, { name }: { name: string }) => {
+    const data = players.filter((player) => player.name.startsWith(name));
+    return { data, count: data.length };
+  });
   mocks.getPlayer.mockImplementation(async (_file, id) =>
     players.find((player) => player.id === id),
   );

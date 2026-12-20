@@ -78,7 +78,10 @@ export type PreparationGraph = {
     firstMoves: ReadonlyMap<string, ReadonlyMap<MoveKey | null, PathStep>>;
     /** The opponent's first moves: key → the position and move. */
     groupMoves: ReadonlyMap<MoveKey, { parent: string; san: string; child: string }>;
-    /** Where the user has several moves at the start or after the opponent's first move. */
+    /**
+     * Where the user has several moves at the start or after the opponent's first move, with all of
+     * them whatever is chosen there; only positions the other choices leave in the graph.
+     */
     options: ReadonlyMap<string, readonly DefenceOption[]>;
     /** The user's moves the choices take out. */
     removedMoves: ReadonlySet<MoveKey>;
@@ -346,7 +349,7 @@ export function buildPreparationGraph(
         positions,
         order,
         ...linkFirstMoves(positions, order),
-        options,
+        options: new Map([...options].filter(([boardState]) => positions.has(boardState))),
         removedMoves,
     };
 }

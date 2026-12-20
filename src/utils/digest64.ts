@@ -12,3 +12,6 @@ export function digest64(text: string): string {
     const hex = (value: number) => (value >>> 0).toString(16).padStart(8, "0");
     return hex(h2) + hex(h1);
 }
+
+/** What `digest64` returns; a stored key is checked against it. */
+export const DIGEST64 = /^[0-9a-f]{16}$/;

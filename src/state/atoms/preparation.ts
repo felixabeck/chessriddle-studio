@@ -26,10 +26,14 @@ export type PreparationIdentity = {
     period: PreparationPeriod;
 };
 
-/** The general frequencies of a preparation's positions; only counted ones are used. */
+/**
+ * The general frequencies of a preparation's positions; only counted ones are used. `key` names
+ * the reference database and its state they are asked of; a pending one has none while the
+ * database itself is still being checked.
+ */
 export type PreparationReference =
-    | { status: "none" | "pending" | "failed" }
-    /** `key` names the reference database and its state the counts were asked of. */
+    | { status: "none" | "failed" }
+    | { status: "pending"; key?: string }
     | { status: "ready"; key: string; counts: TreeStatistics };
 
 /** Canonical string key for comparing preparation identities. */

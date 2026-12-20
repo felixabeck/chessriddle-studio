@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DIGEST64 } from "@/utils/digest64";
 import type { DefenceChoices, PreparationTicks } from "@/utils/preparationGraph";
 import { MAX_PREPARATION_DEFENCES, parseDefenceChoices } from "./defenceChoices";
 import {
@@ -26,7 +27,6 @@ const FRESH_START_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** A file name cannot be longer. */
 const MAX_DATABASE_FILE_LENGTH = 255;
-const DIGEST = /^[0-9a-f]{16}$/;
 
 const entrySchema = z.object({
     id: z.string().uuid(),
@@ -57,7 +57,7 @@ const entrySchema = z.object({
             Array.isArray(value)
                 ? value
                       .filter(
-                          (item): item is string => typeof item === "string" && DIGEST.test(item),
+                          (item): item is string => typeof item === "string" && DIGEST64.test(item),
                       )
                       .slice(0, MAX_PROGRESS_POSITIONS)
                 : [],
@@ -122,7 +122,7 @@ function parseTicks(value: unknown): PreparationTicks {
             ? Object.fromEntries(
                   Object.entries(part).filter(
                       (entry): entry is [string, boolean] =>
-                          DIGEST.test(entry[0]) && typeof entry[1] === "boolean",
+                          DIGEST64.test(entry[0]) && typeof entry[1] === "boolean",
                   ),
               )
             : {};

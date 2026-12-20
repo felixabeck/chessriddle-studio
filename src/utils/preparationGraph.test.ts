@@ -207,19 +207,20 @@ describe("buildPreparationGraph", () => {
     test("a White repertoire offers its first moves and its moves after the first reply", () => {
         const white = (chapter: number, moves: MoveSpec[]) =>
             buildChapter({ chapter, headers: { orientation: "white" }, moves }).chapter;
-        const graph = buildPreparationGraph(
-            [
-                makeFile("White", [
-                    white(0, line("e4", "e5", "Nf3", "Nc6", "Bb5")),
-                    white(1, line("e4", "e5", "Bc4", "Nc6", "d3")),
-                    white(2, line("e4", "e5", "Nf3", "Nc6", "Bc4")),
-                    white(3, line("d4")),
-                ]),
-            ],
-            "black",
-        );
+        const files = [
+            makeFile("White", [
+                white(0, line("e4", "e5", "Nf3", "Nc6", "Bb5")),
+                white(1, line("e4", "e5", "Bc4", "Nc6", "d3")),
+                white(2, line("e4", "e5", "Nf3", "Nc6", "Bc4")),
+                white(3, line("d4")),
+            ]),
+        ];
+        const graph = buildPreparationGraph(files, "black");
         expect([...graph.options.keys()]).toEqual([at(""), at("e4 e5")]);
         expect([...graph.groupMoves.keys()]).toEqual([moveKey(at("e4"), "e5")]);
+        // A choice that takes a line out takes the later choice in it along, but not its own.
+        const queen = buildPreparationGraph(files, "black", { [at("")]: "d4" });
+        expect([...queen.options.keys()]).toEqual([at("")]);
     });
 });
 
@@ -406,13 +407,13 @@ describe("selectPreparation", () => {
     });
 
     test("a first move whose lines are shown under another one stays in the list", () => {
-        const { groups } = view(2006);
+        const { groups, oldGroups } = view(2006);
         expect(
-            groups.map(({ moves, lines, positions, old }) => [
+            groups.map(({ key, moves, lines, positions }) => [
                 moves.join(" "),
                 lines.length,
                 positions,
-                old,
+                oldGroups.has(key!),
             ]),
         ).toEqual([
             ["Nf3", 1, 2, false],

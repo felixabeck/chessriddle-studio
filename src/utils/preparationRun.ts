@@ -30,8 +30,6 @@ export type PreparationScope =
     /** Everything below his lines, in one ranking. */
     | "all";
 
-export const DEFAULT_PREPARATION_SCOPE: PreparationScope = "fill";
-
 /** One file that can ask a position. */
 export type PreparationSourceFile = {
     workspaceKey: string;

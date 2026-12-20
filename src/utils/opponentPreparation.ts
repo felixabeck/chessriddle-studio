@@ -82,9 +82,9 @@ export type PreparationLine = {
     chapterTitle: LineTitle;
     path: number[];
     boardState: string;
-    /** SAN sequence from the chapter root to this node (empty at root). */
+    /** SAN moves to the position, from the start of the line shown for it (empty there). */
     moves: readonly string[];
-    /** Half-move count of the chapter root, so `moves[0]` completes ply `startHalfMoves + 1`. */
+    /** Half-move count at that start, so `moves[0]` completes ply `startHalfMoves + 1`. */
     startHalfMoves: number;
     games: number;
     lastPlayed: string | null;
@@ -101,9 +101,9 @@ export type PreparationGap = {
     chapterTitle: LineTitle;
     path: number[];
     boardState: string;
-    /** SAN sequence from the chapter root to this position (empty at root). */
+    /** SAN moves to the position, from the start of the line shown for it (empty there). */
     moves: readonly string[];
-    /** Half-move count of the chapter root, so `moves[0]` completes ply `startHalfMoves + 1`. */
+    /** Half-move count at that start, so `moves[0]` completes ply `startHalfMoves + 1`. */
     startHalfMoves: number;
     /** Opponent's SAN move that no indexed chapter of the user's colour covers. */
     move: string;
@@ -124,8 +124,6 @@ export type PreparationGroup = {
     games: number;
     lastPlayed: string | null;
     chance: number;
-    /** He has long played another first move: starts unticked. */
-    old: boolean;
     /** Empty when all its lines are shown under another first move that leads there too. */
     lines: readonly PreparationLine[];
     /** How many positions the lines it leads to train. */
@@ -144,9 +142,7 @@ export type PreparationView = {
     total: number;
     /** Positions reached by at least `minGames` selected games. */
     playedPositions: ReadonlySet<string>;
-    /** Selected games reaching each played position (only positions in `playedPositions`). */
-    positionGames: ReadonlyMap<string, number>;
-    /** The first moves that start unticked (`PreparationGroup.old`). */
+    /** The first moves that start unticked: he has long played another one. */
     oldGroups: ReadonlySet<MoveKey>;
 };
 
@@ -450,7 +446,6 @@ function preparationViewOf(
             lines: groupLines,
             positions: groupPositions({ graph, playedPositions }, ends, belongs).size,
             chance: groupChance(key),
-            old: key !== null && oldGroups.has(key),
         };
         if (key === null) {
             return {
@@ -495,7 +490,6 @@ function preparationViewOf(
         ),
         total: positionStatsGames(stats.get(INITIAL_BOARD_STATE)),
         playedPositions,
-        positionGames,
         oldGroups,
     };
 }
