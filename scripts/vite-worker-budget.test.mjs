@@ -129,6 +129,27 @@ describe("Vitest worker budget wiring", () => {
     });
   });
 
+  test("Vitest cache skips every module that expands an import.meta.glob", async () => {
+    await withEnvironment({ VITEST: "true" }, async () => {
+      const { createVitestCacheKeyPlugin } = await import("../vite.config.ts");
+      let generateCacheKey;
+      createVitestCacheKeyPlugin("{}", "linux").configureVitest({
+        experimental_defineCacheKeyGenerator(generator) {
+          generateCacheKey = generator;
+        },
+      });
+      const keyFor = (sourceCode) =>
+        generateCacheKey({ environment: {}, id: "/src/tests/catalogues.ts", sourceCode });
+
+      // Vitest's own bail-out only matches `import.meta.glob(`; the typed form slipped past it.
+      expect(
+        keyFor('const modules = import.meta.glob<{ translation: object }>("../translation/*.json");'),
+      ).toBe(false);
+      expect(keyFor('const files = import.meta.glob("./*.md");')).toBe(false);
+      expect(keyFor("export const value = 1;")).toEqual(expect.any(String));
+    });
+  });
+
   test("the Stryker path does not read injected unreadable cgroup files", () => {
     let reads = 0;
     expect(

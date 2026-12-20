@@ -13,6 +13,11 @@ const host = process.env.TAURI_DEV_HOST;
 const platform = os.platform();
 const tsconfigText = readFileSync(resolve(import.meta.dirname, "tsconfig.json"), "utf8");
 
+// Vitest skips caching modules whose text contains `import.meta.glob(`, because the transform depends
+// on the files the glob expands to. A TypeScript type argument (`import.meta.glob<T>(`) slips past
+// that substring check, so the cached module kept an old file list (f-20261220-05).
+const IMPORT_META_GLOB = /import\.meta\.glob/;
+
 // Add tsconfig and resolved define inputs; Vitest hashes config contents and plugin names but omits both.
 export function createVitestCacheKeyPlugin(configText: string, definedPlatform: string): Plugin {
     const cacheKey = `tsconfig.json:${configText}\nimport.meta.env.VITE_PLATFORM:${definedPlatform}`;
@@ -20,7 +25,9 @@ export function createVitestCacheKeyPlugin(configText: string, definedPlatform: 
     return {
         name: "chessfable:vitest-cache-key",
         configureVitest(context) {
-            context.experimental_defineCacheKeyGenerator(() => cacheKey);
+            context.experimental_defineCacheKeyGenerator(({ sourceCode }) =>
+                IMPORT_META_GLOB.test(sourceCode) ? false : cacheKey,
+            );
         },
     };
 }
