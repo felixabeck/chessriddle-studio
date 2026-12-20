@@ -1,5 +1,12 @@
 import type { Page } from "@playwright/test";
-import { dragBoard, expect, preserveStorageForReload, test } from "./fixtures";
+import {
+    chooseBoardMoreAction,
+    dragBoard,
+    expect,
+    preserveStorageForReload,
+    seedAnalysisEngines,
+    test,
+} from "./fixtures";
 
 const COMMANDS = {
     close_second_window: { result: null },
@@ -155,4 +162,164 @@ test("second-window: a start reopens it with its panels", async ({ page, mockSce
     const reopened = await popup;
     await expect(reopened.locator('[data-panel-area="info"]')).toBeVisible();
     await expect(page.getByRole("tab", { name: "Info", exact: true })).toHaveCount(0);
+});
+
+test("second-window: the Coach moves there from its dock and stays with and without a board", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+}) => {
+    await seedAnalysisEngines(page, [
+        { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
+    ]);
+    const answer = "Your last games show that you lose most points in rook endgames.";
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v23", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    await mockScenario({
+        commands: {
+            ...COMMANDS,
+            coach_available: { result: true },
+            coach_connection_handles: { result: ["conn-1"] },
+            coach_connections: {
+                result: [
+                    {
+                        handle: "conn-1",
+                        kind: "api",
+                        label: "OpenAI",
+                        address: "https://api.openai.com/v1",
+                        hasKey: true,
+                        status: "ready",
+                    },
+                ],
+            },
+            coach_models: {
+                result: {
+                    models: [
+                        {
+                            id: "gpt-test",
+                            name: "GPT Test",
+                            effortLevels: [],
+                            defaultEffort: null,
+                            supportsTools: true,
+                        },
+                    ],
+                    truncated: false,
+                },
+            },
+            review_cache_query_reviewed_window: { result: { rows: [], cut: false } },
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: answer,
+                    segments: [{ type: "text", text: answer }],
+                },
+            },
+            notebook_list_coach_changes: { result: [] },
+        },
+    });
+    await page.context().unroute("**/*");
+    await page.goto("/");
+    const ask = page.getByRole("button", { name: "Ask the Coach", exact: true });
+    await ask.click();
+    const dock = page.getByTestId("assistant-panel");
+    await expect(dock).toHaveAttribute("data-mode", "coach");
+    const popup = page.waitForEvent("popup");
+    await dock.getByRole("button", { name: "Move to second window" }).click();
+    const second = await popup;
+    await second.setViewportSize({ width: 700, height: 640 });
+    const coach = second.locator('[data-panel-area="coach"]');
+    await expect(coach).toBeVisible();
+    await expect(dock).toHaveCount(0);
+
+    const question = coach.getByRole("textbox", { name: /Ask your Coach/ });
+    await question.fill("What should I work on?");
+    await question.press("Enter");
+    await expect(coach.getByTestId("personal-coach-answer")).toContainText("rook endgames");
+
+    // A picture dragged over the chat shows there where it would go.
+    const box = (await coach.getByTestId("personal-coach-body").boundingBox())!;
+    const position = { window: "second", x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await emitTauriEvent({
+        event: "pgn-file-drag",
+        payload: { kind: "enter", carriesPgn: false, carriesPictures: true, position },
+    });
+    await expect(coach.getByText("Drop pictures here")).toBeVisible();
+    await emitTauriEvent({ event: "pgn-file-drag", payload: { kind: "leave" } });
+    await expect(coach.getByText("Drop pictures here")).toHaveCount(0);
+    await expect(second).toHaveScreenshot("second-window-coach.png");
+
+    // The header button brings the window forward instead of opening the dock.
+    await ask.click();
+    expect(await invocationCount(page, "focus_second_window")).toBe(1);
+    await expect(dock).toHaveCount(0);
+
+    // With a board the same conversation goes on, now about its position.
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await expect(page.locator("[data-board-surface] cg-board").first()).toBeVisible();
+    await expect(coach.getByTestId("personal-coach-answer")).toContainText("rook endgames");
+    await coach.getByRole("button", { name: "Return to the main window" }).click();
+    await expect(page.getByRole("tab", { name: "Coach", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+});
+
+test("second-window: an engine and the notation move there, and editing a position stays here", async ({
+    page,
+    mockScenario,
+}) => {
+    await seedAnalysisEngines(page, [
+        { id: "one", name: "Engine One", handleId: "one-handle" },
+        { id: "two", name: "Engine Two", handleId: "two-handle" },
+    ]);
+    await mockScenario({ commands: COMMANDS });
+    await openAnalysisBoard(page);
+    await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+    const listed = page.locator('[data-engine-card-id="one"]');
+    await listed.locator("[data-arrange-grip]").click();
+    const popup = page.waitForEvent("popup");
+    await page.getByRole("menuitem", { name: "Move to second window" }).click();
+    const second = await popup;
+    await second.setViewportSize({ width: 1100, height: 700 });
+    const engine = second.locator("[data-engine-window]");
+    await expect(engine).toHaveAttribute("data-engine-window", "one");
+    await expect(listed).toHaveCount(0);
+
+    const here = page.locator("[data-board-area='bottomRight']");
+    const there = second.locator("[data-board-area='bottomRight']");
+    await here.getByRole("button", { name: "Move to second window" }).click();
+    await expect(there.getByText("Notation", { exact: true })).toBeVisible();
+    const board = page.locator("[data-board-surface] cg-board").first();
+    await dragBoard(page, board, "e2", "e4", "left");
+    await expect(there).toContainText("e4");
+    await expect(second).toHaveScreenshot("second-window-engine-notation.png");
+    await expect(page).toHaveScreenshot("second-window-main-without-notation.png");
+
+    // The card's name puts another engine in its place, there as well as here.
+    await engine.locator("[data-engine-switch]").click();
+    await second.getByRole("menuitem", { name: "Engine Two" }).click();
+    await expect(engine).toHaveAttribute("data-engine-window", "two");
+    await expect(listed).toBeVisible();
+
+    // Pieces are dragged from the editing card onto the board, so it opens beside it.
+    await there.getByRole("button", { name: "Return to the main window" }).click();
+    await expect(here).toContainText("e4");
+    await expect(here.locator("[data-arrange-grip]")).toHaveCount(1);
+    await here.getByRole("button", { name: "Move to second window" }).click();
+    await expect(there).toContainText("e4");
+    await expect(there.locator("[data-arrange-grip]")).toHaveCount(0);
+    await chooseBoardMoreAction(page, /^Edit Position/);
+    await expect(here.getByPlaceholder("Enter FEN", { exact: true })).toBeVisible();
+    await expect(there).toBeEmpty();
+
+    await second
+        .locator("[data-engine-window]")
+        .getByRole("button", { name: "Return to the main window" })
+        .click();
+    await expect(page.locator('[data-engine-card-id="two"]')).toBeVisible();
 });

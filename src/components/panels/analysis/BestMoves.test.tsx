@@ -1076,6 +1076,32 @@ test("settings gear opens settings form under the top row, and × appears only i
     h.host.querySelector<HTMLButtonElement>("[data-arrange-grip]")!.click();
   });
   expect(onStartPlacing).toHaveBeenCalledTimes(1);
+
+  // Its tile offers the way to the second window, and there only the way back.
+  const onMoveToWindow = vi.fn();
+  const card = (inSecondWindow: boolean) => (
+    <BestMoves
+      engine={displayEngine}
+      fen={INITIAL_FEN}
+      moves={[]}
+      halfMoves={0}
+      orientation="white"
+      mode="window"
+      inSecondWindow={inSecondWindow}
+      onMoveToWindow={onMoveToWindow}
+      onReturn={onReturn}
+      onStartPlacing={onStartPlacing}
+    />
+  );
+  const move = () =>
+    h.host.querySelector<HTMLButtonElement>('button[aria-label="Board.SecondWindow.Move"]');
+  await h.render(card(false));
+  await act(async () => move()!.click());
+  expect(onMoveToWindow).toHaveBeenCalledTimes(1);
+  await h.render(card(true));
+  expect(move()).toBeNull();
+  expect(h.host.querySelector("[data-arrange-grip]")).toBeNull();
+  expect(h.host.querySelector('button[aria-label="Board.SecondWindow.Return"]')).not.toBeNull();
 });
 
 test("collapse after a prior toggle removes only the toggled id from an explicit array", async () => {

@@ -9,7 +9,9 @@ import {
     assistantAvailableAtom,
 } from "./coachAvailability";
 import { type PersonalStartRequestInput, personalStartRequestAtom } from "./personalCoach";
+import { secondWindowAreasAtom } from "./secondWindow";
 import { selectStripTab } from "./stripTab";
+import { revealInSecondWindow } from "@/secondWindow/reveal";
 
 type Atoms = ReturnType<typeof createStore>;
 
@@ -18,6 +20,8 @@ export type DockFrameInput = {
     dockMode: AssistantDockMode;
     coachUsable: boolean;
     onAnalysisTab: boolean;
+    /** The Coach is in the second window, so the dock never shows it. */
+    coachInWindow: boolean;
 };
 
 export type DockFrameState = {
@@ -31,15 +35,17 @@ export type DockFrameState = {
 /**
  * Derives the shell dock and header button visibility for the current route and mode (C6, C10).
  * On an analysis tab, Coach mode hides the dock and the mode switch while Assistant mode keeps
- * the dock visible without the mode switch.
+ * the dock visible without the mode switch. With the Coach in the second window the same holds on
+ * every page.
  */
 export function deriveDockFrameState(input: DockFrameInput): DockFrameState {
-    const { assistantOpened, dockMode, coachUsable, onAnalysisTab } = input;
+    const { assistantOpened, dockMode, coachUsable, onAnalysisTab, coachInWindow } = input;
+    const coachElsewhere = onAnalysisTab || coachInWindow;
     return {
-        dockVisible: assistantOpened && !(onAnalysisTab && dockMode === "coach"),
-        showModeSwitch: coachUsable && !onAnalysisTab,
+        dockVisible: assistantOpened && !(coachElsewhere && dockMode === "coach"),
+        showModeSwitch: coachUsable && !coachElsewhere,
         assistantButtonOpened: assistantOpened && dockMode === "assistant",
-        personalCoachButtonOpened: assistantOpened && dockMode === "coach" && !onAnalysisTab,
+        personalCoachButtonOpened: assistantOpened && dockMode === "coach" && !coachElsewhere,
         showPersonalCoachButton: coachUsable,
     };
 }
@@ -53,8 +59,9 @@ export function openAssistantDock(store: Atoms): void {
     store.set(assistantPanelOpenAtom, true);
 }
 
-/** Opens the dock in Coach mode (step 4, K5). */
+/** Shows the Coach: in the second window when it is there, otherwise in the dock (step 4, K5). */
 export function openPersonalCoachDock(store: Atoms): void {
+    if (revealInSecondWindow(store, "coach")) return;
     store.set(assistantDockModeAtom, "coach");
     store.set(assistantPanelOpenAtom, true);
 }
@@ -87,6 +94,7 @@ export function toggleAssistantDock(store: Atoms): void {
 
 /**
  * Handles the "Ask the Coach" header button:
+ * - With the Coach in the second window, brings that window forward.
  * - On an analysis tab, reveals the board's Coach strip tab without opening the dock.
  * - Elsewhere, closes the dock if already showing Coach, otherwise opens in Coach mode.
  */
@@ -94,6 +102,7 @@ export function togglePersonalCoachDock(
     store: Atoms,
     context: { onAnalysisTab: boolean; activeTabId: string | null },
 ): void {
+    if (revealInSecondWindow(store, "coach")) return;
     if (context.onAnalysisTab && context.activeTabId) {
         selectStripTab(store, context.activeTabId, "coach");
         return;
@@ -138,6 +147,7 @@ export function useShellDockMode(pathname: string): ShellDockMode {
     const [dockMode, setDockMode] = useAtom(assistantDockModeAtom);
     const coachUsable = useAtomValue(assistantAvailableAtom);
     const currentTab = useAtomValue(currentTabAtom);
+    const coachInWindow = useAtomValue(secondWindowAreasAtom).has("coach");
     const onAnalysisTab = isBoardsPath(pathname) && currentTab?.type === "analysis";
 
     useEffect(() => {
@@ -160,6 +170,7 @@ export function useShellDockMode(pathname: string): ShellDockMode {
         dockMode,
         coachUsable,
         onAnalysisTab,
+        coachInWindow,
     });
 
     return {

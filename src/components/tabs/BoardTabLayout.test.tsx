@@ -64,6 +64,14 @@ vi.mock("react-mosaic-component", () => {
   return { Mosaic };
 });
 
+const secondWindowLifecycle = vi.hoisted(() => ({
+  replaceWindowLayout: vi.fn(),
+  returnFromSecondWindow: vi.fn(),
+}));
+vi.mock("@/secondWindow/load", () => ({
+  loadSecondWindow: async () => secondWindowLifecycle,
+}));
+
 import { createStore as createZustandStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import type { TreeStore, TreeStoreState } from "@/state/store/tree";
@@ -2608,6 +2616,90 @@ describe("second window", () => {
     } finally {
       second.close();
     }
+  });
+
+  test("the notation there leaves no hole here, and its place is back while a position is edited", async () => {
+    await renderAt(1200, true);
+    const slot = await openWindow("bottomRight");
+    expect(JSON.stringify(mosaicTree())).not.toContain("bottomRight");
+    expect(latestContext!.getAreaTarget("bottomRight")).toBe(slot("bottomRight"));
+
+    await act(async () => latestContext!.keepNotationHere(true));
+    expect(JSON.stringify(mosaicTree())).toContain("bottomRight");
+    expect(latestContext!.getAreaTarget("bottomRight")?.id).toBe("bottomRight");
+    await act(async () => latestContext!.keepNotationHere(false));
+    expect(latestContext!.getAreaTarget("bottomRight")).toBe(slot("bottomRight"));
+
+    // Also in a window too narrow for the arrangement, side by side and stacked.
+    await renderAt(700, true);
+    expect(JSON.stringify(mosaicTree())).not.toContain("bottomRight");
+    await renderAt(400, true);
+    expect(container.querySelector('[data-board-slot="bottomRight"]:not([hidden] *)')).toBeNull();
+  });
+
+  test("engines there count here, and switching one to an engine here trades the two", async () => {
+    store.set(enginesMock.atom!, [
+      { id: "e1", name: "One", loaded: true },
+      { id: "e2", name: "Two", loaded: true },
+      { id: "off", name: "Off", loaded: false },
+    ]);
+    const [one, two, off] = ["e1", "e2", "off"].map(engineAreaId);
+    setGameArrangement(placeArea(defaultBoardArrangement(), one, "left", "right"));
+    await renderAt(1400, true);
+    await openWindow({ direction: "row", first: two, second: off });
+    expect([...latestContext!.shownEngineAreas]).toEqual([one]);
+    // An engine that is not loaded keeps its place without counting as shown.
+    expect([...latestContext!.windowAreas]).toEqual([two]);
+    expect(latestContext!.canTakeOutEngine(two)).toBe(false);
+    expect(latestContext!.canTakeOutEngine(off)).toBe(false);
+
+    await act(async () => latestContext!.switchEngine(one, two, true));
+    await vi.waitFor(() =>
+      expect(store.get(secondWindowStateAtom).layout).toEqual({
+        direction: "row",
+        first: one,
+        second: off,
+      }),
+    );
+    expect([...latestContext!.shownEngineAreas]).toEqual([two]);
+    expect([...latestContext!.windowAreas]).toEqual([one]);
+  });
+
+  test("loading the engine that was hidden alone in the window, here, closes the window", async () => {
+    store.set(enginesMock.atom!, [
+      { id: "e1", name: "One", loaded: true },
+      { id: "off", name: "Off", loaded: false },
+    ]);
+    const [one, off] = ["e1", "off"].map(engineAreaId);
+    setGameArrangement(placeArea(defaultBoardArrangement(), one, "left", "right"));
+    await renderAt(1400, true);
+    await openWindow(off);
+    await act(async () => latestContext!.switchEngine(one, off, false));
+    expect(store.get(secondWindowStateAtom).layout).toBeNull();
+    expect(arrangementEngineAreas(getGameArrangement())).toEqual([off]);
+    await vi.waitFor(() =>
+      expect(secondWindowLifecycle.replaceWindowLayout).toHaveBeenCalledExactlyOnceWith(
+        store,
+        null,
+      ),
+    );
+  });
+
+  test("a trade between engines here leaves the window's layout object alone", async () => {
+    store.set(enginesMock.atom!, [
+      { id: "e1", name: "One", loaded: true },
+      { id: "e2", name: "Two", loaded: true },
+    ]);
+    const [one, two] = ["e1", "e2"].map(engineAreaId);
+    setGameArrangement(
+      placeArea(placeArea(defaultBoardArrangement(), one, "left", "right"), two, one, "bottom"),
+    );
+    await renderAt(1600, true);
+    await openWindow({ direction: "row", first: "database", second: "info" });
+    const { layout } = store.get(secondWindowStateAtom);
+    await act(async () => latestContext!.switchEngine(one, two, true));
+    expect(arrangementEngineAreas(getGameArrangement())).toEqual([two, one]);
+    expect(store.get(secondWindowStateAtom).layout).toBe(layout);
   });
 
   test("a layout that cannot be arranged ignores the window", async () => {

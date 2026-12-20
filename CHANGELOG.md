@@ -6,6 +6,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Analysis board
 
+- If you work with two screens, you can now put panels on the second one. "Move to second window" in a panel's title bar, or in the menu at the end of the tabs, moves it to a window of its own: the database, the Coach, an engine, the notation or any other panel. One second window holds as many of them as you like, side by side. Everything stays connected: a move on the board updates the database there, and a click on a database move plays it on the board.
+- The panels come back to their old places with the × in their title bar, or all at once when you close the window. Studio remembers the window and opens it again at the next start. If the second screen is not connected then, the panels are in the main window.
+- The Coach can also be moved from the side panel and stays open in the second window when no game is open. You can drop pictures on it there.
 - You can see the pieces move again when you step through a game. The movement used to lose its start while the rest of the window was still being drawn, so a piece could jump straight to its square. Every movement is now shown in full, and all three speeds of "Piece Animation" are a little slower. If you chose "Slow" because "Normal" was too short to see, try "Normal" again.
 
 ### Coach

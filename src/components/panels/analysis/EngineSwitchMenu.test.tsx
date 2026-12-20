@@ -46,9 +46,19 @@ afterEach(() => h.close());
 
 type Arrangement = ComponentProps<typeof BoardArrangementContext.Provider>["value"];
 
-function Window({ shown }: { shown: ReturnType<typeof engineAreaId>[] }) {
+function Window({
+  shown,
+  inWindow = [],
+}: {
+  shown: ReturnType<typeof engineAreaId>[];
+  inWindow?: ReturnType<typeof engineAreaId>[];
+}) {
   const engines = useAtomValue(enginesAtom) ?? [];
-  const arrangement = { shownEngineAreas: new Set(shown), switchEngine } as unknown as Arrangement;
+  const arrangement = {
+    shownEngineAreas: new Set(shown),
+    windowAreas: new Set(inWindow),
+    switchEngine,
+  } as unknown as Arrangement;
   return (
     <BoardArrangementContext.Provider value={arrangement}>
       <EngineSwitchMenu engine={displayEngine} engines={engines} />
@@ -134,7 +144,11 @@ test("each engine keeps its own settings", async () => {
 
 test("an engine removed while the menu was open changes nothing", async () => {
   await h.store.set(enginesAtom, [displayEngine]);
-  const arrangement = { shownEngineAreas: new Set([from]), switchEngine } as unknown as Arrangement;
+  const arrangement = {
+    shownEngineAreas: new Set([from]),
+    windowAreas: new Set(),
+    switchEngine,
+  } as unknown as Arrangement;
   await h.render(
     <BoardArrangementContext.Provider value={arrangement}>
       <EngineSwitchMenu engine={displayEngine} engines={[displayEngine, cloud]} />
@@ -210,4 +224,11 @@ test("a window closed while the engine loads changes nothing more", async () => 
   await vi.waitFor(() => expect(h.store.get(enginesAtom)?.[1].loaded).toBe(true));
   expect(switchEngine).not.toHaveBeenCalled();
   expect(enabled(displayEngine.id)).toBe(true);
+});
+
+test("an engine with a card in the second window trades places with this one", async () => {
+  await h.store.set(enginesAtom, [displayEngine, cloud]);
+  await h.render(<Window shown={[from]} inWindow={[to]} />);
+  await pick("Lichess Cloud");
+  expect(switchEngine).toHaveBeenCalledExactlyOnceWith(from, to, true);
 });

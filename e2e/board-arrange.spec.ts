@@ -1124,6 +1124,7 @@ test("board-arrange: a narrowed engine card keeps a compact header and stops at 
     await expect(linesFull).toBeVisible();
     await expect(linesCompact).toBeHidden();
     await expect(depthLabel).toBeVisible();
+    await expect(left.getByRole("button", { name: "Move to second window" })).toBeVisible();
     await expectHeaderFits();
 
     // Dragged far past the floor, the card stops at 20rem with the compact header.
@@ -1135,6 +1136,7 @@ test("board-arrange: a narrowed engine card keeps a compact header and stops at 
     await expect(linesFull).toBeHidden();
     await expect(linesCompact).toBeVisible();
     await expect(depthLabel).toBeHidden();
+    await expect(left.getByRole("button", { name: "Move to second window" })).toBeHidden();
     const depth = left.locator('[data-tooltip="Depth 20"]');
     await expect(depth).toBeVisible();
     await expect(depth).toHaveAttribute("aria-description", "Depth 20");

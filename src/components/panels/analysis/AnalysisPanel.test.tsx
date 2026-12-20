@@ -23,6 +23,7 @@ const reorder = vi.hoisted(() => ({
       onMoveUp?: () => void;
       onMoveDown?: () => void;
       canShowAsArea?: boolean;
+      onMoveToWindow?: () => void;
       onShowAsArea?: () => void;
       onDragStart?: (event: any) => void;
       id: number;
@@ -67,8 +68,8 @@ function makeArrangementCtx(
     shownPanelAreas: new Set<PanelAreaId>(),
     shownEngineAreas: new Set<EngineAreaId>(),
     windowAreas: new Set(),
-    moveToWindow: async () => undefined,
     returnFromWindow: vi.fn(async () => undefined),
+    keepNotationHere: vi.fn(),
     getAreaTarget: () => undefined,
     arrangingAvailable: true,
     canTakeOut: () => true,
@@ -258,6 +259,7 @@ test("grip menu disables end move items, hides Show as its own area at cap, and 
   expect(reorder.cards.get("first")!.canMoveUp).toBe(false);
   expect(reorder.cards.get("first")!.canMoveDown).toBe(true);
   expect(reorder.cards.get("first")!.canShowAsArea).toBe(false);
+  expect(reorder.cards.get("first")!.onMoveToWindow).toBeUndefined();
   expect(reorder.cards.get("second")!.canMoveUp).toBe(true);
   expect(reorder.cards.get("second")!.canMoveDown).toBe(false);
 
@@ -265,6 +267,27 @@ test("grip menu disables end move items, hides Show as its own area at cap, and 
   await vi.waitFor(() =>
     expect(h.store.get(enginesAtom)?.map((e) => e.id)).toEqual(["second", "first"]),
   );
+});
+
+test("an engine in the second window leaves the list, and one in the list can go there", async () => {
+  installResizeObserverStub();
+  reorder.reconcile.mockReset().mockResolvedValue(undefined);
+  reorder.cards.clear();
+  h = engineDisplayHarness();
+  await h.store.set(enginesAtom, [
+    { ...displayEngine, id: "first", loaded: true },
+    { ...displayEngine, id: "second", loaded: true },
+  ]);
+  const ctx = makeArrangementCtx({ windowAreas: new Set([engineAreaId("first")]) });
+  await h.render(
+    <BoardArrangementContext.Provider value={ctx}>
+      <TreeStateContext.Provider value={createTreeStore()}>
+        <AnalysisPanel />
+      </TreeStateContext.Provider>
+    </BoardArrangementContext.Provider>,
+  );
+  expect([...reorder.cards.keys()]).toEqual(["second"]);
+  expect(reorder.cards.get("second")!.onMoveToWindow).toBeTypeOf("function");
 });
 
 test("refused routed reorder rolls its presentation back to committed order", async () => {

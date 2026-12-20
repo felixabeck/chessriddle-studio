@@ -371,7 +371,7 @@ test("a picture dropped on the conversation waits in the composer and is sent wi
 
     // Over the empty conversation, well above the composer.
     const box = (await panel.boundingBox())!;
-    const position = { x: box.x + box.width / 2, y: box.y + box.height / 3 };
+    const position = { window: "main", x: box.x + box.width / 2, y: box.y + box.height / 3 };
     const hint = panel.getByTestId("chat-drop-hint");
     await emitTauriEvent({
         event: "pgn-file-drag",
@@ -379,7 +379,7 @@ test("a picture dropped on the conversation waits in the composer and is sent wi
             kind: "enter",
             carriesPgn: false,
             carriesPictures: true,
-            position: { x: 1, y: 1 },
+            position: { window: "main", x: 1, y: 1 },
         },
     });
     await expect(hint).toHaveCount(0);

@@ -47,6 +47,7 @@ import {
   refreshAssistantAvailabilityAtom,
 } from "@/state/coachAvailability";
 import { useShellDockMode } from "@/state/dockMode";
+import { useMoveToSecondWindow } from "@/secondWindow/useMoveToSecondWindow";
 import { AssistantPanelHost } from "@/components/assistant/AssistantPanelHost";
 import { AssistantTurnListener } from "@/components/assistant/AssistantTurnListener";
 import { PersonalCoachTurnListener } from "@/components/assistant/PersonalCoachTurnListener";
@@ -167,6 +168,7 @@ function RootShell() {
     if (coachEnabled) void refreshAssistantAvailability();
   }, [coachEnabled, refreshAssistantAvailability]);
   const jotaiStore = useJotaiStore();
+  const moveToSecondWindow = useMoveToSecondWindow();
   const openPhotoGameDialog = useSetAtom(openPhotoGameDialogAtom);
   // From the menu or shortcut there is no collection to save into: the game starts unsaved.
   const openPhotoGame = useCallback(
@@ -618,7 +620,10 @@ function RootShell() {
         />
         <FolderSwitchDialogHost />
         <Suspense fallback={null}>
-          <SecondWindowHost />
+          <SecondWindowHost
+            coachWithoutBoard={assistantAvailable && !showBoardLayouts}
+            openSettings={openSettings}
+          />
         </Suspense>
         <PhotoGameDialog />
         <AppShell.Header ref={headerRef} inert={headerHidden}>
@@ -646,6 +651,7 @@ function RootShell() {
               onModeChange={setDockMode}
               showModeSwitch={dockFrame.showModeSwitch}
               onClose={closeAssistant}
+              onMoveCoach={() => moveToSecondWindow("coach")}
               createNewTab={newTab}
               openAccounts={openAccounts}
               openEngines={openEngines}

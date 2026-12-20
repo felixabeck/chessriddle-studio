@@ -22,6 +22,8 @@ import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
 import { useTabCommands } from "@/components/tabs/TabCommands";
 import { allEnabledFamily, enableAllFamily, enginesAtom } from "@/state/atoms";
 import { engineAreaId } from "@/state/boardArrangement";
+import { enginesOutsideList } from "@/state/secondWindow";
+import { useMoveToSecondWindow } from "@/secondWindow/useMoveToSecondWindow";
 import { shownLine } from "@/state/store/shownTree";
 import { getPiecesCount, hasCaptures, isOp1, positionFromFen } from "@/utils/chessops";
 import type { Engine } from "@/utils/engines";
@@ -38,6 +40,7 @@ function AnalysisPanel() {
   const {
     shownEngineAreas,
     arrangingAvailable,
+    windowAreas,
     canTakeOutEngine,
     beginDrag,
     consumeSuppressedClick,
@@ -71,10 +74,11 @@ function AnalysisPanel() {
     [engines, optimisticOrder],
   );
 
-  const listedEngines = useMemo(
-    () => loadedEngines.filter((engine) => !shownEngineAreas.has(engineAreaId(engine.id))),
-    [loadedEngines, shownEngineAreas],
-  );
+  const listedEngines = useMemo(() => {
+    const pulledOut = enginesOutsideList({ shownEngineAreas, windowAreas });
+    return loadedEngines.filter((engine) => !pulledOut.has(engineAreaId(engine.id)));
+  }, [loadedEngines, shownEngineAreas, windowAreas]);
+  const moveToWindow = useMoveToSecondWindow();
   const listedIds = useMemo(() => listedEngines.map((engine) => engine.id), [listedEngines]);
 
   const reorderListed = useCallback(
@@ -133,7 +137,7 @@ function AnalysisPanel() {
             <Stack ref={listRef} w="100%" gap="xs">
               {listedEngines.map((engine, listedIndex) => {
                 const area = engineAreaId(engine.id);
-                const canShowAsArea = arrangingAvailable && canTakeOutEngine(area);
+                const canTakeOut = canTakeOutEngine(area);
                 return (
                   <Paper
                     key={engine.id}
@@ -160,8 +164,9 @@ function AnalysisPanel() {
                       canMoveDown={listedIndex < listedEngines.length - 1}
                       onMoveUp={() => reorderListed(listedIndex, listedIndex - 1)}
                       onMoveDown={() => reorderListed(listedIndex, listedIndex + 1)}
-                      canShowAsArea={canShowAsArea}
+                      canShowAsArea={arrangingAvailable && canTakeOut}
                       onShowAsArea={() => startPlacing(area, area)}
+                      onMoveToWindow={canTakeOut ? () => moveToWindow(area) : undefined}
                     />
                   </Paper>
                 );

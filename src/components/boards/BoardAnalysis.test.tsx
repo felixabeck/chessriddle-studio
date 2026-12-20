@@ -79,6 +79,7 @@ installResizeObserverStub();
 
 const mocks = vi.hoisted(() => ({
   notifyUnlessCancelled: vi.fn(),
+  moveToSecondWindow: vi.fn(async () => true),
   writeGame: vi.fn(),
   countPgnGames: vi.fn(),
   parsePGN: vi.fn(),
@@ -308,6 +309,10 @@ vi.mock("lucide-react", async (importOriginal) => ({
 vi.mock("@/components/files/notifyError", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/files/notifyError")>()),
   notifyUnlessCancelled: mocks.notifyUnlessCancelled,
+}));
+
+vi.mock("@/secondWindow/load", () => ({
+  loadSecondWindow: async () => ({ moveToSecondWindow: mocks.moveToSecondWindow }),
 }));
 
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
@@ -823,8 +828,8 @@ describe("BoardAnalysis", () => {
       shownPanelAreas: shownSet,
       shownEngineAreas: new Set<EngineAreaId>(),
       windowAreas: new Set(),
-      moveToWindow: vi.fn(async () => undefined),
       returnFromWindow: vi.fn(async () => undefined),
+      keepNotationHere: vi.fn(),
       getAreaTarget,
       arrangingAvailable: true,
       canTakeOut: (panel) => {
@@ -1110,12 +1115,11 @@ describe("BoardAnalysis", () => {
 
   test("a panel in the second window leaves the strip and the menu, and offers only Return there", async () => {
     const returnFromWindow = vi.fn(async () => undefined);
-    const moveToWindow = vi.fn(async () => undefined);
+    const moveToWindow = mocks.moveToSecondWindow.mockReset().mockResolvedValue(true);
     jotaiStore.set(tabFamily(tabId), "database");
     await renderWithArrangement(["annotate"], undefined, {
       windowAreas: new Set(["database"] as const),
       returnFromWindow,
-      moveToWindow,
     });
     const tabs = () =>
       Array.from(container.querySelectorAll('[role="tab"]'), (heading) => heading.textContent);
@@ -1138,17 +1142,17 @@ describe("BoardAnalysis", () => {
     await act(async () =>
       onBoard.querySelector<HTMLButtonElement>('[aria-label="Board.SecondWindow.Move"]')!.click(),
     );
-    expect(moveToWindow).toHaveBeenLastCalledWith("annotate");
+    expect(moveToWindow).toHaveBeenLastCalledWith(jotaiStore, "annotate");
     const items = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(items.some((item) => item.textContent === "Board.Tabs.Database")).toBe(false);
     await act(async () =>
       items.findLast((item) => item.textContent === "Board.Tabs.Info")!.click(),
     );
-    expect(moveToWindow).toHaveBeenLastCalledWith("info");
+    expect(moveToWindow).toHaveBeenLastCalledWith(jotaiStore, "info");
 
     // The user reads why a panel stayed.
     expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
-    moveToWindow.mockRejectedValueOnce(new Error("no window"));
+    moveToWindow.mockResolvedValueOnce(false);
     await act(async () =>
       onBoard.querySelector<HTMLButtonElement>('[aria-label="Board.SecondWindow.Move"]')!.click(),
     );

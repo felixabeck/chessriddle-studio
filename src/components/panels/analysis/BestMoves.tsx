@@ -57,6 +57,7 @@ import { EngineSwitchMenu } from "./EngineSwitchMenu";
 import LinesSlider, { LINE_COUNT_OPTIONS, LinesSelect } from "./LinesSlider";
 import { ThreatBadge } from "./ThreatBadge";
 import { engineFailureMessage } from "./engineFailure";
+import { MoveToWindowAction } from "@/components/boards/MoveToWindowAction";
 import { useDisplayedEngineLines } from "./useDisplayedEngineLines";
 import { useTabEngineSettings } from "./useTabEngineSettings";
 
@@ -79,7 +80,11 @@ interface BestMovesProps {
   onMoveDown?: () => void;
   canShowAsArea?: boolean;
   onShowAsArea?: () => void;
-  /** Window mode: click grip starts placing; × returns to the Engines panel. */
+  /** Moves the card to the second window, from the list or from its tile. */
+  onMoveToWindow?: () => void;
+  /** Window mode: the card is in the second window, which has no arranging. */
+  inSecondWindow?: boolean;
+  /** Window mode: click grip starts placing; × returns to the Engines panel, or to the main window. */
   onStartPlacing?: () => void;
   onReturn?: () => void;
 }
@@ -99,6 +104,8 @@ function BestMovesComponent({
   onMoveDown,
   canShowAsArea = false,
   onShowAsArea,
+  onMoveToWindow,
+  inSecondWindow = false,
   onStartPlacing,
   onReturn,
 }: BestMovesProps) {
@@ -168,6 +175,7 @@ function BestMovesComponent({
   };
   const engineArea = engineAreaId(engine.id);
   const isWindow = mode === "window";
+  const arrangeable = isWindow && !inSecondWindow;
   const showLoading = loading && settings.enabled && !isGameOver && !error;
   const hasVariations = !isGameOver && Boolean(engineVariations && engineVariations.length > 0);
   // ChessDB looks positions up instead of searching them, so its lines carry no depth.
@@ -226,10 +234,10 @@ function BestMovesComponent({
             <EngineSwitchMenu engine={engine} engines={engines} />
           ) : undefined
         }
-        arrangeable={isWindow}
-        onDragStart={isWindow ? onDragStart : undefined}
-        onSuppressClick={isWindow ? onSuppressClick : undefined}
-        onStartPlacing={isWindow ? onStartPlacing : undefined}
+        arrangeable={arrangeable}
+        onDragStart={arrangeable ? onDragStart : undefined}
+        onSuppressClick={arrangeable ? onSuppressClick : undefined}
+        onStartPlacing={arrangeable ? onStartPlacing : undefined}
         className={isWindow ? `${classes.header} ${classes.windowHeader}` : classes.header}
         leading={
           <>
@@ -259,6 +267,9 @@ function BestMovesComponent({
                     <Menu.Item onClick={onShowAsArea}>
                       {t("Board.Analysis.ShowAsOwnArea")}
                     </Menu.Item>
+                  )}
+                  {onMoveToWindow && (
+                    <Menu.Item onClick={onMoveToWindow}>{t("Board.SecondWindow.Move")}</Menu.Item>
                   )}
                 </Menu.Dropdown>
               </Menu>
@@ -339,9 +350,16 @@ function BestMovesComponent({
             >
               <ChevronDown size="0.875rem" />
             </IconAction>
+            {arrangeable && onMoveToWindow && (
+              <Box className={classes.moveToWindow}>
+                <MoveToWindowAction onClick={onMoveToWindow} />
+              </Box>
+            )}
             {isWindow && onReturn && (
               <IconAction
-                label={t("Board.Area.ReturnToEngines")}
+                label={
+                  inSecondWindow ? t("Board.SecondWindow.Return") : t("Board.Area.ReturnToEngines")
+                }
                 size="sm"
                 variant="subtle"
                 onClick={onReturn}
@@ -518,6 +536,8 @@ export default memo(BestMovesComponent, (prev, next) => {
     prev.onMoveUp === next.onMoveUp &&
     prev.onMoveDown === next.onMoveDown &&
     prev.onShowAsArea === next.onShowAsArea &&
+    prev.onMoveToWindow === next.onMoveToWindow &&
+    prev.inSecondWindow === next.inSecondWindow &&
     prev.onStartPlacing === next.onStartPlacing &&
     prev.onReturn === next.onReturn
   );

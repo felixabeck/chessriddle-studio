@@ -41,7 +41,7 @@ vi.mock("@/platform/tauri", async (original) => {
 const drop = (id: number): PgnFileDrag => ({
   kind: "drop",
   drop: id,
-  position: { x: 0, y: 0 },
+  position: { window: "main", x: 0, y: 0 },
   files: [],
   skipped: 1,
   failed: 0,

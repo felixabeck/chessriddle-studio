@@ -7505,7 +7505,7 @@ test("Personal Coach: a picture attached to a question is sent with that questio
     // A picture dragged over the start screen shows that it can be dropped there.
     await expect(panel.getByTestId("personal-coach-empty")).toBeVisible();
     const box = (await panel.boundingBox())!;
-    const position = { x: box.x + box.width / 2, y: box.y + box.height / 3 };
+    const position = { window: "main", x: box.x + box.width / 2, y: box.y + box.height / 3 };
     await emitTauriEvent({
         event: "pgn-file-drag",
         payload: { kind: "enter", carriesPgn: false, carriesPictures: true, position },

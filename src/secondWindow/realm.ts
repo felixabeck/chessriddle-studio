@@ -12,6 +12,8 @@
  * - lets `instanceof` against the main window's DOM classes accept the second window's objects.
  */
 
+import type { DropWindow } from "@/bindings";
+
 /** Input a user gives in a window. Lifecycle events (`pagehide`, `resize`, ...) stay apart. */
 const MIRRORED_EVENT = /^(key|pointer|mouse|touch|drag|composition)|^(gotpointer|lostpointer)/;
 const MIRRORED_EVENTS = new Set([
@@ -249,6 +251,11 @@ export function setAttachedView(view: DomView | null): void {
 /** The document the user works in: the second window's while that window has the focus. */
 export function focusedDocument(): Document {
     return attached?.document.hasFocus() ? attached.document : document;
+}
+
+/** The document of the window an operating-system drag is over; none once that window is gone. */
+export function dropDocument(window: DropWindow): Document | undefined {
+    return window === "main" ? document : attached?.document;
 }
 
 /** Every open document of the app, the main window's first. */

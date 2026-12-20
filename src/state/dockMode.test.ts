@@ -16,10 +16,12 @@ import {
     openAssistantDock,
     type ShellDockMode,
     toggleAssistantDock,
+    openPersonalCoachDock,
     togglePersonalCoachDock,
     useShellDockMode,
 } from "./dockMode";
 import { personalCoachNoticeAcceptedAtom } from "./personalCoach";
+import { secondWindowStateAtom, secondWindowViewAtom } from "./secondWindow";
 import type { Tab } from "./workspaceTypes";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -27,12 +29,14 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const mocks = vi.hoisted(() => ({
     coachAvailable: vi.fn(),
     coachConnectionHandles: vi.fn(),
+    focusSecondWindow: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/platform/tauri", () => ({
     tauri: {
         coachAvailable: mocks.coachAvailable,
         coachConnectionHandles: mocks.coachConnectionHandles,
+        focusSecondWindow: mocks.focusSecondWindow,
     },
 }));
 
@@ -54,6 +58,33 @@ async function makeReadyStore() {
 }
 
 describe("dockMode (C6, C10)", () => {
+    test("the Coach in the second window is shown there and never in the dock", async () => {
+        const store = await makeReadyStore();
+        store.set(secondWindowStateAtom, { version: 1, layout: "coach", screen: null });
+        store.set(secondWindowViewAtom, {
+            window,
+            root: document.body,
+            portalRoot: document.body,
+            slot: () => document.createElement("div"),
+        });
+        togglePersonalCoachDock(store, { onAnalysisTab: false, activeTabId: null });
+        openPersonalCoachDock(store);
+        expect(mocks.focusSecondWindow).toHaveBeenCalledTimes(2);
+        expect(store.get(assistantPanelOpenAtom)).toBe(false);
+        const dock = { assistantOpened: true, coachUsable: true, onAnalysisTab: false };
+        expect(
+            deriveDockFrameState({ ...dock, dockMode: "coach", coachInWindow: true }),
+        ).toMatchObject({
+            dockVisible: false,
+            showModeSwitch: false,
+            personalCoachButtonOpened: false,
+        });
+        expect(
+            deriveDockFrameState({ ...dock, dockMode: "assistant", coachInWindow: true })
+                .dockVisible,
+        ).toBe(true);
+    });
+
     test("header buttons from closed, showing Coach, and showing Assistant", async () => {
         const store = await makeReadyStore();
         const offAnalysis = { onAnalysisTab: false, activeTabId: null };
@@ -116,6 +147,7 @@ describe("dockMode (C6, C10)", () => {
                 dockMode: store.get(assistantDockModeAtom),
                 coachUsable: store.get(assistantAvailableAtom),
                 onAnalysisTab: true,
+                coachInWindow: false,
             }).dockVisible,
         ).toBe(false);
 
@@ -127,6 +159,7 @@ describe("dockMode (C6, C10)", () => {
                 dockMode: store.get(assistantDockModeAtom),
                 coachUsable: store.get(assistantAvailableAtom),
                 onAnalysisTab: true,
+                coachInWindow: false,
             }),
         ).toMatchObject({
             dockVisible: true,
@@ -156,6 +189,7 @@ describe("dockMode (C6, C10)", () => {
                 dockMode: "coach",
                 coachUsable: true,
                 onAnalysisTab: false,
+                coachInWindow: false,
             }),
         ).toEqual({
             dockVisible: true,
@@ -172,6 +206,7 @@ describe("dockMode (C6, C10)", () => {
                 dockMode: "coach",
                 coachUsable: true,
                 onAnalysisTab: true,
+                coachInWindow: false,
             }),
         ).toEqual({
             dockVisible: false,
@@ -188,6 +223,7 @@ describe("dockMode (C6, C10)", () => {
                 dockMode: "assistant",
                 coachUsable: true,
                 onAnalysisTab: true,
+                coachInWindow: false,
             }),
         ).toEqual({
             dockVisible: true,
@@ -204,6 +240,7 @@ describe("dockMode (C6, C10)", () => {
                 dockMode: "assistant",
                 coachUsable: false,
                 onAnalysisTab: false,
+                coachInWindow: false,
             }),
         ).toEqual({
             dockVisible: true,

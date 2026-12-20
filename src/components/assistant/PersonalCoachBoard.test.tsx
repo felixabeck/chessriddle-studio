@@ -359,7 +359,9 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
     // No composer to show a dropped picture in, so none is taken.
     const body = el.querySelector('[data-testid="personal-coach-body"]');
     expect(body).not.toBeNull();
-    expect(photoDropConsumer({ drop: "d", position: { x: 0, y: 0 } }, () => body)).toBeNull();
+    expect(
+      photoDropConsumer({ drop: "d", position: { window: "main", x: 0, y: 0 } }, () => body),
+    ).toBeNull();
     await click(
       Array.from(el.querySelectorAll("button")).find(
         (b) => b.textContent === translations["Coach.OpenEngines"],

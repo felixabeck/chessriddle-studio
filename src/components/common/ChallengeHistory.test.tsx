@@ -6,6 +6,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import ChallengeHistory from "./ChallengeHistory";
 
 vi.mock("@/state/atoms", () => ({ hidePuzzleRatingAtom: "hideRating" }));
+vi.mock("@/state/secondWindow", () => ({ secondWindowViewAtom: "secondWindowView" }));
 vi.mock("jotai", () => ({ useAtomValue: () => false }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 

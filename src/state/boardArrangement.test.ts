@@ -1691,13 +1691,25 @@ describe("switchEngineArea", () => {
     });
 
     test("an engine that kept a hidden place leaves it, so only one window stays", () => {
-        const next = switchEngineArea(tree(a, b), a, b, false);
+        const next = switchEngineArea(tree(a, b), a, b, false)!;
         expect(arrangementLeaves(next)).toEqual(["left", b, "topRight"]);
     });
 
-    test("nothing changes for the same engine or a window that is gone", () => {
+    test("nothing changes for the same engine", () => {
         const arrangement = tree(a, b);
         expect(switchEngineArea(arrangement, a, a, true)).toBe(arrangement);
-        expect(switchEngineArea(arrangement, c, b, true)).toBe(arrangement);
+    });
+
+    test("engines in the second window count towards the limit and are not taken out twice", () => {
+        const board = tree(a, b);
+        const free = engineAreaId("free");
+        expect(canTakeOutEngine(board, free, new Set([c]))).toBe(true);
+        expect(canTakeOutEngine(board, c, new Set([c]))).toBe(false);
+        // The same engine on the board and in the second window is one.
+        expect(canTakeOutEngine(board, free, new Set([a, c]))).toBe(true);
+        const full = new Set([c, engineAreaId("d")]);
+        expect(canTakeOutEngine(board, free, full)).toBe(false);
+        expect(placeArea(board, free, "left", "right", full)).toBe(board);
+        expect(placeArea(board, free, "left", "right")).not.toBe(board);
     });
 });

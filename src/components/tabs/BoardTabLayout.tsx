@@ -22,6 +22,7 @@ import {
   arrangementEngineAreas,
   arrangementLeaves,
   arrangementPanelAreas,
+  engineAreaId,
   BASE_AREA_IDS,
   BOARD_AREA_IDS,
   type BoardAreaId,
@@ -41,7 +42,6 @@ import {
   returnEngineArea,
   returnPanelArea,
   shownArrangement,
-  switchEngineArea,
 } from "@/state/boardArrangement";
 import { enginesAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coach";
@@ -60,10 +60,13 @@ import {
 } from "@/state/paneLayout";
 import {
   secondWindowAreasAtom,
+  secondWindowStateAtom,
+  switchEngineCards,
   secondWindowViewAtom,
   type WindowAreaId,
 } from "@/state/secondWindow";
-import { createLazyModuleLoader } from "@/utils/lazyModule";
+import { normalizeError, warnSafely } from "@/platform/errors";
+import { loadSecondWindow } from "@/secondWindow/load";
 import { createAreaTarget, TargetHost } from "./areaTargets";
 import BoardArrangeOverlay from "./BoardArrangeOverlay";
 import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
@@ -78,9 +81,6 @@ const EMPTY_PANEL_SET: ReadonlySet<PanelAreaId> = new Set();
 const EMPTY_ENGINE_SET: ReadonlySet<EngineAreaId> = new Set();
 const EMPTY_WINDOW_SET: ReadonlySet<WindowAreaId> = new Set();
 
-// Rarely needed, so the board does not carry it.
-const loadSecondWindow = createLazyModuleLoader(() => import("@/secondWindow/lifecycle"));
-
 export interface BoardArrangementContextValue {
   /** Panel areas currently shown as their own tiles on the board. */
   shownPanelAreas: ReadonlySet<PanelAreaId>;
@@ -88,17 +88,17 @@ export interface BoardArrangementContextValue {
   shownEngineAreas: ReadonlySet<EngineAreaId>;
   /** Areas shown in the second window instead of on the board or in the tab strip. */
   windowAreas: ReadonlySet<WindowAreaId>;
-  /** Shows `area` in the second window; rejects when no window could be opened. */
-  moveToWindow: (area: WindowAreaId) => Promise<void>;
   /** Brings `area` back from the second window to its place here. */
   returnFromWindow: (area: WindowAreaId) => Promise<void>;
+  /** Keeps the notation's place on the board, for what else is drawn there. */
+  keepNotationHere: (kept: boolean) => void;
   /** Portal destination element for `area`: the second window's, or the one this mount owns. */
   getAreaTarget: (area: BoardAreaId) => HTMLElement | undefined;
   /** Whether the analysis board's own arrangement is currently displayed and arrangeable. */
   arrangingAvailable: boolean;
   /** Whether `panel` is in the strip and can be taken out without breaking the strip rule. */
   canTakeOut: (panel: PanelAreaId) => boolean;
-  /** Whether `area` is an engine not yet in the arrangement and below the engine window cap. */
+  /** Whether `area` is in the Engines list and the cards on the board and in the second window leave room. */
   canTakeOutEngine: (area: EngineAreaId) => boolean;
   /** Returns a panel area back to the tab strip. */
   returnPanel: (panel: PanelAreaId) => void;
@@ -130,8 +130,8 @@ export const BoardArrangementContext = createContext<BoardArrangementContextValu
   shownPanelAreas: EMPTY_PANEL_SET,
   shownEngineAreas: EMPTY_ENGINE_SET,
   windowAreas: EMPTY_WINDOW_SET,
-  moveToWindow: () => Promise.resolve(),
   returnFromWindow: () => Promise.resolve(),
+  keepNotationHere: () => undefined,
   getAreaTarget: () => undefined,
   arrangingAvailable: false,
   canTakeOut: () => false,
@@ -191,7 +191,20 @@ export default function BoardTabLayout({
   const atoms = useAtomStore();
   const windowView = useAtomValue(secondWindowViewAtom);
   const openWindowAreas = useAtomValue(secondWindowAreasAtom);
-  const windowAreas = arrangeable ? openWindowAreas : EMPTY_WINDOW_SET;
+  const [notationKept, setNotationKept] = useState(false);
+  // For the rules of taking out: an engine that is switched off keeps its place, so it counts.
+  const takenToWindow = arrangeable ? openWindowAreas : EMPTY_WINDOW_SET;
+  const windowAreas = useMemo<ReadonlySet<WindowAreaId>>(() => {
+    if (!arrangeable) return EMPTY_WINDOW_SET;
+    // An engine that is not loaded has no card, and the notation's place here may be needed.
+    return new Set(
+      [...openWindowAreas].filter((area) => {
+        if (area === "bottomRight") return !notationKept;
+        if (!isEngineArea(area)) return true;
+        return engines?.some((engine) => engine.loaded && engineAreaId(engine.id) === area);
+      }),
+    );
+  }, [arrangeable, openWindowAreas, engines, notationKept]);
   const { ref, width, height } = useMeasuredElementSize();
   const rootFont = useRootFontPx();
   const returnListenerRef = useRef<((panel: PanelAreaId) => void) | null>(null);
@@ -256,7 +269,8 @@ export default function BoardTabLayout({
     [storedArrangement, hiddenAreas],
   );
 
-  const [notationHidden, setNotationHidden] = useState(false);
+  const [notationHiddenHere, setNotationHidden] = useState(false);
+  const notationHidden = notationHiddenHere || windowAreas.has("bottomRight");
   const displayedWindowsNode = useMemo(
     () =>
       notationHidden && windowsState.currentNode
@@ -357,16 +371,6 @@ export default function BoardTabLayout({
     [setStoredArrangement],
   );
 
-  const moveToWindow = useCallback(
-    async (area: WindowAreaId) => {
-      const { moveToSecondWindow } = await loadSecondWindow();
-      if (!(await moveToSecondWindow(atoms, area))) {
-        throw new Error("the system opened no second window");
-      }
-    },
-    [atoms],
-  );
-
   const returnFromWindow = useCallback(
     async (area: WindowAreaId) => {
       const { returnFromSecondWindow } = await loadSecondWindow();
@@ -388,19 +392,19 @@ export default function BoardTabLayout({
 
   const handlePlace = useCallback(
     (area: BoardAreaId, target: BoardAreaId, side: PlacementSide) => {
-      setStoredArrangement((stored) => placeArea(stored, area, target, side));
+      setStoredArrangement((stored) => placeArea(stored, area, target, side, takenToWindow));
     },
-    [setStoredArrangement],
+    [setStoredArrangement, takenToWindow],
   );
 
   const canTakeOut = useCallback(
-    (panel: PanelAreaId) => canTakeOutPanel(storedArrangement, panel, windowAreas),
-    [storedArrangement, windowAreas],
+    (panel: PanelAreaId) => canTakeOutPanel(storedArrangement, panel, takenToWindow),
+    [storedArrangement, takenToWindow],
   );
 
   const canTakeOutEngineHere = useCallback(
-    (area: EngineAreaId) => canTakeOutEngine(storedArrangement, area),
-    [storedArrangement],
+    (area: EngineAreaId) => canTakeOutEngine(storedArrangement, area, takenToWindow),
+    [storedArrangement, takenToWindow],
   );
 
   const arranging = useBoardArranging({
@@ -410,6 +414,7 @@ export default function BoardTabLayout({
     storedArrangement,
     displayedArrangement,
     hiddenAreas,
+    windowAreas: takenToWindow,
     width,
     rootFont,
     onPlace: handlePlace,
@@ -428,10 +433,22 @@ export default function BoardTabLayout({
 
   const switchEngine = useCallback(
     (from: EngineAreaId, to: EngineAreaId, toIsShown: boolean) => {
-      scheduleEngineSwitchFocus(to);
-      setStoredArrangement((stored) => switchEngineArea(stored, from, to, toIsShown));
+      const { layout } = atoms.get(secondWindowStateAtom);
+      const next = switchEngineCards(storedArrangement, layout, from, to, toIsShown);
+      if (next.board !== storedArrangement) {
+        scheduleEngineSwitchFocus(to);
+        setStoredArrangement(next.board);
+      }
+      if (next.layout === layout) return;
+      atoms.set(secondWindowStateAtom, (state) => ({ ...state, layout: next.layout }));
+      if (next.layout !== null) return;
+      // Its only area was the hidden place of the engine that now has a card here.
+      loadSecondWindow().then(
+        ({ replaceWindowLayout }) => replaceWindowLayout(atoms, null),
+        (error: unknown) => warnSafely(`Second window: ${normalizeError(error).message}`),
+      );
     },
-    [scheduleEngineSwitchFocus, setStoredArrangement],
+    [atoms, storedArrangement, scheduleEngineSwitchFocus, setStoredArrangement],
   );
 
   const resolveEngineName = useCallback(
@@ -455,8 +472,8 @@ export default function BoardTabLayout({
       shownPanelAreas,
       shownEngineAreas,
       windowAreas,
-      moveToWindow,
       returnFromWindow,
+      keepNotationHere: setNotationKept,
       getAreaTarget,
       arrangingAvailable: useArrangement,
       canTakeOut,
@@ -475,7 +492,6 @@ export default function BoardTabLayout({
       shownPanelAreas,
       shownEngineAreas,
       windowAreas,
-      moveToWindow,
       returnFromWindow,
       getAreaTarget,
       useArrangement,

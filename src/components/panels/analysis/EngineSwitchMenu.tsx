@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { fitMenuToWindow } from "@/components/common/menuFit";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
 import { engineAreaId } from "@/state/boardArrangement";
+import { enginesOutsideList } from "@/state/secondWindow";
 import type { Engine } from "@/utils/engines";
 import { EngineListIcon } from "./EngineListIcon";
 import classes from "./EngineSwitchMenu.module.css";
@@ -16,7 +17,7 @@ const FIT_TO_WINDOW = fitMenuToWindow("24rem");
 export function EngineSwitchMenu({ engine, engines }: { engine: Engine; engines: Engine[] }) {
   const { t } = useTranslation();
   const switchTo = useEngineSwitch(engine.id);
-  const { shownEngineAreas } = useContext(BoardArrangementContext);
+  const { shownEngineAreas, windowAreas } = useContext(BoardArrangementContext);
   // When two windows trade places this button lives on in the other place, where the menu would
   // take focus back from the window that now stands here.
   const [returnFocus, setReturnFocus] = useState(true);
@@ -55,7 +56,9 @@ export function EngineSwitchMenu({ engine, engines }: { engine: Engine; engines:
             }
             rightSection={item.id === engine.id && <Check size="0.875rem" aria-hidden />}
             onClick={() => {
-              const trades = item.id !== engine.id && shownEngineAreas.has(engineAreaId(item.id));
+              const trades =
+                item.id !== engine.id &&
+                enginesOutsideList({ shownEngineAreas, windowAreas }).has(engineAreaId(item.id));
               setReturnFocus(!trades);
               void switchTo(item.id);
             }}

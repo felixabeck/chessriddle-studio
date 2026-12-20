@@ -299,7 +299,7 @@ function emitPgnDrag(page: Page, payload: PgnFileDrag) {
 async function centreOf(target: Locator) {
     await target.scrollIntoViewIfNeeded();
     const box = (await target.boundingBox())!;
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    return { window: "main" as const, x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 /** As the native side reports a drop: the release at once, then the granted files. */
@@ -327,7 +327,7 @@ test("library-drag: an os drop drag highlights a database row and its drop adds 
         kind: "enter",
         carriesPgn: true,
         carriesPictures: false,
-        position: { x: 0, y: 0 },
+        position: { window: "main", x: 0, y: 0 },
     });
     await expect(databaseRow).not.toHaveAttribute("data-drop-highlight");
     await emitPgnDrag(page, { kind: "over", position });

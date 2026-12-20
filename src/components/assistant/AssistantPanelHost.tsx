@@ -1,6 +1,6 @@
 import cx from "clsx";
 import { useAtom } from "jotai";
-import { X } from "lucide-react";
+import { SquareArrowOutUpRight, X } from "lucide-react";
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
@@ -38,6 +38,7 @@ function DockedAssistantPanel({
   onModeChange,
   showModeSwitch,
   onClose,
+  onMoveCoach,
   createNewTab,
   openAccounts,
   openEngines,
@@ -49,6 +50,7 @@ function DockedAssistantPanel({
   onModeChange?: (next: AssistantDockMode) => void;
   showModeSwitch: boolean;
   onClose: () => void;
+  onMoveCoach?: () => void;
   loadPanel: AssistantPanelLoader;
   loadPersonalCoachPanel: PersonalCoachPanelLoader;
 }) {
@@ -160,9 +162,16 @@ function DockedAssistantPanel({
         ) : (
           <h2 className={classes.title}>{panelTitle}</h2>
         )}
-        <IconAction label={closeLabel} variant="subtle" onClick={onClose}>
-          <X size="1rem" />
-        </IconAction>
+        <div className={classes.titleActions}>
+          {isCoach && onMoveCoach && (
+            <IconAction label={t("Board.SecondWindow.Move")} variant="subtle" onClick={onMoveCoach}>
+              <SquareArrowOutUpRight size="1rem" />
+            </IconAction>
+          )}
+          <IconAction label={closeLabel} variant="subtle" onClick={onClose}>
+            <X size="1rem" />
+          </IconAction>
+        </div>
       </div>
       <div className={classes.body}>
         {isCoach ? (
@@ -204,6 +213,7 @@ export function AssistantPanelHost({
   onModeChange,
   showModeSwitch = false,
   onClose,
+  onMoveCoach,
   createNewTab,
   openAccounts,
   openEngines,
@@ -216,6 +226,8 @@ export function AssistantPanelHost({
   onModeChange?: (next: AssistantDockMode) => void;
   showModeSwitch?: boolean;
   onClose: () => void;
+  /** Moves the Coach to the second window. */
+  onMoveCoach?: () => void;
   loadPanel?: AssistantPanelLoader;
   loadPersonalCoachPanel?: PersonalCoachPanelLoader;
 }) {
@@ -226,6 +238,7 @@ export function AssistantPanelHost({
       onModeChange={onModeChange}
       showModeSwitch={showModeSwitch}
       onClose={onClose}
+      onMoveCoach={onMoveCoach}
       createNewTab={createNewTab}
       openAccounts={openAccounts}
       openEngines={openEngines}

@@ -1,9 +1,11 @@
 import { act, useRef } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@/platform/tauri", () => ({ tauriSubscriptions: {} }));
 
+import { openSecondDocument } from "@/tests/secondDocument";
 import {
   type PhotoDropHandler,
   photoDropConsumer,
@@ -27,7 +29,7 @@ function Importer({ onDrop }: { onDrop: PhotoDropHandler }) {
   return null;
 }
 
-const drop = { drop: "d-1", position: { x: 10, y: 20 } };
+const drop = { drop: "d-1", position: { window: "main", x: 10, y: 20 } } as const;
 
 let host: HTMLDivElement;
 let root: Root;
@@ -73,6 +75,33 @@ describe("photo drop routing: exactly one consumer per drop", () => {
     expect(photoDropZoneAt(drop.position, () => inner())).toBeNull();
     act(() => root.render(<Zone onDrop={zoneDrop} />));
     expect(photoDropConsumer(drop, () => inner())).toBe(zoneDrop);
+  });
+
+  test("a drop on the second window goes to the zone there, never to the import here", () => {
+    const second = openSecondDocument();
+    const zoneDrop = vi.fn();
+    const importDrop = vi.fn();
+    const there = { drop: "d-2", position: { window: "second", x: 10, y: 20 } } as const;
+    try {
+      act(() =>
+        root.render(
+          <>
+            {createPortal(<Zone onDrop={zoneDrop} />, second.page.body)}
+            <Importer onDrop={importDrop} />
+          </>,
+        ),
+      );
+      const target = second.page.querySelector('[data-testid="inner"]');
+      second.page.elementFromPoint = (x, y) => (x === 10 && y === 20 ? target : null);
+      expect(photoDropConsumer(there)).toBe(zoneDrop);
+      expect(photoDropZoneAt(there.position)).toBe(target!.parentElement);
+      second.page.elementFromPoint = () => second.page.body;
+      expect(photoDropConsumer(there)).toBeNull();
+    } finally {
+      act(() => root.render(<></>));
+      second.close();
+    }
+    expect(photoDropConsumer(there)).toBeNull();
   });
 
   test("an unmounted zone takes nothing", () => {

@@ -30,7 +30,8 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
 use uuid::Uuid;
 
-use crate::pgn_drop::{drag_css_position, PgnFileDragPosition};
+use crate::pgn_drop::{drag_css_position, DropWindow, PgnFileDragPosition};
+use crate::window_cloak::MAIN_WINDOW_LABEL;
 
 use super::{
     coach,
@@ -92,7 +93,8 @@ pub(crate) struct ScoresheetPhotoBatch {
     pub failed: u32,
 }
 
-/// Sent to the window a drop with photo or PDF files landed on. `position` is where it was
+/// Sent to the main window, whose renderer also owns what the second window shows, when photo or PDF
+/// files are dropped on either. `position` is where it was
 /// released, in CSS pixels from the webview's top-left corner (the PGN drop's conversion), so the
 /// renderer hands the drop to the one consumer under that point.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, Event)]
@@ -537,8 +539,8 @@ where
 }
 
 /// Handles native window `DragDrop` events next to `native_databases::handle_drop`.
-/// Grants up to 4 photo or PDF paths at drop time, stores only the grants in the window's slot,
-/// and emits `ScoresheetPhotosDropped` to that window.
+/// Grants up to 4 photo or PDF paths at drop time, stores only the grants in the main
+/// window's slot, and emits `ScoresheetPhotosDropped` to it, also for a drop on the second window.
 pub(crate) fn handle_drop<R: tauri::Runtime>(
     window: &tauri::Window<R>,
     event: &tauri::DragDropEvent,
@@ -554,6 +556,9 @@ fn handle_drop_with<R: tauri::Runtime>(
     let tauri::DragDropEvent::Drop { paths, position } = event else {
         return Ok(());
     };
+    let Some(over) = DropWindow::of(window.label()) else {
+        return Ok(());
+    };
     let Some(state) = window.app_handle().try_state::<crate::AppState>() else {
         return Ok(());
     };
@@ -563,16 +568,16 @@ fn handle_drop_with<R: tauri::Runtime>(
     let Some(drop_id) = stage_dropped_paths(
         &coach_state.dropped_photos,
         &state.pgn_path_authority,
-        window.label(),
+        MAIN_WINDOW_LABEL,
         paths,
     ) else {
         return Ok(());
     };
     ScoresheetPhotosDropped {
         drop: drop_id,
-        position: drag_css_position(position, scale_factor()),
+        position: drag_css_position(over, position, scale_factor()),
     }
-    .emit_to(window, window.label())
+    .emit_to(window, MAIN_WINDOW_LABEL)
 }
 
 /// Whether a chat's question takes this file as a picture.
@@ -1891,12 +1896,64 @@ pub(super) mod tests {
         )?;
 
         let expected = if cfg!(windows) {
-            PgnFileDragPosition { x: 15.0, y: 20.0 }
+            PgnFileDragPosition {
+                window: DropWindow::Main,
+                x: 15.0,
+                y: 20.0,
+            }
         } else {
-            PgnFileDragPosition { x: 30.0, y: 40.0 }
+            PgnFileDragPosition {
+                window: DropWindow::Main,
+                x: 30.0,
+                y: 40.0,
+            }
         };
         assert_eq!(*positions.lock().unwrap(), vec![expected]);
         window.unlisten(listener);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_picture_dropped_on_the_second_window_is_taken_by_the_main_one(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use std::sync::mpsc;
+
+        let (dir, authority) = make_test_authority();
+        let img = dir.path().join("shot.jpg");
+        std::fs::write(&img, make_rgb_jpeg(24, 24, [10, 80, 160]))?;
+        let (state, _cred_dir) = coach_state_with(authority);
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(ScoresheetPhotosDropped))
+            .mount_events(&app);
+        app.manage(state);
+        let main = tauri::WebviewWindowBuilder::new(&app, MAIN_WINDOW_LABEL, Default::default())
+            .build()?;
+        let second = tauri::WebviewWindowBuilder::new(
+            &app,
+            crate::second_window::SECOND_WINDOW_LABEL,
+            Default::default(),
+        )
+        .build()?;
+        let (sender, events) = mpsc::channel();
+        ScoresheetPhotosDropped::listen(&main, move |event| {
+            let _ = sender.send(event.payload);
+        });
+        handle_drop_with(
+            &second.as_ref().window(),
+            &tauri::DragDropEvent::Drop {
+                paths: vec![img],
+                position: tauri::PhysicalPosition::new(30.0, 40.0),
+            },
+            || Ok(1.0),
+        )?;
+        let dropped = events.recv_timeout(std::time::Duration::from_secs(10))?;
+        assert_eq!(dropped.position.window, DropWindow::Second);
+        let state = app.state::<crate::AppState>();
+        let batch = take_dropped_chat_pictures(dropped.drop, MAIN_WINDOW_LABEL, &state)
+            .await
+            .expect("the main window takes it");
+        assert_eq!(batch.photos.len(), 1);
         Ok(())
     }
 

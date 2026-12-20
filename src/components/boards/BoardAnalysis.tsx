@@ -32,6 +32,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -64,8 +65,10 @@ import {
   type PanelAreaId,
 } from "@/state/boardArrangement";
 import type { Engine } from "@/utils/engines";
-import type { WindowAreaId } from "@/state/secondWindow";
+import { enginesOutsideList, type WindowAreaId } from "@/state/secondWindow";
+import { MoveToWindowAction } from "./MoveToWindowAction";
 import SecondWindowScope from "@/secondWindow/SecondWindowScope";
+import { useMoveToSecondWindow } from "@/secondWindow/useMoveToSecondWindow";
 import { selectStripTab } from "@/state/stripTab";
 import { resolveBoardLayoutKind } from "@/state/boardLayoutKind";
 import type { BoardLayoutKind } from "@/state/layoutPresets";
@@ -201,12 +204,16 @@ function FilePositionIndexSync() {
 /** A pulled-out engine window: one plain bordered tile whose scrolling body hosts `BestMoves`. */
 function EngineWindowCard({
   engine,
+  inSecondWindow,
+  onMoveToWindow,
   onReturn,
   onDragStart,
   onSuppressClick,
   onStartPlacing,
 }: {
   engine: Engine;
+  inSecondWindow: boolean;
+  onMoveToWindow: () => void;
   onReturn: () => void;
   onDragStart: (event: ReactPointerEvent<HTMLElement>) => void;
   onSuppressClick: (event: ReactMouseEvent) => void;
@@ -235,6 +242,8 @@ function EngineWindowCard({
         halfMoves={halfMoves}
         orientation={orientation}
         mode="window"
+        inSecondWindow={inSecondWindow}
+        onMoveToWindow={onMoveToWindow}
         onReturn={onReturn}
         onDragStart={onDragStart}
         onSuppressClick={onSuppressClick}
@@ -254,8 +263,8 @@ function BoardAnalysis() {
     shownPanelAreas,
     shownEngineAreas,
     windowAreas,
-    moveToWindow,
     returnFromWindow,
+    keepNotationHere,
     getAreaTarget,
     arrangingAvailable,
     canTakeOut,
@@ -469,6 +478,12 @@ function BoardAnalysis() {
     book: { title: t("Board.Tabs.Book"), Icon: ChessBookIcon },
     info: { title: t("Board.Tabs.Info"), Icon: GameInfoIcon },
   };
+  const notationInWindow = windowAreas.has("bottomRight");
+  // Pieces are dragged from the editing card onto the board, so it stays beside it.
+  useLayoutEffect(() => {
+    keepNotationHere(editingMode);
+    return () => keepNotationHere(false);
+  }, [editingMode, keepNotationHere]);
   const panelsOutsideStrip = useMemo<ReadonlySet<PanelAreaId>>(
     () => new Set([...shownPanelAreas, ...[...windowAreas].filter(isPanelArea)]),
     [shownPanelAreas, windowAreas],
@@ -726,12 +741,7 @@ function BoardAnalysis() {
   const takeOutPanels = PANEL_AREA_IDS.filter(
     (panel) => !panelsOutsideStrip.has(panel) && isPanelAvailable(panel) && canTakeOut(panel),
   );
-  const showInWindow = (area: WindowAreaId) => {
-    moveToWindow(area).catch((error: unknown) => {
-      warnSafely(`Second window: ${normalizeError(error).message}`);
-      notifyError({ category: "unexpected", message: t("Board.SecondWindow.OpenFailed") });
-    });
-  };
+  const showInWindow = useMoveToSecondWindow();
   const returnToBoard = (area: WindowAreaId) => {
     returnFromWindow(area).catch((error: unknown) => {
       warnSafely(`Return from the second window: ${normalizeError(error).message}`);
@@ -755,6 +765,56 @@ function BoardAnalysis() {
         };
       })}
     />
+  );
+
+  const notation = (
+    <NotationColumn>
+      <GameNotation
+        topBar
+        markOpenVariations={isRepertoire}
+        repertoireView={isRepertoire}
+        arrange={
+          arrangingAvailable && !notationInWindow
+            ? {
+                onDragStart: (e) => beginDrag("bottomRight", e),
+                onSuppressClick: consumeSuppressedClick,
+                onStartPlacing: () => startPlacing("bottomRight"),
+              }
+            : undefined
+        }
+        headerActions={
+          <>
+            {treeTab && <RepertoireModeControl store={store} save={userSave} />}
+            {arrangingAvailable && tabsHidden && !notationInWindow && (
+              <IconAction
+                label={t("Board.Arrange.ShowTabs")}
+                size="sm"
+                variant="subtle"
+                data-show-tabs="true"
+                data-no-drag="true"
+                onClick={() => setTabsHidden(false)}
+              >
+                <PanelTop size="0.875rem" />
+              </IconAction>
+            )}
+            {notationInWindow ? (
+              <IconAction
+                label={t("Board.SecondWindow.Return")}
+                size="sm"
+                variant="subtle"
+                onClick={() => returnToBoard("bottomRight")}
+              >
+                <X size="0.875rem" />
+              </IconAction>
+            ) : (
+              <MoveToWindowAction onClick={() => showInWindow("bottomRight")} />
+            )}
+          </>
+        }
+        notice={treeTab ? <ReadMovesNotice store={store} /> : undefined}
+      />
+      <MoveControls />
+    </NotationColumn>
   );
 
   return (
@@ -1036,23 +1096,37 @@ function BoardAnalysis() {
           </Portal>
         );
       })}
-      {[...shownEngineAreas].map((engineArea) => {
+      {[...enginesOutsideList({ shownEngineAreas, windowAreas })].map((engineArea) => {
         const engineId = engineIdFromArea(engineArea);
         const engine = loadedEngines.find((e) => e.id === engineId);
         if (!engine) return null;
+        const inWindow = windowAreas.has(engineArea);
+        const card = (
+          <EngineWindowCard
+            engine={engine}
+            inSecondWindow={inWindow}
+            onMoveToWindow={() => showInWindow(engineArea)}
+            onReturn={() => (inWindow ? returnToBoard(engineArea) : returnEngine(engineArea))}
+            onDragStart={(e) => beginDrag(engineArea, e)}
+            onSuppressClick={consumeSuppressedClick}
+            onStartPlacing={() => startPlacing(engineArea)}
+          />
+        );
         return (
-          <Portal key={engineArea} target={getAreaTarget(engineArea)} style={{ height: "100%" }}>
-            <EngineWindowCard
-              engine={engine}
-              onReturn={() => returnEngine(engineArea)}
-              onDragStart={(e) => beginDrag(engineArea, e)}
-              onSuppressClick={consumeSuppressedClick}
-              onStartPlacing={() => startPlacing(engineArea)}
-            />
+          <Portal
+            key={`${engineArea}-${inWindow ? "window" : "board"}`}
+            target={getAreaTarget(engineArea)}
+            style={{ height: "100%" }}
+          >
+            {inWindow ? <SecondWindowScope>{card}</SecondWindowScope> : card}
           </Portal>
         );
       })}
-      <Portal target={getAreaTarget("bottomRight")} style={{ height: "100%" }}>
+      <Portal
+        key={`notation-${notationInWindow ? "window" : "board"}`}
+        target={getAreaTarget("bottomRight")}
+        style={{ height: "100%" }}
+      >
         {editingMode ? (
           <EditingCard
             boardRef={boardRef}
@@ -1060,42 +1134,10 @@ function BoardAnalysis() {
             selectedPiece={selectedPiece}
             setSelectedPiece={setSelectedPiece}
           />
+        ) : notationInWindow ? (
+          <SecondWindowScope>{notation}</SecondWindowScope>
         ) : (
-          <NotationColumn>
-            <GameNotation
-              topBar
-              markOpenVariations={isRepertoire}
-              repertoireView={isRepertoire}
-              arrange={
-                arrangingAvailable
-                  ? {
-                      onDragStart: (e) => beginDrag("bottomRight", e),
-                      onSuppressClick: consumeSuppressedClick,
-                      onStartPlacing: () => startPlacing("bottomRight"),
-                    }
-                  : undefined
-              }
-              headerActions={
-                <>
-                  {treeTab && <RepertoireModeControl store={store} save={userSave} />}
-                  {arrangingAvailable && tabsHidden && (
-                    <IconAction
-                      label={t("Board.Arrange.ShowTabs")}
-                      size="sm"
-                      variant="subtle"
-                      data-show-tabs="true"
-                      data-no-drag="true"
-                      onClick={() => setTabsHidden(false)}
-                    >
-                      <PanelTop size="0.875rem" />
-                    </IconAction>
-                  )}
-                </>
-              }
-              notice={treeTab ? <ReadMovesNotice store={store} /> : undefined}
-            />
-            <MoveControls />
-          </NotationColumn>
+          notation
         )}
       </Portal>
     </GameSwitchProvider>

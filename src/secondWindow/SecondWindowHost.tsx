@@ -4,6 +4,9 @@ import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { MosaicWithoutDragDropContext } from "react-mosaic-component";
+import { AiChatIcon } from "@/components/common/iconCatalog";
+import PanelArea from "@/components/boards/PanelArea";
+import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
 import { TargetHost } from "@/components/tabs/areaTargets";
 import { warnSafely } from "@/platform/errors";
 import { tauriSubscriptions } from "@/platform/tauri";
@@ -21,18 +24,33 @@ import {
   secondWindowViewAtom,
   type WindowAreaId,
   type WindowLayout,
+  withoutDeletedEngines,
 } from "@/state/secondWindow";
 import { PRODUCT_NAME } from "@/utils/product.json";
-import { restoreSecondWindow, secondWindowClosedByUser } from "./lifecycle";
+import {
+  replaceWindowLayout,
+  restoreSecondWindow,
+  returnFromSecondWindow,
+  secondWindowClosedByUser,
+} from "./lifecycle";
+import SecondWindowScope from "./SecondWindowScope";
 import classes from "./SecondWindowHost.module.css";
 
 const MINIMUM_TILE_PERCENT = 15;
+const loadPersonalCoachPanel = () => import("@/components/assistant/PersonalCoachPanel");
 
 /**
  * The second window's content: a slot for each of its areas, which the board in the main window
- * fills. Mounted once by the app shell, so the window outlives the board tabs and pages.
+ * fills. Without a board the Coach still works there, as it does in its dock. Mounted once by the app shell, so the window outlives the board tabs and pages.
  */
-export default function SecondWindowHost() {
+export default function SecondWindowHost({
+  coachWithoutBoard,
+  openSettings,
+}: {
+  /** Whether the Coach can be used and no analysis board is shown to draw it. */
+  coachWithoutBoard: boolean;
+  openSettings: () => Promise<void>;
+}) {
   const store = useStore();
   const view = useAtomValue(secondWindowViewAtom);
   const { layout } = useAtomValue(secondWindowStateAtom);
@@ -49,8 +67,48 @@ export default function SecondWindowHost() {
     void restoreSecondWindow(store);
   }, [store]);
 
+  const engines = useAtomValue(enginesAtom);
+  useEffect(() => {
+    if (layout === null || engines === undefined) return;
+    const rest = withoutDeletedEngines(layout, engines);
+    if (rest !== layout) replaceWindowLayout(store, rest);
+  }, [store, layout, engines]);
+
   if (!view || layout === null) return null;
-  return createPortal(<WindowTiles view={view} layout={layout} />, view.root);
+  return (
+    <>
+      {createPortal(<WindowTiles view={view} layout={layout} />, view.root)}
+      {coachWithoutBoard &&
+        arrangementLeaves(layout).includes("coach") &&
+        createPortal(<CoachArea openSettings={openSettings} />, view.slot("coach"))}
+    </>
+  );
+}
+
+/** The dock's Coach, with its one conversation, as a panel of the second window. */
+function CoachArea({ openSettings }: { openSettings: () => Promise<void> }) {
+  const { t } = useTranslation();
+  const store = useStore();
+  return (
+    <SecondWindowScope>
+      <PanelArea
+        panel="coach"
+        title={t("Board.Tabs.Coach")}
+        icon={<AiChatIcon size="1rem" />}
+        inWindow
+        onReturn={() => returnFromSecondWindow(store, "coach")}
+      >
+        <RetryableLazyPanel
+          load={loadPersonalCoachPanel}
+          panelProps={{ openSettings }}
+          operation="personal-coach-panel-load"
+          logLabel="Personal Coach panel failed to load"
+          loadFailedText={t("PersonalCoach.LoadFailed")}
+          retryLabel={t("Common.Retry")}
+        />
+      </PanelArea>
+    </SecondWindowScope>
+  );
 }
 
 function WindowTiles({ view, layout }: { view: SecondWindowView; layout: WindowLayout }) {
@@ -62,7 +120,7 @@ function WindowTiles({ view, layout }: { view: SecondWindowView; layout: WindowL
     view.window.document.title = `${title} – ${PRODUCT_NAME}`;
   }, [view, title]);
 
-  // An engine that was removed or switched off keeps its stored place but shows no empty tile.
+  // An engine that was switched off keeps its stored place but shows no empty tile.
   const goneEngines = useMemo<ReadonlySet<WindowAreaId>>(
     () => new Set(hiddenEngineAreas(layout, engines)),
     [layout, engines],

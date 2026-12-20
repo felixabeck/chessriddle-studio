@@ -8,6 +8,7 @@ import {
     secondWindowViewAtom,
     type SecondWindowView,
     type WindowAreaId,
+    type WindowLayout,
 } from "@/state/secondWindow";
 import { removeLeaf } from "@/state/boardArrangement";
 import { attachRealm } from "./attach";
@@ -166,10 +167,15 @@ export async function moveToSecondWindow(store: Store, area: WindowAreaId): Prom
 /** Brings `area` back to its place in the main window; the last area takes the window with it. */
 export function returnFromSecondWindow(store: Store, area: WindowAreaId): void {
     const { layout } = store.get(secondWindowStateAtom);
-    const rest = layout && removeLeaf<WindowAreaId>(layout, area);
-    if (rest === null) endCurrent();
-    store.set(secondWindowStateAtom, (state) => ({ ...state, layout: rest }));
-    if (rest === null) void closeNativeWindow();
+    replaceWindowLayout(store, layout && removeLeaf<WindowAreaId>(layout, area));
+}
+
+/** Shows `layout` in the window from now on; without one the window closes. */
+export function replaceWindowLayout(store: Store, layout: WindowLayout | null): void {
+    const closes = layout === null && current !== null;
+    if (closes) endCurrent();
+    store.set(secondWindowStateAtom, (state) => ({ ...state, layout }));
+    if (closes) void closeNativeWindow();
 }
 
 /** The user closed the window: everything in it returns, and the next start has none. */

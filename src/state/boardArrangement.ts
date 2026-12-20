@@ -255,12 +255,21 @@ export function canTakeOutPanel(
     return hasStripPanel(arrangement, new Set([...elsewhere, panel]));
 }
 
-/** Whether `area` is a valid engine leaf not yet in the arrangement and below `MAX_ENGINE_AREAS`. */
-export function canTakeOutEngine(arrangement: BoardArrangement, area: EngineAreaId): boolean {
+/**
+ * Whether `area` is a valid engine leaf that is in the Engines list and below `MAX_ENGINE_AREAS`,
+ * which also counts the engines in `elsewhere`, the areas off the board.
+ */
+export function canTakeOutEngine(
+    arrangement: BoardArrangement,
+    area: EngineAreaId,
+    elsewhere: ReadonlySet<BoardAreaId> = NOWHERE_ELSE,
+): boolean {
     if (!isEngineArea(area)) return false;
-    const engineAreas = arrangementEngineAreas(arrangement);
-    if (engineAreas.includes(area)) return false;
-    return engineAreas.length < MAX_ENGINE_AREAS;
+    const engineAreas = new Set([
+        ...arrangementEngineAreas(arrangement),
+        ...[...elsewhere].filter(isEngineArea),
+    ]);
+    return !engineAreas.has(area) && engineAreas.size < MAX_ENGINE_AREAS;
 }
 
 export function removeLeaf<Leaf extends string>(
@@ -326,13 +335,14 @@ function splitTarget(
 /**
  * Places `area` on `side` of `target` (30 % for an engine window, 50 % otherwise). Removes `area`
  * from its previous position first if it is already in the tree. Returns `arrangement` unchanged
- * on any disallowed move.
+ * on any disallowed move. `elsewhere` are the areas off the board, for the rules of taking out.
  */
 export function placeArea(
     arrangement: BoardArrangement,
     area: BoardAreaId,
     target: BoardAreaId,
     side: PlacementSide,
+    elsewhere: ReadonlySet<BoardAreaId> = NOWHERE_ELSE,
 ): BoardArrangement {
     if (area === "left" || target === area) return arrangement;
     const leaves = new Set(arrangementLeaves(arrangement));
@@ -344,9 +354,9 @@ export function placeArea(
         if (removed === null) return arrangement;
         base = removed;
     } else if (isPanelArea(area)) {
-        if (!canTakeOutPanel(arrangement, area)) return arrangement;
+        if (!canTakeOutPanel(arrangement, area, elsewhere)) return arrangement;
     } else if (isEngineArea(area)) {
-        if (!canTakeOutEngine(arrangement, area)) return arrangement;
+        if (!canTakeOutEngine(arrangement, area, elsewhere)) return arrangement;
     } else {
         return arrangement;
     }
@@ -375,28 +385,33 @@ export function returnEngineArea(
 }
 
 /**
- * Puts the engine `to` where the engine `from` stands, at the same size. When `to` is shown in a
- * tile of its own, the two trade places. Otherwise `from` leaves the tree, and so does any place
- * `to` still held while it was hidden, so that loading it does not open a second tile.
+ * One tree's part in putting the engine `to` where `from` stands (`switchEngineCards` does it for
+ * the board and the second window). When `to` has a card of its own, the two trade places.
+ * Otherwise `to` first leaves any place it still held while it was hidden, so that loading it does
+ * not open a second card, and then takes over the places of `from`. Null when nothing is left.
  */
-export function switchEngineArea(
-    arrangement: BoardArrangement,
-    from: EngineAreaId,
-    to: EngineAreaId,
+export function switchEngineArea<Leaf extends BoardAreaId>(
+    tree: MosaicNode<Leaf>,
+    from: Leaf & EngineAreaId,
+    to: Leaf & EngineAreaId,
     toIsShown: boolean,
-): BoardArrangement {
-    const engineAreas = arrangementEngineAreas(arrangement);
-    if (from === to || !engineAreas.includes(from)) return arrangement;
-    if (!engineAreas.includes(to)) return replaceLeaf(arrangement, from, to);
-    if (!toIsShown) return replaceLeaf(returnEngineArea(arrangement, to), from, to);
-    const trade = (node: BoardArrangement): BoardArrangement => {
+): MosaicNode<Leaf> | null {
+    if (from === to) return tree;
+    if (!toIsShown) {
+        const rest = removeLeaf<Leaf>(tree, to);
+        return rest && replaceLeaf<Leaf>(rest, from, to);
+    }
+    const trade = (node: MosaicNode<Leaf>): MosaicNode<Leaf> => {
         if (typeof node !== "string") {
-            return { ...node, first: trade(node.first), second: trade(node.second) };
+            const [first, second] = [trade(node.first), trade(node.second)];
+            return first === node.first && second === node.second
+                ? node
+                : { ...node, first, second };
         }
         if (node === from) return to;
         return node === to ? from : node;
     };
-    return trade(arrangement);
+    return trade(tree);
 }
 
 export interface EnginePresence {

@@ -305,7 +305,10 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     const dropOn = async (testId: string) => {
       const target = el.querySelector(`[data-testid="${testId}"]`);
       expect(target).not.toBeNull();
-      const take = photoDropConsumer({ drop: testId, position: { x: 0, y: 0 } }, () => target);
+      const take = photoDropConsumer(
+        { drop: testId, position: { window: "main", x: 0, y: 0 } },
+        () => target,
+      );
       expect(take).not.toBeNull();
       await act(async () => take!(testId, new AbortController().signal));
     };

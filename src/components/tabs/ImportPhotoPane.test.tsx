@@ -65,7 +65,9 @@ const mocks = vi.hoisted(() => ({
   },
   dropRegistrationError: null as Error | null,
   dropListeners: new Set<
-    (event: { payload: { drop: string; position: { x: number; y: number } } }) => void
+    (event: {
+      payload: { drop: string; position: { window: "main"; x: number; y: number } };
+    }) => void
   >(),
   unlistenCount: 0,
 }));
@@ -93,7 +95,9 @@ vi.mock("@/platform/tauri", () => ({
   },
   tauriSubscriptions: {
     scoresheetPhotosDropped: async (
-      callback: (event: { payload: { drop: string; position: { x: number; y: number } } }) => void,
+      callback: (event: {
+        payload: { drop: string; position: { window: "main"; x: number; y: number } };
+      }) => void,
     ) => {
       if (mocks.dropRegistrationError) {
         throw mocks.dropRegistrationError;
@@ -373,7 +377,9 @@ test("without a connection shows hint, navigates to AI settings, and takes no dr
   expect(mocks.dropListeners.size).toBe(1);
   const [listener] = [...mocks.dropListeners];
   await act(async () => {
-    listener({ payload: { drop: "drop-without-connection", position: { x: 0, y: 0 } } });
+    listener({
+      payload: { drop: "drop-without-connection", position: { window: "main", x: 0, y: 0 } },
+    });
     await Promise.resolve();
   });
   expect(mocks.scoresheetTakeDroppedPhotos).not.toHaveBeenCalled();
@@ -532,7 +538,7 @@ test("drop subscription takes dropped photos while open, shows visible errors, s
   });
   const [listener] = [...mocks.dropListeners];
   await act(async () => {
-    listener({ payload: { drop: "drop-1", position: { x: 0, y: 0 } } });
+    listener({ payload: { drop: "drop-1", position: { window: "main", x: 0, y: 0 } } });
     await Promise.resolve();
   });
   expect(mocks.scoresheetTakeDroppedPhotos).toHaveBeenCalledWith("drop-1");
@@ -540,7 +546,7 @@ test("drop subscription takes dropped photos while open, shows visible errors, s
 
   mocks.scoresheetTakeDroppedPhotos.mockRejectedValueOnce(new CoachCommandError("unavailable"));
   await act(async () => {
-    listener({ payload: { drop: "drop-error", position: { x: 0, y: 0 } } });
+    listener({ payload: { drop: "drop-error", position: { window: "main", x: 0, y: 0 } } });
     await Promise.resolve();
   });
   expect(host.querySelector("[data-scoresheet-intake-status]")?.textContent).toBe(
@@ -549,7 +555,7 @@ test("drop subscription takes dropped photos while open, shows visible errors, s
 
   mocks.scoresheetTakeDroppedPhotos.mockRejectedValueOnce(new CoachCommandError("notFound"));
   await act(async () => {
-    listener({ payload: { drop: "drop-stale", position: { x: 0, y: 0 } } });
+    listener({ payload: { drop: "drop-stale", position: { window: "main", x: 0, y: 0 } } });
     await Promise.resolve();
   });
   expect(host.querySelector("[data-scoresheet-intake-status]")).toBeNull();
@@ -560,7 +566,7 @@ test("drop subscription takes dropped photos while open, shows visible errors, s
   expect(mocks.dropListeners.size).toBe(0);
   expect(mocks.unlistenCount).toBe(1);
   mocks.scoresheetTakeDroppedPhotos.mockClear();
-  listener({ payload: { drop: "drop-after-unmount", position: { x: 0, y: 0 } } });
+  listener({ payload: { drop: "drop-after-unmount", position: { window: "main", x: 0, y: 0 } } });
   expect(mocks.scoresheetTakeDroppedPhotos).not.toHaveBeenCalled();
 });
 
@@ -1072,7 +1078,7 @@ test("while a read is pending, paste, drop events, and photo removal change noth
   expect(host.querySelectorAll("img")).toHaveLength(4);
   expect(host.querySelector("[data-scoresheet-intake-status]")).toBeNull();
   // Before the read the open pane takes every drop.
-  const anyDrop = { drop: "probe", position: { x: 0, y: 0 } };
+  const anyDrop = { drop: "probe", position: { window: "main", x: 0, y: 0 } } as const;
   expect(photoDropConsumer(anyDrop, () => document.body)).not.toBeNull();
 
   // Start a read that stays pending, and fire a same-tick remove click before React commits
@@ -1107,7 +1113,7 @@ test("while a read is pending, paste, drop events, and photo removal change noth
   // 2. Drop event while reading calls no intake command and changes nothing.
   const [listener] = [...mocks.dropListeners];
   await act(async () => {
-    listener({ payload: { drop: "drop-during-read", position: { x: 0, y: 0 } } });
+    listener({ payload: { drop: "drop-during-read", position: { window: "main", x: 0, y: 0 } } });
     await Promise.resolve();
   });
   expect(mocks.scoresheetTakeDroppedPhotos).not.toHaveBeenCalled();

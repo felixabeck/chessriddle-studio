@@ -177,6 +177,7 @@ export function useBoardArranging({
     storedArrangement,
     displayedArrangement,
     hiddenAreas,
+    windowAreas,
     width,
     rootFont,
     onPlace,
@@ -189,6 +190,8 @@ export function useBoardArranging({
     storedArrangement: BoardArrangement;
     displayedArrangement: BoardArrangement;
     hiddenAreas: ReadonlySet<HideableAreaId>;
+    /** Areas in the second window, which count as taken out. */
+    windowAreas: ReadonlySet<BoardAreaId>;
     width: number;
     rootFont: number;
     onPlace: (area: BoardAreaId, target: BoardAreaId, side: PlacementSide) => void;
@@ -215,6 +218,7 @@ export function useBoardArranging({
         storedArrangement,
         displayedArrangement,
         hiddenAreas,
+        windowAreas,
         width,
         rootFont,
         onPlace,
@@ -228,6 +232,7 @@ export function useBoardArranging({
         storedArrangement,
         displayedArrangement,
         hiddenAreas,
+        windowAreas,
         width,
         rootFont,
         onPlace,
@@ -405,6 +410,7 @@ export function useBoardArranging({
                 stored: storedArrangement,
                 displayed: displayedArrangement,
                 hiddenAreas,
+                windowAreas,
                 width,
                 rootFont,
             }),
@@ -415,6 +421,7 @@ export function useBoardArranging({
         storedArrangement,
         displayedArrangement,
         hiddenAreas,
+        windowAreas,
         width,
         rootFont,
     ]);
@@ -437,6 +444,7 @@ export function useBoardArranging({
                 storedArrangement: stored,
                 displayedArrangement: displayed,
                 hiddenAreas: hidden,
+                windowAreas: inWindow,
                 width: currentWidth,
                 rootFont: currentFont,
             } = latestRef.current;
@@ -451,6 +459,7 @@ export function useBoardArranging({
                           stored,
                           displayed,
                           hiddenAreas: hidden,
+                          windowAreas: inWindow,
                           width: currentWidth,
                           rootFont: currentFont,
                       })

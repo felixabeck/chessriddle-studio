@@ -55,6 +55,7 @@ export function validArrangeTargets({
     stored,
     displayed,
     hiddenAreas,
+    windowAreas,
     width,
     rootFont,
 }: {
@@ -62,6 +63,8 @@ export function validArrangeTargets({
     stored: BoardArrangement;
     displayed: BoardArrangement;
     hiddenAreas: ReadonlySet<HideableAreaId>;
+    /** Areas in the second window, which count as taken out. */
+    windowAreas?: ReadonlySet<BoardAreaId>;
     width: number;
     rootFont: number;
 }): ArrangeTarget[] {
@@ -71,9 +74,9 @@ export function validArrangeTargets({
     const inTree = displayedLeaves.includes(area);
     if (!inTree) {
         if (isPanelArea(area)) {
-            if (!canTakeOutPanel(stored, area)) return [];
+            if (!canTakeOutPanel(stored, area, windowAreas)) return [];
         } else if (isEngineArea(area)) {
-            if (!canTakeOutEngine(stored, area)) return [];
+            if (!canTakeOutEngine(stored, area, windowAreas)) return [];
         } else {
             return [];
         }
@@ -83,7 +86,7 @@ export function validArrangeTargets({
     for (const target of displayedLeaves) {
         if (target === area) continue;
         for (const side of PLACEMENT_SIDES) {
-            const nextStored = placeArea(stored, area, target, side);
+            const nextStored = placeArea(stored, area, target, side, windowAreas);
             if (nextStored === stored) continue;
             const nextShown = shownArrangement(nextStored, hiddenAreas);
             if (arrangementFitsWidth(nextShown, width, rootFont)) {

@@ -4364,6 +4364,10 @@ export type DocumentPicture =
  */
 { status: "readable"; dataUrl: string } | { status: "notReadable" }
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
+/**
+ * The window a drag is over.
+ */
+export type DropWindow = "main" | "second"
 export type DurabilityStage = "ArchiveCommitMarker" | "ArchiveReservationJournal" | "DatabasePgnReplacement" | "DirectoryInstall" | "DownloadTargetReplacement" | "NativeExport" | "OldDirectoryCleanup" | "OldDirectoryCleanupSync" | "PgnEdit" | "PgnCacheInvalidation" | "CollectionIndexRefresh" | "PgnCapabilityRebind" | "RegistryReplacement" | "SearchIndexReplacement" | "WorkspaceDirectoryCreation" | "WorkspacePgnCreation" | "WorkspaceRemoval" | "WorkspaceRename" | "WorkspaceSidecarCreation" | "WorkspaceSidecarReplacement" | "PracticePositions" | "PracticeReviewShard" | "PracticeState" | "UnsavedGame" | "WorkspaceSession"
 export type EarlierMonthlyRatings = { startDate: string; endDate: string; ratings: TrainingReviewRatingLine[] }
 /**
@@ -5779,7 +5783,8 @@ export type PgnBatchRefusalReason = "stale" | "severalGames" | "notOneGame" | "t
 export type PgnBatchReplace = { n: number; stamp: string; pgn: string }
 export type PgnBatchResult = { revision: string | null; stamps: string[] | null }
 /**
- * Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
+ * Sent to the main window only, whose renderer also owns what the second window shows. A drag over
+ * the second window never carries PGN: only its pictures have a receiver there. `Over` and `Leave` are sent for every drag; the receiver
  * ignores them unless the current drag's `Enter` carried the files it takes: PGN, or the pictures
  * a Coach or Assistant chat shows its drop area for. A drop with no `.pgn` path is
  * reported as `Leave`.
@@ -5792,9 +5797,9 @@ export type PgnBatchResult = { revision: string | null; stamps: string[] | null 
  */
 export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; carriesPictures: boolean; position: PgnFileDragPosition } | { kind: "over"; position: PgnFileDragPosition } | { kind: "leave" } | { kind: "dropping"; drop: number; position: PgnFileDragPosition } | { kind: "drop"; drop: number; position: PgnFileDragPosition; files: FileWorkspaceDescriptor[]; skipped: number; failed: number }
 /**
- * A drag position in CSS pixels from the webview's top-left corner.
+ * A drag position in CSS pixels from the top-left corner of `window`'s webview.
  */
-export type PgnFileDragPosition = { x: number; y: number }
+export type PgnFileDragPosition = { window: DropWindow; x: number; y: number }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
@@ -6586,7 +6591,8 @@ export type ScoresheetMove = { san: string; unsure: boolean; clock?: number | nu
 export type ScoresheetPhoto = { dataUrl: string }
 export type ScoresheetPhotoBatch = { photos: ScoresheetPhoto[]; skipped: number; failed: number }
 /**
- * Sent to the window a drop with photo or PDF files landed on. `position` is where it was
+ * Sent to the main window, whose renderer also owns what the second window shows, when photo or PDF
+ * files are dropped on either. `position` is where it was
  * released, in CSS pixels from the webview's top-left corner (the PGN drop's conversion), so the
  * renderer hands the drop to the one consumer under that point.
  */

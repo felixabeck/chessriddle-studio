@@ -20,14 +20,14 @@ const loadRouting = createLazyModuleLoader(() => import("./osPgnDropRouting"));
 const MAX_PENDING_DROPS = 16;
 
 /**
- * Routes the operating system's PGN drags. A drag highlights the database row under it that can
+ * Routes the operating system's PGN drags. Only drags over the main window carry PGN. A drag highlights the database row under it that can
  * take games; the rows come from the drop target registry, which is empty without the Library.
  */
 function createOsPgnDropRouter() {
     // Set from the `enter` of a drag that carries PGN until it leaves or is released.
     let carriesPgn = false;
     let frame: number | null = null;
-    let position: PgnFileDragPosition = { x: 0, y: 0 };
+    let position: PgnFileDragPosition = { window: "main", x: 0, y: 0 };
     // What each released drop landed on, by drop id; `null` is the board. An entry lives from the
     // drop's `dropping` until its `drop`, or until more than MAX_PENDING_DROPS newer releases
     // push it out, so a `drop` that never arrives cannot keep its entry forever.

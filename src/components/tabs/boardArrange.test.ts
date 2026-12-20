@@ -335,6 +335,27 @@ describe("nearestEdge, hitTestArrangeTarget and previewBoxForTarget", () => {
         expect(arrangeTargetLabel(t, { kind: "return" })).toBe("Board.Arrange.BackIntoTabs");
     });
 
+    test("areas in the second window count as taken out", () => {
+        const base = defaultBoardArrangement();
+        const targets = (area: BoardAreaId, windowAreas: readonly BoardAreaId[]) =>
+            validArrangeTargets({
+                area,
+                stored: base,
+                displayed: base,
+                hiddenAreas: EMPTY_SET,
+                windowAreas: new Set(windowAreas),
+                width: 1440,
+                rootFont: 16,
+            }).length;
+        const free = engineAreaId("free");
+        const four = ["a", "b", "c", "d"].map(engineAreaId);
+        expect(targets(free, four.slice(1))).toBeGreaterThan(0);
+        expect(targets(free, four)).toBe(0);
+        // The strip keeps its last panel.
+        expect(targets("info", ["analysis", "report", "database"])).toBeGreaterThan(0);
+        expect(targets("info", ["analysis", "report", "database", "annotate"])).toBe(0);
+    });
+
     test("validArrangeTargets and labels support engine leaves up to the cap", () => {
         const eng = engineAreaId("legacy-engine-identity:sf");
         const base = defaultBoardArrangement();

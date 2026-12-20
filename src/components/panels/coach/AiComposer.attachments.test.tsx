@@ -241,8 +241,9 @@ describe("composer pictures: drop, paste and guards", () => {
       failed: 0,
     });
     renderHarness();
-    const handler = photoDropConsumer({ drop: "drop-1", position: { x: 1, y: 1 } }, () =>
-      host.querySelector(selector),
+    const handler = photoDropConsumer(
+      { drop: "drop-1", position: { window: "main", x: 1, y: 1 } },
+      () => host.querySelector(selector),
     );
     expect(handler).not.toBeNull();
     await act(async () => {
@@ -253,7 +254,10 @@ describe("composer pictures: drop, paste and guards", () => {
     expect(one("ai-composer-pictures-status")?.textContent).toBe("Coach.ChatPictures.Skipped:1");
     // Outside the chat nobody takes it.
     expect(
-      photoDropConsumer({ drop: "d", position: { x: 0, y: 0 } }, () => document.body),
+      photoDropConsumer(
+        { drop: "d", position: { window: "main", x: 0, y: 0 } },
+        () => document.body,
+      ),
     ).toBeNull();
   });
 
@@ -266,7 +270,7 @@ describe("composer pictures: drop, paste and guards", () => {
       act(async () => {
         for (const listener of drags.listeners) listener({ payload });
       });
-    const position = { x: 5, y: 5 };
+    const position = { window: "main" as const, x: 5, y: 5 };
     const enter = (carriesPictures: boolean): PgnFileDrag => ({
       kind: "enter",
       carriesPgn: !carriesPictures,
@@ -354,7 +358,7 @@ describe("composer pictures: drop, paste and guards", () => {
     mocks.coachChatTakeDroppedPictures.mockReturnValueOnce(second.promise);
     renderHarness();
     click(one("ai-composer-attach"));
-    const drop = photoDropConsumer({ drop: "d2", position: { x: 1, y: 1 } }, () =>
+    const drop = photoDropConsumer({ drop: "d2", position: { window: "main", x: 1, y: 1 } }, () =>
       host.querySelector("textarea"),
     )!;
     void drop("d2", new AbortController().signal);
@@ -393,7 +397,7 @@ describe("composer pictures: drop, paste and guards", () => {
     mocks.coachChatTakeDroppedPictures.mockReturnValueOnce(fine.promise);
     mocks.coachChatChoosePictures.mockRejectedValueOnce(new CoachCommandError("photoUnreadable"));
     renderHarness();
-    const drop = photoDropConsumer({ drop: "d3", position: { x: 1, y: 1 } }, () =>
+    const drop = photoDropConsumer({ drop: "d3", position: { window: "main", x: 1, y: 1 } }, () =>
       host.querySelector("textarea"),
     )!;
     void drop("d3", new AbortController().signal);

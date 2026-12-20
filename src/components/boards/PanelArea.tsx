@@ -1,5 +1,5 @@
 import { Paper } from "@mantine/core";
-import { SquareArrowOutUpRight, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   createContext,
   type MouseEvent as ReactMouseEvent,
@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { PanelAreaId } from "@/state/boardArrangement";
 import IconAction from "../common/IconAction";
+import { MoveToWindowAction } from "./MoveToWindowAction";
 import classes from "./PanelArea.module.css";
 import PanelHeader from "./PanelHeader";
 
@@ -32,9 +33,9 @@ interface PanelAreaProps {
   inWindow?: boolean;
   onReturn: () => void;
   onMoveToWindow?: () => void;
-  onDragStart: (event: ReactPointerEvent<HTMLElement>) => void;
-  onSuppressClick: (event: ReactMouseEvent) => void;
-  onStartPlacing: () => void;
+  onDragStart?: (event: ReactPointerEvent<HTMLElement>) => void;
+  onSuppressClick?: (event: ReactMouseEvent) => void;
+  onStartPlacing?: () => void;
   children: ReactNode;
 }
 
@@ -72,17 +73,7 @@ export default function PanelArea({
         actions={
           <>
             <span ref={setChromeSlot} className={classes.chromeSlot} />
-            {onMoveToWindow && !inWindow && (
-              <IconAction
-                label={t("Board.SecondWindow.Move")}
-                size="sm"
-                variant="subtle"
-                data-no-drag="true"
-                onClick={onMoveToWindow}
-              >
-                <SquareArrowOutUpRight size="0.875rem" />
-              </IconAction>
-            )}
+            {onMoveToWindow && !inWindow && <MoveToWindowAction onClick={onMoveToWindow} />}
             <IconAction
               label={inWindow ? t("Board.SecondWindow.Return") : t("Board.Area.ReturnToTabs")}
               size="sm"

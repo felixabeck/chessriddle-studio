@@ -18202,6 +18202,26 @@ async function verifySecondWindow(screenshotDirectory) {
     await check("SW7 the next start opens the window with its panel", async () => {
       await waitForSecondWindowPanel(session, "database");
     });
+    await check("SW8 the notation moves there and follows the board", async () => {
+      const button = await reachableStableCoordinates(
+        session,
+        "the notation header's way to the second window",
+        `document.querySelector('[data-panel-header="bottomRight"] [aria-label="Move to second window"]')`,
+      );
+      await clickAt(session, button.x, button.y);
+      await clickBoardMove(session, "d2d4", 1);
+      await waitFor("the move in the second window's notation", () =>
+        inSecondWindow(
+          session,
+          `return !!view.document.querySelector('[data-board-area="bottomRight"]')?.textContent.includes("d4");`,
+        ),
+      );
+      const handles = await session.call("GET", "/window/handles");
+      const main = await session.call("GET", "/window");
+      await session.call("POST", "/window", { handle: handles.find((handle) => handle !== main) });
+      await writeFlowScreenshot("second-window", screenshotDirectory, "notation.png", session);
+      await session.call("POST", "/window", { handle: main });
+    });
   } finally {
     await releaseSession(session, "second-window restart");
   }

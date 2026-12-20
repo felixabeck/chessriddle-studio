@@ -67,7 +67,7 @@ const target = (id: string, eligible = true): DatabaseDropTarget => ({
 
 /** Points the tests drop at: two eligible rows, an ineligible one and no row at all. */
 const points = { first: 1, second: 2, busy: 3, elsewhere: 9 };
-const at = (x: number) => ({ x, y: 0 });
+const at = (x: number) => ({ window: "main" as const, x, y: 0 });
 
 const enter = (x: number, carriesPgn = true): PgnFileDrag => ({
   kind: "enter",

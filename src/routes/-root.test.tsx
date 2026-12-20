@@ -102,6 +102,7 @@ vi.mock("@/platform/tauri", () => ({
   },
 }));
 vi.mock("@/utils/boardFocus", () => ({ installBoardFocusReturn: mocks.installBoardFocusReturn }));
+vi.mock("@/secondWindow/SecondWindowHost", () => ({ default: () => null }));
 vi.mock("@/components/About", () => ({ default: () => null }));
 vi.mock("@/components/library/ChessBaseGuide", () => ({ default: () => null }));
 vi.mock("@/components/feedback/LazyFeedbackModal", () => ({

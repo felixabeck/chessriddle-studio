@@ -1,4 +1,5 @@
-//! Operating-system drag and drop of PGN files on the main window.
+//! Operating-system drag and drop of PGN files on the main window, and of pictures also on the
+//! second one, whose panels belong to the main window's renderer.
 //!
 //! Paths stay native: a drop grants them off the GUI event loop and sends the renderer only the
 //! resulting file workspace descriptors. Database (ChessBase, SCID) and photo files in the same drop
@@ -15,6 +16,8 @@ use crate::error::Error;
 use crate::infra::capped_grants::{grant_capped, saturating_u32, CappedGrants};
 use crate::infra::operations::{run_accepted_blocking, OperationRegistry};
 use crate::infra::path_authority::{is_pgn_path, FileWorkspaceDescriptor, SharedPathAuthority};
+use crate::second_window::SECOND_WINDOW_LABEL;
+use crate::window_cloak::MAIN_WINDOW_LABEL;
 use crate::workspace_commands::issue_pgn_workspace_blocking;
 
 /// Most `.pgn` files granted from one drop; the rest are counted as skipped. The renderer's
@@ -26,14 +29,35 @@ static NEXT_DROP_ID: AtomicU64 = AtomicU64::new(1);
 /// already logical.
 const DIVIDE_BY_SCALE_FACTOR: bool = cfg!(windows);
 
-/// A drag position in CSS pixels from the webview's top-left corner.
+/// The window a drag is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum DropWindow {
+    Main,
+    Second,
+}
+
+impl DropWindow {
+    /// The window of `label`, if its drops have a receiver.
+    pub(crate) fn of(label: &str) -> Option<Self> {
+        match label {
+            MAIN_WINDOW_LABEL => Some(Self::Main),
+            SECOND_WINDOW_LABEL => Some(Self::Second),
+            _ => None,
+        }
+    }
+}
+
+/// A drag position in CSS pixels from the top-left corner of `window`'s webview.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
 pub(crate) struct PgnFileDragPosition {
+    pub window: DropWindow,
     pub x: f64,
     pub y: f64,
 }
 
-/// Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
+/// Sent to the main window only, whose renderer also owns what the second window shows. A drag over
+/// the second window never carries PGN: only its pictures have a receiver there. `Over` and `Leave` are sent for every drag; the receiver
 /// ignores them unless the current drag's `Enter` carried the files it takes: PGN, or the pictures
 /// a Coach or Assistant chat shows its drop area for. A drop with no `.pgn` path is
 /// reported as `Leave`.
@@ -76,6 +100,7 @@ pub(crate) enum PgnFileDrag {
 /// Converts a native drag position to CSS pixels. A scale factor that errors or is not finite
 /// and positive is treated as 1.0, so a drop is never lost to it.
 fn css_position(
+    window: DropWindow,
     position: tauri::PhysicalPosition<f64>,
     scale_factor: tauri::Result<f64>,
     divide: bool,
@@ -85,6 +110,7 @@ fn css_position(
         _ => 1.0,
     };
     PgnFileDragPosition {
+        window,
         x: position.x / scale,
         y: position.y / scale,
     }
@@ -93,10 +119,11 @@ fn css_position(
 /// A native drag position in CSS pixels, with the window's scale factor: the one conversion of
 /// every drop event the renderer places on its page (PGN files and photos).
 pub(crate) fn drag_css_position(
+    window: DropWindow,
     position: &tauri::PhysicalPosition<f64>,
     scale_factor: tauri::Result<f64>,
 ) -> PgnFileDragPosition {
-    css_position(*position, scale_factor, DIVIDE_BY_SCALE_FACTOR)
+    css_position(window, *position, scale_factor, DIVIDE_BY_SCALE_FACTOR)
 }
 
 /// Handles native window `DragDrop` events next to `native_databases::handle_drop`.
@@ -123,13 +150,15 @@ where
     S: Fn() -> tauri::Result<f64>,
     G: Fn(&SharedPathAuthority, PathBuf) -> Result<FileWorkspaceDescriptor, Error> + Send + 'static,
 {
-    if window.label() != "main" {
+    let Some(over) = DropWindow::of(window.label()) else {
         return Ok(());
-    }
-    let css = |position: &tauri::PhysicalPosition<f64>| drag_css_position(position, scale_factor());
+    };
+    let takes_pgn = over == DropWindow::Main;
+    let css =
+        |position: &tauri::PhysicalPosition<f64>| drag_css_position(over, position, scale_factor());
     let drag = match event {
         tauri::DragDropEvent::Enter { paths, position } => PgnFileDrag::Enter {
-            carries_pgn: paths.iter().any(|path| is_pgn_path(path)),
+            carries_pgn: takes_pgn && paths.iter().any(|path| is_pgn_path(path)),
             carries_pictures: paths.iter().any(|path| is_picture_file_path(path)),
             position: css(position),
         },
@@ -140,7 +169,7 @@ where
         tauri::DragDropEvent::Drop { paths, position } => {
             let pgn_paths: Vec<PathBuf> = paths
                 .iter()
-                .filter(|path| is_pgn_path(path))
+                .filter(|path| takes_pgn && is_pgn_path(path))
                 .cloned()
                 .collect();
             if pgn_paths.is_empty() {
@@ -151,7 +180,7 @@ where
                 // Sent before the grants, while the window still shows what was dropped on.
                 // The files are granted and sent even if this emit fails.
                 let dropping_emitted =
-                    PgnFileDrag::Dropping { drop, position }.emit_to(window, window.label());
+                    PgnFileDrag::Dropping { drop, position }.emit_to(window, MAIN_WINDOW_LABEL);
                 grant_then_emit(window, drop, position, pgn_paths, grant);
                 return dropping_emitted;
             }
@@ -159,7 +188,7 @@ where
         // `DragDropEvent` is non-exhaustive.
         _ => return Ok(()),
     };
-    drag.emit_to(window, window.label())
+    drag.emit_to(window, MAIN_WINDOW_LABEL)
 }
 
 /// Returns at once: the GUI event loop must not wait for the grants. The spawned task always ends
@@ -192,7 +221,7 @@ fn grant_then_emit<R, G>(
             skipped,
             failed,
         };
-        if let Err(error) = dropped.emit_to(&window, window.label()) {
+        if let Err(error) = dropped.emit_to(&window, MAIN_WINDOW_LABEL) {
             log::warn!("could not emit PGN file drop: {error}");
         }
     });
@@ -342,7 +371,11 @@ mod tests {
         }
     }
 
-    const POSITION: PgnFileDragPosition = PgnFileDragPosition { x: 30.0, y: 40.0 };
+    const POSITION: PgnFileDragPosition = PgnFileDragPosition {
+        window: DropWindow::Main,
+        x: 30.0,
+        y: 40.0,
+    };
 
     fn dropped(
         event: PgnFileDrag,
@@ -434,12 +467,12 @@ mod tests {
                 "kind": "enter",
                 "carriesPgn": true,
                 "carriesPictures": false,
-                "position": { "x": 30.0, "y": 40.0 },
+                "position": { "window": "main", "x": 30.0, "y": 40.0 },
             })
         );
         assert_eq!(
             serde_json::to_value(PgnFileDrag::Over { position: POSITION })?,
-            serde_json::json!({ "kind": "over", "position": { "x": 30.0, "y": 40.0 } })
+            serde_json::json!({ "kind": "over", "position": { "window": "main", "x": 30.0, "y": 40.0 } })
         );
         assert_eq!(
             serde_json::to_value(PgnFileDrag::Leave)?,
@@ -453,7 +486,7 @@ mod tests {
             serde_json::json!({
                 "kind": "dropping",
                 "drop": 7,
-                "position": { "x": 30.0, "y": 40.0 },
+                "position": { "window": "main", "x": 30.0, "y": 40.0 },
             })
         );
         assert_eq!(
@@ -467,7 +500,7 @@ mod tests {
             serde_json::json!({
                 "kind": "drop",
                 "drop": 7,
-                "position": { "x": 30.0, "y": 40.0 },
+                "position": { "window": "main", "x": 30.0, "y": 40.0 },
                 "files": [],
                 "skipped": 1,
                 "failed": 2,
@@ -621,6 +654,50 @@ mod tests {
     }
 
     #[test]
+    fn the_second_window_reports_pictures_to_the_main_one_and_never_pgn(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let harness = Harness::new(SECOND_WINDOW_LABEL, true)?;
+        let main =
+            tauri::WebviewWindowBuilder::new(&harness.app, MAIN_WINDOW_LABEL, Default::default())
+                .build()?;
+        // Only what is sent to the main window, the one with a renderer.
+        let (sender, events) = mpsc::channel();
+        PgnFileDrag::listen(&main, move |event| {
+            let _ = sender.send(event.payload);
+        });
+        let next = || events.recv_timeout(EVENT_WAIT);
+        let pgn = harness.pgn("games.pgn")?;
+        let grant =
+            |_: &SharedPathAuthority, _: PathBuf| -> Result<FileWorkspaceDescriptor, Error> {
+                panic!("the second window takes no PGN files")
+            };
+        let position = tauri::PhysicalPosition::new(30.0, 40.0);
+        let there = css_position(
+            DropWindow::Second,
+            position,
+            Ok(1.0),
+            DIVIDE_BY_SCALE_FACTOR,
+        );
+        for event in [
+            tauri::DragDropEvent::Enter {
+                paths: vec![pgn.clone(), "page.jpg".into()],
+                position,
+            },
+            tauri::DragDropEvent::Over { position },
+            drop_of(vec![pgn, "page.jpg".into()]),
+        ] {
+            handle_drop_with(&harness.window, &event, || Ok(1.0), grant)?;
+        }
+        assert!(matches!(
+            next()?,
+            PgnFileDrag::Enter { carries_pgn: false, carries_pictures: true, position } if position == there
+        ));
+        assert!(matches!(next()?, PgnFileDrag::Over { position } if position == there));
+        assert!(matches!(next()?, PgnFileDrag::Leave));
+        Ok(())
+    }
+
+    #[test]
     fn missing_app_state_still_reports_every_path_as_failed(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let harness = Harness::new("main", false)?;
@@ -732,7 +809,11 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let harness = Harness::new("main", true)?;
         let expected = if cfg!(windows) {
-            PgnFileDragPosition { x: 15.0, y: 20.0 }
+            PgnFileDragPosition {
+                window: DropWindow::Main,
+                x: 15.0,
+                y: 20.0,
+            }
         } else {
             POSITION
         };
@@ -774,25 +855,44 @@ mod tests {
     fn position_is_divided_by_the_scale_factor_only_when_asked() {
         let physical = tauri::PhysicalPosition::new(300.0, 90.0);
         assert_eq!(
-            css_position(physical, Ok(2.0), true),
-            PgnFileDragPosition { x: 150.0, y: 45.0 }
+            css_position(DropWindow::Main, physical, Ok(2.0), true),
+            PgnFileDragPosition {
+                window: DropWindow::Main,
+                x: 150.0,
+                y: 45.0
+            }
         );
         assert_eq!(
-            css_position(physical, Ok(2.0), false),
-            PgnFileDragPosition { x: 300.0, y: 90.0 }
+            css_position(DropWindow::Main, physical, Ok(2.0), false),
+            PgnFileDragPosition {
+                window: DropWindow::Main,
+                x: 300.0,
+                y: 90.0
+            }
         );
     }
 
     #[test]
     fn unusable_scale_factor_keeps_the_position() {
         let physical = tauri::PhysicalPosition::new(300.0, 90.0);
-        let kept = PgnFileDragPosition { x: 300.0, y: 90.0 };
+        let kept = PgnFileDragPosition {
+            window: DropWindow::Main,
+            x: 300.0,
+            y: 90.0,
+        };
         for divide in [true, false] {
             for scale in [0.0, -2.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-                assert_eq!(css_position(physical, Ok(scale), divide), kept, "{scale}");
+                assert_eq!(
+                    css_position(DropWindow::Main, physical, Ok(scale), divide),
+                    kept,
+                    "{scale}"
+                );
             }
             let error = Err(tauri::Error::WindowNotFound);
-            assert_eq!(css_position(physical, error, divide), kept);
+            assert_eq!(
+                css_position(DropWindow::Main, physical, error, divide),
+                kept
+            );
         }
     }
 }
