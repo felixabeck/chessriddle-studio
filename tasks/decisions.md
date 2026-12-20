@@ -21764,3 +21764,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Measured in the real application on 2026-12-20: from Start to the first question 4.2 to 4.8 s on every start before, 1.05 s once the count is stored. Reversal path: `referenceWithin` in `quickPreparation.ts`.
 * **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0074a3bbd69bd30aba4a10b6f6314a823a7f4d75957760269a4d8b0ef5a6cee8","input_sha256":"4a265842c25e33e9e2f7dc67e033e03a21fa7229f8f62bade43703e9fd8143dd","kind":"mutation-receipt","operation":"8342af7fa4c60bc11ef175afc8d9cc8e46aa027e81b06e13575e369a72546bc9","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-08 — Which period does a new opponent preparation search?
+
+* **Question:** A fixed default of 3 years leaves opponents with few games almost empty. Which default?
+* **Governs:** src/utils/opponentPreparation.ts
+* **Chosen:** "Automatic": 3 years; with fewer than 20 games from the starting position, over the board and online together, 5 years; with still fewer, all games. The tab names the period it took and why. The fixed periods of `d-20261124-26` stay as choices, and "Automatic" belongs to the Preparation tab only.
+* **Rejected:** Always all games: old openings would fill the list. A choice by the user before the first search: one more step before a game.
+* **Reason:** Accepted recommendation of 2026-12-20. Reversal path: `AUTO_PERIODS` and the tab's default settings.
+* **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"29795f57a00c940d87b2fe8ea7bd5758f2c99dcb4e951cdec22d687e01203be4","input_sha256":"7f38ee9c7797b29fce4f84ad99fd951850ef8092f9efeec66c9ed7b404a409ee","kind":"mutation-receipt","operation":"f9707f960cac1e3a7af3ee9c2080a51b1525a1b76b0e4a0409999c05f2c42e5e","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-08"],"target":"decisions-ledger","v":1} -->
