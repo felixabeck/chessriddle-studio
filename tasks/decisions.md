@@ -21794,3 +21794,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** What is left in the Entry are shared chunks that the bundler splits differently. Reversal path: restore 758,000 and 4,635,000 B once a smaller production build fits them.
 * **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"bd63c26de2b2b6bce85763e70efe8345bac448fda75a1c79b627c94f0bc21a4b","input_sha256":"80cea9f90123baf7d0881495c9e3cd9bd943e6e03e9e8f67390af043d96d004a","kind":"mutation-receipt","operation":"85bf6370f06aa8af69f3a1494b2ac0064db56ef2c3aa2045ea6e7f2d7506b5db","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-10"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-11 — Which bundle ceilings does the opponent preparation ship with, after Indonesian, Japanese and Hindi?
+
+* **Question:** The likelihood model, the grouped lines with ticks, the quick start dialog and the saved list, with their texts in 20 catalogues and 19 Guide languages, exceed all three ceilings on the base with three more languages.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 760,000 B, largest lazy 800,000 B and total 5,083,000 B. Base `2e87d7726`, built in a detached worktree: 756,744 B Entry, 796,403 B largest lazy (`src/routes/index.lazy.tsx`), 5,037,338 B total; candidate: 758,440 B Entry, 798,101 B largest lazy, 5,078,580 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +1,696 B Entry, +1,698 B largest lazy, +41,242 B total; no library was added. This replaces d-20261220-10, which measured an older base, and the total ceiling of d-20261220-05.
+* **Rejected:** Keeping 798,000 B for the largest lazy route: the same code fitted before the three languages and is 101 B over it now. The saved list, the dialog and the card opener already load only when they are shown (d-20261220-10).
+* **Reason:** What is left in the Entry are shared chunks that the bundler splits differently. Reversal path: restore 758,000, 798,000 and 5,042,000 B once a smaller production build fits them.
+* **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"cedceb0ea803895a5a04d83a3f768ebb2902e20dbae2b8935aedf68ea33df2bb","input_sha256":"af7faec6a496ddec13894abb867008a125effcb17f0dd40fd872978594fc7ae5","kind":"mutation-receipt","operation":"773605042b94bfa3abe3b269465c683c72a6b60410ecdb724ddee3909f54183f","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-11"],"target":"decisions-ledger","v":1} -->
