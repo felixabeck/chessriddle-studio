@@ -189,6 +189,19 @@ fn game_sorts_break_ties_by_id_in_sort_direction_across_pages() {
             range1: Some((2000, 3000)),
             range2: None,
         },
+        GameSortCase {
+            sort: GameSort::TimeControl,
+            driver_index: "CREATE INDEX games_white_elo_idx ON Games(WhiteElo);",
+            seed_sql: "INSERT INTO Games(ID, WhiteMaterial, BlackMaterial, Moves, WhiteElo, TimeControl) VALUES
+                (10, 0, 0, X'', 2600, NULL),
+                (11, 0, 0, X'', 2500, '180+2'),
+                (12, 0, 0, X'', 2400, '180+2'),
+                (13, 0, 0, X'', 2300, '180+2'),
+                (14, 0, 0, X'', 2200, '1200+10'),
+                (15, 0, 0, X'', 2100, NULL);",
+            range1: Some((2000, 3000)),
+            range2: None,
+        },
     ];
 
     let mut failures = Vec::new();
@@ -404,18 +417,18 @@ fn seed_position_games(path: &std::path::Path) {
         "INSERT INTO Players(ID, Name) VALUES (11, 'Carlsen'), (12, 'Anand'), (13, 'Carlsen Junior'), (14, 'Ding');
          INSERT INTO Events(ID, Name, Year) VALUES (21, 'Open', 2026), (22, 'Club', 2025), (23, 'Open', 2025);
          INSERT INTO Sites(ID, Name) VALUES (31, 'Berlin'), (32, 'Aachen');
-         INSERT INTO Games(ID, WhiteID, BlackID, EventID, SiteID, WhiteMaterial, BlackMaterial, Moves, WhiteElo, BlackElo, Date, UTCTime, PlyCount, Round, Result) VALUES
-            (10, 11, 12, 21, 31, 0, 0, X'', 2600, 2100, NULL, NULL, 40, '2', '1-0'),
-            (11, 12, 13, 22, 32, 0, 0, X'', 2500, NULL, '2026.01.01', '12:00:00', 40, '1', '0-1'),
-            (12, 13, 14, 23, 31, 0, 0, X'', NULL, 2400, '2026.01.01', '12:00:00', NULL, '1', '1/2-1/2'),
-            (13, 14, 11, 21, 32, 0, 0, X'', 2300, 2400, '2025.??.??', NULL, 80, NULL, '1-0'),
-            (14, 11, 14, 22, 31, 0, 0, X'', 2200, 2700, '2026.01.02', '08:00:00', 20, '3', NULL),
-            (15, 13, 12, 23, 32, 0, 0, X'', 2500, 2000, NULL, NULL, 40, '2', '1-0');",
+         INSERT INTO Games(ID, WhiteID, BlackID, EventID, SiteID, WhiteMaterial, BlackMaterial, Moves, WhiteElo, BlackElo, Date, UTCTime, PlyCount, Round, Result, TimeControl) VALUES
+            (10, 11, 12, 21, 31, 0, 0, X'', 2600, 2100, NULL, NULL, 40, '2', '1-0', '600+5'),
+            (11, 12, 13, 22, 32, 0, 0, X'', 2500, NULL, '2026.01.01', '12:00:00', 40, '1', '0-1', '180+2'),
+            (12, 13, 14, 23, 31, 0, 0, X'', NULL, 2400, '2026.01.01', '12:00:00', NULL, '1', '1/2-1/2', NULL),
+            (13, 14, 11, 21, 32, 0, 0, X'', 2300, 2400, '2025.??.??', NULL, 80, NULL, '1-0', '180+2'),
+            (14, 11, 14, 22, 31, 0, 0, X'', 2200, 2700, '2026.01.02', '08:00:00', 20, '3', NULL, '?'),
+            (15, 13, 12, 23, 32, 0, 0, X'', 2500, 2000, NULL, NULL, 40, '2', '1-0', '1200+10');",
     )
     .unwrap();
 }
 
-const POSITION_SORTS: [GameSort; 12] = [
+const POSITION_SORTS: [GameSort; 13] = [
     GameSort::Id,
     GameSort::Date,
     GameSort::Newest,
@@ -428,6 +441,7 @@ const POSITION_SORTS: [GameSort; 12] = [
     GameSort::Event,
     GameSort::Site,
     GameSort::Round,
+    GameSort::TimeControl,
 ];
 
 fn position_of(
@@ -556,4 +570,47 @@ fn player_name_sort_folds_accents_case_and_leading_punctuation() {
         None,
     );
     assert_eq!(ascending, [gabriel, oster, pedersen, zulu]);
+}
+
+#[test]
+fn time_control_sort_orders_by_length_and_keeps_equal_lengths_in_groups() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    db.batch_execute(
+        "INSERT INTO Games(ID, WhiteMaterial, BlackMaterial, Moves, TimeControl) VALUES
+            (10, 0, 0, X'', '1200+10'),
+            (11, 0, 0, X'', '300+0'),
+            (12, 0, 0, X'', '180+3'),
+            (13, 0, 0, X'', '300+0'),
+            (14, 0, 0, X'', '180+3'),
+            (15, 0, 0, X'', '3+2'),
+            (16, 0, 0, X'', '90 min + 30 sec'),
+            (17, 0, 0, X'', '120+1'),
+            (18, 0, 0, X'', '?'),
+            (19, 0, 0, X'', NULL);",
+    )
+    .unwrap();
+    drop(db);
+    let sorted = |direction| {
+        run_game_query(
+            &app,
+            &handle,
+            GameQuery {
+                options: Some(QueryOptions {
+                    skip_count: false,
+                    page: None,
+                    page_size: None,
+                    sort: GameSort::TimeControl,
+                    direction,
+                }),
+                ..GameQuery::new()
+            },
+        )
+        .1
+    };
+    let ascending = [19, 18, 17, 15, 12, 14, 11, 13, 10, 16];
+    assert_eq!(sorted(SortDirection::Asc), ascending);
+    let mut descending = ascending;
+    descending.reverse();
+    assert_eq!(sorted(SortDirection::Desc), descending);
 }

@@ -24,6 +24,7 @@ export const GAME_LIST_SORTS = [
     "event",
     "site",
     "round",
+    "timeControl",
 ] as const satisfies readonly GameSort[];
 
 export function isGameListSort(sort: GameSort): sort is (typeof GAME_LIST_SORTS)[number] {

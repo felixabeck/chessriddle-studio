@@ -38,12 +38,19 @@ import {
 import { databaseGameListSnapshot } from "@/utils/databaseGame";
 import { databaseHandleKey, query_games, sameDatabaseHandle } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
+import { timeControlLabel } from "@/utils/timeControl";
 import { DatabaseListFooter } from "./DatabaseListFooter";
 import { CopyGamesModal, GamesDropPanel } from "./CopyGamesModal";
 import { runPgnExport } from "./databaseMutation";
 import { copyGamesToDatabase } from "./gameSelectionActions";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
-import { dateColumn, displayedRound, numericColumn, truncatedTextColumn } from "./databaseColumns";
+import {
+  dateColumn,
+  displayedRound,
+  numericColumn,
+  timeControlCell,
+  truncatedTextColumn,
+} from "./databaseColumns";
 import { EditGameDataModal } from "./EditGameDataModal";
 import GameCard from "./GameCard";
 import GridLayout from "./GridLayout";
@@ -78,6 +85,7 @@ const gameSortByAccessor = {
   event: "event",
   round: "round",
   site: "site",
+  time_control: "timeControl",
 } as const satisfies Partial<Record<keyof NormalizedGame, GameSort>>;
 type GameSortAccessor = keyof typeof gameSortByAccessor;
 const gameSortAccessors = Object.fromEntries(
@@ -119,6 +127,18 @@ function GameTable() {
   });
 
   const game = list.records.find((row) => row.id === selectedGameId);
+  // Over-the-board databases rarely state time controls and keep the width; a list sorted by the
+  // column keeps it, even on a page of games without one.
+  const listStatesTimeControl = list.records.some(
+    (row) => timeControlLabel(row.time_control, t) !== null,
+  );
+  // Without an answer (a page loading, a refresh after a write) the list has no rows to go by: the
+  // column waits for them instead of blinking.
+  const [timeControlListed, setTimeControlListed] = useState(listStatesTimeControl);
+  if (list.hasData && timeControlListed !== listStatesTimeControl) {
+    setTimeControlListed(listStatesTimeControl);
+  }
+  const showTimeControl = query.options?.sort === "timeControl" || timeControlListed;
   const { editTarget, openEditModal, closeEditModal } = useEditGameData({
     file,
     selectedGame: game,
@@ -595,6 +615,13 @@ function GameTable() {
                   title: t("Board.Database.Local.Result"),
                   sortable: true,
                   render: ({ result }) => result?.replaceAll("1/2", "½"),
+                },
+                {
+                  accessor: "time_control",
+                  title: t("Databases.Game.Time"),
+                  sortable: true,
+                  hidden: !showTimeControl,
+                  render: ({ time_control }) => timeControlCell(timeControlLabel(time_control, t)),
                 },
                 {
                   ...numericColumn,

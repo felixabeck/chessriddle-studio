@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GAME_LIST_SORTS } from "./gameListSort";
 import { bookPageSchema, bookViewSchema } from "./bookView";
 import { fileMetadataSchema } from "@/components/files/file";
 import {
@@ -47,20 +48,7 @@ export const databaseGameListSchema = z
                 options: z
                     .object({
                         skipCount: z.boolean(),
-                        sort: z.enum([
-                            "id",
-                            "date",
-                            "newest",
-                            "whiteElo",
-                            "blackElo",
-                            "plyCount",
-                            "white",
-                            "black",
-                            "result",
-                            "event",
-                            "site",
-                            "round",
-                        ]),
+                        sort: z.enum([...GAME_LIST_SORTS, "newest"]),
                         direction: z.enum(["asc", "desc"]),
                     })
                     .strict()

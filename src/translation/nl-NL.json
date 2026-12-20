@@ -2071,6 +2071,7 @@
     "Databases.Game.SearchByPosition": "Zoeken op stelling",
     "Databases.Game.SearchEvent": "Toernooi zoeken",
     "Databases.Game.Site": "Plaats",
+    "Databases.Game.Time": "Tijd",
     "Databases.ImportUnfinished": "Import niet voltooid — verwijder de database en importeer opnieuw",
     "Databases.List.BoundReached": "De eerste {{max}} items worden getoond. Verfijn je zoekopdracht om meer te zien.",
     "Databases.List.ShowingCount": "{{shown}} getoond",

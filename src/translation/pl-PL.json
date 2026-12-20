@@ -2233,6 +2233,7 @@
     "Databases.Game.SearchByPosition": "Szukaj według pozycji",
     "Databases.Game.SearchEvent": "Szukaj turnieju",
     "Databases.Game.Site": "Miejsce",
+    "Databases.Game.Time": "Czas",
     "Databases.ImportUnfinished": "Import nie został ukończony — usuń bazę danych i zaimportuj ją ponownie",
     "Databases.List.BoundReached": "Wyświetlono pierwsze {{max}} wpisów. Zawęź wyszukiwanie, aby zobaczyć więcej.",
     "Databases.List.ShowingCount": "Wyświetlono {{shown}}",

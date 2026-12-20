@@ -6,8 +6,15 @@
 //! event name decides, and an event named for two speeds ("Rapid & Blitz") counts as both. A game
 //! with neither counts as classical: over-the-board databases rarely carry the tag, and their
 //! untagged games are almost always classical (Felix, 2026-12-09).
+//!
+//! The same reading of the tag gives the length the game list's Time column sorts by
+//! (`time_control_seconds`, an SQL function).
 
 use crate::coach::review_cache::ReviewTimeClass;
+use diesel::{
+    prelude::*,
+    sql_types::{BigInt, Nullable, Text},
+};
 
 /// Every class, in display order.
 pub(crate) const TIME_CLASSES: [ReviewTimeClass; 4] = [
@@ -209,19 +216,14 @@ const TIME_CONTROL_WORDS: [(ReviewTimeClass, &[&str]); 4] = [
     (ReviewTimeClass::Classical, &["classical", "standard"]),
 ];
 
-/// The class of a PGN `TimeControl` tag, or `None` when it tells none ("?", "-", "*180",
-/// anything malformed). The same rule as `classifyReviewTimeControl` in
-/// `src/utils/timeControl.ts`, which classifies the Coach's games; both are tested with
-/// the cases in `src/utils/timeControl.cases.json`:
+/// The estimated length in seconds of a game played under a PGN `TimeControl` tag, or `None` when
+/// the tag states no length ("?", "-", a word such as "Rapid", anything malformed):
 ///
 /// * PGN notation: the base seconds of every period plus 40 times the first period's increment.
 ///   A lone period without a move count whose base is clearly minutes ([`is_base_in_minutes`])
 ///   counts its base in minutes.
 /// * Minutes in words ("90 min + 30 sec", "90' + 30''"): the minutes plus 40 times the seconds.
-/// * Otherwise a word naming a speed ("Rapid"), see [`TIME_CONTROL_WORDS`].
-///
-/// A length below 180 s is bullet, below 480 s blitz, below 1,500 s rapid, otherwise classical.
-pub(crate) fn classify_time_control(time_control: &str) -> Option<ReviewTimeClass> {
+fn estimated_seconds(time_control: &str) -> Option<u64> {
     let time_control = time_control.trim();
     if time_control.is_empty() {
         return None;
@@ -242,17 +244,42 @@ pub(crate) fn classify_time_control(time_control: &str) -> Option<ReviewTimeClas
             first.seconds
         };
         let later_seconds: u64 = later.iter().map(|period| period.seconds).sum();
-        return Some(class_for_seconds(
-            first_seconds + later_seconds + MOVES_FOR_INCREMENT * first.increment,
-        ));
+        return Some(first_seconds + later_seconds + MOVES_FOR_INCREMENT * first.increment);
     }
     let lower = time_control.to_lowercase();
-    if let Some(minutes) = number_before_unit(&lower, starts_with_minute_unit) {
-        let increment = number_before_unit(&lower, starts_with_second_unit).unwrap_or(0);
-        return Some(class_for_seconds(
-            minutes * 60 + MOVES_FOR_INCREMENT * increment,
-        ));
+    let minutes = number_before_unit(&lower, starts_with_minute_unit)?;
+    let increment = number_before_unit(&lower, starts_with_second_unit).unwrap_or(0);
+    Some(minutes * 60 + MOVES_FOR_INCREMENT * increment)
+}
+
+diesel::sql_function! {
+    /// [`estimated_seconds`] of a game's tag, the game list's Time sort.
+    fn time_control_seconds(time_control: Nullable<Text>) -> Nullable<BigInt>;
+}
+
+pub(super) fn register(conn: &mut SqliteConnection) -> QueryResult<()> {
+    time_control_seconds::register_impl(conn, |time_control: Option<String>| {
+        time_control
+            .as_deref()
+            .and_then(estimated_seconds)
+            .and_then(|seconds| i64::try_from(seconds).ok())
+    })
+}
+
+/// The class of a PGN `TimeControl` tag, or `None` when it tells none ("?", "-", "*180",
+/// anything malformed). The same rule as `classifyReviewTimeControl` in
+/// `src/utils/timeControl.ts`, which classifies the Coach's games; both are tested with
+/// the cases in `src/utils/timeControl.cases.json`:
+///
+/// * A stated length ([`estimated_seconds`]) decides.
+/// * Otherwise a word naming a speed ("Rapid"), see [`TIME_CONTROL_WORDS`].
+///
+/// A length below 180 s is bullet, below 480 s blitz, below 1,500 s rapid, otherwise classical.
+pub(crate) fn classify_time_control(time_control: &str) -> Option<ReviewTimeClass> {
+    if let Some(seconds) = estimated_seconds(time_control) {
+        return Some(class_for_seconds(seconds));
     }
+    let lower = time_control.to_lowercase();
     TIME_CONTROL_WORDS
         .iter()
         .find(|(_, words)| words.iter().any(|word| lower.contains(word)))

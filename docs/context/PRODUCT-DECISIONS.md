@@ -2030,3 +2030,12 @@ finding ids and date.
 - **Ruled out:** Opening the combined tree for a position, as "Show in repertoire" in the Insights usually does: the link names one chapter.
 - **Decided by the implementing session (not Felix's words):** the link shows file, chapter and move with a book icon and previews the position on hover, without arrows; a file link opens the combined tree; the Coach names chapters by White and Black like the rest of the app. Technical record: `d-20261220-17`.
 - **Date:** 2026-12-20.
+
+## 2026-12-20 — The games list shows the exact time control
+
+- **Question:** An online game's list row says "rated blitz game", so a 3+2 game cannot be told from a 5+3 one without selecting it. Should the list show the exact time control?
+- **Choice (Felix, 2026-12-20, accepting the recommendation):** A narrow "Time" column right after Result, in the short form players use ("3+2"), with the words on hover. It appears only where a listed game states a time control, and sorts by length.
+- **Felix's words (verbatim, 2026-12-20):** "there is a big difference between a Blitz Game of 3 plus 2 or a Blitz Game of 10 plus 5. And I currently can't distinguish this." On the recommendation: "Do everything as you recommend."
+- **Ruled out:** The time control inside the Tournament text, because that column shows the event name stored in the game. A filter for one exact time control is a possible next step, not part of this.
+- **Decided by the implementing session (not Felix's words):** length is the base time plus 40 increments, as everywhere else in Studio; a daily game shows its days per move; the read-only preview reads a time control written in minutes ("3+2", "90+30") the same way.
+- **Date:** 2026-12-20.

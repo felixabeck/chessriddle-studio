@@ -1990,6 +1990,7 @@
     "Databases.Game.SearchByPosition": "局面で検索",
     "Databases.Game.SearchEvent": "大会を検索",
     "Databases.Game.Site": "場所",
+    "Databases.Game.Time": "時間",
     "Databases.ImportUnfinished": "インポートが完了していません。削除してもう一度インポートしてください",
     "Databases.List.BoundReached": "最初の {{max}} 件を表示しています。さらに見るには検索を絞り込んでください。",
     "Databases.List.ShowingCount": "{{shown}} 件を表示",

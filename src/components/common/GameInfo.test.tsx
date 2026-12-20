@@ -914,6 +914,12 @@ test("displays both-sides-unresolved and one-side-unresolved per-side texts", as
   expect(host.textContent).toContain("minutes=10");
 });
 
+test("the editor keeps the strict PGN reading of a base written in minutes", async () => {
+  store.getState().setHeaders({ ...defaultTree().headers, time_control: "3+2" });
+  await act(async () => root.render(<Editor />));
+  expect(host.textContent).toContain("base=Common.SecondsShort(value=3)");
+});
+
 test("a side without a clock reads None, in the editor and read-only", async () => {
   // A game against an engine that plays per move: the human's clock and "-" for the engine.
   const headers = {
@@ -957,6 +963,33 @@ test("read-only GameInfo (without store and with timeControlReadOnly) hides drop
     ),
   );
   expect(host.textContent).not.toContain("GameInfo.TimeControlSummary");
+
+  // A base written in minutes is read as minutes, as in the game list
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <GameInfo headers={{ ...defaultTree().headers, time_control: "3+2" }} />
+      </MantineProvider>,
+    ),
+  );
+  expect(host.textContent).toContain("GameInfo.TimeControlSummary(");
+  expect(host.textContent).toContain("minutes=3");
+
+  // The same for a time control in words, shared or for one side
+  for (const tags of [
+    { time_control: "90 min + 30 sec" },
+    { time_control: "600", white_time_control: "90 + 30", black_time_control: "90 min + 30 sec" },
+  ]) {
+    await act(async () =>
+      root.render(
+        <MantineProvider env="test">
+          <GameInfo headers={{ ...defaultTree().headers, ...tags }} />
+        </MantineProvider>,
+      ),
+    );
+    expect(host.textContent).toContain("minutes=90");
+    expect(host.textContent).not.toContain("minutes=10");
+  }
 
   // Differing side tags without store -> White/Black summary shown
   await act(async () =>

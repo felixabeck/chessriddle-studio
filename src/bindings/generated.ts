@@ -4732,7 +4732,7 @@ export type GameSheetWrite =
  */
 { kind: "failed"; sheetVersion: number }
 export type GameSignature = { white: string | null; black: string | null; event: string | null; site: string | null; date: string | null; round: string | null }
-export type GameSort = "id" | "date" | "newest" | "whiteElo" | "blackElo" | "plyCount" | "white" | "black" | "result" | "event" | "site" | "round"
+export type GameSort = "id" | "date" | "newest" | "whiteElo" | "blackElo" | "plyCount" | "white" | "black" | "result" | "event" | "site" | "round" | "timeControl"
 export type GameState = { gameId: string; session: bigint; revision: bigint; status: GameStatus; initialFen: string; moves: GameMove[]; currentFen: string; ply: number; turn: string; whiteTime: bigint | null; blackTime: bigint | null; whitePlayer: string; blackPlayer: string }
 export type GameStatus = "playing" | { finished: { result: GameResult } }
 export type GameSummaryState = "reviewed" | "skipped" | "failed"

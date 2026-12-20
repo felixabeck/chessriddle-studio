@@ -43,6 +43,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Games whose time control is not given have their own entry, "Not stated". They used to count as classical. Tick both to see them together.
 - Sliders with two handles, such as the period or a rating range, stop exactly where you let go, also when you let go quickly.
 
+### Databases
+
+- The games list now shows the time control of each game, so you can tell a 3+2 blitz game from a 5+3 one without opening it. Hover over it to read it in words. Click "Time" to sort the games by length. The column appears where games state a time control.
+- The preview of a game whose time control was written in minutes, such as "3+2" or "90+30", no longer reads it as seconds.
+
 ### Languages
 
 - ChessRiddle Studio is now available in Dutch: the whole app, the Guide, the piece letters in the notation (K D T L P) and the voice that reads visualization puzzles aloud. Choose "Nederlands" in the settings under General. A new installation starts in Dutch by itself if your computer is set to Dutch.

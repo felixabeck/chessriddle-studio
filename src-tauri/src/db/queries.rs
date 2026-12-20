@@ -42,6 +42,8 @@ pub enum GameSort {
     Site,
     #[serde(rename = "round")]
     Round,
+    #[serde(rename = "timeControl")]
+    TimeControl,
 }
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Type)]
@@ -1746,6 +1748,11 @@ fn game_list(
             GameSort::Event => order_by_then_id!(events::name, events::year, events::id),
             GameSort::Site => order_by_then_id!(sites::name, sites::id),
             GameSort::Round => order_by_then_id!(games::round),
+            // By length; controls of one length (3+3 and 5+0) stay in groups by their tag.
+            GameSort::TimeControl => order_by_then_id!(
+                time_class::time_control_seconds(games::time_control),
+                games::time_control
+            ),
         };
         if let Some(target) = position_of {
             // Any other sort walks the ordered list. On a very large database that can take

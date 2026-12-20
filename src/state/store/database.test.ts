@@ -573,6 +573,7 @@ describe("database tab view panel hydration", () => {
         "event",
         "site",
         "round",
+        "timeControl",
     ])("preserves the supported game sort %s", async (sort) => {
         const games = {
             ...validGames,

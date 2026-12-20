@@ -1990,6 +1990,7 @@
     "Databases.Game.SearchByPosition": "포지션으로 검색",
     "Databases.Game.SearchEvent": "토너먼트 검색",
     "Databases.Game.Site": "장소",
+    "Databases.Game.Time": "시간",
     "Databases.ImportUnfinished": "가져오기가 완료되지 않았습니다 — 데이터베이스를 삭제하고 다시 가져오세요",
     "Databases.List.BoundReached": "처음 {{max}}개 항목만 표시됩니다. 더 보려면 검색 조건을 좁혀 주세요.",
     "Databases.List.ShowingCount": "{{shown}}개 표시",

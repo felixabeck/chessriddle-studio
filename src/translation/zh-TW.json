@@ -1990,6 +1990,7 @@
     "Databases.Game.SearchByPosition": "依局面搜尋",
     "Databases.Game.SearchEvent": "搜尋賽事",
     "Databases.Game.Site": "地點",
+    "Databases.Game.Time": "時間",
     "Databases.ImportUnfinished": "匯入未完成 — 請刪除資料庫並重新匯入",
     "Databases.List.BoundReached": "僅顯示前 {{max}} 筆記錄。請縮小搜尋範圍以查看更多。",
     "Databases.List.ShowingCount": "顯示 {{shown}} 項",

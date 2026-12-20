@@ -2071,6 +2071,7 @@
     "Databases.Game.SearchByPosition": "Søk etter stilling",
     "Databases.Game.SearchEvent": "Søk etter turnering",
     "Databases.Game.Site": "Sted",
+    "Databases.Game.Time": "Tid",
     "Databases.ImportUnfinished": "Importen ble ikke fullført — slett databasen og importer den på nytt",
     "Databases.List.BoundReached": "Viser de første {{max}} oppføringene. Begrens søket for å se flere.",
     "Databases.List.ShowingCount": "Viser {{shown}}",

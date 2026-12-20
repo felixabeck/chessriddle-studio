@@ -2071,6 +2071,7 @@
     "Databases.Game.SearchByPosition": "Pozisyona göre ara",
     "Databases.Game.SearchEvent": "Turnuva ara",
     "Databases.Game.Site": "Yer",
+    "Databases.Game.Time": "Süre",
     "Databases.ImportUnfinished": "İçe aktarma tamamlanmadı — veritabanını silip yeniden içe aktarın",
     "Databases.List.BoundReached": "İlk {{max}} kayıt gösteriliyor. Daha fazlasını görmek için aramanızı daraltın.",
     "Databases.List.ShowingCount": "{{shown}} kayıt gösteriliyor",

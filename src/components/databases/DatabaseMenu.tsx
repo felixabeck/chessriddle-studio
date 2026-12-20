@@ -44,6 +44,8 @@ function sortLabel(sort: GameSort, t: TFunction): string {
       return t("Databases.Game.Event");
     case "round":
       return t("GameInfo.Round");
+    case "timeControl":
+      return t("Databases.Game.Time");
     case "site":
       return t("Databases.Game.Site");
   }

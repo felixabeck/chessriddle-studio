@@ -1,4 +1,11 @@
-import { parseTimeControl, type TimeControl } from "./clock";
+import type { TFunction } from "i18next";
+import {
+    formatTimeControl,
+    NO_TIME_CONTROL_TAG,
+    parseTimeControl,
+    type TimeControl,
+    type TimeControlField,
+} from "./clock";
 
 export const REVIEW_TIME_CLASSES = ["bullet", "blitz", "rapid", "classical"] as const;
 export type ReviewTimeClass = (typeof REVIEW_TIME_CLASSES)[number];
@@ -50,7 +57,8 @@ export type StatedTimeControl =
 
 /**
  * Reads a PGN `TimeControl` tag as a person wrote it; `null` when it tells nothing ("?", "-",
- * anything malformed). The one reading of the tag for the Coach, the board explorer (in Rust,
+ * anything malformed). The one reading of the tag for the Coach, the game list's Time column, the
+ * read-only game info, the board explorer (in Rust,
  * `classify_time_control` in `src-tauri/src/db/time_class.rs`) and the FIDE rating kinds:
  * - PGN notation, with blanks allowed around "+" ("90 + 30"). A lone period without a move count
  *   whose base is clearly minutes (`isBaseInMinutes`) gets its base in minutes.
@@ -84,6 +92,47 @@ export function readTimeControl(timeControl: string | null | undefined): StatedT
     }
     const named = TIME_CONTROL_WORDS.find(([, words]) => words.test(control));
     return named ? { timeClass: named[0] } : null;
+}
+
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/** Base times under a minute, as Lichess writes them. */
+const MINUTE_FRACTIONS: Record<number, string> = { 15: "¼", 30: "½", 45: "¾" };
+
+/** "3+2", "5+0" or "½+0": minutes plus the seconds added per move. */
+function minutesPlusIncrement({ seconds, increment = 0 }: TimeControlField): string {
+    const base =
+        MINUTE_FRACTIONS[seconds / SECOND_MS] ?? String(Number((seconds / MINUTE_MS).toFixed(2)));
+    return `${base}+${increment / SECOND_MS}`;
+}
+
+/** A time control for a list: `short` as players say it ("3+2"), `full` in words. */
+export type TimeControlLabel = { short: string; full: string };
+
+/**
+ * Labels a PGN `TimeControl` tag for a list; `null` when the game states none. A daily game's
+ * `short` is its days per move, a control with several periods or a move count stays in words, and
+ * a tag nobody can read stays as it is.
+ */
+export function timeControlLabel(
+    timeControl: string | null | undefined,
+    t: TFunction,
+): TimeControlLabel | null {
+    const tag = timeControl?.trim();
+    if (!tag || tag === "?" || tag === NO_TIME_CONTROL_TAG) return null;
+    const periods = readTimeControl(tag)?.periods;
+    if (!periods) return { short: tag, full: tag };
+    const full = formatTimeControl(periods, t);
+    const [first] = periods;
+    if (periods.length > 1) return { short: full, full };
+    if (first.moves === undefined) return { short: minutesPlusIncrement(first), full };
+    if (first.moves === 1 && !first.increment && first.seconds % DAY_MS === 0) {
+        return {
+            short: t("Home.Personal.DateRange.Days", { count: first.seconds / DAY_MS }),
+            full,
+        };
+    }
+    return { short: full, full };
 }
 
 /** The moves the first period's increment is counted for. */

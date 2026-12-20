@@ -2071,6 +2071,7 @@
     "Databases.Game.SearchByPosition": "स्थिति से खोजें",
     "Databases.Game.SearchEvent": "टूर्नामेंट खोजें",
     "Databases.Game.Site": "स्थान",
+    "Databases.Game.Time": "समय",
     "Databases.ImportUnfinished": "इंपोर्ट पूरा नहीं हुआ — इसे हटाकर फिर से इंपोर्ट करें",
     "Databases.List.BoundReached": "पहली {{max}} प्रविष्टियाँ दिखाई जा रही हैं। और देखने के लिए खोज को सीमित करें।",
     "Databases.List.ShowingCount": "{{shown}} दिखाई जा रही हैं",

@@ -2152,6 +2152,7 @@
     "Databases.Game.SearchByPosition": "Cerca per posizione",
     "Databases.Game.SearchEvent": "Cerca torneo",
     "Databases.Game.Site": "Luogo",
+    "Databases.Game.Time": "Tempo",
     "Databases.ImportUnfinished": "L’importazione non è terminata — elimina il database e importalo di nuovo",
     "Databases.List.BoundReached": "Mostrati i primi {{max}} record. Restringi la ricerca per vederne altri.",
     "Databases.List.ShowingCount": "Mostrati {{shown}}",

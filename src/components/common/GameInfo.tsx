@@ -28,9 +28,11 @@ import {
   parseTimeControl,
   resolveTimeControl,
   resolveTimeControlTag,
+  type TimeControl,
 } from "@/utils/clock";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { lineTitleOf } from "@/utils/lineTitle";
+import { readTimeControl } from "@/utils/timeControl";
 import { externalLinkProps } from "./ExternalLink";
 import {
   getEffectiveGameEnd,
@@ -841,13 +843,25 @@ function validateCustomDraft(
   return { pgn: null, errors };
 }
 
+/** The periods of one side's time control as a person wrote it ("3+2" in minutes, "90 min"): its tag, else the shared one. */
+function readSideTimeControl(headers: GameHeaders, side: "white" | "black"): TimeControl | null {
+  const sideTag = side === "white" ? headers.white_time_control : headers.black_time_control;
+  return (
+    readTimeControl(sideTag)?.periods ?? readTimeControl(headers.time_control)?.periods ?? null
+  );
+}
+
 function sideDisplayText(
   headers: GameHeaders,
   side: "white" | "black",
   t: TFunction,
   resolvedOnly: boolean,
 ): string {
-  const resolved = resolveTimeControl(headers, side);
+  // Read-only text reads a length as the game list's Time column does; the editor shows the strict
+  // PGN value.
+  const resolved = resolvedOnly
+    ? readSideTimeControl(headers, side)
+    : resolveTimeControl(headers, side);
   if (resolved) return formatTimeControl(resolved, t);
   const sideTag = side === "white" ? headers.white_time_control : headers.black_time_control;
   // PGN's "-" is a side without a clock, such as an engine that plays a fixed time per move.
@@ -864,8 +878,8 @@ function formatTimeControlSummary(
   resolvedOnly: boolean,
 ): string | null {
   if (resolvedOnly) {
-    const whiteResolved = resolveTimeControl(headers, "white");
-    const blackResolved = resolveTimeControl(headers, "black");
+    const whiteResolved = readSideTimeControl(headers, "white");
+    const blackResolved = readSideTimeControl(headers, "black");
     if (!whiteResolved && !blackResolved) return null;
   } else if (!headers.time_control && !headers.white_time_control && !headers.black_time_control) {
     return null;

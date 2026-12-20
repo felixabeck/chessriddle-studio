@@ -2071,6 +2071,7 @@
     "Databases.Game.SearchByPosition": "Nach Stellung suchen",
     "Databases.Game.SearchEvent": "Turnier suchen",
     "Databases.Game.Site": "Ort",
+    "Databases.Game.Time": "Zeit",
     "Databases.ImportUnfinished": "Der Import wurde nicht abgeschlossen — lösche die Datenbank und importiere sie erneut",
     "Databases.List.BoundReached": "Es werden die ersten {{max}} Einträge angezeigt. Bitte die Suche eingrenzen, um weitere zu sehen.",
     "Databases.List.ShowingCount": "{{shown}} angezeigt",

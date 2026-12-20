@@ -132,3 +132,60 @@ test("Search by position opens a board whose Database panel shows the position s
     // The expanded header holds the board-position search control.
     await expect(page.getByRole("button", { name: /position/i }).first()).toBeVisible();
 });
+
+test("the games list shows each game's time control and sorts by it", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    const [first, second] = gameOpeningFixture.games;
+    const listed = ["180+2", "300+3", "40/5400+30:1800+30", "?"].map((time_control, index) => ({
+        ...(index % 2 ? second : first),
+        id: 101 + index,
+        event: index < 2 ? "rated blitz game" : "Club championship",
+        time_control,
+    }));
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await mockScenario({
+        commands: { ...commands, get_games: { result: { data: listed, count: listed.length } } },
+    });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    const pane = page
+        .getByRole("tabpanel", { name: "Games", exact: true })
+        .locator('[data-database-pane="table"]');
+    const header = pane.locator("thead").getByRole("button", { name: /^Time(\s|$)/ });
+    await expect(header).toBeVisible();
+    await expect(pane.locator("tbody tr").nth(0)).toContainText("3+2");
+    await expect(pane.locator("tbody tr").nth(1)).toContainText("5+3");
+    await page.mouse.move(0, 0);
+    await expect(pane).toHaveScreenshot("games-time-column.png");
+
+    await pane.getByText("5+3", { exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toHaveText("5 min + 3 s per move");
+
+    await header.click();
+    await expect
+        .poll(async () =>
+            (await page.evaluate(() => window.__E2E_TAURI__.invocations())).some(
+                ({ command, args }) =>
+                    command === "get_games" &&
+                    (args as { query?: { options?: { sort?: string } } }).query?.options?.sort ===
+                        "timeControl",
+            ),
+        )
+        .toBe(true);
+    await assertNoHorizontalOverflow();
+});
+
+test("the games list has no Time column when no listed game states a time control", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    const head = page
+        .getByRole("tabpanel", { name: "Games", exact: true })
+        .locator('[data-database-pane="table"] thead');
+    await expect(head.getByRole("button", { name: /^Result(\s|$)/ })).toBeVisible();
+    await expect(head.getByRole("button", { name: /^Time(\s|$)/ })).toHaveCount(0);
+});

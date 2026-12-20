@@ -1,4 +1,5 @@
 import type { DataTableColumn } from "mantine-datatable";
+import type { TimeControlLabel } from "@/utils/timeControl";
 
 export const numericColumn = {
   textAlign: "right",
@@ -17,26 +18,35 @@ export const dateColumn = {
   noWrap: true,
 } satisfies Partial<DataTableColumn<unknown>>;
 
+function truncatedText(text: string, tooltip: string, maxWidth: string) {
+  return (
+    <span
+      data-tooltip={tooltip}
+      style={{
+        display: "block",
+        maxWidth,
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      }}
+    >
+      {text}
+    </span>
+  );
+}
+
 export function truncatedTextColumn<T>(value: (record: T) => string | null | undefined) {
   return {
     render: (record: T) => {
       const text = value(record) ?? "";
-      return (
-        <span
-          data-tooltip={text}
-          style={{
-            display: "block",
-            maxWidth: "16rem",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
-          {text}
-        </span>
-      );
+      return truncatedText(text, text, "16rem");
     },
   } satisfies Partial<DataTableColumn<T>>;
+}
+
+/** A game's time control, "3+2"; a longer one is cut off. The tooltip has it in words. */
+export function timeControlCell(label: TimeControlLabel | null) {
+  return label && truncatedText(label.short, label.full, "8rem");
 }
 
 export function displayedRound(round: string | null | undefined): string {

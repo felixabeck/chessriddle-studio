@@ -2233,6 +2233,7 @@
     "Databases.Game.SearchByPosition": "Пошук па пазіцыі",
     "Databases.Game.SearchEvent": "Пошук турніру",
     "Databases.Game.Site": "Месца",
+    "Databases.Game.Time": "Час",
     "Databases.ImportUnfinished": "Імпарт не завершаны — выдаліце базу даных і імпартуйце зноў",
     "Databases.List.BoundReached": "Паказаны першыя {{max}} запісаў. Удакладніце пошук, каб убачыць астатнія.",
     "Databases.List.ShowingCount": "Паказана {{shown}}",

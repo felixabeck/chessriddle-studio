@@ -1990,6 +1990,7 @@
     "Databases.Game.SearchByPosition": "Cari menurut posisi",
     "Databases.Game.SearchEvent": "Cari turnamen",
     "Databases.Game.Site": "Tempat",
+    "Databases.Game.Time": "Waktu",
     "Databases.ImportUnfinished": "Impor tidak selesai — hapus lalu impor lagi",
     "Databases.List.BoundReached": "Menampilkan {{max}} entri pertama. Persempit pencarian untuk melihat lebih banyak.",
     "Databases.List.ShowingCount": "Menampilkan {{shown}}",

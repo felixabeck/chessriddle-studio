@@ -1,6 +1,13 @@
-import { describe, expect, test } from "vitest";
+import type { TFunction } from "i18next";
+import { beforeAll, describe, expect, test } from "vitest";
+import i18n, { initializeI18n } from "@/i18n";
 import timeControlCases from "./timeControl.cases.json";
-import { classifyReviewTimeControl, getTimeControl, reviewTimeClassesOf } from "./timeControl";
+import {
+    classifyReviewTimeControl,
+    getTimeControl,
+    reviewTimeClassesOf,
+    timeControlLabel,
+} from "./timeControl";
 
 test.each([
     ["179", "bullet"],
@@ -56,4 +63,38 @@ test("the board's four time classes cover every category of the player card", ()
     expect(reviewTimeClassesOf(["classical", "rapid"])).toEqual(["rapid", "classical"]);
     expect(reviewTimeClassesOf(["ultra_bullet"])).toEqual(["bullet"]);
     expect(reviewTimeClassesOf(["not_stated", "daily", "correspondence"])).toEqual(["classical"]);
+});
+
+describe("timeControlLabel", () => {
+    let t: TFunction;
+    beforeAll(async () => {
+        await initializeI18n();
+        t = i18n.getFixedT("en-US");
+    });
+
+    test.each([null, undefined, "", " ", "?", "-"])("%j states no time control", (tag) => {
+        expect(timeControlLabel(tag, t)).toBeNull();
+    });
+
+    test.each([
+        ["180+2", "3+2", "3 min + 2 s per move"],
+        ["900+10", "15+10", "15 min + 10 s per move"],
+        ["300", "5+0", "5 min"],
+        ["600+0", "10+0", "10 min"],
+        ["30+0", "½+0", "30 s"],
+        ["15", "¼+0", "15 s"],
+        ["90+1", "1.5+1", "1 min 30 s + 1 s per move"],
+        ["0+5", "0+5", "0 s + 5 s per move"],
+        // Written in minutes, as over-the-board databases do.
+        ["3+2", "3+2", "3 min + 2 s per move"],
+        ["90 min + 30 sec", "90+30", "90 min + 30 s per move"],
+        ["1/86400", "1 day", "1 move in 1440 min"],
+        ["1/259200", "3 days", "1 move in 4320 min"],
+        ["40/5400:1800", "40 moves in 90 min, then 30 min", "40 moves in 90 min, then 30 min"],
+        ["40/7200", "40 moves in 120 min", "40 moves in 120 min"],
+        ["Rapid", "Rapid", "Rapid"],
+        ["*180", "*180", "*180"],
+    ])("%s is listed as %s", (tag, short, full) => {
+        expect(timeControlLabel(tag, t)).toEqual({ short, full });
+    });
 });

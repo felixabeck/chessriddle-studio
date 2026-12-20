@@ -2071,6 +2071,7 @@
     "Databases.Game.SearchByPosition": "Search by position",
     "Databases.Game.SearchEvent": "Search tournament",
     "Databases.Game.Site": "Site",
+    "Databases.Game.Time": "Time",
     "Databases.ImportUnfinished": "Import did not finish — delete it and import again",
     "Databases.List.BoundReached": "Showing the first {{max}} entries. Narrow your search to see more.",
     "Databases.List.ShowingCount": "Showing {{shown}}",

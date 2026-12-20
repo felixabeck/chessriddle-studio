@@ -73,7 +73,12 @@ const mocks = vi.hoisted(() => ({
         records: NormalizedGame[];
         rowFactory?: unknown;
         totalRecords?: number;
-        columns: { accessor: string; sortable?: boolean; render?: (record: any) => unknown }[];
+        columns: {
+          accessor: string;
+          sortable?: boolean;
+          hidden?: boolean;
+          render?: (record: any) => unknown;
+        }[];
         sortStatus: { columnAccessor: string; direction: "asc" | "desc" };
         onSortStatusChange: (value: { columnAccessor: string; direction: "asc" | "desc" }) => void;
       }
@@ -698,6 +703,7 @@ test.each([
   ["event", "event"],
   ["round", "round"],
   ["site", "site"],
+  ["time_control", "timeControl"],
 ] as const)("%s column sorting requests the native %s sort", async (accessor, sort) => {
   await render();
   expect(mocks.table!.columns.find((column) => column.accessor === accessor)?.sortable).toBe(true);
@@ -705,6 +711,44 @@ test.each([
     await act(async () => mocks.table!.onSortStatusChange({ columnAccessor: accessor, direction }));
     expect(viewStore.getState().games.query.options?.sort).toBe(sort);
     expect(mocks.table!.sortStatus).toEqual({ columnAccessor: accessor, direction });
+  }
+});
+
+test("the Time column shows only while a listed game states a time control or it sorts the list", async () => {
+  const column = () => mocks.table!.columns.find(({ accessor }) => accessor === "time_control")!;
+  games[0].time_control = "?";
+  try {
+    await render();
+    expect(column().hidden).toBe(true);
+    await act(async () =>
+      mocks.table!.onSortStatusChange({ columnAccessor: "time_control", direction: "asc" }),
+    );
+    expect(column().hidden).toBe(false);
+    await act(async () =>
+      mocks.table!.onSortStatusChange({ columnAccessor: "id", direction: "asc" }),
+    );
+    expect(column().hidden).toBe(true);
+    games[1].time_control = "180+2";
+    await act(async () =>
+      mocks.table!.onSortStatusChange({ columnAccessor: "id", direction: "desc" }),
+    );
+    expect(column().hidden).toBe(false);
+    // The next page has no rows yet: the column stays.
+    mocks.queryData = false;
+    mocks.queryLoading = true;
+    await act(async () =>
+      mocks.table!.onSortStatusChange({ columnAccessor: "id", direction: "asc" }),
+    );
+    expect(mocks.table!.records).toEqual([]);
+    expect(column().hidden).toBe(false);
+    // A refresh after a write drops the answer before it loads: still no rows, not loading.
+    mocks.queryLoading = false;
+    await render();
+    expect(mocks.table!.records).toEqual([]);
+    expect(column().hidden).toBe(false);
+  } finally {
+    delete games[0].time_control;
+    delete games[1].time_control;
   }
 });
 

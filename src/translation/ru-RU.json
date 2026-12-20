@@ -2233,6 +2233,7 @@
     "Databases.Game.SearchByPosition": "Поиск по позиции",
     "Databases.Game.SearchEvent": "Поиск турнира",
     "Databases.Game.Site": "Место",
+    "Databases.Game.Time": "Время",
     "Databases.ImportUnfinished": "Импорт не завершён — удалите базу данных и импортируйте её снова",
     "Databases.List.BoundReached": "Показаны первые {{max}} записей. Уточните поиск, чтобы увидеть остальные.",
     "Databases.List.ShowingCount": "Показано {{shown}}",

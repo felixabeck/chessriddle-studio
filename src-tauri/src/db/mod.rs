@@ -278,6 +278,7 @@ impl diesel::r2d2::CustomizeConnection<SqliteConnection, diesel::r2d2::Error>
             name_identity::register(conn)?;
             game_patterns::register_sql_functions(conn)?;
             game_comments::register(conn)?;
+            time_class::register(conn)?;
             conn.batch_execute(&format!(
                 "PRAGMA busy_timeout = {CONNECTION_BUSY_TIMEOUT_MS};\
                  PRAGMA foreign_keys = ON;\
