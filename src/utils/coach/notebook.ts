@@ -79,7 +79,7 @@ export async function readNotebookRows<TResult, TRow>(
     }
 }
 
-/** Mirrors `MAX_SEARCH_CHARS` in `src-tauri/src/coach/notebook.rs`. */
+/** Mirrors `MAX_SEARCH_CHARS` in `src-tauri/src/coach/notebook/entries.rs`. */
 export const NOTEBOOK_MAX_SEARCH_CHARS = 200;
 
 export type NotebookSearchError = "searchTooLong" | "searchInvalid";
@@ -781,7 +781,7 @@ export const GAME_NOTE_MAX_META_CHARS = 200;
 export const GAME_NOTE_MAX_MOVE_LABEL_CHARS = 16;
 export const GAME_NOTE_MAX_MOVES_BEFORE = GAME_NOTE_MAX_TAKEAWAY_MOVES_BEFORE;
 export const GAME_NOTE_MAX_MAINLINE_MOVES = 600;
-/** Mirrors `MAX_GAME_NOTES_PAGE_LIMIT` in `src-tauri/src/coach/notebook.rs` (G1). */
+/** Mirrors `MAX_GAME_NOTES_PAGE_LIMIT` in `src-tauri/src/coach/notebook/game_notes.rs` (G1). */
 export const GAME_NOTE_PAGE_SIZE = 50;
 
 export type MistakeCategoryNameError =

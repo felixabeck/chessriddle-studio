@@ -187,7 +187,7 @@ board without a current report only shows its game's review (`StoredReviewLoader
 
 ### Coach notebook store and lesson tree boundary
 
-`src-tauri/src/coach/notebook.rs` owns `NotebookStore` (`AppState.notebook`), storing user-authored
+`src-tauri/src/coach/notebook/` (`mod.rs`) owns `NotebookStore` (`AppState.notebook`), storing user-authored
 `principle`, `lesson`, and `note` entries (`Entries`), Coach's notes (`coachNote`, `Writer = 'coach'`),
 the Coach change log (`CoachChanges`, schema v4), game notes and mistake categories
 (`NotebookMeta`, `MistakeCategories`, `GameNotes`, `GameNoteTakeaways`, `GameNotePrincipleMarks`,
