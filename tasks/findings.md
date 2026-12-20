@@ -35511,7 +35511,7 @@ Removed the dead export `sheetMatchingEnded` from `src/state/trackingSheetImport
 
 ### Refactor `NotebookSection` (1,402-line single component) by separating `GameNote` and `NotebookEntry` views and data-loading hooks
 
-* **ID:** f-20261219-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261219-12 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Grok Bot 2026-12-19 (studio-code-review, low-priority maintainability refactor)
 * **Where:** `src/components/coach/NotebookSection.tsx` (`NotebookSection`, lines 130–1532)
@@ -35519,6 +35519,12 @@ Removed the dead export `sheetMatchingEnded` from `src/state/trackingSheetImport
 * **Defect:** One component (`NotebookSection`, lines 130–1532) owns tab routing, dual-schema paginated fetching (`loadedPage` vs `loadedGameNotes`), principle focus-count fetching, lesson-training launch, Markdown export, card CRUD mutations, mistake-tally integration, game-note expand/reveal state, and all entry/game-note/delete modals.
 * **Next step:** Split `NotebookSection` into a thin tab shell that delegates the `gameNote` panel (its list, mistake-tally filter, reveal logic, and `GameNoteDialog`) and the `NotebookEntry` panel (its paginated list, focus counts, lesson-training launch, export, and entry editor dialog) to focused sibling components/hooks under `src/components/coach/`, preserving existing behaviour and tests.
 * **Proof:** `src/components/coach/NotebookSection.tsx` is 1,532 lines with `export function NotebookSection` spanning lines 130–1532 (1,402 lines in one component); `findings.py related --file src/components/coach/NotebookSection.tsx` shows no prior refactor finding.
+* **Closed 2026-12-20 (drain, pickup re-check, rejected under rule 4d):** no code change.
+  * The entry itself states "not a current user-facing bug" and carries impact class `tooling`. What remains is component size (1,532 lines at HEAD `617e29dd5`) and review surface.
+  * The failure scenario (cross-tab state leaks between the game-note and entry panels: stale query keys, category filters, reveal state) has not been observed. Of the 19 commits touching the file since 2026-12-01, the two fixes are a CSS overflow repair (`e365e100a`) and a native save-conflict guard (`1901c7bb7`); neither is a state leak between the panels.
+  * Precedent: f-20261119-18 (the `tabs.ts` split) was rejected under rule 4d on the same grounds: a pure code move with no product, production or blocked-work impact.
+  * Rejected: doing the split anyway. It rewrites ~28 state hooks across a 2,697-line test file's surface and the coverage/mutation area mapping without an observed cost. Refile with the observed leak if a game-note or entry change actually breaks the other panel.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"3c57df8df4e155a96299bb0fc3ec2659e529c870f6be2f1bbd73213af4194046","header_sha256":"182bc040371bfb7aee830be88e0245e9d19dd20a728fc9300edbbc461bb3c35a","header_status":"handled","input_sha256":"94c87c0f52730166dd118e24f21446b9d49d7ac15cb4646db84cefcca8f68315","kind":"mutation-receipt","operation":"35e9c0ff21cb9626dca050199a196654da973a19b06adbb5bd9c142e52c26999","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-12"],"target":"f-20261219-12","v":1} -->
 
 ---
 
