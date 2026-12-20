@@ -118,6 +118,7 @@ describe("selectStripTab", () => {
             minGames: 1,
             scope: "fill",
             requestedPeriod: 3,
+            minutes: 30,
             choices: {},
             ticks: { groups: {}, lines: {} },
             reference: { status: "none" },

@@ -10,9 +10,17 @@ import {
   moveNotationTypeAtom,
   opponentPreparationAtom,
   practiceTrainMinutesAtom,
-  preparationDefencesAtom,
+  preparationColorRequestAtom,
+  timedRunLaunchAtom,
 } from "@/state/atoms";
-import { INITIAL_BOARD_STATE } from "@/utils/preparationGraph";
+import { preparationDefencesAtom, savedPreparationsAtom } from "@/state/preparationPreferences";
+import {
+  defaultPreparationSettings,
+  type PreparationOwner,
+  withStartedPreparation,
+} from "@/state/savedPreparations";
+import { databaseHandleKey } from "@/utils/db";
+import { INITIAL_BOARD_STATE, tickKey } from "@/utils/preparationGraph";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import {
   boardAfter,
@@ -39,6 +47,8 @@ const mocks = vi.hoisted(() => ({
   openFile: vi.fn(async () => null),
   readDecks: vi.fn(),
   warn: vi.fn(),
+  listing: undefined as { databases: unknown[] } | undefined,
+  online: undefined as unknown,
   counts: [] as Deferred[],
   reference: {} as Record<string, unknown>,
   notifyReference: new Set<() => void>(),
@@ -77,10 +87,26 @@ vi.mock("@/platform/errors", async (importOriginal) => ({
 }));
 vi.mock("@/utils/openFile", () => ({ openFile: mocks.openFile }));
 vi.mock("@/utils/openTreeTab", () => ({ treeLandingOf: async () => null }));
-vi.mock("./useOnlineGames", () => ({ useOnlineGames: () => undefined }));
-vi.mock("@/components/panels/practice/useReferenceResolution", async () => {
+vi.mock("@/hooks/useDatabaseList", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useDatabaseList")>()),
+  useDatabaseList: () => ({ data: mocks.listing }),
+}));
+vi.mock("./useOnlineGames", () => ({ useOnlineGames: () => mocks.online }));
+vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
+  currentRepertoireDocument: async () => ({ status: "ready", complete: true }),
+}));
+// Every card trains in game 0.
+vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/panels/practice/fileDeckSources")>()),
+  cardTrainingGames: () => ({ get: () => 0 }),
+}));
+vi.mock("@/components/panels/practice/useReferenceResolution", async (importOriginal) => {
   const { useSyncExternalStore } = await import("react");
   return {
+    ...(await importOriginal<
+      typeof import("@/components/panels/practice/useReferenceResolution")
+    >()),
     useReferenceResolution: () =>
       useSyncExternalStore(
         (notify) => {
@@ -136,6 +162,8 @@ describe("the lines of a preparation", () => {
     localStorage.clear();
     mocks.openFile.mockClear();
     mocks.warn.mockClear();
+    mocks.listing = { databases: [{ filename: "mega.db3", file: cardDb }] };
+    mocks.online = undefined;
     mocks.readDecks.mockReset().mockReturnValue(new Promise(() => undefined));
     mocks.counts.length = 0;
     mocks.reference = referenceOf(null);
@@ -146,6 +174,8 @@ describe("the lines of a preparation", () => {
     } as FileWorkspaceHandle);
     store.set(opponentPreparationAtom, null);
     store.set(practiceTrainMinutesAtom, 10);
+    store.set(savedPreparationsAtom, []);
+    store.set(preparationColorRequestAtom, null);
     store.set(moveNotationTypeAtom, "letters");
     container = document.createElement("div");
     document.body.append(container);
@@ -383,6 +413,158 @@ describe("the lines of a preparation", () => {
     expect(preparation.minGames).toBe(5);
     // His four games with 2. d3 no longer make a line.
     expect(preparation.views.otb.playedPositions.has(at("Nf3 f5 d3"))).toBe(false);
+  });
+
+  describe("a saved preparation", () => {
+    const owner = (opponentColor: "white" | "black"): PreparationOwner => ({
+      playerName: "Pressler, Paul",
+      database: "mega.db3",
+      opponentColor,
+    });
+    const save = (opponentColor: "white" | "black", change = {}) =>
+      store.set(savedPreparationsAtom, (entries) =>
+        withStartedPreparation(
+          entries,
+          {
+            ...owner(opponentColor),
+            ...defaultPreparationSettings({}, 30),
+            positions: [],
+            ...change,
+          },
+          Date.now(),
+          crypto.randomUUID(),
+        ),
+      );
+    const savedOf = (opponentColor: "white" | "black") =>
+      store.get(savedPreparationsAtom).find((entry) => entry.opponentColor === opponentColor)!;
+    const minGames = () =>
+      container.querySelector<HTMLInputElement>("[data-preparation-min-games]")!;
+    const chosenMinutes = () =>
+      container.querySelector<HTMLInputElement>("[data-preparation-train] input:checked")!.value;
+
+    test("brings its settings back", async () => {
+      save("white", { minGames: 2, scope: "strict", minutes: 20, choices: { [at("e4")]: "c5" } });
+      await show(files, games);
+      expect(minGames().value).toBe("2");
+      expect(chosenMinutes()).toBe("20");
+      expect(scopeSelect().value).toContain("ScopeStrict");
+      expect(store.get(opponentPreparationAtom)).toMatchObject({
+        minGames: 2,
+        choices: { [at("e4")]: "c5" },
+      });
+    });
+
+    test("applies when the database's file is known only later", async () => {
+      save("white", { scope: "strict" });
+      const listing = mocks.listing;
+      mocks.listing = undefined;
+      await show(files, games);
+      expect(scopeSelect().value).toContain("ScopeFill");
+      mocks.listing = listing;
+      await show(files, games);
+      expect(scopeSelect().value).toContain("ScopeStrict");
+      expect(store.get(opponentPreparationAtom)?.scope).toBe("strict");
+    });
+
+    test("takes over a change of its own colour only", async () => {
+      save("white");
+      save("black", { minGames: 3 });
+      await show(files, games);
+      await chooseSelectOption(minGames(), "5");
+      const fifteen = container.querySelector<HTMLInputElement>(
+        '[data-preparation-train] input[value="15"]',
+      )!;
+      await tick(fifteen);
+      await tick(groupBox("1. Nf3"));
+      expect(savedOf("white")).toMatchObject({ minGames: 5, minutes: 15 });
+      expect(Object.values(savedOf("white").ticks.groups)).toEqual([false]);
+      expect(savedOf("black")).toMatchObject({ minGames: 3, minutes: 30 });
+      await tick(container.querySelector('input[type="radio"][value="black"]'));
+      expect(minGames().value).toBe("3");
+      expect(savedOf("white").minGames).toBe(5);
+      // The minutes belong to the preparation, not to the daily training.
+      expect(store.get(practiceTrainMinutesAtom)).toBe(10);
+    });
+
+    const train = async () => {
+      const deck = { status: "ready", positions: [], revision: 1, generation: 0 };
+      mocks.readDecks.mockResolvedValue(
+        new Map(files.map(({ workspaceKey }) => [workspaceKey, deck])),
+      );
+      store.set(timedRunLaunchAtom, null);
+      await act(async () => start().click());
+      await vi.waitFor(() => expect(store.get(timedRunLaunchAtom)).not.toBeNull());
+    };
+
+    test("is made by a training, with what the progress counts", async () => {
+      await show(files, games);
+      await train();
+      expect(store.get(savedPreparationsAtom)).toMatchObject([
+        { ...owner("white"), period: "auto", minutes: 10, scope: "fill" },
+      ]);
+      // The answers his games ask for; a common reply would only fill the time.
+      expect([...savedOf("white").positions].sort()).toEqual(
+        ["Nf3", "Nf3 f5 g3", "Nf3 f5 d3"].map((moves) => tickKey(at(moves))).sort(),
+      );
+    });
+
+    test("is not made while the database's file is unknown; the training runs all the same", async () => {
+      mocks.listing = undefined;
+      await show(files, games);
+      await train();
+      expect(store.get(savedPreparationsAtom)).toEqual([]);
+    });
+
+    test("keeps the chosen source when the online games cannot be read", async () => {
+      save("white", { source: "both" });
+      mocks.online = { file: cardDb, accounts: [], lookup: { kind: "unavailable" } };
+      await show(files, games);
+      await train();
+      expect(savedOf("white").source).toBe("both");
+      await chooseSelectOption(minGames(), "2");
+      expect(savedOf("white")).toMatchObject({ source: "both", minGames: 2 });
+    });
+
+    test("is not made by changing a setting", async () => {
+      await show(files, games);
+      await chooseSelectOption(minGames(), "5");
+      expect(store.get(savedPreparationsAtom)).toEqual([]);
+    });
+  });
+
+  test("a card opened for a colour starts on it, once", async () => {
+    store.set(preparationColorRequestAtom, {
+      cardDatabaseKey: databaseHandleKey(cardDb),
+      playerId: player.id,
+      opponentColor: "black",
+    });
+    mocks.readRepertoireIndex.mockReturnValue({ files, partial: false, partialReason: null });
+    const render = async (shown = player) =>
+      act(async () =>
+        root.render(
+          <Provider store={store}>
+            <MantineProvider>
+              <PlayerPreparation key={shown.id} player={shown} file={cardDb} />
+            </MantineProvider>
+          </Provider>,
+        ),
+      );
+    const colour = () =>
+      container.querySelector<HTMLInputElement>("[data-preparation-toolbar] input:checked")!.value;
+    await render();
+    expect(colour()).toBe("black");
+    expect(store.get(preparationColorRequestAtom)).toBeNull();
+    await act(async () => root.render(null));
+    await render();
+    expect(colour()).toBe("white");
+    // A request for someone else's card is not this one's.
+    store.set(preparationColorRequestAtom, {
+      cardDatabaseKey: databaseHandleKey(cardDb),
+      playerId: player.id,
+      opponentColor: "black",
+    });
+    await render({ ...player, id: 8 });
+    expect(colour()).toBe("white");
   });
 
   describe("general frequencies", () => {

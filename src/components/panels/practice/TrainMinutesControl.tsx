@@ -1,29 +1,27 @@
 import { SegmentedControl } from "@mantine/core";
-import { useAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  PRACTICE_TRAIN_MINUTES,
-  practiceTrainMinutesAtom,
-  type PracticeTrainMinutes,
-} from "@/state/atoms";
+import { PRACTICE_TRAIN_MINUTES, type PracticeTrainMinutes } from "@/state/atoms";
 
 export default function TrainMinutesControl({
+  value,
+  onChange,
   fullWidth,
   disabled,
   ariaLabel,
 }: {
+  value: PracticeTrainMinutes;
+  onChange: (minutes: PracticeTrainMinutes) => void;
   fullWidth?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
 }) {
   const { t } = useTranslation();
-  const [minutes, setMinutes] = useAtom(practiceTrainMinutesAtom);
   const data = useMemo(
     () =>
-      PRACTICE_TRAIN_MINUTES.map((value) => ({
-        value: String(value),
-        label: t("Home.TrainOpenings.Minutes", { minutes: value }),
+      PRACTICE_TRAIN_MINUTES.map((minutes) => ({
+        value: String(minutes),
+        label: t("Home.TrainOpenings.Minutes", { minutes }),
       })),
     [t],
   );
@@ -34,8 +32,8 @@ export default function TrainMinutesControl({
       size="xs"
       aria-label={ariaLabel}
       disabled={disabled}
-      value={String(minutes)}
-      onChange={(value) => setMinutes(Number(value) as PracticeTrainMinutes)}
+      value={String(value)}
+      onChange={(next) => onChange(Number(next) as PracticeTrainMinutes)}
       data={data}
     />
   );

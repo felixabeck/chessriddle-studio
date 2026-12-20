@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Вкладки и страница новой вкладки
 summary: Открытие, переключение, изменение порядка, переименование, дублирование и закрытие вкладок, а также начало работы со страницы новой вкладки.
-source: f327efa6305bacd9
+source: 678bcc166b309e19
 ---
 
 Верхняя панель навигации содержит меню приложения, закреплённую ссылку на [[page:library]] ({{label:SideBar.Library}}), открытые вкладки страниц ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки досок, а также кнопки {{label:Navigation.Feedback}} и {{label:Navigation.Assistant}}.
@@ -15,6 +15,7 @@ source: f327efa6305bacd9
 - {{label:Home.Card.Puzzle.Title}}: переход к тренировке тактики.
 - {{label:Home.Card.Endgames.Title}}: тренировка теоретических эндшпилей против Studio.
 - {{label:Coordinates.Title}}: Выучите названия полей.
+- {{label:Home.Card.TrainOpenings.Title}}: повторяйте ходы репертуаров, которые пора повторить, в течение заданного времени. Через {{label:Home.Prepare.Title}} вы вводите там имя и тренируете варианты, которые этот соперник, вероятно, сыграет. В разделе {{label:Home.Prepare.Saved}} вы продолжаете прежнюю подготовку.
 - {{label:Home.Card.NewRepertoire.Title}}: создание нового файла дебютного репертуара.
 - {{label:Home.Card.ImportGame.Button}}: импорт PGN-файла, вставленного текста PGN, ссылки на онлайн-партию или позиции FEN.
 

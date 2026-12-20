@@ -1305,7 +1305,7 @@ describe("PlayerPreparation", () => {
     expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(6);
   });
 
-  test("returning to a stored preparation applies a minimum chosen while another colour was shown", async () => {
+  test("a minimum chosen for one colour leaves the other colour's alone", async () => {
     await renderTab();
     await vi.waitFor(() => {
       expect(container.querySelectorAll("[data-preparation-gap-row]")).toHaveLength(2);
@@ -1321,13 +1321,12 @@ describe("PlayerPreparation", () => {
       expect(container.querySelector("[data-preparation-empty-repertoire]")).not.toBeNull();
     });
     await selectMinGames("5");
-    expect(store.get(opponentPreparationAtom)?.minGames).toBe(1);
 
     await act(async () => colour("white").click());
-    await vi.waitFor(() => {
-      expect(store.get(opponentPreparationAtom)?.minGames).toBe(5);
-    });
-    expect(store.get(opponentPreparationAtom)?.views.otb.playedPositions.size).toBe(3);
+    expect(minGamesInput().value).toBe("1");
+    expect(store.get(opponentPreparationAtom)?.minGames).toBe(1);
+    await act(async () => colour("black").click());
+    expect(minGamesInput().value).toBe("5");
     expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
   });
 

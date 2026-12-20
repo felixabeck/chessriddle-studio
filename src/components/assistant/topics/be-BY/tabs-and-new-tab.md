@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Укладкі і старонка новай укладкі
 summary: Адкрыццё, пераключэнне, змяненне парадку, перайменаванне, дубляванне і закрыццё ўкладак, а таксама пачатак працы са старонкі новай укладкі.
-source: f327efa6305bacd9
+source: 678bcc166b309e19
 ---
 
 Верхні радок навігацыі змяшчае меню праграмы, замацаваную спасылку на [[page:library]] ({{label:SideBar.Library}}), адкрытыя ўкладкі старонак ([[page:accounts]], [[page:engines]], [[page:settings]]), укладкі дошак, а таксама кнопкі {{label:Navigation.Feedback}} і {{label:Navigation.Assistant}}.
@@ -15,6 +15,7 @@ source: f327efa6305bacd9
 - {{label:Home.Card.Puzzle.Title}}: пераход да трэніроўкі галаваломак.
 - {{label:Home.Card.Endgames.Title}}: трэніроўка тэарэтычных эндшпіляў супраць Studio.
 - {{label:Coordinates.Title}}: Вывучыце назвы палёў.
+- {{label:Home.Card.TrainOpenings.Title}}: паўтарайце хады рэпертуараў, якія час паўтарыць, на працягу зададзенага часу. Праз {{label:Home.Prepare.Title}} вы ўводзіце там імя і трэніруеце варыянты, якія гэты сапернік, верагодна, згуляе. У раздзеле {{label:Home.Prepare.Saved}} вы працягваеце ранейшую падрыхтоўку.
 - {{label:Home.Card.NewRepertoire.Title}}: стварэнне новага файла дэбютнага рэпертуару.
 - {{label:Home.Card.ImportGame.Button}}: імпарт файла PGN, устаўленага тэксту PGN, спасылкі на анлайн-партыю або пазіцыі FEN.
 

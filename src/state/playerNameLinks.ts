@@ -23,30 +23,45 @@ export function isStorablePlayerName(playerName: string | null | undefined): pla
 
 /**
  * Reads a stored list element by element: `parseEntry` returns `null` for an element it rejects,
- * an element whose player name repeats an earlier one is dropped, and so is one whose
- * `identity` (when given) repeats an earlier one. Only the last `max` entries are kept.
+ * and an element repeating an earlier one in any of `identities` is dropped. Only the last `max`
+ * entries are kept.
  */
+export function parseUniqueEntries<T>(
+    value: unknown,
+    parseEntry: (item: unknown) => T | null,
+    max: number,
+    identities: readonly ((entry: T) => string)[],
+): T[] {
+    if (!Array.isArray(value)) return [];
+    const seen = identities.map(() => new Set<string>());
+    const entries: T[] = [];
+    for (const item of value) {
+        const entry = parseEntry(item);
+        if (!entry) continue;
+        const keys = identities.map((identity) => identity(entry));
+        if (keys.some((key, index) => seen[index].has(key))) continue;
+        keys.forEach((key, index) => seen[index].add(key));
+        entries.push(entry);
+    }
+    return entries.slice(-max);
+}
+
+/** `parseUniqueEntries` for a list that holds each player name once, and each `identity` (when given). */
 export function parsePlayerNameEntries<T extends PlayerNameEntry>(
     value: unknown,
     parseEntry: (item: unknown) => T | null,
     max: number,
     identity?: (entry: T) => string,
 ): T[] {
-    if (!Array.isArray(value)) return [];
-    const names = new Set<string>();
-    const identities = new Set<string>();
-    const entries: T[] = [];
-    for (const item of value) {
-        const entry = parseEntry(item);
-        if (!entry) continue;
-        const name = normalizePlayerName(entry.playerName);
-        const key = identity?.(entry);
-        if (name === "" || names.has(name) || (key !== undefined && identities.has(key))) continue;
-        names.add(name);
-        if (key !== undefined) identities.add(key);
-        entries.push(entry);
-    }
-    return entries.slice(-max);
+    return parseUniqueEntries(
+        value,
+        (item) => {
+            const entry = parseEntry(item);
+            return entry && normalizePlayerName(entry.playerName) !== "" ? entry : null;
+        },
+        max,
+        [(entry) => normalizePlayerName(entry.playerName), ...(identity ? [identity] : [])],
+    );
 }
 
 export function findByPlayerName<T extends PlayerNameEntry>(

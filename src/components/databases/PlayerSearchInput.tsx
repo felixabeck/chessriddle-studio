@@ -30,6 +30,8 @@ export function PlayerSearchInput({
   file,
   rightSection,
   setValue,
+  onNameChange,
+  isField,
   withinPortal,
 }: {
   label: string;
@@ -37,6 +39,10 @@ export function PlayerSearchInput({
   file: DatabaseHandle;
   rightSection?: ReactNode;
   setValue: (val: number | undefined) => void;
+  /** The chosen player's name, `null` while the text names none. */
+  onNameChange?: (name: string | null) => void;
+  /** A dialog's first field: `label` stands above it instead of inside. */
+  isField?: boolean;
   /** `false` keeps the suggestions inside an enclosing popover, so a pick does not close it. */
   withinPortal?: boolean;
 }) {
@@ -44,17 +50,18 @@ export function PlayerSearchInput({
   return (
     <Autocomplete
       value={search.text}
-      data={search.data.map((player) => player.name!)}
-      onChange={(typed) =>
-        search.change(
-          typed,
-          search.data.find((player) => player.name === typed),
-        )
-      }
+      data={[...new Set(search.data.flatMap((player) => player.name ?? []))]}
+      // The database compares names its own way ("Strasse" finds "Straße"): its answer stands.
+      filter={({ options }) => options}
+      onChange={(typed) => {
+        const match = search.data.find((player) => player.name === typed);
+        search.change(typed, match);
+        onNameChange?.(match ? typed : null);
+      }}
       rightSection={rightSection}
       classNames={rightSection ? { root: classes.field, wrapper: classes.inputWrapper } : undefined}
       leftSection={<Search size="1rem" />}
-      placeholder={label}
+      {...(isField ? { label, "data-autofocus": true } : { placeholder: label })}
       comboboxProps={withinPortal === undefined ? undefined : { withinPortal }}
     />
   );

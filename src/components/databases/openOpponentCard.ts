@@ -4,13 +4,14 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import i18n from "@/i18n";
 import { errorUnlessCancelled, safeFailureContext, warnSafely } from "@/platform/errors";
-import { opponentLinksAtom } from "@/state/atoms";
+import { opponentLinksAtom, preparationColorRequestAtom } from "@/state/atoms";
 import {
     databaseTabStore,
     defaultPlayersQueryOptions,
     type DatabaseViewStoreApi,
 } from "@/state/store/database";
-import type { DatabaseList } from "@/utils/db";
+import { type DatabaseList, databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
+import type { PreparationColor } from "@/utils/preparationNotation";
 import { type DatabaseTabTarget, databaseTabTarget, openDatabaseTab } from "./openDatabaseTab";
 import { reportOpponentUnavailable } from "./opponentImportNotice";
 import { type OpponentPlayer, opponentPlayers } from "./opponentLookup";
@@ -22,7 +23,7 @@ type Store = ReturnType<typeof createStore>;
  * Shows the opponent's player card: Players tab, searched by name, the player selected, on the
  * Preparation card. False when a step was refused (reported by the store).
  */
-function showPlayerCard(view: DatabaseViewStoreApi, player: OpponentPlayer): boolean {
+function showPlayerCard(view: DatabaseViewStoreApi, player: { id: number; name: string }): boolean {
     const state = view.getState();
     return (
         state.setActiveTab("players") &&
@@ -36,6 +37,34 @@ function showPlayerCard(view: DatabaseViewStoreApi, player: OpponentPlayer): boo
         state.setPlayersSelectedPlayer(player.id, player.name) &&
         state.setPlayersActiveTab("preparation")
     );
+}
+
+/** Opens a database tab on a player's Preparation card, on the opponent's colour. */
+export function openPreparationCard(
+    store: Store,
+    navigate: (target: DatabaseTabTarget) => unknown,
+    {
+        database,
+        player,
+        opponentColor,
+    }: {
+        database: SuccessDatabaseInfo;
+        player: { id: number; name: string };
+        opponentColor: PreparationColor;
+    },
+): boolean {
+    store.set(preparationColorRequestAtom, {
+        cardDatabaseKey: databaseHandleKey(database.file),
+        playerId: player.id,
+        opponentColor,
+    });
+    const opened = openDatabaseTab({
+        database,
+        navigate,
+        prepare: (view) => showPlayerCard(view, player),
+    });
+    if (!opened) store.set(preparationColorRequestAtom, null);
+    return opened;
 }
 
 /**

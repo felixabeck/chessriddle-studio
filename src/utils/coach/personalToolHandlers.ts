@@ -1,6 +1,5 @@
 import { Rating } from "ts-fsrs";
 import type {
-    DatabaseHandle,
     FileWorkspaceHandle,
     PersonalOverviewInput,
     PersonalToolCall,
@@ -8,11 +7,9 @@ import type {
 } from "@/bindings";
 import { getCardStatus, getStats, inScopeCards } from "@/components/files/opening";
 import { normalizeError } from "@/platform/errors";
-import { tauri } from "@/platform/tauri";
 import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
 import type { Atoms } from "@/state/aiTurnController";
 import { isLookupOn, lookupSourceOf } from "@/state/coachLookup";
-import { normalizeOpponentName } from "@/state/opponentLinks";
 import {
     loadPracticeReviews,
     PRACTICE_LOG_PAGE_SIZE,
@@ -33,7 +30,7 @@ import {
 import { localTodayCalendarDate } from "@/utils/coach/week";
 import { clean, error, MAX_TOOL_ANSWER_BYTES, ok, within } from "@/utils/coach/personalToolAnswer";
 import { answerReviewTool } from "@/utils/coach/reviewRequestTools";
-import { databaseHandleKey, getDatabases } from "@/utils/db";
+import { getDatabases } from "@/utils/db";
 import { formatNumberedLine } from "@/utils/format";
 import {
     DEFAULT_PREPARATION_MIN_GAMES,
@@ -44,6 +41,7 @@ import {
     type PreparationView,
     runOpponentPreparation,
 } from "@/utils/opponentPreparation";
+import { exactPlayer, linkedOnlineSource } from "@/utils/opponentSource";
 import type { Position } from "@/utils/practicePosition";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { getBoardState } from "@/utils/treeReducer";
@@ -324,15 +322,6 @@ async function repertoireLookup(
     );
 }
 
-async function exactPlayer(database: DatabaseHandle, name: string): Promise<number | null> {
-    const response = await tauri.getPlayers(database, {
-        options: { skipCount: true, page: 1, pageSize: 1, sort: "games", direction: "desc" },
-        name,
-        nameMatch: "exact",
-    });
-    return response.data[0]?.id ?? null;
-}
-
 /** The largest minimum the Preparation tab offers that does not exceed `requested`. */
 function preparationMinGames(requested: number | null | undefined): PreparationMinGames {
     if (requested == null) return DEFAULT_PREPARATION_MIN_GAMES;
@@ -377,51 +366,6 @@ function preparationText(
     ];
 }
 
-type OnlineSource = { file: DatabaseHandle; playerId: number };
-
-/**
- * The opponent's linked online database, when it is a look-up database other than the one asked
- * for: the opponent's own online database asked for directly is not counted twice. `failed` when
- * the link exists but its database could not be listed or searched for the opponent's accounts;
- * an abort is passed on.
- */
-async function linkedOnlineSource(
-    atoms: Pick<Atoms, "get">,
-    request: Extract<PersonalToolCall, { kind: "opponentPreparation" }>,
-    signal: AbortSignal,
-): Promise<{ source: OnlineSource | null; failed: boolean }> {
-    const link = atoms
-        .get(opponentLinksAtom)
-        .find(
-            (item) =>
-                item.database &&
-                normalizeOpponentName(item.playerName) === normalizeOpponentName(request.player),
-        );
-    if (!link?.database) return { source: null, failed: false };
-    try {
-        const listing = await getDatabases({ signal });
-        const database = listing.databases.find((item) => item.filename === link.database);
-        if (
-            !database ||
-            databaseHandleKey(database.file) === databaseHandleKey(request.database) ||
-            !isLookupOn(atoms.get(coachLookupAtom), lookupSourceOf(database))
-        ) {
-            return { source: null, failed: false };
-        }
-        for (const account of link.accounts) {
-            const id = await exactPlayer(database.file, account.username);
-            if (id !== null)
-                return { source: { file: database.file, playerId: id }, failed: false };
-        }
-    } catch (cause) {
-        if (signal.aborted) throw cause;
-        // The online games are an addition: without them the database's lines still answer, and
-        // the answer says they could not be searched.
-        return { source: null, failed: true };
-    }
-    return { source: null, failed: false };
-}
-
 async function opponentPreparation(
     atoms: Pick<Atoms, "get">,
     workspace: FileWorkspaceHandle | null,
@@ -429,16 +373,20 @@ async function opponentPreparation(
     signal: AbortSignal,
 ): Promise<PersonalToolOutcome> {
     if (!workspace) return error("noRepertoire");
-    const playerId = await exactPlayer(request.database, request.player);
-    if (playerId === null) return error("notFound");
-    const { source: online, failed: onlineUnread } = await linkedOnlineSource(
-        atoms,
-        request,
+    const player = await exactPlayer(request.database, request.player);
+    if (player === null) return error("notFound");
+    const { source: online, failed: onlineUnread } = await linkedOnlineSource({
+        links: atoms.get(opponentLinksAtom),
+        playerName: request.player,
+        database: request.database,
+        listing: () => getDatabases({ signal }),
         signal,
-    );
+        // The Coach reads only the databases it was given.
+        allowed: (database) => isLookupOn(atoms.get(coachLookupAtom), lookupSourceOf(database)),
+    });
     const result = await runOpponentPreparation({
         workspace,
-        otb: { file: request.database, playerId },
+        otb: { file: request.database, playerId: player.id },
         online,
         opponentColor: request.opponentColor,
         period: (request.periodYears ?? null) as 1 | 3 | 5 | null,

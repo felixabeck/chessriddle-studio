@@ -7,7 +7,13 @@ import type {
 } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import type { OpponentPeriod } from "@/state/opponentLinks";
-import type { PreparationReference, StoredOpponentPreparation } from "@/state/atoms/preparation";
+import {
+    type PreparationIdentity,
+    preparationIdentityKey,
+    type PreparationReference,
+    type StoredOpponentPreparation,
+} from "@/state/atoms/preparation";
+import type { PreparationSettings } from "@/state/savedPreparations";
 import {
     type IndexedRepertoireFile,
     type RepertoireChapterNode,
@@ -47,7 +53,6 @@ export type PreparationSource = "otb" | "online" | "both";
 
 /** "auto" takes the newest games and reaches further back while they are too few. */
 export type PreparationPeriod = OpponentPeriod | "auto";
-export const DEFAULT_PREPARATION_PERIOD: PreparationPeriod = "auto";
 /** The windows "auto" tries, newest first; the last one is taken whatever it holds. */
 const AUTO_PERIODS = [3, 5, null] as const satisfies readonly OpponentPeriod[];
 /** The window "auto" takes when it holds enough games. */
@@ -579,13 +584,51 @@ function buildFilter(
     };
 }
 
+/** "Nakamura" for "Nakamura, Hikaru"; empty without a name. */
+export function opponentShortName(name: string | null | undefined): string {
+    return name?.split(",")[0].trim() ?? "";
+}
+
+/** A finished search as the preparation that is kept, without general frequencies yet. */
+export function storedPreparation({
+    result,
+    identity,
+    opponentName,
+    settings,
+}: {
+    result: Extract<PreparationRunResult, { kind: "ready" }>;
+    identity: PreparationIdentity;
+    opponentName: string;
+    /** The settings the search was asked with. */
+    settings: PreparationSettings;
+}): StoredOpponentPreparation {
+    const { period: requestedPeriod, ...model } = settings;
+    return {
+        id: crypto.randomUUID(),
+        identityKey: preparationIdentityKey(identity),
+        cardDatabaseKey: identity.cardDatabaseKey,
+        playerId: identity.playerId,
+        opponentName,
+        opponentColor: identity.opponentColor,
+        period: result.period,
+        requestedPeriod,
+        ...model,
+        reference: { status: "none" },
+        views: result.views,
+        stats: { otb: result.otbStats, online: result.onlineStats },
+        files: result.files,
+        partial: result.partial,
+        onlineFailed: result.onlineFailed,
+    };
+}
+
 /** The stored preparation with other settings or frequencies, recomputed under the same id. */
 export function withPreparationModel(
     preparation: StoredOpponentPreparation,
     change: Partial<
         Pick<
             StoredOpponentPreparation,
-            "source" | "minGames" | "scope" | "choices" | "ticks" | "reference"
+            "source" | "minGames" | "scope" | "minutes" | "choices" | "ticks" | "reference"
         >
     >,
 ): StoredOpponentPreparation {

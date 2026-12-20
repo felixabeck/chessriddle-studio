@@ -1,8 +1,11 @@
-import { Button, Stack, Text } from "@mantine/core";
-import { useAtomValue, useSetAtom, useStore } from "jotai";
+import { Button, Divider, Stack, Text } from "@mantine/core";
+import { useNavigate } from "@tanstack/react-router";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import {
   cloneElement,
   isValidElement,
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -24,6 +27,7 @@ import {
   type TimedRunChapter,
   type TimedRunWeightFile,
 } from "@/state/atoms";
+import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { currentRepertoireDocument } from "@/state/repertoireDocument";
 import { cardTrainingGames } from "./fileDeckSources";
@@ -33,8 +37,13 @@ import {
   trainingGameChapters,
   type TimedRunChapterPositions,
 } from "./runPlanner";
+import type { SavedPreparation } from "@/state/savedPreparations";
 import TrainMinutesControl from "./TrainMinutesControl";
-import { useReferenceResolution } from "./useReferenceResolution";
+import { referenceCountsSource, useReferenceResolution } from "./useReferenceResolution";
+
+// Loaded when they are shown: they bring the search of an opponent's games with them.
+const PrepareOpponentModal = lazy(() => import("./PrepareOpponentModal"));
+const SavedPreparations = lazy(() => import("./SavedPreparations"));
 
 type FileRow = Extract<LibraryRow, { kind: "file" }>;
 
@@ -78,14 +87,20 @@ export default function TrainOpeningsPopover({
 }) {
   const { t } = useTranslation();
   const jotaiStore = useStore();
-  const minutes = useAtomValue(practiceTrainMinutesAtom);
+  const navigate = useNavigate();
+  const [minutes, setMinutes] = useAtom(practiceTrainMinutesAtom);
   const newPerSession = useAtomValue(practiceNewPerSessionAtom);
   const setLaunch = useSetAtom(timedRunLaunchAtom);
   const setWeighing = useSetAtom(timedRunWeightsAtom);
   const resolution = useReferenceResolution();
+  const hasSaved = useAtomValue(savedPreparationsAtom).length > 0;
   const [opened, setOpened] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const prepRef = useRef<AbortController | null>(null);
+
+  /** A saved preparation being opened on its card; stopped by anything else started here. */
+  const openRef = useRef<AbortController | null>(null);
+  useEffect(() => () => openRef.current?.abort(), []);
 
   const abortPrep = () => {
     prepRef.current?.abort();
@@ -111,6 +126,7 @@ export default function TrainOpeningsPopover({
   const start = async () => {
     if (startDisabled) return;
     abortPrep();
+    openRef.current?.abort();
     const controller = new AbortController();
     prepRef.current = controller;
     setPreparing(true);
@@ -175,53 +191,104 @@ export default function TrainOpeningsPopover({
     }
   };
 
+  // The dialog outlives the popover, which closes when it opens.
+  const [preparation, setPreparation] = useState<{ entry: SavedPreparation | null } | null>(null);
+  const prepareOpponent = (entry: SavedPreparation | null) => {
+    openRef.current?.abort();
+    setOpen(false);
+    setPreparation({ entry });
+  };
+  const openPreparation = (owner: SavedPreparation) => {
+    openRef.current?.abort();
+    const controller = new AbortController();
+    openRef.current = controller;
+    const { signal } = controller;
+    import("./openSavedPreparation")
+      .then(({ openSavedPreparation }) =>
+        openSavedPreparation({ store: jotaiStore, navigate, owner, signal, t }),
+      )
+      .catch((error: unknown) => {
+        if (!signal.aborted) notifyUnlessCancelled(t("Common.Error"), error);
+      });
+  };
+
   return (
-    <AppPopover
-      opened={opened}
-      onChange={setOpen}
-      position="bottom-start"
-      shadow="md"
-      width={FORM_POPOVER_WIDTH}
-    >
-      <AppPopover.Target>
-        {isValidElement(trigger)
-          ? cloneElement(trigger as ReactElement<{ onClick?: () => void }>, {
-              onClick: () => setOpen(!opened),
-            })
-          : trigger}
-      </AppPopover.Target>
-      <AppPopover.Dropdown>
-        <Stack gap="sm" data-train-openings>
-          <TrainMinutesControl fullWidth />
-          <Text size="sm" c="dimmed">
-            {dueTotalLabel(t, due.total, due.rows.filter((row) => row.count !== null).length)}
-            {incomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
-          </Text>
-          {nothingDue && (
+    <>
+      <AppPopover
+        opened={opened}
+        onChange={setOpen}
+        position="bottom-start"
+        shadow="md"
+        width={FORM_POPOVER_WIDTH}
+      >
+        <AppPopover.Target>
+          {isValidElement(trigger)
+            ? cloneElement(trigger as ReactElement<{ onClick?: () => void }>, {
+                onClick: () => setOpen(!opened),
+              })
+            : trigger}
+        </AppPopover.Target>
+        <AppPopover.Dropdown>
+          <Stack gap="sm" data-train-openings>
+            <TrainMinutesControl fullWidth value={minutes} onChange={setMinutes} />
             <Text size="sm" c="dimmed">
-              {t("Home.DuePractice.NothingDue")}
+              {dueTotalLabel(t, due.total, due.rows.filter((row) => row.count !== null).length)}
+              {incomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
             </Text>
-          )}
-          {noReference && (
-            <Text size="sm" c="dimmed">
-              {t("Home.TrainOpenings.NoReference")}
-            </Text>
-          )}
-          {referenceUnusable && (
-            <Text size="sm" c="dimmed">
-              {t("Collections.Unavailable")}
-            </Text>
-          )}
-          <Button
-            fullWidth
-            loading={preparing}
-            disabled={startDisabled}
-            onClick={() => void start()}
-          >
-            {t("Home.TrainOpenings.Start")}
-          </Button>
-        </Stack>
-      </AppPopover.Dropdown>
-    </AppPopover>
+            {nothingDue && (
+              <Text size="sm" c="dimmed">
+                {t("Home.DuePractice.NothingDue")}
+              </Text>
+            )}
+            {noReference && (
+              <Text size="sm" c="dimmed">
+                {t("Home.TrainOpenings.NoReference")}
+              </Text>
+            )}
+            {referenceUnusable && (
+              <Text size="sm" c="dimmed">
+                {t("Collections.Unavailable")}
+              </Text>
+            )}
+            <Button
+              fullWidth
+              loading={preparing}
+              disabled={startDisabled}
+              onClick={() => void start()}
+            >
+              {t("Home.TrainOpenings.Start")}
+            </Button>
+            <Divider />
+            {opened && hasSaved && (
+              <Suspense fallback={null}>
+                <SavedPreparations
+                  decks={inFlight || incomplete ? null : due.decks}
+                  onContinue={prepareOpponent}
+                  onOpen={openPreparation}
+                />
+              </Suspense>
+            )}
+            <Button
+              fullWidth
+              variant="default"
+              onClick={() => prepareOpponent(null)}
+              data-prepare-opponent-open
+            >
+              {t("Home.Prepare.Title")}
+            </Button>
+          </Stack>
+        </AppPopover.Dropdown>
+      </AppPopover>
+      {preparation && (
+        <Suspense fallback={null}>
+          <PrepareOpponentModal
+            entry={preparation.entry}
+            newTabId={newTabId}
+            countsSource={referenceCountsSource(resolution)}
+            onClose={() => setPreparation(null)}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }

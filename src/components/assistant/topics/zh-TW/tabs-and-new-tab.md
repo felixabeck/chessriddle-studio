@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 分頁與新分頁頁面
 summary: 開啟、切換、重新排序、重新命名、複製與關閉分頁，並從新分頁頁面開始工作。
-source: f327efa6305bacd9
+source: 678bcc166b309e19
 ---
 
 頂部導覽列包含應用程式選單、釘選至 [[page:library]] ({{label:SideBar.Library}}) 的連結、已開啟的頁面分頁（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盤分頁，以及 {{label:Navigation.Feedback}} 與 {{label:Navigation.Assistant}} 按鈕。
@@ -15,6 +15,7 @@ source: f327efa6305bacd9
 - {{label:Home.Card.Puzzle.Title}}：開啟戰術謎題訓練。
 - {{label:Home.Card.Endgames.Title}}：與 Studio 對弈，練習理論殘局。
 - {{label:Coordinates.Title}}：熟悉格子的名稱。
+- {{label:Home.Card.TrainOpenings.Title}}：在設定的時間內練習開局庫中到期的著法。在那裡透過 {{label:Home.Prepare.Title}} 輸入姓名，即可訓練該對手可能下的變化。在 {{label:Home.Prepare.Saved}} 中可繼續之前的準備。
 - {{label:Home.Card.NewRepertoire.Title}}：建立新的開局庫檔案。
 - {{label:Home.Card.ImportGame.Button}}：匯入 PGN 檔案、貼上的 PGN、線上對局連結或 FEN 局面。
 

@@ -266,3 +266,68 @@ test("opponent-preparation: names a repertoire without a color and opens its col
     await waitForFontsSettled(page);
     await expect(dialog).toHaveScreenshot("opponent-preparation-color-dialog.png");
 });
+
+test("opponent-preparation: a name on the New Tab page leads to the training and is kept for next time", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await seedBoardLayouts(page);
+    await page.addInitScript(() => {
+        localStorage.setItem("mantine-color-scheme", "light");
+        localStorage.setItem("font-size", "100");
+        localStorage.setItem("auto-save", "false");
+    });
+    await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
+    await mockScenario({ commands: preparationCommands() });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await expect(page.getByText("Black vs e4")).toBeVisible();
+
+    await gotoPreservingStorage(page, "/");
+    const newTab = page.getByRole("button", { name: /^New tab/i }).first();
+    const trainOpenings = page.getByRole("button", { name: /Train openings/ });
+    if (!(await trainOpenings.isVisible())) await newTab.click();
+    await trainOpenings.click();
+    await page.getByRole("button", { name: "Prepare for an opponent", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Prepare for an opponent", exact: true });
+    await expect(dialog).toBeVisible();
+    const start = dialog.locator("[data-prepare-start]");
+    await expect(start).toBeDisabled();
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await expect(dialog).toHaveScreenshot("opponent-preparation-quick-start.png");
+
+    await dialog.getByRole("textbox", { name: "Player name", exact: true }).fill("First");
+    await page.getByRole("option", { name: "First White", exact: true }).click();
+    await dialog.getByText("10 min", { exact: true }).click();
+    await start.click();
+
+    // The training opens on the first position of his line: the answer to 1. e4.
+    await expect(dialog).toHaveCount(0);
+    await expect
+        .poll(async () => (await activeWorkspaceTab(page))?.gameOrigin)
+        .toMatchObject({ kind: "repertoireTree" });
+    await expect(page.getByText(/New move: 1.*c5/)).toBeVisible();
+
+    await page
+        .getByRole("button", { name: /^New tab/i })
+        .first()
+        .click();
+    await trainOpenings.click();
+    const saved = page.locator("[data-saved-preparations]");
+    await expect(saved.getByRole("listitem")).toHaveCount(1);
+    await expect(saved).toContainText("First White");
+    await expect(saved).toContainText("Plays White");
+    await assertNoHorizontalOverflow();
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await expect(page.locator("[data-train-openings]")).toHaveScreenshot(
+        "opponent-preparation-saved-list.png",
+    );
+    await saved.getByRole("button", { name: "Open preparation", exact: true }).click();
+    const prep = page.locator("[data-player-preparation]");
+    await expect(prep.locator("[data-preparation-summary]")).toContainText("26 games");
+    await expect(prep.locator("[data-preparation-train] input:checked")).toHaveValue("10");
+    await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
+});

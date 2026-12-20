@@ -15,6 +15,8 @@ import {
 } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import type { Position } from "@/utils/practicePosition";
+import { savedPreparationsAtom } from "@/state/preparationPreferences";
+import { defaultPreparationSettings, withStartedPreparation } from "@/state/savedPreparations";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import TrainOpeningsPopover, { type TrainOpeningsDue } from "./TrainOpeningsPopover";
@@ -64,6 +66,7 @@ const mocks = vi.hoisted(() => ({
     currencyPending: false,
   },
   notify: vi.fn(),
+  openSaved: vi.fn(async (_request: { owner: unknown; signal: AbortSignal }) => undefined),
   documents: new Map<string, unknown>(),
   realTraining: false,
 }));
@@ -89,8 +92,26 @@ vi.mock("./fileDeckSources", async (importOriginal) => {
       mocks.realTraining ? actual.cardTrainingGames(document) : { get: () => 0 },
   };
 });
-vi.mock("./useReferenceResolution", () => ({
+vi.mock("./useReferenceResolution", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./useReferenceResolution")>()),
   useReferenceResolution: () => mocks.resolution,
+}));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("./openSavedPreparation", () => ({ openSavedPreparation: mocks.openSaved }));
+vi.mock("./PrepareOpponentModal", () => ({
+  default: ({
+    entry,
+    newTabId,
+    onClose,
+  }: {
+    entry: { playerName: string } | null;
+    newTabId: string;
+    onClose: () => void;
+  }) => (
+    <button type="button" data-test-prepare onClick={onClose}>
+      {`${newTabId} ${entry?.playerName ?? "new"}`}
+    </button>
+  ),
 }));
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notify },
@@ -205,7 +226,11 @@ async function whiteRepertoire(key: string) {
   return { row: repertoireRow(key), document, deck };
 }
 
-async function renderPopover(due: TrainOpeningsDue, listingInFlight = false) {
+async function renderPopover(
+  due: TrainOpeningsDue,
+  listingInFlight = false,
+  discoveryFailed = false,
+) {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
@@ -214,7 +239,7 @@ async function renderPopover(due: TrainOpeningsDue, listingInFlight = false) {
             newTabId="home"
             due={due}
             listingInFlight={listingInFlight}
-            discoveryFailed={false}
+            discoveryFailed={discoveryFailed}
             trigger={
               <button type="button" data-train-openings-trigger>
                 Home.Card.TrainOpenings.Title
@@ -745,4 +770,112 @@ test("a timed run trains the merged tree's cards in the tree tab and a black gam
   for (const card of whiteCards) expect(gameOf.get(getBoardState(card.fen))).toBe("tree");
   for (const card of blackCards) expect(gameOf.get(getBoardState(card.fen))).toBe(1);
   expect(launched.chapters.map((chapter) => chapter.game)).toEqual(["tree", 1]);
+});
+
+test("offers to prepare for an opponent, and goes on with or opens a saved preparation", async () => {
+  const [entry] = withStartedPreparation(
+    [],
+    {
+      playerName: "Pressler, Paul",
+      database: "mega.db3",
+      opponentColor: "white",
+      ...defaultPreparationSettings({}, 10),
+      positions: [],
+    },
+    Date.now(),
+    crypto.randomUUID(),
+  );
+  store.set(savedPreparationsAtom, []);
+  await renderPopover(dueState());
+  await open();
+  const click = async (selector: string) => {
+    const found = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>(selector);
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    await act(async () => found.click());
+  };
+  const dialog = () => document.querySelector("[data-test-prepare]")?.textContent;
+  expect(document.querySelector("[data-saved-preparations]")).toBeNull();
+  await click("[data-prepare-opponent-open]");
+  await vi.waitFor(() => expect(dialog()).toBe("home new"));
+  await click("[data-test-prepare]");
+  expect(dialog()).toBeUndefined();
+
+  await act(async () => store.set(savedPreparationsAtom, [entry]));
+  await open();
+  await click("[data-saved-preparation] button");
+  await vi.waitFor(() => expect(dialog()).toBe("home Pressler, Paul"));
+  await click("[data-test-prepare]");
+
+  await open();
+  await click('[data-saved-preparation] button[aria-label="Home.Prepare.Open"]');
+  await vi.waitFor(() => expect(mocks.openSaved).toHaveBeenCalledTimes(1));
+  expect(mocks.openSaved.mock.calls[0][0].owner).toBe(entry);
+
+  // Another click, and leaving the page, stop what was being opened.
+  const signal = (call: number) => mocks.openSaved.mock.calls[call][0].signal;
+  await click('[data-saved-preparation] button[aria-label="Home.Prepare.Open"]');
+  await vi.waitFor(() => expect(mocks.openSaved).toHaveBeenCalledTimes(2));
+  expect([signal(0).aborted, signal(1).aborted]).toEqual([true, false]);
+  await click("[data-prepare-opponent-open]");
+  expect(signal(1).aborted).toBe(true);
+  await click("[data-test-prepare]");
+  await open();
+  await click('[data-saved-preparation] button[aria-label="Home.Prepare.Open"]');
+  await vi.waitFor(() => expect(mocks.openSaved).toHaveBeenCalledTimes(3));
+  await clickStart();
+  expect(signal(2).aborted).toBe(true);
+
+  // A failure is told; one that comes after the page moved on is not.
+  mocks.notify.mockClear();
+  await open();
+  mocks.openSaved.mockRejectedValueOnce(new Error("route"));
+  await click('[data-saved-preparation] button[aria-label="Home.Prepare.Open"]');
+  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledTimes(1));
+  let fail!: (error: Error) => void;
+  mocks.openSaved.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+  await click('[data-saved-preparation] button[aria-label="Home.Prepare.Open"]');
+  await vi.waitFor(() => expect(mocks.openSaved).toHaveBeenCalledTimes(5));
+  await act(async () => root.render(null));
+  expect(signal(4).aborted).toBe(true);
+  await act(async () => fail(new Error("route")));
+  expect(mocks.notify).toHaveBeenCalledTimes(1);
+});
+
+test("a saved preparation shows its progress only once every repertoire was read", async () => {
+  const due = dueState();
+  const [entry] = withStartedPreparation(
+    [],
+    {
+      playerName: "Pressler, Paul",
+      database: "mega.db3",
+      opponentColor: "white",
+      ...defaultPreparationSettings({}, 10),
+      positions: ["0123456789abcdef"],
+    },
+    Date.now(),
+    crypto.randomUUID(),
+  );
+  store.set(savedPreparationsAtom, [entry]);
+  const text = async () => {
+    const list = await vi.waitFor(() => {
+      const found = document.querySelector("[data-saved-preparation]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    return list.textContent;
+  };
+  await renderPopover(due);
+  await open();
+  expect(await text()).toContain("Home.Prepare.Progress");
+  await renderPopover({ ...due, decks: new Map() }, true);
+  expect(await text()).not.toContain("Home.Prepare.Progress");
+  await renderPopover({ ...due, discoveryPending: true });
+  expect(await text()).not.toContain("Home.Prepare.Progress");
+  await renderPopover({ ...due, incomplete: true });
+  expect(await text()).not.toContain("Home.Prepare.Progress");
+  await renderPopover(due, false, true);
+  expect(await text()).not.toContain("Home.Prepare.Progress");
 });

@@ -177,6 +177,11 @@
         "src/utils/preparationGraph.ts",
         "src/utils/preparationNotation.ts",
         "src/utils/preparationRun.ts",
+        "src/utils/opponentSource.ts",
+        "src/utils/preparationProgress.ts",
+        "src/utils/preparationReference.ts",
+        "src/utils/quickPreparation.ts",
+        "src/utils/startPreparationRun.ts",
         "src/utils/workspaceListing.ts"
       ]
     },

@@ -16,6 +16,20 @@ export type ReferenceResolution = {
     currencyPending: boolean;
 };
 
+/** The resolved reference database to count positions in; `key` names it and its present state. */
+export type ReferenceCountsSource = { file: DatabaseHandle; key: string };
+
+export function referenceCountsSource({
+    referenceDb,
+    referenceKey,
+    currencyGeneration,
+}: Pick<
+    ReferenceResolution,
+    "referenceDb" | "referenceKey" | "currencyGeneration"
+>): ReferenceCountsSource | null {
+    return referenceDb && { file: referenceDb, key: `${referenceKey}:${currencyGeneration ?? ""}` };
+}
+
 /**
  * The Practice panel and the Train-openings entry resolve the selected reference the same way:
  * the linked collection's current database when it is ready, otherwise the selected handle, and

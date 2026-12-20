@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: 26f08e2f83b67d1a
+source: c4648efa1bb712ff
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -33,7 +33,9 @@ På spillerkortet åpner du fanen {{label:Home.Personal.Preparation}} for å sam
 - Velg motstanderens farge, perioden {{label:Databases.OpeningTree.Since}} og (når nettkontoer er koblet til) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} eller {{label:Databases.Preparation.Both}}. Klikk {{label:Databases.Preparation.Refresh}} for å kjøre sammenligningen på nytt, eller klikk {{label:Databases.OpeningTree.Prepare}} for å åpne utgangsstillingen på et analysebrett med fanens farge og {{label:Databases.OpeningTree.Since}}-periode.
 - Øk {{label:Databases.Preparation.MinGames}} for å skjule linjer og hull motstanderen bare sjelden har spilt; filen din folder disse linjene sammen, og treningen utelater dem.
 - Gå gjennom variantene motstanderen spiller og {{label:Databases.Preparation.GapsTitle}}. Klikk en rad for å åpne repertoarfilen din i den stillingen med andre sidevarianter skjult; bytt mellom {{label:Notation.PreparationOpponentLines}} og {{label:Notation.PreparationAllLines}} i notasjonshodet.
-- Klikk {{label:Databases.Preparation.TrainLines}} for å starte en tidsbegrenset økt over disse variantene; svarene dine oppdaterer den vanlige repetisjonsplanen.
+- Variantene er gruppert etter motstanderens første trekk, de mest sannsynlige først. {{label:Databases.Preparation.ColumnChance}} viser hvor sannsynlig det er at en stilling oppstår når du spiller repertoaret ditt; nyere partier teller mer. Perioden {{label:Databases.Preparation.PeriodAuto}} tar de siste 3 årene, og mer når det er få partier.
+- Fjern haken ved et første trekk eller en variant du ikke vil trene på. Et første trekk motstanderen sluttet med for flere år siden, er uten hake fra start. Har repertoaret ditt flere svar, velger du ditt under {{label:Databases.Preparation.YourMove}}.
+- Velg minutter og hva du vil trene på under {{label:Databases.Preparation.Scope}}, og start. Treningen spør etter trekket ditt i stillingene som motstanderens partier nådde, de mest sannsynlige først. Tiden som er igjen, går til de vanligste svarene fra referansedatabasen din. Svarene dine oppdaterer den vanlige repetisjonsplanen.
 - For å forberede deg mot en motstander som bare har en Lichess- eller Chess.com-konto, klikker du {{label:Library.OnlineOpponent}} i [[page:library]] for å slå opp kontoen, laste ned partiene og åpne kortet direkte på fanen {{label:Home.Personal.Preparation}} (skriver du inn den samme kontoen igjen, åpnes det på nytt uten ny nedlasting).
 
 På analysebrettet åpner du {{label:Board.Tabs.Database}} for å bruke åpningsutforskeren:

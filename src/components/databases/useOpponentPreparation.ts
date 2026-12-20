@@ -4,21 +4,19 @@ import type { DatabaseHandle, Player } from "@/bindings";
 import {
     fileWorkspaceAtom,
     opponentPreparationAtom,
-    preparationDefencesAtom,
+    type PreparationIdentity,
     preparationIdentityKey,
     type StoredOpponentPreparation,
 } from "@/state/atoms";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
+import type { PreparationSettings } from "@/state/savedPreparations";
 import { databaseHandleKey } from "@/utils/db";
 import {
-    DEFAULT_PREPARATION_MIN_GAMES,
-    type PreparationPeriod,
     type EmptyRepertoireReason,
     runOpponentPreparation,
+    storedPreparation,
     withPreparationModel,
 } from "@/utils/opponentPreparation";
-import { NO_TICKS } from "@/utils/preparationGraph";
-import { DEFAULT_PREPARATION_SCOPE } from "@/utils/preparationRun";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { OnlineGames } from "./useOnlineGames";
 import type { PreparationColor } from "@/utils/preparationNotation";
@@ -39,11 +37,17 @@ export type PreparationJobState =
 
 type InternalJobState = Exclude<PreparationJobState, { kind: "ready" }> | { kind: "idle" };
 
-/** What the user can change about a preparation without a new search. */
-export type PreparationSettings = Pick<
-    StoredOpponentPreparation,
-    "source" | "minGames" | "scope" | "choices" | "ticks"
->;
+/** Puts the settings on the kept preparation if it is still this one; its period was searched. */
+function applySettings(
+    atoms: ReturnType<typeof useStore>,
+    identityKey: string,
+    { period: _searched, ...model }: PreparationSettings,
+) {
+    const current = atoms.get(opponentPreparationAtom);
+    if (current?.identityKey === identityKey) {
+        atoms.set(opponentPreparationAtom, withPreparationModel(current, model));
+    }
+}
 
 /**
  * Owns the opponent preparation job for the Preparation tab.
@@ -59,20 +63,20 @@ export function useOpponentPreparation({
     opponentName,
     online,
     opponentColor,
-    period,
+    settings,
 }: {
     player: Player;
     file: DatabaseHandle;
     opponentName: string;
     online: OnlineGames | undefined;
     opponentColor: PreparationColor;
-    period: PreparationPeriod;
+    /** A new period searches again; the others are applied to what was found. */
+    settings: PreparationSettings;
 }): {
     state: PreparationJobState;
     restart: () => void;
-    settings: PreparationSettings;
-    change: (change: Partial<PreparationSettings>) => void;
 } {
+    const { period } = settings;
     const atoms = useStore();
     const workspace = useAtomValue(fileWorkspaceAtom);
     const stored = useAtomValue(opponentPreparationAtom);
@@ -83,19 +87,18 @@ export function useOpponentPreparation({
     const onlinePlayerId = online?.lookup.kind === "found" ? online.lookup.player : null;
     const onlineFileKey = onlineFile ? databaseHandleKey(onlineFile) : null;
 
-    const identityKey = useMemo(
-        () =>
-            preparationIdentityKey({
-                workspaceKey,
-                cardDatabaseKey,
-                playerId: player.id,
-                onlineSource:
-                    onlineFileKey !== null && onlinePlayerId !== null
-                        ? { fileKey: onlineFileKey, playerId: onlinePlayerId }
-                        : null,
-                opponentColor,
-                period,
-            }),
+    const identity = useMemo<PreparationIdentity>(
+        () => ({
+            workspaceKey,
+            cardDatabaseKey,
+            playerId: player.id,
+            onlineSource:
+                onlineFileKey !== null && onlinePlayerId !== null
+                    ? { fileKey: onlineFileKey, playerId: onlinePlayerId }
+                    : null,
+            opponentColor,
+            period,
+        }),
         [
             workspaceKey,
             cardDatabaseKey,
@@ -107,6 +110,8 @@ export function useOpponentPreparation({
         ],
     );
 
+    const identityKey = preparationIdentityKey(identity);
+
     const [internalState, setInternalState] = useState<InternalJobState>(() => {
         if (stored && stored.identityKey === identityKey) return { kind: "idle" };
         if (workspace === null) return { kind: "empty-repertoire", reason: "no-workspace" };
@@ -116,17 +121,6 @@ export function useOpponentPreparation({
 
     const runIdRef = useRef(0);
     const abortControllerRef = useRef<AbortController | null>(null);
-    const storedForPlayer =
-        stored && stored.cardDatabaseKey === cardDatabaseKey && stored.playerId === player.id
-            ? stored
-            : null;
-    const [settings, setSettings] = useState<PreparationSettings>(() => ({
-        source: storedForPlayer?.source ?? "otb",
-        minGames: storedForPlayer?.minGames ?? DEFAULT_PREPARATION_MIN_GAMES,
-        scope: storedForPlayer?.scope ?? DEFAULT_PREPARATION_SCOPE,
-        choices: storedForPlayer?.choices ?? atoms.get(preparationDefencesAtom),
-        ticks: storedForPlayer?.ticks ?? NO_TICKS,
-    }));
     const settingsRef = useRef(settings);
     settingsRef.current = settings;
 
@@ -143,8 +137,7 @@ export function useOpponentPreparation({
         const existing = atoms.get(opponentPreparationAtom);
         if (existing && existing.identityKey === identityKey) {
             // A setting may have changed while another identity was shown.
-            const { source: _shown, ...wanted } = settingsRef.current;
-            atoms.set(opponentPreparationAtom, withPreparationModel(existing, wanted));
+            applySettings(atoms, identityKey, settingsRef.current);
             setInternalState({ kind: "idle" });
             return;
         }
@@ -190,27 +183,17 @@ export function useOpponentPreparation({
                 setInternalState(result);
                 return;
             }
+            atoms.set(
+                opponentPreparationAtom,
+                storedPreparation({
+                    result,
+                    identity,
+                    opponentName: opponentNameRef.current,
+                    settings: asked,
+                }),
+            );
             // A setting may have changed while the searches ran.
-            const { source, ...wanted } = settingsRef.current;
-            const found: StoredOpponentPreparation = {
-                id: crypto.randomUUID(),
-                identityKey,
-                cardDatabaseKey,
-                playerId: player.id,
-                opponentName: opponentNameRef.current,
-                opponentColor,
-                period: result.period,
-                requestedPeriod: period,
-                ...asked,
-                source: result.onlineStats !== null && !result.onlineFailed ? source : "otb",
-                reference: { status: "none" },
-                views: result.views,
-                stats: { otb: result.otbStats, online: result.onlineStats },
-                files: result.files,
-                partial: result.partial,
-                onlineFailed: result.onlineFailed,
-            };
-            atoms.set(opponentPreparationAtom, withPreparationModel(found, wanted));
+            applySettings(atoms, identityKey, settingsRef.current);
             setInternalState({ kind: "idle" });
         })();
 
@@ -221,18 +204,9 @@ export function useOpponentPreparation({
                 abortControllerRef.current = null;
             }
         };
-    }, [
-        atoms,
-        identityKey,
-        workspaceKey,
-        cardDatabaseKey,
-        player.id,
-        onlineFileKey,
-        onlinePlayerId,
-        opponentColor,
-        period,
-        runNonce,
-    ]);
+    }, [atoms, identity, identityKey, player.id, onlinePlayerId, opponentColor, period, runNonce]);
+
+    useEffect(() => applySettings(atoms, identityKey, settings), [atoms, identityKey, settings]);
 
     const restart = useCallback(() => {
         runIdRef.current += 1;
@@ -245,19 +219,6 @@ export function useOpponentPreparation({
         setRunNonce((n) => n + 1);
     }, [atoms, identityKey]);
 
-    const change = useCallback(
-        (changed: Partial<PreparationSettings>) => {
-            // A run that finishes before the next render reads the new settings.
-            settingsRef.current = { ...settingsRef.current, ...changed };
-            setSettings(settingsRef.current);
-            const current = atoms.get(opponentPreparationAtom);
-            if (current?.identityKey === identityKey) {
-                atoms.set(opponentPreparationAtom, withPreparationModel(current, changed));
-            }
-        },
-        [atoms, identityKey],
-    );
-
     const state: PreparationJobState =
         stored && stored.identityKey === identityKey
             ? { kind: "ready", preparation: stored }
@@ -268,7 +229,5 @@ export function useOpponentPreparation({
     return {
         state,
         restart,
-        settings,
-        change,
     };
 }

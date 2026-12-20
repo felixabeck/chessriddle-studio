@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Вкладки та сторінка нової вкладки
 summary: Відкриття, перемикання, зміна порядку, перейменування, дублювання та закриття вкладок, а також початок роботи зі сторінки нової вкладки.
-source: f327efa6305bacd9
+source: 678bcc166b309e19
 ---
 
 Верхній рядок навігації містить меню програми, закріплене посилання на [[page:library]] ({{label:SideBar.Library}}), відкриті вкладки сторінок ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки дощок, а також кнопки {{label:Navigation.Feedback}} і {{label:Navigation.Assistant}}.
@@ -15,6 +15,7 @@ source: f327efa6305bacd9
 - {{label:Home.Card.Puzzle.Title}}: відкрити тренування задач.
 - {{label:Home.Card.Endgames.Title}}: тренувати теоретичні ендшпілі проти Studio.
 - {{label:Coordinates.Title}}: Вивчіть назви полів.
+- {{label:Home.Card.TrainOpenings.Title}}: повторюйте ходи репертуарів, які час повторити, протягом заданого часу. Через {{label:Home.Prepare.Title}} ви вводите там ім’я і тренуєте варіанти, які цей суперник, імовірно, зіграє. У розділі {{label:Home.Prepare.Saved}} ви продовжуєте попередню підготовку.
 - {{label:Home.Card.NewRepertoire.Title}}: створити новий файл дебютного репертуару.
 - {{label:Home.Card.ImportGame.Button}}: імпортувати файл PGN, вставлений текст PGN, посилання на онлайн-партію або позицію FEN.
 

@@ -2,7 +2,7 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: 26f08e2f83b67d1a
+source: c4648efa1bb712ff
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
@@ -33,7 +33,9 @@ source: 26f08e2f83b67d1a
 - 選擇對手的執棋顏色、{{label:Databases.OpeningTree.Since}} 期間，以及（在連結線上帳戶時）{{label:Databases.OpeningTree.OverTheBoard}}、{{label:Databases.OpeningTree.Online}} 或 {{label:Databases.Preparation.Both}}。點擊 {{label:Databases.Preparation.Refresh}} 可重新執行比較，或點擊 {{label:Databases.OpeningTree.Prepare}} 使用該分頁的棋色與 {{label:Databases.OpeningTree.Since}} 期間在分析棋盤上開啟起始局面。
 - 提高 {{label:Databases.Preparation.MinGames}} 可隱藏對手很少下過的變化和漏洞；你的檔案會摺疊這些變化，訓練也會略過它們。
 - 檢視對手常下的變化以及 {{label:Databases.Preparation.GapsTitle}}。點擊任一列即可在該局面開啟您的開局庫檔案並隱藏其他旁枝；在記譜標頭可在 {{label:Notation.PreparationOpponentLines}} 與 {{label:Notation.PreparationAllLines}} 之間切換。
-- 點擊 {{label:Databases.Preparation.TrainLines}} 開始這些變化的計時練習；您的作答會更新正常的間隔重複排程。
+- 變化按對手的第一步分組，最可能出現的排在最前。{{label:Databases.Preparation.ColumnChance}} 表示你按自己的開局庫下棋時某個局面出現的可能性；較新的對局權重更高。時間範圍 {{label:Databases.Preparation.PeriodAuto}} 取最近 3 年，對局較少時會取更長時間。
+- 取消勾選你不想訓練的第一步或變化。對手多年前已放棄的第一步預設不勾選。如果你的開局庫有多種應著，請在 {{label:Databases.Preparation.YourMove}} 中選擇你的走法。
+- 設定分鐘數，在 {{label:Databases.Preparation.Scope}} 中選擇訓練內容，然後開始。訓練會在對手對局到達過的局面中詢問你的著法，最可能出現的排在最前。剩餘時間用於參考資料庫中最常見的應著。你的回答會更新正常的間隔重複計畫。
 - 若要針對僅有 Lichess 或 Chess.com 帳戶的對手進行準備，請在 [[page:library]] 中點擊 {{label:Library.OnlineOpponent}}，尋找並確認其帳戶、下載對局，並直接在 {{label:Home.Personal.Preparation}} 分頁開啟棋手卡片（再次輸入同一帳戶時將直接開啟而不會重複下載）。
 
 在分析棋盤上，開啟 {{label:Board.Tabs.Database}} 分頁以使用開局探索器：

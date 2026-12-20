@@ -2,7 +2,7 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: 26f08e2f83b67d1a
+source: c4648efa1bb712ff
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
@@ -33,7 +33,9 @@ Nella scheda di un giocatore, apri {{label:Home.Personal.Preparation}} per confr
 - Scegli il colore dell’avversario, il periodo {{label:Databases.OpeningTree.Since}} e (con account online collegati) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} oppure {{label:Databases.Preparation.Both}}. Fai clic su {{label:Databases.Preparation.Refresh}} per ripetere il confronto, oppure fai clic su {{label:Databases.OpeningTree.Prepare}} per aprire la posizione iniziale su una scacchiera di analisi usando il colore e il periodo {{label:Databases.OpeningTree.Since}} di quella scheda.
 - Aumenta {{label:Databases.Preparation.MinGames}} per nascondere le linee e le lacune che l’avversario ha giocato solo raramente; il tuo file comprime quelle linee e l'allenamento le esclude.
 - Esamina le varianti giocate dall’avversario e {{label:Databases.Preparation.GapsTitle}}. Fai clic su una riga per aprire il tuo file di repertorio in quella posizione con le altre varianti secondarie nascoste; nell’intestazione della notazione passa tra {{label:Notation.PreparationOpponentLines}} e {{label:Notation.PreparationAllLines}}.
-- Fai clic su {{label:Databases.Preparation.TrainLines}} per avviare una sessione a tempo su quelle varianti; le tue risposte aggiornano la normale pianificazione a ripetizione dilazionata.
+- Le linee sono raggruppate per la prima mossa dell'avversario, le più probabili per prime. {{label:Databases.Preparation.ColumnChance}} indica quanto è probabile che una posizione si presenti se giochi il tuo repertorio; le partite più recenti contano di più. Il periodo {{label:Databases.Preparation.PeriodAuto}} prende gli ultimi 3 anni, e di più se le partite sono poche.
+- Togli la spunta a una prima mossa o a una linea che non vuoi allenare. Una prima mossa che l'avversario ha abbandonato da anni parte senza spunta. Se il tuo repertorio contiene più risposte, scegli la tua in {{label:Databases.Preparation.YourMove}}.
+- Imposta i minuti e cosa allenare in {{label:Databases.Preparation.Scope}}, poi avvia. L'allenamento chiede la tua mossa nelle posizioni raggiunte dalle partite dell'avversario, le più probabili per prime. Il tempo rimasto va alle risposte più comuni del tuo database di riferimento. Le tue risposte aggiornano il normale calendario di ripetizione dilazionata.
 - Per prepararti contro un avversario che ha solo un account Lichess o Chess.com, fai clic su {{label:Library.OnlineOpponent}} in [[page:library]] per cercare il suo account, scaricare le sue partite e aprire la sua scheda direttamente nella scheda {{label:Home.Personal.Preparation}} (inserendo di nuovo lo stesso account si riapre senza scaricare nuovamente).
 
 Sulla scacchiera di analisi, apri {{label:Board.Tabs.Database}} per usare l’esploratore delle aperture:

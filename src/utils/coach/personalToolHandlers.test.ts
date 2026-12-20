@@ -555,10 +555,15 @@ describe("answerPersonalTool", () => {
         };
         beforeEach(() => {
             mocks.getPlayers.mockImplementation(async (from: DatabaseHandle) => ({
-                data: [{ id: from === onlineDatabase ? 7 : 42 }],
+                data: [
+                    from === onlineDatabase
+                        ? { id: 7, name: "jdoe" }
+                        : { id: 42, name: "Doe, Jane" },
+                ],
             }));
             mocks.getDatabases.mockResolvedValue({
-                databases: [{ filename: ONLINE_FILE, file: onlineDatabase }],
+                databases: [{ type: "success", filename: ONLINE_FILE, file: onlineDatabase }],
+                unread: [],
             });
             mocks.runOpponentPreparation.mockResolvedValue({ kind: "repertoire-failed" });
         });
@@ -590,6 +595,7 @@ describe("answerPersonalTool", () => {
             expect(mocks.getPlayers).toHaveBeenCalledWith(
                 onlineDatabase,
                 expect.objectContaining({ name: "jdoe", nameMatch: "exact" }),
+                undefined,
             );
         });
 

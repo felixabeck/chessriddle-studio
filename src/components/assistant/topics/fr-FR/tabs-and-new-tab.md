@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Onglets et page Nouvel onglet
 summary: Ouvrez, changez, réorganisez, renommez, dupliquez et fermez des onglets, et démarrez vos tâches depuis la page Nouvel onglet.
-source: f327efa6305bacd9
+source: 678bcc166b309e19
 ---
 
 La barre de navigation en haut regroupe le menu de l’application, un lien épinglé vers [[page:library]] ({{label:SideBar.Library}}), les onglets de page ouverts ([[page:accounts]], [[page:engines]], [[page:settings]]), vos onglets d’échiquier ainsi que les boutons {{label:Navigation.Feedback}} et {{label:Navigation.Assistant}}.
@@ -15,6 +15,7 @@ Sur [[page:new-tab]], les boutons d’action lancent un flux de travail dans l�
 - {{label:Home.Card.Puzzle.Title}} : ouvrir l’entraînement aux problèmes.
 - {{label:Home.Card.Endgames.Title}} : s’entraîner aux finales théoriques contre Studio.
 - {{label:Coordinates.Title}} : Apprenez les noms des cases.
+- {{label:Home.Card.TrainOpenings.Title}} : travaillez les coups à réviser de vos répertoires pendant un temps fixé. Avec {{label:Home.Prepare.Title}}, vous y saisissez un nom et travaillez les lignes que cet adversaire jouera probablement. Sous {{label:Home.Prepare.Saved}}, vous reprenez une préparation précédente.
 - {{label:Home.Card.NewRepertoire.Title}} : créer un nouveau fichier de répertoire d’ouvertures.
 - {{label:Home.Card.ImportGame.Button}} : importer un fichier PGN, un PGN collé, un lien de partie en ligne ou un FEN.
 

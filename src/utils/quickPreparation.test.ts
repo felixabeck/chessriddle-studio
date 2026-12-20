@@ -1,0 +1,308 @@
+import { createStore } from "jotai";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
+import { opponentPreparationAtom, preparationIdentityKey, timedRunLaunchAtom } from "@/state/atoms";
+import { savedPreparationsAtom } from "@/state/preparationPreferences";
+import type { PracticeDeckValue } from "@/state/practiceStorage";
+import { defaultPreparationSettings, type PreparationOwner } from "@/state/savedPreparations";
+import {
+    boardAfter,
+    buildChapter,
+    line,
+    makeFile,
+    statsOfGames,
+} from "@/tests/preparationFixtures";
+import { databaseHandleKey } from "@/utils/db";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { tickKey } from "@/utils/preparationGraph";
+
+const mocks = vi.hoisted(() => ({
+    resolveOpponent: vi.fn(),
+    readRepertoireIndex: vi.fn(),
+    fetchBatchStatistics: vi.fn(),
+    fetchBatchCounts: vi.fn(),
+    readDecks: vi.fn(),
+    document: vi.fn(),
+}));
+vi.mock("@/utils/opponentSource", () => ({ resolveOpponent: mocks.resolveOpponent }));
+vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/state/repertoireIndex")>()),
+    refreshRepertoireIndex: async () => undefined,
+    readRepertoireIndex: mocks.readRepertoireIndex,
+}));
+vi.mock("@/utils/repertoire", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/utils/repertoire")>()),
+    fetchBatchStatistics: mocks.fetchBatchStatistics,
+    fetchBatchCounts: mocks.fetchBatchCounts,
+}));
+vi.mock("@/utils/preparationRun", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/utils/preparationRun")>()),
+    readPreparationDecks: mocks.readDecks,
+}));
+vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
+    currentRepertoireDocument: mocks.document,
+}));
+// Every card trains in game 0.
+vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/components/panels/practice/fileDeckSources")>()),
+    cardTrainingGames: () => ({ get: () => 0 }),
+}));
+
+const { quickPreparation, REFERENCE_WAIT_MS } = await import("./quickPreparation");
+const { startPreparationRun } = await import("./startPreparationRun");
+
+const workspace = { id: { id: "ws" }, kind: "fileWorkspace" } as FileWorkspaceHandle;
+const mega: DatabaseHandle = { id: { id: "mega" }, kind: "database" };
+const reference = { file: { id: { id: "ref" }, kind: "database" } as DatabaseHandle, key: "ref:1" };
+const owner: PreparationOwner = {
+    playerName: "Pressler, Paul",
+    database: "mega.db3",
+    opponentColor: "white",
+};
+const settings = defaultPreparationSettings({}, 10);
+const deck: PracticeDeckValue = {
+    status: "ready",
+    positions: [],
+    revision: 1,
+    generation: 0,
+    unappliedReviews: 0,
+    orphansAcknowledged: true,
+};
+const files = [
+    makeFile("Sicilian", [
+        buildChapter({
+            headers: { orientation: "black" },
+            moves: line("e4", "c5", "Nf3", "d6", "d4", "cxd4"),
+        }).chapter,
+    ]),
+];
+
+describe("a quick preparation", () => {
+    let store: ReturnType<typeof createStore>;
+    let controller: AbortController;
+
+    beforeEach(() => {
+        vi.resetAllMocks();
+        localStorage.clear();
+        store = createStore();
+        store.set(opponentPreparationAtom, null);
+        store.set(savedPreparationsAtom, []);
+        store.set(timedRunLaunchAtom, null);
+        controller = new AbortController();
+        mocks.resolveOpponent.mockResolvedValue({
+            kind: "found",
+            database: { type: "success", filename: "mega.db3", file: mega },
+            player: { id: 7, name: "Pressler, Paul" },
+            online: null,
+            onlineFailed: false,
+        });
+        mocks.readRepertoireIndex.mockReturnValue({ files, partial: false, partialReason: null });
+        mocks.fetchBatchStatistics.mockResolvedValue(
+            statsOfGames([{ moves: "e4 c5 Nf3 Nc6", year: 2026, count: 25 }]),
+        );
+        mocks.readDecks.mockResolvedValue(new Map([["file:Sicilian", deck]]));
+        mocks.document.mockResolvedValue({ status: "ready", complete: true });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const run = (change = {}) =>
+        quickPreparation({
+            store,
+            workspace,
+            owner,
+            settings,
+            reference: null,
+            newTabId: "home",
+            signal: controller.signal,
+            onSearching: () => undefined,
+            ...change,
+        });
+
+    test("trains his positions in the given tab, keeps the preparation and saves it", async () => {
+        expect(await run()).toEqual({ kind: "started", skippedChapters: 0, onlineFailed: false });
+        const launch = store.get(timedRunLaunchAtom)!;
+        expect(launch.newTabId).toBe("home");
+        expect(launch.deadline - launch.startedAt).toBe(10 * 60 * 1000);
+        expect(launch.candidates.map((candidate) => candidate.positionKey)).toEqual([
+            boardAfter(["e4"]),
+            boardAfter(["e4", "c5", "Nf3"]),
+            boardAfter(["e4", "c5", "Nf3", "d6", "d4"]),
+        ]);
+        // His card finds exactly this preparation again.
+        expect(store.get(opponentPreparationAtom)).toMatchObject({
+            opponentName: "Pressler",
+            identityKey: preparationIdentityKey({
+                workspaceKey: fileWorkspaceKey(workspace),
+                cardDatabaseKey: databaseHandleKey(mega),
+                playerId: 7,
+                onlineSource: null,
+                opponentColor: "white",
+                period: "auto",
+            }),
+        });
+        // The reply that only fills the time is no progress.
+        expect(store.get(savedPreparationsAtom)).toMatchObject([
+            {
+                ...owner,
+                ...settings,
+                startedAt: launch.startedAt,
+                positions: [["e4"], ["e4", "c5", "Nf3"]].map((moves) => tickKey(boardAfter(moves))),
+            },
+        ]);
+    });
+
+    test("uses the general frequencies that come in time and goes without late ones", async () => {
+        mocks.fetchBatchCounts.mockResolvedValue(new Map());
+        await run({ reference });
+        expect(store.get(opponentPreparationAtom)?.reference).toMatchObject({
+            status: "ready",
+            key: "ref:1",
+        });
+
+        let counting!: AbortSignal;
+        mocks.fetchBatchCounts.mockImplementation(
+            (_fens: string[], _db: unknown, signal: AbortSignal) =>
+                new Promise((_resolve, reject) => {
+                    counting = signal;
+                    signal.addEventListener("abort", () => reject(signal.reason));
+                }),
+        );
+        const timeout = new AbortController();
+        const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+        const late = run({ reference });
+        await vi.waitFor(() => expect(counting).toBeDefined());
+        expect(spy).toHaveBeenCalledWith(REFERENCE_WAIT_MS);
+        timeout.abort();
+        expect((await late).kind).toBe("started");
+        expect(store.get(opponentPreparationAtom)?.reference.status).toBe("pending");
+
+        spy.mockRestore();
+        mocks.fetchBatchCounts.mockRejectedValue(new Error("broken"));
+        expect((await run({ reference })).kind).toBe("started");
+        expect(store.get(opponentPreparationAtom)?.reference.status).toBe("failed");
+    });
+
+    test.each([
+        [
+            "a missing database",
+            () => mocks.resolveOpponent.mockResolvedValue({ kind: "database-missing" }),
+            { kind: "database-missing" },
+        ],
+        [
+            "a missing player",
+            () => mocks.resolveOpponent.mockResolvedValue({ kind: "player-missing" }),
+            { kind: "player-missing" },
+        ],
+        [
+            "an unreadable repertoire",
+            () => mocks.readRepertoireIndex.mockReturnValue(null),
+            { kind: "repertoire-failed" },
+        ],
+        [
+            "no repertoire",
+            () =>
+                mocks.readRepertoireIndex.mockReturnValue({
+                    files: [],
+                    partial: false,
+                    partialReason: null,
+                }),
+            { kind: "empty-repertoire", reason: "no-files" },
+        ],
+        [
+            "a failed search",
+            () => mocks.fetchBatchStatistics.mockRejectedValue(new Error("disk")),
+            { kind: "failed", error: new Error("disk") },
+        ],
+        [
+            "games outside the repertoire",
+            () =>
+                mocks.fetchBatchStatistics.mockResolvedValue(
+                    statsOfGames([{ moves: "d4", year: 2026, count: 25 }]),
+                ),
+            { kind: "no-positions" },
+        ],
+        [
+            "unreadable practice data",
+            () => mocks.readDecks.mockResolvedValue(new Map()),
+            { kind: "practice-unreadable" },
+        ],
+    ])("%s is told, and nothing starts or is saved", async (_name, arrange, expected) => {
+        arrange();
+        expect(await run({ settings: { ...settings, scope: "strict" } })).toMatchObject(expected);
+        expect(store.get(timedRunLaunchAtom)).toBeNull();
+        expect(store.get(savedPreparationsAtom)).toEqual([]);
+    });
+
+    test("trains by the saved ticks and source, and tells of online games it could not read", async () => {
+        const opponent = await mocks.resolveOpponent();
+        mocks.resolveOpponent.mockResolvedValue({ ...opponent, onlineFailed: true });
+        await run();
+        const [{ key }] = store.get(opponentPreparationAtom)!.views.otb.groups;
+        store.set(savedPreparationsAtom, []);
+        const ticks = { groups: { [tickKey(key)]: false }, lines: {} };
+        expect(await run({ settings: { ...settings, ticks } })).toMatchObject({
+            kind: "no-positions",
+        });
+        expect(await run({ settings: { ...settings, source: "both" } })).toMatchObject({
+            kind: "started",
+            onlineFailed: true,
+        });
+        expect(store.get(savedPreparationsAtom)[0].source).toBe("both");
+    });
+
+    test("cancelled at any stage it starts nothing", async () => {
+        for (const stage of [mocks.resolveOpponent, mocks.fetchBatchStatistics, mocks.readDecks]) {
+            controller = new AbortController();
+            const answer = await stage.getMockImplementation()!();
+            stage.mockImplementationOnce(async () => {
+                controller.abort();
+                return answer;
+            });
+            expect((await run()).kind).toBe("cancelled");
+            expect(store.get(timedRunLaunchAtom)).toBeNull();
+            expect(store.get(savedPreparationsAtom)).toEqual([]);
+        }
+    });
+
+    test("a start whose tab cannot be shown is taken back and not saved", async () => {
+        await run();
+        store.set(savedPreparationsAtom, []);
+        const { candidates } = store.get(timedRunLaunchAtom)!;
+        store.set(timedRunLaunchAtom, null);
+        const target = {
+            boardState: candidates[0].positionKey,
+            tier: 0,
+            his: true,
+            reach: 1,
+            sources: [
+                {
+                    workspaceKey: "file:Sicilian",
+                    file: files[0].file,
+                    chapters: [0],
+                    answers: ["c5"],
+                    order: 0,
+                },
+            ],
+        };
+        const start = (change: object) =>
+            startPreparationRun({
+                store,
+                owner,
+                settings,
+                targets: [target],
+                signal: controller.signal,
+                openTab: () => "new",
+                ...change,
+            });
+        const broken = new Error("route");
+        await expect(start({ show: () => Promise.reject(broken) })).rejects.toBe(broken);
+        expect(store.get(timedRunLaunchAtom)).toBeNull();
+        expect(store.get(savedPreparationsAtom)).toEqual([]);
+        expect(await start({ openTab: () => null })).toEqual({ kind: "cancelled" });
+        expect(store.get(timedRunLaunchAtom)).toBeNull();
+        // Without a known database file it trains, and nothing is saved.
+        expect((await start({ owner: null })).kind).toBe("started");
+        expect(store.get(savedPreparationsAtom)).toEqual([]);
+    });
+});

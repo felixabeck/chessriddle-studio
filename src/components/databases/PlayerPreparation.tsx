@@ -8,9 +8,8 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtomValue, useSetAtom, useStore } from "jotai";
+import { useSetAtom, useStore } from "jotai";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,21 +22,17 @@ import {
   uncoloredRepertoires,
 } from "@/components/files/RepertoireColorNotice";
 import DatabaseLoader from "@/components/panels/database/DatabaseLoader";
-import { cardTrainingGames } from "@/components/panels/practice/fileDeckSources";
-import type { TrainingTarget } from "@/components/panels/practice/runPlanner";
 import { isAbortError } from "@/state/subscribeUntil";
-import { currentRepertoireDocument } from "@/state/repertoireDocument";
 import TrainMinutesControl from "@/components/panels/practice/TrainMinutesControl";
 import {
   activeTabAtom,
   closingTabsAtom,
   opponentPreparationAtom,
-  practiceTrainMinutesAtom,
   tabPreparationViewFamily,
   tabsAtom,
-  timedRunLaunchAtom,
-  preparationDefencesAtom,
+  preparationColorRequestAtom,
 } from "@/state/atoms";
+import { preparationDefencesAtom } from "@/state/preparationPreferences";
 import { OPPONENT_PERIODS } from "@/state/opponentLinks";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { databaseHandleKey } from "@/utils/db";
@@ -51,6 +46,7 @@ import { openFile } from "@/utils/openFile";
 import { INITIAL_BOARD_STATE, tickKey } from "@/utils/preparationGraph";
 import {
   PREPARATION_MIN_GAMES_OPTIONS,
+  opponentShortName,
   preparationSelection,
   type PreparationLine,
   type PreparationSource,
@@ -58,17 +54,11 @@ import {
   parsePreparationMinGames,
   preparationStartDate,
   AUTO_FIRST_PERIOD,
-  DEFAULT_PREPARATION_PERIOD,
   type PreparationPeriod,
   type PreparationGroup,
 } from "@/utils/opponentPreparation";
-import {
-  buildPreparationRunCandidates,
-  preparationTargets,
-  readPreparationDecks,
-  sessionSize,
-  type PreparationScope,
-} from "@/utils/preparationRun";
+import { preparationTargets, sessionSize, type PreparationScope } from "@/utils/preparationRun";
+import { startPreparationRun } from "@/utils/startPreparationRun";
 import { createTab, findChapterTab, findTreeTab, runTabCreation } from "@/utils/tabs";
 import {
   opponentPeriodLabel,
@@ -92,6 +82,8 @@ import {
   withDefence,
 } from "@/state/defenceChoices";
 import { usePreparationReference } from "./usePreparationReference";
+import { usePreparationSettings } from "./usePreparationSettings";
+import { notifySkippedChapters } from "./notifySkippedChapters";
 import PreparationLines, { DefenceSelect } from "./PreparationLines";
 import { PreparationTable } from "./PreparationTable";
 
@@ -121,25 +113,24 @@ export default function PlayerPreparation({
   const atoms = useStore();
   const navigate = useNavigate();
   const setTabs = useSetAtom(tabsAtom);
-  const stored = useAtomValue(opponentPreparationAtom);
-  const minutes = useAtomValue(practiceTrainMinutesAtom);
   const formatSan = useFormatSan();
   const cardDatabaseKey = databaseHandleKey(file);
 
   const shortName =
-    player.name?.split(",")[0].trim() ||
-    t("Databases.OpeningTree.Player", { defaultValue: "Player" });
+    opponentShortName(player.name) || t("Databases.OpeningTree.Player", { defaultValue: "Player" });
 
-  // Restore the player's last selection when returning to this tab with a stored preparation.
-  const matchesPlayer =
-    stored !== null && stored.cardDatabaseKey === cardDatabaseKey && stored.playerId === player.id;
-
-  const [opponentColor, setOpponentColor] = useState<PreparationColor>(() =>
-    matchesPlayer ? stored.opponentColor : "white",
-  );
-  const [period, setPeriod] = useState<PreparationPeriod>(() =>
-    matchesPlayer ? stored.requestedPeriod : DEFAULT_PREPARATION_PERIOD,
-  );
+  // A card opened for one colour starts on it, else the player's last selection comes back.
+  const [opponentColor, setOpponentColor] = useState<PreparationColor>(() => {
+    const isThisPlayer = (other: { cardDatabaseKey: string; playerId: number } | null) =>
+      other?.cardDatabaseKey === cardDatabaseKey && other.playerId === player.id;
+    const requested = atoms.get(preparationColorRequestAtom);
+    if (requested && isThisPlayer(requested)) return requested.opponentColor;
+    const shown = atoms.get(opponentPreparationAtom);
+    return shown && isThisPlayer(shown) ? shown.opponentColor : "white";
+  });
+  useEffect(() => atoms.set(preparationColorRequestAtom, null), [atoms]);
+  const { settings, change, owner } = usePreparationSettings(player, file, opponentColor);
+  const { period, minGames, scope, minutes, choices, ticks } = settings;
   const [opening, setOpening] = useState(false);
   const openAbortRef = useRef<AbortController | null>(null);
   const [startingRun, setStartingRun] = useState(false);
@@ -148,13 +139,13 @@ export default function PlayerPreparation({
 
   const online = useOnlineGames(player, file);
   const { preparing, prepare: prepareOnBoard } = usePrepareOpponentOnBoard();
-  const { state, restart, settings, change } = useOpponentPreparation({
+  const { state, restart } = useOpponentPreparation({
     player,
     file,
     opponentName: shortName,
     online,
     opponentColor,
-    period,
+    settings,
   });
 
   const onlineUnavailable =
@@ -170,9 +161,8 @@ export default function PlayerPreparation({
     state.preparation.views.both !== null;
 
   const effectiveSource: PreparationSource =
-    state.kind === "ready" && onlineAvailable ? state.preparation.source : "otb";
+    state.kind === "ready" && onlineAvailable ? settings.source : "otb";
 
-  const { minGames, scope, choices, ticks } = settings;
   const setRemembered = useSetAtom(preparationDefencesAtom);
   const choose = (boardState: string, san: string | null) => {
     setRemembered((previous) => withDefence(previous, boardState, san, MAX_REMEMBERED_DEFENCES));
@@ -328,78 +318,25 @@ export default function PlayerPreparation({
     setStartingRun(true);
     setTrainError(null);
     try {
-      const files = new Map(
-        targets.flatMap(({ sources }) =>
-          sources.map(({ workspaceKey, file }) => [workspaceKey, file] as const),
-        ),
-      );
-      const decks = await readPreparationDecks(atoms, [...files.keys()], controller.signal);
-      if (controller.signal.aborted) return;
-      // Each file's training games (A10), from a document read in full; without one the file's
-      // chapters are left out and counted.
-      const trainingGames = new Map<string, Map<string, TrainingTarget>>();
-      for (const [workspaceKey, file] of files) {
-        const document = await currentRepertoireDocument(file.handle);
-        if (controller.signal.aborted) return;
-        if (document.status === "ready" && document.complete) {
-          trainingGames.set(workspaceKey, cardTrainingGames(document));
-        }
-      }
-
-      const { candidates, chapters, skippedChapters } = buildPreparationRunCandidates(
+      const result = await startPreparationRun({
+        store: atoms,
+        owner,
+        settings,
         targets,
-        decks,
-        trainingGames,
-      );
-      if (candidates.length === 0) {
-        setTrainError("practice-unreadable");
-        return;
-      }
-
-      await runTabCreation({
-        create: () =>
+        signal: controller.signal,
+        openTab: () =>
           createTab({
             tab: { name: t("Tab.NewTab"), type: "new" },
             setTabs,
             signal: controller.signal,
           }),
-        onSuccess: async (newTabId) => {
-          if (controller.signal.aborted) return;
-          if (skippedChapters > 0) {
-            notifications.show({
-              color: "warning",
-              message: t("Databases.Preparation.ChaptersSkipped", {
-                count: skippedChapters,
-                defaultValue:
-                  "{{count}} chapters were left out because their practice data could not be read.",
-              }),
-            });
-          }
-          const launchId = crypto.randomUUID();
-          const startedAt = Date.now();
-          atoms.set(timedRunLaunchAtom, {
-            id: launchId,
-            deadline: startedAt + minutes * 60 * 1000,
-            startedAt,
-            newTabId,
-            candidates,
-            chapters,
-          });
-          try {
-            await navigate({ to: "/" });
-          } catch (error) {
-            if (atoms.get(timedRunLaunchAtom)?.id === launchId) {
-              atoms.set(timedRunLaunchAtom, null);
-            }
-            throw error;
-          }
-        },
-        onError: (error) => {
-          if (!controller.signal.aborted) {
-            notifyUnlessCancelled(t("Common.Error"), error);
-          }
-        },
+        show: () => navigate({ to: "/" }),
       });
+      if (result.kind === "practice-unreadable") {
+        setTrainError("practice-unreadable");
+      } else if (result.kind === "started") {
+        notifySkippedChapters(result.skippedChapters, t);
+      }
     } catch (error) {
       if (!controller.signal.aborted && !isAbortError(error)) {
         notifyUnlessCancelled(t("Common.Error"), error);
@@ -410,7 +347,7 @@ export default function PlayerPreparation({
         setStartingRun(false);
       }
     }
-  }, [atoms, minutes, navigate, setTabs, state.kind, t, targets]);
+  }, [atoms, navigate, owner, setTabs, settings, state.kind, t, targets]);
 
   const otbLabel = t("Databases.OpeningTree.OverTheBoard", {
     defaultValue: "Over the board",
@@ -470,7 +407,7 @@ export default function PlayerPreparation({
           value={preparationPeriodToValue(period)}
           onChange={(value) => {
             if (value == null) return;
-            setPeriod(valueToPreparationPeriod(value));
+            change({ period: valueToPreparationPeriod(value) });
           }}
           data={periodOptions}
           {...fitSelectProps(periodOptions)}
@@ -681,6 +618,8 @@ export default function PlayerPreparation({
               />
               <div className={classes.trainFooter}>
                 <TrainMinutesControl
+                  value={minutes}
+                  onChange={(next) => change({ minutes: next })}
                   disabled={startingRun}
                   ariaLabel={t("Databases.Preparation.TrainDuration", {
                     defaultValue: "Training duration",

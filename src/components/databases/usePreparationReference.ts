@@ -1,11 +1,13 @@
 import { useStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useReferenceResolution } from "@/components/panels/practice/useReferenceResolution";
-import { errorUnlessCancelled, safeFailureContext, warnSafely } from "@/platform/errors";
+import {
+    referenceCountsSource,
+    useReferenceResolution,
+} from "@/components/panels/practice/useReferenceResolution";
+import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { opponentPreparationAtom, type PreparationReference } from "@/state/atoms";
 import { withPreparationModel } from "@/utils/opponentPreparation";
-import { opponentToMovePositions } from "@/utils/preparationGraph";
-import { fetchBatchCounts } from "@/utils/repertoire";
+import { countPreparationReference } from "@/utils/preparationReference";
 
 /**
  * Asks the reference database for the general frequencies of the shown preparation, in the
@@ -57,31 +59,23 @@ export function usePreparationReference(preparationId: string | null): (() => vo
             }
             return;
         }
-        const key = `${referenceKey}:${currencyGeneration ?? ""}`;
+        const source = referenceCountsSource({ referenceDb, referenceKey, currencyGeneration })!;
         const current = atoms.get(opponentPreparationAtom);
         if (current?.id !== preparationId) return;
-        if (current.reference.status === "ready" && current.reference.key === key) return;
+        if (current.reference.status === "ready" && current.reference.key === source.key) return;
 
         const controller = new AbortController();
         set({ status: "pending" });
-        fetchBatchCounts(
-            opponentToMovePositions(current.files, current.opponentColor),
-            referenceDb,
+        countPreparationReference(
+            current.files,
+            current.opponentColor,
+            source,
             controller.signal,
-            `opponent-prep-reference:${crypto.randomUUID()}`,
         ).then(
-            (counts) => {
-                if (!controller.signal.aborted) set({ status: "ready", key, counts });
+            (reference) => {
+                if (!controller.signal.aborted) set(reference);
             },
-            (error: unknown) => {
-                if (controller.signal.aborted) return;
-                if (errorUnlessCancelled(error)) {
-                    warnSafely(
-                        `The general frequencies for a preparation could not be counted: ${safeFailureContext(error).message}`,
-                    );
-                }
-                set({ status: "failed" });
-            },
+            () => undefined,
         );
         return () => controller.abort();
     }, [

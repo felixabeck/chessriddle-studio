@@ -12,9 +12,7 @@ import type {
 import type { PreparationScope } from "@/utils/preparationRun";
 import type { DefenceChoices, PreparationTicks } from "@/utils/preparationGraph";
 import type { TreeStatistics } from "@/utils/repertoire";
-import { rememberedDefencesSchema } from "../defenceChoices";
-import { createZodStorage } from "../utils";
-import { documentPreferences } from "./rendererState";
+import type { PracticeTrainMinutes } from "./practice";
 import { tabAtomFamily } from "./tabFamilies";
 import type { PreparationColor } from "@/utils/preparationNotation";
 
@@ -64,6 +62,7 @@ export type StoredOpponentPreparation = {
     /** The searched period: what "auto" came to, else the chosen one. */
     period: OpponentPeriod;
     requestedPeriod: PreparationPeriod;
+    /** As chosen; without online games the views fall back to the database's own. */
     source: PreparationSource;
     minGames: PreparationMinGames;
     /** The user's moves where the repertoire holds several. */
@@ -85,6 +84,8 @@ export type StoredOpponentPreparation = {
     };
     /** What is trained after the opponent's own lines; the folded notation follows it too. */
     scope: PreparationScope;
+    /** How long a training lasts. */
+    minutes: PracticeTrainMinutes;
     /** Repertoire snapshot files this preparation was matched against (reference, not a copy). */
     files: readonly IndexedRepertoireFile[];
     partial: boolean;
@@ -92,6 +93,13 @@ export type StoredOpponentPreparation = {
 };
 
 export const opponentPreparationAtom = atom<StoredOpponentPreparation | null>(null);
+
+/** The colour a player card opened from elsewhere starts its Preparation tab on; taken once. */
+export const preparationColorRequestAtom = atom<{
+    cardDatabaseKey: string;
+    playerId: number;
+    opponentColor: PreparationColor;
+} | null>(null);
 
 /** One-shot landing target consumed when the chapter's tree is shown in `BoardAnalysis`. */
 export type PreparationLanding = {
@@ -108,11 +116,4 @@ export type TabPreparationView = {
 
 export const tabPreparationViewFamily = tabAtomFamily((_tabId: string) =>
     atom<TabPreparationView | null>(null),
-);
-
-/** The defences last chosen for any opponent: the start of a new preparation. */
-export const preparationDefencesAtom = documentPreferences.atomWithStorage<DefenceChoices>(
-    "preparation-defences",
-    {},
-    createZodStorage(rememberedDefencesSchema, localStorage),
 );
