@@ -27,6 +27,7 @@ const LOCALE_PIECE_LETTERS: Readonly<Record<SupportedLocale, PieceLetters>> = {
     "en-US": ENGLISH_PIECE_LETTERS,
     "es-ES": { K: "R", Q: "D", R: "T", B: "A", N: "C" },
     "fr-FR": { K: "R", Q: "D", R: "T", B: "F", N: "C" },
+    "id-ID": { K: "R", Q: "M", R: "B", B: "G", N: "K" },
     "it-IT": { K: "R", Q: "D", R: "T", B: "A", N: "C" },
     "ko-KR": ENGLISH_PIECE_LETTERS,
     "nb-NO": { K: "K", Q: "D", R: "T", B: "L", N: "S" },

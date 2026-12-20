@@ -1,0 +1,27 @@
+---
+id: tabs-and-new-tab
+title: Tab dan halaman Tab baru
+summary: Buka, ganti, susun ulang, ganti nama, duplikatkan, dan tutup tab, serta mulai bekerja dari halaman Tab baru.
+source: f327efa6305bacd9
+---
+
+Baris navigasi di bagian atas memuat menu aplikasi, tautan tetap ke [[page:library]] ({{label:SideBar.Library}}), tab halaman yang terbuka ([[page:accounts]], [[page:engines]], [[page:settings]]), tab papan Anda, serta tombol {{label:Navigation.Feedback}} dan {{label:Navigation.Assistant}}.
+
+Untuk membuka tab baru, klik {{label:Tab.NewTab}} (tombol plus di deretan tab), gunakan {{label:Menu.File}} -> {{label:Menu.File.NewTab}}, atau tekan pintasan {{label:Settings.Keybinds.Actions.NEW_TAB}}. Anda juga dapat langsung menuju [[page:new-tab]].
+
+Di [[page:new-tab]], tombol-tombol tindakan memulai pekerjaan di tab saat ini:
+- {{label:Home.Card.PlayChess.Button}}: bermain melawan mesin atau manusia lain.
+- {{label:Home.Card.AnalysisBoard.Title}}: buka papan analisis kosong.
+- {{label:Home.Card.Puzzle.Title}}: buka latihan teka-teki.
+- {{label:Home.Card.Endgames.Title}}: latih akhir permainan teoretis melawan Studio.
+- {{label:Coordinates.Title}}: pelajari nama petak.
+- {{label:Home.Card.NewRepertoire.Title}}: buat berkas repertoar pembukaan baru.
+- {{label:Home.Card.ImportGame.Button}}: impor berkas PGN, PGN yang ditempel, tautan partai daring, atau FEN.
+
+Di bawah tindakan itu, [[page:new-tab]] mencantumkan pustaka dan partai terbaru Anda. Gunakan kotak {{label:Home.Library.Search}} dan filter {{label:Home.Library.All}}, {{label:Home.Library.Repertoires}}, {{label:Home.Library.Games}}, dan {{label:Home.Library.Due}} untuk menemukan item, atau klik {{label:Home.Library.OpenLibrary}} untuk menuju [[page:library]].
+
+Kelola tab papan dari deretan tab:
+- Seret sebuah tab untuk mengubah urutannya.
+- Klik kanan sebuah tab (atau tekan Shift+F10 pada tab yang difokus) untuk memilih {{label:Tab.Duplicate}}, {{label:Tab.Rename}}, atau {{label:Tab.Close}}. Anda juga dapat menekan F2 pada tab yang difokus untuk mengganti namanya.
+- Jika banyak tab terbuka, klik {{label:Tab.AllTabs}} untuk memilih tab dari daftar.
+- Tutup tab halaman ([[page:accounts]], [[page:engines]], [[page:settings]]) dengan tombol tutupnya.

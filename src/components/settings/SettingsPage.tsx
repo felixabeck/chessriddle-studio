@@ -447,6 +447,7 @@ export default function Page() {
           allowDeselect={false}
           data={[
             { value: "be_BY", label: "Belarusian" },
+            { value: "id_ID", label: "Bahasa Indonesia" },
             { value: "zh_CN", label: "Chinese (Simplified)" },
             { value: "zh_TW", label: "Chinese (Traditional)" },
             { value: "nl_NL", label: "Nederlands" },

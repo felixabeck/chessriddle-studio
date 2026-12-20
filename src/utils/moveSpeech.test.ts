@@ -36,11 +36,28 @@ test("Dutch announces every piece, color and kind of move", () => {
     expect(sanToSpeech("O-O-O+", "nl")).toBe("lange rokade, schaak");
 });
 
+test("Indonesian announces every piece, color and kind of move", () => {
+    expect(
+        (["king", "queen", "rook", "bishop", "knight", "pawn"] as const).map((role) =>
+            pieceToSpeech({ role, square: 0 }, "id"),
+        ),
+    ).toEqual(["raja a1", "menteri a1", "benteng a1", "gajah a1", "kuda a1", "bidak a1"]);
+    expect([colorToSpeech("white", "id"), colorToSpeech("black", "id")]).toEqual([
+        "Putih",
+        "Hitam",
+    ]);
+    expect(sanToSpeech("O-O", "id")).toBe("rokade pendek");
+    expect(sanToSpeech("O-O-O+", "id")).toBe("rokade panjang, sekak");
+    expect(sanToSpeech("exd8=Q#", "id")).toBe("e memakan d8, promosi menjadi menteri, sekakmat");
+});
+
 test("the languages with words are the languages the native side has a voice for", () => {
     const voices = rustVoice.match(/const VOICES[^=]*= \[([^;]*)\];/)![1];
     const recorded = [...voices.matchAll(/\("([a-z]+)", "(?:fe)?male"\)/g)].map(([, code]) => code);
     const spoken = supportedLocales.map(speechLocale).filter((code) => code !== null);
     expect([...new Set(spoken)].sort()).toEqual(recorded.sort());
+    // The website has recorded Indonesian in the male voice only.
+    expect(voices).toContain('("id", "male")');
 });
 
 test("a listed piece is named with its square, a pawn too", () => {
@@ -53,6 +70,7 @@ test("a Studio language without recordings has no speech locale", () => {
     expect(speechLocale("de-DE")).toBe("de");
     expect(speechLocale("pt-PT")).toBe("pt");
     expect(speechLocale("nl-NL")).toBe("nl");
+    expect(speechLocale("id-ID")).toBe("id");
     expect(speechLocale("ko-KR")).toBeNull();
     expect(speechLocale("constructor")).toBeNull();
 });

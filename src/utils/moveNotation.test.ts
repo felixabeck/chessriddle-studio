@@ -50,6 +50,13 @@ describe("formatSanForDisplay", () => {
         ).toEqual(["Ke2", "Dd1", "Te1", "Lc4", "Pf3"]);
     });
 
+    test("writes the Indonesian letters", () => {
+        const indonesian = localePieceLetters("id-ID");
+        expect(
+            ["Ke2", "Qd1", "Re1", "Bc4", "Nf3"].map((san) => formatSanForDisplay(san, indonesian)),
+        ).toEqual(["Re2", "Md1", "Be1", "Gc4", "Kf3"]);
+    });
+
     test("writes multi-letter pieces", () => {
         expect(formatSanForDisplay("Kxe2", localePieceLetters("ru-RU"))).toBe("Крxe2");
     });

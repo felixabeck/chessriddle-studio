@@ -60,6 +60,23 @@ const VOCABULARIES = {
         checkmate: "échec et mat",
         promotesTo: "promotion en",
     },
+    id: {
+        pieces: {
+            K: "raja",
+            Q: "menteri",
+            R: "benteng",
+            B: "gajah",
+            N: "kuda",
+            P: "bidak",
+        },
+        colors: { white: "Putih", black: "Hitam" },
+        takes: "memakan",
+        castlesKingside: "rokade pendek",
+        castlesQueenside: "rokade panjang",
+        check: "sekak",
+        checkmate: "sekakmat",
+        promotesTo: "promosi menjadi",
+    },
     it: {
         pieces: { K: "Re", Q: "Donna", R: "Torre", B: "Alfiere", N: "Cavallo", P: "pedone" },
         colors: { white: "Bianco", black: "Nero" },

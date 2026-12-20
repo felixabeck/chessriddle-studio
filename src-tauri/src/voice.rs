@@ -28,11 +28,12 @@ use tokio::sync::OnceCell;
 
 const VOICE_ROOT: &str = "https://chessriddle.com/voice/v1";
 /// The published languages Studio also has, each with the voice the website plays by default.
-const VOICES: [(&str, &str); 10] = [
+const VOICES: [(&str, &str); 11] = [
     ("de", "male"),
     ("en", "male"),
     ("es", "male"),
     ("fr", "male"),
+    ("id", "male"),
     ("it", "male"),
     ("nl", "male"),
     ("pl", "male"),

@@ -11,6 +11,7 @@ export default defineConfig({
         "be-BY",
         "nb-NO",
         "nl-NL",
+        "id-ID",
         "pl-PL",
         "es-ES",
         "it-IT",
