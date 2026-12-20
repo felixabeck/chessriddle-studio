@@ -1,7 +1,7 @@
 import { hasMistakeNag } from "@/utils/annotation";
 import { parsePGNWithLossReport } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
-import { getBoardState, treeIterator, type GameHeaders } from "@/utils/treeReducer";
+import { getBoardState, treeIterator, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 
 export type ChapterPosition = {
     boardState: string;
@@ -17,7 +17,21 @@ export type ChapterPosition = {
     positionName?: string;
     /** Present when the move carries a mistake mark (`hasMistakeNag`). */
     mistake?: true;
+    /** Present when the node has a comment, arrows or square marks (`hasNotes`). */
+    notes?: true;
 };
+
+/** Whether a node carries something the Coach is told about its position (`notesText` in `repertoireIndex.ts`). */
+export function hasNotes(
+    node: Pick<TreeNode, "comment" | "coachComment" | "shapes" | "startingComment">,
+): boolean {
+    return (
+        node.comment !== "" ||
+        !!node.coachComment ||
+        !!node.startingComment ||
+        node.shapes.length > 0
+    );
+}
 
 export type ChapterScanResult = {
     headers: GameHeaders;
@@ -62,6 +76,7 @@ export async function scanChapterPositions(
             san: node.san,
             ...(node.positionName !== undefined ? { positionName: node.positionName } : {}),
             ...(hasMistakeNag(node.nags) ? { mistake: true as const } : {}),
+            ...(hasNotes(node) ? { notes: true as const } : {}),
         });
         if (shouldContinue === false) break;
     }

@@ -793,3 +793,150 @@ test("the index keeps which moves are marked as a mistake", async () => {
     const { nodes } = readRepertoireIndex(workspace)!.files[0].chapters[0];
     expect(nodes.filter((node) => node.mistake).map((node) => node.san)).toEqual(["f6", "d4"]);
 });
+
+describe("the Coach's look-up tells a position's notes and arrows", () => {
+    const options = { maxGames: 6, budget: 4096, chapterTitles: true, lineEnds: true };
+    const look = async (chapters: string[], fen: string, change: Partial<typeof options> = {}) => {
+        games = { Dutch: chapters };
+        serve([file("Dutch", "repertoire", chapters.length)]);
+        await refreshRepertoireIndex(workspace);
+        return repertoireContextWith(fen, { ...options, ...change });
+    };
+    /** After 1. d4 f5 2. g3 Nf6 3. Bg2 g6 4. Nf3 Bg7 5. O-O O-O 6. c4 d6 7. Nc3 c6 8. Re1 Na6. */
+    const DUTCH = "d4 f5 2. g3 Nf6 3. Bg2 g6 4. Nf3 Bg7 5. O-O O-O 6. c4 d6 7. Nc3 c6 8. Re1 Na6";
+    const AFTER_NA6 = "r1bq1rk1/pp2p1bp/n1pp1np1/5p2/2PP4/2N2NP1/PP2PPBP/R1BQR1K1 w - - 2 9";
+
+    test("the position's own arrows lead the entry, with every color and letter as drawn", async () => {
+        const { text, partial } = await look(
+            [
+                `[Event "g3"]\n\n1. ${DUTCH} {[%eval +0.30,26] [%cal Rd8e8,Ra1b1,Yd1b3,Yd8b6,Rd1c2,Bd4d5,Be7e5,Cb2b4] Mine.} 9. a3 {[%csl Ge5][%cal Od8e8]} *`,
+            ],
+            AFTER_NA6,
+        );
+        expect(text).toBe(
+            'Repertoire file "Dutch", g3:\n' +
+                "Notes at this position: {[%cal Rd8e8,Ra1b1,Yd1b3,Yd8b6,Rd1c2,Bd4d5,Be7e5,Cb2b4]Mine.}\n" +
+                "9. a3 {[%csl Ge5][%cal Od8e8]}",
+        );
+        expect(partial).toBe(false);
+    });
+
+    test("a line's end is told with its notes, also where plain ends are not asked for", async () => {
+        const chapter = `[Event "g3"]\n\n1. ${DUTCH} {[%cal Yd1b3,Yd8b6]} *`;
+        const expected =
+            'Repertoire file "Dutch", g3: the line ends here.\nNotes at this position: {[%cal Yd1b3,Yd8b6]}';
+        expect((await look([chapter], AFTER_NA6)).text).toBe(expected);
+        expect((await look([chapter], AFTER_NA6, { lineEnds: false })).text).toBe(expected);
+    });
+
+    test("a chapter that repeats the moves still tells other notes, and equal notes once", async () => {
+        const line = (event: string, notes: string) =>
+            `[Event "${event}"]\n\n1. e4 e5 {${notes}} 2. Nf3 *`;
+        const { text } = await look(
+            [line("A", "[%cal Yd2d4]"), line("B", "[%cal Yd2d4]"), line("C", "[%cal Bf2f4]")],
+            AFTER_E4_E5,
+        );
+        expect(text).toBe(
+            'Repertoire file "Dutch", A:\nNotes at this position: {[%cal Yd2d4]}\n2. Nf3\n\n' +
+                'Repertoire file "Dutch", C: this chapter reaches the position too.\nNotes at this position: {[%cal Bf2f4]}',
+        );
+    });
+
+    test("another move order to the position brings its notes", async () => {
+        const { text } = await look(
+            [
+                '[Event "A"]\n\n1. d4 d5 2. Nf3 Nf6 3. c4 *',
+                '[Event "B"]\n\n1. Nf3 Nf6 2. d4 d5 {[%cal Gc2c4]} 3. c4 *',
+            ],
+            "rnbqkb1r/ppp1pppp/5n2/3p4/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 2 3",
+        );
+        expect(text).toContain("B: this chapter reaches the position too.");
+        expect(text).toContain("{[%cal Gc2c4]}");
+    });
+
+    test("later arrows give way to every chapter's moves and comments, and the text says so", async () => {
+        const arrows = "[%cal Ga1a2,Ga1a3,Ga1a4,Ga1a5,Ga1a6,Ga1a7,Ga1a8,Gb1b2,Gb1b3,Gb1b4]";
+        const chapters = ["Nf3", "Nc3", "d4"].map(
+            (move) =>
+                `[Event "${move}"]\n\n1. e4 e5 {[%cal Yd2d4]} 2. ${move} {${arrows.repeat(5)} Keep ${move}.} *`,
+        );
+        const { text, partial } = await look(chapters, AFTER_E4_E5, { budget: 1000 });
+        expect(new TextEncoder().encode(text!).length).toBeLessThanOrEqual(1000);
+        for (const move of ["Nf3", "Nc3", "d4"]) expect(text).toContain(`Keep ${move}.`);
+        expect(text!.match(/Notes at this position/g)).toHaveLength(3);
+        expect(text).toContain("Arrows and square marks of the later moves are left out here");
+        expect(partial).toBe(false);
+    });
+
+    test("notes keep room beside a long continuation", async () => {
+        const { text, partial } = await look(
+            [
+                `[Event "Long"]\n\n1. e4 e5 2. Nf3 {${"word ".repeat(1500)}} *`,
+                '[Event "End"]\n\n1. e4 e5 {[%cal Yd2d4]} *',
+            ],
+            AFTER_E4_E5,
+        );
+        expect(text).toContain("End: the line ends here.\nNotes at this position: {[%cal Yd2d4]}");
+        expect(partial).toBe(true);
+        expect(new TextEncoder().encode(text!).length).toBeLessThanOrEqual(4096);
+    });
+
+    test("every line's end is told, also with notes told before, and each file tells its own", async () => {
+        const going = '[Event "Goes on"]\n\n1. e4 e5 {Same.} 2. Nf3 *';
+        const ending = '[Event "Ends"]\n\n1. e4 e5 {Same.} *';
+        const bare = '[Event "Bare"]\n\n1. e4 e5 2. Nf3 *';
+        games = { Dutch: [going, ending], Other: [bare, going] };
+        serve([file("Dutch", "repertoire", 2), file("Other", "repertoire", 2)]);
+        await refreshRepertoireIndex(workspace);
+        const { text } = await repertoireContextWith(AFTER_E4_E5, options);
+        expect(text).toContain("Ends: the line ends here.\nNotes at this position: {Same.}");
+        expect(text!.match(/\{Same\.\}/g)).toHaveLength(3);
+        expect(text).toContain(
+            '"Other", Goes on: this chapter reaches the position too.\nNotes at this position: {Same.}',
+        );
+    });
+
+    test("more places with notes than may be read again make the answer partial", async () => {
+        const ends = ["One.", "Two.", "Three."].map(
+            (note) => `[Event "${note}"]\n\n1. e4 e5 {${note}} *`,
+        );
+        const { text, partial } = await look(ends, AFTER_E4_E5, { maxGames: 2 });
+        expect(text!.match(/the line ends here/g)).toHaveLength(2);
+        expect(partial).toBe(true);
+        expect((await look(ends, AFTER_E4_E5, { maxGames: 3 })).partial).toBe(false);
+    });
+
+    test("notes of other chapters leave half the room to the moves, and nothing claims missing arrows", async () => {
+        const { text } = await look(
+            [
+                `[Event "Moves"]\n\n1. e4 e5 2. Nf3 {${"move ".repeat(1000)}} *`,
+                `[Event "End"]\n\n1. e4 e5 {${"note ".repeat(1000)}} *`,
+            ],
+            AFTER_E4_E5,
+        );
+        const [moves, notes] = text!.split("\n\n");
+        expect(moves).toContain("Moves:\n2. Nf3 {move");
+        expect(moves.length).toBeGreaterThan(1900);
+        expect(notes.length).toBeGreaterThan(1900);
+        expect(text).not.toContain("Arrows and square marks");
+    });
+
+    test("a few later arrows stay when naming them as left out would take more room", async () => {
+        const chapters = [
+            '[Event "A"]\n\n1. e4 e5 2. Nf3 {[%cal Gf3e5]} *',
+            '[Event "B"]\n\n1. e4 e5 2. Nc3 {[%cal Gc3d5]} *',
+            `[Event "C"]\n\n1. e4 e5 2. d4 {${"word ".repeat(155)}} *`,
+        ];
+        const { text, partial } = await look(chapters, AFTER_E4_E5, { budget: 1000 });
+        expect(text).toContain("[%cal Gf3e5]");
+        expect(text).toContain("[%cal Gc3d5]");
+        expect(text).not.toContain("left out here");
+        expect(text).not.toContain("…");
+        expect(partial).toBe(false);
+    });
+
+    test("a repertoire without notes reads as before", async () => {
+        const { text } = await look(['[Event "A"]\n\n1. e4 e5 2. Nf3 {Why.} *'], AFTER_E4_E5);
+        expect(text).toBe('Repertoire file "Dutch", A:\n2. Nf3 {Why.}');
+    });
+});

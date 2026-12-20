@@ -2003,3 +2003,12 @@ finding ids and date.
 - **Ruled out:** One push per language, because each would cost a whole CI run without testing anything more.
 - **Decided by the implementing session (not Felix's words):** Indonesian addresses the user as "Anda" like the website, Japanese uses the polite です・ます form, Hindi uses "आप"; chess terms come from the website; the settings list the languages as "Bahasa Indonesia", "日本語" and "हिन्दी". Indonesian uses the letters R M B G K and the website's recorded voice. Japanese and Hindi keep the English letters, and their visualization puzzles are read in English, because the website has no recordings in these languages. No native speaker has checked the wording yet. Technical record: `d-20261220-05`.
 - **Date:** 2026-12-20.
+
+## 2026-12-20 — The Coach sees the arrows, without Studio interpreting them
+
+- **Question:** Felix draws prepared answers to rare moves as colored arrows instead of entering variations, and the Coach could not see them. Should Studio also read his colors as a system, in the game review, the statistics and the preparation's gap list?
+- **Choice (Felix, 2026-12-20, accepting the recommendation):** The Coach gets the arrows and marked squares of every user's repertoire and of the game on the board, as drawn. Studio does not interpret them; the Coach goes by what the player tells it. The review, the statistics and the gap list stay as they are for now.
+- **Felix's words (verbatim, 2026-12-20):** "I completely agree with you to first show the coach the arrows for all users without interpreting them. I think this is the best solution for now. And then we see how it goes." — on cyan: "cyan is the same as blue or yellow or red. It's just another option."
+- **Ruled out for now:** A setting for the meaning of colors, with arrows counted as prepared moves in the review, the statistics and the gap list. It comes back if the review should flag these moments without the Coach, or if false gaps disturb him.
+- **Decided by the implementing session (not Felix's words):** the Coach's notice names the arrows, so every connection is asked once more; arrows of later moves give way first when a look-up is too long.
+- **Date:** 2026-12-20.

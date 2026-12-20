@@ -294,7 +294,7 @@ async function repertoireLookup(
         return ok(
             context.partial
                 ? "The position was not found in the part of the repertoire that could be read."
-                : "The position is not in the player's repertoire files.",
+                : "No line of the player's repertoire files reaches this position. That alone does not mean the player is unprepared: the notes or arrows at the position before may cover the last move. Look that position up before you call a move unprepared.",
         );
     }
     // The practice state of the position in each file and colour where it occurs.
@@ -356,7 +356,7 @@ function preparationText(
         ...(lines.length > 0
             ? lines.map((line) => preparationLineText(line, cards))
             : ["- none reached"]),
-        "Gaps (the opponent's moves the repertoire does not cover):",
+        "Gaps (the opponent's moves the repertoire has no line for; notes or arrows at the position before may still cover one):",
         ...(gaps.length > 0
             ? gaps.map(
                   (gap) =>

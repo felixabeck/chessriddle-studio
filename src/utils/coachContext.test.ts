@@ -147,3 +147,57 @@ test("the Coach reads its own comments as prose; the player's words leave them o
     // The board's turn tells the Coach the readable form.
     expect(boardTurnGame(root, state.headers, []).game).toBe(readable);
 });
+
+test("the Coach reads the arrows and marked squares; the player's words leave them out", () => {
+    const store = game(["e4", "e5", "Nf3"]);
+    const state = store.getState();
+    const root = structuredClone(state.root);
+    root.children[0].shapes = [
+        { orig: "g8", dest: "f6", brush: "yellow" },
+        { orig: "e5", brush: "red" },
+    ];
+    root.children[0].clock = 60;
+    const readable = coachGameContext(root, state.headers, [], MAX_COACH_GAME_BYTES, "readable");
+    expect(readable).toContain("1. e4 {[%csl Re5][%cal Yg8f6]}");
+    // The other extra markups stay out: clocks and evaluations are told apart.
+    expect(readable).not.toContain("%clk");
+    expect(coachGameContext(root, state.headers, [], MAX_COACH_GAME_BYTES, "omit")).not.toMatch(
+        /%cal|%csl/,
+    );
+
+    // Too long with the arrows only: they go before the variations and comments do.
+    root.children[0].children.push({ ...root.children[0].children[0], san: "c5", children: [] });
+    const without = coachGameContext(root, state.headers, [], 10_000, "omit");
+    const bytes = new TextEncoder().encode(without).length;
+    expect(coachGameContext(root, state.headers, [], bytes, "readable")).toBe(without);
+    expect(without).toContain("(1... c5");
+});
+
+test("arrows are written at every place of the game, and on the line alone when only that fits", () => {
+    const store = game(["e4", "e5", "Nf3"]);
+    store.getState().goToMove([0]);
+    store.getState().makeMoves({ payload: ["c5", "Nf3"] });
+    const state = store.getState();
+    const root = structuredClone(state.root);
+    const arrow = (dest: "a3" | "a4" | "a5" | "a6" | "a7" | "a8") => [
+        { orig: "a1" as const, dest, brush: "green" },
+    ];
+    const e4 = root.children[0];
+    root.shapes = arrow("a3");
+    e4.shapes = arrow("a4");
+    e4.children[0].shapes = arrow("a5");
+    e4.children[0].children[0].shapes = arrow("a6");
+    e4.children[1].shapes = arrow("a7");
+    e4.children[1].children[0].shapes = arrow("a8");
+    const text = coachGameContext(root, state.headers, [], MAX_COACH_GAME_BYTES, "readable");
+    expect(text.replace(/\s+/g, " ")).toContain(
+        "{[%cal Ga1a3]} 1. e4 {[%cal Ga1a4]} e5 {[%cal Ga1a5]} " +
+            "(1... c5 {[%cal Ga1a7]} 2. Nf3 {[%cal Ga1a8]}) 2. Nf3 {[%cal Ga1a6]}",
+    );
+
+    // The side line alone is too long: the line the board is on keeps its arrows.
+    e4.children[1].comment = "s".repeat(MAX_COACH_GAME_BYTES);
+    const line = coachGameContext(root, state.headers, [], MAX_COACH_GAME_BYTES, "readable");
+    expect(line).toContain("[%cal Ga1a6]");
+    expect(line).not.toContain("c5");
+});

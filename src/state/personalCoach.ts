@@ -43,8 +43,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * `-v19` of the puzzle records, whose notice names the ratings, lines and notes of the puzzles,
  * `-v20` of the training options, whose notice names whether a ChessRiddle account is connected,
  * `-v21` of the coordinates trainer, whose notice names its rounds among the practice sessions,
- * `-v22` of the training sessions, whose notice names their plan, results and rating changes, and
- * `-v23` of the account's puzzles, whose notice names the attempts made outside this Studio.
+ * `-v22` of the training sessions, whose notice names their plan, results and rating changes,
+ * `-v23` of the account's puzzles, whose notice names the attempts made outside this Studio, and
+ * `-v24` of the drawings, whose notice names the arrows and marked squares of games and repertoire.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -88,6 +89,8 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     // The account's puzzles: the Coach looks up attempts made on the website, in the app and in
     // Studio on other computers.
     "personal-coach-notice-accepted-v23",
+    // Drawings: the arrows and marked squares of the board's game and of the repertoire.
+    "personal-coach-notice-accepted-v24",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

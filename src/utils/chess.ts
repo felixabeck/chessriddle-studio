@@ -95,6 +95,8 @@ export function getMoveText(
         variationStart?: boolean;
         omitGameEnd?: boolean;
         coachMarks?: CoachMarks;
+        /** Writes arrows and square marks also without `extraMarkups`. */
+        drawings?: boolean;
     },
 ): string {
     const isBlack = tree.halfMoves % 2 === 0;
@@ -125,7 +127,7 @@ export function getMoveText(
         moveText += " ";
     }
 
-    if (opt.comments || opt.extraMarkups) {
+    if (opt.comments || opt.extraMarkups || opt.drawings) {
         let content = "{";
 
         if (opt.extraMarkups) {
@@ -136,7 +138,7 @@ export function getMoveText(
             }
         }
 
-        if (opt.extraMarkups && tree.shapes.length > 0) {
+        if ((opt.extraMarkups || opt.drawings) && tree.shapes.length > 0) {
             content += makePgnDrawings(tree.shapes);
         }
 
@@ -479,6 +481,7 @@ function writePGN(
         variations,
         extraMarkups,
         coachMarks = "stored",
+        drawings = false,
         root = true,
         path = null,
     }: {
@@ -489,6 +492,8 @@ function writePGN(
         extraMarkups: boolean;
         /** How the Coach's comments and line marks are written (default: as stored). */
         coachMarks?: CoachMarks;
+        /** Writes arrows and square marks also without `extraMarkups`. */
+        drawings?: boolean;
         root?: boolean;
         path?: number[] | null;
     },
@@ -515,6 +520,7 @@ function writePGN(
             comments,
             extraMarkups,
             coachMarks,
+            drawings,
         })}`;
     }
     const variationsPGN = variations
@@ -525,6 +531,7 @@ function writePGN(
                       comments,
                       extraMarkups,
                       coachMarks,
+                      drawings,
                       isFirst: true,
                       variationStart: true,
                       omitGameEnd: variation === omitGameEnd,
@@ -537,6 +544,7 @@ function writePGN(
                           variations,
                           extraMarkups,
                           coachMarks,
+                          drawings,
                           root: false,
                           path: null,
                       },
@@ -551,6 +559,7 @@ function writePGN(
             comments,
             extraMarkups,
             coachMarks,
+            drawings,
             isFirst: root,
             omitGameEnd: child === omitGameEnd,
         });
@@ -571,6 +580,7 @@ function writePGN(
                 variations,
                 extraMarkups,
                 coachMarks,
+                drawings,
                 root: false,
                 path: path ? path.slice(1) : null,
             },

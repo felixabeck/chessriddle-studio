@@ -25,7 +25,8 @@ function currentLine(root: TreeNode, position: readonly number[]): TreeNode {
 }
 
 /**
- * The game text within `maxBytes` and whether it kept the variations: the PGN with comments and
+ * The game text within `maxBytes` and whether it kept the variations. For the Coach's own reading
+ * (`coachMarks` "readable") each step with comments is tried with arrows and square marks first: the PGN with comments and
  * variations when that fits; otherwise only the line through `position`, first with and then
  * (unless `keepComments`) without comments; an empty text when nothing fits.
  */
@@ -38,7 +39,9 @@ function fitGameText(
     coachMarks: CoachMarks,
 ): { text: string; variations: boolean } {
     const fits = (text: string) => encoder.encode(text).length <= maxBytes;
-    const write = (tree: TreeNode, comments: boolean, variations: boolean) =>
+    // Arrows and square marks are for the Coach's own reading, never among the player's words.
+    const readable = coachMarks === "readable";
+    const write = (tree: TreeNode, comments: boolean, variations: boolean, drawings = false) =>
         getPGN(tree, {
             headers,
             glyphs: true,
@@ -46,10 +49,19 @@ function fitGameText(
             variations,
             extraMarkups: false,
             coachMarks,
+            drawings,
         });
+    if (readable) {
+        const drawn = write(root, true, true, true);
+        if (fits(drawn)) return { text: drawn, variations: true };
+    }
     const whole = write(root, true, true);
     if (fits(whole)) return { text: whole, variations: true };
     const line = currentLine(root, position);
+    if (readable) {
+        const drawn = write(line, true, false, true);
+        if (fits(drawn)) return { text: drawn, variations: false };
+    }
     const commented = write(line, true, false);
     if (fits(commented)) return { text: commented, variations: false };
     if (keepComments) return { text: "", variations: false };
@@ -65,7 +77,8 @@ function fitGameText(
  * The import of annotated games, which never drops comments, uses `commentedGameText` (Coach 5b,
  * H2); both go through `fitGameText`, whose one choice is whether comments may be dropped.
  * `coachMarks` says how the Coach's own comments appear: readable where the Coach reads the game,
- * left out where only the player's words are collected.
+ * left out where only the player's words are collected. Where the Coach reads the game, its arrows
+ * and square marks are written too, and are the first to go when the text is too long.
  */
 export function coachGameContext(
     root: TreeNode,

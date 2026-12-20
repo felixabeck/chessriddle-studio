@@ -130,3 +130,16 @@ test("carries a position's name", async () => {
         { san: "e5", positionName: undefined },
     ]);
 });
+
+test("a node with a comment, the Coach's comment, arrows or marked squares is marked as having notes", async () => {
+    const noted: string[] = [];
+    await scanChapterPositions(
+        "1. e4 {Mine.} e5 {[%crcoach Coach.]} 2. Nf3 {[%cal Gf3e5]} Nc6 {[%csl Re5]} " +
+            "3. Bb5 {[%clk 1:00:00]} a6 ({Before.} 3... Nf6) *",
+        (position) => {
+            if (position.notes) noted.push(position.san!);
+        },
+    );
+    // A clock alone is no note.
+    expect(noted).toEqual(["e4", "e5", "Nf3", "Nc6", "Nf6"]);
+});

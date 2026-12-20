@@ -1,9 +1,9 @@
 import type { FileWorkspaceHandle, WorkspaceEntry } from "@/bindings";
 import { type FileMetadata, workspaceEntryToEntry } from "@/components/files/file";
 import { tauri } from "@/platform/tauri";
-import { scanChapterPositions } from "@/state/chapterScan";
+import { hasNotes, scanChapterPositions } from "@/state/chapterScan";
 import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
-import { getPGN, parsePGN } from "@/utils/chess";
+import { getMoveText, getPGN, parsePGN } from "@/utils/chess";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import {
     defaultTree,
@@ -39,6 +39,9 @@ const MAX_CONTEXT_GAMES = 3;
 /** Below this much room another game's continuation is not started. */
 const MIN_ENTRY_BYTES = 256;
 const ELLIPSIS = " …";
+const ENTRY_SEPARATOR = "\n\n";
+const LATER_DRAWINGS_LEFT_OUT =
+    "(Arrows and square marks of the later moves are left out here; look up a later position to read them.)";
 
 /** Why a settled repertoire index is incomplete. */
 export type RepertoirePartialReason = "listing-failed" | "read-failed" | "bound-reached";
@@ -67,6 +70,8 @@ export type RepertoireChapterNode = {
     name?: string;
     /** Present when the move that leads here is marked as a mistake (`?`, `??`, `?!`). */
     mistake?: true;
+    /** Present when the node has a comment, arrows or square marks. */
+    notes?: true;
 };
 
 /** One indexed chapter of a repertoire file. */
@@ -119,6 +124,9 @@ export type RepertoireSnapshot = {
 };
 
 type Occurrence = { game: number; path: number[] };
+
+/** A place in an indexed file that a look-up reads again. */
+type FoundPlace = { file: IndexedFile; occurrence: Occurrence };
 
 type IndexedFile = {
     handle: FileWorkspaceHandle;
@@ -302,6 +310,7 @@ async function indexFile(
                         ? { name: occurrence.positionName }
                         : {}),
                     ...(occurrence.mistake ? { mistake: true as const } : {}),
+                    ...(occurrence.notes ? { notes: true as const } : {}),
                 });
                 return true;
             });
@@ -484,10 +493,11 @@ function cut(text: string, bytes: number): string {
 }
 
 /**
- * What a repertoire game plays below `node`, as movetext with comments and variations. The node
- * becomes the root of what is written, so move numbers continue from the game's own count.
+ * What a repertoire game plays below `node`, as movetext with comments and variations, and with the
+ * moves' arrows and square marks (`[%cal]`, `[%csl]`) when `drawings` is set. The node becomes the
+ * root of what is written, so move numbers continue from the game's own count.
  */
-function continuationText(node: TreeNode): string {
+function continuationText(node: TreeNode, drawings: boolean): string {
     const root: TreeNode = {
         ...defaultTree(node.fen).root,
         fen: node.fen,
@@ -503,12 +513,41 @@ function continuationText(node: TreeNode): string {
             extraMarkups: false,
             // The Coach reads this: its own comments as plain prose, apart from the player's.
             coachMarks: "readable",
+            drawings,
         })
             // The position is in the turn's context already: its header lines are left out.
             .replace(/^(?:\[[^\n]*\]\n)*/, "")
             .replace(/ {2,}/g, " ")
             .trim()
     );
+}
+
+/**
+ * What the node itself carries: its comments, arrows and square marks, as a PGN comment. They belong
+ * to the position, not to a move below it. Empty without any.
+ */
+function notesText(node: TreeNode): string {
+    return getMoveText(
+        {
+            ...defaultTree(node.fen).root,
+            startingComment: node.startingComment,
+            comment: node.comment,
+            coachComment: node.coachComment,
+            shapes: node.shapes,
+        },
+        {
+            glyphs: false,
+            comments: true,
+            extraMarkups: false,
+            coachMarks: "readable",
+            drawings: true,
+        },
+    ).trim();
+}
+
+/** The line that tells a position's own notes, led by a line break; empty without notes. */
+function notesLine(notes: string): string {
+    return notes === "" ? "" : `\nNotes at this position: ${notes}`;
 }
 
 export type RepertoireContext = {
@@ -549,8 +588,11 @@ export function chapterLabel(chapter: IndexedRepertoireChapter | undefined, game
 
 /**
  * What the user's repertoire plays from `fen`: for up to `maxGames` games in which the position
- * occurs (only chapters of `color`, when given), the continuation below it as PGN with the file's
- * name, within `budget` bytes, and with `lineEnds` where a chapter's line ends at the position.
+ * occurs (only chapters of `color`, when given), the position's own comment, arrows and square marks
+ * and the continuation below it as PGN with the file's name, within `budget` bytes. A place whose
+ * line ends, or whose moves another game of the file already plays, is told by its own notes, up to
+ * `maxGames` too; with `lineEnds` a line's end is also told without notes. When the arrows below the
+ * position do not fit, they are left out and the text says so.
  * The games are read again now, so the text is what the files hold at this moment. The promise
  * never rejects.
  */
@@ -568,12 +610,20 @@ export async function repertoireContextWith(
         indexedRepertoireColor(file);
     const ofColor = (file: IndexedFile, game: number) =>
         options.color === undefined || colorOfGame(file, game) === options.color;
-    const games: { file: IndexedFile; occurrence: Occurrence }[] = [];
+    const label = (file: IndexedFile, game: number) => {
+        const chapter = file.chapters.find((item) => item.chapter === game);
+        return `Repertoire file "${file.name}", ${
+            options.chapterTitles ? chapterLabel(chapter, game) : `game ${game + 1}`
+        }`;
+    };
+    const games: FoundPlace[] = [];
+    // Places told by their own notes only: a line ends there, or its moves are told already.
+    const noted: (FoundPlace & { lineEnds: boolean })[] = [];
     const ends: string[] = [];
     for (const file of index.files.values()) {
         // The games that hold the position and go on from it (no "line ends here" for them).
         const seen = new Set<number>();
-        const read = new Set<number>();
+        const read = new Map<number, Occurrence>();
         // Per colour, the board states the games taken so far play below this position: a game
         // that adds none repeats them and is not read (f-20261212-07, O12). A game reaching the
         // position twice is judged at each place until one adds something.
@@ -591,69 +641,121 @@ export async function repertoireContextWith(
                 if (below.every((state) => states.has(state))) continue;
                 for (const state of below) states.add(state);
             }
-            read.add(occurrence.game);
+            read.set(occurrence.game, occurrence);
             games.push({ file, occurrence });
         }
-        if (!options.lineEnds) continue;
         for (const chapter of file.chapters) {
-            if (seen.has(chapter.chapter) || !ofColor(file, chapter.chapter)) continue;
-            if (
-                chapter.nodes.some((node) => node.boardState === position && !node.hasContinuation)
-            ) {
-                ends.push(
-                    `Repertoire file "${file.name}", ${chapterLabel(chapter, chapter.chapter)}: the line ends here.`,
-                );
+            if (!ofColor(file, chapter.chapter)) continue;
+            let endsWithoutNotes = false;
+            for (const node of chapter.nodes) {
+                if (node.boardState !== position) continue;
+                if (node.notes) {
+                    if (samePath(read.get(chapter.chapter)?.path, node.path)) continue;
+                    noted.push({
+                        file,
+                        occurrence: { game: chapter.chapter, path: node.path },
+                        lineEnds: !node.hasContinuation,
+                    });
+                } else if (!node.hasContinuation) {
+                    endsWithoutNotes = true;
+                }
+            }
+            if (options.lineEnds && endsWithoutNotes && !seen.has(chapter.chapter)) {
+                ends.push(`${label(file, chapter.chapter)}: the line ends here.`);
             }
         }
     }
-    if (games.length > options.maxGames) partial = true;
-    const parts: string[] = [];
-    let budget = options.budget;
-    for (const { file, occurrence } of games.slice(0, options.maxGames)) {
-        if (budget < MIN_ENTRY_BYTES) {
-            partial = true;
-            break;
-        }
+    if (games.length > options.maxGames || noted.length > options.maxGames) partial = true;
+
+    /** The place as its game holds it now, or `null` when it cannot be read or is gone. */
+    const readPlace = async (
+        { file, occurrence }: FoundPlace,
+        accept: (node: TreeNode) => boolean,
+    ): Promise<TreeNode | null> => {
         try {
             const { pgn, present, omission } = await tauri.readGame(file.handle, occurrence.game);
             // The game is gone or was left out since it was indexed: not "the repertoire plays
             // nothing here".
             if (!present || omission) {
                 partial = true;
-                continue;
+                return null;
             }
             const tree = await parsePGN(pgn);
             // The game may have changed since it was indexed: the position where it goes on.
-            const found = locateBoardState(
-                tree.root,
-                occurrence.path,
-                position,
-                (node) => node.children.length > 0,
-            );
-            if (!found) continue;
-            const continuation = continuationText(found.node);
-            const chapter = file.chapters.find((item) => item.chapter === occurrence.game);
-            const label = options.chapterTitles
-                ? chapterLabel(chapter, occurrence.game)
-                : `game ${occurrence.game + 1}`;
-            const entry = `Repertoire file "${file.name}", ${label}:\n${continuation}`;
-            const shown = cut(entry, budget);
-            if (shown !== entry) partial = true;
-            parts.push(shown);
-            budget -= encoder.encode(shown).length + 2;
+            return locateBoardState(tree.root, occurrence.path, position, accept)?.node ?? null;
         } catch {
             partial = true;
+            return null;
         }
+    };
+
+    /** Bytes of an entry with the blank line that follows it. */
+    const size = (text: string) => encoder.encode(text).length + ENTRY_SEPARATOR.length;
+    const entries: { plain: string; drawn: string }[] = [];
+    // Per file the notes told so far: a chapter that only repeats them is not told again.
+    const told = new Set<string>();
+    const noteKey = (file: IndexedFile, notes: string) =>
+        `${fileWorkspaceKey(file.handle)}\0${notes}`;
+    for (const place of games.slice(0, options.maxGames)) {
+        const node = await readPlace(place, (found) => found.children.length > 0);
+        if (!node) continue;
+        const notes = notesText(node);
+        told.add(noteKey(place.file, notes));
+        const head = `${label(place.file, place.occurrence.game)}:${notesLine(notes)}\n`;
+        const drawn = `${head}${continuationText(node, true)}`;
+        const plain = `${head}${LATER_DRAWINGS_LEFT_OUT}\n${continuationText(node, false)}`;
+        // Without arrows, or with so few that saying they are missing takes as much room, they stay.
+        entries.push({ drawn, plain: size(drawn) <= size(plain) ? drawn : plain });
     }
-    for (const end of ends) {
-        if (budget < encoder.encode(end).length + 2) {
-            partial = true;
-            break;
-        }
-        parts.push(end);
-        budget -= encoder.encode(end).length + 2;
+    const atPosition: string[] = [];
+    for (const place of noted.slice(0, options.maxGames)) {
+        const node = await readPlace(
+            place,
+            (found) => hasNotes(found) && (found.children.length === 0) === place.lineEnds,
+        );
+        if (!node) continue;
+        const notes = notesText(node);
+        const key = noteKey(place.file, notes);
+        if (told.has(key) && !place.lineEnds) continue;
+        told.add(key);
+        atPosition.push(
+            `${label(place.file, place.occurrence.game)}: ${
+                place.lineEnds ? "the line ends here." : "this chapter reaches the position too."
+            }${notesLine(notes)}`,
+        );
     }
-    return { text: parts.length > 0 ? parts.join("\n\n") : null, partial };
+    atPosition.push(...ends);
+
+    const sum = (texts: string[]) => texts.reduce((total, text) => total + size(text), 0);
+    // What stands at the position itself keeps its room before the moves below it, up to half.
+    const reserved = Math.min(sum(atPosition), Math.floor(options.budget / 2));
+    // Every game's moves and comments come before any game's later arrows.
+    let spare = options.budget - reserved - sum(entries.map((entry) => entry.plain));
+    const texts = entries.map(({ plain, drawn }) => {
+        const extra = size(drawn) - size(plain);
+        if (extra > spare) return plain;
+        spare -= extra;
+        return drawn;
+    });
+    const parts: string[] = [];
+    let budget = options.budget;
+    /** Adds the entry whole, or cut where enough room is left for a useful part of it. */
+    const tell = (text: string, room: number): boolean => {
+        const fits = size(text) <= room;
+        if (!fits) partial = true;
+        if (!fits && room < MIN_ENTRY_BYTES) return false;
+        const shown = fits ? text : cut(text, room - ENTRY_SEPARATOR.length);
+        parts.push(shown);
+        budget -= size(shown);
+        return true;
+    };
+    for (const text of texts) if (!tell(text, budget - reserved)) break;
+    for (const text of atPosition) if (!tell(text, budget)) break;
+    return { text: parts.length > 0 ? parts.join(ENTRY_SEPARATOR) : null, partial };
+}
+
+function samePath(a: readonly number[] | undefined, b: readonly number[]): boolean {
+    return a?.length === b.length && a.every((step, i) => step === b[i]);
 }
 
 /**
@@ -661,10 +763,7 @@ export async function repertoireContextWith(
  * or `null` when the chapter has no node there.
  */
 function statesBelow(chapter: IndexedRepertoireChapter, path: readonly number[]): string[] | null {
-    const at = chapter.nodes.findIndex(
-        (node) =>
-            node.path.length === path.length && node.path.every((step, i) => step === path[i]),
-    );
+    const at = chapter.nodes.findIndex((node) => samePath(node.path, path));
     if (at < 0) return null;
     const depth = chapter.nodes[at].path.length;
     const states: string[] = [];

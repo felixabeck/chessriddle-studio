@@ -27,7 +27,8 @@ const V19_KEY = "personal-coach-notice-accepted-v19";
 const V20_KEY = "personal-coach-notice-accepted-v20";
 const V21_KEY = "personal-coach-notice-accepted-v21";
 const V22_KEY = "personal-coach-notice-accepted-v22";
-const NEW_KEY = "personal-coach-notice-accepted-v23";
+const V23_KEY = "personal-coach-notice-accepted-v23";
+const NEW_KEY = "personal-coach-notice-accepted-v24";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -161,8 +162,11 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(t["PersonalCoach.Notice.EveryQuestion.Overview"]).toContain(
             "your practice state, and the names of your databases",
         );
+        expect(t["PersonalCoach.Notice.Board.Position"]).toBe(
+            "The position and the game with your comments, arrows and marked squares",
+        );
         expect(t["PersonalCoach.Notice.LookUp.Repertoire"]).toBe(
-            "Lines of your repertoire with your comments, and your practice results",
+            "Lines of your repertoire with your comments, arrows and marked squares, and your practice results",
         );
         expect(t["PersonalCoach.Notice.LookUp.Databases"]).toContain(
             "except those you switched off, and the opponent preparation built from them",
@@ -304,6 +308,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V20_KEY,
         V21_KEY,
         V22_KEY,
+        V23_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -324,7 +329,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(23);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(24);
     });
 
     test("without any earlier key nothing has changed", async () => {

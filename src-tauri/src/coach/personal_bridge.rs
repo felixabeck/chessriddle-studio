@@ -443,9 +443,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: REPERTOIRE_LOOKUP,
             description: "What the player's repertoire files hold at a position, to their last \
-                          line: each file and chapter where it occurs, the continuation tree with \
-                          the player's comments, and the practice state of those positions. Give \
-                          the position as a line of SAN moves from the start or as a FEN.",
+                          line: each file and chapter where it occurs, the notes at the position \
+                          itself, the continuation tree with the player's comments, arrows and \
+                          marked squares, and the practice state of those positions. Give the \
+                          position as a line of SAN moves from the start or as a FEN.",
             parameters: json!({
                 "type": "object",
                 "properties": {

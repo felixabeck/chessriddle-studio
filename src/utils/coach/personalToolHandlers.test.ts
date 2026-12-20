@@ -398,6 +398,18 @@ describe("answerPersonalTool", () => {
             ),
         ).toContain("not found in the part of the repertoire that could be read");
 
+        // No line is not the same as unprepared: an arrow at the position before may answer it.
+        mocks.repertoireContextWith.mockResolvedValue({ text: null, partial: false });
+        expect(
+            textOf(
+                await answerPersonalTool(
+                    atoms(),
+                    { kind: "repertoireLookup", fen: fens[1] },
+                    signal(),
+                ),
+            ),
+        ).toMatch(/does not mean the player is unprepared.*position before/);
+
         mocks.readRepertoireIndex.mockReturnValue({
             files: [],
             partial: false,
@@ -700,6 +712,7 @@ describe("answerPersonalTool", () => {
         );
         expect(text).toContain("after 1. e4 c5: c3 — chance 10 %, 2 games");
         expect(text).toContain("chance below 1 %, 30 games");
+        expect(text).toContain("notes or arrows at the position before may still cover one");
         expect(text.indexOf("Najdorf")).toBeLessThan(text.indexOf("Rare"));
         expect(text.indexOf(": c3")).toBeLessThan(text.indexOf(": b3"));
         expect(text).toContain("starting position: 9");
