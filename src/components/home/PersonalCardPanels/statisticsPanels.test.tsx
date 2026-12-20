@@ -103,6 +103,8 @@ vi.mock("recharts", () => ({
     </>
   ),
   CartesianGrid: () => null,
+  useChartWidth: () => undefined,
+  usePlotArea: () => undefined,
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Tooltip: () => null,
   XAxis: () => null,
@@ -183,14 +185,8 @@ vi.mock("./WebsiteAccountSelector", () => ({
     </>
   ),
 }));
-vi.mock("./DateRangeTabs", () => ({
-  DateRange: {
-    SevenDays: "7d",
-    ThirtyDays: "30d",
-    NinetyDays: "90d",
-    OneYear: "1y",
-    AllTime: "all",
-  },
+vi.mock("./DateRangeTabs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./DateRangeTabs")>()),
   default: ({ onTimeRangeChange }: { onTimeRangeChange: (value: string | null) => void }) => (
     <>
       <button data-testid="select-seven-days" onClick={() => onTimeRangeChange("7d")}>
@@ -210,30 +206,30 @@ vi.mock("./DateRangeTabs", () => ({
 }));
 vi.mock("./TimeRangeSlider", () => ({
   default: ({
-    ratingDates,
-    dateRange,
-    onDateRangeChange,
+    timeline,
+    period,
+    onPeriodChange,
   }: {
-    ratingDates: number[];
-    dateRange: { start: number; end: number };
-    onDateRangeChange: (range: { start: number; end: number }) => void;
+    timeline: { start: number; end: number };
+    period: { start: number; end: number };
+    onPeriodChange: (period: { start: number; end: number }) => void;
   }) => (
     <>
-      <div data-testid="rating-dates">{ratingDates.join("|")}</div>
-      <div data-testid="slider-range">{`${dateRange.start}-${dateRange.end}`}</div>
+      <div data-testid="timeline">{`${timeline.start}|${timeline.end}`}</div>
+      <div data-testid="slider-period">{`${period.start}|${period.end}`}</div>
       <button
-        data-testid="manual-full-range"
+        data-testid="manual-full-period"
         type="button"
-        onClick={() => onDateRangeChange({ start: 0, end: ratingDates.length - 1 })}
+        onClick={() => onPeriodChange({ ...timeline })}
       >
         full
       </button>
       <button
-        data-testid="manual-narrow-range"
+        data-testid="manual-today-only"
         type="button"
-        onClick={() => onDateRangeChange({ start: 1, end: ratingDates.length - 1 })}
+        onClick={() => onPeriodChange({ start: timeline.end, end: timeline.end })}
       >
-        narrow
+        today
       </button>
     </>
   ),
@@ -263,23 +259,11 @@ vi.mock("@/utils/tabs", () => ({
 vi.mock("@/utils/treeReducer", () => ({ countMainPly: vi.fn(), defaultTree: vi.fn() }));
 
 import OpeningsPanel from "./OpeningsPanel";
+import { timezoneStubTakesEffect } from "@/tests/timezone";
 import OverviewPanel, { fillMissingMonths } from "./OverviewPanel";
 import RatingsPanel from "./RatingsPanel";
 import type { MonthResults } from "./overviewStatistics";
 
-function timezoneStubTakesEffect(): boolean {
-  try {
-    vi.stubEnv("TZ", "America/New_York");
-    const newYorkOffset = new Date(2026, 0, 1).getTimezoneOffset();
-    vi.stubEnv("TZ", "Asia/Tokyo");
-    const tokyoOffset = new Date(2026, 0, 1).getTimezoneOffset();
-    return newYorkOffset === 300 && tokyoOffset === -540;
-  } finally {
-    vi.unstubAllEnvs();
-  }
-}
-
-// Stryker forces a thread pool, where TZ stubs cannot change the process timezone.
 const canStubTimezone = timezoneStubTakesEffect();
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -676,7 +660,7 @@ test("RatingsPanel filters All websites rapid by each row's site", async () => {
   expect(container.querySelector("[data-testid='result-counts']")?.textContent).toContain("2:0:0");
   expect(container.textContent).toContain("2 Common.Games");
   expect(container.querySelector("[data-testid='rating-data']")?.textContent).toBe("1800");
-  expect(container.querySelector("[data-testid='rating-dates']")?.textContent).toBe(
+  expect(container.querySelector("[data-testid='timeline']")?.textContent).toBe(
     [
       // Daily dates are parsed in local time, like parseCompleteDailyDate does.
       dayjs("2026.09.01", "YYYY.MM.DD", true).valueOf(),
@@ -787,11 +771,11 @@ describe.runIf(canStubTimezone).each(["Europe/Berlin", "America/New_York"])(
           <RatingsPanel playerKey="Magnus" info={ratingStatisticsForDates(dates)} isDatabase />,
         );
 
-        const stops = container
-          .querySelector("[data-testid='rating-dates']")!
-          .textContent!.split("|");
-        expect(stops).toHaveLength(2);
-        expect(Number(stops[stops.length - 1])).toBe(today.getTime());
+        const timeline = container
+          .querySelector("[data-testid='timeline']")!
+          .textContent!.split("|")
+          .map(Number);
+        expect(timeline).toEqual([new Date(2026, 9, 1).getTime(), today.getTime()]);
       } finally {
         vi.unstubAllEnvs();
       }
@@ -916,10 +900,8 @@ test("Overview and Ratings All-time both count games on incomplete daily dates",
 
   await render(<RatingsPanel playerKey="Magnus" info={partialDateStatistics} isDatabase />);
   expect(container.textContent).toContain("3 Common.Games");
-  const dates = container.querySelector("[data-testid='rating-dates']")?.textContent ?? "";
-  expect(dates.split("|").some((value) => value === "NaN" || Number.isNaN(Number(value)))).toBe(
-    false,
-  );
+  const timeline = container.querySelector("[data-testid='timeline']")!.textContent!;
+  expect(timeline.split("|").map(Number).every(Number.isFinite)).toBe(true);
 });
 
 test("Ratings Seven Days excludes incomplete dates that All time includes", async () => {
@@ -1031,28 +1013,24 @@ test("Ratings manual slider counts incomplete dates only on the full timeline", 
 
   await render(<RatingsPanel playerKey="Magnus" info={mixedDateStatistics} isDatabase />);
   expect(container.textContent).toContain("3 Common.Games");
-  const sliderRange = () => container.querySelector("[data-testid='slider-range']")?.textContent;
-  expect(sliderRange()).toBe("0-1");
+  const sliderPeriod = () =>
+    container.querySelector("[data-testid='slider-period']")!.textContent!.split("|").map(Number);
+  const today = dayjs().startOf("day").valueOf();
+  const first = dayjs(today).subtract(1, "day").valueOf();
+  const click = (testId: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(`[data-testid='${testId}']`)!.click();
+    });
+  expect(sliderPeriod()).toEqual([first, today]);
 
-  // The first manual change leaves the All time preset and must keep the picked range.
-  await act(async () => {
-    container.querySelector<HTMLButtonElement>("[data-testid='manual-narrow-range']")?.click();
-  });
-  expect(sliderRange()).toBe("1-1");
+  // The first manual change leaves the All time range and must keep the chosen period.
+  await click("manual-today-only");
+  expect(sliderPeriod()).toEqual([today, today]);
   expect(container.textContent).toContain("0 Common.Games");
 
-  await act(async () => {
-    container.querySelector<HTMLButtonElement>("[data-testid='manual-full-range']")?.click();
-  });
-  expect(sliderRange()).toBe("0-1");
+  await click("manual-full-period");
+  expect(sliderPeriod()).toEqual([first, today]);
   expect(container.textContent).toContain("3 Common.Games");
-
-  await act(async () => {
-    container.querySelector<HTMLButtonElement>("[data-testid='manual-narrow-range']")?.click();
-  });
-  // Dates always include today, so start: 1 also drops yesterday's dated game.
-  // The assertion is that incomplete-date games are not counted.
-  expect(container.textContent).toContain("0 Common.Games");
 });
 
 test("Ratings preset tabs override a manual range, and new dates reset it", async () => {
@@ -1080,24 +1058,25 @@ test("Ratings preset tabs override a manual range, and new dates reset it", asyn
       },
     ],
   });
-  const sliderRange = () => container.querySelector("[data-testid='slider-range']")?.textContent;
+  const sliderPeriod = () =>
+    container.querySelector("[data-testid='slider-period']")!.textContent!.split("|").map(Number);
   const click = (testId: string) =>
     act(async () => {
-      container.querySelector<HTMLButtonElement>(`[data-testid='${testId}']`)?.click();
+      container.querySelector<HTMLButtonElement>(`[data-testid='${testId}']`)!.click();
     });
+  const today = dayjs().startOf("day");
+  const first = new Date(2024, 0, 1).getTime();
 
-  // Timeline: 2024-01-01, yesterday, today.
   await render(
     <RatingsPanel playerKey="Magnus" info={statistics(["2024.01.01", yesterday])} isDatabase />,
   );
-  await click("manual-full-range");
-  expect(sliderRange()).toBe("0-2");
+  await click("manual-today-only");
+  expect(sliderPeriod()).toEqual([today.valueOf(), today.valueOf()]);
   await click("select-seven-days");
-  expect(sliderRange()).toBe("1-2");
+  expect(sliderPeriod()).toEqual([today.subtract(7, "day").valueOf(), today.valueOf()]);
 
-  await click("manual-narrow-range");
-  expect(sliderRange()).toBe("1-2");
-  // A filter or data change rebuilds the timeline, so the manual range no longer applies.
+  await click("manual-today-only");
+  // A filter or data change rebuilds the timeline, so the manual period no longer applies.
   await render(
     <RatingsPanel
       playerKey="Magnus"
@@ -1105,7 +1084,7 @@ test("Ratings preset tabs override a manual range, and new dates reset it", asyn
       isDatabase
     />,
   );
-  expect(sliderRange()).toBe("0-3");
+  expect(sliderPeriod()).toEqual([first, today.valueOf()]);
 });
 
 test("opening names are single-flight buttons", async () => {

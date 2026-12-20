@@ -2897,6 +2897,7 @@
     "Home.Personal.DateRange.AllTime": "전체 기간",
     "Home.Personal.DateRange.Days_other": "{{count}}일",
     "Home.Personal.DateRange.OneYear": "1년",
+    "Home.Personal.DateRange.Years_other": "{{count}}년",
     "Home.Personal.Openings": "오프닝",
     "Home.Personal.Openings.Board": "보드",
     "Home.Personal.Openings.List": "목록",

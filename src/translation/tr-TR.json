@@ -3019,6 +3019,8 @@
     "Home.Personal.DateRange.Days_one": "{{count}} gün",
     "Home.Personal.DateRange.Days_other": "{{count}} gün",
     "Home.Personal.DateRange.OneYear": "1 yıl",
+    "Home.Personal.DateRange.Years_one": "{{count}} yıl",
+    "Home.Personal.DateRange.Years_other": "{{count}} yıl",
     "Home.Personal.Openings": "Açılışlar",
     "Home.Personal.Openings.Board": "Tahta",
     "Home.Personal.Openings.List": "Liste",

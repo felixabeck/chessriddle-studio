@@ -393,6 +393,48 @@ test("official ratings: the Ratings tab draws the FIDE history with the games as
     await assertNoHorizontalOverflow();
     await expect(card).toHaveScreenshot("official-ratings-ratings-tab.png");
 
+    // The slider stands with the chart on one screen, runs evenly through time and spans the
+    // curve: its ends lie under the curve's.
+    const dates = ratings.locator("[data-period-dates]");
+    await expect(dates).toBeInViewport({ ratio: 1 });
+    const plot = (await ratings.locator(".recharts-cartesian-grid").boundingBox())!;
+    const from = ratings.getByRole("slider", { name: "Start date", exact: true });
+    const to = ratings.getByRole("slider", { name: "End date", exact: true });
+    const center = async (thumb: typeof from) => {
+        const box = (await thumb.boundingBox())!;
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    expect(Math.abs((await center(from)).x - plot.x)).toBeLessThan(1.5);
+    expect(Math.abs((await center(to)).x - (plot.x + plot.width))).toBeLessThan(1.5);
+    const allTime = ratings.getByRole("tab", { name: "All time", exact: true });
+    await expect(allTime).toHaveAttribute("aria-selected", "true");
+    await expect(dates).toHaveText("1/1/202312/9/2024");
+
+    // Half of the track is half of the time: 2023-01-01 to 2024-12-09 has its middle in 2023-12.
+    const dragStartTo = async (x: number) => {
+        const thumb = await center(from);
+        await page.mouse.move(thumb.x, thumb.y);
+        await page.mouse.down();
+        await page.mouse.move(x, thumb.y, { steps: 5 });
+        await page.mouse.up();
+        await page.mouse.move(0, 0);
+    };
+    await dragStartTo(plot.x + plot.width / 2);
+    await expect(dates).toContainText(/^12\/\d+\/2023/);
+    await expect(ratings).toContainText(/2 Games · 12\/\d+\/2023 – 12\/9\/2024/);
+    await expect(allTime).toHaveAttribute("aria-selected", "false");
+    await expect(card).toHaveScreenshot("official-ratings-own-period.png");
+
+    await dragStartTo(plot.x - 20);
+    await expect(allTime).toHaveAttribute("aria-selected", "true");
+
+    const oneYear = ratings.getByRole("tab", { name: "1 year", exact: true });
+    await oneYear.click();
+    await expect(oneYear).toHaveAttribute("aria-selected", "true");
+    await expect(dates).toHaveText("12/10/202312/9/2024");
+    await allTime.click();
+    await expect(dates).toHaveText("1/1/202312/9/2024");
+
     await ratings.getByText("Rapid", { exact: true }).click();
     await expect(ratings).toContainText("0 Games");
     await expect(ratings.locator(".recharts-line-dot")).toHaveCount(0);

@@ -2897,6 +2897,7 @@
     "Home.Personal.DateRange.AllTime": "全部时间",
     "Home.Personal.DateRange.Days_other": "{{count}} 天",
     "Home.Personal.DateRange.OneYear": "1 年",
+    "Home.Personal.DateRange.Years_other": "{{count}} 年",
     "Home.Personal.Openings": "开局",
     "Home.Personal.Openings.Board": "棋盘",
     "Home.Personal.Openings.List": "列表",

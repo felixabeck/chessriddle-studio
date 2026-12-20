@@ -16,6 +16,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach can now point to a move of any of your games, not only of the game on the board. Point at the move to see the position on a small board. Click it, and the game opens at exactly that move, while your board stays as it is. This works for your reviewed games and for games in your databases, also when you come back to an older answer with another game open.
 - The same works for lines that start in another game: you can step through them in the answer, and the arrow opens the game where the line starts. There you can insert the line as a variation.
 
+### Player statistics
+
+- The period in a player's Ratings tab is easier to choose. The buttons, the chart and the slider now stand together, the first and last day are always shown below the slider, and the game count names its period. The slider runs evenly through time: half of it is half of the years. Move it back to its full width, and "All time" is chosen again.
+- A player in a database now has the buttons 1 year, 5 years, 10 years and All time. Ratings of online accounts keep the short periods from 7 days.
+
 ### Languages
 
 - ChessRiddle Studio is now available in Dutch: the whole app, the Guide, the piece letters in the notation (K D T L P) and the voice that reads visualization puzzles aloud. Choose "Nederlands" in the settings under General. A new installation starts in Dutch by itself if your computer is set to Dutch.

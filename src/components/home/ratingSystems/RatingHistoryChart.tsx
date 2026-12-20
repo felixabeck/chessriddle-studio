@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type RefObject, useId } from "react";
 import {
   Area,
   CartesianGrid,
@@ -16,6 +16,7 @@ import {
   tooltipContentStyle,
   tooltipCursorStyle,
 } from "@/components/home/PersonalCardPanels/RatingsPanel.styles";
+import PlotInsetsReporter from "@/components/home/PersonalCardPanels/PlotInsetsReporter";
 import type { MonthlyRating } from "./index";
 import { mergeRatingSeries, monthStart, officialRatingSeries } from "./ratingsTimeline";
 
@@ -78,6 +79,7 @@ export default function RatingHistoryChart({
   games,
   formatDate,
   height = HISTORY_CHART_HEIGHT,
+  plotInsetsTarget,
 }: {
   points: MonthlyRating[];
   /** The curve's name in the tooltip and the legend. */
@@ -89,6 +91,8 @@ export default function RatingHistoryChart({
   /** Formats a date on the time axis and in the tooltip; years and months when absent. */
   formatDate?: (date: number) => string;
   height?: number;
+  /** Told where the curve is drawn, for a control lined up with it. */
+  plotInsetsTarget?: RefObject<HTMLElement | null>;
 }) {
   // A React id holds characters a `url(#…)` reference cannot carry unescaped.
   const gradientId = `rating-history-${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
@@ -101,6 +105,7 @@ export default function RatingHistoryChart({
   return (
     <ResponsiveContainer width="100%" height={height}>
       <ComposedChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+        {plotInsetsTarget && <PlotInsetsReporter target={plotInsetsTarget} />}
         <defs>
           {/* Its own id: the dialog's chart can be open over the Ratings tab's. */}
           <linearGradient {...linearGradientProps} id={gradientId}>

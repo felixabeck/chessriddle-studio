@@ -114,8 +114,12 @@ vi.mock("recharts", () => {
     CartesianGrid: () => null,
     ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     Tooltip: () => null,
-    XAxis: () => null,
+    XAxis: ({ domain }: { domain?: number[] }) => (
+      <div data-testid="time-axis">{domain?.join("|")}</div>
+    ),
     YAxis: () => null,
+    useChartWidth: () => undefined,
+    usePlotArea: () => undefined,
   };
 });
 vi.mock("./ResultsChart", () => ({
@@ -123,37 +127,43 @@ vi.mock("./ResultsChart", () => ({
     <div data-testid="result-counts">{`${won}:${draw}:${lost}`}</div>
   ),
 }));
-vi.mock("./DateRangeTabs", () => ({
-  DateRange: {
-    SevenDays: "7d",
-    ThirtyDays: "30d",
-    NinetyDays: "90d",
-    OneYear: "1y",
-    AllTime: "all",
-  },
-  default: ({ onTimeRangeChange }: { onTimeRangeChange: (value: string | null) => void }) => (
-    <button data-testid="thirty-days" onClick={() => onTimeRangeChange("30d")} />
+vi.mock("./DateRangeTabs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./DateRangeTabs")>()),
+  default: ({
+    ranges,
+    timeRange,
+    onTimeRangeChange,
+  }: {
+    ranges: string[];
+    timeRange: string | null;
+    onTimeRangeChange: (value: string) => void;
+  }) => (
+    <div data-testid="ranges" data-shown={timeRange ?? "none"}>
+      {ranges.map((range) => (
+        <button key={range} data-range={range} onClick={() => onTimeRangeChange(range)} />
+      ))}
+    </div>
   ),
 }));
 vi.mock("./TimeRangeSlider", () => ({
   default: ({
-    ratingDates,
-    onDateRangeChange,
+    timeline,
+    period,
+    onPeriodChange,
   }: {
-    ratingDates: number[];
-    onDateRangeChange: (range: { start: number; end: number }) => void;
+    timeline: { start: number; end: number };
+    period: { start: number; end: number };
+    onPeriodChange: (period: { start: number; end: number }) => void;
   }) => (
     <>
-      <div data-testid="rating-dates">{ratingDates.join("|")}</div>
-      {/* The slider narrowed to two dates, given as epoch ms through data attributes. */}
+      <div data-testid="timeline">{`${timeline.start}|${timeline.end}`}</div>
+      <div data-testid="period">{`${period.start}|${period.end}`}</div>
+      {/* The slider moved to two dates, given as epoch ms through data attributes. */}
       <button
-        data-testid="narrow"
+        data-testid="move-slider"
         onClick={(event) => {
           const { from, to } = event.currentTarget.dataset;
-          onDateRangeChange({
-            start: ratingDates.indexOf(Number(from)),
-            end: ratingDates.indexOf(Number(to)),
-          });
+          onPeriodChange({ start: Number(from), end: Number(to) });
         }}
       />
     </>
@@ -296,6 +306,20 @@ const gameElos = () =>
     (row: { player_elo: number }) => row.player_elo,
   );
 
+const chooseRange = (range: string) =>
+  act(async () => container.querySelector<HTMLButtonElement>(`[data-range='${range}']`)!.click());
+const moveSlider = (from: number, to: number) =>
+  act(async () => {
+    const slider = container.querySelector<HTMLButtonElement>("[data-testid='move-slider']")!;
+    slider.dataset.from = String(from);
+    slider.dataset.to = String(to);
+    slider.click();
+  });
+const offeredRanges = () =>
+  Array.from(container.querySelectorAll("[data-range]")).map((b) => b.getAttribute("data-range"));
+const shownRange = () => byTestId("ranges")?.getAttribute("data-shown");
+const shownPeriod = () => byTestId("period")!.textContent!.split("|").map(Number);
+
 const byTestId = (id: string) => container.querySelector(`[data-testid='${id}']`);
 const officialRows = () =>
   JSON.parse(byTestId("official-chart")!.textContent!) as {
@@ -320,7 +344,7 @@ test("a linked player's Ratings tab draws the FIDE standard history with the sta
   expect(rows.at(-1)?.official).toBe(1710);
   // The blitz game is not counted next to the standard curve.
   expect(byTestId("result-counts")?.textContent).toBe("1:1:0");
-  expect(byTestId("rating-dates")!.textContent!.split("|")[0]).toBe(String(monthStart("2010-01")));
+  expect(byTestId("timeline")!.textContent!.split("|")[0]).toBe(String(monthStart("2010-01")));
 });
 
 test("switching to blitz shows the blitz history and only the blitz game", async () => {
@@ -472,7 +496,7 @@ test("All time starts at the first game when it comes before the first FIDE list
   await renderPlayer(info);
 
   const firstGame = new Date(2012, 2, 10).getTime();
-  expect(byTestId("rating-dates")!.textContent!.split("|")[0]).toBe(String(firstGame));
+  expect(byTestId("timeline")!.textContent!.split("|")[0]).toBe(String(firstGame));
   // No list was published yet at the first game: a dot without a line under it.
   expect(officialRows()[0]).toEqual({ date: firstGame, game: 1700 });
   expect(officialRows()[1]).toEqual({ date: monthStart("2012-04"), official: 1710 });
@@ -480,13 +504,11 @@ test("All time starts at the first game when it comes before the first FIDE list
 
 test("a preset is a calendar period: the line spans it with the rating then in effect", async () => {
   await renderPlayer(info);
-  await act(async () => {
-    container.querySelector<HTMLButtonElement>("[data-testid='thirty-days']")!.click();
-  });
+  await chooseRange("1y");
 
   const today = dayjs().startOf("day");
   expect(officialRows()).toEqual([
-    { date: today.subtract(30, "day").valueOf(), official: 1710 },
+    { date: today.subtract(365, "day").valueOf(), official: 1710 },
     { date: today.valueOf(), official: 1710 },
   ]);
   expect(byTestId("result-counts")).toBeNull();
@@ -518,10 +540,7 @@ test("a narrowed slider clips the FIDE line, the dots and the counts to the wind
   await renderPlayer(info);
   const from = monthStart("2012-04");
   const to = new Date(2012, 4, 5).getTime();
-  const narrow = container.querySelector<HTMLButtonElement>("[data-testid='narrow']")!;
-  narrow.dataset.from = String(from);
-  narrow.dataset.to = String(to);
-  await act(async () => narrow.click());
+  await moveSlider(from, to);
 
   // The March game and the earlier lists are outside the window.
   expect(officialRows()).toEqual([
@@ -529,6 +548,64 @@ test("a narrowed slider clips the FIDE line, the dots and the counts to the wind
     { date: to, official: 1710, game: 1720 },
   ]);
   expect(byTestId("result-counts")?.textContent).toBe("0:1:0");
+});
+
+test("the slider's own period has no chosen range, and its whole width is All time again", async () => {
+  await renderPlayer(info);
+  const [start, end] = byTestId("timeline")!.textContent!.split("|").map(Number);
+  expect(shownRange()).toBe("all");
+
+  const from = monthStart("2012-04");
+  await moveSlider(from, end);
+  expect(shownRange()).toBe("none");
+  expect(container.textContent).toContain(
+    ` · ${new Date(from).toLocaleDateString("en-US")} – ${new Date(end).toLocaleDateString("en-US")}`,
+  );
+
+  await moveSlider(start, end);
+  expect(shownRange()).toBe("all");
+  expect(shownPeriod()).toEqual([start, end]);
+});
+
+test("without an official history the chart shows the chosen period alone", async () => {
+  mocks.linkedId = undefined;
+  await renderPlayer(info);
+  const from = new Date(2012, 4, 1).getTime();
+  const to = new Date(2012, 5, 1).getTime();
+  await moveSlider(from, to);
+
+  expect(gameElos()).toEqual([1720]);
+  expect(byTestId("time-axis")!.textContent).toBe(`${from}|${to}`);
+});
+
+test("a range chosen before the slider moved does not come back with another kind", async () => {
+  await renderPlayer(info);
+  await chooseRange("1y");
+  expect(shownRange()).toBe("1y");
+  await moveSlider(monthStart("2012-04"), new Date(2012, 4, 5).getTime());
+
+  await chooseKind("blitz");
+  expect(shownRange()).toBe("all");
+  expect(shownPeriod()[0]).toBe(monthStart("2011-01"));
+});
+
+test("ranges in years are offered for official ratings, and never start before the timeline", async () => {
+  await renderPlayer(info);
+  expect(offeredRanges()).toEqual(["1y", "5y", "10y", "all"]);
+  const today = dayjs().startOf("day");
+  await chooseRange("5y");
+  expect(shownPeriod()).toEqual([today.subtract(5, "year").valueOf(), today.valueOf()]);
+
+  // The published history starts in 2010, before both.
+  await chooseRange("10y");
+  expect(shownPeriod()).toEqual([today.subtract(10, "year").valueOf(), today.valueOf()]);
+
+  await chooseRange("5y");
+  const recent = today.subtract(3, "year");
+  mocks.linkedId = undefined;
+  await renderPlayer(playerWith([day(recent.format("YYYY.MM.DD"), 1700)]));
+  expect(shownRange()).toBe("5y");
+  expect(shownPeriod()).toEqual([recent.valueOf(), today.valueOf()]);
 });
 
 // The Personal card on Home: online games, another scale, so FIDE is a Website choice of its own.
@@ -594,8 +671,15 @@ test("on the Personal card FIDE is a Website choice, requested only when chosen"
   ).toEqual([2100]);
   expect(byTestId("result-counts")?.textContent).toBe("1:0:0");
 
+  expect(offeredRanges()).toEqual(["7d", "30d", "90d", "1y", "all"]);
+  await chooseRange("30d");
+  expect(shownRange()).toBe("30d");
+
   await act(async () => fide!.click());
 
+  // 30 days is not offered for ratings published once a month.
+  expect(offeredRanges()).toEqual(["1y", "5y", "10y", "all"]);
+  expect(shownRange()).toBe("all");
   expect(mocks.historyRequests.at(-1)).toBe(fideRatingSystem);
   const rows = officialRows();
   expect(rows[0]).toEqual({ date: monthStart("2010-01"), official: 1500 });

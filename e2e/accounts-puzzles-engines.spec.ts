@@ -1257,6 +1257,16 @@ test("accounts-puzzles-engines: home Ratings offers the linked FIDE history as a
     );
     await assertNoHorizontalOverflow();
     await expect(ratings).toHaveScreenshot("home-ratings-fide-website.png");
+    // The slider's ends lie under the curve's here too, where nothing pads the chart.
+    const plot = (await ratings.locator(".recharts-cartesian-grid").boundingBox())!;
+    const ends = await ratings.getByRole("slider").evaluateAll((thumbs) =>
+        thumbs.map((thumb) => {
+            const box = thumb.getBoundingClientRect();
+            return box.x + box.width / 2;
+        }),
+    );
+    expect(Math.abs(ends[0] - plot.x)).toBeLessThan(1.5);
+    expect(Math.abs(ends[1] - (plot.x + plot.width))).toBeLessThan(1.5);
 
     await ratings.getByRole("textbox", { name: "Website", exact: true }).click();
     await page.getByRole("option", { name: "Lichess", exact: true }).click();

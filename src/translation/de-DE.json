@@ -3019,6 +3019,8 @@
     "Home.Personal.DateRange.Days_one": "{{count}} Tag",
     "Home.Personal.DateRange.Days_other": "{{count}} Tage",
     "Home.Personal.DateRange.OneYear": "1 Jahr",
+    "Home.Personal.DateRange.Years_one": "{{count}} Jahr",
+    "Home.Personal.DateRange.Years_other": "{{count}} Jahre",
     "Home.Personal.Openings": "Eröffnungen",
     "Home.Personal.Openings.Board": "Brett",
     "Home.Personal.Openings.List": "Liste",

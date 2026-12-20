@@ -1,172 +1,140 @@
-import dayjs from "dayjs";
-import customParseFormat from "dayjs/plugin/customParseFormat";
-import { act, type ReactNode } from "react";
+import { MantineProvider } from "@mantine/core";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PlayerGameInfo } from "@/bindings";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+import { dragRangeSlider, rangeSliderThumbs } from "@/tests/rangeSliderDrag";
+import { installResizeObserverStub } from "@/tests/resizeObserver";
+import { timezoneStubTakesEffect } from "@/tests/timezone";
+import TimeRangeSlider, { type Period } from "./TimeRangeSlider";
 
-dayjs.extend(customParseFormat);
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const locale = vi.hoisted(() => ({ language: "de-DE" }));
-const slider = vi.hoisted(() => ({ nextValue: [0, 0] as [number, number] }));
-const date = new Date("2024-06-22T12:00:00Z").getTime();
-
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: locale.language } }),
-}));
-vi.mock("@mantine/core", () => ({
-  Stack: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
-  RangeSlider: ({
-    label,
-    value,
-    onChange,
-  }: {
-    label: (value: number) => ReactNode;
-    value: [number, number];
-    onChange: (value: [number, number]) => void;
-  }) => (
-    <span
-      data-testid="slider-label"
-      data-value={value.join(",")}
-      onClick={() => onChange(slider.nextValue)}
-    >
-      {label(0)}
-    </span>
-  ),
-}));
-vi.mock("recharts", () => ({
-  Area: () => null,
-  AreaChart: ({ children }: { children: ReactNode }) => <svg>{children}</svg>,
-  CartesianGrid: () => null,
-  ResponsiveContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  XAxis: ({ tickFormatter }: { tickFormatter: (value: number) => string }) => (
-    <text data-testid="rating-tick">{tickFormatter(date)}</text>
-  ),
-  Tooltip: ({ labelFormatter }: { labelFormatter: (value: number) => string }) => (
-    <text data-testid="rating-tooltip">{labelFormatter(date)}</text>
-  ),
-  YAxis: () => null,
-}));
-vi.mock("./DateRangeTabs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./DateRangeTabs")>()),
-  default: () => null,
-}));
-vi.mock("./ResultsChart", () => ({ default: () => null }));
-vi.mock("./TimeControlSelector", () => ({ default: () => null }));
-vi.mock("./WebsiteAccountSelector", () => ({ default: () => null }));
-
-import RatingsPanel from "./RatingsPanel";
-import TimeRangeSlider from "./TimeRangeSlider";
-
+installMatchMediaStub();
+installResizeObserverStub();
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-const info: PlayerGameInfo = {
-  fide_id: null,
-  site_stats_data: [
-    {
-      site: "Lichess",
-      player: "Ada",
-      daily: [
-        {
-          date: "2024.06.22",
-          time_control: "600+0",
-          won: 1,
-          drawn: 0,
-          lost: 0,
-          event_classes: [],
-          online: false,
-          max_player_elo: 1500,
-        },
-      ],
-      colors: [],
-      latest: [],
-      openings: [],
-    },
-  ],
+const date = (year: number, month: number, day: number) => new Date(year, month - 1, day).getTime();
+const formatDate = (value: number) => {
+  const day = new Date(value);
+  return `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
 };
 
-let container: HTMLDivElement;
+const canStubTimezone = timezoneStubTakesEffect();
+
+let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  locale.language = "de-DE";
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
+  vi.useFakeTimers();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
-  container.remove();
+  host.remove();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
-function expectLocalizedDate(testId: string, language: string, otherLanguage: string) {
-  const text = container.querySelector(`[data-testid="${testId}"]`)?.textContent;
-  expect(text).toBe(new Date(date).toLocaleDateString(language));
-  expect(text).not.toBe(new Date(date).toLocaleDateString(otherLanguage));
-}
-
-test("slider label uses the interface language", async () => {
-  const props = {
-    ratingDates: [date],
-    dateRange: { start: 0, end: 0 },
-    onDateRangeChange: vi.fn(),
-  };
+async function renderSlider(timeline: Period, period: Period = timeline) {
+  const onPeriodChange = vi.fn<(period: Period) => void>();
   await act(async () => {
-    root.render(<TimeRangeSlider {...props} />);
-  });
-  expectLocalizedDate("slider-label", "de-DE", "en-US");
-
-  locale.language = "en-US";
-  await act(async () => {
-    root.render(<TimeRangeSlider {...props} />);
-  });
-  expectLocalizedDate("slider-label", "en-US", "de-DE");
-});
-
-test("slider renders the parent's range and only reports changes", async () => {
-  const onDateRangeChange = vi.fn();
-  const ratingDates = Array.from({ length: 10 }, (_, i) => date + i);
-  const renderSlider = (dateRange: { start: number; end: number }) =>
-    act(async () => {
-      root.render(
+    root.render(
+      <MantineProvider env="test">
         <TimeRangeSlider
-          ratingDates={ratingDates}
-          dateRange={dateRange}
-          onDateRangeChange={onDateRangeChange}
-        />,
-      );
+          timeline={timeline}
+          period={period}
+          onPeriodChange={onPeriodChange}
+          formatDate={formatDate}
+        />
+      </MantineProvider>,
+    );
+  });
+  return onPeriodChange;
+}
+const slider = () => host.querySelector<HTMLElement>(".mantine-RangeSlider-root")!;
+const thumbs = () => Array.from(rangeSliderThumbs(host));
+const press = (thumb: HTMLElement, key: string) =>
+  act(async () => {
+    thumb.focus();
+    thumb.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+
+test.runIf(canStubTimezone).each([
+  // One side of each clock change is a day of 23 or 25 hours.
+  { name: "winter to summer", start: [2024, 1, 1], end: [2024, 7, 1], days: 182 },
+  { name: "summer to winter", start: [2024, 7, 1], end: [2025, 1, 1], days: 184 },
+])("whole days from $name in Berlin", async ({ start, end, days }) => {
+  vi.stubEnv("TZ", "Europe/Berlin");
+  try {
+    const timeline = {
+      start: date(start[0], start[1], start[2]),
+      end: date(end[0], end[1], end[2]),
+    };
+    expect((timeline.end - timeline.start) % (24 * 60 * 60 * 1000)).not.toBe(0);
+    const onPeriodChange = await renderSlider(timeline);
+    expect(thumbs()[1].getAttribute("aria-valuenow")).toBe(String(days));
+
+    // Moving one handle leaves the other on its very day, so the full width is found again.
+    await press(thumbs()[0], "ArrowRight");
+    expect(onPeriodChange).toHaveBeenLastCalledWith({
+      start: date(start[0], start[1], start[2] + 1),
+      end: timeline.end,
     });
-  const sliderValue = () =>
-    (container.querySelector('[data-testid="slider-label"]') as HTMLElement).dataset.value;
-
-  await renderSlider({ start: 2, end: 3 });
-  expect(sliderValue()).toBe("2,3");
-
-  slider.nextValue = [1, 4];
-  await act(async () =>
-    (container.querySelector('[data-testid="slider-label"]') as HTMLElement).click(),
-  );
-  expect(onDateRangeChange).toHaveBeenCalledWith({ start: 1, end: 4 });
-  // The parent has not accepted the change, so the slider keeps showing its range.
-  expect(sliderValue()).toBe("2,3");
-
-  await renderSlider({ start: 5, end: 8 });
-  expect(sliderValue()).toBe("5,8");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
-test("rating ticks and tooltip labels use the interface language", async () => {
-  await act(async () => {
-    root.render(<RatingsPanel playerKey="Ada" info={info} isDatabase />);
-  });
-  expectLocalizedDate("rating-tick", "de-DE", "en-US");
-  expectLocalizedDate("rating-tooltip", "de-DE", "en-US");
+test("the track is even in time: half of it is half of the days", async () => {
+  const timeline = { start: date(2020, 1, 1), end: date(2025, 6, 23) };
+  const onPeriodChange = await renderSlider(timeline);
 
-  locale.language = "en-US";
-  await act(async () => {
-    root.render(<RatingsPanel playerKey="Ada" info={info} isDatabase />);
+  await dragRangeSlider(slider(), { from: 0, to: 150 });
+
+  expect(onPeriodChange).toHaveBeenLastCalledWith({
+    start: date(2022, 9, 27),
+    end: timeline.end,
   });
-  expectLocalizedDate("rating-tick", "en-US", "de-DE");
-  expectLocalizedDate("rating-tooltip", "en-US", "de-DE");
+});
+
+test("the handles lie at the period's days, with its dates below", async () => {
+  const timeline = { start: date(2020, 1, 1), end: date(2020, 1, 11) };
+  await renderSlider(timeline, { start: date(2020, 1, 3), end: date(2020, 1, 9) });
+
+  expect(thumbs().map((thumb) => thumb.getAttribute("aria-valuenow"))).toEqual(["2", "8"]);
+  expect(thumbs().map((thumb) => thumb.getAttribute("aria-label"))).toEqual([
+    "Common.StartDate",
+    "Common.EndDate",
+  ]);
+  const dates = host.querySelector("[data-period-dates]")!;
+  expect(Array.from(dates.children).map((child) => child.textContent)).toEqual([
+    "2020-1-3",
+    "2020-1-9",
+  ]);
+});
+
+test("a handle dragged to the end of a long timeline reaches its last day exactly", async () => {
+  const timeline = { start: date(2006, 8, 26), end: date(2026, 12, 20) };
+  const start = date(2010, 1, 1);
+  const onPeriodChange = await renderSlider(timeline, { start, end: date(2015, 1, 1) });
+
+  await dragRangeSlider(slider(), { from: 290, to: 300 });
+
+  expect(onPeriodChange).toHaveBeenLastCalledWith({ start, end: timeline.end });
+});
+
+test("an arrow key moves a day on a short timeline and about a month on 20 years", async () => {
+  const short = { start: date(2024, 1, 1), end: date(2024, 3, 1) };
+  const onShortChange = await renderSlider(short);
+  await press(thumbs()[0], "ArrowRight");
+  expect(onShortChange).toHaveBeenLastCalledWith({ start: date(2024, 1, 2), end: short.end });
+
+  const long = { start: date(2006, 1, 1), end: date(2026, 1, 1) };
+  const onLongChange = await renderSlider(long);
+  await press(thumbs()[0], "ArrowRight");
+  expect(onLongChange).toHaveBeenLastCalledWith({ start: date(2006, 1, 31), end: long.end });
 });

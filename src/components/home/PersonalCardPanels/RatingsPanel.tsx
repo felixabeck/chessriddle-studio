@@ -1,6 +1,6 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
 import dayjs from "dayjs";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Area,
@@ -21,10 +21,15 @@ import {
 } from "@/components/home/ratingSystems/RatingKindSwitch";
 import { monthStart } from "@/components/home/ratingSystems/ratingsTimeline";
 import { useLinkedRatingId, useRatingHistory } from "@/components/home/ratingSystems/useRatings";
-import DateRangeTabs, { DateRange } from "./DateRangeTabs";
+import DateRangeTabs, {
+  DateRange,
+  OFFICIAL_DATE_RANGES,
+  ONLINE_DATE_RANGES,
+} from "./DateRangeTabs";
 import { parseCompleteDailyDate, summarizeDailyStats } from "./dailyStatsSummary";
 import type { AccountSite } from "@/utils/session";
 import { filterPlayerStats, officialRatingWebsite } from "./overviewStatistics";
+import PlotInsetsReporter from "./PlotInsetsReporter";
 import {
   gradientStops,
   linearGradientProps,
@@ -34,26 +39,28 @@ import {
 import ResultsChart from "./ResultsChart";
 import filterClasses from "./StatisticsFilters.module.css";
 import TimeControlSelector from "./TimeControlSelector";
-import TimeRangeSlider from "./TimeRangeSlider";
+import TimeRangeSlider, { type Period } from "./TimeRangeSlider";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
 
 /** The kind id of a database player's games played online; no rating system has it. */
 const ONLINE_KIND = "online";
 
-function calculateEarliestDate(dateRange: DateRange, ratingDates: number[]): number {
-  const lastDate = ratingDates[ratingDates.length - 1];
-  switch (dateRange) {
-    case DateRange.SevenDays:
-      return dayjs(lastDate).subtract(7, "day").valueOf();
-    case DateRange.ThirtyDays:
-      return dayjs(lastDate).subtract(30, "day").valueOf();
-    case DateRange.NinetyDays:
-      return dayjs(lastDate).subtract(90, "day").valueOf();
-    case DateRange.OneYear:
-      return dayjs(lastDate).subtract(365, "day").valueOf();
-    default:
-      return Math.min(...ratingDates);
-  }
+/** Low enough for the range buttons, the chart and the slider to fit a laptop window together. */
+const CHART_HEIGHT = 280;
+
+/** The first day of a range that ends on the timeline's last day, within the timeline. */
+function rangeStart(range: DateRange, timeline: Period): number {
+  const end = dayjs(timeline.end);
+  const starts: Record<DateRange, number> = {
+    [DateRange.SevenDays]: end.subtract(7, "day").valueOf(),
+    [DateRange.ThirtyDays]: end.subtract(30, "day").valueOf(),
+    [DateRange.NinetyDays]: end.subtract(90, "day").valueOf(),
+    [DateRange.OneYear]: end.subtract(365, "day").valueOf(),
+    [DateRange.FiveYears]: end.subtract(5, "year").valueOf(),
+    [DateRange.TenYears]: end.subtract(10, "year").valueOf(),
+    [DateRange.AllTime]: timeline.start,
+  };
+  return Math.max(starts[range], timeline.start);
 }
 
 function RatingsPanel({
@@ -96,19 +103,17 @@ function RatingsPanel({
   };
 }) {
   const { t, i18n } = useTranslation();
-  const [dateRange, setDateRange] = useState<string | null>(DateRange.AllTime);
+  const [dateRange, setDateRange] = useState(DateRange.AllTime);
   // The online line's category from the first render: the selector reports it only after mount.
   const [timeControl, setTimeControl] = useState<string | null>(
     onlineFilters?.initial?.timeControl ?? null,
   );
   const [website, setWebsite] = useState<string | null>(onlineFilters?.initial?.website ?? null);
   const [account, setAccount] = useState<string | null>("All accounts");
-  // A manual slider range is only meaningful against the dates it was picked on.
-  const [manualRange, setManualRange] = useState<{
-    start: number;
-    end: number;
-    dates: number[];
-  } | null>(null);
+  // A period chosen on the slider is only meaningful on the timeline it was chosen on.
+  const [manual, setManual] = useState<{ period: Period; timeline: Period } | null>(null);
+  // Carries the chart's plot insets to the slider.
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const linkedId = useLinkedRatingId(officialRatings?.system, officialRatings?.playerName ?? "");
   const overTheBoardSystem =
@@ -180,46 +185,47 @@ function RatingsPanel({
     );
   }, [info, website, account, timeControl, overTheBoardSystem, shownKind, onlineShown]);
 
-  const dates = useMemo(() => {
+  const timeline = useMemo<Period>(() => {
     // Match parseCompleteDailyDate's local-midnight convention.
     const today = dayjs().startOf("day").valueOf();
-    return Array.from(
-      new Set([
-        today,
-        ...dailyStats
-          .map((day) => parseCompleteDailyDate(day.date))
-          .filter((date): date is number => date !== null),
-        ...officialPoints
-          .map((point) => monthStart(point.month))
-          .filter((date) => Number.isFinite(date)),
-      ]),
-    ).sort((a, b) => a - b);
+    const dates = [
+      ...dailyStats
+        .map((day) => parseCompleteDailyDate(day.date))
+        .filter((date): date is number => date !== null),
+      ...officialPoints
+        .map((point) => monthStart(point.month))
+        .filter((date) => Number.isFinite(date)),
+    ];
+    return dates.reduce(
+      ({ start, end }, date) => ({ start: Math.min(start, date), end: Math.max(end, date) }),
+      { start: today, end: today },
+    );
   }, [dailyStats, officialPoints]);
 
-  const timeRange = useMemo(() => {
-    if (dateRange) {
-      const earliestDate = calculateEarliestDate(dateRange as DateRange, dates);
-      const earliestIndex = dates.findIndex((date) => date >= earliestDate);
-      return { start: earliestIndex, end: dates.length - 1 };
-    }
-    if (manualRange?.dates === dates) {
-      return { start: manualRange.start, end: manualRange.end };
-    }
-    return { start: 0, end: dates.length > 0 ? dates.length - 1 : 0 };
-  }, [dateRange, dates, manualRange]);
+  const ranges = officialOnly || shownKind ? OFFICIAL_DATE_RANGES : ONLINE_DATE_RANGES;
+  const manualPeriod = manual?.timeline === timeline ? manual.period : null;
+  // The range the buttons show: none while the slider's period is in effect, and All time when the
+  // range chosen before is not offered for what is shown now.
+  const shownRange = manualPeriod
+    ? null
+    : ranges.includes(dateRange)
+      ? dateRange
+      : DateRange.AllTime;
+  const period = useMemo<Period>(
+    () =>
+      manualPeriod ?? {
+        start: rangeStart(shownRange ?? DateRange.AllTime, timeline),
+        end: timeline.end,
+      },
+    [manualPeriod, shownRange, timeline],
+  );
 
   const [summary, ratingData] = useMemo(() => {
     const filteredDailyStats = dailyStats.filter((day) => {
       const gameDate = parseCompleteDailyDate(day.date);
-      // Incomplete dates cannot be placed on the slider; count them only for
-      // All time, or a manual slider covering the whole timeline.
-      if (gameDate === null) {
-        return (
-          dateRange === DateRange.AllTime ||
-          (dateRange === null && timeRange.start === 0 && timeRange.end === dates.length - 1)
-        );
-      }
-      return gameDate >= (dates[timeRange.start] || 0) && gameDate <= (dates[timeRange.end] || 0);
+      // Incomplete dates cannot be placed in a period; count them only for All time.
+      if (gameDate === null) return shownRange === DateRange.AllTime;
+      return gameDate >= period.start && gameDate <= period.end;
     });
 
     const summary = summarizeDailyStats(filteredDailyStats);
@@ -242,7 +248,7 @@ function RatingsPanel({
       { games: summary.total, won: summary.won, draw: summary.draw, lost: summary.lost },
       ratingData,
     ];
-  }, [dailyStats, timeRange, dates, dateRange]);
+  }, [dailyStats, period, shownRange]);
 
   const playerEloDomain =
     ratingData.length === 0
@@ -256,8 +262,10 @@ function RatingsPanel({
         );
   const formatDate = (date: number) => new Date(date).toLocaleDateString(i18n.language);
 
+  const hasTimeline = timeline.start < timeline.end;
+
   return (
-    <Stack>
+    <Stack ref={panelRef}>
       {(!isDatabase || onlineFilters) && (
         <div className={filterClasses.filters}>
           {(!onlineFilters || onlineFilters.sites.length > 1) && (
@@ -319,22 +327,31 @@ function RatingsPanel({
           </Button>
         </Group>
       )}
-      <DateRangeTabs timeRange={dateRange} onTimeRangeChange={setDateRange} />
-
       {officialOnly ? (
-        <Text pt="md" c="dimmed" ta="center" data-official-ratings-only>
+        <Text c="dimmed" ta="center" data-official-ratings-only>
           {t("Home.Personal.Ratings.OfficialOnly", { system: officialSystem?.label })}
         </Text>
       ) : (
-        <Text pt="md" fw="bold" fz="lg" ta="center">
-          {summary.games} {t("Common.Games")}
+        <Text fw="bold" fz="lg" ta="center">
+          <span>
+            {summary.games} {t("Common.Games")}
+          </span>
+          {hasTimeline && ` · ${formatDate(period.start)} – ${formatDate(period.end)}`}
         </Text>
       )}
-      {dates.length > 1 && (
+      {hasTimeline && (
         <>
           {summary.games > 0 && (
             <ResultsChart won={summary.won} draw={summary.draw} lost={summary.lost} size="2rem" />
           )}
+          <DateRangeTabs
+            ranges={ranges}
+            timeRange={shownRange}
+            onTimeRangeChange={(range) => {
+              setDateRange(range);
+              setManual(null);
+            }}
+          />
           {onlineShown ? (
             <Text size="sm" c="dimmed" ta="center" data-online-ratings-note>
               {t("Home.Personal.Ratings.OnlineNote")}
@@ -343,15 +360,7 @@ function RatingsPanel({
             <RatingHistoryChart
               points={officialPoints}
               name={t("Home.Personal.Ratings.Official", { system: officialSystem?.label })}
-              range={{
-                // A preset is a calendar period: the line starts at its first day with the
-                // rating then in effect, not at the first game or list inside it.
-                start:
-                  dateRange && dateRange !== DateRange.AllTime
-                    ? calculateEarliestDate(dateRange as DateRange, dates)
-                    : dates[timeRange.start],
-                end: dates[timeRange.end],
-              }}
+              range={period}
               games={
                 officialOnly
                   ? undefined
@@ -364,11 +373,13 @@ function RatingsPanel({
                     }
               }
               formatDate={formatDate}
-              height={300}
+              height={CHART_HEIGHT}
+              plotInsetsTarget={panelRef}
             />
           ) : (
-            <ResponsiveContainer width="100%" height={300}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
               <AreaChart data={ratingData}>
+                <PlotInsetsReporter target={panelRef} />
                 <defs>
                   <linearGradient {...linearGradientProps}>
                     {gradientStops.map((stopProps, index) => (
@@ -379,7 +390,7 @@ function RatingsPanel({
                 <CartesianGrid strokeDasharray="3" vertical={false} />
                 <XAxis
                   dataKey="date"
-                  domain={[dates[timeRange.start], dates[timeRange.end]]}
+                  domain={[period.start, period.end]}
                   tickFormatter={formatDate}
                   type="number"
                 />
@@ -404,12 +415,18 @@ function RatingsPanel({
             </ResponsiveContainer>
           )}
           <TimeRangeSlider
-            ratingDates={dates}
-            dateRange={timeRange}
-            onDateRangeChange={(range) => {
-              setDateRange(null);
-              setManualRange({ ...range, dates });
+            timeline={timeline}
+            period={period}
+            onPeriodChange={(chosen) => {
+              // The slider's whole width is All time again, and so is a new timeline later.
+              setDateRange(DateRange.AllTime);
+              setManual(
+                chosen.start === timeline.start && chosen.end === timeline.end
+                  ? null
+                  : { period: chosen, timeline },
+              );
             }}
+            formatDate={formatDate}
           />
         </>
       )}
