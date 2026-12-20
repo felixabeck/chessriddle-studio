@@ -35674,3 +35674,18 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Repair owner:** f0bac05b-3cc1-4b53-9fd4-2ba9ab193f85 on tuxedo-felix, 2026-12-20T14:15:00Z
 * **Closed** 2026-12-20 by drain session 7d8726db: the repair is `84f8e0866` (test(coach): wait for the figurine font before reading the transcript), written by the repair owner f0bac05b and already on master. Cause: the figurine font arrives with the first answer and rewraps lines after `readFrom` scrolled; the transcript held the reader's line only to a pixel, giving the 3025-pixel diff. `readFrom` now awaits `waitForFontsSettled` before measuring. Proof as named: `node scripts/run-e2e-container.mjs -- --project=coach-board-320 --repeat-each=20 --grep "way back to its question"` passed 20 of 20 locally, and `e2e (1/3)` of Test run 50636267085 on 84f8e0866 completed success.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"da1af027a8153f9e583805aed68c1b74484b58c3cc5c47d8eebc5f14e0f3f358","header_sha256":"09303272b2aaf352493801fc1d5ee1819e5c742daa664731964bc3e38ab2b238","header_status":"handled","input_sha256":"1f3f5536bddfa4b61cb78e72e15cd379e7089af35b228a5123a7730d43152619","kind":"mutation-receipt","operation":"001b99a928365369d280fce7e1a51e213a953a86350746204d524f4b832708dc","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-06"],"target":"f-20261220-06","v":1} -->
+
+---
+
+## 2026-12-20 — filed through the inbox spool
+
+### Installer clean-up and its new test are red on Ubuntu 26.04 (`frontend` CI job)
+
+* **ID:** f-20261220-07 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** another Claude Code session, 2026-12-20, from the running `Test` run; repaired by the session that pushed 20e08c138
+* **CI run:** 50644469268 (head 20e08c138, job `frontend`)
+* **Where:** `scripts/install-local.sh`, the scan of running programs before superseded releases are removed; `scripts/install-local-tests.mjs`, "keeps the release a running app was started from"
+* **Failure scenario:** on Ubuntu 26.04 no superseded release was ever removed, and the `frontend` job was red on every push.
+* **Defect:** `readlink` of uutils coreutils stops at the first process it cannot read and prints nothing, so the scan counted as failed. The test copied `/usr/bin/sleep`, which is a symlink there and refuses to run under another name.
+* **Next step:** scan with one `find -printf` call, and use a copy of `bash` as the running app of the test.
