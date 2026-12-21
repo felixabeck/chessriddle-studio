@@ -450,6 +450,15 @@ for (const [locale, text] of [
     });
 }
 
+/** Two moves a row: Black's move stands in the third cell of the row its number heads. */
+async function expectBlackMoveOfRow(notation: Locator, move: RegExp, number: string) {
+    const row = notation
+        .locator("tr")
+        .filter({ has: notation.page().getByRole("button", { name: move }) });
+    await expect(row.locator("td").first()).toHaveText(number);
+    await expect(row.locator("td").nth(2).getByRole("button", { name: move })).toBeVisible();
+}
+
 test("unknown motifs appear under Other and All motifs resets the saved selection", async ({
     page,
     mockScenario,
@@ -746,11 +755,15 @@ test("keyboard submit, navigation, ignored keys, next and Analyse", async ({
     await panel.click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("ArrowLeft");
     await expect(
-        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+        page.locator(
+            '[data-training-tree] [data-notation-current="true"] button[aria-current="true"]',
+        ),
     ).toHaveText(/[N♘]f3/);
     await page.keyboard.press("ArrowRight");
     await expect(
-        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+        page.locator(
+            '[data-training-tree] [data-notation-current="true"] button[aria-current="true"]',
+        ),
     ).toHaveText(/[N♘]c6/);
     for (const key of ["Control+Enter", "Meta+Enter", "Alt+a", "h"]) await page.keyboard.press(key);
     await page.evaluate(() =>
@@ -911,7 +924,9 @@ for (const showMoves of [true, false]) {
         const board = page.locator(
             showMoves ? "#left cg-board" : "#left [data-puzzle-input-layer] cg-board",
         );
-        const current = page.locator('[data-training-tree] [data-notation-current="true"] button');
+        const current = page.locator(
+            '[data-training-tree] [data-notation-current="true"] button[aria-current="true"]',
+        );
         const back = panel.getByRole("button", {
             name: en.translation["Training.PreviousPosition"],
             exact: true,
@@ -1172,7 +1187,9 @@ test("solution length changes immediately on the current puzzle and preserves de
     await changeSolutionLength(page, true);
     await expect(counter).toHaveText("4 / 3");
     await expect(
-        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+        page.locator(
+            '[data-training-tree] [data-notation-current="true"] button[aria-current="true"]',
+        ),
     ).toHaveText(/[B♗]c4/);
     await playOrientedBoardMove(page, board, "g8", "f6");
     await expect(counter).toHaveText("4 / 3");
@@ -1193,7 +1210,9 @@ test("solution length changes immediately on the current puzzle and preserves de
     await playOrientedBoardMove(page, board, "c2", "c3");
     await expect(counter).toHaveCount(0);
     await expect(
-        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+        page.locator(
+            '[data-training-tree] [data-notation-current="true"] button[aria-current="true"]',
+        ),
     ).toHaveText(/[B♗]c5/);
     await expect(
         panel.getByText(en.translation["Training.InputLimit"], { exact: true }),
@@ -1341,7 +1360,9 @@ test("opponent-ending branches require confirmation and cancellation keeps the t
         ),
     ).toHaveLength(0);
     await expect(
-        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+        page.locator(
+            '[data-training-tree] [data-notation-current="true"] button[aria-current="true"]',
+        ),
     ).toHaveText(/[N♘]f3/);
     await panel.getByRole("button", { name: "Submit solution", exact: true }).click();
     await dialog.getByRole("button", { name: "Submit", exact: true }).click();
@@ -2013,7 +2034,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 await playOrientedBoardMove(page, board, "b8", "c6");
                 // "Start" and the entrance move 1.e4 lead the entered line, as on the website.
                 const entranceRow = page.locator("[data-training-tree] [data-training-entrance]");
-                await expect(entranceRow).toHaveText(`1.${text("Training.Start")}e4`);
+                await expect(entranceRow).toHaveText(`1${text("Training.Start")}e4`);
                 const start = entranceRow.getByRole("button", {
                     name: text("Training.Start"),
                     exact: true,
@@ -2048,7 +2069,9 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 ).toBeVisible();
                 await playOrientedBoardMove(page, board, "e7", "e5");
                 await expect(
-                    page.locator('[data-training-tree] [data-notation-current="true"] button'),
+                    page.locator(
+                        '[data-training-tree] [data-notation-current="true"] button[aria-current="true"]',
+                    ),
                 ).toHaveText("e5");
                 await playOrientedBoardMove(page, board, "f1", "c4");
                 await playOrientedBoardMove(page, board, "g8", "f6");
@@ -2059,9 +2082,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     .locator('[class*="sideLine"]')
                     .filter({ hasText: /[B♗]c4/ });
                 await expect(sideLine).toBeVisible();
-                await expect(
-                    notation.getByRole("button", { name: /^[N♘]c6$/ }).locator(".."),
-                ).toHaveText(/^2\.\.\.[N♘]c6$/);
+                await expectBlackMoveOfRow(notation, /^[N♘]c6$/, "2");
                 expect(
                     await sideLine.evaluate((element) => getComputedStyle(element).paddingLeft),
                 ).not.toBe("0px");
@@ -2148,9 +2169,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     new RegExp(`^[N♘]c6 ${text("Notation.SolutionMark.Solution")}$`),
                 );
                 // The 2.Nf3 Nc6 branch was not checked before the mistake, so it carries no mark.
-                await expect(
-                    notation.getByRole("button", { name: /^[N♘]c6$/ }).locator(".."),
-                ).toHaveText(/^2\.\.\.[N♘]c6$/);
+                await expectBlackMoveOfRow(notation, /^[N♘]c6$/, "2");
                 await expect(solutionMark("correct")).toHaveCount(2);
                 // Only the move the solver should have entered shows; the stored line stays out.
                 await expect(solutionMark("revealed")).toHaveCount(0);
@@ -2494,6 +2513,37 @@ for (const locale of ["en-US", "de-DE"] as const) {
         });
     });
 }
+
+test("the bin beside the last move of the line deletes it, while solving only", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: connectedCommands });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+    const panel = page.locator("[data-training-panel]");
+    const board = page.locator("#left cg-board");
+    const tree = page.locator("[data-training-tree]");
+    const bin = tree.getByRole("button", { name: en.translation["Menu.DeleteMove"] });
+    const binMove = bin.locator("..").getByRole("button").first();
+    await expect(bin).toHaveCount(0);
+    await playOrientedBoardMove(page, board, "e7", "e5");
+    await playOrientedBoardMove(page, board, "g1", "f3");
+    // One bin, on the end of the line, also while the cursor is further back.
+    await expect(bin).toHaveCount(1);
+    await expect(binMove).toHaveText(/^[N♘]f3$/);
+    await panel
+        .getByRole("button", { name: en.translation["Training.PreviousPosition"], exact: true })
+        .click();
+    await expect(binMove).toHaveText(/^[N♘]f3$/);
+    await bin.click();
+    await expect(tree.getByRole("button", { name: /^[N♘]f3$/ })).toHaveCount(0);
+    await expect(binMove).toHaveText("e5");
+    await playOrientedBoardMove(page, board, "g1", "f3");
+    await panel.getByRole("button", { name: "Show solution", exact: true }).click();
+    await expect(page.locator("#bottomRight [data-training-engine]")).toBeVisible();
+    await expect(bin).toHaveCount(0);
+});
 
 test("a hint marks the piece to move, and Show solution reveals the stored line", async ({
     page,

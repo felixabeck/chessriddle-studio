@@ -59,8 +59,12 @@ export type NotationMoveActions =
   | {
       promote: (path: number[]) => void;
       delete: (path: number[]) => void;
+      /** A bin button beside the last move of the current line deletes that move. */
+      lineEndBin?: boolean;
     };
 export const NotationMoveActionsContext = createContext<NotationMoveActions | undefined>(undefined);
+/** The move that carries the bin button (`NotationMoveActions.lineEndBin`), or none. */
+export const NotationBinMoveContext = createContext<TreeNode | null>(null);
 /** A notation with a fixed view (GameNotation's `fixedView`): its glyphs show even with comments off. */
 export const NotationFixedViewContext = createContext(false);
 /** Solution marks of a finished puzzle's notation; absent everywhere else. */
@@ -131,6 +135,7 @@ function CompleteMoveCell({
 }: CompleteMoveCellProps) {
   const store = useContext(TreeStateContext)!;
   const moveActions = useContext(NotationMoveActionsContext);
+  const binMove = useContext(NotationBinMoveContext);
   const fixedView = useContext(NotationFixedViewContext);
   const solutionMarks = useContext(NotationSolutionMarksContext);
   const switchChapter = useFileChapterSwitch();
@@ -277,6 +282,21 @@ function CompleteMoveCell({
           />
         ) : (
           moveCell
+        )}
+        {move && moveActions && node === binMove && (
+          <IconAction
+            label={t("Menu.DeleteMove")}
+            className={classes.binAction}
+            size="sm"
+            variant="subtle"
+            color="gray"
+            data-notation-bin
+            onClick={() => {
+              if (store.getState().root === root) moveActions.delete(path);
+            }}
+          >
+            <Trash2 size="0.8rem" />
+          </IconAction>
         )}
         {clockElement}
         {positionNameElement}

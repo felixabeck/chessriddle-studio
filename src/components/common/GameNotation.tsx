@@ -87,10 +87,12 @@ import {
   getEffectiveGameEnd,
   getBoardState,
   getEffectiveTermination,
+  getMainlineEndNode,
   getNodeAtPath,
   type TreeNode,
 } from "@/utils/treeReducer";
 import CompleteMoveCell, {
+  NotationBinMoveContext,
   NotationFixedViewContext,
   NotationMoveActionsContext,
   type NotationMoveActions,
@@ -548,6 +550,8 @@ function GameNotation({
   notice,
   moveActions,
   fixedView,
+  alwaysTable,
+  frameless,
   markOpenVariations,
   repertoireView,
   hidden,
@@ -563,10 +567,14 @@ function GameNotation({
   /** Replaces the right-click edit actions; `false` offers none (a line its owner keeps). */
   moveActions?: NotationMoveActions;
   /**
-   * Shows every variation in the inline list whatever the view settings: a puzzle's variation
-   * tree, whose side lines are the attempts to compare.
+   * Shows every variation whatever the view settings, in the inline list unless `alwaysTable`
+   * asks for the table: a puzzle's variation tree, whose side lines are the attempts to compare.
    */
   fixedView?: boolean;
+  /** Two moves a row whatever the View setting: a line short enough to give each move room. */
+  alwaysTable?: boolean;
+  /** No border of its own: the notation sits inside a card that already has one. */
+  frameless?: boolean;
   /**
    * Frame side lines that are one move long. Set for a repertoire on the analysis board; a game's
    * or a puzzle's one-move side line is a finished remark (`useMarksOpenVariations`).
@@ -602,8 +610,8 @@ function GameNotation({
   const showVariations = useAtomValue(useTabAtom(showVariationsFamily));
   const showDiagrams = useAtomValue(useTabAtom(showDiagramsFamily));
   const [tableView] = useAtom(tableViewAtom);
-  /** The table view setting, unless the view is fixed to the inline list. */
-  const tableLayout = fixedView ? false : tableView;
+  /** The table where it is asked for; otherwise the View setting, which a fixed view ignores. */
+  const tableLayout = alwaysTable || (!fixedView && tableView);
   const [revealedVariations, setRevealedVariations] = useState<Set<string>>(() => new Set());
   const storedPreparation = useAtomValue(opponentPreparationAtom);
   const [preparationView, setPreparationView] = useAtom(useTabAtom(tabPreparationViewFamily));
@@ -853,6 +861,13 @@ function GameNotation({
   const positionKey = movePathKey(position);
   const focusKey = movePathKey(focusPath);
   const startNode = useMemo(() => getNodeAtPath(root, headers.start || []), [root, headers.start]);
+  // The last move of the line through the cursor: it carries the bin button when one is offered.
+  const lineEndBin = moveActions !== undefined && moveActions !== false && moveActions.lineEndBin;
+  const binMove = useMemo(() => {
+    if (!lineEndBin) return null;
+    const end = getMainlineEndNode(currentNode);
+    return end === root ? null : end;
+  }, [lineEndBin, currentNode, root]);
 
   // A cursor that lands inside a folded or preparation-hidden side line opens it, so the
   // current move is never hidden. Keyed on the path, not the node: editing the current move
@@ -1285,6 +1300,8 @@ function GameNotation({
       withBorder
       flex={1}
       style={{
+        // Inline, as the theme gives every Paper its border (styles/Paper.module.css).
+        border: frameless ? "none" : undefined,
         position: "relative",
         overflow: "hidden",
         minHeight: topBar ? "min-content" : undefined,
@@ -1407,12 +1424,14 @@ function GameNotation({
   );
   return (
     <NotationMoveActionsContext.Provider value={moveActions}>
-      <NotationFixedViewContext.Provider value={fixedView === true}>
-        <RepertoireNotationContext.Provider value={repertoireActions}>
-          <GameReferenceProvider>{content}</GameReferenceProvider>
-          {naming.dialog}
-        </RepertoireNotationContext.Provider>
-      </NotationFixedViewContext.Provider>
+      <NotationBinMoveContext.Provider value={binMove}>
+        <NotationFixedViewContext.Provider value={fixedView === true}>
+          <RepertoireNotationContext.Provider value={repertoireActions}>
+            <GameReferenceProvider>{content}</GameReferenceProvider>
+            {naming.dialog}
+          </RepertoireNotationContext.Provider>
+        </NotationFixedViewContext.Provider>
+      </NotationBinMoveContext.Provider>
     </NotationMoveActionsContext.Provider>
   );
 }

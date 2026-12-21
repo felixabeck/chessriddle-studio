@@ -366,6 +366,9 @@ vi.mock("./OpeningName", () => ({
 }));
 vi.mock("@/components/common/MiniBoard", () => ({ MiniBoard: () => null }));
 const fixedViewContext = vi.hoisted(() => ({ current: null as React.Context<boolean> | null }));
+const binMoveContext = vi.hoisted(() => ({
+  current: null as React.Context<import("@/utils/treeReducer").TreeNode | null> | null,
+}));
 // A trial move's cell (TrialMoveCell) renders a MoveCell: a plain button here, like the mock above.
 vi.mock("./MoveCell", () => ({
   default: (props: { move: string; onClick: () => void }) => (
@@ -382,9 +385,13 @@ vi.mock("./CompleteMoveCell", async () => ({
   NotationFixedViewContext: (fixedViewContext.current = (await import("react")).createContext(
     false,
   )),
+  NotationBinMoveContext: (binMoveContext.current = (await import("react")).createContext<
+    import("@/utils/treeReducer").TreeNode | null
+  >(null)),
   default: (props: any) => {
     const store = React.useContext(TreeStateContext)!;
     const fixedView = React.useContext(fixedViewContext.current!);
+    const binMove = React.useContext(binMoveContext.current!);
     const repertoireView = React.useContext(RepertoireNotationContext);
     const path = pathForNotationNode(props.nodeIndex, props.node)!;
     return (
@@ -400,6 +407,7 @@ vi.mock("./CompleteMoveCell", async () => ({
           type="button"
           data-move-cell="true"
           data-fixed-view={fixedView ? "true" : undefined}
+          data-bin={props.node === binMove ? "true" : undefined}
           data-node={props.node.san}
           data-current={props.isCurrentVariation ? "true" : "false"}
           data-starting-comment={props.startingComment}
@@ -2238,7 +2246,7 @@ test.each([false, true])(
 
 describe("fixed view", () => {
   // 1.e4 (1.d4) 1...e5, with a comment before the first move (its own row in every layout).
-  const renderNotation = async (props: { moveActions: false; fixedView?: boolean }) => {
+  const renderNotation = async (props: React.ComponentProps<typeof GameNotation>) => {
     const state = defaultTree();
     const e4 = createNode({
       fen: "e4 b - - 0 1",
@@ -2299,6 +2307,44 @@ describe("fixed view", () => {
     await renderNotation({ moveActions: false });
     expect(rows()).toBe("game");
     expect(host.querySelector("[data-notation-table]")).not.toBeNull();
+  });
+
+  test("a fixed table layout shows the table whatever the View setting, every variation still", async () => {
+    notationSettings.tableView = false;
+    notationSettings.showVariations = false;
+    await renderNotation({ moveActions: false, fixedView: true, alwaysTable: true });
+    expect(host.querySelector("table")).not.toBeNull();
+    expect(host.querySelector("[data-notation-table]")).not.toBeNull();
+    expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
+    // Without it a fixed view stays the inline list.
+    await renderNotation({ moveActions: false, fixedView: true });
+    expect(host.querySelector("table")).toBeNull();
+  });
+
+  test("a frameless notation draws no border of its own", async () => {
+    // The theme borders every Paper (styles/Paper.module.css); only an inline style lifts it.
+    const border = () => host.querySelector<HTMLElement>('[style*="border"]')?.style.borderStyle;
+    await renderNotation({ moveActions: false, fixedView: true });
+    expect(border()).toBeUndefined();
+    await renderNotation({ moveActions: false, fixedView: true, frameless: true });
+    expect(border()).toBe("none");
+  });
+
+  test("the bin sits on the last move of the line through the cursor, only where it is offered", async () => {
+    const actions = { promote: vi.fn(), delete: vi.fn() };
+    const binOn = () =>
+      [...host.querySelectorAll('[data-bin="true"]')].map((cell) => cell.getAttribute("data-node"));
+    await renderNotation({ moveActions: { ...actions, lineEndBin: true }, fixedView: true });
+    // At the start the line is the main line: 1.e4 e5.
+    expect(binOn()).toEqual(["e5"]);
+    await act(async () => store.getState().goToMove([0]));
+    expect(binOn()).toEqual(["e5"]);
+    await act(async () => store.getState().goToMove([1]));
+    expect(binOn()).toEqual(["d4"]);
+    await renderNotation({ moveActions: actions, fixedView: true });
+    expect(binOn()).toEqual([]);
+    await renderNotation({ moveActions: false, fixedView: true });
+    expect(binOn()).toEqual([]);
   });
 
   test("a fixed view's comment rows stay inline too", async () => {

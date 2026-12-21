@@ -49,10 +49,8 @@ export default function VariationTreeCard({
     // An opening blunder has no entrance: which move led to its position is the question.
     if (!puzzle?.entranceMove || puzzle.kind === "openingBlunder") return null;
     const [before, after] = walkUciLine(puzzle.preEntranceFen, [puzzle.entranceMove]);
-    return {
-      number: `${before.fullmoves}${before.turn === "white" ? "." : "..."}`,
-      san: after.san,
-    };
+    // Numbered as the table's rows below are: the move number alone.
+    return { number: before.fullmoves, san: after.san };
   }, [puzzle]);
   const tree = useTrainingTree(treeStore);
   const node = tree?.currentNode();
@@ -136,7 +134,7 @@ export default function VariationTreeCard({
             {/* "Start" and the entrance move lead the line, as on the website. */}
             {entrance && !hidesEntrance && (
               <div className={classes.entranceRow} data-training-entrance>
-                <span className={notationClasses.moveNumber}>{entrance.number}</span>
+                <span className={notationClasses.moveTableMoveNumber}>{entrance.number}</span>
                 <EntranceCell current={atStart} onClick={() => onStep("first")}>
                   {t("Training.Start")}
                 </EntranceCell>
@@ -202,13 +200,18 @@ export default function VariationTreeCard({
                   <NotationSolutionMarksContext.Provider
                     value={phase === "verdict" ? (state.solutionMarks ?? undefined) : undefined}
                   >
+                    {/* Two moves a row as on the website: the lines are short, and the card is
+                        the frame. */}
                     <GameNotation
                       fixedView
+                      alwaysTable
+                      frameless
                       moveActions={
                         solving
                           ? {
                               promote: (path) => sessions.promote(id, path),
                               delete: (path) => sessions.undo(id, path),
+                              lineEndBin: true,
                             }
                           : false
                       }

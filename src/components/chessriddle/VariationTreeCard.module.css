@@ -78,11 +78,13 @@
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-sm) 0;
 }
 
+/* The columns of the notation's table below: number, White, Black (`--notation-number-width`,
+   styles/global.css, and GameNotation.module.css `.moveTableCell`). */
 .entranceRow {
-  display: flex;
+  display: grid;
   flex-shrink: 0;
+  grid-template-columns: var(--notation-number-width) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 4px;
   padding-bottom: var(--mantine-spacing-xs);
   border-bottom: 1px dashed var(--cf-border-strong);
 }

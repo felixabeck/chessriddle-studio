@@ -61,6 +61,7 @@ vi.mock("./CompleteMoveCell", async () => ({
     import("./CompleteMoveCell").NotationMoveActions | undefined
   >(undefined),
   NotationFixedViewContext: (await import("react")).createContext(false),
+  NotationBinMoveContext: (await import("react")).createContext(null),
   default: () => null,
 }));
 vi.mock("./IconAction", () => ({ default: () => null }));

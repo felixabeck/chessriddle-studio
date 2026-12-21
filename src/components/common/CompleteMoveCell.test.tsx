@@ -231,6 +231,7 @@ vi.mock("@mantine/core", () => {
 });
 
 import CompleteMoveCell, {
+  NotationBinMoveContext,
   NotationFixedViewContext,
   NotationMoveActionsContext,
   NotationSolutionMarksContext,
@@ -388,6 +389,50 @@ test("glyphs show regardless of Show comments only in a fixed view, not in a not
   expect(forced()).toBeNull();
   await render(true);
   expect(forced()).toBe("true");
+});
+
+test("the bin deletes its move through the edit actions, and only the move the notation names has one", async () => {
+  const tree = defaultTree();
+  const e4 = createNode({ fen: "e4 b - - 0 1", move: parseUci("e2e4")!, san: "e4", halfMoves: 1 });
+  tree.root.children = [e4];
+  const store = createTreeStore();
+  store.setState({ ...store.getState(), root: tree.root });
+  const index = createNotationNodeIndex(tree.root);
+  const actions = { promote: vi.fn(), delete: vi.fn(), lineEndBin: true };
+  const render = async (moveActions: NotationMoveActions, binMove: TreeNode | null) =>
+    act(async () =>
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="tab">
+            <NotationMoveActionsContext.Provider value={moveActions}>
+              <NotationBinMoveContext.Provider value={binMove}>
+                <CompleteMoveCell
+                  node={e4}
+                  nodeIndex={index}
+                  root={tree.root}
+                  halfMoves={1}
+                  move="e4"
+                  fen={e4.fen}
+                  comment=""
+                  annotations={[]}
+                  showComments={false}
+                />
+              </NotationBinMoveContext.Provider>
+            </NotationMoveActionsContext.Provider>
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      ),
+    );
+  const bin = () => host.querySelector<HTMLButtonElement>("[data-notation-bin]");
+  await render(actions, e4);
+  expect(bin()?.getAttribute("aria-label")).toBe("Menu.DeleteMove");
+  await act(async () => bin()!.click());
+  expect(actions.delete).toHaveBeenCalledExactlyOnceWith([0]);
+  // Another move carries the bin, or the line is no longer edited: none here.
+  await render(actions, null);
+  expect(bin()).toBeNull();
+  await render(false, e4);
+  expect(bin()).toBeNull();
 });
 
 test("renders the starting comment before the move and updates it without changing the node", async () => {

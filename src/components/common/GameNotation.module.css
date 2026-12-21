@@ -145,10 +145,10 @@
   --notation-gutter: 0px;
 }
 
-/* The table's moves stand beside a column of numbers, 6px into their cell (MoveCell.module.css). The
-   gutter puts the first level's text at the same edge, its toggles and guide lines under the numbers. */
+/* The table's moves stand beside a column of numbers (--notation-number-width, styles/global.css),
+   6px into their cell (MoveCell.module.css). The gutter puts the first level's text at the same
+   edge, its toggles and guide lines under the numbers. */
 [data-notation-rows][data-notation-table] {
-  --notation-number-width: 36px;
   --notation-edge: calc(var(--notation-number-width) + 6px);
   --notation-gutter: calc(
     var(--notation-edge) - var(--notation-indent) - var(--notation-text-inset)
@@ -257,6 +257,19 @@
 .inlineMove {
   display: inline-block;
   margin-right: 7px;
+}
+
+/* The bin beside the last move of a line (NotationMoveActions.lineEndBin): quiet until hovered,
+   red then, as on the website. It never shrinks, so the move gives way to it, not the reverse. */
+.binAction {
+  flex-shrink: 0;
+  margin-left: 2px;
+  vertical-align: middle;
+  color: var(--mantine-color-dimmed);
+}
+
+.binAction:hover {
+  color: var(--mantine-color-red-6);
 }
 
 /* Leaves 2px between the number and the current move's fill. */
