@@ -369,3 +369,10 @@
   background: transparent;
   border: 1px dashed var(--cf-border-strong);
 }
+
+/* The move of a line being read aloud (the Coach voice): underlined in the primary colour, so it
+   stays apart from the preview's fill, which keeps showing what the pointer previews. */
+/* A line under the whole move: a text decoration would stop at the move's button. */
+.spokenMove {
+  box-shadow: inset 0 -2px 0 var(--cf-primary);
+}

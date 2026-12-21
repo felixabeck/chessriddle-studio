@@ -253,24 +253,38 @@ export function EngineLinePreviewMoves({
   halfMoves,
   threat,
   inert,
+  spokenIndex,
+  spokenClassName,
 }: {
   preview: ReturnType<typeof useEngineLinePreview>;
   halfMoves: number;
   threat: boolean;
   inert: boolean;
+  /** A move being read aloud (the Coach voice): wrapped in a mark of its own. */
+  spokenIndex?: number;
+  spokenClassName?: string;
 }) {
-  return preview.positions.map(({ san }, index) => (
-    <EngineLineMove
-      key={index}
-      san={san}
-      index={index}
-      moves={preview.moves}
-      halfMoves={halfMoves}
-      threat={threat}
-      inert={inert}
-      previewed={preview.previewedIndex === index}
-      onHover={preview.hover}
-      onPick={preview.pin}
-    />
-  ));
+  return preview.positions.map(({ san }, index) => {
+    const move = (
+      <EngineLineMove
+        key={index}
+        san={san}
+        index={index}
+        moves={preview.moves}
+        halfMoves={halfMoves}
+        threat={threat}
+        inert={inert}
+        previewed={preview.previewedIndex === index}
+        onHover={preview.hover}
+        onPick={preview.pin}
+      />
+    );
+    return index === spokenIndex ? (
+      <span key={index} className={spokenClassName} data-spoken>
+        {move}
+      </span>
+    ) : (
+      move
+    );
+  });
 }

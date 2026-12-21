@@ -832,6 +832,8 @@ export const tauriSubscriptions = {
         events.coachGameChanged.listen(callback),
     signInLink: (callback: Parameters<typeof events.signInLink.listen>[0]) =>
         events.signInLink.listen(callback),
+    speechPlayback: (callback: Parameters<typeof events.speechPlayback.listen>[0]) =>
+        events.speechPlayback.listen(callback),
     gameMove: eventSubscription(
         (callback) => events.gameMoveEvent.listen(callback),
         normalizeGameMoveEvent,

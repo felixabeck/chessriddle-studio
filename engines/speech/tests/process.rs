@@ -6,14 +6,14 @@
 //! and `SPEECH_SMOKE_WAV` (16-bit mono speech whose text contains `SPEECH_SMOKE_EXPECT`) are set;
 //! `tests/data/question-de.wav` says "Welcher Zug ist nach Springer f3 am besten?".
 
-// The helper's own protocol module, so the tests frame bytes exactly as the helper reads them;
-// the request side of it is unused here.
+// Studio's frame definitions, so the tests read frames exactly as Studio does; the request side
+// is unused here.
 #[allow(dead_code)]
-#[path = "../src/protocol.rs"]
+#[path = "../../../src-tauri/src/speech/protocol.rs"]
 mod protocol;
 
-use protocol::{ErrorCode, Response};
-use std::io::{Read, Write};
+use protocol::{read_response, ErrorCode, Response, MAX_PAYLOAD_BYTES};
+use std::io::Write;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -74,24 +74,7 @@ impl Helper {
     }
 
     fn receive(&mut self) -> (Response, Vec<f32>) {
-        let mut length = [0u8; 4];
-        self.stdout.read_exact(&mut length).expect("a frame");
-        let mut header = vec![0u8; u32::from_le_bytes(length) as usize];
-        self.stdout.read_exact(&mut header).unwrap();
-        let response: Response = serde_json::from_slice(&header).expect("a response header");
-        let payload_bytes = match &response {
-            Response::Audio { payload_bytes, .. } => *payload_bytes,
-            _ => 0,
-        };
-        let mut payload = vec![0u8; payload_bytes];
-        self.stdout.read_exact(&mut payload).unwrap();
-        let samples = payload
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_le_bytes(*b))
-            .collect();
-        (response, samples)
+        read_response(&mut self.stdout, MAX_PAYLOAD_BYTES).expect("a response frame")
     }
 
     fn close_and_wait(mut self) -> i32 {

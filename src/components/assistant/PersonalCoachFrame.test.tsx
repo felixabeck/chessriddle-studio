@@ -66,6 +66,7 @@ const mocks = vi.hoisted(() => ({
   prepareNativeRead: vi.fn(),
   cancelNativeRead: vi.fn(),
   personalTurn: vi.fn(),
+  speechPlaybackControl: vi.fn(async () => true),
   coachChatTakeDroppedPictures: vi.fn(),
   notebookListCoachChanges: vi.fn(),
   notebookUndoCoachChange: vi.fn(),
@@ -83,6 +84,7 @@ vi.mock("@/platform/tauri", () => ({
     personalToolRequest: async () => () => {},
     personalToolCancel: async () => () => {},
     pgnFileDrag: async () => () => {},
+    speechPlayback: async () => () => {},
   },
   tauri: {
     coachAvailable: mocks.coachAvailable,
@@ -92,6 +94,7 @@ vi.mock("@/platform/tauri", () => ({
     prepareNativeRead: mocks.prepareNativeRead,
     cancelNativeRead: mocks.cancelNativeRead,
     personalTurn: mocks.personalTurn,
+    speechPlaybackControl: mocks.speechPlaybackControl,
     coachChatTakeDroppedPictures: mocks.coachChatTakeDroppedPictures,
     notebookListCoachChanges: mocks.notebookListCoachChanges,
     notebookUndoCoachChange: mocks.notebookUndoCoachChange,
@@ -137,6 +140,7 @@ import { savedConversationSaveErrorAtom } from "@/state/savedConversations";
 import { CoachIntroCard } from "@/components/coach/CoachIntroCard";
 import { AssistantPanelHost } from "./AssistantPanelHost";
 import PersonalCoachPanel from "./PersonalCoachPanel";
+import { coachReadingAtom } from "./coachReading";
 
 const CONN_1: ConnectionSummary = {
   handle: "conn-1",
@@ -348,6 +352,29 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       ),
     ).not.toBeNull();
     expect(mocks.personalTurn).toHaveBeenCalledOnce();
+  });
+
+  test("a new question stops the reading of an answer", async () => {
+    mocks.personalTurn.mockReturnValue(new Promise<PersonalTurnUpdate>(() => {}));
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+    store.set(coachReadingAtom, {
+      jobId: "job-1",
+      messageId: "a0",
+      status: "playing",
+      marker: null,
+    });
+
+    await act(async () => typeDraft(el, "And now?"));
+    await click(el.querySelector('button[aria-label="Send"]'));
+
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+    expect(mocks.speechPlaybackControl).toHaveBeenCalledWith("job-1", "stop");
+    expect(store.get(coachReadingAtom)).toBeNull();
   });
 
   test("cancelling the notice sends nothing and keeps the question in the composer", async () => {

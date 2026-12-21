@@ -148,6 +148,10 @@ pub(crate) enum StudioSettingKey {
     ProgressivePuzzles,
     JumpToNextPuzzle,
     TrackPuzzleTime,
+    /// When the Coach reads its answers aloud by itself.
+    CoachReadAloud,
+    /// The Coach voice's speed in percent.
+    CoachVoiceSpeed,
 }
 
 /// What `studio_settings` asks the window.

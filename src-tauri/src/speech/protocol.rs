@@ -120,6 +120,8 @@ pub enum Response {
 /// What went wrong reading a frame. Only `BadJson` leaves the stream at a frame boundary.
 #[derive(Debug)]
 pub enum FrameError {
+    /// The stream ended between two frames where a frame was awaited.
+    Ended,
     /// The stream ended inside a frame.
     Truncated,
     HeaderTooLarge(usize),
@@ -140,6 +142,7 @@ pub enum FrameError {
 impl std::fmt::Display for FrameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            FrameError::Ended => write!(f, "the stream ended"),
             FrameError::Truncated => write!(f, "the input ended inside a frame"),
             FrameError::HeaderTooLarge(n) => write!(f, "a header of {n} bytes is too large"),
             FrameError::PayloadTooLarge(n) => write!(f, "a payload of {n} bytes is too large"),
@@ -237,6 +240,59 @@ pub fn read_request(reader: &mut impl Read) -> Result<Option<(Request, Vec<f32>)
         .map(|b| f32::from_le_bytes(*b))
         .collect();
     Ok(Some((request, samples)))
+}
+
+/// Reads one response with its samples: Studio's side of the pipe. `max_payload` bounds the
+/// samples Studio accepts.
+// The helper itself only writes responses; its tests and Studio read them.
+pub fn read_response(
+    reader: &mut impl Read,
+    max_payload: usize,
+) -> Result<(Response, Vec<f32>), FrameError> {
+    let mut length = [0u8; 4];
+    if !read_exact_or_end(reader, &mut length)? {
+        return Err(FrameError::Ended);
+    }
+    let header_bytes = u32::from_le_bytes(length) as usize;
+    if header_bytes > MAX_HEADER_BYTES {
+        return Err(FrameError::HeaderTooLarge(header_bytes));
+    }
+    let mut header = vec![0u8; header_bytes];
+    read_exact_inside(reader, &mut header)?;
+    let response: Response = serde_json::from_slice(&header)
+        .map_err(|error| FrameError::UnreadablePayloadHeader(error.to_string()))?;
+    let payload_bytes = match &response {
+        Response::Audio { payload_bytes, .. } => *payload_bytes,
+        _ => 0,
+    };
+    if payload_bytes > max_payload {
+        return Err(FrameError::PayloadTooLarge(payload_bytes));
+    }
+    if !payload_bytes.is_multiple_of(4) {
+        return Err(FrameError::PayloadNotSamples(payload_bytes));
+    }
+    let mut payload = vec![0u8; payload_bytes];
+    read_exact_inside(reader, &mut payload)?;
+    let samples = payload
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    Ok((response, samples))
+}
+
+/// Writes a request with its samples (a recognition's audio), as Studio sends it.
+pub fn write_request(
+    writer: &mut impl Write,
+    request: &Request,
+    samples: &[f32],
+) -> io::Result<()> {
+    if request.payload_bytes() != samples.len() * 4 {
+        return Err(io::Error::other("the payload does not match the samples"));
+    }
+    let header = serde_json::to_vec(request).map_err(io::Error::other)?;
+    write_frame(writer, &header, samples)
 }
 
 /// Writes one response with its samples (empty for every response but `Audio`).
@@ -359,6 +415,28 @@ mod tests {
         }
         let (request, _) = read_request(&mut reader).unwrap().unwrap();
         assert_eq!(request, Request::Hello { id: 5 });
+    }
+
+    #[test]
+    fn a_written_response_reads_back_with_its_samples() {
+        let mut out = Vec::new();
+        let response = Response::Audio {
+            id: 9,
+            sample_rate: 16000,
+            payload_bytes: 8,
+        };
+        write_response(&mut out, &response, &[0.5, -0.5]).unwrap();
+        let (read, samples) = read_response(&mut out.as_slice(), MAX_PAYLOAD_BYTES).unwrap();
+        assert_eq!(read, response);
+        assert_eq!(samples, [0.5, -0.5]);
+        assert!(matches!(
+            read_response(&mut out.as_slice(), 4),
+            Err(FrameError::PayloadTooLarge(8))
+        ));
+        assert!(matches!(
+            read_response(&mut [].as_slice(), MAX_PAYLOAD_BYTES),
+            Err(FrameError::Ended)
+        ));
     }
 
     #[test]

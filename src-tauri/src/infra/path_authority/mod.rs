@@ -1989,6 +1989,10 @@ pub enum PathOperation {
     EngineInstall,
     /// Marks the app-owned endgame-tables root, so its downloads are the table-set class.
     EndgameTableInstall,
+    /// Marks the app-owned speech root, so its downloads are the speech class (signed archives).
+    SpeechInstall,
+    /// Starts the speech helper from a published tree of the speech root.
+    SpeechExecute,
     SnapshotWrite,
     LogWrite,
     OpenShell,
@@ -2017,6 +2021,8 @@ fn is_database_file_operation(op: PathOperation) -> bool {
         | PathOperation::DownloadArchive
         | PathOperation::EngineInstall
         | PathOperation::EndgameTableInstall
+        | PathOperation::SpeechInstall
+        | PathOperation::SpeechExecute
         | PathOperation::SnapshotWrite
         | PathOperation::LogWrite
         | PathOperation::OpenShell => false,
@@ -2166,6 +2172,8 @@ enum EntryPurpose {
     EngineImage,
     /// The app-owned endgame-tables directory: receives table-set downloads only.
     EndgameTablesRoot,
+    /// The app-owned speech directory: the speech helper, the recognizer and the voices.
+    SpeechRoot,
     /// A chess book (PDF) open in a board tab.
     PdfBook,
 }
@@ -2273,6 +2281,11 @@ fn canonical_operations(purpose: EntryPurpose) -> Vec<PathOperation> {
             PathOperation::EndgameTableInstall,
             PathOperation::DownloadFile,
         ],
+        EntryPurpose::SpeechRoot => vec![
+            PathOperation::DownloadArchive,
+            PathOperation::SpeechInstall,
+            PathOperation::SpeechExecute,
+        ],
     }
 }
 
@@ -2286,6 +2299,7 @@ fn purpose_matches_shape(purpose: EntryPurpose, class: PathClass, target_is_dir:
             | EntryPurpose::PuzzleRoot
             | EntryPurpose::EngineRoot
             | EntryPurpose::EndgameTablesRoot
+            | EntryPurpose::SpeechRoot
     ) || (purpose == EntryPurpose::EngineResource && target_is_dir);
     let expected_class = if expected_dir {
         PathClass::PersistentCustomRoot
@@ -2316,6 +2330,7 @@ fn purpose_for_shape(
         EntryPurpose::OpeningBook,
         EntryPurpose::EngineImage,
         EntryPurpose::EndgameTablesRoot,
+        EntryPurpose::SpeechRoot,
         EntryPurpose::PdfBook,
     ];
     candidates.into_iter().find(|purpose| {
@@ -2338,7 +2353,8 @@ fn owner_families_for_purpose(purpose: EntryPurpose) -> Option<Vec<PathOwnerFami
         EntryPurpose::DatabaseRoot
         | EntryPurpose::PuzzleRoot
         | EntryPurpose::EngineRoot
-        | EntryPurpose::EndgameTablesRoot => vec![],
+        | EntryPurpose::EndgameTablesRoot
+        | EntryPurpose::SpeechRoot => vec![],
         EntryPurpose::DatabaseFile => vec![
             Family::RecentFiles,
             Family::ReferenceDatabase,
@@ -2520,6 +2536,8 @@ pub(crate) enum AppOwnedDefaultRoot {
     EndgameTables,
     /// Downloaded recordings of the voice output.
     VoiceClips,
+    /// The speech helper, the recognizer and the voices the Coach's voice downloads.
+    Speech,
     #[cfg(target_os = "macos")]
     EngineLaunch,
 }
@@ -2543,6 +2561,7 @@ impl AppOwnedDefaultRoot {
         Self::PositionStatistics,
         Self::EndgameTables,
         Self::VoiceClips,
+        Self::Speech,
         #[cfg(target_os = "macos")]
         Self::EngineLaunch,
     ];
@@ -2565,6 +2584,7 @@ impl AppOwnedDefaultRoot {
             Self::PositionStatistics => "position-statistics",
             Self::EndgameTables => "endgame-tables",
             Self::VoiceClips => "voice-clips",
+            Self::Speech => "speech",
             #[cfg(target_os = "macos")]
             Self::EngineLaunch => "engine-launch",
         }
@@ -2592,7 +2612,9 @@ impl AppOwnedDefaultRoot {
             | Self::Practice
             // Public data, like the puzzle sets.
             | Self::EndgameTables
-            | Self::VoiceClips => None,
+            | Self::VoiceClips
+            // Public data: a program and voices anyone can download.
+            | Self::Speech => None,
         }
     }
 }
@@ -4536,6 +4558,7 @@ fn is_write_operation(op: PathOperation) -> bool {
             | PathOperation::PuzzleDelete
             | PathOperation::EngineInstall
             | PathOperation::EndgameTableInstall
+            | PathOperation::SpeechInstall
             | PathOperation::SnapshotWrite
             | PathOperation::LogWrite
     )
@@ -4562,6 +4585,8 @@ fn allows_missing_leaf(op: PathOperation) -> bool {
         | PathOperation::ReadDatabaseSet
         | PathOperation::EngineInstall
         | PathOperation::EndgameTableInstall
+        | PathOperation::SpeechInstall
+        | PathOperation::SpeechExecute
         | PathOperation::SnapshotWrite
         | PathOperation::LogWrite
         | PathOperation::OpenShell => false,
@@ -5341,6 +5366,18 @@ impl PathAuthority {
         )?;
         let _ = self.resolve(&root, PathOperation::DownloadFile, &[])?;
         Ok(root)
+    }
+
+    /// The speech root: the app-owned speech directory, registered with operations that make
+    /// every download into it the speech class and allow only the helper to be started from it.
+    pub(crate) fn speech_root(&mut self, directory: &AuthorizedDir) -> Result<PathRef, Error> {
+        self.get_or_create_root(
+            directory.path(),
+            "Speech",
+            canonical_operations(EntryPurpose::SpeechRoot),
+            "speech",
+            Some(directory.identity()),
+        )
     }
 
     pub(crate) fn get_or_create_engine_root(
@@ -6732,6 +6769,7 @@ const APP_OWNED_DEFAULT_ROOT_LEAVES: &[(AppOwnedDefaultRoot, &str)] = &[
     ),
     (AppOwnedDefaultRoot::EndgameTables, "endgame-tables"),
     (AppOwnedDefaultRoot::VoiceClips, "voice-clips"),
+    (AppOwnedDefaultRoot::Speech, "speech"),
     #[cfg(target_os = "macos")]
     (AppOwnedDefaultRoot::EngineLaunch, "engine-launch"),
 ];

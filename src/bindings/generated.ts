@@ -2767,6 +2767,63 @@ async prepareVoiceClips(locale: string, text: string) : Promise<Result<VoiceClip
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The installed speech artefacts, read from the speech directory.
+ */
+async speechInstalled() : Promise<Result<SpeechArtefact[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("speech_installed") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Downloads and installs one speech catalog entry, reporting progress under `progress_id`.
+ */
+async speechInstall(request: SpeechInstallRequest, progressId: string, jobId: string) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("speech_install", { request, progressId, jobId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Removes an installed speech artefact; false when it was not installed.
+ */
+async speechRemove(artefact: SpeechArtefact) : Promise<Result<boolean, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("speech_remove", { artefact }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Starts reading `job` aloud, ending any reading that runs; progress and the end arrive as
+ * `SpeechPlayback` events for the job's id.
+ */
+async speechPlay(job: SpeechPlayJob) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("speech_play", { job }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Pauses, resumes, stops or skips the reading `job_id`; false when it is not the one running.
+ */
+async speechPlaybackControl(jobId: string, control: PlaybackControl) : Promise<boolean> {
+    return await TAURI_INVOKE("speech_playback_control", { jobId, control });
+},
+/**
+ * The language of `text` as a two-letter code, when it can be told reliably.
+ */
+async speechDetectLanguage(text: string) : Promise<string | null> {
+    return await TAURI_INVOKE("speech_detect_language", { text });
+},
 async downloadChessComGames(destination: PathRef, filename: string, player: string, sinceMs: bigint | null, jobId: string) : Promise<Result<ArtifactPublication, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("download_chess_com_games", { destination, filename, player, sinceMs, jobId }) };
@@ -3478,7 +3535,8 @@ pgnFileDrag: PgnFileDrag,
 progressEvent: ProgressEvent,
 scoresheetPhotosDropped: ScoresheetPhotosDropped,
 secondWindowChanged: SecondWindowChanged,
-signInLink: SignInLink
+signInLink: SignInLink,
+speechPlayback: SpeechPlayback
 }>({
 assistantTurnEvent: "assistant-turn-event",
 bestMovesPayload: "best-moves-payload",
@@ -3499,7 +3557,8 @@ pgnFileDrag: "pgn-file-drag",
 progressEvent: "progress-event",
 scoresheetPhotosDropped: "scoresheet-photos-dropped",
 secondWindowChanged: "second-window-changed",
-signInLink: "sign-in-link"
+signInLink: "sign-in-link",
+speechPlayback: "speech-playback"
 })
 
 /** user-defined constants **/
@@ -6014,6 +6073,8 @@ export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; carriesPictures:
 export type PgnFileDragPosition = { window: DropWindow; x: number; y: number }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
+export type PlaybackControl = "pause" | "resume" | "stop" | "skipParagraph"
+export type PlaybackEndReason = "finished" | "stopped" | "replaced" | "failed"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
 export type PlayerConfig = { type: "human"; name: string } | { type: "engine"; name: string; engineId: string; handle: EngineHandle; options?: EngineOption[]; go: GoMode | null }
 /**
@@ -6917,6 +6978,64 @@ export type SiteStatsData = { site: string; player: string; daily: DailyStatsDat
 export type SiteTimeControls = { lichess: string[]; chessCom: string[]; other: string[] }
 export type SkipTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string }
 export type SortDirection = "asc" | "desc"
+/**
+ * One catalog artefact by its catalog id and the full SHA-256 of its archive.
+ */
+export type SpeechArtefact = { id: string; sha256: string }
+/**
+ * What a speech catalog entry installs.
+ */
+export type SpeechArtefactKind = "helper" | "recognizer" | "voice"
+/**
+ * One piece of an answer to speak.
+ */
+export type SpeechChunk = { text: string; 
+/**
+ * Silence after the chunk, in milliseconds.
+ */
+pauseAfterMs: number; 
+/**
+ * The paragraph the chunk belongs to; skipping goes to the next paragraph.
+ */
+paragraph: number; 
+/**
+ * What the renderer marks while the chunk is spoken (a move of a line), if anything.
+ */
+marker?: string | null }
+/**
+ * The signed fields of one speech catalog entry, as the renderer read them from the verified
+ * catalog; the native side checks the entry signature again before anything is downloaded.
+ */
+export type SpeechInstallRequest = { id: string; kind: SpeechArtefactKind; downloadLink: string; sha256: string; signature: string }
+/**
+ * A reading job as the renderer starts it.
+ */
+export type SpeechPlayJob = { jobId: string; helper: SpeechArtefact; 
+/**
+ * The helper version the verified catalog names; the helper must report exactly this.
+ */
+helperVersion: string; voice: SpeechArtefact; chunks: SpeechChunk[]; 
+/**
+ * 1.0 is the voice's own rate, 0.5 to 2.0.
+ */
+speed: number; 
+/**
+ * 0.0 to 1.0.
+ */
+volume: number }
+/**
+ * What a reading job reports; the renderer drops events of other job ids.
+ */
+export type SpeechPlayback = { jobId: string; kind: SpeechPlaybackKind }
+export type SpeechPlaybackKind = 
+/**
+ * Chunk `index` started; an unmarked chunk clears the renderer's spoken-move mark.
+ */
+{ type: "chunkStarted"; index: number; marker?: string | null } | 
+/**
+ * The job ended; `error` only with `failed`.
+ */
+{ type: "ended"; reason: PlaybackEndReason; error?: ErrorPayload | null }
 export type StampedGame = { pgn: string; stamp: string; revision: string; present: boolean; omission?: GameOmission | null; linked?: LinkedGameLocator | null }
 export type StartupPathOwners = { retainedIds: PathRef[]; trustedFamilies: PathOwnerFamily[] }
 /**
@@ -6931,7 +7050,15 @@ export type StudioPage = "library" | "databases" | "coachGames" | "coachProfile"
  * The settings the Coach reads and changes; anything else is not one of them (connections,
  * keys, write and look-up switches, folders, accounts, engines, telemetry, the puzzle theme).
  */
-export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardImage" | "boardWoodTexture" | "boardBorder" | "showCoordinates" | "boardAnimationSpeed" | "themeVariant" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | "jumpToNextPuzzle" | "trackPuzzleTime"
+export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardImage" | "boardWoodTexture" | "boardBorder" | "showCoordinates" | "boardAnimationSpeed" | "themeVariant" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | "jumpToNextPuzzle" | "trackPuzzleTime" | 
+/**
+ * When the Coach reads its answers aloud by itself.
+ */
+"coachReadAloud" | 
+/**
+ * The Coach voice's speed in percent.
+ */
+"coachVoiceSpeed"
 /**
  * What `studio_settings` asks the window.
  */

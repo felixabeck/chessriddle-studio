@@ -141,6 +141,7 @@ export function CoachSegments({
   renderLink,
   moveTarget,
   games,
+  spokenMarker = null,
 }: {
   segments: readonly PersonalSegment[];
   /** The position the question was asked about: a line without its own start begins there. */
@@ -160,8 +161,11 @@ export function CoachSegments({
    */
   moveTarget?: (move: CoachGameMove) => (() => void) | undefined;
   games?: CoachAnswerGames;
+  /** The line move being read aloud, as `<segment>:<move>`; its chip marks it. */
+  spokenMarker?: string | null;
 }) {
   const { t, i18n } = useTranslation();
+  const [spokenSegment, spokenMove] = spokenMarker?.split(":").map(Number) ?? [];
   /** How `game` is opened at `fen`. */
   const opening = (game: PersonalAnswerGame, fen: string) =>
     games && {
@@ -191,6 +195,7 @@ export function CoachSegments({
                 san={segment.san}
                 orientation={elsewhere ? game.orientation : orientation}
                 standalone={standalone}
+                spokenIndex={spokenSegment === index ? spokenMove : undefined}
                 onInsert={elsewhere ? undefined : insertTarget?.(segment)}
                 openGame={
                   open

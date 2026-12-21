@@ -33,6 +33,8 @@ runs:
           libayatana-appindicator3-dev
           librsvg2-dev
           patchelf
+          # The Coach's voice plays and records through ALSA (rodio / cpal).
+          libasound2-dev
         )
 
         # desktop_deps_label_stall <phase> <status>: annotates a failed apt command as a mirror

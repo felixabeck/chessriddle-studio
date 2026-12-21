@@ -7,12 +7,14 @@ on:
   push:
     paths:
       - "engines/speech/**"
+      - "src-tauri/src/speech/protocol.rs"
       - "rust-toolchain.toml"
       - "scripts/setup-rust.sh"
       - ".github/workflows/speech-helper.yml"
   pull_request:
     paths:
       - "engines/speech/**"
+      - "src-tauri/src/speech/protocol.rs"
       - "rust-toolchain.toml"
       - "scripts/setup-rust.sh"
       - ".github/workflows/speech-helper.yml"

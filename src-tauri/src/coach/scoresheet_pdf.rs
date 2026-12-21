@@ -102,9 +102,6 @@ const EXIT_PROTOCOL_ERROR: i32 = 3;
 const EXIT_DECODE_FAILURE: i32 = 4;
 const EXIT_DEADLINE: i32 = 124;
 
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LimitError;
 
@@ -711,7 +708,7 @@ fn configure_helper_env(command: &mut Command) {
                 command.env(key, value);
             }
         }
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(crate::infra::console_window::CREATE_NO_WINDOW);
     }
 }
 

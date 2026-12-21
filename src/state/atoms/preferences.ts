@@ -13,7 +13,14 @@ import {
 } from "../../utils/session";
 import { createPreferenceStorage, createZodStorage } from "../utils";
 import { FONT_SCALE_DEFAULT, fontScaleSchema } from "../fontScale";
-import { soundCollectionSchema, soundVolumeSchema } from "../preferenceSchemas";
+import {
+    COACH_VOICE_SPEED,
+    coachReadAloudSchema,
+    coachVoiceSpeedSchema,
+    soundCollectionSchema,
+    soundVolumeSchema,
+    type CoachReadAloud,
+} from "../preferenceSchemas";
 import { PIECE_SCALE_DEFAULT, pieceScaleSchema } from "../pieceScale";
 import { MOVE_NOTATION_TYPES, type MoveNotationType } from "@/utils/moveNotation";
 import {
@@ -303,6 +310,26 @@ export const soundVolumeAtom = documentPreferences.atomWithStorage<number>(
     "sound-volume",
     0.8,
     createZodStorage(soundVolumeSchema, localStorage),
+);
+
+/**
+ * When the Coach reads an answer aloud by itself (coach voice, Q3): after a question asked by voice
+ * unless changed. The speaker button on every answer reads it whatever this says.
+ */
+export const coachReadAloudAtom = documentPreferences.atomWithStorage<CoachReadAloud>(
+    "coach-read-aloud",
+    "voice",
+    createZodStorage(coachReadAloudSchema, localStorage),
+);
+
+/**
+ * The Coach voice's speed in percent (Q6): its own setting, apart from the training voice's speed,
+ * which belongs to the ChessRiddle account.
+ */
+export const coachVoiceSpeedAtom = documentPreferences.atomWithStorage<number>(
+    "coach-voice-speed",
+    COACH_VOICE_SPEED.default,
+    createZodStorage(coachVoiceSpeedSchema, localStorage),
 );
 
 export const pieceSetAtom = atomWithStorage<PieceSet>(

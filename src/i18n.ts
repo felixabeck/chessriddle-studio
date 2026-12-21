@@ -128,6 +128,16 @@ export async function changeLocale(language?: string | null): Promise<SupportedL
     return locale;
 }
 
+/**
+ * The translations of another language than the app's, loaded without switching the app: the Coach
+ * voice speaks an answer's words in the answer's language.
+ */
+export async function translationFor(language: string) {
+    const locale = resolveSupportedLocale(language);
+    await Promise.all([loadLocale(fallbackLocale), loadLocale(locale)]);
+    return i18n.getFixedT(locale);
+}
+
 export async function initializeI18n(): Promise<void> {
     loadedLocales.add(fallbackLocale);
     // Passing `lng` keeps the detector from matching the raw tag itself: i18next would take

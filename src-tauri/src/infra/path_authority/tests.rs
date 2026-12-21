@@ -1608,6 +1608,8 @@ fn is_database_file_operation_classifies_every_variant() {
             | PathOperation::DownloadArchive
             | PathOperation::EngineInstall
             | PathOperation::EndgameTableInstall
+            | PathOperation::SpeechInstall
+            | PathOperation::SpeechExecute
             | PathOperation::SnapshotWrite
             | PathOperation::LogWrite
             | PathOperation::OpenShell => false,

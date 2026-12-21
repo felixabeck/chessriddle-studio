@@ -65,8 +65,9 @@ vi.mock("@/components/common/MiniBoard", () => ({
 }));
 
 vi.mock("@/platform/tauri", () => ({
-  tauriSubscriptions: { pgnFileDrag: async () => () => {} },
+  tauriSubscriptions: { pgnFileDrag: async () => () => {}, speechPlayback: async () => () => {} },
   tauri: {
+    speechPlaybackControl: async () => true,
     coachAvailable: mocks.coachAvailable,
     coachConnectionHandles: mocks.coachConnectionHandles,
     coachConnections: mocks.coachConnections,
@@ -134,6 +135,7 @@ import { WorkspaceTabScope } from "@/state/tabScope";
 import { defaultTree } from "@/utils/treeReducer";
 import type { LocalEngine } from "@/utils/engines";
 import PersonalCoachPanel from "./PersonalCoachPanel";
+import { coachReadingAtom } from "./coachReading";
 import type { PersonalCoachBoardContext } from "./usePersonalCoachSend";
 
 const CONN_1: ConnectionSummary = {
@@ -511,6 +513,45 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
         board: { fen: AFTER_E4_E5, path: [0, 0] },
       };
     }
+
+    test("the move being read aloud is marked in its chip; the preview and the board stay", async () => {
+      const store = await readyStore();
+      const { tab, tree } = boardTab(["e4", "e5", "Nf3", "Nc6"]);
+      tree.getState().goToStart();
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [{ id: "q1", role: "user", text: "The whole game?" }, linesAnswer()],
+      });
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      await vi.waitFor(() =>
+        expect(el.querySelectorAll('[data-testid="coach-line"]')).toHaveLength(4),
+      );
+      const spoken = () =>
+        [...el.querySelectorAll("[data-spoken]")].map((mark) => mark.textContent);
+      expect(spoken()).toEqual([]);
+      // The second line's second move ("3.d4") is read.
+      await act(async () => {
+        store.set(coachReadingAtom, {
+          jobId: "j",
+          messageId: "a1",
+          status: "playing",
+          marker: "1:1",
+        });
+      });
+      expect(spoken()).toEqual(["3.d4"]);
+      expect(el.querySelector("[data-previewed]")).toBeNull();
+      expect(tree.getState().position).toEqual([]);
+      // Another answer's reading marks nothing here.
+      await act(async () => {
+        store.set(coachReadingAtom, {
+          jobId: "j",
+          messageId: "other",
+          status: "playing",
+          marker: "1:1",
+        });
+      });
+      expect(spoken()).toEqual([]);
+    });
 
     test("each line previews, is numbered and is inserted from its own start", async () => {
       const store = await readyStore();
@@ -1261,7 +1302,14 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
       const answer = el.querySelector('[data-testid="personal-coach-answer"]')!;
       expect(answer.textContent).toContain(written);
       expect(answer.querySelector("a")).toBeNull();
-      expect(answer.querySelectorAll("button")).toHaveLength(1);
+      // In the answer's text only the game is a button; the read-aloud controls sit under it.
+      const prose = answer.querySelector(
+        '[data-testid="personal-coach-game-link"]',
+      )!.parentElement!;
+      expect(prose.querySelectorAll("button")).toHaveLength(1);
+      expect(answer.querySelectorAll("button:not([data-testid^='coach-read-aloud'])")).toHaveLength(
+        1,
+      );
     });
 
     test("game marks are never shown as text while a turn runs or after it was stopped or failed", async () => {

@@ -288,3 +288,45 @@ The "Maia" entries in `src/catalogs/engines.json` are our own build of the Maia 
    `catalog_minisign_production_verifies_committed_engine_catalog`, and `pnpm
    verify:catalog-engines`. After the push the `Catalog engines` workflow installs and starts the
    entries on every system.
+
+## Speech voices and the speech helper
+
+`src/catalogs/speech.json` lists what the Coach's voice downloads: the speech helper
+(`engines/speech`, GPL-3.0, one archive per system), the Whisper recognizer and one Piper voice per
+language. `engines/speech/catalog/sources.tsv` pins every voice and the recognizer to a sherpa-onnx
+release archive by SHA-256 and names its credit. A voice is listed only when its dataset licence
+allows redistribution (CC0, public domain, CC BY); the voice's `MODEL_CARD` names the licence and
+ships inside its archive. A voice whose `.onnx.json` says `"phoneme_type": "text"` (the
+multi-speaker Ukrainian one) cannot be read by this sherpa-onnx; Ukrainian uses Lada instead.
+Half-precision (`-fp16`) conversions abort the helper's sherpa-onnx
+1.13.8, so only the full-precision files are used. `engines/speech/catalog/catalog.sh` does steps 3
+to 6.
+
+1. Raise `version` in `engines/speech/Cargo.toml` when the helper changes (and `PROTOCOL_VERSION`
+   in `src-tauri/src/speech/protocol.rs`, which both sides compile, when the frames change), push,
+   and start
+   the `Speech helper` workflow by hand (`gh workflow run speech-helper.yml -R
+   felixabeck/chessriddle-studio`). Only that run signs: the macOS file with Developer ID,
+   hardened runtime and notarization, smoke-tested on an arm64 runner, and the Windows file with
+   the Certum certificate.
+2. **Download** that run's archives: `gh run download <run id> -R felixabeck/chessriddle-studio -D
+   "$H"`. The release uses `chessriddle-speech-linux-x86-64.tar.gz`,
+   `chessriddle-speech-windows-x86-64-signed.zip` and
+   `chessriddle-speech-macos-universal-signed.tar.gz`.
+3. **Pack**: `bash engines/speech/catalog/catalog.sh pack "$D" "$H"` checks each pinned upstream
+   archive, repacks it with fixed names (`model.onnx`, `tokens.txt`, `MODEL_CARD`, and for a voice
+   that reads a lexicon instead of espeak-ng's data, as the Chinese one does, `lexicon.txt` with
+   `phone.fst`, `date.fst` and `number.fst`; for the recognizer `encoder.onnx`, `decoder.onnx`,
+   `tokens.txt`) and republishes each helper archive's `chessriddle-speech/` folder at the root of
+   `speech-helper-<os>.tar.gz` (the signatures sit inside the programs, so repacking keeps them),
+   all into `"$D/release"`. Every archive has fixed order, owner and times and no `./` entries.
+4. **Host** as a data release, never an app release: `bash engines/speech/catalog/catalog.sh
+   publish "$D" data-speech-<version>` (prerelease, `--latest=false`, every sha256 in the notes).
+   Check that the latest release is still the app release.
+5. **Catalog**: `bash engines/speech/catalog/catalog.sh sign "$D" data-speech-<version>` writes
+   `speech.json`, signs every entry (URL and sha256) and the document with the fork key.
+6. **Check**: `bash engines/speech/catalog/catalog.sh verify` downloads every entry again and
+   checks its sha256, its size and both signatures.
+7. **Test**: the Rust test `catalog_minisign_production_verifies_committed_speech_catalog`, then
+   install a voice from the Coach in the real app and let it read an answer. Keep old data
+   releases, as for databases.

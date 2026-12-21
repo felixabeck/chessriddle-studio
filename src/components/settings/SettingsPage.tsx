@@ -75,7 +75,9 @@ import {
   boardWoodTextureAtom,
   puzzleWorkspaceGenerationAtom,
   restoreOpenTabsAtom,
+  coachVoiceSpeedAtom,
 } from "@/state/atoms";
+import { COACH_VOICE_SPEED } from "@/state/preferenceSchemas";
 import type { CoordinateMode } from "@/state/boardSurround";
 import { coachEnabledAtom } from "@/state/coach";
 import {
@@ -112,6 +114,7 @@ import BoardSettingsPreview from "./BoardSettingsPreview";
 import { CoachConnections } from "./coach/CoachConnections";
 import { CoachEngineSelect } from "./coach/CoachEngineSelect";
 import { CoachModelSetting } from "./coach/CoachModelSetting";
+import { CoachReadAloudSelect, CoachVoiceDownloads } from "./coach/CoachVoiceSettings";
 import KeybindInput from "./KeybindInput";
 import BoardBorderColorInput from "./BoardBorderColorInput";
 import LastMoveHighlightColorInput from "./LastMoveHighlightColorInput";
@@ -159,6 +162,11 @@ async function switchWorkspaceFolder(
 
 const FONT_SIZE_MARKS = [FONT_SCALE_MIN, 100, 150, FONT_SCALE_MAX];
 const PIECE_SIZE_MARKS = [PIECE_SCALE_MIN, 85, PIECE_SCALE_MAX];
+const COACH_VOICE_SPEED_MARKS = [
+  COACH_VOICE_SPEED.min,
+  COACH_VOICE_SPEED.default,
+  COACH_VOICE_SPEED.max,
+];
 const MOVE_HIGHLIGHT_OPACITY_MARKS = [
   LAST_MOVE_HIGHLIGHT_OPACITY_MIN,
   40,
@@ -658,6 +666,18 @@ export default function Page() {
       },
       "coach-model": () => <CoachModelSetting />,
       "coach-engine": () => <CoachEngineSelect />,
+      "coach-read-aloud": () => <CoachReadAloudSelect />,
+      "coach-voice-speed": () => (
+        <PercentagePreferenceSlider
+          atom={coachVoiceSpeedAtom}
+          min={COACH_VOICE_SPEED.min}
+          max={COACH_VOICE_SPEED.max}
+          step={COACH_VOICE_SPEED.step}
+          marks={COACH_VOICE_SPEED_MARKS}
+          thumbLabel={t("Settings.Coach.VoiceSpeed")}
+        />
+      ),
+      "coach-voice-downloads": () => <CoachVoiceDownloads />,
       "restore-open-tabs": () => <SettingsSwitch atom={restoreOpenTabsAtom} />,
       reload: () => <AdvancedActionButton label={t("Menu.View.Reload")} action={reloadApp} />,
       "clear-saved-data": () => (

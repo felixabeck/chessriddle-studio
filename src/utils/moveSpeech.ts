@@ -1,7 +1,7 @@
 import type { Color, Role, Square } from "chessops";
 import { makeSquare, roleToChar } from "chessops/util";
 
-type Vocabulary = {
+export type Vocabulary = {
     /** By the piece's letter in a SAN move. */
     pieces: Record<string, string>;
     colors: Record<Color, string>;
@@ -155,7 +155,16 @@ export function speechLocale(language: string): SpeechLocale | null {
 
 /** "Nbxd2+" as "knight b takes d2, check". */
 export function sanToSpeech(san: string, locale: SpeechLocale): string {
-    const words: Vocabulary = VOCABULARIES[locale];
+    return sanToWords(san, VOCABULARIES[locale]);
+}
+
+/** The words a vocabulary of a recorded language has, for readers that add further languages. */
+export function speechVocabulary(locale: SpeechLocale): Vocabulary {
+    return VOCABULARIES[locale];
+}
+
+/** "Nbxd2+" in the words of `words`. */
+export function sanToWords(san: string, words: Vocabulary): string {
     const suffix = san.endsWith("#")
         ? `, ${words.checkmate}`
         : san.endsWith("+")

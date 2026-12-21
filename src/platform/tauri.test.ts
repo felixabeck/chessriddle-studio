@@ -1616,6 +1616,7 @@ vi.mock("@/bindings/generated", () => ({
             "coachGameChanged",
             "secondWindowChanged",
             "signInLink",
+            "speechPlayback",
         ].map((name) => [
             name,
             {
@@ -1754,6 +1755,7 @@ describe("tauri command facade", () => {
         ["coachGameChanged", "coachGameChanged"],
         ["secondWindowChanged", "secondWindowChanged"],
         ["signInLink", "signInLink"],
+        ["speechPlayback", "speechPlayback"],
     ] as const;
     // Subscriptions with their own tests in this file (normalisation, window events, progress).
     const SPECIALLY_TESTED_SUBSCRIPTIONS = [

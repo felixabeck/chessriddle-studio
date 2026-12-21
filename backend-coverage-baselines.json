@@ -46,6 +46,7 @@
           "src-tauri/src/lexer.rs",
           "src-tauri/src/pgn.rs",
           "src-tauri/src/sound.rs",
+          "src-tauri/src/speech/**",
           "src-tauri/src/voice.rs"
         ]
       },

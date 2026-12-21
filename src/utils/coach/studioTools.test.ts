@@ -5,6 +5,8 @@ import type { FileMetadata } from "@/components/files/file";
 import {
     activeTabAtom,
     closingTabsAtom,
+    coachReadAloudAtom,
+    coachVoiceSpeedAtom,
     focusLandingFamily,
     moveInputAtom,
     pieceSizeAtom,
@@ -508,6 +510,31 @@ describe("studio_settings", () => {
         expect(store.get(moveInputAtom)).toBe(false);
         expect(set("moveInput", "yes")).toEqual(invalid);
         expect(set("apiKey", "x")).toEqual({ kind: "error", code: "settingUnavailable" });
+    });
+
+    test("the Coach voice's two settings are read and set, apart from the training voice", () => {
+        const signal = new AbortController().signal;
+        const set = (key: string, value: string) =>
+            studioSettings(store, { action: "set", key: key as never, value }, signal);
+        const invalid = { kind: "error", code: "invalidValue" };
+        const answer = studioSettings(store, { action: "read" }, signal);
+        expect(answer.kind === "ok" && answer.text.split("\n")).toEqual(
+            expect.arrayContaining([
+                "coachReadAloud: voice (one of never, voice, always)",
+                "coachVoiceSpeed: 100 (a whole number from 50 to 200 in steps of 10)",
+            ]),
+        );
+        expect(set("coachReadAloud", "always")).toEqual({
+            kind: "ok",
+            text: "coachReadAloud: voice -> always",
+        });
+        expect(store.get(coachReadAloudAtom)).toBe("always");
+        for (const value of ["Always", "sometimes"])
+            expect(set("coachReadAloud", value)).toEqual(invalid);
+        expect(set("coachVoiceSpeed", "130")).toMatchObject({ kind: "ok" });
+        expect(store.get(coachVoiceSpeedAtom)).toBe(130);
+        for (const value of ["40", "210", "125", "1.3"])
+            expect(set("coachVoiceSpeed", value)).toEqual(invalid);
     });
 
     test("a setting the store does not take is not stored, also while a view holds it", () => {

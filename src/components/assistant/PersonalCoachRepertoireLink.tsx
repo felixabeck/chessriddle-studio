@@ -16,6 +16,23 @@ const NO_MOVES: string[] = [];
  * and the move that leads to the position, as the repertoire named them when the answer was given.
  * Hovering it or reaching it by keyboard shows the position on the preview board.
  */
+/**
+ * What a repertoire link names: the file, the chapter and the move it leads to, in `formatSan`'s
+ * letters. The button joins them with "›"; the Coach voice reads them as a list.
+ */
+export function repertoireLinkParts(
+  link: PersonalRepertoireLink,
+  formatSan: (san: string) => string,
+): string[] {
+  const { chapter } = link;
+  const lastMove = chapter?.line.at(-1);
+  return [
+    stripPgnExtension(link.fileName),
+    chapter?.title,
+    chapter && lastMove ? `${formatMoveNumber(chapter.halfMoves)}${formatSan(lastMove)}` : null,
+  ].filter((part): part is string => Boolean(part));
+}
+
 export function PersonalCoachRepertoireLink({
   link,
   opening,
@@ -42,13 +59,7 @@ export function PersonalCoachRepertoireLink({
     previewOnly: true,
   });
   const show = () => preview.hover(LINE_START);
-  const label = [
-    stripPgnExtension(link.fileName),
-    chapter?.title,
-    chapter && lastMove && `${formatMoveNumber(chapter.halfMoves)}${formatSan(lastMove)}`,
-  ]
-    .filter(Boolean)
-    .join(" › ");
+  const label = repertoireLinkParts(link, formatSan).join(" › ");
   return (
     <span
       ref={ref}

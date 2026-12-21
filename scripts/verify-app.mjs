@@ -296,6 +296,8 @@ const endgameTrainingOnly = process.argv.includes("--endgame-training");
 // The rook family's table set: its card, the real download from the hosted data release, the set
 // file in the app-owned directory, then a rook exercise and one judged move without a restart.
 const endgameTableSetOnly = process.argv.includes("--endgame-table-set");
+// Reads a seeded Coach answer aloud after installing the speech program and a voice.
+const coachVoiceOnly = process.argv.includes("--coach-voice");
 const playTabSwitchOnly = process.argv.includes("--play-tab-switch");
 // A move in the Endgames tab, a game in another tab, then back: the trainer still takes moves.
 const endgameTabSwitchOnly = process.argv.includes("--endgame-tab-switch");
@@ -326,6 +328,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--board-paste",
   "--coach-notebook",
   "--coach-review",
+  "--coach-voice",
   "--database-selection",
   "--endgame-tab-switch",
   "--endgame-table-set",
@@ -11834,15 +11837,15 @@ function appLogFile(profileDirectory) {
   return join(profileDirectory, ".local/share/com.chessriddle.studio/logs/chessriddle-studio.log");
 }
 
-async function printTimedRunAppLog(profileDirectory) {
+async function printAppLogErrors(profileDirectory, label) {
   try {
     const text = await readFile(appLogFile(profileDirectory), "utf8");
     const { lines } = formatSinceOpenLog(text);
-    console.log("  .. timed-run application-log ERROR/WARN:");
+    console.log(`  .. ${label} application-log ERROR/WARN:`);
     if (lines.length === 0) console.log("     (none)");
     else for (const line of lines) console.log(`     ${line}`);
   } catch (error) {
-    console.log(`  .. timed-run application-log unavailable: ${error.message}`);
+    console.log(`  .. ${label} application-log unavailable: ${error.message}`);
   }
 }
 
@@ -12559,7 +12562,7 @@ async function verifyTimedRun(
       }
     }
   } finally {
-    await printTimedRunAppLog(profileDirectory);
+    await printAppLogErrors(profileDirectory, "timed-run");
   }
 }
 
@@ -18450,6 +18453,211 @@ async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
   }
 }
 
+/**
+ * The German answer the Coach voice flow reads: prose, a legal line of two moves from a real
+ * position (the move the reading marks), an evaluation and a clock time.
+ */
+const COACH_VOICE_ANSWER = [
+  { type: "text", text: "Nach 1.e4 e5 ist die Stellung ausgeglichen. Am besten ist " },
+  {
+    type: "line",
+    san: ["Nf3", "Nc6"],
+    uci: ["g1f3", "b8c6"],
+    startFen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+  },
+  { type: "text", text: ", danach ist die Bewertung +0.24 und die Restzeit 2:28." },
+];
+/** The helper (about 21 MB) and the German voice (about 105 MB) from GitHub's release CDN. */
+const COACH_VOICE_DOWNLOAD_TIMEOUT_MS = 600_000;
+
+// A saved conversation id is a UUID, as the renderer mints it.
+const COACH_VOICE_CONVERSATION = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
+
+async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDirectory) {
+  let session = null;
+  const { screenshot } = endgameFlowTools(() => session, screenshotDirectory);
+  const speechDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/speech");
+  const invoke = (command, args) => invokeIpc(session, "__verifyCoachVoiceIPC", command, args);
+  const readAloudState = () =>
+    session.execute(
+      `const answer = document.querySelector('[data-testid="personal-coach-answer"]');
+       return answer && {
+         start: Boolean(answer.querySelector('[data-testid="coach-read-aloud-start"]')),
+         stop: Boolean(answer.querySelector('[data-testid="coach-read-aloud-stop"]')),
+         spoken: [...answer.querySelectorAll('[data-spoken]')].map((mark) => mark.textContent),
+         // The mark is drawn by the wrapper, so it runs under the move's button too.
+         underline: [...answer.querySelectorAll('[data-spoken]')].map((mark) => getComputedStyle(mark).boxShadow),
+         problem: answer.querySelector('[data-testid^="coach-read-aloud-"][data-testid$="failed"], [data-testid="coach-read-aloud-no-voice"], [data-testid="coach-read-aloud-no-helper"]')?.textContent ?? null,
+         cards: [...answer.querySelectorAll('[data-speech-entry]')].map((card) => card.dataset.speechEntry),
+       };`,
+    );
+  try {
+    session = await Session.open(APP_BINARY);
+    const startupOk = await assertion("CV0 renderer starts", () =>
+      waitForRendererIpcReady(session, "coach-voice"),
+    );
+
+    const seeded = await assertion(
+      "CV1 a saved conversation with a German answer is the one the Coach shows",
+      async () => {
+        if (!startupOk) throw new Error("CV0 renderer startup failed");
+        const now = Date.now();
+        const messages = [
+          { id: "q1", role: "user", text: "Wie geht es nach 1.e4 e5 weiter?" },
+          {
+            id: "a1",
+            role: "assistant",
+            state: "completed",
+            text: COACH_VOICE_ANSWER.map((segment) => segment.text ?? "").join(""),
+            segments: COACH_VOICE_ANSWER,
+          },
+        ];
+        // The Coach's dock opens only with a connection; this one is never asked. Its keyring must
+        // be the flow's private Secret Service, never the desktop's.
+        const bus = appEnvironment?.DBUS_SESSION_BUS_ADDRESS;
+        if (!bus || bus === process.env.DBUS_SESSION_BUS_ADDRESS) {
+          throw new Error("the app does not run on the flow's private Secret Service");
+        }
+        await invoke("coach_save_api_connection", {
+          connection: {
+            label: "Verify Coach Voice",
+            address: "http://127.0.0.1:11434/v1",
+            key: null,
+          },
+        });
+        await invoke("coach_conversation_save", {
+          summary: {
+            id: COACH_VOICE_CONVERSATION,
+            title: "Wie geht es nach 1.e4 e5 weiter?",
+            createdAt: now,
+            updatedAt: now,
+            messages: messages.length,
+          },
+          body: JSON.stringify({ version: 1, id: COACH_VOICE_CONVERSATION, messages }),
+        });
+        // The reading follows the move sounds' volume: quiet on whatever device plays it here.
+        await session.execute(
+          `localStorage.setItem("sound-volume", "0.02"); setTimeout(() => location.reload(), 0); return true;`,
+        );
+        await waitForRendererIpcReady(session, "coach-voice reload");
+        await goToCoach(session);
+        await clickButton(session, "Ask the Coach");
+        await waitFor("the seeded answer with its speaker", async () => {
+          const state = await readAloudState();
+          return state?.start ? state : false;
+        });
+        await screenshot("coach-voice-answer");
+        return true;
+      },
+    );
+
+    const offered = await assertion(
+      "CV2 the speaker offers exactly the speech program and the German voice",
+      async () => {
+        if (!seeded) throw new Error("CV1 failed");
+        if (existsSync(speechDirectory) && (await readdir(speechDirectory)).length > 0) {
+          throw new Error(`${speechDirectory} is not empty before the downloads`);
+        }
+        const speaker = await reachableStableCoordinates(
+          session,
+          "the speaker",
+          `document.querySelector('[data-testid="coach-read-aloud-start"]')`,
+        );
+        await clickAt(session, speaker.x, speaker.y);
+        const state = await waitFor("the download cards", async () => {
+          const current = await readAloudState();
+          return current?.cards.length === 2 ? current : false;
+        });
+        if (state.cards.join(",") !== "helper-linux,voice-de-thorsten") {
+          throw new Error(`offered ${JSON.stringify(state.cards)}`);
+        }
+        await screenshot("coach-voice-downloads");
+        return true;
+      },
+    );
+
+    const reading = await assertion(
+      "CV3 both install from the signed catalog, the helper is executable, and the answer is read with the line's move marked",
+      async () => {
+        if (!offered) throw new Error("CV2 failed");
+        for (const id of ["helper-linux", "voice-de-thorsten"]) {
+          const install = await reachableStableCoordinates(
+            session,
+            `Install for ${id}`,
+            `[...document.querySelectorAll('[data-speech-entry="${id}"] button')].find((button) => button.textContent.trim() === "Install")`,
+          );
+          await clickAt(session, install.x, install.y);
+        }
+        let last = null;
+        const marked = await waitFor(
+          "a reading with a marked line move",
+          async () => {
+            const state = await readAloudState();
+            last = state;
+            if (state?.problem) throw new Error(`reading failed: ${state.problem}`);
+            return state?.spoken.length === 1 ? state : false;
+          },
+          { timeoutMs: COACH_VOICE_DOWNLOAD_TIMEOUT_MS, everyMs: 50 },
+        ).catch(async (error) => {
+          await screenshot("coach-voice-reading-failed").catch(() => {});
+          throw new Error(`${error.message}; last state ${JSON.stringify(last)}`, { cause: error });
+        });
+        await screenshot("coach-voice-reading");
+        if (!marked.underline.every((shadow) => shadow.includes("inset"))) {
+          throw new Error(
+            `the spoken move has no line under it: ${JSON.stringify(marked.underline)}`,
+          );
+        }
+        const trees = await readdir(speechDirectory);
+        const helper = trees.find((name) => name.startsWith("helper-linux-"));
+        const voice = trees.find((name) => name.startsWith("voice-de-thorsten-"));
+        if (!helper || !voice) throw new Error(`speech directory holds ${JSON.stringify(trees)}`);
+        const mode = statSync(join(speechDirectory, helper, "chessriddle-speech")).mode;
+        if ((mode & 0o111) !== 0o111) throw new Error(`helper mode ${mode.toString(8)}`);
+        for (const tree of [helper, voice]) {
+          const digest = await readFile(join(speechDirectory, tree, ".sha256"), "utf8");
+          if (!digest.startsWith(tree.slice(-16))) throw new Error(`${tree} has digest ${digest}`);
+        }
+        console.log(
+          `  .. installed ${trees.join(", ")}; spoken mark ${JSON.stringify(marked.spoken)}`,
+        );
+        return true;
+      },
+    );
+
+    await assertion("CV4 the reading ends by itself and the speaker comes back", async () => {
+      if (!reading) throw new Error("CV3 failed");
+      const ended = await waitFor(
+        "the end of the reading",
+        async () => {
+          const state = await readAloudState();
+          if (state?.problem) throw new Error(`reading failed: ${state.problem}`);
+          return state?.start && !state.stop ? state : false;
+        },
+        { timeoutMs: 120_000, everyMs: 250 },
+      );
+      if (ended.spoken.length > 0) throw new Error(`a move stays marked: ${ended.spoken}`);
+      return true;
+    });
+
+    await assertion("CV-Close the application and its speech helper exit cleanly", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "coach-voice");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`processes survived close: ${closed.survivors.join(", ")}`);
+      }
+    });
+  } finally {
+    if (session) {
+      const quit = await session.quit();
+      if (!quit.released) {
+        console.log(`  .. coach voice WebDriver session release returned: ${quit.error}`);
+      }
+    }
+    // The profile goes with the run: a failed reading's native cause is shown here.
+    await printAppLogErrors(profileDirectory, "coach-voice");
+  }
+}
+
 /** The rook table set as the signed catalog lists it. */
 const ROOK_TABLE_SET = { file: "krpkr.tables", bytes: 34_245_396 };
 /** A 34 MB download from GitHub's release CDN. */
@@ -19159,7 +19367,7 @@ async function main() {
             const secrets = await startPrivateSecretService(home, env);
             return { ...secrets, ...(await installXdgOpenStub(home, { ...env, ...secrets })) };
           }
-        : scoresheetPasteOnly
+        : scoresheetPasteOnly || coachVoiceOnly
           ? ({ profileDirectory: home, env }) => startPrivateSecretService(home, env)
           : undefined,
     });
@@ -19222,6 +19430,12 @@ async function main() {
       await verifyEndgameTabSwitch(
         profileDirectory,
         await flowScreenshotDirectory("endgame-tab-switch", screenshotDirectory),
+      );
+    } else if (coachVoiceOnly) {
+      await verifyCoachVoice(
+        profileDirectory,
+        appEnvironment,
+        await flowScreenshotDirectory("coach-voice", screenshotDirectory),
       );
     } else if (endgameTableSetOnly) {
       await verifyEndgameTableSet(

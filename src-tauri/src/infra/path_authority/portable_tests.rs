@@ -1495,7 +1495,8 @@ pub(super) fn get_or_create_app_owned_test_root(
         | AppOwnedDefaultRoot::VersionHistory
         | AppOwnedDefaultRoot::PositionStatistics
         | AppOwnedDefaultRoot::EndgameTables
-        | AppOwnedDefaultRoot::VoiceClips => {
+        | AppOwnedDefaultRoot::VoiceClips
+        | AppOwnedDefaultRoot::Speech => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]
@@ -1532,7 +1533,8 @@ pub(super) fn set_active_app_owned_test_root(
         | AppOwnedDefaultRoot::VersionHistory
         | AppOwnedDefaultRoot::PositionStatistics
         | AppOwnedDefaultRoot::EndgameTables
-        | AppOwnedDefaultRoot::VoiceClips => {
+        | AppOwnedDefaultRoot::VoiceClips
+        | AppOwnedDefaultRoot::Speech => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]
@@ -1568,7 +1570,8 @@ pub(super) fn active_app_owned_test_root(
         | AppOwnedDefaultRoot::VersionHistory
         | AppOwnedDefaultRoot::PositionStatistics
         | AppOwnedDefaultRoot::EndgameTables
-        | AppOwnedDefaultRoot::VoiceClips => {
+        | AppOwnedDefaultRoot::VoiceClips
+        | AppOwnedDefaultRoot::Speech => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]

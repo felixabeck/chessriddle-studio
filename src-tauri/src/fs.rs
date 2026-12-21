@@ -118,6 +118,8 @@ enum OpClass {
     PuzzleDb,
     /// An endgame table-set file into the app-owned `endgame-tables` root.
     EndgameTables,
+    /// A speech helper, recognizer or voice archive into the app-owned `speech` root.
+    Speech,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,14 +134,17 @@ impl OpClass {
     ) -> Result<Self, Error> {
         use crate::infra::path_authority::PathOperation;
 
+        let speech = operations
+            .iter()
+            .any(|operation| matches!(operation, PathOperation::SpeechInstall));
+        // An archive download marks the engine class unless the speech marker claims it.
         let engine = operations.iter().any(|operation| {
             matches!(
                 operation,
-                PathOperation::DownloadArchive
-                    | PathOperation::EngineInstall
+                PathOperation::EngineInstall
                     | PathOperation::EngineExecute
                     | PathOperation::EngineConfigure
-            )
+            ) || (!speech && *operation == PathOperation::DownloadArchive)
         });
         let database = operations.iter().any(|operation| {
             matches!(
@@ -159,8 +164,11 @@ impl OpClass {
         let tables = operations
             .iter()
             .any(|operation| matches!(operation, PathOperation::EndgameTableInstall));
-        let marker_classes =
-            usize::from(engine) + usize::from(database) + usize::from(puzzle) + usize::from(tables);
+        let marker_classes = usize::from(engine)
+            + usize::from(database)
+            + usize::from(puzzle)
+            + usize::from(tables)
+            + usize::from(speech);
         if marker_classes > 1 {
             return Err(Error::InvalidInput(
                 "download destination mixes operation classes".into(),
@@ -200,7 +208,17 @@ impl OpClass {
                 PathOperation::DownloadFile | PathOperation::EndgameTableInstall
             )
         });
-        if tables && only_tables && operations.contains(&PathOperation::DownloadFile) {
+        let only_speech = operations.iter().all(|operation| {
+            matches!(
+                operation,
+                PathOperation::DownloadArchive
+                    | PathOperation::SpeechInstall
+                    | PathOperation::SpeechExecute
+            )
+        });
+        if speech && only_speech && operations.contains(&PathOperation::DownloadArchive) {
+            Ok(Self::Speech)
+        } else if tables && only_tables && operations.contains(&PathOperation::DownloadFile) {
             Ok(Self::EndgameTables)
         } else if engine && only_engine {
             Ok(Self::Engine)
@@ -224,12 +242,14 @@ impl OpClass {
             Self::Db => 10 * 1024 * 1024 * 1024,
             Self::PuzzleDb => 5 * 1024 * 1024 * 1024,
             Self::EndgameTables => crate::endgame::table_set::MAX_SET_BYTES,
+            // The largest archive, the recognizer, is about 330 MB.
+            Self::Speech => 768 * 1024 * 1024,
         }
     }
 
     fn payload_format(&self) -> PayloadFormat {
         match self {
-            Self::Engine => PayloadFormat::Archive,
+            Self::Engine | Self::Speech => PayloadFormat::Archive,
             // A Lichess export, the database/puzzle data sets and a table set are single files.
             Self::Lichess | Self::Db | Self::PuzzleDb | Self::EndgameTables => {
                 PayloadFormat::PlainFile
@@ -246,9 +266,11 @@ impl OpClass {
                 Self::Db => 10 * 1024 * 1024 * 1024,
                 Self::PuzzleDb => 5 * 1024 * 1024 * 1024,
                 Self::EndgameTables => crate::endgame::table_set::MAX_SET_BYTES,
+                Self::Speech => 1536 * 1024 * 1024,
             },
             per_entry: match self {
                 Self::Engine => 512 * 1024 * 1024,
+                Self::Speech => 768 * 1024 * 1024,
                 _ => self.max_size(),
             },
             entries: 100_000,
@@ -316,7 +338,11 @@ fn validate_artifact_integrity_with(
 ) -> Result<(), Error> {
     let required = matches!(
         op,
-        OpClass::Engine | OpClass::Db | OpClass::PuzzleDb | OpClass::EndgameTables
+        OpClass::Engine
+            | OpClass::Db
+            | OpClass::PuzzleDb
+            | OpClass::EndgameTables
+            | OpClass::Speech
     );
     let Some(integrity) = integrity else {
         return if required {
@@ -1116,8 +1142,8 @@ fn download_destination_migration_kind(
             OpClass::Db => Some(crate::infra::path_authority::FolderSwitchKind::Database),
             OpClass::PuzzleDb => Some(crate::infra::path_authority::FolderSwitchKind::Puzzle),
             OpClass::Engine => Some(crate::infra::path_authority::FolderSwitchKind::Engine),
-            // The table root is app-owned, never a switchable folder.
-            OpClass::Lichess | OpClass::EndgameTables => None,
+            // The table and speech roots are app-owned, never switchable folders.
+            OpClass::Lichess | OpClass::EndgameTables | OpClass::Speech => None,
         })
 }
 
@@ -2820,6 +2846,222 @@ pub(crate) fn publish_engine_archive_tree(
     )
 }
 
+/// Installs one speech catalog artefact (the speech helper, the recognizer or a voice) as the
+/// directory `directory` of the app-owned speech root. The entry signature over URL and SHA-256 is
+/// checked before the transfer; the archive is unpacked into a private staging directory beside
+/// the target and published only complete, so a stopped or failed install leaves nothing behind.
+/// `executable`, the helper's file name, gets its execute bit before publication.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn install_speech_archive<R: tauri::Runtime>(
+    progress_id: String,
+    url: String,
+    root: crate::infra::path_authority::PathRef,
+    directory: String,
+    executable: Option<String>,
+    app: &tauri::AppHandle<R>,
+    owner: &str,
+    state: &AppState,
+    job_id: String,
+    integrity: ArtifactIntegrity,
+) -> Result<(), Error> {
+    install_speech_archive_runtime(
+        progress_id,
+        url,
+        root,
+        directory,
+        executable,
+        app,
+        owner,
+        state,
+        job_id,
+        integrity,
+        production_integrity_validator(),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn install_speech_archive_runtime<R: tauri::Runtime>(
+    progress_id: String,
+    url: String,
+    root: crate::infra::path_authority::PathRef,
+    directory: String,
+    executable: Option<String>,
+    app: &tauri::AppHandle<R>,
+    owner: &str,
+    state: &AppState,
+    job_id: String,
+    integrity: ArtifactIntegrity,
+    validate_integrity: ArtifactIntegrityValidator,
+) -> Result<(), Error> {
+    let lease = state.operations.claim_download(
+        &job_id,
+        owner,
+        "speech install",
+        &progress_id,
+        &progress_id,
+        false,
+        MAX_ACTIVE_DOWNLOADS,
+    )?;
+    let cancellation = lease.token();
+    let commit_gate = lease.commit_gate();
+    let app = app.clone();
+    let state = state.clone();
+    crate::infra::operations::run_native_operation(lease, "speech install", async move {
+        let progress_lease = crate::progress::begin_progress_with_count(
+            &state.progress_state,
+            &app,
+            progress_id.clone(),
+            None,
+        )?;
+        let result = install_speech_archive_core(
+            &progress_lease,
+            &url,
+            root,
+            directory,
+            executable,
+            &app,
+            &state,
+            cancellation,
+            commit_gate,
+            &integrity,
+            validate_integrity,
+        )
+        .await;
+        match &result {
+            Ok(()) => report_download_success(&state, &app, &progress_lease, &job_id),
+            Err(error) => report_download_error(&state, &app, &progress_lease, &job_id, error),
+        }
+        result.map_err(log_and_sanitize_download_error)
+    })
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn install_speech_archive_core<R: tauri::Runtime>(
+    progress_lease: &ProgressLease,
+    url: &str,
+    root: crate::infra::path_authority::PathRef,
+    directory: String,
+    executable: Option<String>,
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+    cancellation: CancellationToken,
+    commit_gate: crate::infra::operations::OperationCommitGate,
+    integrity: &ArtifactIntegrity,
+    validate_integrity: ArtifactIntegrityValidator,
+) -> Result<(), Error> {
+    let authority = state.pgn_path_authority.clone();
+    let leaf = std::ffi::OsString::from(directory);
+    let (op, resolved) = crate::infra::blocking::BLOCKING_GATEWAY
+        .spawn(move || {
+            authority.with_mut(|authority| {
+                let operations = authority.download_operations(&root)?;
+                let op = OpClass::from_operations(&operations)?;
+                if op != OpClass::Speech {
+                    return Err(Error::InvalidInput(
+                        "a speech install needs the speech root".into(),
+                    ));
+                }
+                let resolved = authority.resolve(
+                    &root,
+                    crate::infra::path_authority::PathOperation::DownloadArchive,
+                    &[leaf],
+                )?;
+                Ok((op, resolved))
+            })?
+        })
+        .await?;
+    validate_integrity(op, url, integrity)?;
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    let archive_target = resolved
+        .target()
+        .ok_or_else(|| Error::InvalidInput("speech install needs a target directory".into()))?
+        .to_path_buf();
+    let resolved = std::sync::Arc::new(resolved);
+    let staging_resolved = resolved.clone();
+    let diagnosed = AtomicBool::new(false);
+    let digest = integrity.sha256.to_ascii_lowercase();
+    let producer = prepare_archive_download(
+        ArchiveDownloadRequest {
+            op,
+            url,
+            transport: state.http_transport.as_ref(),
+            token: None,
+            total_size: None,
+            expected_sha256: Some(&integrity.sha256),
+        },
+        &archive_target,
+        move |_prefix| staging_resolved.create_archive_staging(),
+        cancellation.clone(),
+        |progress| {
+            report_running_download_progress(
+                state,
+                app,
+                progress_lease,
+                progress * DOWNLOAD_PROGRESS_SHARE,
+                &diagnosed,
+                &cancellation,
+            )
+        },
+        move |mut staging, _pin, token| {
+            if token.is_cancelled() {
+                return Err(Error::Cancellation);
+            }
+            if let Some(executable) = &executable {
+                mark_staged_executable(&staging, std::ffi::OsStr::new(executable))?;
+            }
+            // The full digest travels with the tree: its name carries only a prefix.
+            let mut record = staging
+                .create_relative_regular(std::path::Path::new(crate::speech::store::DIGEST_FILE))?;
+            std::io::Write::write_all(&mut record, digest.as_bytes())?;
+            record.sync_all()?;
+            drop(record);
+            commit_gate.begin_commit()?;
+            resolved.atomic_install_download_dir(&mut staging)
+        },
+    );
+    await_staging_deadline(
+        DOWNLOAD_DEADLINE,
+        &cancellation,
+        "speech download deadline exceeded",
+        producer,
+    )
+    .await
+}
+
+/// Gives the helper in a staged speech tree its execute bit. It is opened through the staging
+/// directory without following links and must be a regular file, so an archive without the helper
+/// is refused before anything is published.
+fn mark_staged_executable(
+    staging: &crate::infra::fs::OwnedStagingDir,
+    executable: &std::ffi::OsStr,
+) -> Result<(), Error> {
+    let file = crate::infra::fs::open_regular_at(
+        staging.directory()?,
+        executable,
+        crate::infra::fs::RegularFileAccess::ReadOnly,
+    )
+    .map_err(|_| Error::InvalidInput("the speech archive has no helper program".into()))?;
+    #[cfg(unix)]
+    {
+        use rustix::fs::{fchmod, fstat, Mode};
+        let stat = fstat(&file).map_err(|error| Error::from(std::io::Error::from(error)))?;
+        let mode = (stat.st_mode as u32 & 0o7777) | 0o111;
+        fchmod(
+            &file,
+            Mode::from_raw_mode(crate::infra::fs::raw_mode_from(mode)?),
+        )
+        .map_err(|error| Error::from(std::io::Error::from(error)))?;
+    }
+    // Windows runs any regular file it is asked to; there is no bit to set.
+    #[cfg(not(unix))]
+    drop(file);
+    Ok(())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn prepare_download(
@@ -4362,6 +4604,25 @@ pub(crate) mod tests {
             OpClass::from_operations(&[EndgameTableInstall, DownloadFile]).unwrap(),
             OpClass::EndgameTables
         );
+        // The speech marker claims the archive download, which otherwise marks an engine.
+        assert_eq!(
+            OpClass::from_operations(&[DownloadArchive, SpeechInstall, SpeechExecute]).unwrap(),
+            OpClass::Speech
+        );
+        for operations in [
+            vec![SpeechInstall],
+            vec![SpeechInstall, SpeechExecute],
+            vec![SpeechExecute, DownloadArchive],
+            vec![DownloadArchive, SpeechInstall, DownloadFile],
+            vec![DownloadArchive, SpeechInstall, EngineInstall],
+            vec![DownloadArchive, SpeechInstall, DatabaseRead],
+        ] {
+            assert!(
+                OpClass::from_operations(&operations)
+                    .is_err_and(|error| matches!(error, Error::InvalidInput(_))),
+                "{operations:?}"
+            );
+        }
         for operations in [
             vec![EndgameTableInstall],
             vec![EndgameTableInstall, PuzzleRead, DownloadFile],
@@ -7810,6 +8071,32 @@ pub(crate) mod tests {
         .is_err());
     }
 
+    #[test]
+    fn a_speech_archive_needs_a_signature_over_its_url_and_digest() {
+        assert!(matches!(
+            validate_artifact_integrity_with(OpClass::Speech, FIXTURE_ENTRY_URL, None, fixture_verify),
+            Err(Error::InvalidInput(message)) if message.contains("integrity metadata required")
+        ));
+        let integrity = ArtifactIntegrity {
+            sha256: "AB".repeat(32),
+            signature: FIXTURE_ENTRY_SIGNATURE.into(),
+        };
+        validate_artifact_integrity_with(
+            OpClass::Speech,
+            FIXTURE_ENTRY_URL,
+            Some(&integrity),
+            fixture_verify,
+        )
+        .unwrap();
+        assert!(validate_artifact_integrity_with(
+            OpClass::Speech,
+            "https://example.com/speech-voice.tar.gz",
+            Some(&integrity),
+            fixture_verify,
+        )
+        .is_err());
+    }
+
     #[tokio::test]
     async fn signed_raw_locator_uses_parsed_transport_and_rejects_wrong_digest_before_install() {
         // Public material from a disposable fixture key, never the release signing key.
@@ -8039,6 +8326,48 @@ pub(crate) mod tests {
                 Some(&integrity),
             )
             .unwrap();
+        }
+    }
+
+    #[test]
+    fn catalog_minisign_production_verifies_committed_speech_catalog() {
+        let document = include_str!("../../src/catalogs/speech.json");
+        let signature = include_str!("../../src/catalogs/speech.json.minisig");
+        tauri::async_runtime::block_on(verify_signed_bytes(document.into(), signature.into()))
+            .unwrap();
+        assert!(tauri::async_runtime::block_on(verify_signed_bytes(
+            format!("{document} "),
+            signature.into(),
+        ))
+        .is_err());
+
+        let entries: Vec<serde_json::Value> = serde_json::from_str(document).unwrap();
+        let mut ids = std::collections::HashSet::new();
+        for entry in &entries {
+            let id = entry["id"].as_str().unwrap();
+            assert!(ids.insert(id), "{id} is listed twice");
+            let sha256 = entry["sha256"].as_str().unwrap();
+            // The id and digest make the directory an install publishes.
+            crate::speech::store::SpeechArtefact::validated(id, sha256).unwrap();
+            assert!(entry["size"].as_u64().unwrap() <= OpClass::Speech.max_size());
+            let integrity = ArtifactIntegrity {
+                sha256: sha256.into(),
+                signature: entry["signature"].as_str().unwrap().into(),
+            };
+            validate_artifact_integrity(
+                OpClass::Speech,
+                entry["downloadLink"].as_str().unwrap(),
+                Some(&integrity),
+            )
+            .unwrap();
+        }
+        for os in ["linux", "windows", "macos"] {
+            assert!(
+                entries.iter().any(|entry| entry["kind"] == "helper"
+                    && entry["os"] == os
+                    && entry["protocol"] == crate::speech::protocol::PROTOCOL_VERSION),
+                "no helper for {os}"
+            );
         }
     }
 
@@ -10574,6 +10903,183 @@ pub(crate) mod tests {
         assert_ne!(handles[0], handles[1]);
         assert_eq!(std::fs::read(&paths[0]).unwrap(), b"first executable");
         assert_eq!(std::fs::read(&paths[1]).unwrap(), b"second executable");
+    }
+
+    /// A speech root in a fresh app-data directory, installed in the app's path authority.
+    fn speech_destination(
+        dir: &tempfile::TempDir,
+        transport: MockTransport,
+    ) -> (
+        AppState,
+        crate::infra::path_authority::PathRef,
+        crate::infra::path_authority::AuthorizedDir,
+    ) {
+        let speech = crate::infra::path_authority::ensure_app_owned_default_dir(
+            &crate::infra::path_authority::AppDataDir::for_test(&dir.path().join("app")),
+            crate::infra::path_authority::AppOwnedDefaultRoot::Speech,
+        )
+        .unwrap();
+        let mut authority = test_path_authority(dir);
+        let root = authority.speech_root(&speech).unwrap();
+        let state = AppState {
+            http_transport: Arc::new(transport),
+            ..AppState::default()
+        };
+        state.pgn_path_authority.install(authority).unwrap();
+        (state, root, speech)
+    }
+
+    fn speech_archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut archive = tar::Builder::new(encoder);
+        for (name, content) in entries {
+            let mut header = tar::Header::new_ustar();
+            header.set_size(content.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            archive.append_data(&mut header, name, *content).unwrap();
+        }
+        archive.into_inner().unwrap().finish().unwrap()
+    }
+
+    async fn install_speech(
+        state: &AppState,
+        root: crate::infra::path_authority::PathRef,
+        directory: &str,
+        executable: Option<&str>,
+        integrity: &ArtifactIntegrity,
+    ) -> Result<(), Error> {
+        let app = test_progress_app();
+        let (job, lease) = test_download_lease(state);
+        install_speech_archive_core(
+            &begin_progress(&state.progress_state, &app.handle().clone(), job).unwrap(),
+            "https://example.com/speech-helper.tar.gz",
+            root,
+            directory.to_owned(),
+            executable.map(str::to_owned),
+            app.handle(),
+            state,
+            lease.token(),
+            lease.commit_gate(),
+            integrity,
+            Box::new(accept_any_integrity),
+        )
+        .await
+    }
+
+    /// What the speech directory holds, by name.
+    fn speech_entries(speech: &crate::infra::path_authority::AuthorizedDir) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(speech.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn a_speech_archive_installs_whole_with_its_digest_and_a_runnable_helper() {
+        let dir = tempdir().unwrap();
+        let payload = speech_archive(&[
+            ("chessriddle-speech", b"helper"),
+            ("espeak-ng-data/phontab", b"data"),
+        ]);
+        let integrity = unsigned_test_integrity(&payload);
+        let (state, root, speech) = speech_destination(&dir, zip_response(payload));
+        let artefact =
+            crate::speech::store::SpeechArtefact::validated("helper-linux-x64", &integrity.sha256)
+                .unwrap();
+        let name = artefact.directory_name();
+
+        install_speech(&state, root, &name, Some("chessriddle-speech"), &integrity)
+            .await
+            .unwrap();
+
+        let tree = speech.path().join(&name);
+        assert_eq!(
+            std::fs::read(tree.join("espeak-ng-data/phontab")).unwrap(),
+            b"data"
+        );
+        // Windows runs any regular file it is asked to; elsewhere the helper needs its bit.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(tree.join("chessriddle-speech"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o111, 0o111, "{mode:o}");
+        }
+        assert_eq!(
+            crate::speech::store::installed(&speech).unwrap(),
+            [artefact]
+        );
+        assert_eq!(speech_entries(&speech), [name]);
+    }
+
+    #[tokio::test]
+    async fn a_speech_archive_without_its_helper_publishes_nothing() {
+        let dir = tempdir().unwrap();
+        let payload = speech_archive(&[("README", b"no helper here")]);
+        let integrity = unsigned_test_integrity(&payload);
+        let (state, root, speech) = speech_destination(&dir, zip_response(payload));
+        let name = format!("helper-linux-x64-{}", &integrity.sha256[..16]);
+
+        let result =
+            install_speech(&state, root, &name, Some("chessriddle-speech"), &integrity).await;
+
+        assert!(
+            matches!(&result, Err(Error::InvalidInput(message)) if message.contains("no helper program")),
+            "{result:?}"
+        );
+        assert!(
+            speech_entries(&speech).is_empty(),
+            "{:?}",
+            speech_entries(&speech)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_speech_download_cut_off_publishes_nothing_and_a_retry_installs() {
+        let dir = tempdir().unwrap();
+        let payload = speech_archive(&[("model.onnx", &[7u8; 4096]), ("tokens.txt", b"a 1")]);
+        let integrity = unsigned_test_integrity(&payload);
+        let cut = MockTransport {
+            responses: std::sync::Mutex::new(vec![Ok(DownloadResponse {
+                status: 200,
+                headers: HeaderMap::new(),
+                content_length: Some(payload.len() as u64),
+                stream: Box::pin(futures_util::stream::iter(vec![
+                    Ok(bytes::Bytes::copy_from_slice(&payload[..payload.len() / 2])),
+                    Err(Error::InvalidInput("stream cut".into())),
+                ])),
+            })]),
+            requests_seen: std::sync::Mutex::new(vec![]),
+        };
+        let (state, root, speech) = speech_destination(&dir, cut);
+        let name = format!("voice-de-thorsten-{}", &integrity.sha256[..16]);
+
+        assert!(
+            install_speech(&state, root.clone(), &name, None, &integrity)
+                .await
+                .is_err()
+        );
+        assert!(
+            speech_entries(&speech).is_empty(),
+            "{:?}",
+            speech_entries(&speech)
+        );
+        assert!(crate::speech::store::installed(&speech).unwrap().is_empty());
+
+        let state = AppState {
+            http_transport: Arc::new(zip_response(payload)),
+            pgn_path_authority: state.pgn_path_authority.clone(),
+            ..AppState::default()
+        };
+        install_speech(&state, root, &name, None, &integrity)
+            .await
+            .unwrap();
+        assert_eq!(speech_entries(&speech), [name]);
     }
 
     #[tokio::test]

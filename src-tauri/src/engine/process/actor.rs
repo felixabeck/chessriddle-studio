@@ -2,9 +2,6 @@
 
 use super::*;
 
-#[cfg(target_os = "windows")]
-pub const CREATE_NO_WINDOW: u32 = 0x08000000;
-
 #[cfg(windows)]
 pub(super) fn transfer_windows_resource_seals(
     executable: &EngineExecutable,
@@ -264,7 +261,7 @@ impl EngineRuntime {
             }
         }
         #[cfg(target_os = "windows")]
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(crate::infra::console_window::CREATE_NO_WINDOW);
 
         let mut child = timeout(deadlines.spawn, async { command.spawn() })
             .await

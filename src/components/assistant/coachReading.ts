@@ -1,0 +1,296 @@
+import { atom, type createStore } from "jotai";
+import type { PersonalSegment, PlaybackControl, SpeechPlayback } from "@/bindings";
+import { translationFor } from "@/i18n";
+import { warn } from "@/platform/native";
+import { tauri } from "@/platform/tauri";
+import { coachVoiceSpeedAtom, soundVolumeAtom } from "@/state/atoms";
+import type { CoachReadAloud } from "@/state/preferenceSchemas";
+import type { PersonalAnswerMessage } from "@/state/personalCoach";
+import { personalGameLinkLabel } from "./PersonalCoachGameLink";
+import { repertoireLinkParts } from "./PersonalCoachRepertoireLink";
+import {
+    type AnswerSpeechWords,
+    answerSpeechChunks,
+    differingLetters,
+    moveVocabulary,
+} from "@/utils/coach/answerSpeech";
+import {
+    getSpeechCatalog,
+    helperFor,
+    isInstalled,
+    type SpeechCatalogEntry,
+    voiceFor,
+} from "@/utils/coach/speechCatalog";
+import { localePieceLetters } from "@/utils/moveNotation";
+import { rootHalfMoves } from "@/utils/treeReducer";
+
+/**
+ * Reading Coach answers aloud (coach voice, O8): one job at a time across the app. The renderer
+ * mints the job id and drops every event of another id; stopping, a new question, closing the
+ * Coach and Esc end the job.
+ */
+
+type Store = ReturnType<typeof createStore>;
+
+/** The answer being read, if any. */
+export type CoachReading = {
+    jobId: string;
+    messageId: string;
+    /** `preparing` until the first chunk plays. */
+    status: "preparing" | "playing" | "paused";
+    /** The line move being spoken, as `<segment>:<move>`. */
+    marker: string | null;
+};
+
+/** Why an answer could not be read. */
+export type CoachReadingProblem =
+    | { kind: "noVoice"; language: string }
+    /** The catalog has no speech program for this system. */
+    | { kind: "noHelper" }
+    /** What must be downloaded first: the helper, the voice or both. */
+    | { kind: "needsDownload"; entries: SpeechCatalogEntry[] }
+    | { kind: "failed"; message: string };
+
+export const coachReadingAtom = atom<CoachReading | null>(null);
+export const coachReadingProblemAtom = atom<{
+    messageId: string;
+    problem: CoachReadingProblem;
+} | null>(null);
+
+let catalog: Promise<SpeechCatalogEntry[]> | null = null;
+
+/** The verified catalog, loaded once; a failed load is tried again next time. */
+export function speechCatalog(): Promise<SpeechCatalogEntry[]> {
+    catalog ??= getSpeechCatalog().catch((error: unknown) => {
+        catalog = null;
+        throw error;
+    });
+    return catalog;
+}
+
+/** All of an answer's prose, for telling its language. */
+function answerProse(segments: readonly PersonalSegment[]): string {
+    return segments
+        .filter(
+            (segment): segment is Extract<PersonalSegment, { type: "text" }> =>
+                segment.type === "text",
+        )
+        .map((segment) => segment.text)
+        .join(" ");
+}
+
+/**
+ * The language to read in: the answer's, else the question's, else the app's. Detection gives up on
+ * short or mixed text rather than guess.
+ */
+export async function answerLanguage(
+    segments: readonly PersonalSegment[],
+    question: string | null,
+    uiLanguage: string,
+): Promise<string> {
+    const answer = await tauri.speechDetectLanguage(answerProse(segments));
+    if (answer) return answer;
+    if (question) {
+        const asked = await tauri.speechDetectLanguage(question);
+        if (asked) return asked;
+    }
+    return uiLanguage.split("-")[0];
+}
+
+/** The words of `language` a reading needs. */
+export async function speechWords(language: string): Promise<AnswerSpeechWords | null> {
+    const vocabulary = moveVocabulary(language);
+    if (!vocabulary) return null;
+    const t = await translationFor(language);
+    return {
+        vocabulary,
+        localLetters: differingLetters(localePieceLetters(language)),
+        numberLocale: language,
+        minus: t("CoachVoice.Speech.Minus"),
+        plus: t("CoachVoice.Speech.Plus"),
+        then: t("CoachVoice.Speech.Then"),
+        mates: (side, moves) =>
+            side === "white"
+                ? t("CoachVoice.Speech.WhiteMates", { count: moves })
+                : t("CoachVoice.Speech.BlackMates", { count: moves }),
+        clock: (hours, minutes, seconds) =>
+            [
+                hours > 0 ? t("CoachVoice.Speech.Hours", { count: hours }) : "",
+                hours > 0 || minutes > 0 ? t("CoachVoice.Speech.Minutes", { count: minutes }) : "",
+                t("CoachVoice.Speech.Seconds", { count: seconds }),
+            ]
+                .filter(Boolean)
+                .join(" "),
+        changes: t("CoachVoice.Speech.Changes"),
+        proposal: t("CoachVoice.Speech.Proposal"),
+    };
+}
+
+/** How a link is named aloud: what its button shows, in the answer's language. */
+function linkLabel(
+    t: Awaited<ReturnType<typeof translationFor>>,
+    language: string,
+    segment: Extract<PersonalSegment, { type: "game" | "puzzle" | "repertoire" }>,
+): string {
+    switch (segment.type) {
+        case "game":
+            return personalGameLinkLabel(t, segment.game, language);
+        case "puzzle":
+            return t("PersonalCoach.PuzzleLink.Label", { id: segment.puzzle.puzzleId });
+        case "repertoire":
+            // English SAN: the reading turns it into the answer language's move words.
+            return repertoireLinkParts(segment.link, (san) => san).join(", ");
+    }
+}
+
+/** The read volume: the move sounds' volume, full where they are silent. */
+function readingVolume(store: Store): number {
+    const volume = store.get(soundVolumeAtom);
+    return volume > 0 ? volume : 1;
+}
+
+const isCurrent = (store: Store, jobId: string) => store.get(coachReadingAtom)?.jobId === jobId;
+
+/**
+ * Reads `message` aloud, ending any reading that runs. Problems (no voice for the language, a
+ * download needed, a failure) are left in `coachReadingProblemAtom` for the answer to show.
+ */
+export async function readAnswer(
+    store: Store,
+    message: PersonalAnswerMessage,
+    question: string | null,
+    uiLanguage: string,
+): Promise<void> {
+    const segments = message.segments;
+    if (!segments || segments.length === 0) return;
+    stopReading(store);
+    const jobId = crypto.randomUUID();
+    store.set(coachReadingAtom, {
+        jobId,
+        messageId: message.id,
+        status: "preparing",
+        marker: null,
+    });
+    store.set(coachReadingProblemAtom, null);
+    const fail = (problem: CoachReadingProblem) => {
+        if (!isCurrent(store, jobId)) return;
+        store.set(coachReadingAtom, null);
+        store.set(coachReadingProblemAtom, { messageId: message.id, problem });
+    };
+    try {
+        const [entries, installed, language] = await Promise.all([
+            speechCatalog(),
+            tauri.speechInstalled(),
+            answerLanguage(segments, question, uiLanguage),
+        ]);
+        if (!isCurrent(store, jobId)) return;
+        const voice = voiceFor(entries, language, uiLanguage);
+        const words = voice ? await speechWords(language) : null;
+        if (!voice || !words) return fail({ kind: "noVoice", language });
+        const helper = helperFor(entries);
+        if (!helper) return fail({ kind: "noHelper" });
+        const missing = [helper, voice].filter((entry) => !isInstalled(entry, installed));
+        if (missing.length > 0) return fail({ kind: "needsDownload", entries: missing });
+        const t = await translationFor(language);
+        if (!isCurrent(store, jobId)) return;
+        const chunks = answerSpeechChunks(
+            segments,
+            message.board?.fen ?? "",
+            words,
+            (segment) => linkLabel(t, language, segment),
+            {
+                changes: message.changes?.status === "loaded" && message.changes.changes.length > 0,
+                proposal: Boolean(message.planProposal || message.tasksProposal),
+            },
+            rootHalfMoves,
+        );
+        // Nothing to say (an answer of links without words, say): the reading just ends.
+        if (chunks.length === 0) {
+            if (isCurrent(store, jobId)) store.set(coachReadingAtom, null);
+            return;
+        }
+        await tauri.speechPlay({
+            jobId,
+            helper: { id: helper.id, sha256: helper.sha256 },
+            helperVersion: helper.version,
+            voice: { id: voice.id, sha256: voice.sha256 },
+            chunks,
+            speed: store.get(coachVoiceSpeedAtom) / 100,
+            volume: readingVolume(store),
+        });
+    } catch (error) {
+        fail({ kind: "failed", message: error instanceof Error ? error.message : String(error) });
+    }
+}
+
+/**
+ * Sends a control for a job. The renderer's state already says what the player asked for; a
+ * control that does not reach the native side is logged, and the job's own end event (or the
+ * next job, which replaces it) settles the rest.
+ */
+function control(jobId: string, action: PlaybackControl): void {
+    tauri.speechPlaybackControl(jobId, action).catch((error: unknown) => {
+        warn(`speech control ${action} for ${jobId} failed: ${String(error)}`);
+    });
+}
+
+/** Ends the reading that runs, if any. */
+export function stopReading(store: Store): void {
+    const reading = store.get(coachReadingAtom);
+    if (!reading) return;
+    store.set(coachReadingAtom, null);
+    control(reading.jobId, "stop");
+}
+
+export function pauseReading(store: Store): void {
+    const reading = store.get(coachReadingAtom);
+    if (reading?.status !== "playing") return;
+    store.set(coachReadingAtom, { ...reading, status: "paused" });
+    control(reading.jobId, "pause");
+}
+
+export function resumeReading(store: Store): void {
+    const reading = store.get(coachReadingAtom);
+    if (reading?.status !== "paused") return;
+    store.set(coachReadingAtom, { ...reading, status: "playing" });
+    control(reading.jobId, "resume");
+}
+
+export function skipParagraph(store: Store): void {
+    const reading = store.get(coachReadingAtom);
+    if (!reading || reading.status === "preparing") return;
+    control(reading.jobId, "skipParagraph");
+}
+
+/** Applies a playback event to the current reading; events of other jobs are dropped. */
+export function applyPlaybackEvent(store: Store, event: SpeechPlayback): void {
+    const reading = store.get(coachReadingAtom);
+    if (!reading || reading.jobId !== event.jobId) return;
+    const { kind } = event;
+    if (kind.type === "chunkStarted") {
+        store.set(coachReadingAtom, {
+            ...reading,
+            status: reading.status === "paused" ? "paused" : "playing",
+            marker: kind.marker ?? null,
+        });
+        return;
+    }
+    store.set(coachReadingAtom, null);
+    if (kind.reason === "failed") {
+        store.set(coachReadingProblemAtom, {
+            messageId: reading.messageId,
+            problem: { kind: "failed", message: kind.error?.message ?? "" },
+        });
+    }
+}
+
+/**
+ * The questions asked by voice, by their message id: live-turn state only, never saved with a
+ * conversation. An answer to one of them is read aloud by itself under "When I asked by voice".
+ */
+export const voiceQuestionIdsAtom = atom<ReadonlySet<string>>(new Set<string>());
+
+/** Whether a newly completed answer is read aloud by itself. */
+export function shouldReadAloud(preference: CoachReadAloud, askedByVoice: boolean): boolean {
+    return preference === "always" || (preference === "voice" && askedByVoice);
+}

@@ -1,0 +1,304 @@
+[
+    {
+        "kind": "helper",
+        "id": "helper-linux",
+        "os": "linux",
+        "version": "1.0.0",
+        "protocol": 1,
+        "size": 20804992,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-helper-linux.tar.gz",
+        "sha256": "f53c27a6e11c5a8338e2d85d2ee0ab735a81a0682c07d9990ee1117d3c45b74c",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjhzC84fj6kraXX9XBQKfEyPLSRGGlpVnY/MYjlAb8PS2ZnMc6Mbs+GybQUi+4E7GFCvgfQ8sWEScshpANU/LhA0=\ntrusted comment: timestamp:1797876067\tfile:payload\nzDQr/ow1l+Nb6KbZVNUTyK9KBk/Oj8exqJGTLOVwe2UPhbyiygB9/aj9w6JiV68tdGR3ay8jm0c4iGSVm+7ADg=="
+    },
+    {
+        "kind": "helper",
+        "id": "helper-windows",
+        "os": "windows",
+        "version": "1.0.0",
+        "protocol": 1,
+        "size": 16668559,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-helper-windows.tar.gz",
+        "sha256": "608e6807bad3a3ae902145078cc59bdfc11aac0adb7cc0e5bd50374f4dbc97bf",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjtyt/LJ/bOIhmXs8MPbl1QqC+HgvMpwwe+TWx89eTNgY7JmWhC1q3zwmpSDm4JnclYaBZtgcfq/n8Gis3vpWwAI=\ntrusted comment: timestamp:1797876067\tfile:payload\ny7vrmHQpvlDg6yhnEYJj3UxG8i3/xTYcrIm7dUjG8n/O1d8MEomuP3cHOiE0bgMjMDCgFoht4ojMAUymYQvLAA=="
+    },
+    {
+        "kind": "helper",
+        "id": "helper-macos",
+        "os": "macos",
+        "version": "1.0.0",
+        "protocol": 1,
+        "size": 25436330,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-helper-macos.tar.gz",
+        "sha256": "6c1b0d1a6ca548f705d3b25db0208cc7175ac5b04842e808b8d95823aa8a2641",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjplYj59e1xNJFMSvRc0/O2vql5duC7sZVzY0W5ZYTdZ8O0M7Kar0npjhSdF+MbnV2/YdfF1HA0IVMlL5FgTlTA0=\ntrusted comment: timestamp:1797876068\tfile:payload\n+RVKV/85hh1eptvB+NiQe6VZQwFbW+8E5MqTn4snsCvdZ2Lb0AZhe4lhk32zqBOErOERf9ZXtQjoDKZWavHiDA=="
+    },
+    {
+        "kind": "voice",
+        "id": "voice-de-thorsten",
+        "language": "de",
+        "name": "Thorsten",
+        "size": 105527223,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-de-thorsten.tar.gz",
+        "sha256": "ca02776407ca54d317cc62145c3cbe2fda8adf7b7f9c9f20fc95bf13b12077e8",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjlgyhwWd03c5/WAJ54zUt5Fcufj3ECDQbKZq0t/f6g0ec4k7JlQ+uqb7aRDWynhzu+u1Vrk6BPS6+7RLyu0RbQA=\ntrusted comment: timestamp:1797876069\tfile:payload\nMXL6bm9wBXdGiSwnZnJxViS93EFT710ny+anoAFJ9KDcb/5GvbIDIBe7cwAtnOLpBsFwxJq+GunDsr5llvTrCg==",
+        "credit": {
+            "author": "Thorsten Müller",
+            "website": "https://github.com/thorstenMueller/Thorsten-Voice",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-en-us-ljspeech",
+        "language": "en-US",
+        "name": "LJ Speech",
+        "size": 105771554,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-en-us-ljspeech.tar.gz",
+        "sha256": "52e043b5695e4b444306a461e2eb9046299dae2381a43b5d57997f95b675010c",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjt7vkQGAVhWHWjNkshlRVgJyD088mWHVh6P1JilpbzGdzKQZLJA5epY4RQBLU54ynlsKv4C3SfxuDr8Pcjy47wA=\ntrusted comment: timestamp:1797876069\tfile:payload\nV6VQaxgYXlhJYhjoLBfc43OID/Fa3P0L7FP5az3y6zu9JXiXVzfXWGp+oJes/vo8gOU1whTa7LTI6Uy/rjHjBw==",
+        "credit": {
+            "author": "Keith Ito, LibriVox",
+            "website": "https://keithito.com/LJ-Speech-Dataset/",
+            "license": {
+                "name": "Public domain",
+                "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-en-gb-cori",
+        "language": "en-GB",
+        "name": "Cori",
+        "size": 105569033,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-en-gb-cori.tar.gz",
+        "sha256": "4eb1811b123c7afd1b340f8227e89d76bf450a7504f6fee5c3d683e411a7457b",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjrHznJnCEnvcsUB8JcdLEomtyzwzY4RYTbpXat6xfXzef+OznIlzkXA+9WOsWOSaKbT7JLMoBKldOixbk7+CNgE=\ntrusted comment: timestamp:1797876070\tfile:payload\nOHTZZuBVhITbl74AX9Wx96SQtxpydMbhoPSIz63eRAFCco3qKafSKJcEu2sijkslWcm0VcZrp+RiGxLit0+XBg==",
+        "credit": {
+            "author": "LibriVox",
+            "website": "https://librivox.org",
+            "license": {
+                "name": "Public domain",
+                "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-es-davefx",
+        "language": "es",
+        "name": "Davefx",
+        "size": 58347831,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-es-davefx.tar.gz",
+        "sha256": "43fe1d36cf07d1ad67c949991e9bb8a4319291649cd1ab8f7a52f06c2b07fd97",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjsMMVDpHIEGXi5P3ImZT0OzdXCYl8jXTEp4bSEWqRARWrA0VMgzvrg9Nd+jdHWFfb6EwVIs+tCKvq05hkeTq1Qg=\ntrusted comment: timestamp:1797876070\tfile:payload\nbGhCVQm/dFAdFedZWfL7jhqZ5enrwnE1xH+ND+SGMhwfcGq9xVXTbnK5QTmPDb7R44NFlfk3+ePBQx12LEF+AA==",
+        "credit": {
+            "author": "Nabu Casa voice datasets",
+            "website": "https://github.com/NabuCasa/voice-datasets",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-fr-siwis",
+        "language": "fr",
+        "name": "SIWIS",
+        "size": 58382599,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-fr-siwis.tar.gz",
+        "sha256": "144337b993f4e4d1ed5335b161dc4ff0558044b769b0f9dedd69709286422637",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjm5tC06xP2eCngTEU6C0kFMBdTjVhIwNcjmW3ozkKBH0LxNdM779SDf8OpljXEGA5rBX/xC1t5zEYRDkvVwSogg=\ntrusted comment: timestamp:1797876071\tfile:payload\nvOTGILIsMzVa+FCJh7G75fyhLHtIobuBWWE/FOMh2al8xXdjN57PIkDpup8bKHZ6mfGw9hPufpr5czcLBbOrAQ==",
+        "credit": {
+            "author": "SIWIS French Speech Synthesis Database, University of Edinburgh",
+            "website": "https://datashare.ed.ac.uk/handle/10283/2353",
+            "license": {
+                "name": "CC BY 4.0",
+                "url": "https://creativecommons.org/licenses/by/4.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-it-paola",
+        "language": "it",
+        "name": "Paola",
+        "size": 58358073,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-it-paola.tar.gz",
+        "sha256": "b10018e4b8fdc6655517e3d121678a1e80beb6c35434f7453c6e7b0f17627d64",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjqfTLBNCf1DoqDPLN2zDY7f5cSHaQkQCdZcIfOccTorfiXDsffR2/0bWQyG3d6PLM9hvZbpiS8SuBgWHDsAwWAM=\ntrusted comment: timestamp:1797876071\tfile:payload\neunpMtboqw2sS7AY2JAa4Xt/KpVV0fwofsy7au0rjeR7+UKi1XXUuxfgR0oUII6LfwxZCkfVH0fn5aTdbOIyAQ==",
+        "credit": {
+            "author": "Paola Persico",
+            "website": "https://huggingface.co/datasets/paolapersico1/Voice-Dataset-Italian",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-nl-pim",
+        "language": "nl",
+        "name": "Pim",
+        "size": 58390483,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-nl-pim.tar.gz",
+        "sha256": "45344aec835a52587da7fc728b74f539242f6a202cc4a27a2b678e66636f137c",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjnqQsP9WHtQgggKT2dvChbT3C44vYBrbUzpXsaLp6ZQdhZwI+o725BkiVeXFzJLBrDJSWw4wXBkyIHEh0PbUzAs=\ntrusted comment: timestamp:1797876072\tfile:payload\nwn+GduVV8g1dag29/FbJozK6Ar2xB3P3SS9xi/f5q3oZUrilmVQ3i3EobBCgiEdVi3m6eTZ/VeoarPx+/PEfCA==",
+        "credit": {
+            "author": "Open Home Foundation voice datasets",
+            "website": "https://github.com/OHF-Voice/voice-datasets",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-nb-talesyntese",
+        "language": "nb",
+        "name": "Talesyntese",
+        "size": 58362365,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-nb-talesyntese.tar.gz",
+        "sha256": "7aba927740aecac613444a7e0a4db2d31431f3bbaffdcc624c401bfa1071dfe0",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjoCCKqGY8BG9A55vWTOBcpDtLhev69meG1cNZ7tyD5b4XtCJ3InrR0H9l3JaNGgbzOpkFg1fDDAw3qgWbq+a0AA=\ntrusted comment: timestamp:1797876072\tfile:payload\nLGfhBW+nWYlXjC2YzerlhIKNQPFsO5IkXB0t/H+/8j1lIM+ejT+aOFUs1JjNAjHpsRyzUEwSZ00z3Z4j1fabBw==",
+        "credit": {
+            "author": "Språkbanken, National Library of Norway",
+            "website": "https://www.nb.no/sprakbanken/en/resource-catalogue/oai-nb-no-sbr-15/",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-pl-darkman",
+        "language": "pl",
+        "name": "Darkman",
+        "size": 58347062,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-pl-darkman.tar.gz",
+        "sha256": "9e713b1637e348e78d6517400b2cd485e99e30075aefa210702d957ccc0ca469",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjv7yQyROOoXZ0faEVMMTGNMwvdfUYP2Afw41JHY2BBoezSsuP/qGRYmDbcMUJomylNqgoyyeLluEwyWKh09D2wI=\ntrusted comment: timestamp:1797876073\tfile:payload\nWd0C4vBu687gt1Dv31ZzvFUHAlej2IS97FCN/iw2FbNAF+T6hQYPludUId9YH4HxOx8cwb1+r+7e0BoVObxfCA==",
+        "credit": {
+            "author": "Open Home Foundation voice datasets",
+            "website": "https://github.com/OHF-Voice/voice-datasets",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-pt-tugao",
+        "language": "pt",
+        "name": "Tugão",
+        "size": 58345075,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-pt-tugao.tar.gz",
+        "sha256": "390673bfb151c74aacd43635c1e0745d659d133e16fe1209041ab8abc46d7107",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjiqjDntx2JWUE5HhtIfI4NRhvkvTD1rvLe+F64WD/+UfckckTNFzecN4iXv/D9olBUk2qGoeZ5dK2UOPkVVhUgg=\ntrusted comment: timestamp:1797876073\tfile:payload\nkd3k4R8gRepbjsL1Ti7W/h9kNpsQTDKQvhMBNSkuLYCybEYlPUFIX59ozC0Zw0SvfmnBq0yoYMSNIqPNs9mJCg==",
+        "credit": {
+            "author": "Open Home Foundation voice datasets",
+            "website": "https://github.com/OHF-Voice/voice-datasets",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-ru-denis",
+        "language": "ru",
+        "name": "Denis",
+        "size": 58355496,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-ru-denis.tar.gz",
+        "sha256": "7cf8176aebe3c4ea99525b897ca1e8474ca9b1b9481877e6bd72d47394dd3085",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjuEojlYqlkQe0wEatjGBllpmpKDLDhO6lr9DgQrtKBD22vAcOBJGPi1oc7hay/ugBvoRNwt57nIRJobvjUu+cQE=\ntrusted comment: timestamp:1797876074\tfile:payload\nMZRduKjtw05kim9BRkTXROW8+6+L75F2yGl1fJiuS21FiWplnzCsVfVCVI3MNrZ1g1ETUZ1LFyAfdlyXonKXBA==",
+        "credit": {
+            "author": "Nabu Casa voice datasets",
+            "website": "https://github.com/NabuCasa/voice-datasets",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-tr-fettah",
+        "language": "tr",
+        "name": "Fettah",
+        "size": 58330804,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-tr-fettah.tar.gz",
+        "sha256": "796c32b28af780b3f8063f52d58ca26323e36a03bf96047bf6d9a6a9cd2f0ec2",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjpsUCBeeiF0vLsNt+/Vr4g2RhI5qGkUAk0RAdoRcjd85jcD6cqkXs4FV5Tta9DBCgjfpGjZDJJJ1bQq5PL981QE=\ntrusted comment: timestamp:1797876074\tfile:payload\nERh0WJRg/FCGbHKB1YVL1xu0egn6HWLs0LeRk+N7POPsCXz2SJ0e9yPeDUQ17XS11wc2VsbklmNMgQbsKDyzBA==",
+        "credit": {
+            "author": "Nabu Casa voice datasets",
+            "website": "https://github.com/NabuCasa/voice-datasets",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-uk-lada",
+        "language": "uk",
+        "name": "Lada",
+        "size": 18713373,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-uk-lada.tar.gz",
+        "sha256": "4f86024776c4d4f4ed075d85ab6e06fcc4c4b02329040fc28d82959370310cd2",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjvucR2xV65Gx6d8TZ64dNF+HxO/PuiqZiMZGENfcNZCOkNBaqpVRQYfU8QUescXNiGtVnhwuPDaSs33Exi45Yws=\ntrusted comment: timestamp:1797876075\tfile:payload\n9KXY6XwrhtmqcE2uCifA1YFHvP670LHYrI+1oPpP9AT1f+SZjQGuaOnWXGbiN9NVgsxBcSUGXApzrpLuIjmvAQ==",
+        "credit": {
+            "author": "Ukrainian TTS datasets (Yehor Smoliakov)",
+            "website": "https://github.com/egorsmkv/ukrainian-tts-datasets",
+            "license": {
+                "name": "Apache 2.0",
+                "url": "https://www.apache.org/licenses/LICENSE-2.0"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-zh-chaowen",
+        "language": "zh",
+        "name": "Chaowen",
+        "size": 58961988,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-zh-chaowen.tar.gz",
+        "sha256": "0c509c139760b12e6810c4cff9a396466c65de09e2ca571ae4860dca58011d7f",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjrWJzsdFev1Q2ImsVVYlbxinp0icPqp+/zk5e5R/FONDVxia6TKLGxnbtbOKSZZRb2QHrC2vtW7AfOQyPwRZ2wM=\ntrusted comment: timestamp:1797876075\tfile:payload\nfmPhhzVnUWTJ0xRfmyFz/HtfDENWt2oMxNnqknQk7lv9BKtY7Q1TPWY5iITeeZv3R0PA48Z9kZisnltgI3siCQ==",
+        "credit": {
+            "author": "Open Home Foundation voice datasets",
+            "website": "https://github.com/OHF-Voice/voice-datasets",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "recognizer",
+        "id": "recognizer-whisper-small",
+        "name": "Whisper small",
+        "size": 231058491,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-recognizer-whisper-small.tar.gz",
+        "sha256": "6bac751e5066c10494c03aa792de35559dbe36c2e69525412a74387b551f14df",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjpQP3mG6YHBI9XFiwwP+fIp2j+Kv6MaY8ocMmTYLay9oCF01htzPDz/QoPpRulrf/DdqPImiHw7S8LWl/sW9ZQA=\ntrusted comment: timestamp:1797876076\tfile:payload\n5s/+qWFbOpd5y4w0tFAfR/s36mTObZcg91YY2t4mN1z68nXuiA+05wdvuNANwsJepuIEHo42pLLNjY11f42lAA==",
+        "credit": {
+            "author": "OpenAI",
+            "website": "https://github.com/openai/whisper",
+            "license": {
+                "name": "MIT",
+                "url": "https://github.com/openai/whisper/blob/main/LICENSE"
+            }
+        }
+    }
+]

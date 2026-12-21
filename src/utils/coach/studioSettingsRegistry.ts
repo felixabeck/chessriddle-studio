@@ -12,6 +12,8 @@ import {
     PRESET_MIN_GAMES,
     THEME_VARIANTS,
     autoPromoteAtom,
+    coachReadAloudAtom,
+    coachVoiceSpeedAtom,
     autoSaveAtom,
     boardAnimationSpeedAtom,
     boardBorderAtom,
@@ -55,7 +57,7 @@ import { BOARD_IMAGES, PIECE_SET_VALUES } from "@/state/artworkCatalog";
 import { COORDINATE_MODES } from "@/state/boardSurround";
 import { FONT_SCALE_MAX, FONT_SCALE_MIN, FONT_SCALE_STEP } from "@/state/fontScale";
 import { PIECE_SCALE_MAX, PIECE_SCALE_MIN, PIECE_SCALE_STEP } from "@/state/pieceScale";
-import { SOUND_COLLECTIONS } from "@/state/preferenceSchemas";
+import { COACH_READ_ALOUD, COACH_VOICE_SPEED, SOUND_COLLECTIONS } from "@/state/preferenceSchemas";
 import { MOVE_NOTATION_TYPES } from "@/utils/moveNotation";
 
 /** A stored setting's atom, as the store sets it. */
@@ -160,4 +162,13 @@ export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
     progressivePuzzles: flag(progressivePuzzlesAtom),
     jumpToNextPuzzle: flag(jumpToNextPuzzleAtom),
     trackPuzzleTime: flag(trackPuzzleTimeAtom),
+    // When the Coach reads its answers aloud by itself: never, after a question asked by voice, always.
+    coachReadAloud: choice(coachReadAloudAtom, COACH_READ_ALOUD),
+    // The Coach voice's speed in percent of the voice's own rate.
+    coachVoiceSpeed: whole(
+        coachVoiceSpeedAtom,
+        COACH_VOICE_SPEED.min,
+        COACH_VOICE_SPEED.max,
+        COACH_VOICE_SPEED.step,
+    ),
 };

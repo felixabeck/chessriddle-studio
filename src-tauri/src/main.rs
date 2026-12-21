@@ -39,6 +39,7 @@ mod progress;
 mod puzzle;
 mod second_window;
 mod sound;
+mod speech;
 mod system_appearance;
 mod unsaved_games;
 mod version_history;
@@ -785,6 +786,7 @@ pub struct AppState {
     pub(crate) json_http_client: Arc<reqwest::Client>,
     /// The recordings of the voice output.
     pub(crate) voice: Arc<crate::voice::VoiceStore>,
+    pub(crate) speech: Arc<crate::speech::SpeechService>,
     /// Game links accepted from the operating system that the renderer has not taken yet.
     pub(crate) game_links: Arc<infra::game_link::PendingGameLinks>,
     /// Whether the one-shot database atomic-orphan sweep has been scheduled in this process.
@@ -840,6 +842,7 @@ impl AppState {
             http_transport,
             json_http_client,
             voice: Arc::default(),
+            speech: Arc::default(),
             game_links: Arc::default(),
             database_atomic_orphan_sweep_scheduled: Arc::new(std::sync::atomic::AtomicBool::new(
                 false,
@@ -2173,6 +2176,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             clear_progress,
             get_sound_server_port,
             voice::prepare_voice_clips,
+            speech::speech_installed,
+            speech::speech_install,
+            speech::speech_remove,
+            speech::speech_play,
+            speech::speech_playback_control,
+            speech::speech_detect_language,
             download_chess_com_games,
             get_public_chess_com_json,
             submit_feedback,
@@ -2259,6 +2268,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .events(tauri_specta::collect_events!(
             native_databases::NativeDatabaseSelected,
+            speech::playback::SpeechPlayback,
             BestMovesPayload,
             ConvertProgress,
             DatabaseContentFailure,
@@ -2783,6 +2793,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     state.material_files.shutdown().await;
                                     state.practice_sessions.shutdown().await;
                                     state.saved_conversations.shutdown().await;
+                                    // The speech helper is a child process: reaped here.
+                                    state.speech.shutdown().await;
                                     library_sync::shutdown(&state).await;
                                     state
                                         .folder_switch
@@ -8129,6 +8141,32 @@ mod blocking_offload_scans {
             (
                 "prepare_voice_clips",
                 "downloads voice recordings into the app-owned voice-clips directory only",
+            ),
+            // speech/mod.rs (the Coach voice: the app-owned `speech/` directory, which has no
+            // folder switch; besides it only the helper process and the audio device)
+            (
+                "speech_installed",
+                "lists the app-owned speech directory only",
+            ),
+            (
+                "speech_install",
+                "downloads a signed speech archive into the app-owned speech directory only",
+            ),
+            (
+                "speech_remove",
+                "removes a tree of the app-owned speech directory only",
+            ),
+            (
+                "speech_play",
+                "reads installed speech trees and plays audio; touches no switchable folder",
+            ),
+            (
+                "speech_playback_control",
+                "controls the in-memory reading job only",
+            ),
+            (
+                "speech_detect_language",
+                "detects the language of the passed text in memory only",
             ),
             // unsaved_games.rs (non-migrating app-data `unsaved-games/` store)
             (

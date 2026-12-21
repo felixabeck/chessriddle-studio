@@ -39,7 +39,13 @@ test("the coach settings and the coach category follow coachEnabled", () => {
     const withoutCoach = describeSettings(identity, { platform: "linux", coachEnabled: false });
     const withCoach = describeSettings(identity, { platform: "linux", coachEnabled: true });
 
-    for (const id of ["coach-model", "coach-engine"]) {
+    for (const id of [
+        "coach-model",
+        "coach-engine",
+        "coach-read-aloud",
+        "coach-voice-speed",
+        "coach-voice-downloads",
+    ]) {
         expect(withoutCoach.find((setting) => setting.id === id)?.shown).toBe(false);
         expect(withCoach.find((setting) => setting.id === id)?.shown).toBe(true);
     }

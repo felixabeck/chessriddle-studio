@@ -95,6 +95,14 @@ now does (proof 2 below).
    release through the signed catalog and checks `endgame-tables/krpkr.tables` in the app data
    directory, then sees a rook exercise start without a restart (`ET2`) and one move judged by the
    downloaded tables (`ET3`). It needs the network (34 MB).
+   `pnpm verify:app --coach-voice` saves a conversation with a German answer (prose, a line of two
+   moves), opens it in the Coach's dock, presses the speaker and sees exactly the speech program
+   and the German voice offered (`CV2`), installs both from the hosted data release through the
+   signed speech catalog, checks the executable helper and the `.sha256` of each tree, sees the
+   answer read with the line's move marked (`CV3`) and the reading end by itself (`CV4`), then
+   closes the app with no process left, the helper included. It needs the network (about 125 MB)
+   and `gnome-keyring-daemon` for the private Secret Service that holds its placeholder Coach
+   connection, and plays the reading at the move sounds' volume, set to 2 %.
    `pnpm verify:app --endgame-tab-switch` installs the catalog Stockfish, opens Endgames (on the rook
    family when this machine has `krpkr.tables` installed, copied read-only into the throwaway
    profile), then four times plays a move, leaves the tab while it is judged (a blank New Tab, a

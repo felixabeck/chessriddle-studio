@@ -16,9 +16,11 @@ import classes from "./CoachPanel.module.css";
 function StandaloneMoves({
   preview,
   halfMoves,
+  spokenIndex,
 }: {
   preview: ReturnType<typeof useEngineLinePreview>;
   halfMoves: number;
+  spokenIndex?: number;
 }) {
   const formatSan = useFormatSan();
   return preview.positions.map(({ san }, index) => {
@@ -26,6 +28,8 @@ function StandaloneMoves({
     return (
       <span
         key={index}
+        className={spokenIndex === index ? classes.spokenMove : undefined}
+        data-spoken={spokenIndex === index || undefined}
         onMouseEnter={() => preview.hover(index)}
         onFocus={onKeyboardFocus(() => preview.hover(index))}
       >
@@ -56,6 +60,7 @@ export function CoachLine({
   san,
   orientation,
   standalone = false,
+  spokenIndex,
   onInsert,
   openGame,
 }: {
@@ -68,6 +73,11 @@ export function CoachLine({
    * without a tab's board and no insert button is shown.
    */
   standalone?: boolean;
+  /**
+   * The move being read aloud: marked apart from the preview, which stays as it is, and the board
+   * does not move.
+   */
+  spokenIndex?: number;
   /** Inserts the line; absent when its starting position is not in the game. */
   onInsert?: () => void;
   /** Opens the line's own game where the line starts, when the board does not show that game. */
@@ -93,13 +103,19 @@ export function CoachLine({
       onBlur={preview.close}
     >
       {standalone ? (
-        <StandaloneMoves preview={preview} halfMoves={rootHalfMoves(fen)} />
+        <StandaloneMoves
+          preview={preview}
+          halfMoves={rootHalfMoves(fen)}
+          spokenIndex={spokenIndex}
+        />
       ) : (
         <EngineLinePreviewMoves
           preview={preview}
           halfMoves={rootHalfMoves(fen)}
           threat={false}
           inert={false}
+          spokenIndex={spokenIndex}
+          spokenClassName={classes.spokenMove}
         />
       )}
       {openGame && (

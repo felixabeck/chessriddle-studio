@@ -695,6 +695,38 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             keywords: ["coach", "ai", "engine"],
             shown: facts.coachEnabled,
         },
+        {
+            id: "coach-read-aloud",
+            category: "coach",
+            title: t("Settings.Coach.ReadAloud"),
+            description: t("Settings.Coach.ReadAloud.Desc"),
+            keywords: ["coach", "voice", "speech", "read", "aloud", "speak", "listen"],
+            shown: facts.coachEnabled,
+        },
+        {
+            id: "coach-voice-speed",
+            category: "coach",
+            title: t("Settings.Coach.VoiceSpeed"),
+            description: t("Settings.Coach.VoiceSpeed.Desc"),
+            keywords: ["coach", "voice", "speech", "speed", "rate", "fast", "slow"],
+            shown: facts.coachEnabled,
+        },
+        {
+            id: "coach-voice-downloads",
+            category: "coach",
+            title: t("Settings.Coach.VoiceDownloads"),
+            description: t("Settings.Coach.VoiceDownloads.Desc"),
+            keywords: [
+                "coach",
+                "voice",
+                "speech",
+                "download",
+                "language",
+                "microphone",
+                "recognition",
+            ],
+            shown: facts.coachEnabled,
+        },
         // Advanced
         {
             id: "restore-open-tabs",

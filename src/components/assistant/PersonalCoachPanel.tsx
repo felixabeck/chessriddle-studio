@@ -42,6 +42,9 @@ import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksPropo
 import { repertoireLinkKey } from "@/components/coach/openRepertoireLink";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
+import { CoachReadAloud } from "./CoachReadAloud";
+import { coachReadingAtom, stopReading } from "./coachReading";
+import { questionBefore, useCoachReading } from "./useCoachReading";
 import { ChatDropArea } from "@/components/panels/coach/ChatDropArea";
 import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";
 import { MAX_CHAT_PICTURES } from "@/state/aiTurnController";
@@ -169,11 +172,13 @@ function InsertableAnswerSegments({
   board,
   store,
   links,
+  spokenMarker,
 }: {
   segments: readonly PersonalSegment[];
   board: BoardAnswer | undefined;
   store: TreeStore;
   links: AnswerLinks;
+  spokenMarker?: string | null;
 }) {
   const fen = board?.fen ?? INITIAL_FEN;
   const { orientation, insertTarget } = useCoachLineInsert(store, fen, board?.path ?? NO_PATH);
@@ -187,6 +192,7 @@ function InsertableAnswerSegments({
       renderLink={links.renderLink}
       moveTarget={moveTarget}
       games={gamesBeside(board, links)}
+      spokenMarker={spokenMarker}
     />
   );
 }
@@ -201,15 +207,24 @@ function AnswerSegments({
   board,
   store,
   links,
+  spokenMarker,
 }: {
   segments: readonly PersonalSegment[];
   board: BoardAnswer | undefined;
   store: TreeStore | null;
   links: AnswerLinks;
+  /** The line move being read aloud (`<segment>:<move>`), if any. */
+  spokenMarker?: string | null;
 }) {
   if (store) {
     return (
-      <InsertableAnswerSegments segments={segments} board={board} store={store} links={links} />
+      <InsertableAnswerSegments
+        segments={segments}
+        board={board}
+        store={store}
+        links={links}
+        spokenMarker={spokenMarker}
+      />
     );
   }
   return (
@@ -220,6 +235,7 @@ function AnswerSegments({
       standalone
       renderLink={links.renderLink}
       games={gamesBeside(board, links)}
+      spokenMarker={spokenMarker}
     />
   );
 }
@@ -239,6 +255,7 @@ function formatSetupError(t: ReturnType<typeof useTranslation>["t"], code: Noteb
 
 const Answer = memo(function Answer({
   message,
+  question,
   newest,
   conversationId,
   boardStore,
@@ -250,6 +267,8 @@ const Answer = memo(function Answer({
   onShowCalendar,
 }: {
   message: PersonalAnswerMessage;
+  /** The question the answer replies to; its language counts when the answer's cannot be told. */
+  question: string | null;
   /** The conversation's last message, with no turn running after it. */
   newest: boolean;
   /** The conversation the message belongs to. */
@@ -267,6 +286,8 @@ const Answer = memo(function Answer({
   const errors = usePersonalCoachErrorMessages();
   const errorText = message.error ? errors[message.error] : undefined;
   const loadedChanges = message.changes?.status === "loaded" ? message.changes.changes : null;
+  const reading = useAtomValue(coachReadingAtom);
+  const spokenMarker = reading?.messageId === message.id ? reading.marker : null;
 
   return (
     <div data-testid="personal-coach-answer" {...{ [MESSAGE_ATTRIBUTE]: message.id }}>
@@ -277,6 +298,7 @@ const Answer = memo(function Answer({
               board={message.board}
               store={boardStore}
               links={links}
+              spokenMarker={spokenMarker}
             />
           )
         : message.text.length > 0 && (
@@ -292,6 +314,9 @@ const Answer = memo(function Answer({
         failedModel={message.model}
         newest={newest}
       />
+      {message.state === "completed" && message.segments && message.segments.length > 0 && (
+        <CoachReadAloud message={message} question={question} />
+      )}
       {message.board?.failedLines !== undefined && <CoachFailedLinesNote />}
       {loadedChanges && loadedChanges.length > 0 && (
         <div className={coachClasses.changes} data-testid="personal-coach-changes">
@@ -514,6 +539,12 @@ function WaitingQuestion({
   );
 }
 
+/** The text of the question the answer at `index` replies to. */
+function questionText(messages: readonly PersonalMessage[], index: number): string | null {
+  const question = questionBefore(messages, index);
+  return question?.role === "user" ? question.text : null;
+}
+
 function PersonalTranscript({
   conversationId,
   messages,
@@ -558,6 +589,7 @@ function PersonalTranscript({
           <Answer
             key={message.id}
             message={message}
+            question={questionText(messages, index)}
             newest={index === messages.length - 1 && !running}
             conversationId={conversationId}
             boardStore={boardStore}
@@ -651,6 +683,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const { connectionsState, reloadConnections, connections, chosen, connection } = modelSelection;
 
   const { messages } = conversation;
+  useCoachReading(conversation.id, messages);
   const attachments = useChatAttachments(personalConversationAtom, personalAttachmentsAtom);
   const shownTurn = running && !running.orphaned ? running : null;
 
@@ -821,6 +854,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     }
     if (!ready || start.starting || !asksSomething) return;
     if (running && !canWait) return;
+    // A new question ends the reading of the last answer.
+    stopReading(atoms);
     const pictures = [...attachments.pictures];
     if (running) {
       const refusal = waitWithQuestion(question, pictures.length > 0 ? pictures : undefined);

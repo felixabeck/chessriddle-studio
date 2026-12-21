@@ -29,6 +29,22 @@ export const supportedLocales = [
 const untranslatedTechnicalTerm =
   /^(?:[A-Z][A-Za-z0-9.+-]*|[a-h][1-8](?:[a-h][1-8])?|O-O(?:-O)?|En Passant|Super GM|\?+|[0-9:./ -]+|\{\{[\w.]+\}\}|\{\{value\}\} s|\{\{minutes\}\} min|ChessRiddle Studio v\{\{version\}\})$/u;
 
+/** Words a language shares with English, by locale and key: the right translation is the same. */
+const sameAsEnglish = new Set([
+  // The words a Coach voice speaks for a sign and for minutes of clock time.
+  "de-DE:CoachVoice.Speech.Minus",
+  "de-DE:CoachVoice.Speech.Plus",
+  "fr-FR:CoachVoice.Speech.Plus",
+  "fr-FR:CoachVoice.Speech.Minutes_one",
+  "fr-FR:CoachVoice.Speech.Minutes_other",
+  "id-ID:CoachVoice.Speech.Minus",
+  "id-ID:CoachVoice.Speech.Plus",
+  "nb-NO:CoachVoice.Speech.Minus",
+  "nl-NL:CoachVoice.Speech.Plus",
+  "pl-PL:CoachVoice.Speech.Minus",
+  "pl-PL:CoachVoice.Speech.Plus",
+]);
+
 const pluralSuffix = /_(?:zero|one|two|few|many|other)$/u;
 
 function pluralBase(key) {
@@ -96,7 +112,8 @@ export function checkCatalogues(catalogues) {
           locale !== "en-US" &&
           locale !== "en-GB" &&
           value === reference[key] &&
-          !untranslatedTechnicalTerm.test(value.trim())
+          !untranslatedTechnicalTerm.test(value.trim()) &&
+          !sameAsEnglish.has(`${locale}:${key}`)
         ) {
           errors.push(`${locale}:${key}: untranslated English fallback`);
         }

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PathRef } from "@/bindings";
 import type ProgressButton from "./ProgressButton";
 import { runDownloadJob } from "@/hooks/downloadJobs";
+import { cancellationError } from "@/platform/tauri";
 import CatalogDownloadCard from "./CatalogDownloadCard";
 
 type ProgressButtonProps = ComponentProps<typeof ProgressButton>;
@@ -221,6 +222,31 @@ test("notifies a failed cancel request under the common error title", async () =
   });
   expect(mocks.cancelDownloadForProgress).toHaveBeenCalledExactlyOnceWith(progressId);
   expect(mocks.notify).toHaveBeenCalledExactlyOnceWith("Common.Error", failure);
+});
+
+test("an archive runs its own native job, shows its progress and keeps Cancel", async () => {
+  let cancelled!: (error: unknown) => void;
+  const run = vi.fn(() =>
+    runDownloadJob(progressId, () => new Promise<void>((_, reject) => (cancelled = reject))),
+  );
+  await render({
+    item: { title: "Voice", description: "Reads aloud" },
+    resolveDestination: undefined,
+    leaf: undefined,
+    onInstalled: undefined,
+    archive: { run },
+  });
+
+  await act(async () => host.querySelector("button")!.click());
+  expect(run).toHaveBeenCalledExactlyOnceWith();
+  // The card never downloads a file of its own for an archive.
+  expect(mocks.downloadFile).not.toHaveBeenCalled();
+  expect(mocks.progressButtonProps?.inProgress).toBe(true);
+  // Cancel reaches the archive's native download through its job's ticket, which then ends.
+  mocks.cancelDownload.mockImplementation(async () => cancelled(cancellationError()));
+  await act(async () => mocks.progressButtonProps!.onCancel!());
+  expect(mocks.cancelDownload).toHaveBeenCalledWith("ticket-1");
+  expect(mocks.progressButtonProps?.inProgress).toBe(false);
 });
 
 function installProps(overrides: Record<string, unknown> = {}) {

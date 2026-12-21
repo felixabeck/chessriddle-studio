@@ -22,6 +22,21 @@ describe("i18n completeness gate", () => {
     expect(checkCatalogues(catalogues)).toContain("de-DE:Common.Cancel: missing translation");
   });
 
+  test("accepts a word a language shares with English only where it is listed", () => {
+    const catalogues = Object.fromEntries(
+      supportedLocales.map((locale) => [
+        locale,
+        { translation: { "CoachVoice.Speech.Minus": locale === "en-US" ? "minus" : "moins" } },
+      ]),
+    );
+    catalogues["de-DE"].translation["CoachVoice.Speech.Minus"] = "minus";
+    catalogues["it-IT"].translation["CoachVoice.Speech.Minus"] = "minus";
+
+    expect(checkCatalogues(catalogues)).toEqual([
+      "it-IT:CoachVoice.Speech.Minus: untranslated English fallback",
+    ]);
+  });
+
   test("fails when a locale loses interpolation or rich-text contracts", () => {
     const catalogues = Object.fromEntries(
       supportedLocales.map((locale) => [

@@ -2,15 +2,15 @@
   "version": 1,
   "unit": "gzipBytes",
   "limits": {
-    "entry": 764000,
+    "entry": 765000,
     "largestLazy": 809000,
-    "total": 5161000
+    "total": 5195000
   },
   "measurement": {
     "source": "pnpm build-vite",
     "date": "2026-12-21",
-    "entry": 763336,
-    "largestLazy": 807091,
-    "total": 5158232
+    "entry": 764599,
+    "largestLazy": 807990,
+    "total": 5192334
   }
 }

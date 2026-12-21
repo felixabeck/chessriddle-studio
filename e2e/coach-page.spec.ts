@@ -7650,3 +7650,58 @@ test("Personal Coach: a picture attached to a question is sent with that questio
     expect(second.pictures ?? []).toEqual([]);
     expect(second.history.find((message) => message.role === "user")?.pictures).toBe(1);
 });
+
+test("Personal Coach: the speaker under an answer offers the speech program and the answer language's voice when they are missing", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v27", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            // The bundled speech catalog's signature is checked natively.
+            verify_signed_bytes: { result: null },
+            speech_detect_language: { result: "de" },
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: "Nach 30.Tc2 war die Stellung gewonnen.",
+                    segments: [{ type: "text", text: "Nach 30.Tc2 war die Stellung gewonnen." }],
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("Wie stand die Partie nach dem 30. Zug?");
+    await composer.press("Enter");
+
+    const answer = panel.getByTestId("personal-coach-answer");
+    await answer.getByRole("button", { name: "Read aloud", exact: true }).click();
+    const downloads = answer.getByTestId("coach-read-aloud-downloads");
+    await expect(downloads).toBeVisible();
+    // Nothing is installed: this system's speech program and the German voice, nothing else.
+    await expect(downloads.getByTestId("speech-entry-card")).toHaveCount(2);
+    expect(
+        await downloads
+            .locator("[data-speech-entry]")
+            .evaluateAll((cards) => cards.map((card) => card.getAttribute("data-speech-entry"))),
+    ).toEqual(["helper-linux", "voice-de-thorsten"]);
+    await assertNoHorizontalOverflow();
+    // The speaker's tooltip is not part of what the snapshot pins.
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(answer).toHaveScreenshot("coach-read-aloud-downloads.png");
+});

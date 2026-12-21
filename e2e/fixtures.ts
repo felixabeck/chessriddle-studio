@@ -2359,6 +2359,10 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         coach_conversation_save: { result: null },
         coach_conversation_rename: { result: null },
         coach_conversation_delete: { result: true },
+        // The Coach voice: nothing installed, so an answer's speaker button offers the downloads.
+        speech_installed: { result: [] },
+        speech_detect_language: { result: null },
+        speech_playback_control: { result: false },
         personal_turn: { result: { type: "completed", text: "", segments: [] } },
         scoresheet_pick_photos: { result: { photos: [], skipped: 0, failed: 0 } },
         scoresheet_paste_photo: { error: "clipboardEmpty" },

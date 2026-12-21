@@ -4,6 +4,10 @@
 //! stdout: everything else (its own and its libraries' messages) goes to stderr.
 
 mod frames_out;
+// Studio's frame definitions: one source for both sides of the pipe. The helper never reads
+// responses, so that half is unused here.
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/speech/protocol.rs"]
 mod protocol;
 mod speech;
 
