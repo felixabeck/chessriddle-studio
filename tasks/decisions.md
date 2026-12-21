@@ -22057,3 +22057,22 @@ Former private decision identifier: d-20261029-14
 * **Reason:** 1.13.8 runs every voice the catalog needs today with one library. Reversal path: move to 2.x when a needed fix exists only there, by building espeak-ng in `engines/speech` and passing `phoneme_codepoints`; the protocol and the app stay unchanged.
 * **Decided by:** Claude Code (Opus 5.5), build run coach-voice, full auto, 2026-12-21 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a1d89fa699e9ef740b783f7308a40bdd2063870d1302aef12138d02db941fd23","input_sha256":"ead6774fefdb73aff2a814c24ce30abab3710252cabbf722e8dffbd85d7e2905","kind":"mutation-receipt","operation":"67032d47a99c20fb2fef5482661f2ae959e90bbc93d7874c22329deb3fec87f6","options":{"section":null},"request_id_sha256":null,"results":["d-20261221-12"],"target":"decisions-ledger","v":1} -->
+
+### d-20261221-16 — Does the Coach's own_games tool record its changes in the Coach change log with undo?
+
+* **Question:** The Coach gains `own_games`, which adds or removes the player's own names and switches own-games sources on or off, as the "Your games" card does by hand (`.claude/rules/coach-access.md`). The rule routes every Coach write through `CoachChanges` with undo, except a setting the player changes back by hand. Is the own-games identity such a setting?
+* **Governs:** src/utils/coach/ownGamesTool.ts, src-tauri/src/coach/studio_tools.rs
+* **Chosen:** Treat it as a setting: no change-log record; the answer names the names and sources before and after, the write goes through the settings' `storePreference`, and the player changes it back on the card. The identity lives in the renderer's `own-games-identity` preference, which the card edits directly.
+* **Rejected:** A new `CoachChanges` kind for the identity: the log and its undo live in the native notebook store, while the identity is a renderer preference the card changes freely, so an undo would need a renderer round trip and a rule for a card edit made after the Coach's change, for a value the player already changes back with one click on the card.
+* **Reason:** Same shape as `studio_settings`, which the rule names as the exception: small, visible on one card, changed back by hand. Reversal path: add a `CoachChanges` kind carrying the previous identity and a renderer-served undo, if players ask for undo of these changes.
+* **Decided by:** Claude Code (Opus 5.5), direct route coach-own-games, full auto, 2026-12-21 · **Superseded-by:** -
+
+### d-20261221-17 — Which total bundle ceiling does the Coach's own_games tool ship with?
+
+* **Question:** The Coach's `own_games` tool (its handler, the shared name check and source switch, the notice line in each of the 20 catalogues and one Guide sentence in 19 languages) takes the total bundle 226 B over the 5,138,000 B ceiling of `d-20261221-11`. Which ceiling does it ship with?
+* **Governs:** -
+* **Chosen:** Total 5,142,000 B; Entry 763,000 B and largest lazy 803,000 B stay. Base `4dd2ee737`, built in a detached worktree: 762,448 B Entry, 802,419 B largest lazy, 5,134,527 B total; candidate: 762,604 B Entry, 802,435 B largest lazy, 5,138,226 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +156 B Entry, +16 B largest lazy, +3,699 B total; no library was added. Margins: Entry 396 B, largest lazy 565 B, total 3,774 B.
+* **Rejected:** Dropping the notice line, the Guide sentence or their translations to stay under the ceiling: the notice must name what is sent (`.claude/rules/coach-access.md`) and every shipped language ships complete (`docs/localization.md`).
+* **Reason:** The growth is text in lazily loaded catalogues and Guide chunks plus a small handler; the base sat 3,473 B under the old ceiling. Reversal path: lower the total in `bundle-budgets.json` once a later change shrinks the bundle.
+* **Decided by:** Claude Code (Opus 5.5), direct route coach-own-games, full auto, 2026-12-21 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":17,"effect_sha256":"d57ef83805617b427832fb00d54d549515af9576b4d1d17943572c052f806f10","input_sha256":"43f5214aa9b38eb92fdff8dc64660ab9676a0fe34cfcd7cd1c3458259fa0bb82","kind":"mutation-receipt","operation":"fa2e660bf3863d98d4d9b99a49dfc3048bbb317c8d08433e2cc8d6fb82f5b514","options":{"section":null},"request_id_sha256":null,"results":["d-20261221-16","d-20261221-17"],"target":"decisions-ledger","v":1} -->
