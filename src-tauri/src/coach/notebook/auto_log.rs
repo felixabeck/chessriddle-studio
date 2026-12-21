@@ -10,8 +10,9 @@
 //!
 //! One pass, [`log_pending_sessions`], reads the sessions that ended since automatic logging was
 //! switched on and writes what is missing in one notebook transaction. It runs, awaited, when a
-//! session ends and at the start of a Coach turn (which covers the Coach's `training_log` in that
-//! turn). It never nests one store's blocking work inside the other's.
+//! session ends, at the start of a Coach turn (which covers the Coach's `training_log` in that
+//! turn) and when the Training page opens ([`log_for_training_page`]). It never nests one store's
+//! blocking work inside the other's.
 //!
 //! A task's progress is kept by [`refresh_task_progress`] in `TrainingTasks.AutoDone`: a task whose
 //! attached entries reach its planned minutes (or that has any, without minutes) is ticked
@@ -425,8 +426,8 @@ fn note_success() {
 
 /// Writes the entries of every session that ended since automatic logging was switched on and has
 /// none yet (see the module comment). Each store is used in its own call, one after the other.
-/// `trigger` names what ran the pass (a session's end, a Coach turn) in the one line a failure
-/// logs.
+/// `trigger` names what ran the pass (a session's end, a Coach turn, the Training page opening) in
+/// the one line a failure logs.
 pub(crate) async fn log_pending_sessions(
     practice: &PracticeSessionStore,
     notebook: &Arc<NotebookStore>,
@@ -498,7 +499,9 @@ pub(crate) async fn notebook_set_auto_log(
     state.notebook.set_auto_log(on).await
 }
 
-/// See [`log_for_training_page`].
+/// Logs the finished practice sessions no pass has logged yet, for the Training page that opens
+/// (#21); answers how many training log entries were written or updated, so the page reads again
+/// when it is more than 0. An unreadable practice store answers 0; a notebook error is returned.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_log_finished_sessions(

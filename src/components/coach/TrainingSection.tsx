@@ -171,21 +171,21 @@ export function TrainingSection({
   // store that cannot be read logs nothing and the page reads on; an unusable notebook shows the
   // same card as every other read.
   useEffect(() => {
-    let live = true;
+    // Recovering a broken store (`reloadNonce`) runs the pass again.
+    // An answer is kept while the page is mounted, even after a newer pass started (a plan
+    // Retry): what an earlier pass wrote is read again either way.
+    void reloadNonce;
     tauri
       .notebookLogFinishedSessions()
       .then((written) => {
-        if (live && written > 0) setSessionsReloadNonce((n) => n + 1);
+        if (mountedRef.current && written > 0) setSessionsReloadNonce((n) => n + 1);
       })
       .catch((error: unknown) => {
-        if (!live) return;
+        if (!mountedRef.current) return;
         const code = notebookErrorCode(error);
         if (isNotebookStoreFatalError(code)) setStoreFatal(code);
       });
-    return () => {
-      live = false;
-    };
-  }, []);
+  }, [reloadNonce]);
 
   // A Coach turn that wrote the plan bumps the notebook revision (area 3).
   useEffect(() => {

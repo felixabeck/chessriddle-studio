@@ -16,7 +16,11 @@ import { notifications } from "@mantine/notifications";
 import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { libraryFileMetadata, type LibraryRow } from "@/components/library/libraryData";
-import { deckCountable, dueTotalLabel } from "@/components/library/useLibraryDueCounts";
+import {
+  deckCountable,
+  dueRepertoireCount,
+  dueTotalLabel,
+} from "@/components/library/useLibraryDueCounts";
 import AppPopover, { FORM_POPOVER_WIDTH } from "@/components/common/AppPopover";
 import {
   deckAtomFamily,
@@ -273,11 +277,7 @@ export default function TrainOpeningsPopover({
           <Stack gap="sm" data-train-openings>
             <TrainMinutesControl fullWidth value={minutes} onChange={setMinutes} />
             <Text size="sm" c="dimmed">
-              {dueTotalLabel(
-                t,
-                due.total,
-                due.rows.filter((row) => row.count !== null && row.pauseState !== "all").length,
-              )}
+              {dueTotalLabel(t, due.total, dueRepertoireCount(due.rows))}
               {incomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
             </Text>
             {nothingDue && (

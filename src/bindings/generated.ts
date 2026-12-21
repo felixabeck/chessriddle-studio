@@ -3229,7 +3229,9 @@ async notebookSetAutoLog(on: boolean) : Promise<Result<boolean, NotebookError>> 
 }
 },
 /**
- * See [`log_for_training_page`].
+ * Logs the finished practice sessions no pass has logged yet, for the Training page that opens
+ * (#21); answers how many training log entries were written or updated, so the page reads again
+ * when it is more than 0. An unreadable practice store answers 0; a notebook error is returned.
  */
 async notebookLogFinishedSessions() : Promise<Result<number, NotebookError>> {
     try {

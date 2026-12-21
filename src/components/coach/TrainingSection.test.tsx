@@ -2206,10 +2206,35 @@ describe("TrainingSection", () => {
       }),
     );
     await renderTraining("week");
+    const dayReads = () =>
+      mocks.notebookListCalendar.mock.calls.filter(
+        ([query]) => query.startDate === "2026-11-29" && query.endDate === "2026-11-29",
+      ).length;
     const before = mocks.notebookListSessionNotes.mock.calls.length;
+    const dayBefore = dayReads();
     await act(async () => answer(2));
     expect(mocks.notebookLogFinishedSessions).toHaveBeenCalledTimes(1);
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(before);
+    // The day card too: its tasks' logged minutes and ticks come from the new entries.
+    expect(dayReads()).toBeGreaterThan(dayBefore);
+  });
+
+  test("recovering a broken store runs the page's pass again (#21)", async () => {
+    mocks.notebookLogFinishedSessions.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
+    mocks.notebookStartEmpty.mockResolvedValue(undefined);
+    await renderTraining("week");
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="notebook-recover-empty"]') as HTMLButtonElement
+      ).click();
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    expect(mocks.notebookLogFinishedSessions).toHaveBeenCalledTimes(2);
   });
 
   test("a pass that writes nothing reads nothing again; a failed one leaves the page, a broken store shows its card (#21)", async () => {

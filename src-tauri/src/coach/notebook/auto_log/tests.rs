@@ -232,6 +232,31 @@ async fn a_resumed_run_updates_its_entry_only_while_the_player_has_not_changed_i
     let third = entries(&store).await.remove(0);
     assert_eq!(third.minutes, 3);
     assert_eq!(third.text, "Mine");
+    // The player's edit keeps what Studio wrote about the run: its trainer and its exercises.
+    assert_eq!(third.source, first.source);
+    assert!(third.source.is_some());
+    assert_eq!(third.exercises, Some(6));
+}
+
+#[tokio::test]
+async fn the_training_pages_pass_counts_an_entry_a_resumed_run_updated() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    session(&sessions, riddle("run-1"), DAY_START + MINUTE, 4).await;
+    end_session(&sessions, "run-1".into(), DAY_START + 3 * MINUTE)
+        .await
+        .unwrap();
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+
+    // The run is resumed and ends again: the page's pass updates its entry and says so.
+    session(&sessions, riddle("run-1"), DAY_START + 5 * MINUTE, 2).await;
+    end_session(&sessions, "run-1".into(), DAY_START + 7 * MINUTE)
+        .await
+        .unwrap();
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(entries(&store).await.remove(0).exercises, Some(6));
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
 }
 
 #[tokio::test]

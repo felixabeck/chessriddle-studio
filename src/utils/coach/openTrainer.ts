@@ -1,9 +1,15 @@
 import type { PracticeSurface, StudioTrainer } from "@/bindings";
 import i18n from "@/i18n";
-import { activeTabAtom, closeWorkspaceTabAtom, closingTabsAtom, tabsAtom } from "@/state/atoms";
+import {
+    activeTabAtom,
+    closeWorkspaceTabAtom,
+    closingTabsAtom,
+    replaceWorkspaceTabAtom,
+    tabsAtom,
+} from "@/state/atoms";
 import type { Atoms } from "@/state/aiTurnController";
 import type { Tab } from "@/state/workspaceTypes";
-import { createTab, type SetTabs } from "@/utils/tabs";
+import { createTab, genID, type SetTabs } from "@/utils/tabs";
 
 /** A trainer's board tab, as the Coach's `open_in_studio` and the training day open it. */
 function trainerTab(trainer: StudioTrainer): Omit<Tab, "value" | "gameOrigin"> {
@@ -85,14 +91,28 @@ export async function openTrainer(
 
 /**
  * Takes back what a Start did when the boards could not be shown (#21): a tab it opened is closed,
- * and the tab that was active before is active again.
+ * and the tab that was active before is active again. A tab that took the place of the window's
+ * only, empty New Tab (`commitNewTab`) gives way to a New Tab again, never to an empty workspace.
  */
 export function takeBackTrainerOpen(
     atoms: Atoms,
     opened: { tabId: string; reused: boolean },
     previousActive: string | null,
+    newTabName: string,
 ): void {
-    if (!opened.reused) atoms.set(closeWorkspaceTabAtom, opened.tabId);
+    if (!opened.reused) {
+        const tabs = atoms.get(tabsAtom);
+        if (tabs.length === 1 && tabs[0].value === opened.tabId) {
+            atoms.set(replaceWorkspaceTabAtom, opened.tabId, {
+                value: genID(),
+                name: newTabName,
+                type: "new",
+                gameOrigin: { kind: "none" },
+            });
+            return;
+        }
+        atoms.set(closeWorkspaceTabAtom, opened.tabId);
+    }
     if (
         previousActive !== null &&
         atoms.get(tabsAtom).some((tab) => tab.value === previousActive)

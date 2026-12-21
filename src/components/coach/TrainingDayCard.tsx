@@ -51,7 +51,9 @@ import { useCalendarRange } from "./useCalendarRange";
 
 /**
  * The selected day on top of the Calendar view (rows 43, 44): its dates, its tasks with a tick
- * and a comment each, and one field to add a task by typing its title.
+ * and a comment each, and one field to add a task by typing its title. Today's card is the Today
+ * view (#21): what is due now with Start above the tasks, and a Start on each open task naming a
+ * trainer; a task shows its trainer and the minutes logged toward it.
  */
 export function TrainingDayCard({
   day,
@@ -189,7 +191,7 @@ export function TrainingDayCard({
         />
 
         {current && (
-          <TodayOnly isToday={day === today} onStoreFatal={onStoreFatal}>
+          <WithTodayTraining isToday={day === today} onStoreFatal={onStoreFatal}>
             <TrainingDueRows />
             {dayEvents.length > 0 && (
               <Stack gap={6} data-testid="training-day-events">
@@ -234,7 +236,7 @@ export function TrainingDayCard({
               onMore={(title) => onMoreTask(day, title)}
               onAddEvent={() => onAddEvent(day)}
             />
-          </TodayOnly>
+          </WithTodayTraining>
         )}
       </Stack>
     </Card>
@@ -242,7 +244,7 @@ export function TrainingDayCard({
 }
 
 /** Today's training (#21) around today's card only: another day reads neither Library nor lessons. */
-function TodayOnly({
+function WithTodayTraining({
   isToday,
   onStoreFatal,
   children,
@@ -256,7 +258,8 @@ function TodayOnly({
 }
 
 /**
- * One task: a tick that writes at once, the title with its minutes and area, and a comment that
+ * One task: a tick that writes at once, the title with its minutes, area, trainer and logged
+ * minutes, on today's card a Start, and a comment that
  * opens as a text field in place. A second click on the tick while the first is being written
  * waits for it; the newest answer the store gives sets the box, and a failure puts back what is
  * stored.

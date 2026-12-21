@@ -642,7 +642,9 @@ fn format_week_section(
 
 /// Formats one training session note line, shared by the briefing and `training_log` tool.
 /// A note with a material names its title (cut to [`MAX_SESSION_MATERIAL_TITLE_CHARS`]) after
-/// the area; a deleted material leaves no title and the line as without one.
+/// the area; a deleted material leaves no title and the line as without one. A note counting
+/// toward a task names the task, and an entry Studio logged by itself says so with its trainer and
+/// exercises (#21).
 pub(crate) fn format_session_note_line(
     session: &TrainingSessionNote,
     area_label: &str,

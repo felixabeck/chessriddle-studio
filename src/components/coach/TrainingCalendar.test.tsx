@@ -831,6 +831,7 @@ describe("Training calendar view", () => {
       store,
       { kind: "shown", tabId: "tab-1", reused: false },
       store.get(activeTabAtom),
+      "Tab.NewTab",
     );
     expect(mocks.notificationsShow).toHaveBeenCalledWith(
       expect.objectContaining({ message: "Coach.Training.Today.StartFailed" }),
@@ -896,7 +897,7 @@ describe("Training calendar view", () => {
   });
 
   test("the automatic log switch reads, saves, puts back a failed change and hands a broken store on (#21)", async () => {
-    await render();
+    const store = await render();
     const toggle = () => inputOf("training-auto-log-switch");
     expect(toggle().checked).toBe(true);
     await click(toggle());
@@ -907,6 +908,25 @@ describe("Training calendar view", () => {
     await click(toggle());
     expect(toggle().checked).toBe(false);
     expect(byTestId("training-auto-log-error")?.textContent).toBe("Coach.Training.AutoLog.Failed");
+
+    // A reload that started while a failing save was out keeps the save's message.
+    const failing = deferred<boolean>();
+    const reading = deferred<boolean>();
+    mocks.notebookSetAutoLog.mockReturnValueOnce(failing.promise);
+    mocks.notebookGetAutoLog.mockReturnValueOnce(reading.promise);
+    await click(toggle());
+    await render(store, null, 3);
+    await act(async () => failing.reject(new NotebookCommandError("storage")));
+    await flush();
+    await act(async () => reading.resolve(false));
+    await flush();
+    expect(toggle().checked).toBe(false);
+    expect(byTestId("training-auto-log-error")?.textContent).toBe("Coach.Training.AutoLog.Failed");
+
+    // A later save that works clears the message.
+    await click(toggle());
+    expect(toggle().checked).toBe(true);
+    expect(byTestId("training-auto-log-error")).toBeNull();
 
     mocks.notebookSetAutoLog.mockRejectedValueOnce(new NotebookCommandError("damaged"));
     await click(toggle());

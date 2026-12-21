@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useSetAtom, useStore as useAtomStore } from "jotai";
 import { Play } from "lucide-react";
 import {
+  type ComponentPropsWithRef,
   createContext,
   type ReactElement,
   type ReactNode,
@@ -15,7 +16,11 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, PracticeSurface, StudioTrainer } from "@/bindings";
-import { dueTotalLabel, useLibraryDueCounts } from "@/components/library/useLibraryDueCounts";
+import {
+  dueRepertoireCount,
+  dueTotalLabel,
+  useLibraryDueCounts,
+} from "@/components/library/useLibraryDueCounts";
 import { libraryDiscoveryFailed, useLibraryData } from "@/components/library/useLibraryData";
 import TrainOpeningsPopover, {
   type TrainOpeningsDue,
@@ -113,7 +118,12 @@ export function TodayTrainingProvider({
     },
     show: () => navigate({ to: "/" }),
     discard: (tabId) =>
-      takeBackTrainerOpen(atoms, { tabId, reused: false }, previousActiveRef.current),
+      takeBackTrainerOpen(
+        atoms,
+        { tabId, reused: false },
+        previousActiveRef.current,
+        t("Tab.NewTab"),
+      ),
   };
 
   const startTrainer = useCallback(
@@ -127,7 +137,7 @@ export function TodayTrainingProvider({
           return;
         } catch {
           // The boards could not be shown: the Start takes back what it did.
-          takeBackTrainerOpen(atoms, opened, before);
+          takeBackTrainerOpen(atoms, opened, before, t("Tab.NewTab"));
         }
       }
       notifications.show({ color: "danger", message: t("Coach.Training.Today.StartFailed") });
@@ -161,6 +171,25 @@ function RepertoireStart({ today, trigger }: { today: TodayTraining; trigger: Re
   );
 }
 
+/**
+ * The compact Start of a due row or a task. Extra props reach the button, so the repertoire Start
+ * can serve as the Train openings popover's trigger.
+ */
+function StartButton({ testId, ...rest }: ComponentPropsWithRef<"button"> & { testId: string }) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      size="compact-xs"
+      variant="light"
+      leftSection={<Play size="0.75rem" strokeWidth={2} aria-hidden />}
+      data-testid={testId}
+      {...rest}
+    >
+      {t("Coach.Training.Today.Start")}
+    </Button>
+  );
+}
+
 /** The Start of a task naming `activity`, on today's card only; nothing on another day. */
 export function TaskStartButton({ activity, title }: { activity: PracticeSurface; title: string }) {
   const { t } = useTranslation();
@@ -170,16 +199,11 @@ export function TaskStartButton({ activity, title }: { activity: PracticeSurface
   // openings does.
   const trainer = trainerOfSurface(activity);
   const button = (
-    <Button
-      size="compact-xs"
-      variant="light"
-      leftSection={<Play size="0.75rem" strokeWidth={2} aria-hidden />}
+    <StartButton
+      testId="training-task-start"
       aria-label={t("Coach.Training.Today.StartTask", { title })}
       onClick={trainer === null ? undefined : () => void today.startTrainer(trainer)}
-      data-testid="training-task-start"
-    >
-      {t("Coach.Training.Today.Start")}
-    </Button>
+    />
   );
   return trainer === null ? <RepertoireStart today={today} trigger={button} /> : button;
 }
@@ -194,9 +218,7 @@ export function TrainingDueRows() {
   const today = useTodayTraining();
   if (!today) return null;
   const { due, discoveryFailed } = today;
-  const repertoires = due.rows.filter(
-    (row) => row.count !== null && row.pauseState !== "all",
-  ).length;
+  const repertoires = dueRepertoireCount(due.rows);
   const incomplete = due.incomplete || discoveryFailed;
   // Decks still being read count as in flight, so no "0 due" shows before they are known.
   const inFlight = today.listingInFlight || due.discoveryPending;
@@ -222,16 +244,7 @@ export function TrainingDueRows() {
           {due.total > 0 && (
             <RepertoireStart
               today={today}
-              trigger={
-                <Button
-                  size="compact-xs"
-                  variant="light"
-                  leftSection={<Play size="0.75rem" strokeWidth={2} aria-hidden />}
-                  data-testid="training-today-repertoire-start"
-                >
-                  {t("Coach.Training.Today.Start")}
-                </Button>
-              }
+              trigger={<StartButton testId="training-today-repertoire-start" />}
             />
           )}
         </Group>
@@ -263,15 +276,10 @@ export function TrainingDueRows() {
               <Text size="sm" style={{ flex: 1 }}>
                 {t("Coach.Training.Today.Lessons", { count: today.lessonsDue ?? 0 })}
               </Text>
-              <Button
-                size="compact-xs"
-                variant="light"
-                leftSection={<Play size="0.75rem" strokeWidth={2} aria-hidden />}
+              <StartButton
+                testId="training-today-lessons-start"
                 onClick={() => void today.startTrainer("lessons")}
-                data-testid="training-today-lessons-start"
-              >
-                {t("Coach.Training.Today.Start")}
-              </Button>
+              />
             </>
           )}
         </Group>

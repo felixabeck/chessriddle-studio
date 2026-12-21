@@ -113,6 +113,13 @@ export async function duePracticeChapterOf(
     return target === "tree" ? undefined : target;
 }
 
+/** The repertoires a due summary names: those read, and not wholly paused. */
+export function dueRepertoireCount(
+    rows: readonly { count: number | null; pauseState?: string }[],
+): number {
+    return rows.filter((row) => row.count !== null && row.pauseState !== "all").length;
+}
+
 /** The due summary line; each count picks its own plural form. */
 export function dueTotalLabel(t: TFunction, positions: number, repertoires: number): string {
     return t("Home.DuePractice.Total", {

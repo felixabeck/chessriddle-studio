@@ -1523,7 +1523,8 @@ pub(crate) fn format_event_line(event: &CalendarEvent, day: Option<&str>) -> Str
     line
 }
 
-/// One task as a line: tick, day, title, minutes, area, material, comment cut to `comment_chars`.
+/// One task as a line: tick, day, title, minutes, area, material, trainer and the minutes logged
+/// toward it (#21), comment cut to `comment_chars`.
 pub(crate) fn format_task_line(task: &TrainingTask, comment_chars: usize) -> String {
     let mut line = format!(
         "[{}] {} {}",

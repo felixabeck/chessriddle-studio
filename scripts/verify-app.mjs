@@ -12232,6 +12232,36 @@ function assertStoredPracticeSession(profileDirectory, cards) {
   }
 }
 
+/**
+ * Reads the notebook of the closed application's profile after the timed run (#21). The run's end
+ * awaits the training log's pass, which opens the notebook: it is at schema 20 with automatic
+ * logging switched on, and the run, far below 2 active minutes, left no entry and no ledger row.
+ */
+function assertTrainingLogAfterShortSession(profileDirectory) {
+  const path = join(profileDirectory, ".local/share/com.chessriddle.studio/coach/notebook.db3");
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    const { user_version: version } = database.prepare("PRAGMA user_version").get();
+    if (version !== 20) throw new Error(`notebook schema ${version}, expected 20`);
+    const since = database
+      .prepare("SELECT Value FROM NotebookMeta WHERE Key = 'auto_log_since'")
+      .get();
+    if (!since || !/^[0-9]+$/.test(since.Value)) {
+      throw new Error(`automatic logging is not on: ${JSON.stringify(since)}`);
+    }
+    const { entries } = database
+      .prepare("SELECT COUNT(*) AS entries FROM TrainingSessionNotes WHERE Source IS NOT NULL")
+      .get();
+    const { logged } = database.prepare("SELECT COUNT(*) AS logged FROM AutoLoggedSessions").get();
+    if (entries !== 0 || logged !== 0) {
+      throw new Error(`a short run was logged: ${entries} entries, ${logged} ledger rows`);
+    }
+    console.log(`  .. notebook schema ${version}, logging on since ${since.Value}, nothing logged`);
+  } finally {
+    database.close();
+  }
+}
+
 async function verifyTimedRun(
   profileDirectory,
   screenshotDirectory,
@@ -12514,6 +12544,10 @@ async function verifyTimedRun(
             if (!finished) throw new Error("TR7 run did not finish");
             assertStoredPracticeSession(profileDirectory, [...italianCards, ...queensCards]);
           },
+        );
+        await tr(
+          "TR9 the session's end ran the training log's pass: notebook at schema 20, logging on, a run under 2 active minutes not logged (#21)",
+          () => assertTrainingLogAfterShortSession(profileDirectory),
         );
       }
     } finally {

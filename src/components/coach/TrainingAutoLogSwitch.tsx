@@ -28,6 +28,8 @@ export function TrainingAutoLogSwitch({
   // The newest read or save owns the shown value; the newest save owns `saving`.
   const valueTokenRef = useRef(0);
   const saveTokenRef = useRef(0);
+  // Whether a save is out: a read started meanwhile leaves that save's failure message alone.
+  const savePendingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -51,12 +53,13 @@ export function TrainingAutoLogSwitch({
 
   useEffect(() => {
     const token = ++valueTokenRef.current;
+    const startedDuringSave = savePendingRef.current;
     tauri
       .notebookGetAutoLog()
       .then((value) => {
         if (!mountedRef.current || valueTokenRef.current !== token) return;
         setOn(value);
-        setError(null);
+        setError((previous) => (startedDuringSave && previous?.kind === "save" ? previous : null));
       })
       .catch((caught: unknown) => {
         if (mountedRef.current && valueTokenRef.current === token) fail("read", caught);
@@ -67,18 +70,26 @@ export function TrainingAutoLogSwitch({
     const token = ++valueTokenRef.current;
     const saveToken = ++saveTokenRef.current;
     const before = on;
+    savePendingRef.current = true;
     setOn(next);
     setSaving(true);
     setError(null);
     try {
       const saved = await tauri.notebookSetAutoLog(next);
-      if (mountedRef.current && valueTokenRef.current === token) setOn(saved);
+      if (mountedRef.current && valueTokenRef.current === token) {
+        setOn(saved);
+        setError(null);
+      }
     } catch (caught) {
       if (!mountedRef.current) return;
+      // A newer read or save owns the shown value; the failure is still said.
       if (valueTokenRef.current === token) setOn(before);
       fail("save", caught);
     } finally {
-      if (mountedRef.current && saveTokenRef.current === saveToken) setSaving(false);
+      if (saveTokenRef.current === saveToken) {
+        savePendingRef.current = false;
+        if (mountedRef.current) setSaving(false);
+      }
     }
   };
 
