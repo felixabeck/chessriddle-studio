@@ -35821,7 +35821,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### rust-windows-test "Build Rust tests" hits its 20-minute limit on a slow hosted runner
 
-* **ID:** f-20261221-05 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261221-05 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** b6991cce-9e8d-42a9-a5e9-c759900a86e4
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), 2026-12-21, drain `ci:remote:check` before pushing f-20261220-08
@@ -35830,3 +35830,6 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** "The action 'Build Rust tests' has timed out after 20 minutes" with a full cache match (`v0-rust-rust-windows-test-Windows_NT-x64-168d8238-19d48b97`). The pushed commit changes only CSS, snapshots and the changelog. The same step took 13 min 45 s on 50738156412 (10f859f7a) and 13 min 37 s on 50731683841 (2aeffbf3f). So a hosted runner about 1.5 times slower turns `Test` red whatever the push changes, and `ci:remote:check` then refuses every push until a later run is green.
 * **Next step:** check the step's duration over recent runs. If this is a single slow runner, close the finding once the next `rust-windows-test` is green. If it recurs, raise the step limit with a measured margin, as the finding "rust-windows-test runs into nextest's 23-minute global timeout" did for the test step, or cut the build time.
 * **Proof:** `rust-windows-test` green on the next `Test` runs, or a measured limit change.
+* **Handled:** 2026-12-21, drain session 8396825a-ef4b-4277-9a69-198f68b90b1b, commit 5a66e715f. Measured the step over the last 40 Test runs: 548 s to 1125 s on green runs (median about 790 s); run 50738703415 attempt 1 crossed 1200 s and its rerun took 1067 s. The bound sat inside the normal spread, so this was not a one-off runner. "Build Rust tests" now has 30 minutes and the job 92 (install 12 + build 30 + tests 36 = 78, same 14-minute slack), with the parity checker constants and its fixtures moved together (d-20261221-09). Proof: `node scripts/check-tool-version-parity.mjs` OK, its tests 183/183; Grok lenses review-correctness and review-root-cause APPROVED.
+* **Rejected:** closing as a single slow runner (the limit lies inside the measured spread); cutting build time first (the step already runs on a full cache hit).
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1073064746462b861d967b27dff28e6d08a976898b2b36bceab41babae7dd239","header_sha256":"b6fda725800a77cd5efb0c6fe2c5e13819ec17e54a1205a23cde2c69ccdcc75d","header_status":"handled","input_sha256":"67c26bd0e1d87c6a096d5e1f87834db6782e1f372b8e388f5ec02abad0651b29","kind":"mutation-receipt","operation":"b1eb32fc497a9fe99fcc9ffa7d4bfffddb5d189121990c59c16c5d4605b42c7d","options":{"section":null},"request_id_sha256":null,"results":["f-20261221-05"],"target":"f-20261221-05","v":1} -->
