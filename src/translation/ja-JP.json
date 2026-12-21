@@ -1700,6 +1700,7 @@
     "Coach.Training.Validation.TextTooLong": "メモが長すぎます。",
     "Coach.Training.Validation.TooManyAreas": "分野は最大 {{max}} 個です。",
     "Coach.Training.Validation.WholeNumber": "時間（分）は整数で入力してください。",
+    "Coach.Training.Week.DoneTaskCount_other": "完了したタスク {{count}} 件",
     "Coach.Training.Week.EmptyNotes": "この週に記録されたセッションはありません。",
     "Coach.Training.Week.Minutes": "{{minutes}} 分",
     "Coach.Training.Week.Next": "次の週",

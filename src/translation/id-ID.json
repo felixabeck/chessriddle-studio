@@ -1700,6 +1700,7 @@
     "Coach.Training.Validation.TextTooLong": "Catatan terlalu panjang.",
     "Coach.Training.Validation.TooManyAreas": "Paling banyak {{max}} bidang.",
     "Coach.Training.Validation.WholeNumber": "Masukkan jumlah menit dalam bilangan bulat.",
+    "Coach.Training.Week.DoneTaskCount_other": "{{count}} tugas selesai",
     "Coach.Training.Week.EmptyNotes": "Tidak ada sesi yang dicatat minggu ini.",
     "Coach.Training.Week.Minutes": "{{minutes}} mnt",
     "Coach.Training.Week.Next": "Minggu berikutnya",

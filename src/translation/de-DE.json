@@ -1768,6 +1768,8 @@
     "Coach.Training.Validation.TextTooLong": "Die Notiz ist zu lang.",
     "Coach.Training.Validation.TooManyAreas": "Höchstens {{max}} Bereiche.",
     "Coach.Training.Validation.WholeNumber": "Gib ganze Minuten ein.",
+    "Coach.Training.Week.DoneTaskCount_one": "{{count}} Aufgabe erledigt",
+    "Coach.Training.Week.DoneTaskCount_other": "{{count}} Aufgaben erledigt",
     "Coach.Training.Week.EmptyNotes": "In dieser Woche wurden noch keine Einheiten eingetragen.",
     "Coach.Training.Week.Minutes": "{{minutes}} Min.",
     "Coach.Training.Week.Next": "Nächste Woche",

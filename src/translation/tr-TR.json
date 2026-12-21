@@ -1768,6 +1768,8 @@
     "Coach.Training.Validation.TextTooLong": "Not çok uzun.",
     "Coach.Training.Validation.TooManyAreas": "En fazla {{max}} alan.",
     "Coach.Training.Validation.WholeNumber": "Tam dakika girin.",
+    "Coach.Training.Week.DoneTaskCount_one": "{{count}} görev tamamlandı",
+    "Coach.Training.Week.DoneTaskCount_other": "{{count}} görev tamamlandı",
     "Coach.Training.Week.EmptyNotes": "Bu haftada kayıtlı çalışma yok.",
     "Coach.Training.Week.Minutes": "{{minutes}} dk",
     "Coach.Training.Week.Next": "Sonraki hafta",

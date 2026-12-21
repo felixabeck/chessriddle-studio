@@ -10585,7 +10585,7 @@ async function verifyTrainingThisWeekView(session) {
         hasReference: !!el.querySelector('[data-reference]'),
       }));
     return {
-      sessionCountText: document.querySelector('[data-testid="training-week-session-count"]')?.innerText ?? "",
+      sessionCountText: document.querySelector('[data-testid="training-week-counts"]')?.innerText ?? "",
       areaRows,
       withoutAreaText: document.querySelector('[data-testid="training-week-without-area"]')?.innerText ?? "",
       totalText: document.querySelector('[data-testid="training-week-total"]')?.innerText ?? "",

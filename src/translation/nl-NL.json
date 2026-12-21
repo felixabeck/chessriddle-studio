@@ -1768,6 +1768,8 @@
     "Coach.Training.Validation.TextTooLong": "De notitie is te lang.",
     "Coach.Training.Validation.TooManyAreas": "Hoogstens {{max}} gebieden.",
     "Coach.Training.Validation.WholeNumber": "Voer hele minuten in.",
+    "Coach.Training.Week.DoneTaskCount_one": "{{count}} taak gedaan",
+    "Coach.Training.Week.DoneTaskCount_other": "{{count}} taken gedaan",
     "Coach.Training.Week.EmptyNotes": "Geen sessies vastgelegd in deze week.",
     "Coach.Training.Week.Minutes": "{{minutes}} min",
     "Coach.Training.Week.Next": "Volgende week",

@@ -156,6 +156,7 @@ beforeEach(() => {
     withoutAreaMinutes: 0,
     totalMinutes: 45,
     sessionCount: 1,
+    doneTaskCount: 0,
   });
   mocks.notebookListSessionNotes.mockResolvedValue({ notes: [], total: 0 });
   mocks.notebookListMaterials.mockResolvedValue({

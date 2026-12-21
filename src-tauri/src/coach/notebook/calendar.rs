@@ -1723,8 +1723,9 @@ pub(crate) async fn notebook_export_calendar(
 mod tests {
     use super::*;
     use crate::coach::notebook::{
-        tests::test_store, CreateTrainingMaterialInput, SaveTrainingAreaInput,
-        SaveTrainingPlanInput, TrainingMinutesSummaryQuery, NOTEBOOK_FILE_NAME,
+        tests::test_store, CreateTrainingMaterialInput, CreateTrainingSessionNoteInput,
+        SaveTrainingAreaInput, SaveTrainingPlanInput, TrainingMinutesSummaryQuery,
+        NOTEBOOK_FILE_NAME,
     };
 
     fn task(date: &str, title: &str, minutes: Option<u32>) -> CreateTrainingTasksInput {
@@ -1778,7 +1779,8 @@ mod tests {
         parse_calendar_date(raw).unwrap()
     }
 
-    async fn minutes(store: &Arc<NotebookStore>, start: &str, end: &str) -> (u32, u32, u32) {
+    /// Total and without-area minutes, then the session and ticked-task counts.
+    async fn minutes(store: &Arc<NotebookStore>, start: &str, end: &str) -> (u32, u32, u32, u32) {
         let s = store
             .training_minutes_summary(TrainingMinutesSummaryQuery {
                 start_date: start.into(),
@@ -1786,7 +1788,12 @@ mod tests {
             })
             .await
             .unwrap();
-        (s.total_minutes, s.without_area_minutes, s.session_count)
+        (
+            s.total_minutes,
+            s.without_area_minutes,
+            s.session_count,
+            s.done_task_count,
+        )
     }
 
     async fn plan_with_area(store: &Arc<NotebookStore>, names: &[&str]) -> Vec<String> {
@@ -1827,7 +1834,10 @@ mod tests {
             .await
             .unwrap()
             .remove(0);
-        assert_eq!(minutes(&store, "2026-12-07", "2026-12-13").await, (0, 0, 0));
+        assert_eq!(
+            minutes(&store, "2026-12-07", "2026-12-13").await,
+            (0, 0, 0, 0)
+        );
 
         let ticked = store.set_task_done(a.id.clone(), true).await.unwrap();
         assert!(ticked.done);
@@ -1835,11 +1845,63 @@ mod tests {
         store.set_task_done(b.id.clone(), true).await.unwrap();
         assert_eq!(
             minutes(&store, "2026-12-07", "2026-12-13").await,
-            (30, 30, 1)
+            (30, 30, 0, 1)
         );
 
+        // A logged session beside the ticked task counts as a session, the task stays a task.
+        let note = store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-12-09".into(),
+                minutes: 20,
+                area_id: None,
+                material_id: None,
+                text: "Endgame drill".into(),
+                task_id: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            minutes(&store, "2026-12-07", "2026-12-13").await,
+            (50, 50, 1, 1)
+        );
+        store.delete_session_note(note.id).await.unwrap();
+
+        // A session attached to the ticked task replaces it: one session, no task, its minutes.
+        let attached = store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-12-07".into(),
+                minutes: 25,
+                area_id: None,
+                material_id: None,
+                text: "Tactics set".into(),
+                task_id: Some(a.id.clone()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            minutes(&store, "2026-12-07", "2026-12-13").await,
+            (25, 25, 1, 0)
+        );
+        store.delete_session_note(attached.id).await.unwrap();
+
+        // A ticked task outside the range is not counted.
+        let later = store
+            .create_tasks(task("2026-12-14", "Later", Some(15)))
+            .await
+            .unwrap()
+            .remove(0);
+        store.set_task_done(later.id.clone(), true).await.unwrap();
+        assert_eq!(
+            minutes(&store, "2026-12-07", "2026-12-13").await,
+            (30, 30, 0, 1)
+        );
+        store.set_task_done(later.id, false).await.unwrap();
+
         store.set_task_done(a.id.clone(), false).await.unwrap();
-        assert_eq!(minutes(&store, "2026-12-07", "2026-12-13").await, (0, 0, 0));
+        assert_eq!(
+            minutes(&store, "2026-12-07", "2026-12-13").await,
+            (0, 0, 0, 0)
+        );
 
         // The Coach's "nearest logged day" sees ticked tasks too.
         store.set_task_done(a.id, true).await.unwrap();
@@ -1878,7 +1940,7 @@ mod tests {
         store.set_task_done(created.id.clone(), true).await.unwrap();
         assert_eq!(
             minutes(&store, "2026-12-07", "2026-12-07").await,
-            (45, 0, 1)
+            (45, 0, 0, 1)
         );
 
         // Keep only "Endgames": the task's area is cleared, its minutes have no area now.
@@ -1912,7 +1974,7 @@ mod tests {
         assert_eq!(range.tasks[0].material_id, None);
         assert_eq!(
             minutes(&store, "2026-12-07", "2026-12-07").await,
-            (45, 45, 1)
+            (45, 45, 0, 1)
         );
     }
 

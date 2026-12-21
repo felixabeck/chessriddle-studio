@@ -177,6 +177,7 @@ describe("computeMonthlyAreaTarget & buildTrainingFactsBlock", () => {
                 withoutAreaMinutes: 30,
                 totalMinutes: 680,
                 sessionCount: 12,
+                doneTaskCount: 0,
             },
             areas: [
                 { id: "a1", name: "Tactics", weeklyTargetMinutes: 120, sortOrder: 0 },

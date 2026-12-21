@@ -222,6 +222,7 @@ describe("Training calendar view", () => {
       withoutAreaMinutes: 0,
       totalMinutes: 0,
       sessionCount: 0,
+      doneTaskCount: 0,
     });
     mocks.notebookListSessionNotes.mockResolvedValue({ notes: [], total: 0 });
     mocks.notebookGetAutoLog.mockResolvedValue(true);

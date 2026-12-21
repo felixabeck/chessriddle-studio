@@ -2826,6 +2826,7 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
                     withoutAreaMinutes: 25,
                     totalMinutes: 190,
                     sessionCount: 3,
+                    doneTaskCount: 2,
                 },
             },
             notebook_list_session_notes: {
@@ -3202,6 +3203,7 @@ test("Coach Training Reviews view, offer line, weekly review and monthly review"
                     withoutAreaMinutes: 15,
                     totalMinutes: 215,
                     sessionCount: 5,
+                    doneTaskCount: 0,
                 },
             },
             review_cache_query_reviewed_window: {

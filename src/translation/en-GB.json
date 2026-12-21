@@ -1768,6 +1768,8 @@
     "Coach.Training.Validation.TextTooLong": "Note is too long.",
     "Coach.Training.Validation.TooManyAreas": "At most {{max}} areas.",
     "Coach.Training.Validation.WholeNumber": "Enter whole minutes.",
+    "Coach.Training.Week.DoneTaskCount_one": "{{count}} task done",
+    "Coach.Training.Week.DoneTaskCount_other": "{{count}} tasks done",
     "Coach.Training.Week.EmptyNotes": "No sessions logged in this week.",
     "Coach.Training.Week.Minutes": "{{minutes}} min",
     "Coach.Training.Week.Next": "Next week",

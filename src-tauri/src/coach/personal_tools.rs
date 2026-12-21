@@ -2498,7 +2498,7 @@ impl PersonalTools {
 
         // Step 8, R3.5: an empty period says whether the player logged anything before or after
         // it, so that "nothing in this period" is not read as "nothing at all".
-        let history_line = if summary.session_count == 0 {
+        let history_line = if summary.session_count == 0 && summary.done_task_count == 0 {
             match self
                 .notebook
                 .session_dates_around(&args.start_date, &args.end_date)
@@ -2519,8 +2519,12 @@ impl PersonalTools {
 
         let mut lines = Vec::new();
         lines.push(format!(
-            "Period: {} to {} — {} minutes logged across {} session(s) and ticked task(s).",
-            args.start_date, args.end_date, summary.total_minutes, summary.session_count
+            "Period: {} to {} — {} minutes logged across {} session(s) and {} ticked task(s).",
+            args.start_date,
+            args.end_date,
+            summary.total_minutes,
+            summary.session_count,
+            summary.done_task_count
         ));
         lines.extend(history_line);
         if plan_read_failed {

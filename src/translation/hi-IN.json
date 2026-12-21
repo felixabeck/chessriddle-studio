@@ -1768,6 +1768,8 @@
     "Coach.Training.Validation.TextTooLong": "नोट बहुत लंबा है।",
     "Coach.Training.Validation.TooManyAreas": "अधिकतम {{max}} क्षेत्र।",
     "Coach.Training.Validation.WholeNumber": "पूरे मिनट लिखें।",
+    "Coach.Training.Week.DoneTaskCount_one": "{{count}} काम पूरा",
+    "Coach.Training.Week.DoneTaskCount_other": "{{count}} काम पूरे",
     "Coach.Training.Week.EmptyNotes": "इस सप्ताह कोई सत्र दर्ज नहीं।",
     "Coach.Training.Week.Minutes": "{{minutes}} मिनट",
     "Coach.Training.Week.Next": "अगला सप्ताह",

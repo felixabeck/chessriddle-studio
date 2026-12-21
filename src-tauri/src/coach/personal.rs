@@ -3148,7 +3148,7 @@ pub(crate) mod tests {
         .await
         .unwrap();
         assert!(briefing.contains("N0 (updated 2023-11-"), "{briefing}");
-        assert!(briefing.contains("Last 28 days: 0 min logged in 0 sessions."));
+        assert!(briefing.contains("Last 28 days: 0 min logged in 0 sessions and 0 ticked tasks."));
     }
 
     pub(crate) fn base_request(question: &str) -> PersonalTurnRequest {
@@ -11018,7 +11018,7 @@ pub(crate) mod tests {
             user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).to_owned();
         assert!(message.contains("Today: 2026-12-01"));
         assert!(
-            message.contains("Last 28 days: 45 min logged in 1 sessions."),
+            message.contains("Last 28 days: 45 min logged in 1 sessions and 0 ticked tasks."),
             "{message}"
         );
         assert!(
@@ -13698,9 +13698,11 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             assert!(
-                out.contains("30 minutes logged across 1 session(s) and ticked task(s)"),
+                out.contains("30 minutes logged across 0 session(s) and 1 ticked task(s)"),
                 "{out}"
             );
+            // A ticked task is logged training: the empty-period history line stays out.
+            assert!(!out.contains("No training"), "{out}");
             assert!(
                 out.contains("- [x] 2026-12-08 Endgame drill · 30 min: Lucena twice"),
                 "{out}"

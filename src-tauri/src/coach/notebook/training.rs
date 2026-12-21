@@ -316,7 +316,11 @@ pub(crate) struct TrainingMinutesSummary {
     pub(crate) by_area: Vec<TrainingAreaMinutes>,
     pub(crate) without_area_minutes: u32,
     pub(crate) total_minutes: u32,
+    /// Session notes in the range; finished tasks are counted apart, so a week with only a
+    /// ticked task never reads as "1 session" beside an empty session list.
     pub(crate) session_count: u32,
+    /// Ticked tasks with minutes in the range, which count toward the minutes like a session.
+    pub(crate) done_task_count: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1001,10 +1005,24 @@ impl NotebookStore {
             "training_minutes_summary",
             move |open, _max_entries, cancel| {
                 let conn = &open.connection;
-                let (total_minutes, session_count): (i64, i64) = conn.query_row(
-                    "SELECT COALESCE(SUM(Minutes), 0), COUNT(*) \
+                let total_minutes: i64 = conn.query_row(
+                    "SELECT COALESCE(SUM(Minutes), 0) \
                      FROM TrainingLoggedMinutes \
                      WHERE Date >= ?1 AND Date <= ?2",
+                    params![&start_date, &end_date],
+                    |row| row.get(0),
+                )?;
+                // The same rows as TrainingLoggedMinutes (auto_log.rs), counted by where they come
+                // from: a ticked task counts only while no session note is attached to it.
+                let (session_count, done_task_count): (i64, i64) = conn.query_row(
+                    "SELECT \
+                       (SELECT COUNT(*) FROM TrainingSessionNotes \
+                        WHERE Date >= ?1 AND Date <= ?2), \
+                       (SELECT COUNT(*) FROM TrainingTasks t \
+                        WHERE t.Done = 1 AND t.Minutes IS NOT NULL \
+                        AND t.Date >= ?1 AND t.Date <= ?2 \
+                        AND NOT EXISTS \
+                          (SELECT 1 FROM TrainingSessionNotes n WHERE n.TaskId = t.Id))",
                     params![&start_date, &end_date],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
@@ -1045,6 +1063,7 @@ impl NotebookStore {
                         .unwrap_or(u32::MAX),
                     total_minutes: u32::try_from(total_minutes.max(0)).unwrap_or(u32::MAX),
                     session_count: u32::try_from(session_count.max(0)).unwrap_or(u32::MAX),
+                    done_task_count: u32::try_from(done_task_count.max(0)).unwrap_or(u32::MAX),
                 })
             },
         )

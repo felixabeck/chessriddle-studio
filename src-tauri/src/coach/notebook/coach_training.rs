@@ -676,6 +676,14 @@ pub(crate) enum CoachPlanWrite {
     Patch(CoachPlanPatch),
 }
 
+/// A plan the Coach wrote, and the names of the areas the write removed (their links on tasks,
+/// sessions and materials are cleared with them).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CoachPlanWritten {
+    pub(crate) plan: TrainingPlan,
+    pub(crate) removed_areas: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CoachPlanPatch {
     pub(crate) goal: Option<String>,
@@ -1445,18 +1453,23 @@ impl NotebookStore {
         turn_id: String,
         write: CoachPlanWrite,
         player_agreed: bool,
-    ) -> Result<CoachTrainingOutcome<TrainingPlan>, NotebookError> {
+    ) -> Result<CoachTrainingOutcome<CoachPlanWritten>, NotebookError> {
         self.coach_training_write("coach_write_plan", turn_id, move |tx, log, cancel| {
             let current = fetch_training_plan(tx, cancel)?;
+            let areas_before: Vec<(String, String)> = current
+                .iter()
+                .flat_map(|plan| plan.areas.iter())
+                .map(|area| (area.id.clone(), area.name.clone()))
+                .collect();
             let previous = snapshot_plan(tx)?;
             let writer = writer_of(tx, OwnedTable::Plan, PLAN_ENTRY_ID)?;
             let input = match (write, current) {
                 (CoachPlanWrite::Create(input), None) => input,
-                (CoachPlanWrite::Create(input), Some(_)) => {
+                (CoachPlanWrite::Create(input), Some(plan)) => {
                     if writer == Some(NotebookEntryWriter::User) && !player_agreed {
                         return Ok(Err(CoachTrainingRefusal::PlanExists));
                     }
-                    input
+                    with_kept_area_ids(input, &plan)
                 }
                 (CoachPlanWrite::Patch(_), None) => return Ok(Err(CoachTrainingRefusal::NoPlan)),
                 (CoachPlanWrite::Patch(patch), Some(plan)) => {
@@ -1501,9 +1514,20 @@ impl NotebookStore {
                 &change_id,
                 previous.is_none(),
             )?;
-            let item = fetch_training_plan(tx, cancel)?
+            let plan = fetch_training_plan(tx, cancel)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
-            Ok(Ok(CoachTrainingDone { item, change_id }))
+            let removed_areas = areas_before
+                .into_iter()
+                .filter(|(id, _)| !plan.areas.iter().any(|area| &area.id == id))
+                .map(|(_, name)| name)
+                .collect();
+            Ok(Ok(CoachTrainingDone {
+                item: CoachPlanWritten {
+                    plan,
+                    removed_areas,
+                },
+                change_id,
+            }))
         })
         .await
     }
@@ -1740,6 +1764,31 @@ fn resolve_question(
         .iter()
         .find(|q| q.trim().to_lowercase() == lower)
         .map(|q| QuestionAt::Plan(q.clone()))
+}
+
+/// A whole plan written over `plan` keeps the id of every area it names again (by name, case
+/// ignored), so the tasks, sessions and materials of that area stay linked to it; only the areas
+/// it leaves out are removed.
+fn with_kept_area_ids(
+    mut input: SaveTrainingPlanInput,
+    plan: &TrainingPlan,
+) -> SaveTrainingPlanInput {
+    let mut taken = HashSet::new();
+    for area in &mut input.areas {
+        if area.id.is_some() {
+            continue;
+        }
+        let lower = area.name.trim().to_lowercase();
+        if let Some(existing) = plan
+            .areas
+            .iter()
+            .find(|a| a.name.trim().to_lowercase() == lower && !taken.contains(&a.id))
+        {
+            taken.insert(existing.id.clone());
+            area.id = Some(existing.id.clone());
+        }
+    }
+    input
 }
 
 /// The whole plan a patch makes of `plan`; `None` when a named area does not exist.
@@ -2404,7 +2453,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let tactics = created.item.areas[0].id.clone();
+        let tactics = created.item.plan.areas[0].id.clone();
         let patched = store
             .coach_write_plan(
                 "turn-3".into(),
@@ -2422,8 +2471,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(patched.item.areas.len(), 1);
-        assert_eq!(patched.item.areas[0].weekly_target_minutes, Some(90));
+        assert_eq!(patched.item.plan.areas.len(), 1);
+        assert_eq!(patched.item.plan.areas[0].weekly_target_minutes, Some(90));
         store.undo_coach_change(patched.change_id).await.unwrap();
         let plan = store.get_training_plan().await.unwrap().plan.unwrap();
         assert_eq!(plan.areas.len(), 2);
@@ -2869,7 +2918,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let area = created.item.areas[0].id.clone();
+        let area = created.item.plan.areas[0].id.clone();
         let task = player_task(&store, "Puzzles").await;
         store
             .update_task(
@@ -3178,7 +3227,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(patched.item.areas.len(), 3);
+        assert_eq!(patched.item.plan.areas.len(), 3);
         store.undo_coach_change(patched.change_id).await.unwrap();
         let plan = store.get_training_plan().await.unwrap().plan.unwrap();
         assert_eq!(plan.goal, "Goal");

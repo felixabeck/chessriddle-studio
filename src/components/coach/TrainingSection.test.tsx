@@ -255,6 +255,7 @@ function makeMinutesSummary(
     withoutAreaMinutes: 0,
     totalMinutes: 0,
     sessionCount: 0,
+    doneTaskCount: 0,
     ...overrides,
   };
 }
@@ -1673,6 +1674,7 @@ describe("TrainingSection", () => {
         withoutAreaMinutes: 45,
         totalMinutes: 255,
         sessionCount: 4,
+        doneTaskCount: 0,
       }),
     );
     mocks.notebookListSessionNotes.mockResolvedValue(
@@ -1690,9 +1692,9 @@ describe("TrainingSection", () => {
     expect(container.querySelector('[data-testid="training-week-range"]')?.textContent).toBe(
       formatCalendarDateRange("2026-11-23", "2026-11-29", undefined),
     );
-    expect(
-      container.querySelector('[data-testid="training-week-session-count"]')?.textContent,
-    ).toContain('Coach.Training.Week.SessionCount:{"count":4}');
+    expect(container.querySelector('[data-testid="training-week-counts"]')?.textContent).toContain(
+      'Coach.Training.Week.SessionCount:{"count":4}',
+    );
 
     // 1. Targeted area: track, reference tick at 90/120 = 75%, neutral fill at 60/120 = 50%
     const targetRow = container.querySelector('[data-testid="training-week-area-a-target"]')!;
@@ -1740,6 +1742,53 @@ describe("TrainingSection", () => {
     expect(totalFill.style.width).toBe("100%");
     const totalRef = totalRow.querySelector<HTMLElement>("[data-reference]")!;
     expect(Number.parseFloat(totalRef.style.left)).toBeCloseTo((200 / 255) * 100, 3);
+  });
+
+  test("This week counts a ticked task apart from sessions, beside an empty session list", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 30, withoutAreaMinutes: 30, doneTaskCount: 1 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(makeSessionNotesResult());
+
+    await renderTraining("week");
+
+    expect(container.querySelector('[data-testid="training-week-counts"]')?.textContent).toBe(
+      'Coach.Training.Week.SessionCount:{"count":0} · Coach.Training.Week.DoneTaskCount:{"count":1}',
+    );
+    expect(container.querySelector('[data-testid="training-week-empty-notes"]')).not.toBeNull();
+  });
+
+  test("This week shows both counts when sessions and ticked tasks were logged", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 75, sessionCount: 2, doneTaskCount: 3 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({ notes: [makeSessionNote()], total: 2 }),
+    );
+
+    await renderTraining("week");
+
+    expect(container.querySelector('[data-testid="training-week-counts"]')?.textContent).toBe(
+      'Coach.Training.Week.SessionCount:{"count":2} · Coach.Training.Week.DoneTaskCount:{"count":3}',
+    );
+  });
+
+  test("This week shows only the session count while no task is ticked", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 45, sessionCount: 1 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({ notes: [makeSessionNote()], total: 1 }),
+    );
+
+    await renderTraining("week");
+
+    expect(container.querySelector('[data-testid="training-week-counts"]')?.textContent).toBe(
+      'Coach.Training.Week.SessionCount:{"count":1}',
+    );
   });
 
   test("This week target of 0 with 0 minutes draws neither fill nor tick, and empty week shows one sentence", async () => {
@@ -2825,6 +2874,7 @@ describe("TrainingSection", () => {
       withoutAreaMinutes: 0,
       totalMinutes: 45,
       sessionCount: 1,
+      doneTaskCount: 0,
     });
     mocks.notebookListSessionNotes.mockResolvedValue({ notes: [note], total: 1 });
     mocks.notebookDeleteSessionNote.mockResolvedValue(undefined);

@@ -1768,6 +1768,8 @@
     "Coach.Training.Validation.TextTooLong": "Notatet er for langt.",
     "Coach.Training.Validation.TooManyAreas": "Høyst {{max}} områder.",
     "Coach.Training.Validation.WholeNumber": "Skriv hele minutter.",
+    "Coach.Training.Week.DoneTaskCount_one": "{{count}} oppgave gjort",
+    "Coach.Training.Week.DoneTaskCount_other": "{{count}} oppgaver gjort",
     "Coach.Training.Week.EmptyNotes": "Ingen økter loggført denne uken.",
     "Coach.Training.Week.Minutes": "{{minutes}} min",
     "Coach.Training.Week.Next": "Neste uke",

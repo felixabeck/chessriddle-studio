@@ -1954,6 +1954,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 withoutAreaMinutes: 0,
                 totalMinutes: 0,
                 sessionCount: 0,
+                doneTaskCount: 0,
             },
         },
         notebook_list_calendar: {

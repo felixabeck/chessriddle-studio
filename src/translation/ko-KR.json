@@ -1700,6 +1700,7 @@
     "Coach.Training.Validation.TextTooLong": "메모가 너무 깁니다.",
     "Coach.Training.Validation.TooManyAreas": "최대 {{max}}개 영역까지 추가할 수 있습니다.",
     "Coach.Training.Validation.WholeNumber": "정수 분을 입력하세요.",
+    "Coach.Training.Week.DoneTaskCount_other": "완료한 할 일 {{count}}개",
     "Coach.Training.Week.EmptyNotes": "이번 주에 기록된 훈련이 없습니다.",
     "Coach.Training.Week.Minutes": "{{minutes}}분",
     "Coach.Training.Week.Next": "다음 주",

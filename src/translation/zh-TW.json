@@ -1700,6 +1700,7 @@
     "Coach.Training.Validation.TextTooLong": "備註過長。",
     "Coach.Training.Validation.TooManyAreas": "最多 {{max}} 個領域。",
     "Coach.Training.Validation.WholeNumber": "請輸入整數分鐘。",
+    "Coach.Training.Week.DoneTaskCount_other": "已完成 {{count}} 項任務",
     "Coach.Training.Week.EmptyNotes": "本週尚無訓練記錄。",
     "Coach.Training.Week.Minutes": "{{minutes}} 分鐘",
     "Coach.Training.Week.Next": "下一週",

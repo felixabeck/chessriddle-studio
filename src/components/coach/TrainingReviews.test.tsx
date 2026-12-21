@@ -194,6 +194,7 @@ beforeEach(() => {
     withoutAreaMinutes: 15,
     totalMinutes: 165,
     sessionCount: 4,
+    doneTaskCount: 0,
   } satisfies TrainingMinutesSummary);
   mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({
     rows: [makeReviewedRow(2, 4)],
@@ -303,6 +304,7 @@ describe("TrainingReviewDialog", () => {
         withoutAreaMinutes: 0,
         totalMinutes: 150,
         sessionCount: 3,
+        doneTaskCount: 0,
       });
     });
     await flush();
@@ -935,6 +937,7 @@ describe("TrainingReviewDialog", () => {
       withoutAreaMinutes: 0,
       totalMinutes: 0,
       sessionCount: 0,
+      doneTaskCount: 0,
     });
     mocks.reviewCacheQueryReviewedWindow.mockResolvedValueOnce({ rows: [], cut: false });
     mocks.notebookGameNoteFactsSummary.mockResolvedValueOnce({
@@ -1061,6 +1064,7 @@ describe("TrainingReviewDialog", () => {
         withoutAreaMinutes: 0,
         totalMinutes: 45,
         sessionCount: 1,
+        doneTaskCount: 0,
       });
     mocks.reviewCacheQueryReviewedWindow
       .mockReturnValueOnce(oldGames.promise)
@@ -1114,6 +1118,7 @@ describe("TrainingReviewDialog", () => {
         withoutAreaMinutes: 0,
         totalMinutes: 999,
         sessionCount: 99,
+        doneTaskCount: 0,
       });
       oldGames.resolve({ rows: [makeReviewedRow(9, 9)], cut: true });
       oldNotes.resolve({
@@ -1267,6 +1272,7 @@ describe("TrainingReviewsView", () => {
       withoutAreaMinutes: 0,
       totalMinutes: 0,
       sessionCount: 0,
+      doneTaskCount: 0,
     });
     mocks.reviewCacheQueryReviewedWindow.mockResolvedValueOnce({ rows: [], cut: false });
     mocks.notebookGameNoteFactsSummary.mockResolvedValueOnce({
@@ -1389,6 +1395,7 @@ describe("TrainingReviewsView", () => {
       withoutAreaMinutes: 0,
       totalMinutes: 0,
       sessionCount: 0,
+      doneTaskCount: 0,
     });
     mocks.notebookFillTrainingReviewFacts.mockRejectedValueOnce(new Error("busy"));
     mocks.notebookListTrainingReviews.mockResolvedValueOnce({

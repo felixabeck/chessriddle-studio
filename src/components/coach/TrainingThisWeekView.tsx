@@ -312,9 +312,13 @@ export function TrainingThisWeekView({
                   size="xs"
                   c="dimmed"
                   className={classes.tabular}
-                  data-testid="training-week-session-count"
+                  data-testid="training-week-counts"
                 >
                   {t("Coach.Training.Week.SessionCount", { count: summary.sessionCount })}
+                  {/* Ticked tasks add minutes but are not sessions, so they are counted apart
+                      and the count never contradicts an empty session list (2026-12-21). */}
+                  {summary.doneTaskCount > 0 &&
+                    ` · ${t("Coach.Training.Week.DoneTaskCount", { count: summary.doneTaskCount })}`}
                 </Text>
               </div>
 

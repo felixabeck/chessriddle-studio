@@ -473,9 +473,10 @@ fn format_actual_training_line(
         String::new()
     };
     format!(
-        "Last {ACTUAL_TRAINING_DAYS} days: {} logged in {} sessions.{planned_part}",
+        "Last {ACTUAL_TRAINING_DAYS} days: {} logged in {} sessions and {} ticked tasks.{planned_part}",
         format_minutes(summary.total_minutes),
-        summary.session_count
+        summary.session_count,
+        summary.done_task_count
     )
 }
 
@@ -582,11 +583,12 @@ fn format_week_section(
         .unwrap_or_default();
 
     let mut header = format!(
-        "{heading} ({} to {}): {} min logged across {} session(s) and ticked task(s).",
+        "{heading} ({} to {}): {} min logged across {} session(s) and {} ticked task(s).",
         format_date(start),
         format_date(end),
         summary.total_minutes,
-        summary.session_count
+        summary.session_count,
+        summary.done_task_count
     );
     let mut area_parts = Vec::new();
     for entry in &summary.by_area {
@@ -1514,6 +1516,7 @@ mod actual_training_tests {
             without_area_minutes: 0,
             total_minutes: 605,
             session_count: 9,
+            done_task_count: 2,
         };
         let plan = TrainingPlan {
             goal: String::new(),
@@ -1531,13 +1534,26 @@ mod actual_training_tests {
         };
         assert_eq!(
             format_actual_training_line(&summary, Some(&plan)),
-            "Last 28 days: 10 h 5 min logged in 9 sessions. The plan's weekly targets add up to 3 h."
+            "Last 28 days: 10 h 5 min logged in 9 sessions and 2 ticked tasks. The plan's weekly targets add up to 3 h."
         );
         assert_eq!(
             format_actual_training_line(&summary, None),
-            "Last 28 days: 10 h 5 min logged in 9 sessions."
+            "Last 28 days: 10 h 5 min logged in 9 sessions and 2 ticked tasks."
         );
         assert_eq!(format_minutes(45), "45 min");
+        let day = |raw: &str| NaiveDate::parse_from_str(raw, "%Y-%m-%d").unwrap();
+        let week = format_week_section(
+            "This week",
+            day("2026-12-14"),
+            day("2026-12-20"),
+            &summary,
+            &[],
+            None,
+        );
+        assert_eq!(
+            week[0],
+            "This week (2026-12-14 to 2026-12-20): 605 min logged across 9 session(s) and 2 ticked task(s)."
+        );
         assert_eq!(format_minutes(120), "2 h");
     }
 

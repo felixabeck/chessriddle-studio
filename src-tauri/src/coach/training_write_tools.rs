@@ -882,17 +882,27 @@ impl TrainingWriteTools {
             .notebook
             .coach_write_plan(self.turn_id.clone(), write, args.player_agreed)
             .await;
-        let written = outcome(result, |plan| {
-            json!({
+        let written = outcome(result, |written| {
+            let plan = &written.plan;
+            let mut value = json!({
                 "goal": plan.goal,
+                "note": plan.note,
                 "first_weekday": plan.first_weekday,
                 "areas": plan.areas.iter().map(|a| json!({
                     "name": a.name, "weekly_target_minutes": a.weekly_target_minutes,
                 })).collect::<Vec<_>>(),
                 "weekly_questions": plan.weekly_questions.iter().map(|q| &q.text).collect::<Vec<_>>(),
                 "monthly_questions": plan.monthly_questions.iter().map(|q| &q.text).collect::<Vec<_>>(),
-                "note": "An area a change removed is removed from its tasks, sessions and materials; an undo brings the area back, not those links.",
-            })
+            });
+            // Only a write that removed an area says so, with the names, so the stored note above
+            // is never mistaken for this warning (2026-12-21 Coach feedback).
+            if !written.removed_areas.is_empty() {
+                value["removed_areas"] = json!({
+                    "names": written.removed_areas,
+                    "effect": "These areas are cleared from their tasks, sessions and materials; an undo brings the areas back, not those links.",
+                });
+            }
+            value
         })?;
         Ok(self.finish("write_plan_result", written))
     }
@@ -1492,7 +1502,10 @@ mod tests {
     use super::super::{
         game_comments::undo_everywhere,
         game_note_tools::tests::parse_result,
-        notebook::{CoachUndoSelection, CreateTrainingMaterialInput, MAX_ENTRIES},
+        notebook::{
+            calendar::CalendarRangeQuery, CoachUndoSelection, CreateTrainingMaterialInput,
+            MAX_ENTRIES,
+        },
     };
     use super::*;
     use crate::infra::path_authority::AppDataDir;
@@ -1681,6 +1694,68 @@ mod tests {
         .await;
         assert_eq!(off["operations"][0]["auto_log"], false);
         assert!(!fx.notebook.auto_log_on().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_plan_result_returns_the_stored_note_and_names_only_removed_areas() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let created = call(
+            &on,
+            WRITE_PLAN,
+            json!({ "mode": "create", "goal": "Reach 1800",
+                    "areas": [{ "name": "Tactics", "weekly_target_minutes": 120 },
+                              { "name": "Endgames" }] }),
+        )
+        .await;
+        assert_eq!(created["outcome"], "done");
+        assert!(created["item"].get("removed_areas").is_none());
+
+        let patched = call(
+            &on,
+            WRITE_PLAN,
+            json!({ "mode": "patch", "note": "Tactics first: most losses were tactical." }),
+        )
+        .await;
+        assert_eq!(
+            patched["item"]["note"],
+            "Tactics first: most losses were tactical."
+        );
+        assert!(patched["item"].get("removed_areas").is_none());
+
+        // A whole plan written again keeps the areas it names (and their links), and names the
+        // one it leaves out.
+        let task = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [
+                { "op": "add_task", "date": "2026-12-17", "title": "Puzzles", "area": "Tactics" }
+            ] }),
+        )
+        .await;
+        assert_eq!(task["operations"][0]["outcome"], "done");
+        let replaced = call(
+            &on,
+            WRITE_PLAN,
+            json!({ "mode": "create", "goal": "Reach 1800", "note": "New note",
+                    "areas": [{ "name": "tactics", "weekly_target_minutes": 90 }] }),
+        )
+        .await;
+        assert_eq!(replaced["item"]["note"], "New note");
+        assert_eq!(
+            replaced["item"]["removed_areas"]["names"],
+            json!(["Endgames"])
+        );
+        let tasks = fx
+            .notebook
+            .list_calendar(CalendarRangeQuery {
+                start_date: "2026-12-17".into(),
+                end_date: "2026-12-17".into(),
+            })
+            .await
+            .unwrap()
+            .tasks;
+        assert_eq!(tasks[0].area_name.as_deref(), Some("tactics"));
     }
 
     #[tokio::test]
