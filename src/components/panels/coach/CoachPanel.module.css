@@ -186,6 +186,12 @@
   padding-inline: var(--mantine-spacing-sm);
 }
 
+/* The running answer's activity line ("Thinking…") keeps a paragraph's distance from the text
+   streaming above it; before any text arrives it stays where it is. */
+.round + .status {
+  margin-top: var(--mantine-spacing-md);
+}
+
 .changes {
   margin-top: var(--mantine-spacing-xs);
   margin-inline: var(--mantine-spacing-sm);

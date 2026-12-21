@@ -137,10 +137,25 @@ test("ask the Assistant, follow a setting link, and open prefilled feedback", as
 
     const running = panel.getByTestId("assistant-running");
     await expect(running).toContainText("Thinking…");
+    // Before any text arrives the activity line opens the answer, with no gap above it.
+    const [runningTop, firstStatusTop] = await Promise.all([
+        running.evaluate((node) => node.getBoundingClientRect().top),
+        running.getByRole("status").evaluate((node) => node.getBoundingClientRect().top),
+    ]);
+    expect(firstStatusTop - runningTop).toBeLessThan(1);
     await turnEvent({ type: "readingTopics", topics: ["settings-appearance"] });
     await expect(running).toContainText("Reading help topics…");
     await turnEvent({ type: "text", delta: "You can adjust text scaling" });
     await expect(running).toContainText("You can adjust text scaling");
+    // The activity line keeps a paragraph's distance from the streamed text, not glued under it.
+    const textBottom = await running
+        .locator("[data-transcript-round]")
+        .last()
+        .evaluate((node) => node.getBoundingClientRect().bottom);
+    const statusTop = await running
+        .getByRole("status")
+        .evaluate((node) => node.getBoundingClientRect().top);
+    expect(statusTop - textBottom).toBeGreaterThanOrEqual(12);
 
     await turnEvent(answer);
     await expect(running).toHaveCount(0);
