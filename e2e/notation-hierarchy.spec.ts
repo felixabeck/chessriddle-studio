@@ -478,6 +478,26 @@ async function lineStarts(notation: Locator) {
     });
 }
 
+/**
+ * The space between each run-on move's text and the edges of its box, where the current move's fill
+ * shows. A move without a number in front of it once lost its right side (Felix, 2026-12-21).
+ */
+async function moveTextInsets(notation: Locator) {
+    return notation.locator("[data-notation-rows]").evaluate((list: HTMLElement) =>
+        [...list.querySelectorAll("[data-notation-text] button")].map((move) => {
+            const box = move.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(move);
+            const text = range.getBoundingClientRect();
+            return {
+                move: move.textContent!.trim(),
+                left: text.left - box.left,
+                right: box.right - text.right,
+            };
+        }),
+    );
+}
+
 for (const colorScheme of ["light", "dark"] as const) {
     test(`notation-hierarchy: inline and table in ${colorScheme}`, async ({
         page,
@@ -487,6 +507,15 @@ for (const colorScheme of ["light", "dark"] as const) {
         const notation = await openHierarchyGame(page, mockScenario, colorScheme);
         const inline = await measureHierarchy(notation);
         assertHierarchyStyles(inline, "inline");
+        const insets = await moveTextInsets(notation);
+        // Black's Nc6 and a6 carry no number; the side line's moves do.
+        expect(insets.map(({ move }) => move)).toEqual(
+            expect.arrayContaining(["Nc6", "a6", "f5?", "fxe4"]),
+        );
+        for (const { move, left, right } of insets)
+            expect(Math.abs(left - right), `${move} fill is even: ${left} | ${right}`).toBeLessThan(
+                0.5,
+            );
         await capture(`notation-hierarchy-inline-${colorScheme}`);
         await expect
             .soft(notationCard(page))

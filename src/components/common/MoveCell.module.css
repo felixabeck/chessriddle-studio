@@ -23,7 +23,7 @@
   white-space: nowrap;
   cursor: pointer;
   box-sizing: border-box;
-  max-width: 100%;
+  max-width: var(--notation-move-max-width, 100%);
 }
 
 .cell:focus-visible {

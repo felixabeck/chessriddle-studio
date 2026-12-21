@@ -202,10 +202,13 @@
 /* Moves and comments run on as one text: every line of it has the same height, with or without a
    move in it (MoveCell.module.css keeps the inline cell inside that height). Every line of it also
    starts at the same edge, whatever it starts with: gaps follow a move, a number or a comment and
-   never precede one, and a move's fill reaches 4px into the gap before it. */
+   never precede one, and a move's fill reaches 4px into the gap before it. A move without a number
+   in front of it is alone in its shrink-to-fit .inlineMove box, which that negative margin makes
+   4px narrower than the move, so max-width: 100% would clip 4px of fill off its right edge. */
 .movesRow {
   --notation-move-padding: 1px 4px;
   --notation-move-margin: 0 0 0 -4px;
+  --notation-move-max-width: none;
   --notation-move-line-height: 1.3;
   position: relative;
   padding-bottom: 2px;
