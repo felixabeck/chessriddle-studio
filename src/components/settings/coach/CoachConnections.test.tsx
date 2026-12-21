@@ -3,7 +3,7 @@ import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ConnectionSummary } from "@/bindings";
+import type { ConnectionSummary, SignInLink } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -21,7 +21,20 @@ const mocks = vi.hoisted(() => ({
   coachCancelSignIn: vi.fn(),
   coachOpenUsage: vi.fn(),
 }));
-vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
+const links = vi.hoisted(() => ({
+  listeners: new Set<(event: { payload: SignInLink }) => void>(),
+  writeText: vi.fn(),
+}));
+vi.mock("@/platform/tauri", () => ({
+  tauri: mocks,
+  tauriSubscriptions: {
+    signInLink: async (listener: (event: { payload: SignInLink }) => void) => {
+      links.listeners.add(listener);
+      return () => links.listeners.delete(listener);
+    },
+  },
+}));
+vi.mock("@/utils/clipboard", () => ({ writeClipboardText: links.writeText }));
 vi.mock("@/platform/native", () => ({ warn: vi.fn(), error: vi.fn() }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -104,6 +117,7 @@ let root: Root;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  links.listeners.clear();
   localStorage.clear();
   mocks.coachCancelSignIn.mockResolvedValue(null);
   mocks.coachOpenUsage.mockResolvedValue(null);
@@ -517,9 +531,12 @@ test("a Grok sign-in shows the code, waits for the approval and lists the connec
 
   await act(async () => begun.resolve(grokCode));
   expect(dialog()!.textContent).toContain("ABCD-1234");
-  expect(dialog()!.textContent).toContain(
-    "Settings.Coach.Grok.Code.Page:https://accounts.x.ai/device",
-  );
+  // The page the code goes to can be copied, for when no browser opened.
+  expect(dialog()!.textContent).toContain("Common.SignInLink.Hint");
+  expect(dialog()!.textContent).toContain("https://accounts.x.ai/device");
+  links.writeText.mockResolvedValue(undefined);
+  await click(button(dialog()!, "Common.SignInLink.Copy"));
+  expect(links.writeText).toHaveBeenCalledExactlyOnceWith("https://accounts.x.ai/device");
   // The connection is named for what it is before the user approves anything.
   expect(dialog()!.textContent).toContain("Settings.Coach.Grok.Note");
   expect(mocks.coachFinishGrokSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
@@ -642,4 +659,42 @@ test("the Unofficial badge of a Grok sign-in explains itself when the account na
     badge.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
   });
   expect(host.ownerDocument.body.textContent).toContain("Settings.Coach.Grok.Note");
+});
+
+function sendLink(payload: SignInLink) {
+  for (const listener of links.listeners) listener({ payload });
+}
+
+test("a waiting ChatGPT sign-in shows its own link to copy, also when it came first, until it ends", async () => {
+  mocks.coachConnections.mockResolvedValue([]);
+  const running = deferred<unknown>();
+  // The native side hands the link over while the command still runs, before React has shown
+  // the waiting state for the new attempt.
+  mocks.coachSignInChatgpt.mockImplementation((attempt: string) => {
+    sendLink({ attempt, url: "https://auth.openai.com/oauth/authorize?state=s" });
+    return running.promise;
+  });
+  links.writeText.mockResolvedValue(undefined);
+  await render();
+  await act(async () => sendLink({ attempt: "another", url: "https://elsewhere.test/" }));
+  await click(button(host, "Settings.Coach.SignIn.ChatGpt"));
+  expect(host.textContent).toContain("Common.SignInLink.Hint");
+  expect(host.textContent).toContain("https://auth.openai.com/oauth/authorize?state=s");
+  expect(host.textContent).not.toContain("https://elsewhere.test/");
+  await click(button(host, "Common.SignInLink.Copy"));
+  expect(links.writeText).toHaveBeenCalledExactlyOnceWith(
+    "https://auth.openai.com/oauth/authorize?state=s",
+  );
+
+  await act(async () => running.reject(new CoachCommandError("cancelled")));
+  expect(host.textContent).not.toContain("Common.SignInLink.Hint");
+});
+
+test("the sign-in link listener ends with the page", async () => {
+  mocks.coachConnections.mockResolvedValue([]);
+  await render();
+  expect(links.listeners.size).toBe(1);
+  await act(async () => root.unmount());
+  expect(links.listeners.size).toBe(0);
+  root = createRoot(host);
 });

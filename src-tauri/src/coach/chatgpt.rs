@@ -30,7 +30,10 @@ use super::{
 use crate::{
     credentials::CoachCredentials,
     error::Error,
-    infra::token_session::{IssuedTokens, RefreshError},
+    infra::{
+        sign_in_link::BrowserOpener,
+        token_session::{IssuedTokens, RefreshError},
+    },
     oauth_pkce::{self, AttemptRegistry, CodeGrant, ListenerSpec, OAuthProvider},
 };
 
@@ -81,9 +84,6 @@ const MAX_IDENTITY_CHARS: usize = 254;
 const MAX_ERROR_CODE_CHARS: usize = 64;
 /// The fields of a token request whose values are secrets and never reach the log.
 const SECRET_FIELDS: [&str; 3] = ["code", "code_verifier", "refresh_token"];
-
-/// Hands a link to the system browser.
-pub(crate) type BrowserOpener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
 pub(crate) struct Endpoints {
     pub issuer: String,

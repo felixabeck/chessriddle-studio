@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createInstance } from "i18next";
-import type { AccountStatus } from "@/bindings";
+import type { AccountStatus, SignInLink } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { ChessRiddleCommandError } from "@/platform/chessriddle";
 import { ChessRiddleAccountCard } from "./ChessRiddleAccountCard";
@@ -13,7 +13,20 @@ const mocks = vi.hoisted(() => ({
   connectChessriddle: vi.fn(),
   disconnectChessriddle: vi.fn(),
 }));
-vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
+const links = vi.hoisted(() => ({
+  listeners: new Set<(event: { payload: SignInLink }) => void>(),
+  writeText: vi.fn(),
+}));
+vi.mock("@/platform/tauri", () => ({
+  tauri: mocks,
+  tauriSubscriptions: {
+    signInLink: async (listener: (event: { payload: SignInLink }) => void) => {
+      links.listeners.add(listener);
+      return () => links.listeners.delete(listener);
+    },
+  },
+}));
+vi.mock("@/utils/clipboard", () => ({ writeClipboardText: links.writeText }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -39,6 +52,7 @@ let root: Root;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  links.listeners.clear();
   mocks.chessriddleAccount.mockResolvedValue({ status: "disconnected" });
   mocks.connectChessriddle.mockResolvedValue(connected);
   mocks.disconnectChessriddle.mockResolvedValue({
@@ -424,3 +438,59 @@ test.each(Object.entries(catalogues))(
     }
   },
 );
+
+function sendLink(payload: SignInLink) {
+  for (const listener of links.listeners) listener({ payload });
+}
+
+test("a waiting connect shows its own sign-in link to copy until the connect settles", async () => {
+  let finish!: (status: AccountStatus) => void;
+  mocks.connectChessriddle.mockImplementation(
+    () => new Promise<AccountStatus>((resolve) => (finish = resolve)),
+  );
+  links.writeText.mockResolvedValue(undefined);
+  await render();
+  await click("Connect");
+  const [attempt] = mocks.connectChessriddle.mock.calls[0] as [string];
+  expect(attempt).toMatch(/^[0-9a-f-]{36}$/);
+  expect(host.textContent).not.toContain("Common.SignInLink.Hint");
+
+  await act(async () => sendLink({ attempt: "another-attempt", url: "https://elsewhere.test/" }));
+  expect(host.textContent).not.toContain("Common.SignInLink.Hint");
+
+  const url = "https://chessriddle.com/auth/connect?state=s&code_challenge=c";
+  await act(async () => sendLink({ attempt, url }));
+  expect(host.textContent).toContain("Common.SignInLink.Hint");
+  expect(host.textContent).toContain(url);
+  const copy = [...host.querySelectorAll("button")].find(
+    (node) => node.textContent === "Common.SignInLink.Copy",
+  )!;
+  await act(async () => copy.click());
+  expect(links.writeText).toHaveBeenCalledWith(url);
+  expect(host.textContent).toContain("Common.Copied");
+
+  await act(async () => finish(connected));
+  expect(host.textContent).not.toContain("Common.SignInLink.Hint");
+  expect(host.textContent).not.toContain(url);
+});
+
+test("a failed connect takes its sign-in link away, and the next connect waits for its own", async () => {
+  let fail!: (cause: unknown) => void;
+  mocks.connectChessriddle.mockImplementationOnce(
+    () => new Promise<AccountStatus>((_resolve, reject) => (fail = reject)),
+  );
+  await render();
+  await click("Connect");
+  const [first] = mocks.connectChessriddle.mock.calls[0] as [string];
+  await act(async () => sendLink({ attempt: first, url: "https://chessriddle.com/auth/connect" }));
+  expect(host.textContent).toContain("Common.SignInLink.Hint");
+  await act(async () => fail("authentication"));
+  expect(host.textContent).not.toContain("Common.SignInLink.Hint");
+
+  mocks.connectChessriddle.mockImplementationOnce(() => new Promise<AccountStatus>(() => {}));
+  await click("Connect");
+  const [second] = mocks.connectChessriddle.mock.calls[1] as [string];
+  expect(second).not.toBe(first);
+  await act(async () => sendLink({ attempt: first, url: "https://chessriddle.com/auth/connect" }));
+  expect(host.textContent).not.toContain("Common.SignInLink.Hint");
+});

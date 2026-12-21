@@ -25,12 +25,15 @@ use tokio_util::sync::CancellationToken;
 use super::{
     accounts::{Accounts, SignInProvider},
     attempts::{self, SignInAttempts, SignInKind},
-    chatgpt::{display_email, error_code, id_token_claims, BrowserOpener},
+    chatgpt::{display_email, error_code, id_token_claims},
     connections::{ConnectionSaved, Connections, GrokSecret},
     error::CoachError,
     http::{browser_link, send_bounded, timed_out},
 };
-use crate::infra::token_session::{IssuedTokens, RefreshError};
+use crate::infra::{
+    sign_in_link::BrowserOpener,
+    token_session::{IssuedTokens, RefreshError},
+};
 
 /// The public client of xAI's command-line tool. It has no secret.
 pub(crate) const CLIENT_ID: &str = "b1a00492-073a-47ea-816f-4c329264a828";

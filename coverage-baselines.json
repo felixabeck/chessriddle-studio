@@ -243,6 +243,7 @@
           "src/components/common/PanelErrorBoundary.tsx",
           "src/components/common/ProgressButton.tsx",
           "src/components/common/SideLabel.tsx",
+          "src/components/common/SignInLinkFallback.tsx",
           "src/components/common/SwitchRow.tsx",
           "src/components/common/ToggleButtonGroup.tsx",
           "src/components/common/TooltipHost.tsx",

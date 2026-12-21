@@ -39,10 +39,15 @@ const mocks = vi.hoisted(() => ({
   coachPracticeSessionEnd: vi.fn(),
   coachPracticeSessionRun: vi.fn(),
 }));
-vi.mock("@/platform/tauri", async (original) => ({
-  ...(await original<typeof import("@/platform/tauri")>()),
-  tauri: mocks,
-}));
+vi.mock("@/platform/tauri", async (original) => {
+  const actual = await original<typeof import("@/platform/tauri")>();
+  return {
+    ...actual,
+    tauri: mocks,
+    // The ChessRiddle card listens for its sign-in link; no sign-in runs here.
+    tauriSubscriptions: { ...actual.tauriSubscriptions, signInLink: async () => () => {} },
+  };
+});
 vi.mock("@/platform/native", async (original) => ({
   ...(await original<typeof import("@/platform/native")>()),
   platform: () => "linux",

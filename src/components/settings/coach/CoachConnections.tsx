@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Group, Loader, Stack, Text } from "@mantine/core";
+import { Alert, Badge, Box, Button, Group, Loader, Stack, Text } from "@mantine/core";
 import { useAtom } from "jotai";
 import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -9,6 +9,7 @@ import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { coachConnectionsAtom, coachPlanNoticeSeenAtom, openCoachUsage } from "@/state/coach";
 import AppModal from "../../common/AppModal";
+import { SignInLinkFallback } from "../../common/SignInLinkFallback";
 import ConfirmModal, { durabilityUncertainMessage } from "../../common/ConfirmModal";
 import ExplainedAction from "../../library/ExplainedAction";
 import { IconAction } from "../../common/IconAction";
@@ -253,6 +254,11 @@ export function CoachConnections() {
               {t("Common.Cancel")}
             </Button>
           </Group>
+          {signIn.link && (
+            <Box mt="xs">
+              <SignInLinkFallback link={signIn.link} />
+            </Box>
+          )}
         </Alert>
       )}
       {signIn.state.status === "failed" && (
@@ -337,9 +343,7 @@ export function CoachConnections() {
             >
               {grokCode.userCode}
             </Text>
-            <Text size="sm" className="wrap-anywhere">
-              {t("Settings.Coach.Grok.Code.Page", { address: grokCode.verificationUrl })}
-            </Text>
+            <SignInLinkFallback link={grokCode.verificationUrl} />
             <Group gap="xs" role="status">
               <Loader size="xs" />
               <Text size="sm">{t("Settings.Coach.Grok.Code.Waiting")}</Text>

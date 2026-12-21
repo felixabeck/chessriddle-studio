@@ -71,6 +71,52 @@ test("Settings → AI says ChatGPT needs Plus or Pro, and names it when ChatGPT 
     await expect(section).toHaveScreenshot("settings-ai-chatgpt-plan.png");
 });
 
+test("Settings → AI offers the ChatGPT sign-in link to copy while the browser sign-in waits", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+}) => {
+    await mockScenario({
+        commands: {
+            ...commands,
+            coach_connections: { result: [] },
+            coach_sign_in_chatgpt: { error: "cancelled", hold: true },
+            coach_cancel_sign_in: { result: null },
+        },
+    });
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: "AI", exact: true }).click();
+    await page.getByRole("button", { name: "Continue with ChatGPT" }).click();
+    const waiting = page.getByRole("status").filter({ hasText: "Cancel" });
+    await expect(waiting).toBeVisible();
+    const attempt = await page.evaluate(
+        () =>
+            (
+                window.__E2E_TAURI__
+                    .invocations()
+                    .find(({ command }) => command === "coach_sign_in_chatgpt")!.args as {
+                    attempt: string;
+                }
+            ).attempt,
+    );
+    const url =
+        "https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_studio" +
+        "&state=c3R1ZGlvLXN0YXRl&code_challenge=Q0hBTExFTkdFX0UyRQ&code_challenge_method=S256";
+    await emitTauriEvent({ event: "sign-in-link", payload: { attempt, url } });
+    await expect(
+        waiting.getByText("Browser didn't open? Copy the link and open it yourself.", {
+            exact: true,
+        }),
+    ).toBeVisible();
+    await expect(waiting.getByText(url, { exact: true })).toBeVisible();
+    await expect(waiting.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
+
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(waiting).toHaveScreenshot("settings-ai-chatgpt-sign-in-link.png");
+});
+
 test("Settings → AI holds the model the Coach and the Assistant answer with", async ({
     page,
     mockScenario,

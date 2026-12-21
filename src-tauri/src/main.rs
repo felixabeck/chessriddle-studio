@@ -2268,6 +2268,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ClockUpdateEvent,
             GameOverEvent,
             infra::game_link::GameLinkPending,
+            infra::sign_in_link::SignInLink,
             coach::AssistantTurnEvent,
             coach::PersonalTurnEvent,
             coach::personal_bridge::PersonalToolRequest,

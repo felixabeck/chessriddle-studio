@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CoachError, ConnectionSaved, GrokCode } from "@/bindings";
+import { useSignInLink } from "@/hooks/useSignInLink";
 import { coachErrorCode } from "@/platform/coach";
 import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
 
 export type SignInState<Shown> =
     | { status: "idle" }
-    /** The native side waits for the user in the browser; `shown` is what the user needs for it. */
-    | { status: "waiting"; shown: Shown | null }
+    /**
+     * The native side waits for the user in the browser; `attempt` is the id it knows the sign-in
+     * by, `shown` is what the user needs for it.
+     */
+    | { status: "waiting"; attempt: string; shown: Shown | null }
     | { status: "failed"; error: CoachError };
 
 /**
@@ -46,12 +50,12 @@ function useSignIn<Shown>(run: SignInRun<Shown>, onSignedIn: (saved: ConnectionS
         if (current.current) return;
         const attempt = crypto.randomUUID();
         current.current = attempt;
-        setState({ status: "waiting", shown: null });
+        setState({ status: "waiting", attempt, shown: null });
         let next: SignInState<Shown> = { status: "idle" };
         let saved: ConnectionSaved | null = null;
         try {
             saved = await run(attempt, (shown) => {
-                if (current.current === attempt) setState({ status: "waiting", shown });
+                if (current.current === attempt) setState({ status: "waiting", attempt, shown });
             });
         } catch (cause) {
             const error = coachErrorCode(cause);
@@ -74,9 +78,14 @@ function useSignIn<Shown>(run: SignInRun<Shown>, onSignedIn: (saved: ConnectionS
 
 const chatGpt: SignInRun<never> = (attempt) => tauri.coachSignInChatgpt(attempt);
 
-/** The browser sign-in with ChatGPT: one command that returns when the user is back. */
+/**
+ * The browser sign-in with ChatGPT: one command that returns when the user is back. `link` is the
+ * sign-in's link while it waits, for when the system browser did not open.
+ */
 export function useChatGptSignIn(onSignedIn: (saved: ConnectionSaved) => void) {
-    return useSignIn(chatGpt, onSignedIn);
+    const signIn = useSignIn(chatGpt, onSignedIn);
+    const link = useSignInLink(signIn.state.status === "waiting" ? signIn.state.attempt : null);
+    return { ...signIn, link };
 }
 
 const grok: SignInRun<GrokCode> = async (attempt, show) => {

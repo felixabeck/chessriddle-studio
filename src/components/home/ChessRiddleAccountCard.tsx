@@ -2,6 +2,8 @@ import { Alert, Button, Card, Group, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AccountError, AccountStatus, DisconnectOutcome } from "@/bindings";
+import { SignInLinkFallback } from "@/components/common/SignInLinkFallback";
+import { useSignInLink } from "@/hooks/useSignInLink";
 import { ChessRiddleCommandError } from "@/platform/chessriddle";
 import { tauri } from "@/platform/tauri";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
@@ -18,6 +20,10 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
     null,
   );
   const [unavailable, setUnavailable] = useState(false);
+  // The id this card gives the connect that waits for the browser; the native side sends the
+  // sign-in link back under it.
+  const [signInAttempt, setSignInAttempt] = useState<string | null>(null);
+  const signInLink = useSignInLink(signInAttempt);
   const owner = useRef<symbol | null>(null);
   const running = useRef(false);
   const onConnectedRef = useRef(onConnected);
@@ -66,8 +72,10 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
           const next = await tauri.chessriddleAccount();
           accept(next);
         } else if (action === "connect") {
+          const attempt = crypto.randomUUID();
+          setSignInAttempt(attempt);
           try {
-            const next = await tauri.connectChessriddle();
+            const next = await tauri.connectChessriddle(attempt);
             accept(next);
             clearRemovalIfConnected(next);
           } catch (cause) {
@@ -91,6 +99,7 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
         report(cause);
       } finally {
         if (current()) {
+          setSignInAttempt(null);
           running.current = false;
           setPending(null);
           if (userTriggered && action !== "disconnect" && connected) onConnectedRef.current?.();
@@ -181,6 +190,7 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
             <Text size="sm">{t("Home.ChessRiddle.Disconnected")}</Text>
           ) : null}
         </div>
+        {pending === "connect" && signInLink && <SignInLinkFallback link={signInLink} />}
         {visibleError && (
           <Alert color="danger" px="xs">
             {errors[visibleError]}

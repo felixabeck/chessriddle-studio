@@ -227,12 +227,20 @@ test.each(["chessriddleAccount", "connectChessriddle", "disconnectChessriddle"] 
     async (command) => {
         const { tauri } = await import("./tauri");
         const { ChessRiddleCommandError } = await import("./chessriddle");
+        // Connect names its sign-in attempt; the other two take nothing.
+        const call = () =>
+            command === "connectChessriddle"
+                ? tauri.connectChessriddle("attempt-1")
+                : tauri[command]();
         const data =
             command === "disconnectChessriddle"
                 ? { status: "notFound" }
                 : { status: "disconnected" };
         mocks[command].mockResolvedValue({ status: "ok", data });
-        await expect(tauri[command]()).resolves.toEqual(data);
+        await expect(call()).resolves.toEqual(data);
+        expect(mocks[command].mock.lastCall).toEqual(
+            command === "connectChessriddle" ? ["attempt-1"] : [],
+        );
         for (const code of [
             "unavailable",
             "busy",
@@ -256,15 +264,15 @@ test.each(["chessriddleAccount", "connectChessriddle", "disconnectChessriddle"] 
             "engineUnavailable",
         ]) {
             mocks[command].mockResolvedValue({ status: "error", error: code });
-            await expect(tauri[command]()).rejects.toMatchObject({
+            await expect(call()).rejects.toMatchObject({
                 name: "ChessRiddleCommandError",
                 code,
             });
         }
         mocks[command].mockRejectedValue("network");
-        await expect(tauri[command]()).rejects.toMatchObject({ code: "network" });
+        await expect(call()).rejects.toMatchObject({ code: "network" });
         mocks[command].mockRejectedValue(new Error("private server diagnostic"));
-        await expect(tauri[command]()).rejects.toEqual(new ChessRiddleCommandError("server"));
+        await expect(call()).rejects.toEqual(new ChessRiddleCommandError("server"));
     },
 );
 
@@ -1607,6 +1615,7 @@ vi.mock("@/bindings/generated", () => ({
             "librarySyncChanged",
             "coachGameChanged",
             "secondWindowChanged",
+            "signInLink",
         ].map((name) => [
             name,
             {
@@ -1744,6 +1753,7 @@ describe("tauri command facade", () => {
         ["librarySyncChanged", "librarySyncChanged"],
         ["coachGameChanged", "coachGameChanged"],
         ["secondWindowChanged", "secondWindowChanged"],
+        ["signInLink", "signInLink"],
     ] as const;
     // Subscriptions with their own tests in this file (normalisation, window events, progress).
     const SPECIALLY_TESTED_SUBSCRIPTIONS = [

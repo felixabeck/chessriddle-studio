@@ -281,3 +281,75 @@ test("leaving Accounts during connect retires only the view", async ({ page, moc
         ),
     ).toBe(1);
 });
+
+for (const corner of [
+    { locale: "en-US", width: 1440, scale: 100, copy: english.translation },
+    { locale: "de-DE", width: 320, scale: 200, copy: german.translation },
+] as const) {
+    test(`a waiting connect offers its sign-in link to copy: ${corner.locale}`, async ({
+        page,
+        mockScenario,
+        emitTauriEvent,
+        assertAccessible,
+        assertNoHorizontalOverflow,
+        capture,
+    }) => {
+        const copy = corner.copy;
+        await page.setViewportSize({ width: corner.width, height: 900 });
+        await page.addInitScript(
+            ({ locale, scale }) => {
+                localStorage.setItem("i18nextLng", locale);
+                localStorage.setItem("font-size", String(scale));
+            },
+            { locale: corner.locale, scale: corner.scale },
+        );
+        await mockScenario({
+            commands: {
+                chessriddle_account: { result: { status: "disconnected" } },
+                connect_chessriddle: { result: connected, hold: true },
+            },
+        });
+        await page.goto("/accounts");
+        await page
+            .getByRole("button", { name: copy["Home.ChessRiddle.Connect"], exact: true })
+            .click();
+        await expect(page.getByText(copy["Home.ChessRiddle.Connecting"])).toBeVisible();
+        const attempt = await page.evaluate(
+            () =>
+                (
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .find(({ command }) => command === "connect_chessriddle")!.args as {
+                        attempt: string;
+                    }
+                ).attempt,
+        );
+        const url =
+            "https://chessriddle.com/auth/connect?response_type=code&client_id=chessriddle-studio" +
+            "&state=Y2hlc3NyaWRkbGUtc3RhdGU&code_challenge=T0dTX0NIQUxMRU5HRV9FMkVfVEVTVA" +
+            "&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%3A48213%2Fcallback";
+        await emitTauriEvent({
+            event: "sign-in-link",
+            payload: { attempt: "another", url: "https://elsewhere.test/" },
+        });
+        await emitTauriEvent({ event: "sign-in-link", payload: { attempt, url } });
+        const card = page.getByRole("region", {
+            name: copy["Home.ChessRiddle.Title"],
+            exact: true,
+        });
+        await expect(card.getByText(copy["Common.SignInLink.Hint"], { exact: true })).toBeVisible();
+        await expect(card.getByText(url, { exact: true })).toBeVisible();
+        await expect(card.getByText("https://elsewhere.test/")).toHaveCount(0);
+        await expect(
+            card.getByRole("button", { name: copy["Common.SignInLink.Copy"], exact: true }),
+        ).toBeVisible();
+        await assertNoHorizontalOverflow();
+        // The fallback block (hint, copy button, link); the Connect button's own loader is not
+        // part of it.
+        await assertNothingClipped(card.getByText(url, { exact: true }).locator(".."), {
+            mode: "reachable",
+        });
+        await assertAccessible();
+        await capture(`chessriddle-account-sign-in-link-${corner.locale}`);
+    });
+}

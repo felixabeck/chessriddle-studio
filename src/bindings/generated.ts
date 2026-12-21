@@ -13,9 +13,9 @@ async chessriddleAccount() : Promise<Result<AccountStatus, AccountError>> {
     else return { status: "error", error: e  as any };
 }
 },
-async connectChessriddle() : Promise<Result<AccountStatus, AccountError>> {
+async connectChessriddle(attempt: string) : Promise<Result<AccountStatus, AccountError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("connect_chessriddle") };
+    return { status: "ok", data: await TAURI_INVOKE("connect_chessriddle", { attempt }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3477,7 +3477,8 @@ personalTurnEvent: PersonalTurnEvent,
 pgnFileDrag: PgnFileDrag,
 progressEvent: ProgressEvent,
 scoresheetPhotosDropped: ScoresheetPhotosDropped,
-secondWindowChanged: SecondWindowChanged
+secondWindowChanged: SecondWindowChanged,
+signInLink: SignInLink
 }>({
 assistantTurnEvent: "assistant-turn-event",
 bestMovesPayload: "best-moves-payload",
@@ -3497,7 +3498,8 @@ personalTurnEvent: "personal-turn-event",
 pgnFileDrag: "pgn-file-drag",
 progressEvent: "progress-event",
 scoresheetPhotosDropped: "scoresheet-photos-dropped",
-secondWindowChanged: "second-window-changed"
+secondWindowChanged: "second-window-changed",
+signInLink: "sign-in-link"
 })
 
 /** user-defined constants **/
@@ -6900,6 +6902,11 @@ export type SheetUserResult = "win" | "draw" | "loss" |
  */
 export type SideMaterial = { queens?: CountRange | null; rooks?: CountRange | null; bishops?: CountRange | null; knights?: CountRange | null; pawns?: CountRange | null }
 export type Sides = "BlackWhite" | "WhiteBlack" | "Any"
+/**
+ * The link of a sign-in that is waiting for the browser. `attempt` is the id the renderer gave
+ * the sign-in when it started it; a window shows only the link of its own attempt.
+ */
+export type SignInLink = { attempt: string; url: string }
 export type SiteStatsData = { site: string; player: string; daily: DailyStatsData[]; openings: OpeningStatsData[]; colors: ColorStatsData[]; latest: LatestRatingData[] }
 /**
  * Verbatim `TimeControl` values to keep, by the site of the game: sites draw the line between

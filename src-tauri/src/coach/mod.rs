@@ -128,7 +128,7 @@ use self::{
     attempts::{SignInAttempts, SignInKind},
     backend::{Message, ModelBackend},
     chat_completions::ChatCompletions,
-    chatgpt::{BrowserOpener, ChatGpt},
+    chatgpt::ChatGpt,
     connections::{
         ApiConnectionInput, ConnectionRemoved, ConnectionSaved, ConnectionSummary, Connections,
         Secret,
@@ -146,7 +146,11 @@ use self::{
 use crate::{
     credentials::{CoachConnectionHandle, CoachCredentials},
     engine::EngineKey,
-    infra::{blocking::BLOCKING_GATEWAY, path_authority::AppDataDir},
+    infra::{
+        blocking::BLOCKING_GATEWAY,
+        path_authority::AppDataDir,
+        sign_in_link::{sign_in_opener, BrowserOpener},
+    },
 };
 
 /// Turns that may run at the same time, over all windows and tabs.
@@ -786,7 +790,8 @@ pub(crate) async fn coach_sign_in_chatgpt(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
 ) -> Result<ConnectionSaved, CoachError> {
-    start_chatgpt_sign_in(&attempt, &state, window.label(), browser_opener(app)).await
+    let opener = sign_in_opener(app, window.label().to_owned(), attempt.clone());
+    start_chatgpt_sign_in(&attempt, &state, window.label(), opener).await
 }
 
 async fn start_chatgpt_sign_in(

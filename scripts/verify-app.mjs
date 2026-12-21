@@ -19009,6 +19009,97 @@ async function verifyExternalLink(profileDirectory, appEnvironment) {
       },
     );
 
+    await assertion(
+      "EL5 a ChessRiddle connect whose browser never opens shows the very link it handed to xdg-open",
+      async () => {
+        if (!startupOk) throw new Error("EL0 renderer startup failed");
+        // The stub records the link and opens nothing: the user's machine where `xdg-open` runs
+        // and no browser appears.
+        const before = await readXdgOpenStubCalls(logPath);
+        await goToAccounts(session);
+        await clickButton(session, "Connect");
+        const opened = await waitFor(
+          "stub xdg-open to record the ChessRiddle sign-in link",
+          async () => {
+            const calls = await readXdgOpenStubCalls(logPath);
+            return calls.length > before.length ? calls.slice(before.length) : false;
+          },
+        );
+        if (opened.length !== 1 || !opened[0].startsWith("https://chessriddle.com/auth/connect?")) {
+          throw new Error(`expected one ChessRiddle sign-in link, got ${JSON.stringify(opened)}`);
+        }
+        const shown = await waitFor("the ChessRiddle card to offer the sign-in link", () =>
+          session.execute(
+            `const card = document.querySelector('section[aria-label="ChessRiddle"]');
+            if (!card) return false;
+            const hint = "Browser didn't open? Copy the link and open it yourself.";
+            const texts = [...card.querySelectorAll('p')].map((node) => node.textContent);
+            const copy = [...card.querySelectorAll('button')].some((node) => node.textContent === 'Copy link');
+            return texts.includes(hint) && copy ? texts.find((text) => text.startsWith('https://')) ?? 'no link' : false;`,
+          ),
+        );
+        if (shown !== opened[0]) {
+          throw new Error(
+            `the card shows ${JSON.stringify(shown)}, xdg-open got ${JSON.stringify(opened[0])}`,
+          );
+        }
+        if (screenshotPath) {
+          const path = `${screenshotPath}.sign-in-link.png`;
+          await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+          console.log(`  .. sign-in link screenshot: ${path}`);
+        }
+        console.log(`  .. the card shows the link xdg-open got: ${shown.slice(0, 60)}…`);
+      },
+    );
+
+    await assertion(
+      "EL6 a ChatGPT sign-in whose browser never opens shows the very link it handed to xdg-open",
+      async () => {
+        if (!startupOk) throw new Error("EL0 renderer startup failed");
+        const before = await readXdgOpenStubCalls(logPath);
+        await goToSettings(session);
+        const aiTab = await reachableStableCoordinates(
+          session,
+          "AI settings tab",
+          `document.querySelector('[role="tab"][data-settings-category="coach"]')`,
+        );
+        await clickAt(session, aiTab.x, aiTab.y);
+        await clickButton(session, "Continue with ChatGPT");
+        const opened = await waitFor(
+          "stub xdg-open to record the ChatGPT sign-in link",
+          async () => {
+            const calls = await readXdgOpenStubCalls(logPath);
+            return calls.length > before.length ? calls.slice(before.length) : false;
+          },
+        );
+        if (opened.length !== 1 || !opened[0].startsWith("https://auth.openai.com/")) {
+          throw new Error(`expected one ChatGPT sign-in link, got ${JSON.stringify(opened)}`);
+        }
+        const shown = await waitFor("the waiting ChatGPT sign-in to offer its link", () =>
+          session.execute(
+            `const waiting = [...document.querySelectorAll('[role="status"]')].find((node) =>
+              node.textContent.includes("Browser didn't open? Copy the link and open it yourself."));
+            if (!waiting) return false;
+            const copy = [...waiting.querySelectorAll('button')].some((node) => node.textContent === 'Copy link');
+            const texts = [...waiting.querySelectorAll('p')].map((node) => node.textContent);
+            return copy ? texts.find((text) => text.startsWith('https://')) ?? 'no link' : false;`,
+          ),
+        );
+        if (shown !== opened[0]) {
+          throw new Error(
+            `the sign-in shows ${JSON.stringify(shown)}, xdg-open got ${JSON.stringify(opened[0])}`,
+          );
+        }
+        if (screenshotPath) {
+          const path = `${screenshotPath}.chatgpt-sign-in-link.png`;
+          await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+          console.log(`  .. ChatGPT sign-in link screenshot: ${path}`);
+        }
+        console.log(`  .. the waiting sign-in shows the link xdg-open got: ${shown.slice(0, 60)}…`);
+        await clickButton(session, "Cancel");
+      },
+    );
+
     if (startupOk) {
       await assertion("EL-Close external-link application exits cleanly", async () => {
         const closed = await closeApplicationThroughTitlebar(session, "external-link");
@@ -19062,7 +19153,12 @@ async function main() {
     const { profileDirectory, appEnvironment } = await startDriver({
       waylandDisplay: socket,
       env: externalLinkOnly
-        ? ({ profileDirectory: home, env }) => installXdgOpenStub(home, env)
+        ? // The ChessRiddle sign-in (EL5) needs a credential store; a private one keeps the
+          // user's own keyring out of reach.
+          async ({ profileDirectory: home, env }) => {
+            const secrets = await startPrivateSecretService(home, env);
+            return { ...secrets, ...(await installXdgOpenStub(home, { ...env, ...secrets })) };
+          }
         : scoresheetPasteOnly
           ? ({ profileDirectory: home, env }) => startPrivateSecretService(home, env)
           : undefined,

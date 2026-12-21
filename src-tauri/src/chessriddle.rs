@@ -14,6 +14,7 @@ use crate::{
     infra::{
         blocking::BLOCKING_GATEWAY,
         path_authority::AppDataDir,
+        sign_in_link::{sign_in_opener, BrowserOpener},
         token_session::{
             Bearer, BearerError, IssuedTokens, RefreshError, TokenAuthority, TokenSession,
         },
@@ -442,8 +443,6 @@ fn token_response(status: u16, body: &[u8]) -> Result<Tokens, AccountError> {
         _ => Err(AccountError::Server),
     }
 }
-
-type BrowserOpener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
 /// The website's pages Studio opens in the browser.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
@@ -1828,10 +1827,12 @@ pub(crate) async fn chessriddle_account(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn connect_chessriddle(
+    attempt: String,
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<AccountStatus, AccountError> {
-    let opener = browser_opener(app);
+    let opener = sign_in_opener(app, window.label().to_owned(), attempt);
     match owner(&state)?.request(Action::Connect(opener)).await? {
         Reply::Status(status) => {
             if matches!(

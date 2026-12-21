@@ -152,7 +152,12 @@ vi.mock("@/platform/tauri", async () => {
   return {
     ...actual,
     withDownloadTicket: mocks.withDownloadTicket,
-    tauriSubscriptions: { ...actual.tauriSubscriptions, progress: mocks.subscribeProgress },
+    tauriSubscriptions: {
+      ...actual.tauriSubscriptions,
+      progress: mocks.subscribeProgress,
+      // The ChessRiddle card listens for its sign-in link; no sign-in runs here.
+      signInLink: async () => () => {},
+    },
     tauri: {
       chessriddleTrainingAvailable: mocks.chessriddleTrainingAvailable,
       notebookLessonTrainingItems: mocks.notebookLessonTrainingItems,
