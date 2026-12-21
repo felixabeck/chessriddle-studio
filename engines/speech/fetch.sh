@@ -13,7 +13,8 @@ version=1.13.8
 fetch() { # <url> <sha256> <file>
   curl -fsSL --retry 3 -o "$3" "$1"
   local actual
-  actual=$( (sha256sum "$3" 2>/dev/null || shasum -a 256 "$3") | cut -d' ' -f1)
+  # From stdin: with a backslash in the path (Windows), sha256sum escapes its output line.
+  actual=$( (sha256sum < "$3" 2>/dev/null || shasum -a 256 < "$3") | cut -d' ' -f1)
   if [ "$actual" != "$2" ]; then
     echo "fetch.sh: $1 has SHA-256 $actual, expected $2" >&2
     rm -f "$3"
