@@ -1,7 +1,7 @@
 import { useOwnerTabId } from "@/state/tabScope";
 import { Button, Group, Paper, ScrollArea, Space, Stack, Text } from "@mantine/core";
 import { ChevronsUpDown, Pause, Play, Settings } from "lucide-react";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   memo,
   startTransition,
@@ -20,7 +20,7 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
 import { useTabCommands } from "@/components/tabs/TabCommands";
-import { allEnabledFamily, enableAllFamily, enginesAtom } from "@/state/atoms";
+import { allEnabledFamily, enableAllByHandFamily, enginesAtom } from "@/state/atoms";
 import { engineAreaId } from "@/state/boardArrangement";
 import { enginesOutsideList } from "@/state/secondWindow";
 import { useMoveToSecondWindow } from "@/secondWindow/useMoveToSecondWindow";
@@ -115,7 +115,7 @@ function AnalysisPanel() {
     [listedIds, loadedEngines, setEngines, setOptimisticOrder, t],
   );
 
-  const [, enable] = useAtom(enableAllFamily(useOwnerTabId()));
+  const enable = useSetAtom(enableAllByHandFamily(useOwnerTabId()));
   const allEnabled = useAtomValue(allEnabledFamily(useOwnerTabId()));
 
   const [pos] = positionFromFen(currentNodeFen);

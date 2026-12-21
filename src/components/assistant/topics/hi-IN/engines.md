@@ -2,7 +2,7 @@
 id: engines
 title: शतरंज इंजन और विश्लेषण पैनल
 summary: स्थानीय और क्लाउड इंजन इंस्टॉल करें या जोड़ें, UCI विकल्प सेट करें, और बोर्ड पर लाइव विश्लेषण का उपयोग करें।
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 अपने शतरंज इंजन [[page:engines]] ({{label:SideBar.Engines}}) पर प्रबंधित करें।
@@ -17,6 +17,7 @@ source: f6e407f96cfbd209
 विश्लेषण बोर्ड पर {{label:Board.Tabs.Analysis}} टैब खोलें:
 - पैनल में कौन से इंस्टॉल किए हुए इंजन लोड हों, यह चुनने के लिए {{label:Board.Analysis.SelectEngines}} पर, या [[page:engines]] पर जाने के लिए {{label:Board.Analysis.ManageEngines}} पर क्लिक करें।
 - विश्लेषण शुरू करने या रोकने के लिए इंजन के कार्ड पर {{label:Board.Analysis.EnableEngine}} या {{label:Board.Analysis.DisableEngine}} पर क्लिक करें, या नीचे की पंक्ति में {{label:Board.Analysis.EnableAllEngines}} का उपयोग करें।
+- पहली बार खोलने पर बोर्ड [[setting:engine-start]] के अनुसार इंजन अपने-आप शुरू करता है: डिफ़ॉल्ट रूप से वे इंजन जिन्हें आपने पिछली बार हाथ से शुरू किया था।
 - प्रतिद्वंद्वी के ख़तरे का विश्लेषण करने के लिए {{label:Board.Analysis.CheckThreat}} पर क्लिक करें (या {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}} शॉर्टकट दबाएँ)।
 - कार्ड पर लाइनों के चयन से 1 से 5 लाइनें चुनें, या खोज की सीमा और UCI विकल्प जैसी टैब की अपनी सेटिंग्स बदलने के लिए {{label:Board.Analysis.EngineSettings}} पर क्लिक करें।
 - इंजन के कार्ड को उसके छह बिंदुओं वाले हैंडल ({{label:Board.Analysis.ReorderEngine}}) से खींचकर उसका क्रम बदलें या उसे अलग विंडो के रूप में बोर्ड पर निकाल लें; कीबोर्ड से हिलाने के लिए हैंडल पर क्लिक करें। उसे वापस लाने के लिए {{label:Board.Area.ReturnToEngines}} पर क्लिक करें या विंडो को टैब की सूची (या {{label:Board.Tabs.Analysis}} के शीर्षक) पर वापस खींचें। उसी जगह पर अपना कोई दूसरा इंजन रखने के लिए विंडो में इंजन के नाम पर क्लिक करें।

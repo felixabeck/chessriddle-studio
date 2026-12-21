@@ -2,7 +2,7 @@
 id: engines
 title: Schaakengines en het analysepaneel
 summary: Installeer lokale engines of voeg cloudengines toe, stel UCI-opties in en gebruik live-analyse op het bord.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Beheer je schaakengines op [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ Selecteer een engine op [[page:engines]] om haar in te stellen. Bij lokale engin
 Open op het analysebord de tab {{label:Board.Tabs.Analysis}}:
 - Klik op {{label:Board.Analysis.SelectEngines}} om te kiezen welke geïnstalleerde engines in het paneel worden geladen, of op {{label:Board.Analysis.ManageEngines}} om naar [[page:engines]] te gaan.
 - Klik op {{label:Board.Analysis.EnableEngine}} of {{label:Board.Analysis.DisableEngine}} op een enginekaart om de analyse te starten of te pauzeren, of gebruik {{label:Board.Analysis.EnableAllEngines}} in de onderste rij.
+- Wanneer je een bord voor het eerst opent, start het vanzelf engines zoals ingesteld bij [[setting:engine-start]]: standaard de engines die je het laatst zelf hebt gestart.
 - Klik op {{label:Board.Analysis.CheckThreat}} (of gebruik de sneltoets {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) om de dreiging van de tegenstander te analyseren.
 - Kies met de keuzelijst op een kaart 1 tot 5 varianten, of klik op {{label:Board.Analysis.EngineSettings}} om instellingen voor dit tabblad aan te passen, zoals de zoeklimiet en UCI-opties.
 - Sleep een enginekaart aan de greep met zes stippen ({{label:Board.Analysis.ReorderEngine}}) om de volgorde te wijzigen of haar als eigen venster naar het bord te halen, of klik op de greep om haar met het toetsenbord te verplaatsen. Klik op {{label:Board.Area.ReturnToEngines}} of sleep het venster terug over de tablijst (of de kop {{label:Board.Tabs.Analysis}}) om het terug te zetten. Klik in het venster op de naam van de engine om een andere van je engines op dezelfde plaats te zetten.

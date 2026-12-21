@@ -1,12 +1,15 @@
 /** Engine analysis: score display, per-tab engine results and settings, and best-move arrows. */
-import { atom } from "jotai";
+import { atom, type Getter } from "jotai";
 import { atomFamily } from "jotai/utils";
+import { z } from "zod";
 import type { BestMoves, EngineTerminalSnapshot } from "@/bindings";
 import { analysisSearch } from "@/utils/analysisSearch";
 import { AnalysisLineMemory } from "@/utils/analysisLineMemory";
 import { getWinChance, normalizeScore } from "@/utils/score";
 import { projectAnalysisSettings, type AnalysisSettings } from "../analysisSettings";
+import { createZodStorage } from "../utils";
 import { enginesAtom } from "./engineOwners";
+import { documentPreferences } from "./rendererState";
 import { tabAtomFamily, tabEngineAtomFamily } from "./tabFamilies";
 
 export const scoreTypeFamily = atomFamily((_engine: string) => atom<"cp" | "wdl">("cp"));
@@ -143,7 +146,10 @@ export const tabEngineSettingsFamily = tabEngineAtomFamily("engineId", ({ engine
     return effective;
 });
 
-/** Gives tab `to` the analysis settings tab `from` holds for every configured engine. */
+/**
+ * Gives tab `to` the analysis settings tab `from` holds for every configured engine, and passes on
+ * whether `from` already had its automatic start.
+ */
 export const copyTabEngineSettingsAtom = atom(
     null,
     (get, set, { from, to }: { from: string; to: string }) => {
@@ -151,8 +157,85 @@ export const copyTabEngineSettingsAtom = atom(
             const source = tabEngineSettingsFamily({ tab: from, engineId: engine.id });
             set(tabEngineSettingsFamily({ tab: to, engineId: engine.id }), get(source));
         }
+        // A replaced board that already had its automatic start passes that on, so the successor
+        // keeps the engines as they were; one never shown still starts them when it is shown.
+        if (get(engineStartDoneFamily(from))) set(engineStartDoneFamily(to), true);
     },
 );
+
+/** Which engines an analysis board starts by itself the first time it is shown. */
+export const ENGINE_START_MODES = ["lastUsed", "off", "allLoaded"] as const;
+export type EngineStartMode = (typeof ENGINE_START_MODES)[number];
+
+export const engineStartModeAtom = documentPreferences.atomWithStorage<EngineStartMode>(
+    "engine-start-mode",
+    "lastUsed",
+    createZodStorage(z.enum(ENGINE_START_MODES), localStorage),
+);
+
+/** The most engine ids remembered; more than anyone runs side by side. */
+const MAX_LAST_USED_ENGINES = 32;
+
+/**
+ * The ids of the engines last running after the player started, stopped or switched engines by
+ * hand. Turning every engine off leaves it as it was, so a pause does not forget the choice.
+ */
+export const lastUsedEnginesAtom = documentPreferences.atomWithStorage<string[]>(
+    "last-used-engines",
+    [],
+    createZodStorage(z.array(z.string().min(1)).max(MAX_LAST_USED_ENGINES), localStorage),
+);
+
+/** Whether this tab already had its one automatic start (or the player chose before it came). */
+const engineStartDoneFamily = tabAtomFamily((_tab: string) => atom(false));
+
+function runningEngineIds(get: Getter, tab: string): string[] {
+    return (get(enginesAtom) ?? [])
+        .filter(
+            (engine) =>
+                engine.loaded && get(tabEngineSettingsFamily({ tab, engineId: engine.id })).enabled,
+        )
+        .map((engine) => engine.id);
+}
+
+/**
+ * Records the player's own start, stop or switch of engines in `tab`: it ends the tab's automatic
+ * start (a choice made before the board's first showing wins) and remembers the engines now
+ * running for the next boards. Call it only for the player's own choice, never after an automatic
+ * start.
+ */
+export const rememberTabEnginesAtom = atom(null, (get, set, tab: string) => {
+    set(engineStartDoneFamily(tab), true);
+    const running = runningEngineIds(get, tab);
+    if (running.length === 0) return;
+    const previous = get(lastUsedEnginesAtom);
+    if (running.length === previous.length && running.every((id, i) => id === previous[i])) return;
+    set(lastUsedEnginesAtom, running.slice(0, MAX_LAST_USED_ENGINES));
+});
+
+/**
+ * Starts the engines of the player's setting in `tab`, once per tab: the remembered engines that are
+ * still loaded (Last used), every loaded engine (All loaded), or none (Off). Waits while the engine
+ * list is not read yet; a tab that already runs an engine is left as it is.
+ */
+export const startTabEnginesOnceAtom = atom(null, (get, set, tab: string) => {
+    if (get(engineStartDoneFamily(tab))) return;
+    const engines = get(enginesAtom);
+    if (!engines) return;
+    set(engineStartDoneFamily(tab), true);
+    if (runningEngineIds(get, tab).length > 0) return;
+    const mode = get(engineStartModeAtom);
+    if (mode === "off") return;
+    const loaded = engines.filter((engine) => engine.loaded).map((engine) => engine.id);
+    const remembered = new Set(get(lastUsedEnginesAtom));
+    const chosen = mode === "allLoaded" ? loaded : loaded.filter((id) => remembered.has(id));
+    for (const engineId of chosen) {
+        set(tabEngineSettingsFamily({ tab, engineId }), (settings) => ({
+            ...settings,
+            enabled: true,
+        }));
+    }
+});
 
 export const allEnabledFamily = tabAtomFamily((tab: string) =>
     atom((get) => {
@@ -170,6 +253,10 @@ export const allEnabledFamily = tabAtomFamily((tab: string) =>
     }),
 );
 
+/**
+ * Starts or stops every loaded engine in `tab` without remembering it, for automatic starts such
+ * as training's. The player's own play/pause goes through `enableAllByHandFamily`.
+ */
 export const enableAllFamily = tabAtomFamily((tab: string) =>
     atom(null, (get, set, value: boolean) => {
         const engines = get(enginesAtom);
@@ -179,5 +266,13 @@ export const enableAllFamily = tabAtomFamily((tab: string) =>
             const atom = tabEngineSettingsFamily({ tab, engineId: engine.id });
             set(atom, { ...get(atom), enabled: value });
         }
+    }),
+);
+
+/** The player's play/pause of every engine in `tab`, remembered for the next boards. */
+export const enableAllByHandFamily = tabAtomFamily((tab: string) =>
+    atom(null, (_get, set, value: boolean) => {
+        set(enableAllFamily(tab), value);
+        set(rememberTabEnginesAtom, tab);
     }),
 );

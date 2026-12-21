@@ -131,6 +131,7 @@ pub(crate) enum StudioSettingKey {
     AutoSave,
     MaterialDisplay,
     DefaultPanelTab,
+    EngineStart,
     SoundVolume,
     SoundCollection,
     MoveNotation,

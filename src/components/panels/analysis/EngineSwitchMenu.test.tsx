@@ -2,7 +2,12 @@ import { useAtomValue } from "jotai";
 import { act, type ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
-import { enginesAtom, expandedEnginesFamily, tabEngineSettingsFamily } from "@/state/atoms";
+import {
+  enginesAtom,
+  expandedEnginesFamily,
+  lastUsedEnginesAtom,
+  tabEngineSettingsFamily,
+} from "@/state/atoms";
 import { engineAreaId } from "@/state/boardArrangement";
 import { displayEngine, engineDisplayHarness } from "@/tests/engineDisplay";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -106,11 +111,15 @@ test.each([true, false])(
     h.store.set(settings(displayEngine.id), (current) => ({ ...current, enabled: running }));
     h.store.set(settings(cloud.id), (current) => ({ ...current, enabled: !running }));
     h.store.set(expandedEnginesFamily(TAB), [displayEngine.id]);
+    h.store.set(lastUsedEnginesAtom, ["earlier-engine"]);
     await h.render(<Window shown={[from]} />);
     await pick("Lichess Cloud");
     expect(switchEngine).toHaveBeenCalledExactlyOnceWith(from, to, false);
     expect(enabled(cloud.id)).toBe(running);
     expect(enabled(displayEngine.id)).toBe(false);
+    // The switch is the player's choice: a running engine becomes the next boards' engine, while
+    // a switch with nothing running keeps the engines remembered before.
+    expect(h.store.get(lastUsedEnginesAtom)).toEqual(running ? [cloud.id] : ["earlier-engine"]);
     expect(h.store.get(expandedEnginesFamily(TAB))).toEqual([displayEngine.id, cloud.id]);
   },
 );

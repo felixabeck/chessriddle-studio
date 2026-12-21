@@ -28,7 +28,9 @@ type PreferenceCase = {
         | "puzzleRatingRangeAtom"
         | "coverageMinGamesAtom"
         | "materialDisplayAtom"
-        | "defaultPanelTabAtom";
+        | "defaultPanelTabAtom"
+        | "engineStartModeAtom"
+        | "lastUsedEnginesAtom";
     defaultValue: unknown;
     invalidValues: unknown[];
     validValues: unknown[];
@@ -99,6 +101,20 @@ const preferences: PreferenceCase[] = [
         defaultValue: "info",
         invalidValues: ["practice", "Info", "", 0, null],
         validValues: ["info", "analysis", "database", "annotate"],
+    },
+    {
+        key: "engine-start-mode",
+        atomName: "engineStartModeAtom",
+        defaultValue: "lastUsed",
+        invalidValues: ["last", "LastUsed", "", 0, null],
+        validValues: ["lastUsed", "off", "allLoaded"],
+    },
+    {
+        key: "last-used-engines",
+        atomName: "lastUsedEnginesAtom",
+        defaultValue: [],
+        invalidValues: ["engine-a", [""], [7], Array.from({ length: 33 }, (_, i) => `e${i}`), null],
+        validValues: [[], ["engine-a"], ["engine-a", "engine-b"]],
     },
 ];
 

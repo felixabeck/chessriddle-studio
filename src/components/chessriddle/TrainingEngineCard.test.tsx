@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { enginesAtom } from "@/state/atoms";
+import { enginesAtom, lastUsedEnginesAtom } from "@/state/atoms";
 import type { TrainingSession } from "@/state/chessRiddleTraining";
 import { createTreeStore } from "@/state/store/tree";
 import { displayEngine, engineDisplayHarness } from "@/tests/engineDisplay";
@@ -81,8 +81,11 @@ const enabled = () => h.store.get(h.settingsAtom).enabled;
 
 test("the first verdict starts the tab's loaded engines once and latches", async () => {
   await act(async () => h.store.set(enginesAtom, [displayEngine]));
+  h.store.set(lastUsedEnginesAtom, ["earlier-engine"]);
   await render(session());
   expect(enabled()).toBe(true);
+  // An automatic start is not the player's choice: the engines remembered for new boards stay.
+  expect(h.store.get(lastUsedEnginesAtom)).toEqual(["earlier-engine"]);
   expect(mocks.markEngineAutoStarted).toHaveBeenCalledExactlyOnceWith("display-tab");
   expect(mocks.listeners).toBe(1);
 });

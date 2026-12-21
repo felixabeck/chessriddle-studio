@@ -2,7 +2,7 @@
 id: engines
 title: 체스 엔진과 분석 패널
 summary: 로컬 및 클라우드 엔진 설치·추가, UCI 옵션 구성, 보드에서 실시간 분석 사용하기.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 [[page:engines]] ({{label:SideBar.Engines}}) 페이지에서 체스 엔진을 관리하세요.
@@ -17,6 +17,7 @@ source: f6e407f96cfbd209
 분석 보드에서 {{label:Board.Tabs.Analysis}} 탭을 여세요:
 - 패널에 불러올 설치된 엔진을 고르려면 {{label:Board.Analysis.SelectEngines}}을(를), [[page:engines]]로 이동하려면 {{label:Board.Analysis.ManageEngines}}을(를) 클릭하세요.
 - 엔진 카드에서 {{label:Board.Analysis.EnableEngine}} 또는 {{label:Board.Analysis.DisableEngine}}을(를) 클릭해 분석을 시작하거나 일시 정지하고, 아래쪽 줄의 {{label:Board.Analysis.EnableAllEngines}}을(를) 사용하세요.
+- 보드를 처음 열면 [[setting:engine-start]] 설정에 따라 엔진이 자동으로 시작됩니다. 기본값은 마지막으로 직접 시작한 엔진입니다.
 - 상대의 위협을 분석하려면 {{label:Board.Analysis.CheckThreat}}을(를) 클릭하거나 {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}} 단축키를 누르세요.
 - 카드의 수순 선택기로 1~5개의 수순을 고르거나 {{label:Board.Analysis.EngineSettings}}을(를) 클릭해 탐색 제한과 UCI 옵션 같은 탭별 설정을 조정하세요.
 - 엔진 카드의 여섯 점 손잡이({{label:Board.Analysis.ReorderEngine}})를 드래그해 순서를 바꾸거나 보드에 별도 창으로 꺼낼 수 있으며, 손잡이를 클릭해 키보드로 옮길 수도 있습니다. {{label:Board.Area.ReturnToEngines}}을(를) 클릭하거나 창을 탭 목록(또는 {{label:Board.Tabs.Analysis}} 헤더) 위로 드래그하면 되돌아갑니다. 창에 있는 엔진 이름을 클릭하면 같은 자리에 다른 엔진을 놓을 수 있습니다.

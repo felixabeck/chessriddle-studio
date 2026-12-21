@@ -2,7 +2,7 @@
 id: engines
 title: Schach-Engines und das Analysepanel
 summary: Lokale und Cloud-Engines installieren oder hinzufügen, UCI-Optionen konfigurieren und Live-Analyse auf dem Brett nutzen.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Verwalte deine Schach-Engines auf [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ Wähle eine Engine auf [[page:engines]] aus, um sie einzurichten. Bei lokalen En
 Öffne auf dem Analysebrett den Tab {{label:Board.Tabs.Analysis}}:
 - Klicke auf {{label:Board.Analysis.SelectEngines}}, um festzulegen, welche installierten Engines im Panel geladen werden, oder auf {{label:Board.Analysis.ManageEngines}}, um zu [[page:engines]] zu springen.
 - Klicke auf einer Engine-Karte auf {{label:Board.Analysis.EnableEngine}} oder {{label:Board.Analysis.DisableEngine}}, um die Analyse zu starten oder zu pausieren, oder nutze {{label:Board.Analysis.EnableAllEngines}} in der unteren Zeile.
+- Beim ersten Öffnen startet ein Brett Engines von selbst, wie in [[setting:engine-start]] eingestellt: standardmäßig die Engines, die du zuletzt von Hand gestartet hast.
 - Klicke auf {{label:Board.Analysis.CheckThreat}} (oder drücke das Tastenkürzel {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}), um die gegnerische Drohung zu analysieren.
 - Wähle über die Variantenauswahl auf der Karte 1 bis 5 Varianten oder klicke auf {{label:Board.Analysis.EngineSettings}}, um tab-spezifische Einstellungen wie Suchlimit und UCI-Optionen anzupassen.
 - Ziehe eine Engine-Karte an ihrem Sechs-Punkte-Griff ({{label:Board.Analysis.ReorderEngine}}), um sie neu zu ordnen oder als eigenes Fenster auf das Brett zu ziehen, oder klicke auf den Griff, um sie per Tastatur zu verschieben. Klicke auf {{label:Board.Area.ReturnToEngines}} oder ziehe das Fenster zurück auf die Tab-Leiste (oder die Kopfzeile von {{label:Board.Tabs.Analysis}}), um es zurückzugeben. Klicke im Fenster auf den Namen der Engine, um eine andere deiner Engines an dieselbe Stelle zu setzen.

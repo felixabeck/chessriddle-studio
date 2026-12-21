@@ -2,7 +2,7 @@
 id: engines
 title: Motores de xadrez e o painel de análise
 summary: Instale ou adicione motores locais e na nuvem, configure opções UCI e utilize a análise em direto no tabuleiro.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Faça a gestão dos seus motores de xadrez em [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ Selecione qualquer motor em [[page:engines]] para o configurar. Nos motores loca
 No tabuleiro de análise, abra o separador {{label:Board.Tabs.Analysis}}:
 - Clique em {{label:Board.Analysis.SelectEngines}} para escolher quais os motores instalados carregados no painel, ou em {{label:Board.Analysis.ManageEngines}} para ir para [[page:engines]].
 - Clique em {{label:Board.Analysis.EnableEngine}} ou {{label:Board.Analysis.DisableEngine}} no cartão de um motor para iniciar ou pausar a análise, ou utilize {{label:Board.Analysis.EnableAllEngines}} na linha inferior.
+- Na primeira vez que abre um tabuleiro, ele inicia motores sozinho conforme [[setting:engine-start]]: por predefinição, os motores que iniciou manualmente da última vez.
 - Clique em {{label:Board.Analysis.CheckThreat}} (ou prima o atalho {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) para analisar a ameaça do adversário.
 - Use o seletor de linhas no cartão para escolher de 1 a 5 linhas, ou clique em {{label:Board.Analysis.EngineSettings}} para ajustar definições por separador como limite de pesquisa e opções UCI.
 - Arraste um cartão de motor pela pega de seis pontos ({{label:Board.Analysis.ReorderEngine}}) para o reordenar ou puxá-lo para o tabuleiro como janela própria, ou clique na pega para o mover por teclado. Clique em {{label:Board.Area.ReturnToEngines}} ou arraste a janela de volta sobre a lista de separadores (ou o cabeçalho de {{label:Board.Tabs.Analysis}}) para a devolver. Clique no nome do motor na respetiva janela para colocar outro dos seus motores no mesmo lugar.

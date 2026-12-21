@@ -2,6 +2,12 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Analysis board
+
+- A new analysis board now starts your engines by itself: the engines you last started by hand, so you no longer click play on every new board. Pausing all engines does not make Studio forget them. Under "Start engines on a new board" in the Analysis settings, choose "Last used", "Off" or "All loaded engines".
+
 ## 1.16.0
 
 ### Analysis board

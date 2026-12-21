@@ -40,6 +40,8 @@ import {
   chooseVariationAtom,
   defaultPanelTabAtom,
   type DefaultPanelTab,
+  engineStartModeAtom,
+  type EngineStartMode,
   enableBoardScrollAtom,
   eraseDrawablesOnClickAtom,
   materialDisplayAtom,
@@ -292,6 +294,7 @@ export default function Page() {
   const [animationSpeed, setAnimationSpeed] = useAtom(boardAnimationSpeedAtom);
   const [materialDisplay, setMaterialDisplay] = useAtom(materialDisplayAtom);
   const [defaultPanelTab, setDefaultPanelTab] = useAtom(defaultPanelTabAtom);
+  const [engineStartMode, setEngineStartMode] = useAtom(engineStartModeAtom);
   const resetBoardLayouts = useSetAtom(resetBoardLayoutsAtom);
   const [practiceGrading, setPracticeGrading] = useAtom(practiceGradingAtom);
   const [practiceNewPerSession, setPracticeNewPerSession] = useAtom(practiceNewPerSessionAtom);
@@ -432,6 +435,18 @@ export default function Page() {
           allowDeselect={false}
           value={defaultPanelTab}
           onChange={(val) => setDefaultPanelTab(val as DefaultPanelTab)}
+        />
+      ),
+      "engine-start": () => (
+        <SettingsSelect
+          data={[
+            { label: t("Settings.EngineStart.LastUsed"), value: "lastUsed" },
+            { label: t("Settings.EngineStart.Off"), value: "off" },
+            { label: t("Settings.EngineStart.AllLoaded"), value: "allLoaded" },
+          ]}
+          allowDeselect={false}
+          value={engineStartMode}
+          onChange={(val) => setEngineStartMode(val as EngineStartMode)}
         />
       ),
       "board-layout": () => (
@@ -680,6 +695,8 @@ export default function Page() {
       setMaterialDisplay,
       defaultPanelTab,
       setDefaultPanelTab,
+      engineStartMode,
+      setEngineStartMode,
       resetBoardLayouts,
       practiceGrading,
       setPracticeGrading,

@@ -2,7 +2,7 @@
 id: engines
 title: 西洋棋引擎與分析面板
 summary: 安裝或新增本機與雲端引擎、設定 UCI 選項，並在棋盤上使用即時分析。
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 在 [[page:engines]] ({{label:SideBar.Engines}}) 管理您的西洋棋引擎。
@@ -17,6 +17,7 @@ source: f6e407f96cfbd209
 在分析棋盤上，開啟 {{label:Board.Tabs.Analysis}} 分頁：
 - 點擊 {{label:Board.Analysis.SelectEngines}} 選取要載入面板的已安裝引擎，或點擊 {{label:Board.Analysis.ManageEngines}} 跳轉至 [[page:engines]]。
 - 點擊引擎卡片上的 {{label:Board.Analysis.EnableEngine}} 或 {{label:Board.Analysis.DisableEngine}} 開始或暫停分析，或使用底部的 {{label:Board.Analysis.EnableAllEngines}}。
+- 首次開啟棋盤時，它會依照 [[setting:engine-start]] 自動啟動引擎：預設是你上次手動啟動的引擎。
 - 點擊 {{label:Board.Analysis.CheckThreat}}（或按 {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}} 快捷鍵）分析對手的威脅。
 - 使用卡片上的變例數選擇器挑選 1 到 5 條變例，或點擊 {{label:Board.Analysis.EngineSettings}} 調整各分頁專屬設定，如搜尋上限與 UCI 選項。
 - 拖曳引擎卡片的六點手把（{{label:Board.Analysis.ReorderEngine}}）可調整順序或將其拖出到棋盤上作為獨立視窗，點擊手把則可用鍵盤移動。點擊 {{label:Board.Area.ReturnToEngines}} 或將視窗拖回分頁列（或 {{label:Board.Tabs.Analysis}} 標題列）即可放回。點擊視窗中的引擎名稱，即可在同一位置換上您的另一個引擎。

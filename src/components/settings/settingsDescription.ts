@@ -482,6 +482,15 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             shown: true,
         },
         {
+            id: "engine-start",
+            category: "analysis",
+            group: "layoutSaving",
+            title: t("Settings.EngineStart"),
+            description: t("Settings.EngineStart.Desc"),
+            keywords: ["engine", "start", "automatic", "remember", "last", "analysis", "new board"],
+            shown: true,
+        },
+        {
             id: "board-layout",
             category: "analysis",
             group: "layoutSaving",

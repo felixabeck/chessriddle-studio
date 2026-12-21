@@ -2,7 +2,7 @@
 id: engines
 title: Шахматныя рухавікі і панэль аналізу
 summary: Усталяванне і даданне лакальных і хмарных рухавікоў, налада параметраў UCI і жывы аналіз на дошцы.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Кіруйце сваімі шахматнымі рухавікамі на старонцы [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ source: f6e407f96cfbd209
 На дошцы аналізу адкрыйце ўкладку {{label:Board.Tabs.Analysis}}:
 - Націсніце {{label:Board.Analysis.SelectEngines}}, каб выбраць, якія ўсталяваныя рухавікі загрузіць у панэль, або {{label:Board.Analysis.ManageEngines}}, каб перайсці на [[page:engines]].
 - Націсніце {{label:Board.Analysis.EnableEngine}} або {{label:Board.Analysis.DisableEngine}} на картцы рухавіка, каб запусціць ці прыпыніць аналіз, або выкарыстоўвайце {{label:Board.Analysis.EnableAllEngines}} у ніжнім радку.
+- Калі вы адкрываеце дошку ўпершыню, яна сама запускае рухавікі паводле [[setting:engine-start]]: па змаўчанні тыя, што вы апошнімі запусцілі ўручную.
 - Націсніце {{label:Board.Analysis.CheckThreat}} (або спалучэнне клавіш {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}), каб прааналізаваць пагрозу саперніка.
 - Выберыце ад 1 да 5 ліній на картцы або націсніце {{label:Board.Analysis.EngineSettings}}, каб наладзіць параметры для бягучай укладкі, напрыклад ліміт пошуку і опцыі UCI.
 - Перацягніце картку рухавіка за шасцікропкавы маркер ({{label:Board.Analysis.ReorderEngine}}), каб змяніць парадак або вынесці яе на дошку як асобнае акно, ці націсніце на маркер для перамяшчэння з клавіятуры. Націсніце {{label:Board.Area.ReturnToEngines}} або перацягніце акно назад на панэль укладак (ці загаловак {{label:Board.Tabs.Analysis}}), каб вярнуць яго. Націсніце на назву рухавіка ў яго акне, каб паставіць на тое ж месца іншы свой рухавік.

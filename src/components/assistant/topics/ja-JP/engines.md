@@ -2,7 +2,7 @@
 id: engines
 title: チェスエンジンと分析パネル
 summary: ローカルエンジンとクラウドエンジンを追加し、UCI オプションを設定し、盤でリアルタイムの分析を使います。
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 チェスエンジンは [[page:engines]]（{{label:SideBar.Engines}}）で管理します。
@@ -17,6 +17,7 @@ source: f6e407f96cfbd209
 分析盤では、「{{label:Board.Tabs.Analysis}}」タブを開きます。
 - 「{{label:Board.Analysis.SelectEngines}}」をクリックすると、パネルに読み込むインストール済みエンジンを選べます。「{{label:Board.Analysis.ManageEngines}}」をクリックすると [[page:engines]] に移動します。
 - エンジンのカードの「{{label:Board.Analysis.EnableEngine}}」または「{{label:Board.Analysis.DisableEngine}}」で分析を開始・一時停止します。下の行の「{{label:Board.Analysis.EnableAllEngines}}」も使えます。
+- 盤を初めて開くと、「[[setting:engine-start]]」の設定に従ってエンジンが自動で開始します。既定では、最後に手動で開始したエンジンです。
 - 「{{label:Board.Analysis.CheckThreat}}」をクリックする（または「{{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}」のショートカットを押す）と、相手の脅威を分析します。
 - カードの手順数の選択で 1～5 の手順を選びます。「{{label:Board.Analysis.EngineSettings}}」では、探索の上限や UCI オプションなど、タブごとの設定を調整できます。
 - エンジンのカードを 6 つの点のつまみ（{{label:Board.Analysis.ReorderEngine}}）でドラッグすると、順番を変えたり、独立したウィンドウとして盤の上に引き出したりできます。つまみをクリックするとキーボードで動かせます。戻すには、「{{label:Board.Area.ReturnToEngines}}」をクリックするか、ウィンドウをタブの一覧（または「{{label:Board.Tabs.Analysis}}」の見出し）の上にドラッグします。ウィンドウのエンジン名をクリックすると、同じ場所に別のエンジンを表示できます。

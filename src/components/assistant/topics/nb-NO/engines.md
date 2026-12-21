@@ -2,7 +2,7 @@
 id: engines
 title: Sjakkcomputere og analysepanelet
 summary: Installer eller legg til lokale motorer og skymotorer, konfigurer UCI-valg og bruk sanntidsanalyse på brettet.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Administrer sjakkmotorene dine på [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ Velg hvilken som helst motor på [[page:engines]] for å konfigurere den. For lo
 På analysebrettet åpner du fanen {{label:Board.Tabs.Analysis}}:
 - Klikk {{label:Board.Analysis.SelectEngines}} for å velge hvilke installerte motorer som lastes i panelet, eller {{label:Board.Analysis.ManageEngines}} for å gå til [[page:engines]].
 - Klikk {{label:Board.Analysis.EnableEngine}} eller {{label:Board.Analysis.DisableEngine}} på et motorkort for å starte eller pause analysen, eller bruk {{label:Board.Analysis.EnableAllEngines}} på den nederste raden.
+- Første gang du åpner et brett, starter det motorer av seg selv slik [[setting:engine-start]] sier: som standard motorene du sist startet selv.
 - Klikk {{label:Board.Analysis.CheckThreat}} (eller trykk hurtigtasten {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) for å analysere motstanderens trussel.
 - Bruk linjevelgeren på et kort for å velge 1 til 5 linjer, eller klikk {{label:Board.Analysis.EngineSettings}} for å justere innstillinger per fane som søkegrense og UCI-valg.
 - Dra et motorkort i sekspunktsgrepet ({{label:Board.Analysis.ReorderEngine}}) for å endre rekkefølgen eller trekke det ut på brettet som et eget vindu, eller klikk på grepet for å flytte det med tastaturet. Klikk {{label:Board.Area.ReturnToEngines}} eller dra vinduet tilbake over fanelisten (eller topplinjen til {{label:Board.Tabs.Analysis}}) for å sende det tilbake. Klikk på motorens navn i vinduet for å sette en annen av motorene dine på samme plass.

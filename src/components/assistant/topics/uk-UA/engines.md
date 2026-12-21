@@ -2,7 +2,7 @@
 id: engines
 title: Шахові рушії та панель аналізу
 summary: Встановлення й додавання локальних та хмарних рушіїв, налаштування параметрів UCI і живий аналіз на дошці.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Керуйте своїми шаховими рушіями на сторінці [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ source: f6e407f96cfbd209
 На дошці аналізу відкрийте вкладку {{label:Board.Tabs.Analysis}}:
 - Натисніть {{label:Board.Analysis.SelectEngines}}, щоб вибрати, які встановлені рушії завантажити в панель, або {{label:Board.Analysis.ManageEngines}}, щоб перейти на [[page:engines]].
 - Натисніть {{label:Board.Analysis.EnableEngine}} або {{label:Board.Analysis.DisableEngine}} на картці рушія, щоб запустити чи призупинити аналіз, або скористайтеся {{label:Board.Analysis.EnableAllEngines}} у нижньому рядку.
+- Коли ви відкриваєте дошку вперше, вона сама запускає рушії згідно з [[setting:engine-start]]: типово ті, які ви востаннє запустили вручну.
 - Натисніть {{label:Board.Analysis.CheckThreat}} (або комбінацію клавіш {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}), щоб проаналізувати загрозу суперника.
 - Виберіть від 1 до 5 ліній на картці або натисніть {{label:Board.Analysis.EngineSettings}}, щоб налаштувати параметри для вкладки, як-от межу пошуку та опції UCI.
 - Перетягніть картку рушія за ручку із шести крапок ({{label:Board.Analysis.ReorderEngine}}), щоб змінити порядок або винести її на дошку як окреме вікно, чи натисніть на ручку для переміщення з клавіатури. Натисніть {{label:Board.Area.ReturnToEngines}} або перетягніть вікно назад на список вкладок (або заголовок {{label:Board.Tabs.Analysis}}), щоб повернути його. Натисніть на назву рушія в його вікні, щоб поставити на те саме місце інший свій рушій.

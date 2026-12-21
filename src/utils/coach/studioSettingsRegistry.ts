@@ -3,6 +3,7 @@ import type { StudioSettingKey } from "@/bindings";
 import {
     BOARD_ANIMATION_SPEEDS,
     DEFAULT_PANEL_TABS,
+    ENGINE_START_MODES,
     MATERIAL_DISPLAY_MODES,
     MOVE_METHODS,
     PRACTICE_GRADINGS,
@@ -20,6 +21,7 @@ import {
     coverageMinGamesAtom,
     defaultPanelTabAtom,
     enableBoardScrollAtom,
+    engineStartModeAtom,
     eraseDrawablesOnClickAtom,
     flipBoardAfterMoveAtom,
     fontSizeAtom,
@@ -136,6 +138,8 @@ export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
     autoSave: flag(autoSaveAtom),
     materialDisplay: choice(materialDisplayAtom, MATERIAL_DISPLAY_MODES),
     defaultPanelTab: choice(defaultPanelTabAtom, DEFAULT_PANEL_TABS),
+    // Which engines a board starts by itself the first time it is shown.
+    engineStart: choice(engineStartModeAtom, ENGINE_START_MODES),
     soundVolume: fraction(soundVolumeAtom, 0, 1),
     soundCollection: choice(soundCollectionAtom, SOUND_COLLECTIONS),
     moveNotation: choice(moveNotationTypeAtom, MOVE_NOTATION_TYPES),

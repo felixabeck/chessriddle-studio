@@ -50,8 +50,9 @@ import {
   clockEntryFocusFamily,
   reportModalOpenFamily,
   tabFamily,
-  enableAllFamily,
+  enableAllByHandFamily,
   practiceMoveControllerFamily,
+  startTabEnginesOnceAtom,
   practiceStateFamily,
   enginesAtom,
   gameNoteRequestFamily,
@@ -449,8 +450,14 @@ function BoardAnalysis() {
     void appendGame();
   }, [tabFile, currentTab, store, appendGame]);
 
-  const [, enable] = useAtom(enableAllFamily(useOwnerTabId()));
-  const allEnabled = useAtomValue(allEnabledFamily(useOwnerTabId()));
+  const enable = useSetAtom(enableAllByHandFamily(tabId));
+  const allEnabled = useAtomValue(allEnabledFamily(tabId));
+  // The first time this board is shown, it starts the engines the player's setting names, as soon
+  // as the engine list is read.
+  const startEnginesOnce = useSetAtom(startTabEnginesOnceAtom);
+  useEffect(() => {
+    startEnginesOnce(tabId);
+  }, [engines, startEnginesOnce, tabId]);
 
   const keyMap = useAtomValue(keyMapAtom);
 

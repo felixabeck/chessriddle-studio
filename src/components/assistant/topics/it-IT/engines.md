@@ -2,7 +2,7 @@
 id: engines
 title: Motori scacchistici e pannello di analisi
 summary: Installa o aggiungi motori locali e cloud, configura le opzioni UCI e usa l’analisi in tempo reale sulla scacchiera.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Gestisci i tuoi motori scacchistici su [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ Seleziona un motore su [[page:engines]] per configurarlo. Per i motori locali pu
 Sulla scacchiera di analisi, apri la scheda {{label:Board.Tabs.Analysis}}:
 - Fai clic su {{label:Board.Analysis.SelectEngines}} per scegliere quali motori installati caricare nel pannello, oppure su {{label:Board.Analysis.ManageEngines}} per passare a [[page:engines]].
 - Fai clic su {{label:Board.Analysis.EnableEngine}} o {{label:Board.Analysis.DisableEngine}} sulla scheda di un motore per avviare o mettere in pausa l’analisi, oppure usa {{label:Board.Analysis.EnableAllEngines}} nella riga inferiore.
+- La prima volta che apri una scacchiera, avvia da sola i motori come impostato in [[setting:engine-start]]: per impostazione predefinita, quelli che hai avviato a mano per ultimi.
 - Fai clic su {{label:Board.Analysis.CheckThreat}} (o premi la scorciatoia {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) per analizzare la minaccia dell’avversario.
 - Usa il selettore delle linee sulla scheda per scegliere da 1 a 5 linee, oppure fai clic su {{label:Board.Analysis.EngineSettings}} per regolare le impostazioni per scheda come il limite di ricerca e le opzioni UCI.
 - Trascina una scheda motore dalla sua impugnatura a sei punti ({{label:Board.Analysis.ReorderEngine}}) per riordinarla o portarla sulla scacchiera come finestra propria, oppure fai clic sull’impugnatura per spostarla da tastiera. Fai clic su {{label:Board.Area.ReturnToEngines}} o trascina la finestra sulla barra delle schede (o sull’intestazione di {{label:Board.Tabs.Analysis}}) per riportarla indietro. Fai clic sul nome del motore nella sua finestra per mettere un altro dei tuoi motori allo stesso posto.

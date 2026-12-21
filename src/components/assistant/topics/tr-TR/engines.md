@@ -2,7 +2,7 @@
 id: engines
 title: Satranç motorları ve analiz paneli
 summary: Yerel ve bulut motorları yükleme veya ekleme, UCI seçeneklerini yapılandırma ve tahta üzerinde canlı analiz kullanma.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Satranç motorlarınızı [[page:engines]] ({{label:SideBar.Engines}}) sayfasından yönetin.
@@ -17,6 +17,7 @@ Yapılandırmak için [[page:engines]] sayfasında herhangi bir motoru seçin. Y
 Analiz tahtasında {{label:Board.Tabs.Analysis}} sekmesini açın:
 - Panelde hangi yüklü motorların çalıştırılacağını seçmek için {{label:Board.Analysis.SelectEngines}} düğmesine veya [[page:engines]] sayfasına geçmek için {{label:Board.Analysis.ManageEngines}} düğmesine tıklayın.
 - Analizi başlatmak veya duraklatmak için motor kartındaki {{label:Board.Analysis.EnableEngine}} ya da {{label:Board.Analysis.DisableEngine}} düğmesine tıklayın veya alt satırdaki {{label:Board.Analysis.EnableAllEngines}} düğmesini kullanın.
+- Bir tahtayı ilk açtığınızda, [[setting:engine-start]] ayarına göre motorları kendiliğinden başlatır: varsayılan olarak en son elle başlattığınız motorları.
 - Rakibin tehdidini analiz etmek için {{label:Board.Analysis.CheckThreat}} düğmesine tıklayın (veya {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}} kısayoluna basın).
 - Karttaki varyant seçiciden 1 ile 5 arasında varyant seçin veya arama sınırı ve UCI seçenekleri gibi sekmeye özel ayarlar için {{label:Board.Analysis.EngineSettings}} düğmesine tıklayın.
 - Bir motor kartını altı noktalı tutamacından ({{label:Board.Analysis.ReorderEngine}}) sürükleyerek sırasını değiştirin ya da kendi penceresi olarak tahtaya çıkarın; klavyeyle taşımak için tutamaca tıklayın. Geri döndürmek için {{label:Board.Area.ReturnToEngines}} düğmesine tıklayın veya pencereyi sekme listesinin (ya da {{label:Board.Tabs.Analysis}} başlığının) üzerine sürükleyin. Aynı yere başka bir motorunuzu koymak için penceresindeki motor adına tıklayın.

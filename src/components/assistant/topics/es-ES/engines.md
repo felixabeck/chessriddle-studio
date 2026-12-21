@@ -2,7 +2,7 @@
 id: engines
 title: Motores de ajedrez y el panel de análisis
 summary: Instala o añade motores locales y en la nube, configura opciones UCI y usa el análisis en vivo en el tablero.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Gestiona tus motores de ajedrez en [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ Selecciona cualquier motor en [[page:engines]] para configurarlo. En los motores
 En el tablero de análisis, abre la pestaña {{label:Board.Tabs.Analysis}}:
 - Haz clic en {{label:Board.Analysis.SelectEngines}} para elegir qué motores instalados se cargan en el panel, o en {{label:Board.Analysis.ManageEngines}} para ir a [[page:engines]].
 - Haz clic en {{label:Board.Analysis.EnableEngine}} o {{label:Board.Analysis.DisableEngine}} en la tarjeta de un motor para iniciar o pausar el análisis, o usa {{label:Board.Analysis.EnableAllEngines}} en la fila inferior.
+- La primera vez que abres un tablero, inicia motores por sí solo según [[setting:engine-start]]: por defecto, los motores que iniciaste a mano por última vez.
 - Haz clic en {{label:Board.Analysis.CheckThreat}} (o pulsa el atajo {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) para analizar la amenaza del rival.
 - Usa el selector de líneas de la tarjeta para elegir de 1 a 5 líneas, o haz clic en {{label:Board.Analysis.EngineSettings}} para ajustar opciones por pestaña como el límite de búsqueda y las opciones UCI.
 - Arrastra una tarjeta de motor por su asa de seis puntos ({{label:Board.Analysis.ReorderEngine}}) para reordenarla o sacarla al tablero como ventana propia, o haz clic en el asa para moverla con el teclado. Haz clic en {{label:Board.Area.ReturnToEngines}} o arrastra la ventana sobre la lista de pestañas (o la cabecera de {{label:Board.Tabs.Analysis}}) para devolverla. Haz clic en el nombre del motor en su ventana para poner otro de tus motores en el mismo lugar.

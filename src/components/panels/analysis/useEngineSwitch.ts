@@ -3,7 +3,12 @@ import { useContext, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
-import { enginesAtom, expandedEnginesFamily, tabEngineSettingsFamily } from "@/state/atoms";
+import {
+    enginesAtom,
+    expandedEnginesFamily,
+    rememberTabEnginesAtom,
+    tabEngineSettingsFamily,
+} from "@/state/atoms";
 import { engineAreaId } from "@/state/boardArrangement";
 import { enginesOutsideList } from "@/state/secondWindow";
 import { useOwnerTabId } from "@/state/tabScope";
@@ -57,6 +62,7 @@ export function useEngineSwitch(engineId: string) {
                 enabled,
             }));
             store.set(previous, (settings) => ({ ...settings, enabled: false }));
+            store.set(rememberTabEnginesAtom, tab);
             store.set(expandedEnginesFamily(tab), (expanded) => {
                 if (expanded === undefined) return expanded;
                 const others = expanded.filter((id) => id !== nextId);

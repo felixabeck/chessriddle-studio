@@ -3,7 +3,7 @@ import { useAtom, useStore } from "jotai";
 import { useCallback } from "react";
 import { useEngineEditDraft, type EngineEditIntent } from "@/components/engines/engineEditDraft";
 import { projectAnalysisSettings, type AnalysisSettings } from "@/state/analysisSettings";
-import { tabEngineSettingsFamily } from "@/state/atoms";
+import { rememberTabEnginesAtom, tabEngineSettingsFamily } from "@/state/atoms";
 import { useOwnerTabId } from "@/state/tabScope";
 import type { Engine } from "@/utils/engines";
 
@@ -25,8 +25,15 @@ export function useTabEngineSettings(engine: Engine) {
             const current = store.get(settingsAtom);
             const previous = projectAnalysisSettings(current, pending);
             const newSettings = fn(previous);
+            // Starting or stopping this engine by hand is the player's choice: the engines still
+            // running are remembered for the next boards (stopping the last one keeps the memory).
+            const remember = () => {
+                if (newSettings.enabled !== previous.enabled)
+                    store.set(rememberTabEnginesAtom, ownerTabId);
+            };
             if (!newSettings.synced) {
                 setSettings2(newSettings);
+                remember();
                 return;
             }
             setSettings2((current) => ({
@@ -34,6 +41,7 @@ export function useTabEngineSettings(engine: Engine) {
                 enabled: newSettings.enabled,
                 synced: newSettings.synced,
             }));
+            remember();
             const syncing = !previous.synced;
             const changedOptions = newSettings.settings.filter(
                 (option) =>
@@ -58,7 +66,7 @@ export function useTabEngineSettings(engine: Engine) {
             if (goChanged) intents.push({ kind: "field", field: "go", value: newSettings.go });
             submit(intents);
         },
-        [readDisplayed, settingsAtom, store, setSettings2, submit],
+        [ownerTabId, readDisplayed, settingsAtom, store, setSettings2, submit],
     );
 
     return { settings, setSettings };

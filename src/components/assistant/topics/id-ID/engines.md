@@ -2,7 +2,7 @@
 id: engines
 title: Mesin catur dan panel analisis
 summary: Pasang atau tambahkan mesin lokal dan cloud, atur opsi UCI, dan gunakan analisis langsung di papan.
-source: f6e407f96cfbd209
+source: 5264babc29910452
 ---
 
 Kelola mesin catur Anda di [[page:engines]] ({{label:SideBar.Engines}}).
@@ -17,6 +17,7 @@ Pilih mesin mana pun di [[page:engines]] untuk mengaturnya. Untuk mesin lokal, A
 Di papan analisis, buka tab {{label:Board.Tabs.Analysis}}:
 - Klik {{label:Board.Analysis.SelectEngines}} untuk memilih mesin terpasang yang dimuat di panel, atau {{label:Board.Analysis.ManageEngines}} untuk menuju [[page:engines]].
 - Klik {{label:Board.Analysis.EnableEngine}} atau {{label:Board.Analysis.DisableEngine}} pada kartu mesin untuk memulai atau menjeda analisis, atau gunakan {{label:Board.Analysis.EnableAllEngines}} di baris bawah.
+- Saat pertama kali Anda membuka papan, papan memulai mesin dengan sendirinya sesuai [[setting:engine-start]]: secara bawaan, mesin yang terakhir Anda mulai secara manual.
 - Klik {{label:Board.Analysis.CheckThreat}} (atau tekan pintasan {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) untuk menganalisis ancaman lawan.
 - Gunakan pemilih varian pada kartu untuk memilih 1 sampai 5 varian, atau klik {{label:Board.Analysis.EngineSettings}} untuk menyesuaikan pengaturan per tab seperti batas pencarian dan opsi UCI.
 - Seret kartu mesin pada pegangan enam titiknya ({{label:Board.Analysis.ReorderEngine}}) untuk mengubah urutannya atau menariknya ke papan sebagai jendela tersendiri, atau klik pegangannya untuk memindahkannya dengan papan ketik. Klik {{label:Board.Area.ReturnToEngines}} atau seret jendela itu kembali ke atas daftar tab (atau judul {{label:Board.Tabs.Analysis}}) untuk mengembalikannya. Klik nama mesin di jendelanya untuk menempatkan mesin Anda yang lain di tempat yang sama.
