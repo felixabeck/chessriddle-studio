@@ -35708,3 +35708,18 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Recommend:** (A). It tells you what the opponent actually plays at the moment you train the position, and leaves the practice engine and your file untouched. The case against it: the board still shows the file's order, so the move sequence you see played is not the one you will meet over the board.
 * **Product impact:** with (A) every training position his games reach only through a transposition shows his move order on the card; with (B) the board itself plays his moves before asking; with (C) the training looks as it does today and only the Preparation tab names the transposition.
 * **Session:** Claude Code (Opus 5.5) build session, worktree prep-transposition, 2026-12-20
+
+---
+
+## 2026-12-21 — filed through the inbox spool
+
+### Test run 50697434820: e2e (3/3) red on the Library file menu snapshot after the training pause
+
+* **ID:** f-20261221-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 50697434820
+* **Repair owner:** 355da3bd-ccfe-4e4b-b485-7facc3640c8c on tuxedo-atlas, 2026-12-21T00:15Z
+* **Where:** `e2e/files-preview.spec.ts:1094`, snapshot `files-detail-menu.png`, at `c49aa0664`.
+* **Failure scenario:** `e2e (3/3)` failed `files-preview: Export to PGN saves the file under its name where the user picks`: a repertoire file's ⋯ menu now holds the new Training group (Pause training), so the committed menu picture no longer matches.
+* **Defect:** the training pause (f5f56f72e range) changed a repertoire file's ⋯ menu without re-recording the snapshot that pictures it; the snapshot was not predicted before the push.
+* **Found by:** Claude Code (Opus 5.5), 2026-12-21, waiting on CI after the training pause push.
