@@ -35770,7 +35770,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A Coach comment written into a game from a PGN file flashes the whole board view
 
-* **ID:** f-20261221-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261221-03 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.5), 2026-12-21, from Felix's report ("I slightly see the whole window flushing" while the Coach thinks), traced in his app log and Coach change log
 * **Where:** `src/state/coachGameTabs.ts:225-235` (a Coach write sets every verified tab of the file game to `unverified`), `src/state/fileFreshness.ts` `applyFilePollOutcome` (the 2-second poll does the same for any change on disk), `src/components/tabs/FileFreshnessGate.tsx` `FileBackedGate` and `src/components/tabs/TreeTabGate.tsx` (an `unverified` tab renders `GateWaiting` instead of its children)
@@ -35781,6 +35781,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Proof:** a Coach write and a poll-detected change keep the same board element mounted through the check and the install (unit tests over `FileFreshnessGate` and `TreeTabGate`, and `pnpm verify:app`'s external PGN rewrite step); an edit made during the check still ends in the conflict state.
 * **Open question:** none; Felix approved the fix on 2026-12-21.
 * **Related:** f-20261029-12 (d-20261030-02 relies on the notation unmounting while unverified for citation lookups).
+* **Handled (2026-12-21):** 3600fe995 (Claude Code, Opus 5.5; Grok lenses, correctness closure round on the Claude fallback after a truncated Grok leaf). A tab that already showed its board keeps it mounted while a changed file is checked again (`FileFreshnessEntry.rechecking`, `useKeepBoardWhileRechecking`, both gates); a first check, overdue, an error, appending, conflicts and unavailable files keep their panels. The reconciles and the database tab reload test `changedDuringCheck` (dirty, or a save since the read began) instead of root identity, because the mounted board's engine scores replace the root without unsaved changes; the tree tab tests again after building its tree. Proof: unit tests over both gates and `coachGameTabs` assert the same board element through a Coach write, a poll and an install, a conflict for an edit made during the read, the parse and the tree build, and no false conflict for engine scores (all fail on the old code); related Vitest 456 files / 11,988 tests green. The real-app assertion (8efe10a47) sits in `verify:app`'s rewrite step, unreachable until f-20261221-04 is repaired, so it has not run. Decision d-20261221-06.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c4448dc59bfe4bb016e4f889d1e207ad90ab5818d514b9f9bc3406287c6cc770","header_sha256":"bcd850758d252b2a4d565fc37226c35ebd21228802d7ceec53556c0e3159f09e","header_status":"handled","input_sha256":"3dbd9d0f47ea9a5390309c91eec9d59d892804843fbc81ebbcc002b8d0fedb16","kind":"mutation-receipt","operation":"c9d0cbd87432c5d65eb8257712652d97f3f416420d84a06bc8821af6c9edcf7d","options":{"section":null},"request_id_sha256":null,"results":["f-20261221-03"],"target":"f-20261221-03","v":1} -->
 
 ---
 
