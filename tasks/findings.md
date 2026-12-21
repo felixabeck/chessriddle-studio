@@ -35781,3 +35781,21 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Proof:** a Coach write and a poll-detected change keep the same board element mounted through the check and the install (unit tests over `FileFreshnessGate` and `TreeTabGate`, and `pnpm verify:app`'s external PGN rewrite step); an edit made during the check still ends in the conflict state.
 * **Open question:** none; Felix approved the fix on 2026-12-21.
 * **Related:** f-20261029-12 (d-20261030-02 relies on the notation unmounting while unverified for citation lookups).
+
+---
+
+## 2026-12-21 — filed through the inbox spool
+
+### `pnpm verify:app` stops at opening the large practice file: it waits for a "Practice" panel tab the board no longer has
+
+* **ID:** f-20261221-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), 2026-12-21, full `pnpm verify:app` run on build/coach-file-game-flash-20261221 (base 2aeffbf3f plus the f-20261221-03 fix, which does not touch this path)
+* **Where:** `scripts/verify-app.mjs` `openFilesEntry`, the wait "`${name} to open in the real renderer`" (`[role="tablist"] [role="tab"]` with text `Practice`), reached from `verifyFullApplication` for `verify-practice-large`
+* **Spotted outside diff:** yes; the build changed only the file freshness gates and one assertion later in the same flow.
+* **Failure scenario:** after 45 passing checks the run fails with `timed out waiting for verify-practice-large to open in the real renderer`. The renderer state in the error shows the file opened and verified (`gates: ["verified:0"]`) with the Repertoire panel ("Positions due for practice: 50", "Practice", "In your repertoire", 5,936 lines): the practice part now lives inside the Repertoire panel, so no panel tab reads `Practice`. Every later check of the full run, including the open file freshness rewrite step, never runs.
+* **Defect:** the scenario still expects the board's former Practice panel tab; the repertoire panel work replaced it.
+* **Next step:** wait for the Repertoire panel's practice section (or the tab the panel now uses) in `openFilesEntry` and `selectPracticeTab`, then run the full flow through to the end.
+* **Proof:** a full `pnpm verify:app` run passes the large practice stage and reaches the "open file freshness" lines.
+* **Open question:** none.
+* **Related:** f-20261221-03 (its real-app board-mounted assertion sits in the rewrite step behind this stage).
