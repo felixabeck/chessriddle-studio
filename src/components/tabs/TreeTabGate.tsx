@@ -6,6 +6,7 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { RepertoireGamesView } from "@/components/panels/practice/RepertoireGamesView";
 import { normalizeError, type AppError } from "@/platform/errors";
 import {
+  changedDuringCheck,
   getFileFreshness,
   registerFileConflictSave,
   requestFileReconcile,
@@ -29,6 +30,7 @@ import {
   GateRecovery,
   GateWaiting,
   isUnavailableFileError,
+  useKeepBoardWhileRechecking,
   useGateAction,
   useInstallTree,
   useSaveAsNewGame,
@@ -121,13 +123,20 @@ export default function TreeTabGate({
 
   /**
    * Installs the tree of `document`, keeping the cursor on the same moves where they remain; a
-   * file without a tree installs an empty tree and shows why with the file's games.
+   * file without a tree installs an empty tree and shows why with the file's games. A check passes
+   * the stamp it began from (`capturedStamp`): the board stays mounted through it, so an edit made
+   * while the tree is built is a conflict rather than installed over. The player's Reload over a
+   * conflict omits it and installs the file's version as asked.
    */
   const install = useCallback(
-    async (document: ReadyDocument, signal: AbortSignal) => {
+    async (document: ReadyDocument, signal: AbortSignal, capturedStamp?: string | null) => {
       const tree = await treeTabState(document, file);
       if (!actionIsCurrent(signal)) return false;
       const before = store.getState();
+      if (capturedStamp !== undefined && changedDuringCheck(before, capturedStamp)) {
+        setFileFreshness(tabId, "conflict", { conflictReason: "changed" });
+        return false;
+      }
       tree.position =
         getBoardState(before.root.fen) === getBoardState(tree.root.fen)
           ? pathAcrossTrees(before.root, before.position, tree.root)
@@ -160,7 +169,7 @@ export default function TreeTabGate({
   useEffect(() => {
     if (freshness.state !== "unverified") return;
     const capturedEpoch = freshness.epoch;
-    const capturedRoot = store.getState().root;
+    const capturedStamp = store.getState().sourceStamp;
     // A retry starts from the check, not from the last attempt's error.
     setPanelError(null);
     return requestFileReconcile(tabId, async (signal) => {
@@ -200,11 +209,11 @@ export default function TreeTabGate({
           }
           return;
         }
-        if (latest.dirty || latest.root !== capturedRoot) {
+        if (changedDuringCheck(latest, capturedStamp)) {
           setFileFreshness(tabId, "conflict", { conflictReason: "changed" });
           return;
         }
-        await install(document, signal);
+        await install(document, signal, capturedStamp);
       } catch (error) {
         if (isObsolete()) return;
         reportUnreadable(normalizeError(error));
@@ -259,6 +268,7 @@ export default function TreeTabGate({
     [tabId, appendAsNewGame],
   );
 
+  const keepBoard = useKeepBoardWhileRechecking(freshness, panelError, setPanelError);
   const state = freshness.state;
   const errorMessage = panelError ?? freshness.errorMessage;
   const wrapper = (content: React.ReactNode) => (
@@ -272,7 +282,7 @@ export default function TreeTabGate({
       <TreelessGames file={file} tabId={tabId} message={freshness.errorMessage} lease={leaseRef} />,
     );
   }
-  if (state === "verified") return wrapper(children);
+  if (state === "verified" || (state === "unverified" && keepBoard)) return wrapper(children);
   if (state === "unverified" || state === "overdue") {
     return wrapper(
       <GateWaiting

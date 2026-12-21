@@ -8,7 +8,21 @@ import { lex } from "@/state/tests/lexPgn";
 const mocks = vi.hoisted(() => ({
   lexPgn: vi.fn(),
   document: null as unknown,
+  /** Runs once the tree to install is built, before the gate installs it. */
+  treeBuilt: null as (() => void) | null,
 }));
+
+vi.mock("@/utils/treeTabState", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/utils/treeTabState")>();
+  return {
+    ...actual,
+    treeTabState: async (...args: Parameters<typeof actual.treeTabState>) => {
+      const tree = await actual.treeTabState(...args);
+      mocks.treeBuilt?.();
+      return tree;
+    },
+  };
+});
 
 vi.mock("@/platform/tauri", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/tauri")>();
@@ -149,6 +163,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  mocks.treeBuilt = null;
   await act(async () => root.unmount());
   host.remove();
   removeFileFreshness(tabId);
@@ -300,3 +315,63 @@ function button(label: string): HTMLButtonElement {
   if (!found) throw new Error(`no ${label}`);
   return found;
 }
+
+test("a tree tab checked again keeps its board mounted and takes the file's new tree", async () => {
+  const before = await documentOf([W("1. e4 e5")]);
+  await mount(await treeOf(before), before);
+  expect(getFileFreshness(tabId).state).toBe("verified");
+  const board = host.querySelector('[data-testid="board"]');
+  expect(board).not.toBeNull();
+
+  mocks.document = await documentOf([W("1. e4 e5 2. Nf3")], "t");
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  expect(getFileFreshness(tabId)).toMatchObject({ state: "unverified", rechecking: true });
+  expect(host.querySelector('[data-testid="board"]')).toBe(board);
+  expect(host.textContent).not.toContain("FileFreshness.CheckingFile");
+
+  await vi.waitFor(async () => {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(getFileFreshness(tabId).state).toBe("verified");
+  });
+  expect(treeStore.getState().root.children[0].children[0].children.map((c) => c.san)).toEqual([
+    "Nf3",
+  ]);
+  expect(host.querySelector('[data-testid="board"]')).toBe(board);
+});
+
+test("a tree tab checked again installs over the engine's scores but not over an edit", async () => {
+  const before = await documentOf([W("1. e4 e5")]);
+  await mount(await treeOf(before), before);
+  const board = host.querySelector('[data-testid="board"]');
+  const settle = () =>
+    vi.waitFor(async () => {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(getFileFreshness(tabId).state).not.toBe("unverified");
+    });
+
+  // The engine scores the mounted board while the file is read: no unsaved change.
+  let release!: (value: unknown) => void;
+  const changed = await documentOf([W("1. e4 e5 2. Nf3")], "t");
+  mocks.document = new Promise((resolve) => {
+    release = resolve;
+  });
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  await act(async () =>
+    treeStore.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null }),
+  );
+  await act(async () => release(changed));
+  await settle();
+  expect(getFileFreshness(tabId).state).toBe("verified");
+  expect(treeStore.getState().sourceStamp).toBe(await documentStamp(changed));
+  expect(host.querySelector('[data-testid="board"]')).toBe(board);
+
+  // An edit made while the file's tree is built is kept and ends in the conflict state.
+  mocks.document = await documentOf([W("1. e4 e5 2. Nf3 Nc6")], "u");
+  mocks.treeBuilt = () => treeStore.setState({ dirty: true });
+  const edited = treeStore.getState().root;
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  await settle();
+  expect(getFileFreshness(tabId).state).toBe("conflict");
+  expect(treeStore.getState()).toMatchObject({ dirty: true });
+  expect(treeStore.getState().root).toBe(edited);
+});

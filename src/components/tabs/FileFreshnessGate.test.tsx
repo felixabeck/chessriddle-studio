@@ -1505,9 +1505,10 @@ test("the appending state withholds children and starts no reconcile", async () 
   expect(mocks.readFileGame).not.toHaveBeenCalled();
 });
 
-test("a changed poll revision reconciles a mounted gate before restoring its board", async () => {
+test("a changed poll revision reconciles a mounted gate and keeps its board", async () => {
   vi.useFakeTimers();
   await setup({ freshness: "verified" });
+  const board = host.querySelector('[data-testid="board-and-panels"]');
   mocks.readFileGame.mockResolvedValueOnce(
     stampedGame(changedStamp, '[Event "Fresh from disk"]\n\n1. d4 *'),
   );
@@ -1525,7 +1526,8 @@ test("a changed poll revision reconciles a mounted gate before restoring its boa
   expect(getFileFreshness(tabId).state).toBe("verified");
   expect(treeStore.getState().sourceStamp).toBe(changedStamp);
   expect(treeStore.getState().headers.event).toBe("Fresh from disk");
-  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
+  expect(board).not.toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).toBe(board);
   stop();
 });
 
@@ -2481,3 +2483,102 @@ test.each([
     }
   },
 );
+
+const boardElement = () => host.querySelector('[data-testid="board-and-panels"]');
+
+test("a Coach write keeps the board mounted while the file is checked, with the engine still scoring", async () => {
+  await setup({ freshness: "verified" });
+  setFileFreshness(tabId, "verified", { verifiedRevision: "before-write" });
+  const board = boardElement();
+  expect(board).not.toBeNull();
+  const read = deferred<ReturnType<typeof stampedGame>>();
+  mocks.readFileGame.mockReturnValueOnce(read.promise);
+  const getTabs = () => jotaiStore.get(tabsAtom);
+  await act(async () =>
+    refreshCoachGameTabs(
+      { getTabs, setTabs: vi.fn() },
+      { database: null, gameId: null, file: file.handle, gameNumber: 0 },
+    ),
+  );
+
+  expect(getFileFreshness(tabId)).toMatchObject({ state: "unverified", rechecking: true });
+  expect(boardElement()).toBe(board);
+  expect(host.textContent).not.toContain("FileFreshness.CheckingFile");
+  // The mounted board's engine writes its score into the tree while the file is read.
+  await act(async () =>
+    treeStore.getState().setEngineScore({ value: { type: "cp", value: 20 }, wdl: null }),
+  );
+  await act(async () =>
+    read.resolve({
+      ...stampedGame(changedStamp, '[Event "Game"]\n\n1. e4 *'),
+      revision: "after-write",
+    }),
+  );
+
+  expect(getFileFreshness(tabId)).toMatchObject({
+    state: "verified",
+    verifiedRevision: "after-write",
+  });
+  expect(treeStore.getState()).toMatchObject({ sourceStamp: changedStamp, dirty: false });
+  expect(boardElement()).toBe(board);
+});
+
+test("an edit made while the file is checked again is a conflict, not overwritten", async () => {
+  await setup({ freshness: "verified" });
+  const read = deferred<ReturnType<typeof stampedGame>>();
+  mocks.readFileGame.mockReturnValueOnce(read.promise);
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  expect(boardElement()).not.toBeNull();
+  await act(async () => treeStore.setState({ dirty: true }));
+  await act(async () => read.resolve(stampedGame(changedStamp, '[Event "Changed"]\n\n1. d4 *')));
+
+  expect(getFileFreshness(tabId).state).toBe("conflict");
+  expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: originalStamp });
+  expect(boardElement()).toBeNull();
+});
+
+test("a check again that fails gives the board up for its error and Retry", async () => {
+  await setup({ freshness: "verified" });
+  mocks.readFileGame.mockRejectedValueOnce(new Error("disk busy"));
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  await act(async () => undefined);
+
+  expect(getFileFreshness(tabId)).toMatchObject({ state: "unverified", rechecking: true });
+  expect(boardElement()).toBeNull();
+  expect(host.textContent).toContain("disk busy");
+  expect(button("FileFreshness.Retry")).toBeDefined();
+});
+
+test("an error a recovered check left behind does not replace the board at the next check", async () => {
+  await setup({ freshness: "verified" });
+  // A poll that failed: the check shows its error, then reads the file and verifies.
+  await act(async () => setFileFreshness(tabId, "unverified", { errorMessage: "poll failed" }));
+  await act(async () => undefined);
+  expect(getFileFreshness(tabId).state).toBe("verified");
+  const board = boardElement();
+  expect(board).not.toBeNull();
+
+  const read = deferred<ReturnType<typeof stampedGame>>();
+  mocks.readFileGame.mockReturnValueOnce(read.promise);
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  expect(boardElement()).toBe(board);
+  expect(host.textContent).not.toContain("poll failed");
+  await act(async () => read.resolve(stampedGame(originalStamp)));
+  expect(getFileFreshness(tabId).state).toBe("verified");
+  expect(boardElement()).toBe(board);
+});
+
+test("an edit made while the changed game is parsed is a conflict, not installed over", async () => {
+  await setup({ freshness: "verified" });
+  mocks.readFileGame.mockResolvedValueOnce(stampedGame(changedStamp, '[Event "Game"]\n\n1. e4 *'));
+  const parsed = deferred<TreeState>();
+  mocks.parsePGN.mockReturnValueOnce(parsed.promise);
+  await act(async () => setFileFreshness(tabId, "unverified"));
+  expect(mocks.parsePGN).toHaveBeenCalledOnce();
+  expect(boardElement()).not.toBeNull();
+  await act(async () => treeStore.setState({ dirty: true }));
+  await act(async () => parsed.resolve(defaultTree()));
+
+  expect(getFileFreshness(tabId).state).toBe("conflict");
+  expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: originalStamp });
+});

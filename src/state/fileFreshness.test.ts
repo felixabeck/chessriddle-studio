@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
+    changedDuringCheck,
     getFileFreshness,
     beginFileWrite,
     pendingFileReconcileCount,
@@ -789,4 +790,39 @@ test("closing a tab drops any revision outcome buffered during its append", asyn
     setFileFreshness(tab.value, "unverified");
     expect(getFileFreshness(tab.value).epoch).toBe(1);
     stop();
+});
+
+test("a tab checked again after showing its board is rechecking until the check ends", () => {
+    const tabId = "freshness-recheck";
+    ids.push(tabId);
+    // A first check has no board to keep.
+    expect(setFileFreshness(tabId, "unverified").rechecking).toBe(false);
+    setFileFreshness(tabId, "verified", { verifiedRevision: "r1" });
+    expect(setFileFreshness(tabId, "unverified").rechecking).toBe(true);
+    // Another check while it runs (a later poll, the Coach's event, a retry) keeps it.
+    expect(setFileFreshness(tabId, "unverified").rechecking).toBe(true);
+    expect(setFileFreshness(tabId, "verified", { verifiedRevision: "r2" }).rechecking).toBe(false);
+    // A file that did not answer has shown its panel, so the check that follows shows it too.
+    setFileFreshness(tabId, "overdue");
+    expect(setFileFreshness(tabId, "unverified").rechecking).toBe(false);
+    setFileFreshness(tabId, "verified", { verifiedRevision: "r3" });
+    setFileFreshness(tabId, "conflict");
+    expect(setFileFreshness(tabId, "unverified").rechecking).toBe(false);
+});
+
+test("a tab that showed no tree is no recheck of a board", () => {
+    const tabId = "freshness-treeless";
+    ids.push(tabId);
+    setFileFreshness(tabId, "verified", { verifiedRevision: "r1", treeless: true });
+    expect(setFileFreshness(tabId, "unverified").rechecking).toBe(false);
+});
+
+test("a check installs over the engine's scores but not over an edit or a save made during it", () => {
+    const stamp = "a".repeat(64);
+    expect(changedDuringCheck({ dirty: false, sourceStamp: stamp }, stamp)).toBe(false);
+    expect(changedDuringCheck({ dirty: true, sourceStamp: stamp }, stamp)).toBe(true);
+    // A save landed: the tab now holds another stored version than the one the read began from.
+    expect(changedDuringCheck({ dirty: false, sourceStamp: "b".repeat(64) }, stamp)).toBe(true);
+    expect(changedDuringCheck({ dirty: false, sourceStamp: null }, null)).toBe(false);
+    expect(changedDuringCheck({ dirty: false }, stamp)).toBe(true);
 });

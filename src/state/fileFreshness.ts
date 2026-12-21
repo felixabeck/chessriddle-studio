@@ -169,6 +169,12 @@ export type FileFreshnessEntry = {
      * the file's games instead of the board.
      */
     treeless: boolean;
+    /**
+     * Unverified after having been verified with a board: the file changed under a tab that already
+     * showed its game (a Coach write, another program). It stays set while that check shows an
+     * error; whether the gate keeps the board is `useKeepBoardWhileRechecking`'s answer.
+     */
+    rechecking: boolean;
     errorMessage: string | null;
     epoch: number;
 };
@@ -187,6 +193,7 @@ const initialEntry: FileFreshnessEntry = Object.freeze({
     conflictReason: null,
     gameReplaced: false,
     treeless: false,
+    rechecking: false,
     errorMessage: null,
     epoch: 0,
 });
@@ -211,6 +218,19 @@ const fileWriteSubscribers = new Set<(key: string) => void>();
 
 const FILE_REVISION_INTERVAL_MS = 2_000;
 const FILE_REVISION_DEADLINE_MS = 2_000;
+
+/**
+ * Whether a tab changed in a way a reload must not install over: an unsaved edit, or a save that
+ * landed since the read began (`capturedStamp`). The tree itself is not compared: a mounted board
+ * writes the engine's scores and a shown review into its nodes without unsaved changes, and
+ * installing the stored version only drops what is computed again.
+ */
+export function changedDuringCheck(
+    tree: { dirty: boolean; sourceStamp?: string | null },
+    capturedStamp: string | null,
+): boolean {
+    return tree.dirty || (tree.sourceStamp ?? null) !== capturedStamp;
+}
 
 export function getFileFreshness(tabId: string): FileFreshnessEntry {
     return entries.get(tabId) ?? initialEntry;
@@ -307,6 +327,12 @@ export function setFileFreshness(
         conflictReason: state === "conflict" ? (update.conflictReason ?? "changed") : null,
         gameReplaced: state === "unavailable" && update.gameReplaced === true,
         treeless: state === "verified" && update.treeless === true,
+        // A treeless tab showed no board, so it has none to keep. Further checks while one runs (a
+        // later poll, the Coach's event, Retry) stay a recheck of the board the tab showed.
+        rechecking:
+            state === "unverified" &&
+            ((previous.state === "verified" && !previous.treeless) ||
+                (previous.state === "unverified" && previous.rechecking)),
         errorMessage: update.errorMessage ?? null,
         epoch: previous.epoch + 1,
     };

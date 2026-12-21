@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { normalizeError } from "@/platform/errors";
 import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
-import { getFileFreshness, setFileFreshness } from "@/state/fileFreshness";
+import { getFileFreshness, setFileFreshness, type FileFreshnessEntry } from "@/state/fileFreshness";
 import type { TreeStore } from "@/state/store/tree";
 import { pickPgnFile } from "@/utils/files";
 import {
@@ -113,6 +113,33 @@ export function useGateAction<Action extends string>(identity: string, store: Tr
     [],
   );
   return { viewMountedRef, pendingAction, panelError, setPanelError, runAction };
+}
+
+/**
+ * Keeps a gate's board mounted while the file is checked again (`rechecking`) and no error is
+ * shown, instead of giving way to "Checking the file…" for the moment of the check, so a write to
+ * the file (a Coach comment, another program) does not flash the whole tab. Returns whether the
+ * gate shows its board through the check. A first check, a file that does not answer and a check
+ * with an error still show the panel; an edit made meanwhile is caught by `changedDuringCheck`.
+ *
+ * Also drops the panel error once the tab is verified: it outlives the check that set it, and the
+ * next check must not show that old error instead of the board.
+ */
+export function useKeepBoardWhileRechecking(
+  freshness: FileFreshnessEntry,
+  panelError: string | null,
+  setPanelError: (error: string | null) => void,
+): boolean {
+  const verified = freshness.state === "verified";
+  useEffect(() => {
+    if (verified) setPanelError(null);
+  }, [verified, setPanelError]);
+  return (
+    freshness.state === "unverified" &&
+    freshness.rechecking &&
+    panelError === null &&
+    freshness.errorMessage === null
+  );
 }
 
 /**

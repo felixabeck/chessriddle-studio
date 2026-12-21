@@ -1,7 +1,7 @@
 import type { BoardStoredGameInput, BusyGameInput, CoachGameChanged } from "@/bindings";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import { getFileFreshness, setFileFreshness } from "@/state/fileFreshness";
+import { changedDuringCheck, getFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import { scanBlockingTabs } from "@/state/quitGate";
 import { tabStorage } from "@/state/store/tabStorage";
 import {
@@ -139,12 +139,10 @@ async function reloadDatabaseTab(
     const requireExisting = key !== tab.value;
     const cached = getCachedTreeStore(tab.value);
     let capturedStamp: string | null;
-    let capturedRoot: unknown = null;
     if (cached) {
         const state = cached.getState();
         if (state.dirty) return;
         capturedStamp = state.sourceStamp ?? null;
-        capturedRoot = state.root;
     } else {
         const stored = tabStorage.inspectTree(key, requireExisting);
         if (stored.kind !== "available") return;
@@ -158,8 +156,8 @@ async function reloadDatabaseTab(
     const store = getCachedTreeStore(tab.value);
     if (store) {
         const state = store.getState();
-        if (store !== cached || state.dirty || state.root !== capturedRoot) return;
-        if ((state.sourceStamp ?? null) !== capturedStamp) return;
+        // The board stays mounted through the read, and its engine scores replace the root.
+        if (store !== cached || changedDuringCheck(state, capturedStamp)) return;
         if (next === null) {
             store.setState({ dirty: true, sourceStamp: null });
             keepAsUnsavedCopy(host, tab);

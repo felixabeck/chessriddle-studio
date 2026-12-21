@@ -40,6 +40,7 @@ import {
 import type { Tab } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import {
+  changedDuringCheck,
   getFileFreshness,
   registerFileConflictSave,
   requestFileReconcile,
@@ -52,6 +53,7 @@ import {
   GateRecovery,
   GateWaiting,
   isUnavailableFileError,
+  useKeepBoardWhileRechecking,
   useGateAction,
   useInstallTree,
   useSaveAsNewGame,
@@ -388,7 +390,6 @@ function FileBackedGate({
   useEffect(() => {
     if (addingGame || freshness.state !== "unverified") return;
     const capturedEpoch = freshness.epoch;
-    const capturedRoot = store.getState().root;
     const capturedStamp = store.getState().sourceStamp;
     setPanelError(freshnessErrorMessageRef.current);
     return requestFileReconcile(tabId, async (signal) => {
@@ -434,14 +435,14 @@ function FileBackedGate({
           setFileFreshness(tabId, "verified", { verifiedRevision: current.revision });
           return;
         }
-        if (latestTree.dirty || latestTree.root !== capturedRoot) {
+        if (changedDuringCheck(latestTree, capturedStamp)) {
           setFileFreshness(tabId, "conflict", { conflictReason: "changed" });
           return;
         }
         const tree = { ...(await parsePGN(current.pgn, undefined, { signal })), linkedSource };
         if (isObsolete()) return;
         const beforeReplace = store.getState();
-        if (beforeReplace.dirty || beforeReplace.root !== capturedRoot) {
+        if (changedDuringCheck(beforeReplace, capturedStamp)) {
           setFileFreshness(tabId, "conflict", { conflictReason: "changed" });
           return;
         }
@@ -564,6 +565,7 @@ function FileBackedGate({
     [tabId, appendAsNewGame],
   );
 
+  const keepBoard = useKeepBoardWhileRechecking(freshness, panelError, setPanelError);
   const state = addingGame ? "appending" : freshness.state;
   const errorMessage = panelError ?? freshness.errorMessage;
   const wrapper = (content: React.ReactNode) => (
@@ -572,7 +574,7 @@ function FileBackedGate({
     </GateFrame>
   );
 
-  if (state === "verified")
+  if (state === "verified" || (state === "unverified" && keepBoard))
     return wrapper(
       <AddGameContext.Provider value={appendGame}>{children}</AddGameContext.Provider>,
     );

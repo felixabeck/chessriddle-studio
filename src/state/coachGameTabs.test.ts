@@ -468,6 +468,27 @@ describe("refreshing tabs after a Coach write or restore", () => {
         }
     });
 
+    test("a loaded tab whose engine scores the board during the read still gets the new version", async () => {
+        const tab = databaseTab();
+        const store = loaded(tab, game(oldStamp));
+        let finish!: (tree: TreeState) => void;
+        const refresh = refreshCoachGameTabs(
+            {
+                setTabs,
+                getTabs: () => [tab],
+                readTree: () => new Promise((resolve) => (finish = resolve)),
+            },
+            event(),
+        );
+        // A new root without unsaved changes, as the mounted board's engine writes it.
+        store.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null });
+        finish(game(newStamp, "The Coach's view"));
+        await refresh;
+        expect(store.getState().sourceStamp).toBe(newStamp);
+        expect(store.getState().root.children[0].children[0].comment).toBe("The Coach's view");
+        expect(store.getState().dirty).toBe(false);
+    });
+
     test("a stored tab that became dirty during the read is not overwritten", async () => {
         const tab = databaseTab();
         stored(tab, game(oldStamp));
