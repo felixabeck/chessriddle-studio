@@ -35737,7 +35737,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Setting a game's event can move another game of that name to a new event row
 
-* **ID:** f-20261220-08 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261220-08 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.5), 2026-12-20, review of the Coach's details undo (build coach-full-access, agy root-cause lens)
 * **Where:** `src-tauri/src/db/ops.rs`, `find_or_create_event_edition`; `src-tauri/src/db/event_editions.rs`, `plan_name`
@@ -35745,6 +35745,13 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Defect:** observed 2026-12-20 in a disposable test of the details undo, which resolves the event as an edit by hand does: B's EventID went from 6 to 7. The lookup chooses an edition by name and the date's calendar year, while editions are defined by gaps between dates, so the regrouping corrects the attachment by moving whichever game loses the tie.
 * **Next step:** pick the edition by date proximity (the edition whose dates lie within 120 days) in the lookup, or let the regrouping keep a row for the games that held it before the write.
 * **Proof:** a test in `db/event_editions.rs` with the scenario above: B keeps EventID and stamp after A's event is set.
+* **Handled 2026-12-21 (drain, Opus 5.5, lens tier, commit 809bc7e66):** the provisional event row is now chosen by date proximity instead of calendar year. `event_editions::find_or_create_for_date` (called from `resolve_game_index_ids`) attaches a dated game to the row whose date bounds lie closest within `EDITION_GAP_DAYS`. Ties go to the row with more games, then the lower ID. Without such a row, a rewritten game keeps its own row if no other game holds it. Otherwise it takes an undated row of its calendar year (an earlier game of the same import), else a new row. Other rows use the stored StartDate/EndDate, which are refreshed after every write. A rewrite (full PGN, header edit, Coach details) passes the stored game, and its own row is measured from its other games (`other_games_days`). Without that, the stale bounds still counted the old date and the regrouping moved the other game (lens round 1). Undated games and `""`/`Unknown` keep the calendar-year lookup. Merge keeps `find_or_create_event_edition` by year: it writes into an empty database, so no existing game can move. `ops::create_event` is now test-only.
+* **Proof:** `event_edition_tests` cover the finding's scenario through the production insert and rewrite, where B keeps its EventID and row stamp. They also cover a date-only edit away from a shared row, where the other game keeps its row and stamp, a sole-game date edit that keeps the row, and the lookup's choice among dated rows.
+* **Import cost:** measured read-only on the largest local database (`Lumbra + Lichess.db3`, 414,354 Events rows). No name has more than 125 rows, so reading one name's rows per imported game stays cheap.
+* **Remaining by design (d-20261206-17):** when an edit removes the game that bridged two parts of one edition, those parts really are two editions, and one of them gets a new row. The regrouping's tie-break decides which. This is not the lookup defect filed here.
+* **Rejected:** changing only the regrouping's tie-break. The regrouping cannot tell which games held a row before the write, and a larger new edition would still take the row.
+* **Review:** review-correctness, review-root-cause and review-pgn-index. Round 1 REVISE (stale own-row bounds, test-only `create_event`); round 2 APPROVED after the fixes.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"fcc768fd949e8ad86d506f6bfc5097cd84e3a56fe2f18f02cc0a7790d157bfac","header_sha256":"ee5fbe01d5dbc44a213781e415fb5de3d3866798c276788c84149883562f39f7","header_status":"handled","input_sha256":"1973d230765ca014c6c251bf48b1550b402e560c3d473cadacf18d9d0d95b646","kind":"mutation-receipt","operation":"8beff5c44c808144e6a6360376a893e80734c323ff51fc563d8e12490183c092","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-08"],"target":"f-20261220-08","v":1} -->
 
 ---
 
