@@ -636,7 +636,10 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.ExplainQuestion.Ask",
   "Board.Analysis.Report.ExplainQuestion.AskWithBetter",
   "Board.Analysis.Report.ExplainQuestion.DisagreedEngineMistake",
+  "Board.Analysis.Report.ExplainQuestion.GameMarkEngineMistake",
+  "Board.Analysis.Report.ExplainQuestion.GameOnlyMistake",
   "Board.Analysis.Report.ExplainQuestion.OpponentEngineMistake",
+  "Board.Analysis.Report.ExplainQuestion.OpponentGameMistake",
   "Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake",
   "Board.Analysis.Report.ExplainQuestion.Played",
   "Board.Analysis.Report.ExplainQuestion.PlayedWithKind",
@@ -646,6 +649,7 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.FilterSide",
   "Board.Analysis.Report.FilterWhite",
   "Board.Analysis.Report.JudgementEngine",
+  "Board.Analysis.Report.JudgementGame",
   "Board.Analysis.Report.JudgementYou",
   "Board.Analysis.Report.Metric",
   "Board.Analysis.Report.MistakeKind.AllowsMate",
@@ -1736,7 +1740,7 @@ test.each(["applyReport", "showStoredReview"] as const)(
   },
 );
 
-test("F3/F4/F5: empty judgement [] with a player's ? labels the row, offers Explain, and shows 0 engine counts", async () => {
+test("F3/F4/F5: empty judgement [] with a game's ? of unknown origin labels the row 'Game', offers Explain, and shows 0 engine counts", async () => {
   await enableCoachConnection();
   store.getState().makeMoves({ payload: ["e4", "e5"], mainline: true });
   store.setState((state) => {
@@ -1770,18 +1774,19 @@ test("F3/F4/F5: empty judgement [] with a player's ? labels the row, offers Expl
   expect(rows).toHaveLength(1);
   expect(
     rows[0].querySelector('[data-testid="report-key-moment-judgements"]')?.textContent,
-  ).toContain("Board.Analysis.Report.JudgementYou?");
+  ).toContain("Board.Analysis.Report.JudgementGame?");
   expect(
     rows[0].querySelector('[data-testid="report-key-moment-judgements"]')?.textContent,
   ).toContain("Board.Analysis.Report.JudgementEngineBoard.Analysis.Report.NoMark");
-  // Explain is offered and sends variant (4) PlayerOnlyMistake.
+  // Explain is offered and sends variant (4), naming the ? as the game's: nothing shows the
+  // player set it (d-20261221-08).
   const explainBtn = [...rows[0].querySelectorAll<HTMLButtonElement>("button")].find(
     (b) => b.textContent === "Board.Analysis.Report.Explain",
   )!;
   expect(explainBtn).toBeDefined();
   await act(async () => explainBtn.click());
   expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(
-    "Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake",
+    "Board.Analysis.Report.ExplainQuestion.GameOnlyMistake",
   );
 
   // Scoreboard counts are all 0 (no clickable jump buttons).
@@ -1930,12 +1935,12 @@ test("F4: opponent checkmating reply says punished, missed reply says missed, an
           children: [
             {
               ...e5,
-              nags: [1], // Opponent move: player marked ! while engine marked ?! -> key moment via player !, Explain NOT offered!
+              nags: [1], // Opponent move: the game marks ! (origin unknown) while the engine marked ?! -> key moment via the game's !, Explain NOT offered!
               score: cp(25),
               children: [
                 {
                   ...qh5,
-                  nags: [2], // User move: player marked ? while engine marked ?! -> differing labels
+                  nags: [2], // User move: the game marks ? (origin unknown) while the engine marked ?! -> differing labels
                   score: cp(-60),
                   children: [
                     {
@@ -1990,10 +1995,10 @@ test("F4: opponent checkmating reply says punished, missed reply says missed, an
   await renderReport();
 
   const rows = [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')];
-  // Rows: 1...e5 (player !, engine ?!), 2.Qh5 (player ?, engine ?!), 2...Nc6 (engine ?, reply 3.Bc4 ?), 3.Bc4 (engine ?), 3...Nf6 (engine ??, reply 4.Qxf7#).
+  // Rows: 1...e5 (game !, engine ?!), 2.Qh5 (game ?, engine ?!), 2...Nc6 (engine ?, reply 3.Bc4 ?), 3.Bc4 (engine ?), 3...Nf6 (engine ??, reply 4.Qxf7#).
   expect(rows).toHaveLength(5);
 
-  // Row 0: 1...e5 opponent row with engine ?! and player ! -> Opponent tag, differing marks, NO reply, NO Explain.
+  // Row 0: 1...e5 opponent row with engine ?! and game ! -> Opponent tag, differing marks, NO reply, NO Explain.
   expect(rows[0].querySelector('[data-testid="report-key-moment-opponent"]')).not.toBeNull();
   expect(rows[0].querySelector('[data-testid="report-key-moment-reply"]')).toBeNull();
   expect(
@@ -2050,7 +2055,7 @@ test("F4: buildExplainQuestion selects the four new variants in fixed order when
   // (2) Opponent row whose engine's mark is not ?/?? while player marked ?/??.
   const v2 = buildExplainQuestion(
     t,
-    { ...base, isOpponent: true, engineMark: null, playerMark: "?" },
+    { ...base, isOpponent: true, engineMark: null, playerMark: "?", markOrigin: "player" },
     true,
   );
   expect(v2).toContain("Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake:2. Qh5:");
@@ -2059,7 +2064,7 @@ test("F4: buildExplainQuestion selects the four new variants in fixed order when
   // (3) User/unknown move where player set a mark differing from engine's mistake mark.
   const v3 = buildExplainQuestion(
     t,
-    { ...base, isOpponent: false, engineMark: "?!", playerMark: "!" },
+    { ...base, isOpponent: false, engineMark: "?!", playerMark: "!", markOrigin: "player" },
     true,
   );
   expect(v3).toContain("Board.Analysis.Report.ExplainQuestion.DisagreedEngineMistake:2. Qh5:");
@@ -2069,11 +2074,46 @@ test("F4: buildExplainQuestion selects the four new variants in fixed order when
   // (4) User/unknown move where player marked a mistake and engine sees none.
   const v4 = buildExplainQuestion(
     t,
-    { ...base, isOpponent: false, engineMark: null, playerMark: "?" },
+    { ...base, isOpponent: false, engineMark: null, playerMark: "?", markOrigin: "player" },
     true,
   );
   expect(v4).toContain("Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake:2. Qh5:");
   expect(v4).toContain(":?:Board.Analysis.Report.NoMark");
+
+  // A review mark the player changed is the player's too.
+  const changed = buildExplainQuestion(
+    t,
+    { ...base, isOpponent: false, engineMark: "?!", playerMark: "!", override: "changed" },
+    true,
+  );
+  expect(changed).toContain("Board.Analysis.Report.ExplainQuestion.DisagreedEngineMistake:");
+
+  // (2) to (4) with a mark of unknown origin (an import, an earlier review saved into the game):
+  // the question names the mark as the game's, never "I marked" (d-20261221-08).
+  for (const markOrigin of ["unknown", undefined] as const) {
+    const u2 = buildExplainQuestion(
+      t,
+      { ...base, isOpponent: true, engineMark: null, playerMark: "?", markOrigin },
+      true,
+    );
+    expect(u2).toContain("Board.Analysis.Report.ExplainQuestion.OpponentGameMistake:2. Qh5:");
+    expect(u2).toContain(":?:Board.Analysis.Report.NoMark");
+    const u3 = buildExplainQuestion(
+      t,
+      { ...base, isOpponent: false, engineMark: "?!", playerMark: "!", markOrigin },
+      true,
+    );
+    expect(u3).toContain("Board.Analysis.Report.ExplainQuestion.GameMarkEngineMistake:2. Qh5:");
+    expect(u3).toContain(":!:?!");
+    expect(u3).toContain("Board.Analysis.Report.ExplainQuestion.AskWithBetter:Nf3");
+    const u4 = buildExplainQuestion(
+      t,
+      { ...base, isOpponent: false, engineMark: null, playerMark: "?", markOrigin },
+      true,
+    );
+    expect(u4).toContain("Board.Analysis.Report.ExplainQuestion.GameOnlyMistake:2. Qh5:");
+    expect(u4).toContain(":?:Board.Analysis.Report.NoMark");
+  }
 
   // Fallback: agreeing marks -> today's question.
   const fallback = buildExplainQuestion(
@@ -2186,7 +2226,7 @@ test("buildKeyMomentItems treats a promoted report line as the played move, not 
   expect(itemsNoSibling[0].betterLine).toEqual([]);
 });
 
-test("F4/F5: current judgement Explain offering matrix, agreeing marks without labels, and player-only chart marks", async () => {
+test("F4/F5: current judgement Explain offering matrix, agreeing marks without labels, and game-mark-only chart marks", async () => {
   await enableCoachConnection();
   atoms.set(ownGamesIdentityAtom, { names: ["Alice"], sources: [], excluded: [] });
   // 12 plies: White (Alice) is user, Black (Bob) is opponent.
@@ -2195,11 +2235,12 @@ test("F4/F5: current judgement Explain offering matrix, agreeing marks without l
     mainline: true,
   });
 
-  // Assign player marks by 1-based mainline index:
+  // Assign game marks by 1-based mainline index. They are written onto the tree without
+  // `playerSetMark`, so their origin is unknown and Explain uses the "Game" variants:
   // 2 (1...e5, opp): !     | 5 (3.Bc4, user): ?    | 7 (4.Nf3, user): ?
   // 8 (4...d6, opp): ?     | 9 (5.d3, user): □     | 10 (5...Be7, opp): ??
   // 11 (6.O-O, user): ?
-  const playerNagsByPly = new Map<number, number[]>([
+  const gameNagsByPly = new Map<number, number[]>([
     [2, [1]],
     [5, [2]],
     [7, [2]],
@@ -2212,7 +2253,7 @@ test("F4/F5: current judgement Explain offering matrix, agreeing marks without l
     const cloneWithScores = (node: typeof state.root, ply: number): typeof state.root => ({
       ...node,
       score: cp(10),
-      nags: playerNagsByPly.get(ply) ?? [],
+      nags: gameNagsByPly.get(ply) ?? [],
       children: node.children.map((child, idx) =>
         idx === 0 ? cloneWithScores(child, ply + 1) : child,
       ),
@@ -2232,13 +2273,13 @@ test("F4/F5: current judgement Explain offering matrix, agreeing marks without l
           fingerprint: reportRootFingerprint(updatedRoot.fen, getMainLine(updatedRoot)),
           judgement: [
             { mainlineIndex: 1, mark: "!" as const }, // user engine ! only -> no Explain
-            { mainlineIndex: 2, mark: "?!" as const }, // opp engine ?! + player ! -> no Explain
+            { mainlineIndex: 2, mark: "?!" as const }, // opp engine ?! + game ! -> no Explain
             { mainlineIndex: 3, mark: "?!" as const }, // user engine ?! only -> Explain
             { mainlineIndex: 4, mark: "?" as const }, // opp engine ? -> Explain
             { mainlineIndex: 6, mark: "??" as const }, // opp engine ?? -> Explain
-            { mainlineIndex: 7, mark: "?" as const }, // user engine ? + player ? -> agree, no labels, Explain
-            { mainlineIndex: 10, mark: "?!" as const }, // opp engine ?! + player ?? -> Explain (variant 2)
-            { mainlineIndex: 11, mark: "!" as const }, // user engine ! + player ? -> Explain (variant 4)
+            { mainlineIndex: 7, mark: "?" as const }, // user engine ? + game ? -> agree, no labels, Explain
+            { mainlineIndex: 10, mark: "?!" as const }, // opp engine ?! + game ?? -> Explain (variant 2, Game)
+            { mainlineIndex: 11, mark: "!" as const }, // user engine ! + game ? -> Explain (variant 4, Game)
           ],
         },
       },
@@ -2259,7 +2300,7 @@ test("F4/F5: current judgement Explain offering matrix, agreeing marks without l
   expect(rows[0].textContent).toContain("1. e4");
   expect(findExplain(rows[0])).toBeUndefined();
 
-  // Row 1 (ply 2, 1... e5, opp engine ?! + player !): Explain NOT rendered.
+  // Row 1 (ply 2, 1... e5, opp engine ?! + game !): Explain NOT rendered.
   expect(rows[1].textContent).toContain("1... e5");
   expect(findExplain(rows[1])).toBeUndefined();
 
@@ -2271,7 +2312,7 @@ test("F4/F5: current judgement Explain offering matrix, agreeing marks without l
   expect(rows[3].textContent).toContain("2... Nc6");
   expect(findExplain(rows[3])).toBeDefined();
 
-  // Row 4 (ply 5, 3. Bc4, user player ? only): Explain IS rendered.
+  // Row 4 (ply 5, 3. Bc4, user game ? only): Explain IS rendered.
   expect(rows[4].textContent).toContain("3. Bc4");
   expect(findExplain(rows[4])).toBeDefined();
 
@@ -2279,40 +2320,40 @@ test("F4/F5: current judgement Explain offering matrix, agreeing marks without l
   expect(rows[5].textContent).toContain("3... Nf6");
   expect(findExplain(rows[5])).toBeDefined();
 
-  // Row 6 (ply 7, 4. Nf3, user engine ? and player ? agree): one plain mark, NO You/Engine labels, Explain IS rendered.
+  // Row 6 (ply 7, 4. Nf3, user engine ? and game ? agree): one plain mark, NO judgement labels, Explain IS rendered.
   expect(rows[6].textContent).toContain("4. Nf3?");
   expect(rows[6].querySelector('[data-testid="report-key-moment-judgements"]')).toBeNull();
   expect(findExplain(rows[6])).toBeDefined();
 
-  // Row 7 (ply 8, 4... d6, opp engine null + player ?): Explain IS rendered.
+  // Row 7 (ply 8, 4... d6, opp engine null + game ?): Explain IS rendered.
   expect(rows[7].textContent).toContain("4... d6");
   expect(findExplain(rows[7])).toBeDefined();
 
-  // Row 8 (ply 9, 5. d3, user player □ only): Explain NOT rendered.
+  // Row 8 (ply 9, 5. d3, user game □ only): Explain NOT rendered.
   expect(rows[8].textContent).toContain("5. d3");
   expect(findExplain(rows[8])).toBeUndefined();
 
-  // Row 9 (ply 10, 5... Be7, opp engine ?! + player ??): Explain IS rendered and uses variant 2.
+  // Row 9 (ply 10, 5... Be7, opp engine ?! + game ??): Explain IS rendered and uses variant 2, Game.
   expect(rows[9].textContent).toContain("5... Be7");
   const oppDisagreeExplain = findExplain(rows[9]);
   expect(oppDisagreeExplain).toBeDefined();
   await act(async () => oppDisagreeExplain!.click());
   expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(
-    "Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake:5... Be7:",
+    "Board.Analysis.Report.ExplainQuestion.OpponentGameMistake:5... Be7:",
   );
   expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(":??:?!");
 
-  // Row 10 (ply 11, 6. O-O, user engine ! + player ?): Explain IS rendered and uses variant 4.
+  // Row 10 (ply 11, 6. O-O, user engine ! + game ?): Explain IS rendered and uses variant 4, Game.
   expect(rows[10].textContent).toContain("6. O-O");
   const userDisagreeExplain = findExplain(rows[10]);
   expect(userDisagreeExplain).toBeDefined();
   await act(async () => userDisagreeExplain!.click());
   expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(
-    "Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake:6. O-O:",
+    "Board.Analysis.Report.ExplainQuestion.GameOnlyMistake:6. O-O:",
   );
   expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(":?:!");
 
-  // EvalChart momentMarks map carries both engine marks and player-only key moments (? and □).
+  // EvalChart momentMarks map carries both engine marks and game-mark-only key moments (? and □).
   expect(mocks.chartProps?.momentMarks).toEqual(
     new Map<number, MomentAnnotation>([
       [1, "!"],
@@ -2612,9 +2653,11 @@ test("a review mark the player left standing shows one mark without You/Engine, 
   expect(question).toContain("Board.Analysis.Report.ExplainQuestion.Played");
   expect(question).not.toContain("DisagreedEngineMistake");
   expect(question).not.toContain("PlayerOnlyMistake");
+  expect(question).not.toContain("GameMarkEngineMistake");
+  expect(question).not.toContain("GameOnlyMistake");
 });
 
-test("in a game with player marks, an engine finding on a move without any mark keeps 'You no mark · Engine'", async () => {
+test("in a game with player marks, the player's own mark says 'You' and a move without any mark says 'Game no mark · Engine'", async () => {
   store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"], mainline: true });
   // The player's own ! on 1.e4; the review runs with "None", so 1...e5 stays unmarked.
   await setMark([0], "!");
@@ -2623,8 +2666,13 @@ test("in a game with player marks, an engine finding on a move without any mark 
 
   const rows = [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')];
   expect(keyMomentRows()).toEqual(["e4", "e5"]);
+  // The ! was set by hand in this session, so it is the player's.
+  expect(rows[0].querySelector('[data-testid="report-key-moment-judgements"]')?.textContent).toBe(
+    "Board.Analysis.Report.JudgementYou!Board.Analysis.Report.JudgementEngineBoard.Analysis.Report.NoMark",
+  );
+  // Nothing shows that the player chose to leave 1...e5 unmarked.
   expect(rows[1].querySelector('[data-testid="report-key-moment-judgements"]')?.textContent).toBe(
-    "Board.Analysis.Report.JudgementYouBoard.Analysis.Report.NoMarkBoard.Analysis.Report.JudgementEngine??",
+    "Board.Analysis.Report.JudgementGameBoard.Analysis.Report.NoMarkBoard.Analysis.Report.JudgementEngine??",
   );
 });
 

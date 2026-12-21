@@ -26,7 +26,7 @@ import {
   momentAnnotationColor,
 } from "@/utils/annotation";
 import { formatMoveNumber } from "@/utils/format";
-import { formatMistakeKind } from "@/utils/gameReview";
+import { formatMistakeKind, isMarkDecidedByPlayer } from "@/utils/gameReview";
 import { formatScore } from "@/utils/score";
 import classes from "./AnalysisPanel.module.css";
 import { ExplainedLabel } from "@/components/common/ExplainedLabel";
@@ -100,51 +100,65 @@ export function buildExplainQuestion(
       });
     }
 
-    // (2) Opponent row whose engine's mark is not `?`/`??` while the player marked it `?`/`??`.
+    // Cases (2) to (4) quote the game's mark. The question says "I marked" only where the player
+    // is known to have set it; otherwise the mark may come from an import or an earlier review,
+    // and the question names it as the game's (d-20261221-08).
+    const byPlayer = isMarkDecidedByPlayer(item);
+
+    // (2) Opponent row whose engine's mark is not `?`/`??` while the game marks it `?`/`??`.
     if (
       item.isOpponent &&
       !isMajorMistakeAnnotation(item.engineMark) &&
       isMajorMistakeAnnotation(item.playerMark)
     ) {
-      return t("Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake", {
+      const values = {
         move: plainMove,
         playerMark: item.playerMark,
         engineMark: item.engineMark ?? t("Board.Analysis.Report.NoMark"),
         before,
         after,
-      });
+      };
+      return byPlayer
+        ? t("Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake", values)
+        : t("Board.Analysis.Report.ExplainQuestion.OpponentGameMistake", values);
     }
 
-    // (3) User's (or unknown-side) move where player set a mark differing from engine's mistake mark.
+    // (3) User's (or unknown-side) move whose game mark differs from the engine's mistake mark.
     if (
       !item.isOpponent &&
       item.playerMark !== null &&
       item.playerMark !== item.engineMark &&
       isMistakeAnnotation(item.engineMark)
     ) {
-      const lead = t("Board.Analysis.Report.ExplainQuestion.DisagreedEngineMistake", {
+      const values = {
         move: plainMove,
         playerMark: item.playerMark,
         engineMark: item.engineMark,
         before,
         after,
-      });
+      };
+      const lead = byPlayer
+        ? t("Board.Analysis.Report.ExplainQuestion.DisagreedEngineMistake", values)
+        : t("Board.Analysis.Report.ExplainQuestion.GameMarkEngineMistake", values);
       return `${lead} ${ask}`;
     }
 
-    // (4) User's (or unknown-side) move where player marked a mistake and engine sees none.
+    // (4) User's (or unknown-side) move that the game marks a mistake while the engine sees none.
     if (
       !item.isOpponent &&
       isMistakeAnnotation(item.playerMark) &&
       !isMistakeAnnotation(item.engineMark)
     ) {
-      return t("Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake", {
+      const values = {
         move: plainMove,
         playerMark: item.playerMark,
         engineMark: item.engineMark ?? t("Board.Analysis.Report.NoMark"),
         before,
         after,
-      });
+      };
+      return byPlayer
+        ? t("Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake", values)
+        : t("Board.Analysis.Report.ExplainQuestion.GameOnlyMistake", values);
     }
   }
 
@@ -413,8 +427,12 @@ export function KeyMoments({
                           {(
                             [
                               {
-                                key: "you",
-                                label: t("Board.Analysis.Report.JudgementYou"),
+                                key: "game",
+                                // "You" only where the player is known to have set, changed or
+                                // removed the mark (d-20261221-08).
+                                label: isMarkDecidedByPlayer(item)
+                                  ? t("Board.Analysis.Report.JudgementYou")
+                                  : t("Board.Analysis.Report.JudgementGame"),
                                 mark: item.playerMark,
                               },
                               {

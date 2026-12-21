@@ -631,6 +631,16 @@ describe("help topics", () => {
         expect(topic).toContain("Folders are real folders in your Databases folder.");
     });
 
+    test("the Guide never calls a reopened or imported game's marks the player's (d-20261221-08)", () => {
+        // The translations carry the same labels and source hash (checked below).
+        const topic = englishTopicSources["./topics/game-report.md"];
+        expect(topic).toContain(
+            "the row says {{label:Board.Analysis.Report.JudgementGame}} instead.",
+        );
+        expect(topic).toContain("Studio shows the marks as the game's, not as yours.");
+        expect(topic).not.toContain("every mark in the game counts as yours");
+    });
+
     describe("localized topic translations", () => {
         test("every required non-English locale translates every English topic with matching refs and source hash", async () => {
             expect(REQUIRED_TRANSLATED_LOCALES.length).toBe(supportedLocales.length - 2);

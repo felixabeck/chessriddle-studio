@@ -6,6 +6,7 @@ import {
     buildKeyMomentItems,
     getMoveTimeUsage,
     type GameTimeUsage,
+    isMarkDecidedByPlayer,
     type KeyMomentItem,
     type MainlineJudgementsResult,
     resolveMainlineJudgements,
@@ -109,7 +110,7 @@ function marksText(moment: KeyMomentItem): string {
         return `engine ${engine}; the player changed the review's mark to ${moment.playerMark ?? "none"}`;
     }
     if (!moment.playerMark) return `engine ${engine}; no mark in the game`;
-    const byPlayer = moment.markOrigin === "player";
+    const byPlayer = isMarkDecidedByPlayer(moment);
     if (moment.playerMark === moment.engineMark) {
         return byPlayer
             ? `mark ${moment.playerMark} (the player's own mark matches the engine)`
@@ -125,12 +126,7 @@ const UNKNOWN_ORIGIN_NOTE =
     "A mark of unknown origin may come from an import or an earlier review: it is not the player's view.";
 
 function hasMarkOfUnknownOrigin(moment: KeyMomentItem): boolean {
-    return (
-        !moment.reviewMarkStands &&
-        moment.override == null &&
-        moment.playerMark !== null &&
-        moment.markOrigin !== "player"
-    );
+    return !moment.reviewMarkStands && moment.playerMark !== null && !isMarkDecidedByPlayer(moment);
 }
 
 function momentLine(moment: KeyMomentItem, userSide: Color | null): string {

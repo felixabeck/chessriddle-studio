@@ -242,14 +242,21 @@ async function assertEngineScoreboardCounts(panel: Locator) {
     ).toHaveText("1");
 }
 
-/** Asserts the two separate "You" and "Engine" judgement entries on a key-moment row exactly. */
+/**
+ * Asserts the two separate judgement entries on a key-moment row exactly: the game's mark, labelled
+ * "You" only where the player is known to have set, changed or removed it, else "Game", then the
+ * engine's.
+ */
 async function assertDualJudgement(
     moment: Locator,
-    { you, engine }: { you: string; engine: string },
+    { game, engine, byPlayer = false }: { game: string; engine: string; byPlayer?: boolean },
 ) {
     const entries = moment.getByTestId("report-key-moment-judgements").locator(":scope > span");
     await expect(entries).toHaveCount(2);
-    await expect(entries.nth(0).locator(":scope > span")).toHaveText(["You", you]);
+    await expect(entries.nth(0).locator(":scope > span")).toHaveText([
+        byPlayer ? "You" : "Game",
+        game,
+    ]);
     await expect(entries.nth(1).locator(":scope > span")).toHaveText(["Engine", engine]);
 }
 
@@ -877,14 +884,15 @@ test("game report: a key-moment Note action opens the game note dialog with a pr
     );
 });
 
-test("game report: differing player marks and an opponent blunder show both judgements and the reply statement", async ({
+test("game report: differing game marks and an opponent blunder show both judgements and the reply statement", async ({
     page,
     mockScenario,
     assertAccessible,
     capture,
 }) => {
     const projectName = test.info().project.name;
-    // Weiss is the user; White marked 1. e4□ and 2. Qh5! while the engine marks 2. Qh5?! and
+    // Weiss is the user; the loaded game marks 1. e4□ and 2. Qh5! (origin unknown, so the rows
+    // say "Game", not "You") while the engine marks 2. Qh5?! and
     // Black's 3... Nf6?? (which White punished with 4. Qxf7#). With marks set to "None", 3... Nf6
     // stays unmarked in the notation while the Review panel still lists it.
     const panel = await openReportTab(page, mockScenario, {
@@ -900,13 +908,13 @@ test("game report: differing player marks and an opponent blunder show both judg
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(3);
     await expect(moments.nth(0)).toContainText("1. e4");
-    await assertDualJudgement(moments.nth(0), { you: "□", engine: "no mark" });
+    await assertDualJudgement(moments.nth(0), { game: "□", engine: "no mark" });
 
     await expect(moments.nth(1)).toContainText("2. ♕h5");
-    await assertDualJudgement(moments.nth(1), { you: "!", engine: "?!" });
+    await assertDualJudgement(moments.nth(1), { game: "!", engine: "?!" });
 
     await expect(moments.nth(2)).toContainText("3... ♘f6");
-    await assertDualJudgement(moments.nth(2), { you: "no mark", engine: "??" });
+    await assertDualJudgement(moments.nth(2), { game: "no mark", engine: "??" });
     await expect(moments.nth(2).getByTestId("report-key-moment-opponent")).toHaveText("Opponent");
     await expect(moments.nth(2).getByTestId("report-key-moment-reply")).toHaveText(
         "You punished it",
@@ -1025,7 +1033,7 @@ test("game report: changing and then removing a review mark in the notation upda
     await page.keyboard.press("5");
     await expect(notation.getByRole("button", { name: /^[N♘]f6\?$/ })).toBeVisible();
     await expect(moments).toHaveCount(2);
-    await assertDualJudgement(moments.nth(1), { you: "?", engine: "??" });
+    await assertDualJudgement(moments.nth(1), { game: "?", engine: "??", byPlayer: true });
     // 2. Qh5?! carries the review's mark untouched: one mark, no "You … Engine …".
     await expect(moments.nth(0)).toContainText("2. ♕h5?!");
     await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toHaveCount(0);

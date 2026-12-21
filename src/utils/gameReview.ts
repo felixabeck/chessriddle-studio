@@ -809,6 +809,18 @@ export type ReportMarkOverride = "changed" | "removed";
  */
 export type GameMarkOrigin = "player" | "unknown";
 
+/**
+ * Whether the game's mark on a move, or its absence, is known to be the player's doing: a mark
+ * this session saw the player set (`markOrigin`), or a review mark the player changed or removed
+ * (`override`). The Review panel says "You" and the Coach "the player" only where this holds.
+ */
+export function isMarkDecidedByPlayer(move: {
+    markOrigin?: GameMarkOrigin | null;
+    override?: ReportMarkOverride | null;
+}): boolean {
+    return move.markOrigin === "player" || move.override != null;
+}
+
 export interface MainlineMoveJudgement {
     /** 1-based mainline index (`mainline[mainlineIndex]`). */
     mainlineIndex: number;
@@ -825,8 +837,8 @@ export interface MainlineMoveJudgement {
      */
     engineMark: BasicAnnotation | null;
     /**
-     * The game's own move-quality mark or `□`, excluding a mark the report wrote. The player's
-     * only when `markOrigin` is `"player"`; the name follows the Review panel's "You" column.
+     * The game's own move-quality mark or `□`, excluding a mark the report wrote. Who set it is
+     * `markOrigin`; `isMarkDecidedByPlayer` decides whether it is named as the player's.
      */
     playerMark: MomentAnnotation | null;
     /** Who set `playerMark`; `null` when there is none. */
@@ -1065,8 +1077,8 @@ export interface KeyMomentItem {
     /** Engine's mark from a current judgement, or from `reportMark` in stand-in mode. */
     engineMark: BasicAnnotation | null;
     /**
-     * The game's own move-quality mark or `□`, excluding a mark the report wrote. The player's
-     * only when `markOrigin` is `"player"`.
+     * The game's own move-quality mark or `□`, excluding a mark the report wrote. Who set it is
+     * `markOrigin`; `isMarkDecidedByPlayer` decides whether it is named as the player's.
      */
     playerMark: MomentAnnotation | null;
     /**
