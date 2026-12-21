@@ -21997,3 +21997,13 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** Render `GateWaiting` again for every `unverified` state in both gates and restore the root-identity tests; no stored value changes.
 * **Decided by:** Claude Code (Opus 5.5), direct fix approved by Felix, 2026-12-21 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"492bb34d7b7c7675587253ba9f3579c9577c0df784d2c574a116374389114319","input_sha256":"268fd5f1bd7a1958a294519324f2ed63b37a56fb78a82bce101f9e12c11bfc30","kind":"mutation-receipt","operation":"c41c803cc3c06cd1863048fa9ef4683f056bfe7b66118ab9067984bde0b53696","options":{"section":null},"request_id_sha256":null,"results":["d-20261221-06"],"target":"decisions-ledger","v":1} -->
+
+### d-20261221-07 — Which Entry ceiling does keeping the board through a file re-check ship with?
+
+* **Question:** Rebased onto `d16273be6`, whose Entry is 14 B below the 762,000 B ceiling of d-20261221-04, the file freshness fix (f-20261221-03, d-20261221-06: the `rechecking` flag, `useKeepBoardWhileRechecking`, `changedDuringCheck` in the entry chunk's file gates) exceeds the Entry ceiling by 58 B; largest lazy and total stay within theirs.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 763,000 B; largest lazy stays 803,000 B and total 5,131,000 B. Base `d16273be6`, built in a detached worktree: 761,986 B Entry, 801,772 B largest lazy (`src/routes/index.lazy.tsx`), 5,127,699 B total; candidate `428855d2a`: 762,058 B Entry, 801,952 B largest lazy (`src/routes/index.lazy.tsx`), 5,128,084 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +72 B Entry, +180 B largest lazy, +385 B total; no library was added.
+* **Rejected:** Loading the file gates on demand: they render every file-backed board tab, so a lazy chunk would add a loading step to opening any game from a file. Shrinking the 72 B elsewhere: unrelated code, and the base itself sits 14 B below the ceiling.
+* **Reason:** Margins after the change: Entry 942 B, largest lazy 1,048 B, total 2,916 B. Reversal path: restore 762,000 B Entry once a smaller production build fits it.
+* **Decided by:** Claude Code (Opus 5.5), direct fix, 2026-12-21 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"09a30572f741b405d88be66f285cf39ae8a83174bb1294d48153a81d4d09548d","input_sha256":"c5e5d957928c1758b994c8f540bd1509e6d4ded6d3317e054a0fdb655bfee077","kind":"mutation-receipt","operation":"1a888748c706806970ce604327079a94154ca50dde0d0990b7d2f39f5b3d3f83","options":{"section":null},"request_id_sha256":null,"results":["d-20261221-07"],"target":"decisions-ledger","v":1} -->
