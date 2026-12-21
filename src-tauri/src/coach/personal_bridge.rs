@@ -133,6 +133,11 @@ pub(crate) enum PersonalToolCall {
     StudioSettings {
         request: super::studio_tools::StudioSettingsRequest,
     },
+    /// Reads or changes what counts as the player's own games: own names and sources.
+    #[serde(rename_all = "camelCase")]
+    OwnGames {
+        request: super::studio_tools::OwnGamesRequest,
+    },
     /// Creates a repertoire file in the Library's root (`d-20261220-20`). Native code built and
     /// checked its chapters; `pgn` is the whole file.
     #[serde(rename_all = "camelCase")]
@@ -893,7 +898,9 @@ pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
         PersonalToolCall::CreateRepertoire { .. } => {
             PersonalActivity::with_text(PersonalActivitySource::WritingRepertoire, None)
         }
-        PersonalToolCall::OpenInStudio { .. } | PersonalToolCall::StudioSettings { .. } => {
+        PersonalToolCall::OpenInStudio { .. }
+        | PersonalToolCall::StudioSettings { .. }
+        | PersonalToolCall::OwnGames { .. } => {
             PersonalActivity::with_text(PersonalActivitySource::Studio, None)
         }
     }

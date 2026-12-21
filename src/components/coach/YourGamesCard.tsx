@@ -17,17 +17,13 @@ import { IconAction } from "@/components/common/IconAction";
 import { SwitchRow, SwitchRowLayout } from "@/components/common/SwitchRow";
 import type { BackgroundReviewSourceStatus } from "@/state/atoms/backgroundReviewState";
 import {
-  addOwnName,
   effectiveOwnNames,
-  excludeGameSource,
-  includeGameSource,
   MAX_OWN_NAME_LENGTH,
   MAX_OWN_NAMES,
-  markGameSource,
-  normalizeOwnName,
   type OwnGamesIdentity,
   removeOwnName,
-  unmarkGameSource,
+  switchGameSource,
+  tryAddOwnName,
 } from "@/state/ownGamesIdentity";
 import type { CatalogGameSource } from "@/utils/coach/gameSources";
 import { collectNameSuggestions, SUGGESTION_MIN_SHARE } from "@/utils/coach/nameSuggestion";
@@ -89,24 +85,19 @@ export function YourGamesCard({
   const addName = (rawName: string): boolean => {
     const trimmed = rawName.trim();
     if (!trimmed) return false;
-    if (trimmed.length > MAX_OWN_NAME_LENGTH) {
-      setNameError(t("Coach.YourGames.NameTooLong", { max: MAX_OWN_NAME_LENGTH }));
+    const added = tryAddOwnName(identity, trimmed);
+    if ("refusal" in added) {
+      setNameError(
+        {
+          tooLong: () => t("Coach.YourGames.NameTooLong", { max: MAX_OWN_NAME_LENGTH }),
+          invalid: () => t("Coach.YourGames.NameInvalid"),
+          limit: () => t("Coach.YourGames.NameLimitReached", { max: MAX_OWN_NAMES }),
+          duplicate: () => t("Coach.YourGames.NameDuplicate"),
+        }[added.refusal](),
+      );
       return false;
     }
-    if (normalizeOwnName(trimmed) === null) {
-      setNameError(t("Coach.YourGames.NameInvalid"));
-      return false;
-    }
-    if (identity.names.length >= MAX_OWN_NAMES) {
-      setNameError(t("Coach.YourGames.NameLimitReached", { max: MAX_OWN_NAMES }));
-      return false;
-    }
-    const next = addOwnName(identity, trimmed);
-    if (next === identity) {
-      setNameError(t("Coach.YourGames.NameDuplicate"));
-      return false;
-    }
-    onChangeIdentity(next);
+    onChangeIdentity(added.identity);
     setNameError(null);
     return true;
   };
@@ -320,16 +311,9 @@ export function YourGamesCard({
                         switchLabel={t("Coach.YourGames.ToggleSource", { name: source.title })}
                         badges={badges}
                         checked={source.active}
-                        onChange={(nextChecked) => {
-                          const change = source.automatic
-                            ? nextChecked
-                              ? includeGameSource
-                              : excludeGameSource
-                            : nextChecked
-                              ? markGameSource
-                              : unmarkGameSource;
-                          onChangeIdentity(change(identity, source.markedSource));
-                        }}
+                        onChange={(nextChecked) =>
+                          onChangeIdentity(switchGameSource(identity, source, nextChecked))
+                        }
                       >
                         {statusLines}
                       </SwitchRow>
@@ -347,7 +331,7 @@ export function YourGamesCard({
                           size="xs"
                           variant="subtle"
                           onClick={() =>
-                            onChangeIdentity(unmarkGameSource(identity, source.markedSource))
+                            onChangeIdentity(switchGameSource(identity, source, false))
                           }
                         >
                           {t("Coach.YourGames.RemoveMissingSource")}

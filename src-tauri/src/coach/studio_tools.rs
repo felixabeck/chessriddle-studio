@@ -1,11 +1,15 @@
-//! The Coach opens things in Studio and reads or changes its settings (`d-20261220-20`).
+//! The Coach opens things in Studio and reads or changes its settings and own games
+//! (`d-20261220-20`).
 //!
 //! `open_in_studio` shows a page, a game, a repertoire file or chapter, a practice session of a
 //! repertoire file, or a trainer, in its own tab or the tab that already shows it: no other tab's
 //! content is replaced and no dialog is waited for. `studio_settings` reads every setting of a
-//! closed list with its allowed values, or changes one. Both are served by the window that started
-//! the turn; native code checks the arguments and names the target, the window acts. Settings
-//! are not in the change log: the answer says the old and the new value.
+//! closed list with its allowed values, or changes one. `own_games` reads and changes what counts
+//! as the player's own games, as the Coach page's "Your games" card does: the player's own names
+//! and which sources are switched on. All three are served by the window that started the turn;
+//! native code checks the arguments and names the target, the window acts. Settings and own games
+//! are not in the change log: the player changes them back by hand, and the answer says the old
+//! and the new value.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -23,7 +27,7 @@ use super::{
     personal_databases::LookupList,
     personal_tools::error_result,
     repertoire_files::{find_chapter, find_file, RepertoireFile},
-    review_cache::ReviewCache,
+    review_cache::{ReviewCache, MAX_SOURCE_ID_BYTES},
 };
 use crate::{
     db::{
@@ -35,6 +39,7 @@ use crate::{
 
 pub(crate) const OPEN_IN_STUDIO: &str = "open_in_studio";
 pub(crate) const STUDIO_SETTINGS: &str = "studio_settings";
+pub(crate) const OWN_GAMES: &str = "own_games";
 
 /// A page of Studio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -160,6 +165,31 @@ pub(crate) enum StudioSettingsRequest {
 
 pub(super) const MAX_SETTING_VALUE_CHARS: usize = 64;
 
+/// What `own_games` asks the window. The window checks a name as the card does and finds a source
+/// by the identifier `read` lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase", tag = "action")]
+pub(crate) enum OwnGamesRequest {
+    Read,
+    #[serde(rename_all = "camelCase")]
+    AddName {
+        name: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    RemoveName {
+        name: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SwitchSource {
+        source: String,
+        on: bool,
+    },
+}
+
+/// Most characters of an own name; must match `MAX_OWN_NAME_LENGTH` in
+/// `src/state/ownGamesIdentity.ts`.
+pub(super) const MAX_OWN_NAME_CHARS: usize = 128;
+
 const PAGE_NAMES: &str = "library, databases, coach_games, coach_profile, coach_notebook, \
                           coach_training, settings, engines, accounts, guide";
 const TRAINER_NAMES: &str = "puzzles, offline_puzzles, lessons, endgames, coordinates, play";
@@ -209,6 +239,28 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "additionalProperties": false
             }),
         },
+        ToolSpec {
+            name: OWN_GAMES,
+            description: "Read or change which games count as the player's own, as the Coach \
+                          page's \"Your games\" card does. Action read lists the player's own \
+                          names, the names of connected accounts and the sources with their \
+                          identifiers and whether each is on. add_name and remove_name (with \
+                          name) change the player's own names; switch_source (with source as read \
+                          lists it, and on) switches a source on or off. Use it when the player \
+                          asks, or says that games under another name or in another database are \
+                          theirs. The background review follows the change by itself.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["read", "add_name", "remove_name", "switch_source"] },
+                    "name": { "type": "string", "description": "With add_name or remove_name: the name as it is written in the games." },
+                    "source": { "type": "string", "description": "With switch_source: the source's identifier as read lists it." },
+                    "on": { "type": "boolean", "description": "With switch_source: true to count its games, false to stop." }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
@@ -246,6 +298,27 @@ struct SettingsArgs {
     key: Option<StudioSettingKey>,
     #[serde(default)]
     value: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+enum OwnGamesAction {
+    Read,
+    AddName,
+    RemoveName,
+    SwitchSource,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OwnGamesArgs {
+    action: OwnGamesAction,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    on: Option<bool>,
 }
 
 /// The FEN a stored game's main line plays its move `plies` from (after `plies` moves); `None`
@@ -308,12 +381,16 @@ impl StudioTools<'_> {
                 Ok(request) => PersonalToolCall::StudioSettings { request },
                 Err(answer) => return Some(Ok(answer)),
             },
+            OWN_GAMES => match own_games_request(&call.arguments) {
+                Ok(request) => PersonalToolCall::OwnGames { request },
+                Err(answer) => return Some(Ok(answer)),
+            },
             _ => return None,
         };
-        let tag = if call.name == OPEN_IN_STUDIO {
-            "open_in_studio_result"
-        } else {
-            "studio_settings_result"
+        let tag = match call.name.as_str() {
+            OPEN_IN_STUDIO => "open_in_studio_result",
+            OWN_GAMES => "own_games_result",
+            _ => "studio_settings_result",
         };
         // Asked, so it may have been done: the window checks its cancellation right before it
         // acts and passes it on, but an open already under way may still finish.
@@ -491,6 +568,44 @@ fn settings_request(arguments: &str) -> Result<StudioSettingsRequest, String> {
                 return Err(invalid());
             }
             Ok(StudioSettingsRequest::Set { key, value })
+        }
+        _ => Err(invalid()),
+    }
+}
+
+fn own_games_request(arguments: &str) -> Result<OwnGamesRequest, String> {
+    let invalid = || {
+        error_result(
+            "Invalid arguments: expected { action: read }, { action: add_name or remove_name, \
+             name } with a name of at most 128 characters, or { action: switch_source, source, \
+             on } with a source as read lists it.",
+        )
+    };
+    let args = serde_json::from_str::<OwnGamesArgs>(arguments).map_err(|_| invalid())?;
+    // A name or source the player's files gave: one line, no control characters, within bound.
+    let text = |value: Option<String>, fits: &dyn Fn(&str) -> bool| {
+        let value = value.ok_or_else(invalid)?;
+        let value = value.trim();
+        if value.is_empty() || value.chars().any(char::is_control) || !fits(value) {
+            return Err(invalid());
+        }
+        Ok(value.to_owned())
+    };
+    let name_fits = |name: &str| name.chars().count() <= MAX_OWN_NAME_CHARS;
+    let source_fits = |source: &str| source.len() <= MAX_SOURCE_ID_BYTES;
+    match (args.action, args.name, args.source, args.on) {
+        (OwnGamesAction::Read, None, None, None) => Ok(OwnGamesRequest::Read),
+        (OwnGamesAction::AddName, name, None, None) => Ok(OwnGamesRequest::AddName {
+            name: text(name, &name_fits)?,
+        }),
+        (OwnGamesAction::RemoveName, name, None, None) => Ok(OwnGamesRequest::RemoveName {
+            name: text(name, &name_fits)?,
+        }),
+        (OwnGamesAction::SwitchSource, None, source, Some(on)) => {
+            Ok(OwnGamesRequest::SwitchSource {
+                source: text(source, &source_fits)?,
+                on,
+            })
         }
         _ => Err(invalid()),
     }

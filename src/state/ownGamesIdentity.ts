@@ -94,16 +94,28 @@ const markedDatabaseSchema = z
 export const markedGameSourceSchema: z.ZodType<MarkedGameSource, z.ZodTypeDef, unknown> =
     z.discriminatedUnion("kind", [markedCollectionSchema, markedDatabaseSchema]);
 
-export function addOwnName(identity: OwnGamesIdentity, rawName: string): OwnGamesIdentity {
+/** Why a name was not added: the card and the Coach's `own_games` say it in their own words. */
+export type OwnNameRefusal = "tooLong" | "invalid" | "limit" | "duplicate";
+
+/** The identity with the name added, or why it was not: one check for the card and the Coach. */
+export function tryAddOwnName(
+    identity: OwnGamesIdentity,
+    rawName: string,
+): { identity: OwnGamesIdentity } | { refusal: OwnNameRefusal } {
     const trimmed = rawName.trim();
-    if (trimmed.length === 0 || trimmed.length > MAX_OWN_NAME_LENGTH) return identity;
+    if (trimmed.length > MAX_OWN_NAME_LENGTH) return { refusal: "tooLong" };
     const normalized = normalizeOwnName(trimmed);
-    if (normalized === null) return identity;
-    if (identity.names.length >= MAX_OWN_NAMES) return identity;
+    if (normalized === null) return { refusal: "invalid" };
+    if (identity.names.length >= MAX_OWN_NAMES) return { refusal: "limit" };
     if (identity.names.some((existing) => normalizeOwnName(existing) === normalized)) {
-        return identity;
+        return { refusal: "duplicate" };
     }
-    return { ...identity, names: [...identity.names, trimmed] };
+    return { identity: { ...identity, names: [...identity.names, trimmed] } };
+}
+
+export function addOwnName(identity: OwnGamesIdentity, rawName: string): OwnGamesIdentity {
+    const added = tryAddOwnName(identity, rawName);
+    return "identity" in added ? added.identity : identity;
 }
 
 export function removeOwnName(identity: OwnGamesIdentity, name: string): OwnGamesIdentity {
@@ -190,6 +202,25 @@ export function includeGameSource(
 ): OwnGamesIdentity {
     const excluded = withoutGameSource(identity.excluded, source);
     return excluded === identity.excluded ? identity : { ...identity, excluded };
+}
+
+/**
+ * Switches a source of the catalog on or off: a connected account's source by its exclusion, any
+ * other by its mark. Off on a missing source removes it, as the card's Remove does.
+ */
+export function switchGameSource(
+    identity: OwnGamesIdentity,
+    source: { automatic: boolean; markedSource: MarkedGameSource },
+    on: boolean,
+): OwnGamesIdentity {
+    const change = source.automatic
+        ? on
+            ? includeGameSource
+            : excludeGameSource
+        : on
+          ? markGameSource
+          : unmarkGameSource;
+    return change(identity, source.markedSource);
 }
 
 function sanitizeOwnNames(raw: unknown): string[] {

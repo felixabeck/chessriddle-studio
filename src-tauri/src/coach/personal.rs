@@ -1458,7 +1458,8 @@ struct PersonalExecutor<'a, 'b> {
     databases: DatabaseTools<'a>,
     /// The repertoire, preparation and practice tools the window serves (step 18, G).
     bridge: BridgeTools<'a>,
-    /// `open_in_studio` and `studio_settings`, in every personal turn (`d-20261220-20`).
+    /// `open_in_studio`, `studio_settings` and `own_games`, in every personal turn
+    /// (`d-20261220-20`).
     studio: StudioTools<'a>,
     /// `practice_sessions`, `training_overview` and `account_puzzle`, in every personal turn
     /// (f-20261212-03).
@@ -9974,7 +9975,7 @@ pub(crate) mod tests {
             tests::FakeBridge, PersonalToolCall, PersonalToolOutcome,
         };
         use crate::coach::studio_tools::{
-            StudioPage, StudioTarget, OPEN_IN_STUDIO, STUDIO_SETTINGS,
+            StudioPage, StudioTarget, OPEN_IN_STUDIO, OWN_GAMES, STUDIO_SETTINGS,
         };
         let mut talk = Talk::new();
         let fake = Arc::new(FakeBridge {
@@ -10001,7 +10002,11 @@ pub(crate) mod tests {
             .await;
         assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
         let tools_seen = backend.seen_tools.lock().unwrap()[0].clone();
-        assert!(tools_seen.contains(&OPEN_IN_STUDIO) && tools_seen.contains(&STUDIO_SETTINGS));
+        assert!(
+            tools_seen.contains(&OPEN_IN_STUDIO)
+                && tools_seen.contains(&STUDIO_SETTINGS)
+                && tools_seen.contains(&OWN_GAMES)
+        );
         assert_eq!(
             *fake.asked.lock().unwrap(),
             [PersonalToolCall::OpenInStudio {

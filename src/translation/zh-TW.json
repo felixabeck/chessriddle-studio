@@ -3335,6 +3335,7 @@
     "PersonalCoach.Notice.LookUp.File": "附加到訓練教材的檔案：檔名、各部分的標題、搜尋結果以及教練讀取的部分，以及它從中讀取局面的圖片",
     "PersonalCoach.Notice.LookUp.Games": "你下過的對局：著法、你在其中的註解、複盤和你的對局筆記",
     "PersonalCoach.Notice.LookUp.Notebook": "筆記本項目和對局筆記",
+    "PersonalCoach.Notice.LookUp.OwnGames": "當你的問題涉及這些內容或你要求更改時，你自己的棋手名稱、已連結帳戶的名稱，以及哪些資料庫算作你的對局",
     "PersonalCoach.Notice.LookUp.PracticeSessions": "你在開局庫練習、ChessRiddle Training、離線題目和殘局訓練器中的練習紀錄：局面、你的回答、重試、提示、顯示的解答和回答時間。對於題目，還包括等級分、你提交的每個變例和你自己的備註。對於座標訓練回合，還包括得分、答錯的格子和設定。對於訓練課程，還包括其計畫、各部分的結果和你的等級分變化",
     "PersonalCoach.Notice.LookUp.Repertoire": "你開局庫中帶有你的註解、箭頭和標記格的變例，以及你的練習結果",
     "PersonalCoach.Notice.LookUp.Settings": "當你的問題涉及 Studio 的顯示、棋盤、聲音、記譜、練習和題目設定，或你要求更改其中一項時，這些設定",

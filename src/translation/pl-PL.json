@@ -3743,6 +3743,7 @@
     "PersonalCoach.Notice.LookUp.File": "Plik załączony do materiału treningowego: jego nazwę, tytuły jego części, wyniki wyszukiwania i części, które czyta Trener, oraz obrazy, z których odczytuje pozycje",
     "PersonalCoach.Notice.LookUp.Games": "Rozegrane przez Ciebie partie: ich ruchy, Twoje komentarze, ich przegląd i Twoją notatkę do partii",
     "PersonalCoach.Notice.LookUp.Notebook": "Wpisy z notatnika i notatki do partii",
+    "PersonalCoach.Notice.LookUp.OwnGames": "Twoje własne nazwy gracza, nazwy połączonych kont i to, które bazy danych liczą się jako twoje partie, gdy pytanie ich dotyczy lub prosisz o ich zmianę",
     "PersonalCoach.Notice.LookUp.PracticeSessions": "Twoje sesje ćwiczeń repertuaru, w ChessRiddle Training, w zagadkach offline i w trenerze końcówek: pozycje, twoje odpowiedzi, ponowne próby, podpowiedzi, pokazane rozwiązania i czasy odpowiedzi. Przy zagadkach także rankingi, każdy przesłany wariant i twoje własne notatki. Przy rundach współrzędnych wynik, pominięte pola i ustawienia. Przy sesji treningowej także jej plan, wyniki każdej części i zmiany twoich rankingów",
     "PersonalCoach.Notice.LookUp.Repertoire": "Warianty Twojego repertuaru z Twoimi komentarzami, strzałkami i zaznaczonymi polami oraz wyniki Twojego treningu",
     "PersonalCoach.Notice.LookUp.Settings": "Ustawienia Studio dotyczące wyglądu, szachownicy, dźwięku, notacji, ćwiczeń i zagadek, gdy twoje pytanie ich dotyczy lub prosisz o zmianę jednego z nich",

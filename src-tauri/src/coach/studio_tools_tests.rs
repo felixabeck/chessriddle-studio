@@ -13,7 +13,7 @@ use super::{
     },
     personal_databases::LookupList,
     repertoire_files::RepertoireFile,
-    review_cache::ReviewCache,
+    review_cache::{ReviewCache, MAX_SOURCE_ID_BYTES},
     studio_tools::*,
 };
 use crate::infra::path_authority::FileWorkspaceHandle;
@@ -439,6 +439,78 @@ async fn a_setting_value_is_one_trimmed_scalar_and_the_answer_is_tagged() {
         let answer = call(&tools, STUDIO_SETTINGS, json!({ "action": "read" })).await;
         assert!(answer.contains(words), "{words}: {answer}");
     }
+}
+
+#[tokio::test]
+async fn own_games_asks_the_window_with_a_checked_name_or_source() {
+    let s = setup().await;
+    let fake = bridge(Ok(PersonalToolOutcome::Ok {
+        text: "done".into(),
+    }));
+    let tools = s.tools(Some(fake.clone()));
+    let longest = "n".repeat(MAX_OWN_NAME_CHARS);
+    let longest_source = format!("database:{}", "s".repeat(MAX_SOURCE_ID_BYTES - 9));
+    for (arguments, request) in [
+        (json!({ "action": "read" }), OwnGamesRequest::Read),
+        (
+            json!({ "action": "add_name", "name": "  FeliX-D " }),
+            OwnGamesRequest::AddName {
+                name: "FeliX-D".into(),
+            },
+        ),
+        (
+            json!({ "action": "add_name", "name": longest }),
+            OwnGamesRequest::AddName {
+                name: longest.clone(),
+            },
+        ),
+        (
+            json!({ "action": "remove_name", "name": "Beck, Felix" }),
+            OwnGamesRequest::RemoveName {
+                name: "Beck, Felix".into(),
+            },
+        ),
+        (
+            json!({ "action": "switch_source", "source": "database:old.db3", "on": false }),
+            OwnGamesRequest::SwitchSource {
+                source: "database:old.db3".into(),
+                on: false,
+            },
+        ),
+        (
+            json!({ "action": "switch_source", "source": longest_source, "on": true }),
+            OwnGamesRequest::SwitchSource {
+                source: longest_source.clone(),
+                on: true,
+            },
+        ),
+    ] {
+        let answer = call(&tools, OWN_GAMES, arguments.clone()).await;
+        assert!(answer.contains("own_games_result"), "{arguments}: {answer}");
+        assert_eq!(
+            fake.asked.lock().unwrap().pop(),
+            Some(PersonalToolCall::OwnGames { request }),
+            "{arguments}"
+        );
+    }
+    for wrong in [
+        json!({ "action": "read", "name": "x" }),
+        json!({ "action": "add_name" }),
+        json!({ "action": "add_name", "name": "   " }),
+        json!({ "action": "add_name", "name": "a\nb" }),
+        json!({ "action": "add_name", "name": "n".repeat(MAX_OWN_NAME_CHARS + 1) }),
+        json!({ "action": "add_name", "name": "x", "on": true }),
+        json!({ "action": "remove_name", "source": "database:a.db3" }),
+        json!({ "action": "switch_source", "source": "database:a.db3" }),
+        json!({ "action": "switch_source", "on": true }),
+        json!({ "action": "switch_source", "source": "s".repeat(MAX_SOURCE_ID_BYTES + 1), "on": true }),
+        json!({ "action": "switch_source", "source": "database:a.db3", "on": "yes" }),
+        json!({ "action": "rename", "name": "x" }),
+    ] {
+        let answer = call(&tools, OWN_GAMES, wrong.clone()).await;
+        assert!(answer.contains("Invalid arguments"), "{wrong}: {answer}");
+    }
+    assert!(fake.asked.lock().unwrap().is_empty());
 }
 
 /// `line` in SAN, encoded as a stored game's moves from `start`.

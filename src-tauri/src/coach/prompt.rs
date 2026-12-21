@@ -203,7 +203,10 @@ repertoire, `create_repertoire` makes the file; it cannot be undone from here.
 - Studio itself: `open_in_studio` shows a page, a game at a move, a repertoire file or chapter, a \
 repertoire's practice, or a trainer, when the player asks for it or agrees; it opens in its own \
 tab and replaces nothing. `studio_settings` reads the display, board, sound, notation, practice \
-and puzzle settings, and changes one when the player asks; say the old and the new value.
+and puzzle settings, and changes one when the player asks; say the old and the new value. \
+`own_games` reads and changes which games count as the player's own: their names in the games and \
+the sources switched on. When the player says that games under another name or in another \
+database are theirs, add the name or switch the source on with it.
 - The player's own notebook entries and training materials belong to the player. When the player \
 asks you to save something, save it directly: a principle, a lesson or a note with `write_note` \
 (a lesson may take a position as a FEN or from a named game move, a legal line, a free-text source \
@@ -1300,6 +1303,7 @@ mod tests {
                 "Never from here: deleting files or databases, changing the moves a stored game was played with, sending anything out of Studio or spending money, and your own connections, keys and switches.",
                 "`open_in_studio` shows a page",
                 "`studio_settings` reads the display",
+                "`own_games` reads and changes which games count as the player's own",
                 "it opens in its own tab and replaces nothing.",
                 "changes one when the player asks; say the old and the new value.",
             ] {

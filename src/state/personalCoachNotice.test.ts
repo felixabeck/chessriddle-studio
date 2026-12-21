@@ -30,7 +30,8 @@ const V22_KEY = "personal-coach-notice-accepted-v22";
 const V23_KEY = "personal-coach-notice-accepted-v23";
 const V24_KEY = "personal-coach-notice-accepted-v24";
 const V25_KEY = "personal-coach-notice-accepted-v25";
-const NEW_KEY = "personal-coach-notice-accepted-v26";
+const V26_KEY = "personal-coach-notice-accepted-v26";
+const NEW_KEY = "personal-coach-notice-accepted-v27";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -219,6 +220,31 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(noticeText()).toContain("Studio's display, board, sound");
     });
 
+    test("the notice names the own names and the sources of the player's games in every language", () => {
+        const key = "PersonalCoach.Notice.LookUp.OwnGames";
+        expect(enUS.translation[key]).toBe(
+            "Your own player names, the names of your connected accounts and which databases count as your games, when your question is about them or you ask to change them",
+        );
+        const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
+            "../translation/*-*.json",
+            { eager: true, import: "default" },
+        );
+        const texts = Object.entries(catalogues).map(([file, { translation }]) => ({
+            english: file.includes("/en-"),
+            text: translation[key] ?? "",
+        }));
+        expect(texts).toHaveLength(supportedLocales.length);
+        expect(texts.filter(({ text }) => text.length === 0)).toEqual([]);
+        // Every language but the two English ones has a text of its own.
+        const translated = texts.filter(({ english }) => !english).map(({ text }) => text);
+        expect(new Set([enUS.translation[key], ...translated]).size).toBe(
+            supportedLocales.length - 1,
+        );
+        expect(noticeText()).toContain(
+            "Your own player names, the names of your connected accounts",
+        );
+    });
+
     test("the notice names the account's puzzles in every language", () => {
         const key = "PersonalCoach.Notice.LookUp.AccountPuzzles";
         expect(enUS.translation[key]).toBe(
@@ -345,6 +371,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V23_KEY,
         V24_KEY,
         V25_KEY,
+        V26_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -365,7 +392,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(26);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(27);
     });
 
     test("without any earlier key nothing has changed", async () => {

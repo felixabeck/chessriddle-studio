@@ -13,6 +13,7 @@ import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/a
 import { coachToolHostAtom } from "@/state/coachToolHost";
 import { createFile } from "@/utils/files";
 import { reconcileWorkspaceListing } from "@/utils/workspaceListing";
+import { ownGames } from "@/utils/coach/ownGamesTool";
 import { openInStudio, studioSettings } from "@/utils/coach/studioTools";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { FileMetadata } from "@/components/files/file";
@@ -725,6 +726,8 @@ export async function answerPersonalTool(
                     );
                 case "studioSettings":
                     return studioSettings(atoms, request.request, controller.signal);
+                case "ownGames":
+                    return await ownGames(atoms, request.request, controller.signal);
             }
         } catch (cause) {
             // A handler stopped by the deadline or the turn: no failure to report.

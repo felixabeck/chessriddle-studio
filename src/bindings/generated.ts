@@ -5360,6 +5360,11 @@ export type OverviewUnavailable =
  */
 "repertoire"
 /**
+ * What `own_games` asks the window. The window checks a name as the card does and finds a source
+ * by the identifier `read` lists.
+ */
+export type OwnGamesRequest = { action: "read" } | { action: "addName"; name: string } | { action: "removeName"; name: string } | { action: "switchSource"; source: string; on: boolean }
+/**
  * A box on a page in page units (0..=1000 of the page's width and height), `x0 < x1`, `y0 < y1`.
  */
 export type PageBox = { x0: number; y0: number; x1: number; y1: number }
@@ -5760,6 +5765,10 @@ export type PersonalToolCall =
  * Reads Studio's settings, or changes one (`d-20261220-20`).
  */
 { kind: "studioSettings"; request: StudioSettingsRequest } | 
+/**
+ * Reads or changes what counts as the player's own games: own names and sources.
+ */
+{ kind: "ownGames"; request: OwnGamesRequest } | 
 /**
  * Creates a repertoire file in the Library's root (`d-20261220-20`). Native code built and
  * checked its chapters; `pgn` is the whole file.
