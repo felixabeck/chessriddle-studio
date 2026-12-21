@@ -9,7 +9,7 @@ import {
     savedAnalysis,
 } from "@/utils/treeReducer";
 import { MAX_SCORESHEET_MOVE_NUMBER } from "@/utils/scoresheet";
-import { getReportMarkState } from "@/utils/gameReview";
+import { getPlayerSetMark, getReportMarkState } from "@/utils/gameReview";
 import { emptyPuzzleSession } from "@/state/puzzleSession";
 import { deserializeStorageValue, serializeStorageValue } from "./debouncedStorage";
 import {
@@ -3381,6 +3381,39 @@ test("the override of a removed or changed report mark survives a seed/read roun
     const read = storage.read("report-mark-override")?.state as typeof tree;
     expect(getReportMarkState(read.root.children[0])).toBe("removed");
     expect(getReportMarkState(read.root.children[0].children[0])).toBe("changed");
+});
+
+test("a hand-set mark survives a seed/read round trip, a malformed one is dropped", () => {
+    const tree = treeWith((state) => {
+        const move = createNode({
+            fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+            move: parseUci("d2d4")!,
+            san: "d4",
+            halfMoves: 1,
+        });
+        move.nags = [2];
+        move.playerSetMark = 2;
+        state.root.children.push(move);
+    });
+    storage.seed("player-set-mark", tree);
+    const read = storage.read("player-set-mark")?.state as typeof tree;
+    expect(getPlayerSetMark(read.root.children[0])).toBe("?");
+
+    const raw = structuredClone(defaultTree()) as unknown as {
+        root: Record<string, unknown> & { children: Record<string, unknown>[] };
+    };
+    const move = createNode({
+        fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+        move: parseUci("d2d4")!,
+        san: "d4",
+        halfMoves: 1,
+    }) as unknown as Record<string, unknown>;
+    move.playerSetMark = "yes";
+    raw.root.children.push(move);
+    sessionStorage.setItem("player-set-mark-wrong", JSON.stringify(raw));
+    const wrong = storage.read("player-set-mark-wrong")?.state as typeof tree;
+    expect(wrong.root.children).toHaveLength(1);
+    expect(wrong.root.children[0].playerSetMark).toBeUndefined();
 });
 
 test("a tab stored before the override existed reads every move without one", () => {

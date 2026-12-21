@@ -91,10 +91,15 @@ function repertoireLine(repertoire: RepertoireComparison | null): string | null 
     }
 }
 
-/** The player's view of the review's mark on a moment, so a removal reads as disagreement. */
+/**
+ * The engine's mark on a moment beside the mark in the game, naming the player as its author only
+ * where the player is known to have set, changed or removed it (`markOrigin`, `override`): a
+ * mark's presence, its difference from the engine, or a review mark left untouched says nothing
+ * about the player's view.
+ */
 function marksText(moment: KeyMomentItem): string {
     if (moment.reviewMarkStands) {
-        return `mark ${moment.engineMark ?? moment.playerMark ?? "–"} (the review's mark, which the player kept)`;
+        return `mark ${moment.engineMark ?? moment.playerMark ?? "–"} (written by the review, unchanged)`;
     }
     const engine = moment.engineMark ?? "none";
     if (moment.override === "removed") {
@@ -103,11 +108,29 @@ function marksText(moment: KeyMomentItem): string {
     if (moment.override === "changed") {
         return `engine ${engine}; the player changed the review's mark to ${moment.playerMark ?? "none"}`;
     }
-    if (moment.playerMark && moment.playerMark !== moment.engineMark) {
-        return `engine ${engine}; the player's own mark ${moment.playerMark}`;
+    if (!moment.playerMark) return `engine ${engine}; no mark in the game`;
+    const byPlayer = moment.markOrigin === "player";
+    if (moment.playerMark === moment.engineMark) {
+        return byPlayer
+            ? `mark ${moment.playerMark} (the player's own mark matches the engine)`
+            : `mark ${moment.playerMark} (the engine matches the game's mark, origin unknown)`;
     }
-    if (moment.playerMark) return `mark ${moment.playerMark} (engine and player agree)`;
-    return `engine ${engine}; the player set no mark`;
+    return byPlayer
+        ? `engine ${engine}; the player's own mark ${moment.playerMark}`
+        : `engine ${engine}; the game's mark ${moment.playerMark} (origin unknown)`;
+}
+
+/** Said once below the moments when a mark in them has no known author. */
+const UNKNOWN_ORIGIN_NOTE =
+    "A mark of unknown origin may come from an import or an earlier review: it is not the player's view.";
+
+function hasMarkOfUnknownOrigin(moment: KeyMomentItem): boolean {
+    return (
+        !moment.reviewMarkStands &&
+        moment.override == null &&
+        moment.playerMark !== null &&
+        moment.markOrigin !== "player"
+    );
 }
 
 function momentLine(moment: KeyMomentItem, userSide: Color | null): string {
@@ -145,7 +168,7 @@ function loss(moment: KeyMomentItem): number {
 /**
  * The review of a game as the Coach reads it (step 4, K2): the game, the user's side or "not
  * known", accuracy by side and phase, the time usage, the repertoire note, the key moments in
- * order with both marks and the player's changes, and the moves where the player removed the
+ * order with both marks, who set the game's mark where that is known, and the player's changes, and the moves where the player removed the
  * review's mark. Within `maxBytes`; when moments do not fit, the largest losses are kept (of the
  * user's side when it is known, of both sides otherwise) and a line says how many were left out.
  * `null` while the review is not current for the moves.
@@ -187,6 +210,7 @@ export function buildReviewPacket(
             moments.length > 0 ? "Key moments, in the order of the game:" : "No key moments.",
         );
         for (const moment of moments) lines.push(momentLine(moment, userSide));
+        if (moments.some(hasMarkOfUnknownOrigin)) lines.push(UNKNOWN_ORIGIN_NOTE);
         if (leftOut > 0) {
             lines.push(`${leftOut} more key moments were left out to keep this short.`);
         }

@@ -4,8 +4,17 @@ import type { ReportMarksMode } from "@/state/reportSettings";
 import { lex } from "@/state/tests/lexPgn";
 import { type Annotation, ANNOTATION_INFO, type BasicAnnotation } from "@/utils/annotation";
 import { getMainLine, getPGN, parsePGN, reportRootFingerprint } from "@/utils/chess";
-import { type DerivedReport, getReportMarkState } from "@/utils/gameReview";
-import { defaultTree, treeIterator, treeIteratorMainLine } from "@/utils/treeReducer";
+import {
+    type DerivedReport,
+    getReportMarkState,
+    resolveMainlineJudgements,
+} from "@/utils/gameReview";
+import {
+    defaultTree,
+    type TreeNode,
+    treeIterator,
+    treeIteratorMainLine,
+} from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({ lexPgn: vi.fn() }));
 
@@ -15,6 +24,7 @@ vi.mock(import("@/platform/tauri"), async (importOriginal) => {
     return { ...original, tauri: { ...original.tauri, lexPgn: mocks.lexPgn } };
 });
 
+import { reviewPacketFromGame } from "@/utils/coach/reviewPacket";
 import { applyDerivedReport, closeTreeStore, createTreeStore } from "./tree";
 import { recordEdit } from "./treeHistory";
 
@@ -511,7 +521,11 @@ describe("a game saved and loaded again", () => {
             variations: true,
         };
         const stripped = structuredClone(root);
-        for (const { node } of treeIterator(stripped)) delete node.reportMark;
+        for (const { node } of treeIterator(stripped)) {
+            delete node.reportMark;
+            delete node.playerSetMark;
+        }
+        expect(Array.from(treeIterator(root)).some(({ node }) => node.playerSetMark)).toBe(true);
         expect(getPGN(root, options)).toBe(getPGN(stripped, options));
         expect(getPGN(root, options)).toContain("2. Nf3?");
     });
@@ -549,6 +563,102 @@ describe("a game saved and loaded again", () => {
             [nag("?")],
             [nag("!")],
         ]);
+    });
+});
+
+describe("who set a mark, as the Coach reads it", () => {
+    const origins = (root: TreeNode) =>
+        resolveMainlineJudgements({ root, summary: null, userSide: "white" }).moves.map(
+            (move) => move.markOrigin,
+        );
+
+    test("a mark the user sets by hand is the player's, a move without one has none", () => {
+        const store = mixedGame("origin-by-hand");
+        expect(origins(store.getState().root)).toEqual(["player", "player", null, null]);
+    });
+
+    test("removing a hand-set mark forgets it; setting another makes that one the player's", () => {
+        const store = mixedGame("origin-removed");
+        userMarks(store, [0, 0], "?");
+        expect(store.getState().root.children[0].children[0].playerSetMark).toBeUndefined();
+        userMarks(store, [0, 0], "?!");
+        expect(store.getState().root.children[0].children[0].playerSetMark).toBe(nag("?!"));
+        expect(origins(store.getState().root)[1]).toBe("player");
+    });
+
+    test("a review that replaces a hand-set mark owns it; a changed review mark is the player's", () => {
+        const store = mixedGame("origin-review-all");
+        applyReview(store, REVIEW, "all");
+        expect(store.getState().root.children[0].playerSetMark).toBeUndefined();
+        expect(origins(store.getState().root)).toEqual([null, null, null, null]);
+        userMarks(store, [0, 0, 0], "!?");
+        expect(origins(store.getState().root)[2]).toBe("player");
+    });
+
+    test("a mark changed outside the user's edit is of unknown origin", () => {
+        const store = mixedGame("origin-stale");
+        store.setState(
+            produce((state) => {
+                state.root.children[0].children[0].nags = [nag("??")];
+            }),
+        );
+        expect(origins(store.getState().root)[1]).toBe("unknown");
+    });
+
+    test("the Coach's review packet names a hand-set mark the player's own, a reopened one not", async () => {
+        const packet = (root: TreeNode) =>
+            reviewPacketFromGame({
+                root,
+                headers: defaultTree().headers,
+                summary: {
+                    engine: "Stockfish 17",
+                    goMode: { t: "Time", c: 500 },
+                    createdAt: 1,
+                    missingEvaluations: 0,
+                    novelty: "notRequested",
+                    fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
+                    judgement: [{ mainlineIndex: 1, mark: "??" }],
+                },
+                userSide: "white",
+                repertoire: null,
+            })!;
+        const store = mixedGame("origin-packet");
+        const live = packet(store.getState().root);
+        expect(live).toContain("1. e4 (White, the player); engine ??; the player's own mark !");
+        expect(live).toContain(
+            "1... e5 (Black, the opponent); engine none; the player's own mark ?",
+        );
+        expect(live).not.toContain("origin unknown");
+
+        const { root, headers } = store.getState();
+        const reopened = await parsePGN(
+            getPGN(root, {
+                headers,
+                comments: true,
+                extraMarkups: true,
+                glyphs: true,
+                variations: true,
+            }),
+        );
+        const reread = packet(reopened.root);
+        expect(reread).toContain(
+            "1. e4 (White, the player); engine ??; the game's mark ! (origin unknown)",
+        );
+        expect(reread).not.toContain("the player's own mark");
+    });
+
+    test("saved and reopened, every mark in the file is of unknown origin", async () => {
+        const store = mixedGame("origin-reopened");
+        const { root, headers } = store.getState();
+        const pgn = getPGN(root, {
+            headers,
+            comments: true,
+            extraMarkups: true,
+            glyphs: true,
+            variations: true,
+        });
+        const reopened = await parsePGN(pgn);
+        expect(origins(reopened.root)).toEqual(["unknown", "unknown", null, null]);
     });
 });
 

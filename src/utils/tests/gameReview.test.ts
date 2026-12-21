@@ -1023,6 +1023,8 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
                         isOpponent: expectOpponent,
                         engineMark,
                         playerMark,
+                        // The tree's mark was not set through the player's edit: its author is unknown.
+                        markOrigin: playerMark === null ? null : "unknown",
                         override: null,
                         reviewMarkStands: false,
                         keyMomentReasons: expectedReasons,
@@ -1122,7 +1124,7 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
             keyMoment: [true, true, true],
         },
         {
-            label: "D: the player's own !? on the engine's ??",
+            label: "D: the game's own !? on the engine's ??",
             nags: ["!?"],
             marker: null,
             engine: "??",
@@ -1130,7 +1132,7 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
             keyMoment: [true, true, true],
         },
         {
-            label: "D: the player's own ?! on the engine's !",
+            label: "D: the game's own ?! on the engine's !",
             nags: ["?!"],
             marker: null,
             engine: "!",

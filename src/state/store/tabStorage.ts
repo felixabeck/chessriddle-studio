@@ -359,6 +359,8 @@ function createPersistedTreeSchema() {
         reportMark: z.number().int().min(0).max(MAX_NAG).optional().catch(undefined),
         // Absent in tabs stored before 2026-11-29: no override, as before.
         reportMarkOverridden: z.literal(true).optional().catch(undefined),
+        // Absent in tabs stored before 2026-12-21: every mark of unknown origin, as before.
+        playerSetMark: z.number().int().min(0).max(MAX_NAG).optional().catch(undefined),
         shownReview: z
             .object({
                 score: scoreSchema.nullable(),

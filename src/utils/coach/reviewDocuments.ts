@@ -456,7 +456,7 @@ export function parseStoredGameSummaryDocument(raw: string): StoredGameSummaryDo
 /**
  * A copy of the main line with the derived evaluations. With `writeMarks` (the summary's copy, the
  * default) the review's marks replace the move-quality marks; without it (the game sheet's review
- * packet, which reads the review's marks from the summary's `judgement`) the player's own marks
+ * packet, which reads the review's marks from the summary's `judgement`) the game's own marks
  * stay.
  */
 export function cloneMainlineWithDerivedReport(

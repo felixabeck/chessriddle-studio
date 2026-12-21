@@ -42,6 +42,7 @@ import {
     moveQualityNagCodes,
     playUciLine,
     recordPlayerMarkEdit,
+    recordPlayerMarkSet,
     recordReportMarkWrite,
     type ReviewJudgementEntry,
 } from "@/utils/gameReview";
@@ -1567,6 +1568,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         } else {
                             node.nags = replaceInGroup(node.nags, payload);
                         }
+                        if (isBasicAnnotation(payload)) recordPlayerMarkSet(node);
                     }
                 }),
             ),

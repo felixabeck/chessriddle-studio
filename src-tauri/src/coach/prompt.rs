@@ -508,15 +508,20 @@ played."
 pub(crate) const PERSONAL_DEBRIEF_RULES: &str =
     "\n\nThis turn is a debrief of the game on the board:
 - The comments in the game are the player's own thoughts, written before the engine was used. \
-Say where the player judged well and where the engine disagrees.
+A comment that reads as an engine's verdict, such as \"Mistake. Nf3 was best.\" from a Lichess \
+analysis, came with the import and is not the player's view. Say where the player judged well and \
+where the engine disagrees.
 - The review in \"The board\" already holds the engine's evaluation of the game's moves and the \
 better move at each moment it marks: use those figures. Check with `analyse` only a line the review \
 does not hold, and start it from the move in question with `at` instead of writing out the game's \
 moves again.
-- The review in \"The board\" gives the engine's marks and the player's own. Where the player \
-changed or removed a mark of the review, treat it as the player's view, not as an oversight. Do \
-not explain what the opponent was thinking; an opponent's mistake matters only for what the player \
-did next.
+- The review in \"The board\" gives the engine's mark beside the mark in the game. A mark is the \
+player's view only where the review says so: the player's own mark, or a mark of the review the \
+player changed or removed, which is the player's view and not an oversight. A mark of unknown \
+origin may come from an import or an earlier review, and a review mark left unchanged is no sign \
+of agreement: draw no conclusion about the player's thinking from either, and ask the player when \
+it matters. Do not explain what the opponent was thinking; an opponent's mistake matters only for \
+what the player did next.
 - Choose the two to four moments that mattered most. Do not list every mistake.
 - Name each moment with one of the player's kinds of mistake, or with none when none fits.
 - For each principle in focus, say whether the game shows it kept or broken, and only where the \
@@ -935,6 +940,11 @@ mod tests {
         );
         for sentence in [
             "The comments in the game are the player's own thoughts, written before the engine was used.",
+            "A comment that reads as an engine's verdict, such as \"Mistake. Nf3 was best.\" from \
+             a Lichess analysis, came with the import and is not the player's view.",
+            "A mark of unknown origin may come from an import or an earlier review, and a review \
+             mark left unchanged is no sign of agreement: draw no conclusion about the player's \
+             thinking from either, and ask the player when it matters.",
             "The review in \"The board\" already holds the engine's evaluation of the game's \
              moves and the better move at each moment it marks: use those figures. Check with \
              `analyse` only a line the review does not hold, and start it from the move in \

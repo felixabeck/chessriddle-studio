@@ -22,7 +22,7 @@ import { reviewPacketFromGame } from "./reviewPacket";
  * fields change: every reviewed game then gets its sheet again on the next pass, from its stored
  * analysis and without the engine.
  */
-export const GAME_SHEET_VERSION = 4;
+export const GAME_SHEET_VERSION = 5;
 
 /**
  * The bound of a sheet's text; the native side refuses a larger one (L1). It holds the head, the
@@ -174,7 +174,7 @@ function sheetHeaders(source: GameSheetSource): GameHeaders {
 
 /**
  * The review packet from the reviewer's data: a main-line copy with the derived evaluations that
- * keeps the player's own marks, and the summary a finished review stores (the review's marks as
+ * keeps the game's own marks, and the summary a finished review stores (the review's marks as
  * `judgement`, as `applyDerivedReport` writes them), handed to step 4's `reviewPacketFromGame`.
  */
 function sheetReviewPacket(source: GameSheetSource, headers: GameHeaders): string {

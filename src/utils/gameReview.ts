@@ -647,9 +647,10 @@ export function moveQualityNagCodes(nags: readonly number[]): number[] {
  * - `"removed"`: the report wrote a mark and the player removed it (`node.reportMarkOverridden`
  *   and no move-quality mark). The engine's judgement no longer makes the move a key moment, and
  *   a later report writes no mark there unless it runs with "All moves".
- * - `null`: no report mark is involved. Any move-quality mark is the player's own, set before a
- *   report or on a move the report left unmarked, and both the player's and the engine's marks
- *   count. A stale `reportMark` that no longer names the move's one mark (an edit that bypassed
+ * - `null`: no report mark is involved. Any move-quality mark is the game's own: set by the
+ *   player, brought in with an import or written by an earlier review before the game was saved
+ *   (`getPlayerSetMark` names the first case while the session knows it), and both the game's and
+ *   the engine's marks count. A stale `reportMark` that no longer names the move's one mark (an edit that bypassed
  *   `setAnnotation`) also reads as `null`.
  *
  * Both fields live in session and tab storage only, never in PGN, so a saved and reopened game
@@ -679,10 +680,24 @@ export function getReportOwnedMark(
 }
 
 /**
+ * Returns the move-quality mark the player set by hand on `node` in this session while it is still
+ * the move's one move-quality mark, or `null`. A mark without it is of unknown origin.
+ */
+export function getPlayerSetMark(
+    node: Pick<TreeNode, "nags" | "playerSetMark">,
+): BasicAnnotation | null {
+    if (node.playerSetMark === undefined) return null;
+    const present = moveQualityNagCodes(node.nags);
+    if (present.length !== 1 || present[0] !== node.playerSetMark) return null;
+    const glyph = nagGlyph(node.playerSetMark);
+    return glyph && isBasicAnnotation(glyph) ? glyph : null;
+}
+
+/**
  * Records that the player is setting, changing or removing `node`'s move-quality mark
  * (`setAnnotation`, before the nags change). A mark the report wrote becomes an override
  * (`"changed"` or `"removed"` once the nags are updated); an override stays one; a stale
- * `reportMark` is dropped.
+ * `reportMark` is dropped. `recordPlayerMarkSet` follows once the nags are updated.
  */
 export function recordPlayerMarkEdit(node: TreeNode): void {
     if (getReportMarkState(node) === "report") node.reportMarkOverridden = true;
@@ -690,11 +705,23 @@ export function recordPlayerMarkEdit(node: TreeNode): void {
 }
 
 /**
+ * Records, after the player's edit of `node`'s move-quality mark (`setAnnotation`), the mark the
+ * player set there by hand, or none when the edit left the move without one.
+ */
+export function recordPlayerMarkSet(node: TreeNode): void {
+    const present = moveQualityNagCodes(node.nags);
+    if (present.length === 1) node.playerSetMark = present[0];
+    else delete node.playerSetMark;
+}
+
+/**
  * Records that a report wrote `code` (or nothing) on `node` and now owns the move's mark: the
- * report's mark replaces whatever stood, and any earlier override ends.
+ * report's mark replaces whatever stood, and any earlier override and the player's hand-set mark
+ * end.
  */
 export function recordReportMarkWrite(node: TreeNode, code: number | undefined): void {
     delete node.reportMarkOverridden;
+    delete node.playerSetMark;
     if (code === undefined) delete node.reportMark;
     else node.reportMark = code;
 }
@@ -774,6 +801,14 @@ export interface KeyMomentReason {
 /** How the player overrode the review's mark on a move: changed it or removed it (`getReportMarkState`). */
 export type ReportMarkOverride = "changed" | "removed";
 
+/**
+ * Who set the game's own mark on a move (`playerMark`): `"player"` when this session saw the
+ * player set it by hand (`getPlayerSetMark`, or a change of the review's mark), `"unknown"`
+ * otherwise: an import, an earlier review saved into the game, or the player in an earlier session
+ * look the same in a PGN.
+ */
+export type GameMarkOrigin = "player" | "unknown";
+
 export interface MainlineMoveJudgement {
     /** 1-based mainline index (`mainline[mainlineIndex]`). */
     mainlineIndex: number;
@@ -789,8 +824,13 @@ export interface MainlineMoveJudgement {
      * and `summary.judgement` is absent (stand-in for an earlier build's summary).
      */
     engineMark: BasicAnnotation | null;
-    /** Player's own move-quality mark or `□`, excluding a mark the report wrote. */
+    /**
+     * The game's own move-quality mark or `□`, excluding a mark the report wrote. The player's
+     * only when `markOrigin` is `"player"`; the name follows the Review panel's "You" column.
+     */
     playerMark: MomentAnnotation | null;
+    /** Who set `playerMark`; `null` when there is none. */
+    markOrigin: GameMarkOrigin | null;
     /**
      * Whether the player changed (`"changed"`) or removed (`"removed"`) the mark the review wrote
      * on this move, or `null`. Where it is set, only the player's mark can make a key moment.
@@ -798,8 +838,8 @@ export interface MainlineMoveJudgement {
     override: ReportMarkOverride | null;
     /**
      * Whether the move carries the review's own mark untouched (`getReportMarkState` is
-     * `"report"`): the player left it standing, so it is not a disagreement with the engine and
-     * not a move the player left unmarked.
+     * `"report"`): the row shows it as the review's one mark, neither a disagreement with the
+     * engine nor an unmarked move. Left untouched, it is no sign that the player agrees.
      */
     reviewMarkStands: boolean;
     /**
@@ -820,7 +860,7 @@ export interface MainlineJudgementsResult {
      * and every index strictly increasing within `1..moves.length`).
      */
     hasCurrentJudgement: boolean;
-    /** Whether at least one mainline move carries a player's own mark (D5). */
+    /** Whether at least one mainline move carries a mark of the game's own (D5). */
     hasPlayerMarks: boolean;
     /** One entry per mainline move in game order (`mainlineIndex` 1..N). */
     moves: MainlineMoveJudgement[];
@@ -873,8 +913,8 @@ function extractPlayerMark(
 }
 
 /**
- * Resolves the engine's mark, the player's mark, and key-moment status for every main-line move
- * (F2, F3). Pure over the tree, the report summary, and the user's side from `matchUserSide`.
+ * Resolves the engine's mark, the game's own mark with who set it, and key-moment status for every
+ * main-line move (F2, F3). Pure over the tree, the report summary, and the user's side from `matchUserSide`.
  */
 export function resolveMainlineJudgements({
     root,
@@ -918,6 +958,12 @@ export function resolveMainlineJudgements({
 
         const playerMark = extractPlayerMark(node.nags, reportOwnedMark);
         if (playerMark !== null) hasPlayerMarks = true;
+        const markOrigin: GameMarkOrigin | null =
+            playerMark === null
+                ? null
+                : override === "changed" || getPlayerSetMark(node) === playerMark
+                  ? "player"
+                  : "unknown";
 
         const rule = KEY_MOMENT_RULES[isOpponent ? "opponent" : "userOrUnknown"];
         const keyMomentReasons: KeyMomentReason[] = [];
@@ -937,6 +983,7 @@ export function resolveMainlineJudgements({
             isOpponent,
             engineMark,
             playerMark,
+            markOrigin,
             override,
             reviewMarkStands: markState === "report",
             keyMomentReasons,
@@ -1017,8 +1064,16 @@ export interface KeyMomentItem {
     after: Score | null;
     /** Engine's mark from a current judgement, or from `reportMark` in stand-in mode. */
     engineMark: BasicAnnotation | null;
-    /** Player's own move-quality mark or `□`, excluding a mark the report wrote. */
+    /**
+     * The game's own move-quality mark or `□`, excluding a mark the report wrote. The player's
+     * only when `markOrigin` is `"player"`.
+     */
     playerMark: MomentAnnotation | null;
+    /**
+     * Who set `playerMark` (`GameMarkOrigin`). Optional for items built by hand in tests, where it
+     * reads as unknown; `buildKeyMomentItems` always sets it.
+     */
+    markOrigin?: GameMarkOrigin | null;
     /**
      * Whether the move carries the review's own mark untouched: the row shows that one mark, never
      * "You … Engine …".
@@ -1146,6 +1201,7 @@ export function buildKeyMomentItems({
             after: movedNode.score,
             engineMark: move.engineMark,
             playerMark: move.playerMark,
+            markOrigin: move.markOrigin,
             reviewMarkStands: move.reviewMarkStands,
             override: move.override,
             isOpponent: move.isOpponent,

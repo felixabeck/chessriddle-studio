@@ -370,6 +370,8 @@ test("should handle setAnnotation", () => {
             {
                 ...treeE4D5().root.children[0],
                 nags: [1],
+                // The mark the user set by hand, so the Coach knows its author.
+                playerSetMark: 1,
             },
         ],
     };

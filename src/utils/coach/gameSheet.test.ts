@@ -98,7 +98,7 @@ function buildTree(sans: readonly string[], options: { annotate?: boolean } = {}
         current = child;
     });
     if (options.annotate) {
-        // 6. Be2 (ply 11): the player's own comment and mark, and a side line 6. Bg5 instead.
+        // 6. Be2 (ply 11): a comment and mark in the game, and a side line 6. Bg5 instead.
         let node = tree.root;
         for (let i = 0; i < 10; i++) node = node.children[0];
         const [side] = positionFromFen(node.fen);
@@ -299,8 +299,9 @@ describe("buildGameSheet (step 4b L1)", () => {
         expect(sheet.opening).toBe("Sicilian Defense: Najdorf Variation");
         expect(sheet.eco).toBe("B90");
         // 2: the Coach's comments and line marks are left out of the game text. 3: clock times.
-        // 4: the evaluation after every move and what made the review.
-        expect(GAME_SHEET_VERSION).toBe(4);
+        // 4: the evaluation after every move and what made the review. 5: a mark in the game names
+        // the player only where its author is known.
+        expect(GAME_SHEET_VERSION).toBe(5);
         // A game without clocks says nothing about them.
         expect(sheet.text).not.toContain("Clock times");
     });
@@ -362,8 +363,11 @@ describe("buildGameSheet (step 4b L1)", () => {
         // The evaluation after every move and what made the review, also for the unmarked moves.
         expect(packet).toContain("The review was made by Stockfish, 0.5 s per position");
         expect(packet).toMatch(/Evaluation after each move .*\n1\. \S+ \S+ 2\. /);
-        // The review's mark and the player's own mark both reach the packet.
+        // The review's mark and the game's own mark both reach the packet; a mark read from a
+        // stored game has no known author.
         expect(packet).toContain("6. Be2");
+        expect(packet).toContain("engine ?; the game's mark ?! (origin unknown)");
+        expect(packet).not.toContain("the player's own mark");
     });
 
     test("the game's line is the digest's line for the same summary, with the opening", () => {

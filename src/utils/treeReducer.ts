@@ -137,8 +137,8 @@ export interface TreeNode {
      * NAG code of the move-quality mark a game report wrote on this move, so a later report can
      * tell its own marks from the user's. Only valid while it is the move's one move-quality
      * mark; a user edit of that mark removes it and sets `reportMarkOverridden`. Session and tab
-     * storage only: never written to PGN, so every mark of a saved and reopened game counts as
-     * the user's. Read it through `getReportMarkState` in `src/utils/gameReview.ts`.
+     * storage only: never written to PGN, so no mark of a saved and reopened game counts as the
+     * report's. Read it through `getReportMarkState` in `src/utils/gameReview.ts`.
      */
     reportMark?: number;
     /**
@@ -148,6 +148,14 @@ export interface TreeNode {
      * `getReportMarkState`.
      */
     reportMarkOverridden?: true;
+    /**
+     * NAG code of the move-quality mark the user set by hand on this move (`setAnnotation`), so
+     * the Coach can tell the player's own judgement from a mark of unknown origin. Only valid
+     * while it is the move's one move-quality mark. Session and tab storage only, like
+     * `reportMark`: a saved and reopened game, an import or any other source leaves every mark of
+     * unknown origin. Read it through `getPlayerSetMark` in `src/utils/gameReview.ts`.
+     */
+    playerSetMark?: number;
     /**
      * A stored review is shown on this move without being part of the game: `score`, `depth` and,
      * with `mark`, the `reportMark` NAG are the review's, and this holds the game's own evaluation
@@ -683,6 +691,7 @@ function persistedNodeFields(node: TreeNode): Omit<TreeNode, "children"> {
         reportLine: _reportLine,
         reportMark: _reportMark,
         reportMarkOverridden: _reportMarkOverridden,
+        playerSetMark: _playerSetMark,
         shownReview: _shownReview,
         unsure: _unsure,
         clockCopied: _clockCopied,
