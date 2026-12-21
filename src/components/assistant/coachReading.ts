@@ -1,5 +1,5 @@
 import { atom, type createStore } from "jotai";
-import type { PersonalSegment, PlaybackControl, SpeechPlayback } from "@/bindings";
+import type { PersonalSegment, PlaybackControl, SpeechArtefact, SpeechPlayback } from "@/bindings";
 import { translationFor } from "@/i18n";
 import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
@@ -19,6 +19,7 @@ import {
     helperFor,
     isInstalled,
     type SpeechCatalogEntry,
+    type SpeechHelperEntry,
     voiceFor,
 } from "@/utils/coach/speechCatalog";
 import { localePieceLetters } from "@/utils/moveNotation";
@@ -149,6 +150,25 @@ function readingVolume(store: Store): number {
     return volume > 0 ? volume : 1;
 }
 
+/** What the helper and one more artefact (a voice, the recognizer) still need before they run. */
+export type SpeechReadiness<E> =
+    | { kind: "ready"; helper: SpeechHelperEntry; artefact: E }
+    /** The catalog has no speech program for this system. */
+    | { kind: "noHelper" }
+    | { kind: "needsDownload"; entries: SpeechCatalogEntry[] };
+
+export function speechReadiness<E extends SpeechCatalogEntry>(
+    entries: readonly SpeechCatalogEntry[],
+    installed: readonly SpeechArtefact[],
+    artefact: E,
+): SpeechReadiness<E> {
+    const helper = helperFor(entries);
+    if (!helper) return { kind: "noHelper" };
+    const missing = [helper, artefact].filter((entry) => !isInstalled(entry, installed));
+    if (missing.length > 0) return { kind: "needsDownload", entries: missing };
+    return { kind: "ready", helper, artefact };
+}
+
 const isCurrent = (store: Store, jobId: string) => store.get(coachReadingAtom)?.jobId === jobId;
 
 /**
@@ -187,10 +207,9 @@ export async function readAnswer(
         const voice = voiceFor(entries, language, uiLanguage);
         const words = voice ? await speechWords(language) : null;
         if (!voice || !words) return fail({ kind: "noVoice", language });
-        const helper = helperFor(entries);
-        if (!helper) return fail({ kind: "noHelper" });
-        const missing = [helper, voice].filter((entry) => !isInstalled(entry, installed));
-        if (missing.length > 0) return fail({ kind: "needsDownload", entries: missing });
+        const readiness = speechReadiness(entries, installed, voice);
+        if (readiness.kind !== "ready") return fail(readiness);
+        const { helper } = readiness;
         const t = await translationFor(language);
         if (!isCurrent(store, jobId)) return;
         const chunks = answerSpeechChunks(

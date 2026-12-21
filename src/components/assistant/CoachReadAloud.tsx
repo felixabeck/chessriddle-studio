@@ -1,13 +1,10 @@
 import { Group, Stack, Text } from "@mantine/core";
 import { useAtomValue, useStore as useAtomStore } from "jotai";
 import { Pause, Play, SkipForward, Square, Volume2 } from "lucide-react";
-import useSWR from "swr";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
-import { tauri } from "@/platform/tauri";
 import type { PersonalAnswerMessage } from "@/state/personalCoach";
-import { isInstalled } from "@/utils/coach/speechCatalog";
 import {
   coachReadingAtom,
   coachReadingProblemAtom,
@@ -17,12 +14,8 @@ import {
   skipParagraph,
   stopReading,
 } from "./coachReading";
-import { languageName, SpeechEntryCard } from "./SpeechEntryCard";
-
-/** The installed speech downloads, shared by every card and answer. */
-export function useInstalledSpeech() {
-  return useSWR("speech_installed", () => tauri.speechInstalled());
-}
+import { SpeechDownloads } from "./SpeechDownloads";
+import { languageName } from "./SpeechEntryCard";
 
 /**
  * Reading one completed answer aloud (O8): the speaker button starts it; while it reads, pause or
@@ -41,7 +34,6 @@ export function CoachReadAloud({
   const store = useAtomStore();
   const reading = useAtomValue(coachReadingAtom);
   const problem = useAtomValue(coachReadingProblemAtom);
-  const installed = useInstalledSpeech();
   const mine = reading?.messageId === message.id ? reading : null;
   const myProblem = problem?.messageId === message.id ? problem.problem : null;
   const start = () => void readAnswer(store, message, question, i18n.language);
@@ -123,21 +115,13 @@ export function CoachReadAloud({
         </Text>
       )}
       {myProblem?.kind === "needsDownload" && (
-        <Stack gap="xs" data-testid="coach-read-aloud-downloads">
-          <Text size="xs">{t("CoachVoice.NeedsDownload")}</Text>
-          {myProblem.entries.map((entry) => (
-            <SpeechEntryCard
-              key={entry.id}
-              entry={entry}
-              installed={isInstalled(entry, installed.data ?? [])}
-              onChanged={async () => {
-                const now = await installed.mutate();
-                // Everything there now: read the answer that asked for it.
-                if (myProblem.entries.every((needed) => isInstalled(needed, now ?? []))) start();
-              }}
-            />
-          ))}
-        </Stack>
+        <SpeechDownloads
+          label={t("CoachVoice.NeedsDownload")}
+          entries={myProblem.entries}
+          // Everything there now: read the answer that asked for it.
+          onReady={start}
+          testId="coach-read-aloud-downloads"
+        />
       )}
     </Stack>
   );

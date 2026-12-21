@@ -235,7 +235,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { crc32, deflateSync } from "node:zlib";
@@ -18474,6 +18474,52 @@ const COACH_VOICE_DOWNLOAD_TIMEOUT_MS = 600_000;
 // A saved conversation id is a UUID, as the renderer mints it.
 const COACH_VOICE_CONVERSATION = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
 
+/** "Welcher Zug ist nach Springer f3 am besten?", spoken; the helper's own tests use it too. */
+const SPOKEN_QUESTION = fileURLToPath(
+  new URL("../engines/speech/tests/data/question-de.wav", import.meta.url),
+);
+
+let virtualMicrophone = null;
+
+/**
+ * A silent PipeWire sink of this run only. The app under test records what is played into it and
+ * plays into it, so the flow neither hears the room nor is heard; the desktop's own devices and
+ * defaults stay as they are.
+ */
+async function startVirtualMicrophone() {
+  const sink = `chessriddle_verify_${process.pid}`;
+  const { stdout } = await execFile("pactl", [
+    "load-module",
+    "module-null-sink",
+    `sink_name=${sink}`,
+    "channel_map=mono",
+  ]);
+  virtualMicrophone = { sink, module: stdout.trim() };
+  return {
+    PIPEWIRE_ALSA: `{ target.object = "${sink}" stream.capture.sink = true }`,
+  };
+}
+
+async function removeVirtualMicrophone() {
+  if (!virtualMicrophone) return;
+  const { module } = virtualMicrophone;
+  virtualMicrophone = null;
+  await execFile("pactl", ["unload-module", module]);
+}
+
+/** How many streams record from the run's virtual microphone. */
+async function virtualMicrophoneRecorders() {
+  const monitor = `${virtualMicrophone.sink}.monitor`;
+  const { stdout: sources } = await execFile("pactl", ["list", "short", "sources"]);
+  const source = sources
+    .split("\n")
+    .map((line) => line.split("\t"))
+    .find((fields) => fields[1] === monitor);
+  if (!source) throw new Error(`${monitor} is gone`);
+  const { stdout: outputs } = await execFile("pactl", ["list", "short", "source-outputs"]);
+  return outputs.split("\n").filter((line) => line.split("\t")[1] === source[0]).length;
+}
+
 async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDirectory) {
   let session = null;
   const { screenshot } = endgameFlowTools(() => session, screenshotDirectory);
@@ -18638,6 +18684,119 @@ async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDire
         { timeoutMs: 120_000, everyMs: 250 },
       );
       if (ended.spoken.length > 0) throw new Error(`a move stays marked: ${ended.spoken}`);
+      return true;
+    });
+
+    const voiceState = () =>
+      session.execute(
+        `const button = document.querySelector('[data-testid="coach-voice-input"]');
+         return button && {
+           label: button.getAttribute("aria-label"),
+           draft: document.querySelector('textarea[aria-label^="Ask your Coach"]')?.value ?? "",
+           recording: Boolean(document.querySelector('[data-testid="coach-voice-input-recording"]')),
+           problem: document.querySelector('[data-testid="coach-voice-input-failed"], [data-testid="coach-voice-input-no-helper"]')?.textContent ?? null,
+           cards: [...document.querySelectorAll('[data-testid="coach-voice-input-downloads"] [data-speech-entry]')].map((card) => card.dataset.speechEntry),
+           messages: document.querySelectorAll('[data-transcript-message]').length,
+         };`,
+      );
+    const waitForVoice = async (label, accept, timeoutMs) => {
+      let last = null;
+      return waitFor(
+        label,
+        async () => {
+          last = await voiceState();
+          if (last?.problem) throw new Error(`voice input failed: ${last.problem}`);
+          return last && accept(last) ? last : false;
+        },
+        { timeoutMs, everyMs: 100 },
+      ).catch(async (error) => {
+        await screenshot("coach-voice-input-failed").catch(() => {});
+        throw new Error(`${error.message}; last state ${JSON.stringify(last)}`, { cause: error });
+      });
+    };
+    const pressMicrophone = async () => {
+      const microphone = await reachableStableCoordinates(
+        session,
+        "the microphone",
+        `document.querySelector('[data-testid="coach-voice-input"]')`,
+      );
+      await clickAt(session, microphone.x, microphone.y);
+    };
+
+    const recognizer = await assertion(
+      "CV5 the microphone offers only the missing recognizer, records nothing before, and installs it",
+      async () => {
+        if (!reading) throw new Error("CV3 failed");
+        await pressMicrophone();
+        const offeredCards = await waitForVoice(
+          "the recognizer's card",
+          (state) => state.cards.length > 0,
+          30_000,
+        );
+        if (offeredCards.cards.join(",") !== "recognizer-whisper-small") {
+          throw new Error(`offered ${JSON.stringify(offeredCards.cards)}`);
+        }
+        if ((await virtualMicrophoneRecorders()) !== 0) throw new Error("the microphone is open");
+        await screenshot("coach-voice-input-download");
+        const install = await reachableStableCoordinates(
+          session,
+          "Install for the recognizer",
+          `[...document.querySelectorAll('[data-speech-entry="recognizer-whisper-small"] button')].find((button) => button.textContent.trim() === "Install")`,
+        );
+        await clickAt(session, install.x, install.y);
+        await waitForVoice(
+          "the installed recognizer",
+          (state) => state.cards.length === 0,
+          COACH_VOICE_DOWNLOAD_TIMEOUT_MS,
+        );
+        return true;
+      },
+    );
+
+    await assertion(
+      "CV6 a spoken question is written into the field, is not sent, and the microphone closes",
+      async () => {
+        if (!recognizer) throw new Error("CV5 failed");
+        const before = await voiceState();
+        await pressMicrophone();
+        await waitForVoice("the recording", (state) => state.recording, 30_000);
+        if ((await virtualMicrophoneRecorders()) !== 1) {
+          throw new Error("the recording does not come from the run's virtual microphone");
+        }
+        await execFile("pw-play", ["--target", virtualMicrophone.sink, SPOKEN_QUESTION]);
+        await screenshot("coach-voice-input-recording");
+        await pressMicrophone();
+        const written = await waitForVoice(
+          "the written question",
+          (state) => state.draft.trim() !== "",
+          120_000,
+        );
+        console.log(`  .. written down: ${JSON.stringify(written.draft)}`);
+        if (!/welcher zug/i.test(written.draft)) throw new Error("another text was written down");
+        if (written.messages !== before.messages) throw new Error("the question was sent");
+        await waitFor(
+          "the closed microphone",
+          async () => (await virtualMicrophoneRecorders()) === 0,
+        );
+        await screenshot("coach-voice-input-written");
+        return true;
+      },
+    );
+
+    await assertion("CV7 leaving a recording closes the microphone", async () => {
+      if (!recognizer) throw new Error("CV5 failed");
+      await pressMicrophone();
+      await waitForVoice("the recording", (state) => state.recording, 30_000);
+      // A reload forgets the session on the page's side; the native side has to end it.
+      await session.execute(`setTimeout(() => location.reload(), 0); return true;`);
+      await waitFor(
+        "the closed microphone",
+        async () => (await virtualMicrophoneRecorders()) === 0,
+        {
+          timeoutMs: 10_000,
+        },
+      );
+      await waitForRendererIpcReady(session, "coach-voice second reload");
       return true;
     });
 
@@ -19368,9 +19527,14 @@ async function main() {
             const secrets = await startPrivateSecretService(home, env);
             return { ...secrets, ...(await installXdgOpenStub(home, { ...env, ...secrets })) };
           }
-        : scoresheetPasteOnly || coachVoiceOnly
-          ? ({ profileDirectory: home, env }) => startPrivateSecretService(home, env)
-          : undefined,
+        : coachVoiceOnly
+          ? async ({ profileDirectory: home, env }) => ({
+              ...(await startPrivateSecretService(home, env)),
+              ...(await startVirtualMicrophone()),
+            })
+          : scoresheetPasteOnly
+            ? ({ profileDirectory: home, env }) => startPrivateSecretService(home, env)
+            : undefined,
     });
     if (externalLinkOnly) {
       await verifyExternalLink(profileDirectory, appEnvironment);
@@ -19503,6 +19667,7 @@ async function main() {
   } finally {
     restoreRootPermissionsForCleanup("normal/fatal");
     try {
+      await removeVirtualMicrophone();
       await shutdown();
     } catch (error) {
       console.error(`\nverify:app cleanup failed: ${error.message}`);

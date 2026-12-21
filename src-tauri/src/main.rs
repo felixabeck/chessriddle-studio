@@ -942,6 +942,7 @@ fn cancel_destroyed_window_operations(state: &AppState, label: &str) {
     coach::cancel_window_sign_ins(state, label);
     coach::clear_window_dropped_photos(state, label);
     coach::material_file::clear_window_chosen_files(state, label);
+    state.speech.end_window_sessions(label);
 }
 
 fn cancel_destroyed_window_operations_in_registry(
@@ -986,6 +987,7 @@ async fn release_previous_document_operations(
     coach::cancel_window_sign_ins(&state, label);
     coach::clear_window_dropped_photos(&state, label);
     coach::material_file::clear_window_chosen_files(&state, label);
+    state.speech.end_window_sessions(label);
     released
 }
 
@@ -2182,6 +2184,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             speech::speech_play,
             speech::speech_playback_control,
             speech::speech_detect_language,
+            speech::voice_input_start,
+            speech::voice_input_stop,
+            speech::voice_input_cancel,
             download_chess_com_games,
             get_public_chess_com_json,
             submit_feedback,
@@ -2269,6 +2274,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .events(tauri_specta::collect_events!(
             native_databases::NativeDatabaseSelected,
             speech::playback::SpeechPlayback,
+            speech::capture::VoiceInput,
             BestMovesPayload,
             ConvertProgress,
             DatabaseContentFailure,
@@ -3532,6 +3538,11 @@ mod native_window_operation_wiring_tests {
             destroy.contains("coach::material_file::clear_window_chosen_files(state, label);"),
             "{destroy}"
         );
+        // A voice recording holds the microphone: it ends on the same two boundaries.
+        assert!(
+            destroy.contains("state.speech.end_window_sessions(label);"),
+            "{destroy}"
+        );
         assert!(
             command.contains("coach::cancel_window_sign_ins(&state, label);"),
             "{command}"
@@ -3542,6 +3553,10 @@ mod native_window_operation_wiring_tests {
         );
         assert!(
             command.contains("coach::material_file::clear_window_chosen_files(&state, label);"),
+            "{command}"
+        );
+        assert!(
+            command.contains("state.speech.end_window_sessions(label);"),
             "{command}"
         );
         let prod = crate::infra::blocking::source_scan::production_region(source);
@@ -5153,6 +5168,11 @@ mod blocking_offload_scans {
             .unwrap_or_else(|| panic!("sign-ins are not ended at exit: {cleanup}"));
         let attachments = cleanup.find("shutdown_engine_attachments").unwrap();
         assert!(sign_ins < attachments, "{cleanup}");
+        // The speech helper is a child process and a voice recording holds the microphone.
+        assert!(
+            cleanup.contains("state.speech.shutdown().await;"),
+            "the speech service is not shut down at exit: {cleanup}"
+        );
         assert!(dispatch.contains("app_handle.exit(0)"), "{dispatch}");
     }
 
@@ -8167,6 +8187,18 @@ mod blocking_offload_scans {
             (
                 "speech_detect_language",
                 "detects the language of the passed text in memory only",
+            ),
+            (
+                "voice_input_start",
+                "records the microphone into memory; reads the app-owned speech/ directory",
+            ),
+            (
+                "voice_input_stop",
+                "controls the in-memory voice input session only",
+            ),
+            (
+                "voice_input_cancel",
+                "controls the in-memory voice input session only",
             ),
             // unsaved_games.rs (non-migrating app-data `unsaved-games/` store)
             (

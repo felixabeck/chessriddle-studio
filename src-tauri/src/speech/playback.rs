@@ -8,10 +8,11 @@
 //! belongs to a stopped, skipped or replaced part is cancelled at the helper and never played.
 
 use crate::speech::helper::{HelperFailure, Speech};
+use crate::speech::session::CurrentSession;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How often a running job looks at the audio queue and its controls.
@@ -310,53 +311,35 @@ pub(crate) async fn run_job<O: AudioOutput>(
     }
 }
 
-/// The running job: its id and controls. One at a time.
+/// The running reading job.
 #[derive(Default)]
-pub(crate) struct PlaybackRegistry {
-    current: Mutex<Option<(String, Arc<JobControls>)>>,
-}
+pub(crate) struct PlaybackRegistry(CurrentSession<JobControls>);
 
 impl PlaybackRegistry {
     /// Makes `job_id` the running job; the one it replaces ends as `replaced`.
-    pub(crate) fn begin(&self, job_id: &str) -> Arc<JobControls> {
-        let controls = Arc::new(JobControls::default());
-        let mut current = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, previous)) = current.replace((job_id.to_owned(), controls.clone())) {
-            previous.replace();
-        }
-        controls
+    pub(crate) fn begin(&self, job_id: &str, window: &str) -> Arc<JobControls> {
+        self.0.begin(job_id, window, JobControls::replace)
     }
 
     /// Applies `control` if `job_id` is the running job; false otherwise (a stale request).
     pub(crate) fn control(&self, job_id: &str, control: PlaybackControl) -> bool {
-        let current = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        match current.as_ref() {
-            Some((id, controls)) if id == job_id => {
-                controls.apply(control);
-                true
-            }
-            _ => false,
-        }
+        self.0.with(job_id, |job| job.apply(control))
     }
 
     /// Stops whatever runs (voice input starting, a voice being removed, the app leaving).
     pub(crate) fn stop_all(&self) {
-        if let Some((_, controls)) = self
-            .current
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-        {
-            controls.apply(PlaybackControl::Stop);
-        }
+        self.0.with_any(|job| job.apply(PlaybackControl::Stop));
+    }
+
+    /// Stops the job a window started: its page is gone.
+    pub(crate) fn stop_window(&self, window: &str) {
+        self.0
+            .with_window(window, |job| job.apply(PlaybackControl::Stop));
     }
 
     /// Forgets `job_id` once it ended, unless another job already replaced it.
     pub(crate) fn finish(&self, job_id: &str) {
-        let mut current = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        if current.as_ref().is_some_and(|(id, _)| id == job_id) {
-            *current = None;
-        }
+        self.0.finish(job_id);
     }
 }
 
@@ -364,6 +347,7 @@ impl PlaybackRegistry {
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+    use std::sync::Mutex;
 
     /// An output whose queue the test empties by hand: `finish_one` ends the playing source.
     #[derive(Clone, Default)]
@@ -648,11 +632,11 @@ mod tests {
     #[test]
     fn the_registry_controls_only_the_running_job_and_a_new_job_replaces_it() {
         let registry = PlaybackRegistry::default();
-        let first = registry.begin("a");
+        let first = registry.begin("a", "main");
         assert!(registry.control("a", PlaybackControl::Pause));
         assert!(!registry.control("b", PlaybackControl::Stop));
         assert!(first.paused.load(Ordering::SeqCst));
-        let _second = registry.begin("b");
+        let _second = registry.begin("b", "main");
         assert_eq!(first.end_reason(), Some(PlaybackEndReason::Replaced));
         assert!(!registry.control("a", PlaybackControl::Resume));
         registry.finish("a");

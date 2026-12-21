@@ -238,6 +238,8 @@ test("a picture alone is a question: Send opens with it and the conversation sho
   });
   await renderPanel();
   expect(button("Coach.Send").disabled).toBe(true);
+  // Asking by voice belongs to the Coach alone.
+  expect(host.querySelector('[data-testid="coach-voice-input"]')).toBeNull();
 
   await act(async () => button("Coach.ChatPictures.Attach").click());
   expect(button("Coach.Send").disabled).toBe(false);

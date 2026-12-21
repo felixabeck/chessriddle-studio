@@ -334,6 +334,14 @@ jobs:
           echo "$url_types"
           echo "$url_types" | jq -e 'any(.[]; (.CFBundleURLSchemes // []) | index("chessriddle-studio") != null)' > /dev/null \
             || { echo "::error::Info.plist does not register the chessriddle-studio scheme"; exit 1; }
+          # Asking the Coach by voice needs the microphone: macOS ends an app that opens it without
+          # a usage description, and the hardened runtime refuses it without the entitlement.
+          plutil -extract NSMicrophoneUsageDescription raw -o - "$plist" > /dev/null \
+            || { echo "::error::Info.plist has no NSMicrophoneUsageDescription"; exit 1; }
+          # jq, not plutil -extract: plutil reads the dots in the key as a path.
+          codesign -d --entitlements - --xml "$1" 2> /dev/null | plutil -convert json -o - - \
+            | jq -e '."com.apple.security.device.audio-input" == true' > /dev/null \
+            || { echo "::error::the app is not signed with com.apple.security.device.audio-input"; exit 1; }
 
       # A desktop entry without a field code is started without the link (measured with
       # `gio launch`, 2026-11-22), so each Linux package must carry %u beside the MimeType.

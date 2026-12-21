@@ -2824,6 +2824,30 @@ async speechPlaybackControl(jobId: string, control: PlaybackControl) : Promise<b
 async speechDetectLanguage(text: string) : Promise<string | null> {
     return await TAURI_INVOKE("speech_detect_language", { text });
 },
+/**
+ * Records the microphone for `request.session_id`, ending any session that runs and the reading;
+ * the level, the recognition and the end arrive as `VoiceInput` events for that id.
+ */
+async voiceInputStart(request: VoiceInputStart) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("voice_input_start", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Ends the recording of `session_id` and recognizes it; false when it is not the one running.
+ */
+async voiceInputStop(sessionId: string) : Promise<boolean> {
+    return await TAURI_INVOKE("voice_input_stop", { sessionId });
+},
+/**
+ * Drops the recording or recognition of `session_id`; false when it is not the one running.
+ */
+async voiceInputCancel(sessionId: string) : Promise<boolean> {
+    return await TAURI_INVOKE("voice_input_cancel", { sessionId });
+},
 async downloadChessComGames(destination: PathRef, filename: string, player: string, sinceMs: bigint | null, jobId: string) : Promise<Result<ArtifactPublication, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("download_chess_com_games", { destination, filename, player, sinceMs, jobId }) };
@@ -3536,7 +3560,8 @@ progressEvent: ProgressEvent,
 scoresheetPhotosDropped: ScoresheetPhotosDropped,
 secondWindowChanged: SecondWindowChanged,
 signInLink: SignInLink,
-speechPlayback: SpeechPlayback
+speechPlayback: SpeechPlayback,
+voiceInput: VoiceInput
 }>({
 assistantTurnEvent: "assistant-turn-event",
 bestMovesPayload: "best-moves-payload",
@@ -3558,7 +3583,8 @@ progressEvent: "progress-event",
 scoresheetPhotosDropped: "scoresheet-photos-dropped",
 secondWindowChanged: "second-window-changed",
 signInLink: "sign-in-link",
-speechPlayback: "speech-playback"
+speechPlayback: "speech-playback",
+voiceInput: "voice-input"
 })
 
 /** user-defined constants **/
@@ -7589,6 +7615,45 @@ export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind
  * One recording of an announcement: its name on the sound server, and the pause after it.
  */
 export type VoiceClip = { file: string; gapAfterMs: number }
+/**
+ * What a voice input session reports; the renderer drops events of other session ids.
+ */
+export type VoiceInput = { sessionId: string; kind: VoiceInputKind }
+export type VoiceInputError = 
+/**
+ * Only silence was recorded, or nothing could be made of it.
+ */
+"nothingHeard" | "noMicrophone" | 
+/**
+ * The system does not let Studio use the microphone.
+ */
+"permissionDenied" | "recognizerMissing" | "helperFailed"
+export type VoiceInputKind = 
+/**
+ * How loud the last tenth of a second was, 0.0 to 1.0, while recording.
+ */
+{ type: "level"; level: number } | 
+/**
+ * The recording ended and is being written down.
+ */
+{ type: "recognizing" } | 
+/**
+ * The session ended; every session ends exactly once.
+ */
+{ type: "ended"; outcome: VoiceInputOutcome }
+export type VoiceInputOutcome = 
+/**
+ * What was said; never empty.
+ */
+{ type: "text"; text: string } | { type: "cancelled" } | { type: "replaced" } | { type: "failed"; error: VoiceInputError }
+/**
+ * A voice input session as the renderer starts it.
+ */
+export type VoiceInputStart = { sessionId: string; helper: SpeechArtefact; 
+/**
+ * The helper version the verified catalog names; the helper must report exactly this.
+ */
+helperVersion: string; recognizer: SpeechArtefact }
 /**
  * The website's pages Studio opens in the browser.
  */

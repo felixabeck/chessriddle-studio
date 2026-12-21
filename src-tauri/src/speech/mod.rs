@@ -1,13 +1,14 @@
-//! The Coach's voice: an on-device voice reads answers aloud. A separate helper program
-//! (`engines/speech`) does the speech work; this module installs the helper, the voices and the
-//! speech recognizer from the signed speech catalog, supervises the helper, tells an answer's
-//! language and plays the audio. The helper's recognition is ready for voice input, which the
-//! recording side will call.
+//! The Coach's voice: an on-device voice reads answers aloud, and a question can be asked by voice.
+//! A separate helper program (`engines/speech`) does the speech work; this module installs the
+//! helper, the voices and the speech recognizer from the signed speech catalog, supervises the
+//! helper, tells an answer's language, plays the audio and records the microphone.
 
 mod audio;
+pub(crate) mod capture;
 pub(crate) mod helper;
 mod language;
 pub(crate) mod playback;
+mod session;
 // The frames between Studio and the helper. The helper compiles this same file, so both sides of
 // the pipe share one source; Studio never reads requests outside its tests.
 #[allow(dead_code)]
@@ -125,6 +126,7 @@ pub(crate) struct SpeechService {
     supervisor: std::sync::OnceLock<helper::HelperSupervisor>,
     audio: std::sync::OnceLock<audio::AudioDevice>,
     pub(crate) playback: playback::PlaybackRegistry,
+    pub(crate) voice: capture::VoiceInputRegistry,
 }
 
 impl SpeechService {
@@ -136,9 +138,21 @@ impl SpeechService {
         self.audio.get_or_init(audio::AudioDevice::start)
     }
 
-    /// Stops reading and the helper before a speech tree is removed or replaced.
-    pub(crate) async fn retire(&self) {
+    /// Ends the reading and the voice input a window's page started: the page is gone.
+    pub(crate) fn end_window_sessions(&self, window: &str) {
+        self.playback.stop_window(window);
+        self.voice.cancel_window(window);
+    }
+
+    /// Ends the reading and the voice input that run: what they use is about to go.
+    fn end_sessions(&self) {
         self.playback.stop_all();
+        self.voice.cancel_all();
+    }
+
+    /// Stops reading, voice input and the helper before a speech tree is removed or replaced.
+    pub(crate) async fn retire(&self) {
+        self.end_sessions();
         if let Some(supervisor) = self.supervisor.get() {
             supervisor.retire().await;
         }
@@ -146,7 +160,7 @@ impl SpeechService {
 
     /// Stops everything for good: the app is exiting.
     pub(crate) async fn shutdown(&self) {
-        self.playback.stop_all();
+        self.end_sessions();
         if let Some(supervisor) = self.supervisor.get() {
             supervisor.shutdown().await;
         }
@@ -280,8 +294,10 @@ pub async fn speech_play(
     let helper = SpeechArtefact::validated(&job.helper.id, &job.helper.sha256)?;
     let voice = SpeechArtefact::validated(&job.voice.id, &job.voice.sha256)?;
     let service = state.speech.clone();
-    let controls = service.playback.begin(&job.job_id);
+    // The helper does one thing at a time: a recognition the reading would wait behind goes.
+    service.voice.preempt_recognition();
     let owner = window.label().to_owned();
+    let controls = service.playback.begin(&job.job_id, &owner);
     let state = state.inner().clone();
     let directory_app = app.clone();
     let version = job.helper_version.clone();
@@ -347,6 +363,168 @@ pub fn speech_playback_control(
     state: tauri::State<'_, crate::AppState>,
 ) -> bool {
     state.speech.playback.control(&job_id, control)
+}
+
+/// The recognizer's files inside its installed tree; `None` when it is not installed.
+fn recognizer_files(
+    directory: &AuthorizedDir,
+    recognizer: &SpeechArtefact,
+) -> Option<helper::RecognizerFiles> {
+    let tree = std::path::Path::new(&recognizer.directory_name()).to_path_buf();
+    let present = ["encoder.onnx", "decoder.onnx", "tokens.txt"]
+        .iter()
+        .all(|file| directory.open_regular_relative(&tree.join(file)).is_ok());
+    let tree = directory.path().join(tree);
+    present.then(|| helper::RecognizerFiles {
+        encoder: tree.join("encoder.onnx"),
+        decoder: tree.join("decoder.onnx"),
+        tokens: tree.join("tokens.txt"),
+    })
+}
+
+/// A voice input session as the renderer starts it.
+#[derive(Clone, Debug, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceInputStart {
+    pub session_id: String,
+    pub helper: SpeechArtefact,
+    /// The helper version the verified catalog names; the helper must report exactly this.
+    pub helper_version: String,
+    pub recognizer: SpeechArtefact,
+}
+
+struct HelperRecognizer {
+    supervisor: helper::HelperSupervisor,
+    launch: helper::HelperLaunch,
+    files: helper::RecognizerFiles,
+}
+
+impl capture::Recognizer for HelperRecognizer {
+    fn recognize(
+        &self,
+        samples: Vec<f32>,
+        cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<String, helper::HelperFailure>> + Send + '_>,
+    > {
+        Box::pin(self.supervisor.recognize(
+            self.launch.clone(),
+            self.files.clone(),
+            capture::RECOGNITION_RATE,
+            samples,
+            cancelled,
+        ))
+    }
+}
+
+/// Records the microphone for `request.session_id`, ending any session that runs and the reading;
+/// the level, the recognition and the end arrive as `VoiceInput` events for that id.
+#[tauri::command]
+#[specta::specta]
+pub async fn voice_input_start(
+    request: VoiceInputStart,
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<(), Error> {
+    use tauri_specta::Event as _;
+    let helper = SpeechArtefact::validated(&request.helper.id, &request.helper.sha256)?;
+    let recognizer = SpeechArtefact::validated(&request.recognizer.id, &request.recognizer.sha256)?;
+    let service = state.speech.clone();
+    service.playback.stop_all();
+    let session_id = request.session_id;
+    let owner = window.label().to_owned();
+    let controls = service.voice.begin(&session_id, &owner);
+    let state = state.inner().clone();
+    let directory_app = app.clone();
+    let version = request.helper_version;
+    let setup = crate::infra::blocking::BLOCKING_GATEWAY
+        .spawn(move || {
+            let directory = speech_directory(&directory_app)?;
+            let files = recognizer_files(&directory, &recognizer);
+            let launch = helper_launch(&state, &directory, &helper, version)?;
+            Ok::<_, Error>((launch, files))
+        })
+        .await;
+    let setup = match setup {
+        Ok(setup) => setup,
+        Err(error) => {
+            // Nothing recorded yet: the command's own error says why.
+            service.voice.finish(&session_id);
+            return Err(error);
+        }
+    };
+    let emit = std::sync::Arc::new({
+        let session_id = session_id.clone();
+        move |kind: capture::VoiceInputKind| {
+            let event = capture::VoiceInput {
+                session_id: session_id.clone(),
+                kind,
+            };
+            if let Err(error) = event.emit_to(&app, owner.as_str()) {
+                log::warn!("voice input event for {session_id} failed: {error}");
+            }
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        let failed = |error| capture::VoiceInputOutcome::Failed { error };
+        let outcome = match setup {
+            (_, None) => failed(capture::VoiceInputError::RecognizerMissing),
+            (launch, Some(files)) => {
+                // The system's audio stream stays on the thread that opened it.
+                let (done, recorded) = tokio::sync::oneshot::channel();
+                let recording_controls = controls.clone();
+                let level_emit = emit.clone();
+                let started = std::thread::Builder::new()
+                    .name("voice-input".into())
+                    .spawn(move || {
+                        let recorded = capture::record(
+                            &capture::SystemMicrophone,
+                            &recording_controls,
+                            &|level| level_emit(capture::VoiceInputKind::Level { level }),
+                            capture::TICK,
+                            capture::NO_SAMPLES_LIMIT,
+                        );
+                        let _ = done.send(recorded);
+                    });
+                let recorded = match started {
+                    Ok(_) => recorded.await.unwrap_or(capture::Recorded::Ended(failed(
+                        capture::VoiceInputError::NoMicrophone,
+                    ))),
+                    Err(error) => {
+                        log::warn!("the voice input thread did not start: {error}");
+                        capture::Recorded::Ended(failed(capture::VoiceInputError::NoMicrophone))
+                    }
+                };
+                let recognizer = HelperRecognizer {
+                    supervisor: service.supervisor().clone(),
+                    launch,
+                    files,
+                };
+                capture::recognize(&session_id, recorded, &recognizer, &controls, &|kind| {
+                    emit(kind)
+                })
+                .await
+            }
+        };
+        service.voice.finish(&session_id);
+        emit(capture::VoiceInputKind::Ended { outcome });
+    });
+    Ok(())
+}
+
+/// Ends the recording of `session_id` and recognizes it; false when it is not the one running.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_input_stop(session_id: String, state: tauri::State<'_, crate::AppState>) -> bool {
+    state.speech.voice.stop(&session_id)
+}
+
+/// Drops the recording or recognition of `session_id`; false when it is not the one running.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_input_cancel(session_id: String, state: tauri::State<'_, crate::AppState>) -> bool {
+    state.speech.voice.cancel(&session_id)
 }
 
 /// The language of `text` as a two-letter code, when it can be told reliably.

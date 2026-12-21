@@ -44,6 +44,8 @@ import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpen
 import { AiComposer } from "@/components/panels/coach/AiComposer";
 import { CoachReadAloud } from "./CoachReadAloud";
 import { coachReadingAtom, stopReading } from "./coachReading";
+import { markAskedByVoice } from "./coachVoiceInput";
+import { useCoachVoiceInput } from "./CoachVoiceInput";
 import { questionBefore, useCoachReading } from "./useCoachReading";
 import { ChatDropArea } from "@/components/panels/coach/ChatDropArea";
 import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";
@@ -685,6 +687,13 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const { messages } = conversation;
   useCoachReading(conversation.id, messages);
   const attachments = useChatAttachments(personalConversationAtom, personalAttachmentsAtom);
+  const questionInput = useRef<HTMLTextAreaElement | null>(null);
+  const voice = useCoachVoiceInput({
+    draft,
+    setDraft,
+    inputRef: questionInput,
+    conversationId: conversation.id,
+  });
   const shownTurn = running && !running.orphaned ? running : null;
 
   const last = messages.at(-1);
@@ -854,19 +863,23 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     }
     if (!ready || start.starting || !asksSomething) return;
     if (running && !canWait) return;
-    // A new question ends the reading of the last answer.
+    // A new question ends the reading of the last answer and a recording.
     stopReading(atoms);
+    voice.cancel();
+    const byVoice = voice.askedByVoice();
     const pictures = [...attachments.pictures];
     if (running) {
       const refusal = waitWithQuestion(question, pictures.length > 0 ? pictures : undefined);
       if (refusal === "notReady") return;
       setWaitRefusal(refusal);
       if (refusal !== null) return;
+      if (byVoice) markAskedByVoice(atoms, question);
       setDraft("");
       attachments.clear();
       return;
     }
     setWaitRefusal(null);
+    if (byVoice) markAskedByVoice(atoms, question);
     setDraft("");
     attachments.clear();
     sendMessageText(question, pictures.length > 0 ? { pictures } : undefined);
@@ -1056,6 +1069,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                 missingChoice={missingChoice}
                 onRetryModels={modelSelection.retryModels}
                 attachments={attachments}
+                voiceInput={voice.control}
+                inputRef={questionInput}
                 controls={
                   <AiModelControls
                     state={modelSelection}

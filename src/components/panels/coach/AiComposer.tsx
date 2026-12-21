@@ -1,6 +1,6 @@
 import { Group, Text, Textarea, useMantineTheme } from "@mantine/core";
 import { ArrowUp, Paperclip, Square } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { MAX_QUESTION_CHARS } from "@/state/coach";
@@ -8,6 +8,7 @@ import { charCount } from "@/utils/coach/charCount";
 import { AiSelectionHint } from "./AiSelectionHint";
 import { ChatPicturePreviews } from "./ChatPictures";
 import type { ChatAttachments } from "./useChatAttachments";
+import type { VoiceInputControl } from "@/components/assistant/CoachVoiceInput";
 import classes from "./CoachPanel.module.css";
 
 /** The counter shows from this share of the limit on. */
@@ -29,7 +30,9 @@ export function questionLength(draft: string): number {
  * pasted into the field, and photo files dropped on the chat (`ChatDropArea`), shown as removable
  * previews; Send waits while one is being read. With `sendWhileRunning` (the personal Coach) Send stays beside Stop
  * while an answer runs, and the panel lets the question wait for that answer; `onRecall` is ↑ in
- * the empty field, which brings a waiting question back to edit.
+ * the empty field, which brings a waiting question back to edit. With `voiceInput` (the personal
+ * Coach only) a microphone sits beside the paperclip; while it is in use, Enter never
+ * sends and ends a recording that runs.
  */
 export function AiComposer({
   draft,
@@ -47,6 +50,8 @@ export function AiComposer({
   attachments,
   sendWhileRunning = false,
   onRecall,
+  voiceInput,
+  inputRef,
 }: {
   draft: string;
   onDraftChange: (value: string) => void;
@@ -65,6 +70,9 @@ export function AiComposer({
   sendWhileRunning?: boolean;
   /** ↑ in the empty field; returns whether it brought something back. */
   onRecall?: () => boolean;
+  voiceInput?: VoiceInputControl;
+  /** The question field, for placing recognized text at its cursor. */
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const { t } = useTranslation();
   const theme = useMantineTheme();
@@ -92,6 +100,7 @@ export function AiComposer({
           autosize
           minRows={2}
           maxRows={8}
+          ref={inputRef}
           aria-label={ariaLabel}
           error={overLimit}
           placeholder={placeholder}
@@ -101,7 +110,9 @@ export function AiComposer({
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              submit();
+              // During voice input Enter never sends; it ends a recording that runs.
+              if (voiceInput?.active) voiceInput.stop();
+              else submit();
             } else if (
               event.key === "ArrowUp" &&
               draft === "" &&
@@ -124,6 +135,7 @@ export function AiComposer({
           </Group>
           {/* The paperclip sits beside Send, so the model button and its popover keep their place. */}
           <Group gap={4} wrap="nowrap">
+            {voiceInput?.button}
             {attachments && (
               <IconAction
                 label={t("Coach.ChatPictures.Attach")}
@@ -182,6 +194,7 @@ export function AiComposer({
           </Text>
         </Group>
       )}
+      {voiceInput?.status && <div className={classes.composerVoice}>{voiceInput.status}</div>}
       {attachments?.status && (
         <Text size="xs" c="dimmed" mt={4} role="status" data-testid="ai-composer-pictures-status">
           {attachments.status}

@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 与 AI 连接
 summary: 连接 AI 提供商或本地模型，以启用分析棋盘上的 Coach 和 Assistant。
-source: 63fdc8a5259842e8
+source: 1910167f60d0b36a
 ---
 
 AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
@@ -38,3 +38,5 @@ AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[
 - 教练把它对你的记忆保存在 [[page:coach]] → {{label:Coach.Section.Profile}}（{{label:Coach.Profile.Title}}）中：你的个人资料和{{label:Coach.Profile.CoachNotesTitle}}，它会主动保持更新，并在每次提问时读取。你的国际象棋经历也在那里；教练会在问题需要时读取它。当你要求时，或在你们讨论之后，教练也会修改你自己的笔记本条目，并标记为“{{label:Coach.Notebook.Badge.ChangedByCoach}}”，它还会用你发给它的文字创建训练资料。在回答下方或{{label:Coach.Profile.CoachNotesTitle}}下方点击{{label:Coach.Notebook.Changes.Action.Undo}}即可撤销更改。在 [[page:coach]] → {{label:Coach.Section.MyGames}} 的 {{label:Coach.WriteAccess.Title}} 中开启 {{label:Coach.WriteAccess.GameNotes}} 时，它也会自行写对局笔记：你写的笔记它只做补充，你自己的文字只有在你同意后才会被替换。一条回答做了多处修改时，{{label:Coach.Notebook.Changes.Action.UndoAll}} 会一并撤销。
 - 你能手动做的事，教练在你要求时都会做，你的要求就足够了：关注中的原则、已归档的条目、错误类型、删除笔记本条目、对局笔记和资料、你的对局信息和新对局、开局库中的新变例和新章节以及新的开局库文件、打开对局、页面或训练器、开始练习，以及 Studio 的显示、棋盘、声音、记谱、练习和题目设置。它的更改可以撤销，但新的开局库文件、设置以及哪些对局算作你的对局除外，这些由你自己改回。它从不删除文件或数据库，不改变你下过的着法，不向 Studio 之外发送任何内容，不花钱，也不更改它自己的连接和开关。它会读取你在开局库练习、ChessRiddle Training、离线题目、残局训练器和坐标训练器中的练习记录。当你告诉它其他名字下或其他数据库中的对局是你的，它会在 [[page:coach]] 的 {{label:Coach.YourGames.Title}} 中添加这个名字或打开该来源；要改回来，你可以在那里自己更改。
 - 它只会提出训练计划建议；点击回答下方的 {{label:PersonalCoach.Proposal.Review}} 即可在 [[page:coach-training]] ({{label:Coach.Section.Training}}) 中打开，并由您自己保存。
+- 点击回答下方的扬声器（{{label:CoachVoice.Read}}）即可收听回答。第一次使用时，Studio 会提供语音程序和回答所用语言的语音供下载；目前并非每种语言都有语音。[[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}}) 决定何时自动朗读回答，[[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}}) 决定朗读速度。语音在这台电脑上运行。
+- 点击问题输入框旁的麦克风（{{label:CoachVoice.Input.Start}}）即可说出问题，再次点击或按 Enter 停止。一次录音最长 2 分钟。Studio 在这台电脑上把你说的话写成文字并放入输入框，你可以在那里修改；只有在你发送时才会发出。录音不会保留。

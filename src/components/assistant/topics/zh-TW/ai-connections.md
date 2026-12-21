@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 與 AI 連線
 summary: 連線 AI 供應商或本機模型，以啟用分析棋盤上的 Coach 與 Assistant。
-source: 63fdc8a5259842e8
+source: 1910167f60d0b36a
 ---
 
 AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
@@ -38,3 +38,5 @@ AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[setting
 - 教練把它對你的記憶保存在 [[page:coach]] → {{label:Coach.Section.Profile}}（{{label:Coach.Profile.Title}}）中：你的個人資料和{{label:Coach.Profile.CoachNotesTitle}}，它會主動保持更新，並在每次提問時讀取。你的西洋棋經歷也在那裡；教練會在問題需要時讀取它。當你要求時，或在你們討論之後，教練也會修改你自己的筆記本條目，並標記為「{{label:Coach.Notebook.Badge.ChangedByCoach}}」，它還會用你傳給它的文字建立訓練資料。在回答下方或{{label:Coach.Profile.CoachNotesTitle}}下方點擊{{label:Coach.Notebook.Changes.Action.Undo}}即可復原變更。在 [[page:coach]] → {{label:Coach.Section.MyGames}} 的 {{label:Coach.WriteAccess.Title}} 中開啟 {{label:Coach.WriteAccess.GameNotes}} 時，它也會自行寫對局筆記：你寫的筆記它只做補充，你自己的文字只有在你同意後才會被取代。一則回答做了多處修改時，{{label:Coach.Notebook.Changes.Action.UndoAll}} 會一併復原。
 - 你能手動做的事，教練在你要求時都會做，你的要求就足夠了：關注中的原則、已封存的條目、錯誤類型、刪除筆記本條目、對局筆記和資料、你的對局資訊和新對局、開局庫中的新變例和新章節以及新的開局庫檔案、開啟對局、頁面或訓練器、開始練習，以及 Studio 的顯示、棋盤、聲音、記譜、練習和題目設定。它的變更可以復原，但新的開局庫檔案、設定以及哪些對局算作你的對局除外，這些由你自己改回。它從不刪除檔案或資料庫，不改變你下過的著法，不向 Studio 之外傳送任何內容，不花錢，也不更改它自己的連線和開關。它會讀取你在開局庫練習、ChessRiddle Training、離線題目、殘局訓練器和座標訓練器中的練習紀錄。當你告訴它其他名稱下或其他資料庫中的對局是你的，它會在 [[page:coach]] 的 {{label:Coach.YourGames.Title}} 中加入這個名稱或開啟該來源；要改回來，你可以在那裡自己更改。
 - 它只會提出訓練計畫建議；點擊回覆下方的 {{label:PersonalCoach.Proposal.Review}} 即可在 [[page:coach-training]] ({{label:Coach.Section.Training}}) 中開啟，並由您自己儲存。
+- 點擊回覆下方的揚聲器（{{label:CoachVoice.Read}}）即可收聽回覆。第一次使用時，Studio 會提供語音程式和回覆所用語言的語音供下載；目前並非每種語言都有語音。[[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}}) 決定何時自動朗讀回覆，[[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}}) 決定朗讀速度。語音在這台電腦上執行。
+- 點擊問題輸入框旁的麥克風（{{label:CoachVoice.Input.Start}}）即可說出問題，再次點擊或按 Enter 停止。一次錄音最長 2 分鐘。Studio 在這台電腦上把你說的話寫成文字並放入輸入框，你可以在那裡修改；只有在你送出時才會傳送。錄音不會保留。

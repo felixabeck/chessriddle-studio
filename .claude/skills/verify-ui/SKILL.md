@@ -99,8 +99,12 @@ now does (proof 2 below).
    moves), opens it in the Coach's dock, presses the speaker and sees exactly the speech program
    and the German voice offered (`CV2`), installs both from the hosted data release through the
    signed speech catalog, checks the executable helper and the `.sha256` of each tree, sees the
-   answer read with the line's move marked (`CV3`) and the reading end by itself (`CV4`), then
-   closes the app with no process left, the helper included. It needs the network (about 125 MB)
+   answer read with the line's move marked (`CV3`) and the reading end by itself (`CV4`). It then
+   asks by voice: the microphone offers the recognizer first (`CV5`), a question played into a
+   PipeWire null sink of the run is written into the field and not sent (`CV6`), and a page reload
+   closes the microphone (`CV7`). The app never hears the room. Last it closes the app with no
+   process left, the helper included. It needs the network (about 360 MB), PipeWire's `pactl` and
+   `pw-play`,
    and `gnome-keyring-daemon` for the private Secret Service that holds its placeholder Coach
    connection, and plays the reading at the move sounds' volume, set to 2 %.
    `pnpm verify:app --endgame-tab-switch` installs the catalog Stockfish, opens Endgames (on the rook

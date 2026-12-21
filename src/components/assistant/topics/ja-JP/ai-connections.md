@@ -2,7 +2,7 @@
 id: ai-connections
 title: コーチと AI 接続
 summary: AI の提供元またはローカルモデルを接続して、分析盤のコーチとアシスタントを使えるようにします。
-source: 63fdc8a5259842e8
+source: 1910167f60d0b36a
 ---
 
 コーチ（分析盤）とアシスタントは、どちらも AI 接続を使って動きます。接続は [[settings-category:coach]]（{{label:Settings.AI}}）で管理します。
@@ -38,3 +38,5 @@ source: 63fdc8a5259842e8
 - コーチは、あなたについての記憶を [[page:coach]] → {{label:Coach.Section.Profile}}（{{label:Coach.Profile.Title}}）に保存します。プロフィールと「{{label:Coach.Profile.CoachNotesTitle}}」があり、コーチはこれらを自分で最新に保ち、すべての質問で読みます。チェスの経歴もそこにあり、質問に必要なときにコーチが読みます。あなたが頼んだとき、または話し合った後には、コーチはあなた自身のノートの項目も変更し、その項目には「{{label:Coach.Notebook.Badge.ChangedByCoach}}」という印が付きます。送った文章から教材を作ることもあります。変更を取り消すには、回答の下、または「{{label:Coach.Profile.CoachNotesTitle}}」の下の「{{label:Coach.Notebook.Changes.Action.Undo}}」をクリックします。[[page:coach]] → {{label:Coach.Section.MyGames}} の「{{label:Coach.WriteAccess.Title}}」で「{{label:Coach.WriteAccess.GameNotes}}」がオンの間は、コーチが対局メモも自動で書きます。あなたが書いたメモには追記し、あなた自身の文章を置き換えるのは同意を得た後だけです。1 つの回答で複数の変更をしたときは、「{{label:Coach.Notebook.Changes.Action.UndoAll}}」でまとめて取り消せます。
 - あなたが手作業でできることは、頼めばコーチが行います。頼むだけで十分です：フォーカス中の原則、アーカイブした項目、ミスの種類、ノートの項目・対局メモ・教材の削除、対局の情報と新しい対局、レパートリーへの新しい変化と章、新しいレパートリーファイル、対局・ページ・トレーナーを開くこと、練習セッションの開始、そして表示・盤・サウンド・棋譜表記・練習・パズルに関する Studio の設定。変更は元に戻せますが、新しいレパートリーファイル、設定、どの対局を自分の対局として数えるかは除きます（設定とあなたの対局は自分で戻します）。ファイルやデータベースを削除したり、指した手を変えたり、Studio の外へ何かを送ったり、お金を使ったり、自分の接続やスイッチを変えたりすることはありません。レパートリーの「練習」、ChessRiddle の「トレーニング」、オフラインのパズル、エンドゲームトレーナー、座標トレーナーの練習セッションを読みます。 別の名前やほかのデータベースの対局が自分のものだと伝えると、コーチは [[page:coach]] の「{{label:Coach.YourGames.Title}}」で名前を追加するか、そのソースをオンにします。元に戻すときは、そこで自分で変更します。
 - トレーニング計画については、コーチは提案だけを行います。[[page:coach-training]]（{{label:Coach.Section.Training}}）の「{{label:PersonalCoach.Proposal.Review}}」で開いて、自分で保存します。
+- 回答の下にあるスピーカー（{{label:CoachVoice.Read}}）をクリックすると、回答を音声で聞けます。初回は、音声プログラムと回答の言語の音声のダウンロードが表示されます。まだ音声のない言語もあります。回答を自動で読み上げるタイミングは [[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}})、速さは [[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}}) で設定します。音声はこのコンピューター上で動作します。
+- 質問欄の横にあるマイク（{{label:CoachVoice.Input.Start}}）をクリックすると、質問を声で入力できます。もう一度クリックするか Enter キーを押すと終わります。録音は最長 2 分です。Studio は話した内容をこのコンピューター上で文字にして質問欄に入れます。そこで修正でき、自分で送信するまで送られません。録音は保存されません。

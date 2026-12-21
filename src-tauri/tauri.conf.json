@@ -30,7 +30,7 @@
     "shortDescription": "Analyse games, search databases, play against engines",
     "longDescription": "",
     "macOS": {
-      "entitlements": null,
+      "entitlements": "Entitlements.plist",
       "exceptionDomain": "",
       "frameworks": [],
       "providerShortName": null,

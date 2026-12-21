@@ -65,7 +65,11 @@ vi.mock("@/components/common/MiniBoard", () => ({
 }));
 
 vi.mock("@/platform/tauri", () => ({
-  tauriSubscriptions: { pgnFileDrag: async () => () => {}, speechPlayback: async () => () => {} },
+  tauriSubscriptions: {
+    pgnFileDrag: async () => () => {},
+    speechPlayback: async () => () => {},
+    voiceInput: async () => () => {},
+  },
   tauri: {
     speechPlaybackControl: async () => true,
     coachAvailable: mocks.coachAvailable,

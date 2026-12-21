@@ -145,10 +145,6 @@ enum Work {
         text: String,
         speed: f32,
     },
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "voice input, the next step, asks for it")
-    )]
     Recognize {
         recognizer: RecognizerFiles,
         sample_rate: u32,
@@ -158,10 +154,6 @@ enum Work {
 
 enum Outcome {
     Speech(Speech),
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "voice input, the next step, asks for it")
-    )]
     Text(String),
 }
 
@@ -258,10 +250,6 @@ impl HelperSupervisor {
 
     /// Writes down what the samples say; setting `cancelled` stops the helper, because a
     /// recognition cannot be interrupted otherwise.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "voice input, the next step, asks for it")
-    )]
     pub(crate) async fn recognize(
         &self,
         launch: HelperLaunch,
@@ -870,6 +858,8 @@ mod tests {
         StaleFirst,
         /// Never answers a load.
         SlowLoad,
+        /// Never answers a recognition.
+        SlowRecognition,
     }
 
     fn launch() -> HelperLaunch {
@@ -978,6 +968,7 @@ mod tests {
                                 continue;
                             }
                         },
+                        Request::Recognize { .. } if fake == Fake::SlowRecognition => continue,
                         Request::Recognize { id, .. } => Response::Text {
                             id,
                             text: "Springer f3".into(),
@@ -1238,6 +1229,37 @@ mod tests {
             .await;
         assert_eq!(next.unwrap().samples, [0.25, -0.25]);
         assert_eq!(spawned.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_recognition_ends_its_child_and_the_next_one_runs_in_a_new_child() {
+        let recognizer = || RecognizerFiles {
+            encoder: "/fake/encoder.onnx".into(),
+            decoder: "/fake/decoder.onnx".into(),
+            tokens: "/fake/tokens.txt".into(),
+        };
+        let (supervisor, spawned) = supervisor(|n| {
+            if n == 0 {
+                Fake::SlowRecognition
+            } else {
+                Fake::Good
+            }
+        });
+        let cancelled = flag();
+        let setter = cancelled.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            setter.store(true, Ordering::SeqCst);
+        });
+        let replaced = supervisor
+            .recognize(launch(), recognizer(), 16_000, vec![0.1], cancelled)
+            .await;
+        assert_eq!(replaced.unwrap_err(), HelperFailure::Cancelled);
+        let next = supervisor
+            .recognize(launch(), recognizer(), 16_000, vec![0.1], flag())
+            .await;
+        assert_eq!(next.unwrap(), "Springer f3");
+        assert_eq!(spawned.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

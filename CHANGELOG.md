@@ -8,6 +8,14 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - A new analysis board now starts your engines by itself: the engines you last started by hand, so you no longer click play on every new board. Pausing all engines does not make Studio forget them. Under "Start engines on a new board" in the Analysis settings, choose "Last used", "Off" or "All loaded engines".
 
+### Coach
+
+- The Coach can read its answers aloud. Click the speaker under an answer to hear it; you can pause, skip to the next paragraph or stop. The first time, Studio offers the speech program and a voice for the answer's language to download. Voices are there for German, English, Spanish, French, Italian, Dutch, Norwegian, Polish, Portuguese, Russian, Turkish, Ukrainian and Chinese.
+- Moves, evaluations and clock times are spoken in words, and the move being read is underlined in its line.
+- You can ask the Coach by voice. Click the microphone beside the question field, speak, and click it again or press Enter. Studio writes your question into the field, where you can still change it before you send it.
+- Both run on your computer: neither the answer nor your voice is sent anywhere to be read or written down, and recordings are not kept.
+- In the settings under Coach you choose when answers are read aloud by themselves: never, when you asked by voice, or always. The Coach's voice has its own speed there.
+
 ## 1.16.0
 
 ### Analysis board

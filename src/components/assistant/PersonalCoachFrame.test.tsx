@@ -11,6 +11,7 @@ import type {
   PersonalTurnUpdate,
   TrainingPlan,
   TrainingPlanState,
+  VoiceInput,
 } from "@/bindings";
 import {
   coachGameNoteOpenRequestAtom,
@@ -67,6 +68,8 @@ const mocks = vi.hoisted(() => ({
   cancelNativeRead: vi.fn(),
   personalTurn: vi.fn(),
   speechPlaybackControl: vi.fn(async () => true),
+  voiceInputCancel: vi.fn(async () => true),
+  voiceInputEvents: vi.fn(),
   coachChatTakeDroppedPictures: vi.fn(),
   notebookListCoachChanges: vi.fn(),
   notebookUndoCoachChange: vi.fn(),
@@ -85,6 +88,10 @@ vi.mock("@/platform/tauri", () => ({
     personalToolCancel: async () => () => {},
     pgnFileDrag: async () => () => {},
     speechPlayback: async () => () => {},
+    voiceInput: async (listener: unknown) => {
+      mocks.voiceInputEvents(listener);
+      return () => {};
+    },
   },
   tauri: {
     coachAvailable: mocks.coachAvailable,
@@ -95,6 +102,12 @@ vi.mock("@/platform/tauri", () => ({
     cancelNativeRead: mocks.cancelNativeRead,
     personalTurn: mocks.personalTurn,
     speechPlaybackControl: mocks.speechPlaybackControl,
+    speechInstalled: async () => [
+      { id: "helper-linux", sha256: "a" },
+      { id: "recognizer", sha256: "b" },
+    ],
+    voiceInputStart: async () => null,
+    voiceInputCancel: mocks.voiceInputCancel,
     coachChatTakeDroppedPictures: mocks.coachChatTakeDroppedPictures,
     notebookListCoachChanges: mocks.notebookListCoachChanges,
     notebookUndoCoachChange: mocks.notebookUndoCoachChange,
@@ -119,6 +132,14 @@ vi.mock("@tanstack/react-router", () => ({
     select({ location: { pathname: "/coach" } }),
 }));
 
+vi.mock("@/utils/coach/speechCatalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/speechCatalog")>()),
+  getSpeechCatalog: async () => [
+    { kind: "helper", id: "helper-linux", os: "linux", version: "1", protocol: 1, sha256: "a" },
+    { kind: "recognizer", id: "recognizer", sha256: "b" },
+  ],
+}));
+
 const translations = enUS.translation as Record<string, string>;
 
 vi.mock("react-i18next", () => ({
@@ -140,7 +161,8 @@ import { savedConversationSaveErrorAtom } from "@/state/savedConversations";
 import { CoachIntroCard } from "@/components/coach/CoachIntroCard";
 import { AssistantPanelHost } from "./AssistantPanelHost";
 import PersonalCoachPanel from "./PersonalCoachPanel";
-import { coachReadingAtom } from "./coachReading";
+import { coachReadingAtom, voiceQuestionIdsAtom } from "./coachReading";
+import { pendingVoiceQuestionsAtom, voiceInputAtom } from "./coachVoiceInput";
 
 const CONN_1: ConnectionSummary = {
   handle: "conn-1",
@@ -352,6 +374,61 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       ),
     ).not.toBeNull();
     expect(mocks.personalTurn).toHaveBeenCalledOnce();
+  });
+
+  test("sending a question asked by voice closes the microphone and marks its answer for reading", async () => {
+    mocks.personalTurn.mockReturnValue(new Promise<PersonalTurnUpdate>(() => {}));
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+    const record = async () => {
+      await click(el.querySelector('[data-testid="coach-voice-input"]'));
+      await vi.waitFor(() => expect(store.get(voiceInputAtom).kind).toBe("starting"));
+      const status = store.get(voiceInputAtom);
+      if (status.kind === "idle") throw new Error("no session");
+      return status.sessionId;
+    };
+
+    const spoken = await record();
+    const listener = mocks.voiceInputEvents.mock.calls.at(-1)?.[0] as (event: {
+      payload: VoiceInput;
+    }) => void;
+    await act(async () =>
+      listener({
+        payload: {
+          sessionId: spoken,
+          kind: { type: "ended", outcome: { type: "text", text: "What after e4?" } },
+        },
+      }),
+    );
+    expect(el.querySelector("textarea")?.value).toBe("What after e4?");
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+
+    // A second recording still runs when the question is sent.
+    const second = await record();
+    await click(el.querySelector('button[aria-label="Send"]'));
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(mocks.voiceInputCancel).toHaveBeenCalledWith(second));
+    const running = store.get(personalRunningTurnAtom);
+    expect(running?.question).toBe("What after e4?");
+    expect(store.get(voiceQuestionIdsAtom).has(running!.questionId)).toBe(true);
+
+    // A spoken question that waits for the running answer keeps its mark until it goes out.
+    const third = await record();
+    await act(async () =>
+      listener({
+        payload: {
+          sessionId: third,
+          kind: { type: "ended", outcome: { type: "text", text: "And after d4?" } },
+        },
+      }),
+    );
+    await click(el.querySelector('button[aria-label="Send after this answer"]'));
+    expect(store.get(personalWaitingQuestionAtom)?.request.question).toBe("And after d4?");
+    expect(store.get(pendingVoiceQuestionsAtom)).toEqual(["And after d4?"]);
   });
 
   test("a new question stops the reading of an answer", async () => {

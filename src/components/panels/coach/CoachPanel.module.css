@@ -370,9 +370,20 @@
   border: 1px dashed var(--cf-border-strong);
 }
 
+/* The microphone while it records: a ring that grows with the level of the voice. */
+.voiceRecording {
+  box-shadow: 0 0 0 calc(var(--voice-level, 0) * 6px)
+    color-mix(in srgb, var(--mantine-color-danger-filled) 35%, transparent);
+  transition: box-shadow 100ms linear;
+}
+
+.composerVoice {
+  margin-top: 4px;
+}
+
 /* The move of a line being read aloud (the Coach voice): underlined in the primary colour, so it
-   stays apart from the preview's fill, which keeps showing what the pointer previews. */
-/* A line under the whole move: a text decoration would stop at the move's button. */
+   stays apart from the preview's fill, which keeps showing what the pointer previews. The line
+   runs under the whole move: a text decoration would stop at the move's button. */
 .spokenMove {
   box-shadow: inset 0 -2px 0 var(--cf-primary);
 }

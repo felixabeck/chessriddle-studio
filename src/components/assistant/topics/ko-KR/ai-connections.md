@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 및 AI 연결
 summary: 분석 보드의 Coach와 Assistant를 활성화하기 위해 AI 공급자 또는 로컬 모델 연결하기.
-source: 63fdc8a5259842e8
+source: 1910167f60d0b36a
 ---
 
 AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[settings-category:coach]] ({{label:Settings.AI}})에서 연결을 관리하세요.
@@ -38,3 +38,5 @@ AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[se
 - 코치는 나에 대한 기억을 [[page:coach]] → {{label:Coach.Section.Profile}} ({{label:Coach.Profile.Title}})에 보관합니다: 내 프로필과 {{label:Coach.Profile.CoachNotesTitle}}이며, 코치가 스스로 최신 상태로 유지하고 질문할 때마다 읽습니다. 체스 이력도 그곳에 있으며, 코치는 질문에 필요할 때 읽습니다. 요청하거나 함께 이야기한 뒤에는 코치가 내 노트북 항목도 바꾸며, 이런 항목에는 "{{label:Coach.Notebook.Badge.ChangedByCoach}}" 표시가 붙습니다. 또한 내가 보낸 글로 훈련 자료를 만듭니다. 변경을 실행 취소하려면 답변 아래나 {{label:Coach.Profile.CoachNotesTitle}} 아래에서 {{label:Coach.Notebook.Changes.Action.Undo}}를 클릭하세요. [[page:coach]] → {{label:Coach.Section.MyGames}}의 {{label:Coach.WriteAccess.Title}}에서 {{label:Coach.WriteAccess.GameNotes}}이 켜져 있으면 코치는 대국 노트도 직접 씁니다. 내가 쓴 노트에는 내용을 보태고, 내 글은 동의한 경우에만 바꿉니다. 한 답변이 여러 곳을 바꿨다면 {{label:Coach.Notebook.Changes.Action.UndoAll}}로 한꺼번에 되돌릴 수 있습니다.
 - 직접 할 수 있는 일은 요청하면 코치가 하며, 요청만으로 충분합니다: 집중 중인 원칙, 보관된 항목, 실수 유형, 노트 항목·대국 메모·자료 삭제, 대국 정보와 새 대국, 레퍼토리의 새 변화와 챕터, 새 레퍼토리 파일, 대국·페이지·트레이너 열기, 연습 세션 시작, 그리고 Studio의 화면, 보드, 소리, 기보, 연습과 퍼즐 설정. 변경은 되돌릴 수 있지만 새 레퍼토리 파일, 설정, 어떤 대국이 내 것으로 집계되는지는 예외이며, 설정과 내 대국은 직접 되돌립니다. 파일이나 데이터베이스를 삭제하거나, 둔 수를 바꾸거나, Studio 밖으로 무엇을 보내거나, 돈을 쓰거나, 자신의 연결과 스위치를 바꾸지 않습니다. 레퍼토리 연습, ChessRiddle Training, 오프라인 퍼즐, 엔드게임 트레이너와 좌표 트레이너의 연습 세션을 읽습니다. 다른 이름이나 다른 데이터베이스의 대국이 내 것이라고 말하면, 코치가 [[page:coach]]의 {{label:Coach.YourGames.Title}}에서 이름을 추가하거나 소스를 켭니다. 되돌리려면 그곳에서 직접 바꿉니다.
 - 훈련 계획은 제안만 하며, 답변 아래의 {{label:PersonalCoach.Proposal.Review}}을(를) 누르면 [[page:coach-training]] ({{label:Coach.Section.Training}})에서 열려 직접 저장할 수 있습니다.
+- 답변 아래의 스피커({{label:CoachVoice.Read}})를 클릭하면 답변을 들을 수 있습니다. 처음에는 Studio가 음성 프로그램과 답변 언어의 음성을 다운로드하도록 안내합니다. 아직 음성이 없는 언어도 있습니다. 답변을 저절로 읽는 시점은 [[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}})에서, 속도는 [[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}})에서 정합니다. 음성은 이 컴퓨터에서 실행됩니다.
+- 질문 입력란 옆의 마이크({{label:CoachVoice.Input.Start}})를 클릭하고 질문을 말하세요. 다시 클릭하거나 Enter를 누르면 끝납니다. 녹음은 최대 2분입니다. Studio는 말한 내용을 이 컴퓨터에서 글로 적어 입력란에 넣으며, 거기서 고칠 수 있습니다. 직접 보내기 전에는 전송되지 않습니다. 녹음은 보관되지 않습니다.

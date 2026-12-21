@@ -48,6 +48,7 @@ vi.mock("@/platform/tauri", () => ({
     personalToolCancel: async () => () => {},
     pgnFileDrag: async () => () => {},
     speechPlayback: async () => () => {},
+    voiceInput: async () => () => {},
   },
   tauri: {
     coachAvailable: mocks.coachAvailable,
