@@ -962,53 +962,53 @@ test("an offline puzzle whose result Studio could not save is not stored for the
   ]);
 });
 
-test.each([
-  ["saved", true],
-  ["gone with the session a listener cleared", false],
-] as const)(
-  "an offline puzzle %s before a listener failed is stored for the Coach: %s",
-  async (_case, kept) => {
-    mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
-    mocks.getPuzzle.mockResolvedValue({
-      id: 10,
-      fen: INITIAL_FEN,
-      moves: "e2e4 e7e5",
-      rating: 1300,
-      rating_deviation: 50,
-      popularity: 1,
-      nb_plays: 1,
-    });
-    const atoms = await renderSource("offline");
-    await act(async () => atoms.set(jumpToNextPuzzleAtom, false));
-    await act(async () =>
-      document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click(),
-    );
-    // A listener fails once the result is in the store: the result was saved all the same.
-    let thrown = false;
-    const unsubscribe = treeStore.subscribe((state) => {
-      if (thrown || state.puzzleSession?.attempts[0]?.puzzle.completion === "incomplete") return;
-      thrown = true;
-      if (!kept) treeStore.setState({ puzzleSession: puzzleSessions.emptyPuzzleSession() });
-      throw new Error("listener failed");
-    });
-    try {
-      await act(async () => mocks.board!.movable!.events!.after!("e7", "e6", { premove: false }));
-    } finally {
-      unsubscribe();
-    }
-    expect(thrown).toBe(true);
-    if (!kept) {
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-      expect(mocks.coachPracticeSessionAppend).not.toHaveBeenCalled();
-      return;
-    }
-    expect(treeStore.getState().puzzleSession?.attempts[0].puzzle.completion).toBe("incorrect");
-    await vi.waitFor(() => expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledTimes(1));
-    expect(mocks.coachPracticeSessionAppend.mock.calls[0][1]).toEqual([
-      expect.objectContaining({ result: "wrong", moves: ["e6"] }),
-    ]);
-  },
-);
+/** Answers a wrong first move while a listener fails once the result is in the store; `clears`
+ * makes that listener clear the puzzle session first. Answers whether it threw. */
+async function wrongMoveWhileAListenerFails(clears: boolean): Promise<boolean> {
+  mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
+  mocks.getPuzzle.mockResolvedValue({
+    id: 10,
+    fen: INITIAL_FEN,
+    moves: "e2e4 e7e5",
+    rating: 1300,
+    rating_deviation: 50,
+    popularity: 1,
+    nb_plays: 1,
+  });
+  const atoms = await renderSource("offline");
+  await act(async () => atoms.set(jumpToNextPuzzleAtom, false));
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click(),
+  );
+  let thrown = false;
+  const unsubscribe = treeStore.subscribe((state) => {
+    if (thrown || state.puzzleSession?.attempts[0]?.puzzle.completion === "incomplete") return;
+    thrown = true;
+    if (clears) treeStore.setState({ puzzleSession: puzzleSessions.emptyPuzzleSession() });
+    throw new Error("listener failed");
+  });
+  try {
+    await act(async () => mocks.board!.movable!.events!.after!("e7", "e6", { premove: false }));
+  } finally {
+    unsubscribe();
+  }
+  return thrown;
+}
+
+test("an offline puzzle saved before a listener failed is still stored for the Coach", async () => {
+  expect(await wrongMoveWhileAListenerFails(false)).toBe(true);
+  expect(treeStore.getState().puzzleSession?.attempts[0].puzzle.completion).toBe("incorrect");
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledTimes(1));
+  expect(mocks.coachPracticeSessionAppend.mock.calls[0][1]).toEqual([
+    expect.objectContaining({ result: "wrong", moves: ["e6"] }),
+  ]);
+});
+
+test("an offline puzzle whose session a failing listener cleared is not stored for the Coach", async () => {
+  expect(await wrongMoveWhileAListenerFails(true)).toBe(true);
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(mocks.coachPracticeSessionAppend).not.toHaveBeenCalled();
+});
 
 /** Opens the test tab's offline practice session as a stored result does; answers its id. */
 async function openOfflineSession(): Promise<string> {
