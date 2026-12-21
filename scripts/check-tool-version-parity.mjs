@@ -74,9 +74,9 @@ const WINDOWS_NEXTEST_INSTALL_TIMEOUT_MINUTES = 12;
 // Compilation runs in its own bounded step, so the test step's bound counts test execution only
 // (f-20261202-11: a 13-minute build left a passing run 10 minutes of a shared 24).
 const WINDOWS_RUST_BUILD_COMMAND = `cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > ${WINDOWS_RUST_TEST_BINARIES}`;
-const WINDOWS_BUILD_STEP_TIMEOUT_MINUTES = 20;
+const WINDOWS_BUILD_STEP_TIMEOUT_MINUTES = 30;
 // Above install + build + test, so a step bound always fires before the job's and the log stays.
-const WINDOWS_TEST_JOB_TIMEOUT_MINUTES = 82;
+const WINDOWS_TEST_JOB_TIMEOUT_MINUTES = 92;
 const SCCACHE_INSTALL_COMMAND_PATTERN =
   /cargo\s+install\s+sccache\s+--version\s+(\d+\.\d+\.\d+)\b/gu;
 const RUST_TEST_JOBS = [

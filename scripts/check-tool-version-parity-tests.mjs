@@ -73,7 +73,7 @@ async function fixture() {
         run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
   rust-windows-test:
     runs-on: windows-latest
-    timeout-minutes: 82
+    timeout-minutes: 92
     steps:
       - name: Install Rust toolchain
         shell: bash
@@ -89,7 +89,7 @@ async function fixture() {
         timeout-minutes: 12
         run: cargo install cargo-nextest --version 0.9.152 --locked
       - name: Build Rust tests
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"
       - name: Run Rust tests
         timeout-minutes: 36
@@ -972,7 +972,7 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
 
   const buildStep = [
     "      - name: Build Rust tests",
-    "        timeout-minutes: 20",
+    "        timeout-minutes: 30",
     '        run: cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"',
     "",
   ].join("\n");
@@ -993,9 +993,9 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
           text,
           "rust-windows-test",
           `${buildStep}\n`,
-          `${buildStep.replace("timeout-minutes: 20", "timeout-minutes: 21")}\n`,
+          `${buildStep.replace("timeout-minutes: 30", "timeout-minutes: 31")}\n`,
         ),
-      ".github/workflows/test.yml: (7g) rust-windows-test build step must set timeout-minutes: 20",
+      ".github/workflows/test.yml: (7g) rust-windows-test build step must set timeout-minutes: 30",
     ],
     [
       "7g",
@@ -1018,10 +1018,10 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
         replaceNamedJobText(
           text,
           "rust-windows-test",
-          "    timeout-minutes: 82\n",
+          "    timeout-minutes: 92\n",
           "    timeout-minutes: 30\n",
         ),
-      ".github/workflows/test.yml: (7h) rust-windows-test must set timeout-minutes: 82",
+      ".github/workflows/test.yml: (7h) rust-windows-test must set timeout-minutes: 92",
     ],
   ]) {
     await t.test(`(${clause}) ${label}`, (subtest) =>

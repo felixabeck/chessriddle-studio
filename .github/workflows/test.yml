@@ -85,9 +85,9 @@ jobs:
 
   rust-windows-test:
     runs-on: windows-latest
-    # Above the sum of the bounded steps (install 12 + build 20 + tests 36), so a step bound
+    # Above the sum of the bounded steps (install 12 + build 30 + tests 36), so a step bound
     # always fires first and the job keeps its log (f-20261202-11).
-    timeout-minutes: 82
+    timeout-minutes: 92
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -128,8 +128,10 @@ jobs:
       # Compilation has its own bound, so the test step's bound and nextest's global-timeout measure
       # test execution only (f-20261202-11). The test step runs the binaries this step lists and
       # never invokes a cargo build: a second build rebuilt the whole crate (f-20261207-08).
+      # 30 minutes: 40 green runs took 548 s to 1125 s (median about 790 s); a slow hosted
+      # runner passed 1200 s on run 50738703415 (f-20261221-05).
       - name: Build Rust tests
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"
 
       - name: Mount FAT32 and exFAT measurement volumes
