@@ -1,0 +1,272 @@
+# Tests and builds the speech helper (engines/speech). A manual run also signs the macOS and
+# Windows builds with the release certificates; its archives are what the speech data release
+# publishes (docs/catalog-databases.md has the steps).
+name: Speech helper
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "engines/speech/**"
+      - "rust-toolchain.toml"
+      - "scripts/setup-rust.sh"
+      - ".github/workflows/speech-helper.yml"
+  pull_request:
+    paths:
+      - "engines/speech/**"
+      - "rust-toolchain.toml"
+      - "scripts/setup-rust.sh"
+      - ".github/workflows/speech-helper.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # What the smoke test hears in tests/data/question-de.wav with the small CI recognizer.
+  SPEECH_SMOKE_EXPECT: "Zug ist nach"
+  # Missing models fail the smoke test instead of skipping it.
+  SPEECH_SMOKE_REQUIRED: "1"
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Older than the app's own glibc floor, so the helper runs wherever the app runs.
+          - os: ubuntu-22.04
+            platforms: linux-x64
+            targets: x86_64-unknown-linux-gnu
+            archive: chessriddle-speech-linux-x86-64.tar.gz
+          - os: windows-latest
+            platforms: win-x64
+            targets: x86_64-pc-windows-msvc
+            archive: chessriddle-speech-windows-x86-64.zip
+          - os: macos-26-intel
+            platforms: osx-x64 osx-arm64
+            targets: x86_64-apple-darwin aarch64-apple-darwin
+            archive: chessriddle-speech-macos-universal.tar.gz
+    env:
+      # The static sherpa-onnx libraries are built with the static runtime; so is the helper.
+      RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: bash scripts/setup-rust.sh
+
+      - name: Fetch the libraries and the smoke models
+        run: |
+          set -- ${{ matrix.platforms }}
+          for platform in "$@"; do
+            dir=$(bash engines/speech/fetch.sh libs "$platform" "$RUNNER_TEMP/libs-$platform")
+            echo "LIBS_${platform//-/_}=$dir" >> "$GITHUB_ENV"
+          done
+          bash engines/speech/fetch.sh models "$RUNNER_TEMP/models"
+          echo "SPEECH_SMOKE_VOICE=$RUNNER_TEMP/models/voice" >> "$GITHUB_ENV"
+          echo "SPEECH_SMOKE_RECOGNIZER=$RUNNER_TEMP/models/recognizer" >> "$GITHUB_ENV"
+          echo "SPEECH_SMOKE_WAV=$GITHUB_WORKSPACE/engines/speech/tests/data/question-de.wav" >> "$GITHUB_ENV"
+
+      - name: Format, lint and test
+        working-directory: engines/speech
+        run: |
+          set -- ${{ matrix.platforms }}
+          lib_var="LIBS_${1//-/_}"
+          export SHERPA_ONNX_LIB_DIR="${!lib_var}"
+          cargo fmt -- --check
+          cargo clippy --release --all-targets --locked -- -D warnings
+          cargo test --release --locked
+
+      - name: Build
+        working-directory: engines/speech
+        run: |
+          read -ra platforms <<< "${{ matrix.platforms }}"
+          read -ra targets <<< "${{ matrix.targets }}"
+          mkdir -p stage/chessriddle-speech
+          binaries=()
+          for i in "${!targets[@]}"; do
+            lib_var="LIBS_${platforms[$i]//-/_}"
+            rustup target add "${targets[$i]}"
+            SHERPA_ONNX_LIB_DIR="${!lib_var}" cargo build --release --locked --target "${targets[$i]}"
+            binaries+=("target/${targets[$i]}/release/chessriddle-speech")
+          done
+          if [ "$RUNNER_OS" = macOS ]; then
+            lipo -create "${binaries[@]}" -output stage/chessriddle-speech/chessriddle-speech
+            lipo stage/chessriddle-speech/chessriddle-speech -verify_arch x86_64 arm64
+            # The linker signs only the arm64 half, and Apple Silicon refuses unsigned code.
+            codesign --force --sign - stage/chessriddle-speech/chessriddle-speech
+            codesign --verify --strict --all-architectures stage/chessriddle-speech/chessriddle-speech
+          elif [ "$RUNNER_OS" = Windows ]; then
+            cp "${binaries[0]}.exe" stage/chessriddle-speech/
+          else
+            cp "${binaries[0]}" stage/chessriddle-speech/
+          fi
+          cp LICENSE README.md stage/chessriddle-speech/
+
+      - name: Smoke-test the staged build
+        working-directory: engines/speech
+        run: |
+          set -- ${{ matrix.platforms }}
+          lib_var="LIBS_${1//-/_}"
+          helper="$PWD/$(ls stage/chessriddle-speech/chessriddle-speech*)"
+          # The test starts the helper natively; Windows needs its own spelling of the path.
+          if [ "$RUNNER_OS" = Windows ]; then helper=$(cygpath -w "$helper"); fi
+          SHERPA_ONNX_LIB_DIR="${!lib_var}" SPEECH_HELPER="$helper" \
+            cargo test --release --locked --test process
+
+      - name: Pack
+        working-directory: engines/speech/stage
+        env:
+          # Keeps macOS's tar from adding ._ files.
+          COPYFILE_DISABLE: "1"
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "../${{ matrix.archive }}" chessriddle-speech
+          else
+            tar -czf "../${{ matrix.archive }}" chessriddle-speech
+          fi
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: engines/speech/${{ matrix.archive }}
+          if-no-files-found: error
+
+  # Developer ID with hardened runtime and notarization, then the arm64 half runs on Apple Silicon.
+  # Only a run started by hand signs: its archive is the one a data release publishes.
+  sign-macos:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: bash scripts/setup-rust.sh
+
+      - name: Download the archive
+        uses: actions/download-artifact@v4
+        with:
+          name: chessriddle-speech-macos-universal.tar.gz
+
+      - name: Sign and notarize
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+            APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            [ -n "${!name}" ] || { echo "::error::secret $name is empty"; exit 1; }
+          done
+          tar -xzf chessriddle-speech-macos-universal.tar.gz
+          binary=chessriddle-speech/chessriddle-speech
+          keychain="$RUNNER_TEMP/speech-signing.keychain-db"
+          certificate="$RUNNER_TEMP/speech-signing.p12"
+          key="$RUNNER_TEMP/AuthKey.p8"
+          password=$(openssl rand -hex 24)
+          previous=()
+          while IFS= read -r line; do previous+=("$line"); done \
+            < <(security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//')
+          cleanup() {
+            rm -f "$certificate" "$key"
+            security list-keychains -d user -s "${previous[@]}" || true
+            [ ! -e "$keychain" ] || security delete-keychain "$keychain" || true
+          }
+          trap cleanup EXIT
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$certificate"
+          security import "$certificate" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" "${previous[@]}"
+          codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$binary"
+          codesign --verify --strict --all-architectures --verbose=2 "$binary"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          # A bare executable cannot be stapled; Gatekeeper finds the ticket online, and Studio's
+          # own download sets no quarantine attribute.
+          ditto -c -k --keepParent "$binary" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$key" --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" --wait --output-format json | tee "$RUNNER_TEMP/notary.json"
+          grep -q '"status" *: *"Accepted"' "$RUNNER_TEMP/notary.json"
+
+      - name: Smoke-test the signed build on Apple Silicon
+        run: |
+          [ "$(uname -m)" = arm64 ]
+          lib=$(bash engines/speech/fetch.sh libs osx-arm64 "$RUNNER_TEMP/libs")
+          bash engines/speech/fetch.sh models "$RUNNER_TEMP/models"
+          cd engines/speech
+          SHERPA_ONNX_LIB_DIR="$lib" SPEECH_HELPER="$GITHUB_WORKSPACE/chessriddle-speech/chessriddle-speech" \
+            SPEECH_SMOKE_VOICE="$RUNNER_TEMP/models/voice" SPEECH_SMOKE_RECOGNIZER="$RUNNER_TEMP/models/recognizer" \
+            SPEECH_SMOKE_WAV="$PWD/tests/data/question-de.wav" \
+            cargo test --release --locked --test process
+
+      - name: Pack
+        env:
+          COPYFILE_DISABLE: "1"
+        run: tar -czf chessriddle-speech-macos-universal-signed.tar.gz chessriddle-speech
+
+      - name: Upload the signed archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: chessriddle-speech-macos-universal-signed.tar.gz
+          path: chessriddle-speech-macos-universal-signed.tar.gz
+          if-no-files-found: error
+
+  # Authenticode with the Certum certificate and a timestamp, as release.yml signs the app.
+  sign-windows:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the archive
+        uses: actions/download-artifact@v4
+        with:
+          name: chessriddle-speech-windows-x86-64.zip
+
+      - name: Log in to Certum SimplySign
+        id: certum
+        uses: jay0lee/certum-cloud-code-sign@a3324503499c49090869856eeeecfe95fb613d87 # v1
+        with:
+          username: ${{ secrets.CERTUM_USERNAME }}
+          totp_secret: ${{ secrets.CERTUM_TOTP_SECRET }}
+
+      - name: Sign and verify
+        shell: pwsh
+        env:
+          THUMBPRINT: ${{ steps.certum.outputs.cert-thumbprint }}
+        run: |
+          if (-not $env:THUMBPRINT) { Write-Error "no Certum certificate thumbprint"; exit 1 }
+          7z x -y chessriddle-speech-windows-x86-64.zip | Out-Null
+          $exe = 'chessriddle-speech/chessriddle-speech.exe'
+          $signtool = Get-ChildItem -Recurse -Filter signtool.exe "${env:ProgramFiles(x86)}\Windows Kits\10\bin" |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /sha1 $env:THUMBPRINT /fd sha256 /tr http://time.certum.pl /td sha256 $exe
+          if ($LASTEXITCODE -ne 0) { Write-Error "signtool failed ($LASTEXITCODE)"; exit 1 }
+          $sig = Get-AuthenticodeSignature $exe
+          Write-Host "$($sig.Status) | $($sig.SignerCertificate.Subject) | timestamp: $($null -ne $sig.TimeStamperCertificate)"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $env:THUMBPRINT -or -not $sig.TimeStamperCertificate) {
+            Write-Error "the helper is not validly signed and timestamped with the Certum certificate"; exit 1
+          }
+          7z a chessriddle-speech-windows-x86-64-signed.zip chessriddle-speech | Out-Null
+
+      - name: Upload the signed archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: chessriddle-speech-windows-x86-64-signed.zip
+          path: chessriddle-speech-windows-x86-64-signed.zip
+          if-no-files-found: error

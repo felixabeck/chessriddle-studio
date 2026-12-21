@@ -1,0 +1,4 @@
+target/
+stage/
+*.tar.gz
+*.zip

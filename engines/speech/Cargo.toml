@@ -1,0 +1,31 @@
+[package]
+name = "chessriddle-speech"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "ChessRiddle Studio's speech helper: on-device text to speech and speech to text over stdin/stdout"
+repository = "https://github.com/felixabeck/chessriddle-studio"
+publish = false
+
+[[bin]]
+name = "chessriddle-speech"
+path = "src/main.rs"
+
+# A package of its own: its native speech libraries never become part of Studio's crate, whose
+# Windows check cross-compiles for the GNU target they do not support.
+[workspace]
+
+[dependencies]
+# 1.13 is the last line that phonemizes Piper voices with espeak-ng; 2.0 dropped it.
+sherpa-onnx = { version = "=1.13.8", default-features = false, features = ["static"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
