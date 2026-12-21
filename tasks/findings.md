@@ -35808,3 +35808,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Proof:** a full `pnpm verify:app` run passes the large practice stage and reaches the "open file freshness" lines.
 * **Open question:** none.
 * **Related:** f-20261221-03 (its real-app board-mounted assertion sits in the rewrite step behind this stage).
+
+---
+
+## 2026-12-21 — filed through the inbox spool
+
+### rust-windows-test "Build Rust tests" hits its 20-minute limit on a slow hosted runner
+
+* **ID:** f-20261221-05 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** b6991cce-9e8d-42a9-a5e9-c759900a86e4
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), 2026-12-21, drain `ci:remote:check` before pushing f-20261220-08
+* **CI run:** 50738703415 (head 678206238, job `rust-windows-test` 156568704625)
+* **Where:** `.github/workflows/test.yml`, `rust-windows-test` step "Build Rust tests" (`timeout-minutes: 20`)
+* **Failure scenario:** "The action 'Build Rust tests' has timed out after 20 minutes" with a full cache match (`v0-rust-rust-windows-test-Windows_NT-x64-168d8238-19d48b97`). The pushed commit changes only CSS, snapshots and the changelog. The same step took 13 min 45 s on 50738156412 (10f859f7a) and 13 min 37 s on 50731683841 (2aeffbf3f). So a hosted runner about 1.5 times slower turns `Test` red whatever the push changes, and `ci:remote:check` then refuses every push until a later run is green.
+* **Next step:** check the step's duration over recent runs. If this is a single slow runner, close the finding once the next `rust-windows-test` is green. If it recurs, raise the step limit with a measured margin, as the finding "rust-windows-test runs into nextest's 23-minute global timeout" did for the test step, or cut the build time.
+* **Proof:** `rust-windows-test` green on the next `Test` runs, or a measured limit change.
