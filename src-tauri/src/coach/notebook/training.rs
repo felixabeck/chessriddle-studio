@@ -316,10 +316,11 @@ pub(crate) struct TrainingMinutesSummary {
     pub(crate) by_area: Vec<TrainingAreaMinutes>,
     pub(crate) without_area_minutes: u32,
     pub(crate) total_minutes: u32,
-    /// Session notes in the range; finished tasks are counted apart, so a week with only a
+    /// Session notes in the range; ticked tasks are counted apart, so a week with only a
     /// ticked task never reads as "1 session" beside an empty session list.
     pub(crate) session_count: u32,
-    /// Ticked tasks with minutes in the range, which count toward the minutes like a session.
+    /// Ticked tasks with minutes in the range and no session note attached, which count toward
+    /// the minutes like a session (a task with an attached session counts through the session).
     pub(crate) done_task_count: u32,
 }
 
@@ -1012,20 +1013,20 @@ impl NotebookStore {
                     params![&start_date, &end_date],
                     |row| row.get(0),
                 )?;
-                // The same rows as TrainingLoggedMinutes (auto_log.rs), counted by where they come
-                // from: a ticked task counts only while no session note is attached to it.
-                let (session_count, done_task_count): (i64, i64) = conn.query_row(
+                // The rows of TrainingLoggedMinutes counted by where they come from: every session
+                // note is a row, so the rest are the ticked tasks the view counts. Read in one
+                // statement, so both counts see the same rows; the view alone says which ticked
+                // tasks count (auto_log.rs).
+                let (session_count, logged_rows): (i64, i64) = conn.query_row(
                     "SELECT \
                        (SELECT COUNT(*) FROM TrainingSessionNotes \
                         WHERE Date >= ?1 AND Date <= ?2), \
-                       (SELECT COUNT(*) FROM TrainingTasks t \
-                        WHERE t.Done = 1 AND t.Minutes IS NOT NULL \
-                        AND t.Date >= ?1 AND t.Date <= ?2 \
-                        AND NOT EXISTS \
-                          (SELECT 1 FROM TrainingSessionNotes n WHERE n.TaskId = t.Id))",
+                       (SELECT COUNT(*) FROM TrainingLoggedMinutes \
+                        WHERE Date >= ?1 AND Date <= ?2)",
                     params![&start_date, &end_date],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
+                let done_task_count = logged_rows - session_count;
 
                 let without_area_minutes: i64 = conn.query_row(
                     "SELECT COALESCE(SUM(Minutes), 0) \

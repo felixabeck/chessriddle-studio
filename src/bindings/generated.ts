@@ -7154,12 +7154,13 @@ export type TrainingMaterialStatus =
 "library" | "completed"
 export type TrainingMinutesSummary = { byArea: TrainingAreaMinutes[]; withoutAreaMinutes: number; totalMinutes: number; 
 /**
- * Session notes in the range; finished tasks are counted apart, so a week with only a
+ * Session notes in the range; ticked tasks are counted apart, so a week with only a
  * ticked task never reads as "1 session" beside an empty session list.
  */
 sessionCount: number; 
 /**
- * Ticked tasks with minutes in the range, which count toward the minutes like a session.
+ * Ticked tasks with minutes in the range and no session note attached, which count toward
+ * the minutes like a session (a task with an attached session counts through the session).
  */
 doneTaskCount: number }
 export type TrainingMinutesSummaryQuery = { startDate: string; endDate: string }
