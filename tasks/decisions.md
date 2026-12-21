@@ -22018,3 +22018,13 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** Make `isPlayersGameMark` return true; the new catalogue keys then go unused and can be removed with `pnpm i18n:extract`.
 * **Decided by:** Felix (approved recommendation), implemented by Claude Code (Opus 5.5), 2026-12-21 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"c60b0559c7efa7d79951b98f32e57f137442810253c55082092753044599058a","input_sha256":"8d65d1020d73d733b741901bb22ced8250cd4c05def75bbbc763e0c0cf367691","kind":"mutation-receipt","operation":"7048a5ba7bc546690ed7320a3b9d8b7c10b50e8ccbc955288999db0f226db3f9","options":{"section":null},"request_id_sha256":null,"results":["d-20261221-08"],"target":"decisions-ledger","v":1} -->
+
+### d-20261221-09 — How long may the Windows Rust build step run before its limit ends it?
+
+* **Question:** `rust-windows-test`'s "Build Rust tests" step timed out at 20 minutes on Test run 50738703415 with a full cache hit and a commit changing only CSS, snapshots and the changelog. How long may the step run?
+* **Governs:** f-20261221-05
+* **Chosen:** Build step 30 minutes, job 92 minutes (install 12 + build 30 + tests 36 = 78, keeping the earlier 14-minute slack so a step bound still fires first). This replaces only the build-step and job values of d-20261218-10; the test step (36 minutes) and nextest's `global-timeout` (35m) stay.
+* **Rejected:** Closing the finding as a single slow runner, because the limit lies inside the measured spread (40 green runs 548 s to 1125 s, median about 790 s, so a runner about 1.5 times slower crosses 1200 s, as the run above did). Cutting the build time first, because the build already runs on a full cache hit and no change shortens it without restructuring the crate.
+* **Reason:** 30 minutes is 1.6 times the slowest green run and about 2.3 times the median, so a slow hosted runner passes and a hung build still ends well before the job limit. Reversal path: lower the build-step and job values together in `.github/workflows/test.yml` and `scripts/check-tool-version-parity.mjs` (with its test fixtures).
+* **Decided by:** Claude Code (Opus 5.5) drain session 8396825a-ef4b-4277-9a69-198f68b90b1b, full auto, 2026-12-21 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"158bbfa6d25fd1c33ca83bfdf2daf4544d55e8919a6fa1561dca29de34736aa4","input_sha256":"a48a2510524d063ac2bc59170b239451e71589619b2bf40cac49de55b3daa6a9","kind":"mutation-receipt","operation":"56860a660bc9f9a3ea581d8084031278b055dec6a19c46287c835f4051a00aec","options":{"section":null},"request_id_sha256":null,"results":["d-20261221-09"],"target":"decisions-ledger","v":1} -->
