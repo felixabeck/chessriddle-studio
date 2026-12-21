@@ -2,7 +2,7 @@
 id: endgames
 title: Latihan akhir permainan
 summary: Mainkan akhir permainan teoretis melawan Studio, yang memeriksa setiap langkah dengan tabel akhir permainan.
-source: 0deab09a9b66fc9c
+source: 5dccc0c9b8c936f4
 ---
 
 Untuk melatih akhir permainan, buka [[page:new-tab]] dan klik {{label:Home.Card.Endgames.Title}}. Studio membawa tabel akhir permainan untuk semua akhir permainan kecuali satu, sehingga tab ini berjalan luring; tabel untuk {{label:Endgames.Family.RookPawnRook}} cukup diunduh satu kali.
@@ -28,3 +28,5 @@ Jika sebuah langkah menyia-nyiakan hasilnya, permainan langsung berhenti dan Stu
 Sebuah posisi selesai ketika hasilnya aman: bagi penyerang saat sekakmat atau ketika material berubah dan kemenangan tetap ada; bagi pihak bertahan saat remis menurut aturan, ketika material berubah dan remis tetap ada, ketika Studio tidak lagi punya cara untuk menguji Anda, atau setelah Anda bertahan selama 40 langkah. Klik {{label:Endgames.NextPosition}} untuk posisi berikutnya, atau {{label:Endgames.Analyse}} untuk membuka langkah-langkahnya di papan analisis.
 
 Hitungan di bagian atas menunjukkan hasil sesi ini: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}}, dan {{label:Endgames.Results.NotSolved}}.
+
+Dengan koneksi AI, Pelatih pribadi Anda dapat membaca bagaimana setiap posisi berjalan: langkah yang Anda mainkan, langkah yang ditarik kembali, dan langkah yang ditampilkan.

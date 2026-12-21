@@ -11,6 +11,11 @@ import type {
 } from "@/bindings";
 import { normalizeError, type AppErrorCategory } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import {
+    createTabPracticeSessions,
+    ownMovesSan,
+    type TabPracticeSessions,
+} from "@/utils/coach/tabPracticeSessions";
 import { playMoveSound } from "@/utils/moveSound";
 import { uciLineTree } from "@/utils/uciLine";
 import { registerTabDisposer } from "./atoms/tabFamilies";
@@ -163,7 +168,12 @@ type Entry = {
     request: symbol | null;
     catalogRequest: symbol | null;
     listeners: Set<() => void>;
+    /** When the exercise on the board was shown (`timing.now`), for its stored time. */
+    shownAt: number;
 };
+
+/** The practice session's subject: one session per tab, whatever endgames it holds. */
+const ENDGAME_SUBJECT = "Endgame trainer";
 
 export function initialSession(): EndgameSession {
     return {
@@ -237,11 +247,16 @@ const INSTANT_REPLIES: ReplyTiming = {
 /** Sounds a move from its SAN; production uses the boards' shared move sound. */
 export type MoveSound = (san: string) => void;
 
-/** Sessions live in memory per tab, like ChessRiddle training: nothing of an exercise is stored. */
+/**
+ * Sessions live in memory per tab, like ChessRiddle training. How each exercise went is kept for
+ * the Coach as a practice session of the tab (`records`, d-20261220-20): one attempt when it is
+ * solved, or when it is left unsolved after the trainee started it, as the results count it.
+ */
 export function createEndgameSessions(
     api: EndgameApi,
     timing: ReplyTiming = INSTANT_REPLIES,
     moveSound: MoveSound = () => {},
+    records: Pick<TabPracticeSessions, "append" | "end"> = createTabPracticeSessions("endgames"),
 ) {
     const entries = new Map<string, Entry>();
     const ensure = (tabId: string) => {
@@ -252,6 +267,7 @@ export function createEndgameSessions(
                 request: null,
                 catalogRequest: null,
                 listeners: new Set(),
+                shownAt: 0,
             };
             entries.set(tabId, entry);
         }
@@ -285,10 +301,28 @@ export function createEndgameSessions(
         operation,
         category: category(cause),
     });
+    /** Stores how the exercise on the board went; `solved` with no move shown counts as right. */
+    const record = (tabId: string, entry: Entry, solved: boolean) => {
+        const { exercise, moves, tookBack, shownMove } = entry.state;
+        if (!exercise) return;
+        const technique = exercise.technique ? `, ${exercise.technique}` : "";
+        records.append(tabId, ENDGAME_SUBJECT, {
+            exercise: `${exercise.family}, ${exercise.role}${technique}, level ${exercise.level}`,
+            fen: exercise.fen,
+            result: solved && !shownMove ? "right" : "wrong",
+            moves: ownMovesSan(exercise.fen, moves),
+            retries: tookBack ? 1 : 0,
+            hint: false,
+            solutionShown: shownMove,
+            responseMs: timing.now() - entry.shownAt,
+            at: Date.now(),
+        });
+    };
     /** An exercise left before it was solved counts as not solved once the trainee had started it. */
-    const abandon = (entry: Entry) => {
+    const abandon = (tabId: string, entry: Entry) => {
         const { exercise, phase, results } = entry.state;
         if (!exercise || phase === "secured" || !started(entry.state)) return results;
+        record(tabId, entry, false);
         return { ...results, notSolved: results.notSolved + 1 };
     };
     const solved = (state: EndgameSession): EndgameResults => {
@@ -384,6 +418,7 @@ export function createEndgameSessions(
                     treeStore: replied,
                     results: solved(entry.state),
                 });
+                record(tabId, entry, true);
             }
             if (judgement.reply && replied) sound(replied);
         } catch (cause) {
@@ -399,9 +434,15 @@ export function createEndgameSessions(
             entry.listeners.add(listener);
             return () => entry.listeners.delete(listener);
         },
-        /** Releases a closed tab's session; a pending answer then finds no entry and is dropped. */
+        /**
+         * Releases a closed tab's session; a pending answer then finds no entry and is dropped. A
+         * started, unsolved exercise is stored as not solved and the tab's practice session ends.
+         */
         remove(tabId: string) {
+            const entry = entries.get(tabId);
+            if (entry) abandon(tabId, entry);
             entries.delete(tabId);
+            records.end(tabId);
         },
         loadCatalog,
         /** Asks for a new position; the one on the board, if unsolved and played, counts as not solved. */
@@ -413,7 +454,7 @@ export function createEndgameSessions(
                 phase: "loading",
                 requested: selection,
                 offer: null,
-                results: abandon(entry),
+                results: abandon(tabId, entry),
                 exercise: null,
                 moves: [],
                 thrown: null,
@@ -439,6 +480,7 @@ export function createEndgameSessions(
                     technique: answer.technique,
                     level: answer.level,
                 };
+                entry.shownAt = timing.now();
                 publish(entry, {
                     phase: "playing",
                     exercise,

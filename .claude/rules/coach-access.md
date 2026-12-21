@@ -1,0 +1,40 @@
+---
+paths:
+  - "src/components/**"
+  - "src/state/**"
+  - "src/utils/coach/**"
+  - "src-tauri/src/coach/**"
+---
+
+# Coach Access Rule
+
+> **Relevant when working on:** any feature the player uses by hand, and the personal Coach's
+> tools. Decision: `d-20261220-20` in `tasks/decisions.md`; Felix's words: "I want the coach to
+> have god-like access to create everything, to edit everything" (2026-12-20).
+
+## The single rule
+
+**The Coach may do everything the player can do by hand in Studio, except the closed list below.
+A feature the player can use by hand ships with its Coach tool in the same change, or names the
+gap in `docs/coach.md` → "What the Coach cannot do yet" with the reason.**
+
+## The closed list — never a Coach tool
+
+* Deleting files or databases.
+* Changing the moves a stored game was played with (comments, variations, details and repertoire
+  lines are open).
+* Sending data out of Studio or spending money.
+* The Coach's own connections, keys and its write and look-up switches.
+
+## DO
+
+* Route every Coach write through the change log (`CoachChanges`) with undo, as the existing write
+  tools do; a setting the player changes back by hand (`studio_settings`) is the one exception.
+* Treat the player's request as the approval: no extra confirmation step, no "do it yourself".
+* Name new data the Coach reads in the privacy notice (`PersonalCoach.Notice.*`, next
+  `personal-coach-notice-accepted-vN`) and the website's privacy text in the same change.
+
+## DO NOT
+
+* Add a tool that reaches anything on the closed list, or widen one to it.
+* Ship a by-hand feature without its tool or its line in the gap list.

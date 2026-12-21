@@ -45,7 +45,7 @@ pub(crate) fn tool_spec() -> ToolSpec {
         name: TRAINING_OVERVIEW,
         description: "The player's training over a period, beside the same number of days before \
                       it. From Studio's own sessions (ChessRiddle puzzles, repertoire Practice, \
-                      coordinates): time, results by type of puzzle with the rating change and the \
+                      offline puzzles, endgames, coordinates): time, results by type of puzzle with the rating change and the \
                       reasons for failures, every note the player wrote about a puzzle and every \
                       other puzzle not solved, each with its link. With a connected ChessRiddle \
                       account also the puzzles solved elsewhere: on the website, in the app or in \
@@ -334,8 +334,8 @@ fn totals_text(
     let days = (request.end - request.start).num_days() + 1;
     let mut text = format!(
         "Training from {} to {} ({days} days), beside the {days} days from {} on. Not in it: \
-         offline puzzles, endgames, coordinates rounds played outside this Studio, Riddle Streak, \
-         unrated Duels, and Arenas that are not over yet.\n{}",
+         offline puzzles and endgames from before Studio kept them, coordinates rounds played \
+         outside this Studio, Riddle Streak, unrated Duels, and Arenas that are not over yet.\n{}",
         request.start,
         request.end,
         request.before_start,
@@ -360,6 +360,8 @@ fn totals_text(
         (PracticeSurface::Chessriddle, "ChessRiddle Training"),
         (PracticeSurface::Practice, "Repertoire practice"),
         (PracticeSurface::Coordinates, "Coordinates trainer"),
+        (PracticeSurface::OfflinePuzzles, "Offline puzzles"),
+        (PracticeSurface::Endgames, "Endgame trainer"),
     ] {
         if let Some(line) = both(before, now, |part| surface_text(surface, part)) {
             text.push_str(&format!("\n\n{name}{line}"));

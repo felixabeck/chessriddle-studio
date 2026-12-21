@@ -2,7 +2,7 @@
 id: puzzles
 title: Zagadki i trening taktyczny
 summary: Rozwiązuj zadania taktyczne w internetowym treningu ChessRiddle lub z lokalnych baz zagadek offline.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Aby zacząć rozwiązywać zagadki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ Gdy dostępny jest trening ChessRiddle, możesz przełączać się między {{lab
 - Kliknij {{label:SideBar.Settings}} (ikona koła zębatego), aby ustawić {{label:Puzzle.RatingRange}}, filtrować według {{label:Puzzle.Theme}} oraz przełączać {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} i {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} lub {{label:Training.Reply.Slow}}) określa, jak długo Studio czeka po Twoim ruchu, zanim zagra odpowiedź przeciwnika. To samo ustawienie co w karcie końcówek.
 - Usuń wybraną bazę zagadek przyciskiem {{label:Puzzle.DeleteDatabase}}.
+- Z połączeniem AI twój osobisty trener może odczytać pierwszy wynik każdej zagadki: zagrane ruchy, podpowiedź lub pokazane rozwiązanie oraz czas.
 
 **{{label:Puzzle.Source.Lessons}}** trenuje jak fiszki lekcje z twojego notatnika, które mają pozycję:
 - Szachownica pokazuje tylko pozycję i stronę na posunięciu; tytuł lekcji pozostaje ukryty, dopóki jej nie odkryjesz.

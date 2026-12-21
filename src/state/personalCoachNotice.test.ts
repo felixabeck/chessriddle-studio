@@ -29,7 +29,8 @@ const V21_KEY = "personal-coach-notice-accepted-v21";
 const V22_KEY = "personal-coach-notice-accepted-v22";
 const V23_KEY = "personal-coach-notice-accepted-v23";
 const V24_KEY = "personal-coach-notice-accepted-v24";
-const NEW_KEY = "personal-coach-notice-accepted-v25";
+const V25_KEY = "personal-coach-notice-accepted-v25";
+const NEW_KEY = "personal-coach-notice-accepted-v26";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -182,12 +183,40 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
 
     test("the notice names the practice sessions looked up and the one sent for feedback", () => {
         expect(enUS.translation["PersonalCoach.Notice.LookUp.PracticeSessions"]).toBe(
-            "Your practice sessions in repertoire Practice and ChessRiddle Training: the positions, your answers, retries, hints, shown solutions and response times. For puzzles also the ratings, every line you submitted and your own notes. For coordinates rounds the score, the missed squares and the settings. For a training session also its plan, the results of each part and your rating changes",
+            "Your practice sessions in repertoire Practice, ChessRiddle Training, the offline puzzles and the endgame trainer: the positions, your answers, retries, hints, shown solutions and response times. For puzzles also the ratings, every line you submitted and your own notes. For coordinates rounds the score, the missed squares and the settings. For a training session also its plan, the results of each part and your rating changes",
         );
         expect(enUS.translation["PersonalCoach.Notice.OnStart.PracticeFeedback"]).toBe(
             "Feedback from the Coach: the practice session you send, with its positions, answers, retries, hints, shown solutions and response times. For puzzles also the ratings, every line you submitted and your own notes. For coordinates rounds the score, the missed squares and the settings. For a training session also its plan, the results of each part and your rating changes",
         );
         expect(noticeText()).toContain("Your practice sessions in repertoire Practice");
+    });
+
+    test("the notice names the offline puzzles, the endgame trainer and Studio's settings in every language", () => {
+        const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
+            "../translation/*-*.json",
+            { eager: true, import: "default" },
+        );
+        const sessions = "PersonalCoach.Notice.LookUp.PracticeSessions";
+        const settings = "PersonalCoach.Notice.LookUp.Settings";
+        expect(enUS.translation[settings]).toBe(
+            "Studio's display, board, sound, notation, practice and puzzle settings, when your question is about them or you ask to change one",
+        );
+        const texts = Object.entries(catalogues).map(([file, { translation }]) => ({
+            english: file.includes("/en-"),
+            sessions: translation[sessions] ?? "",
+            settings: translation[settings] ?? "",
+        }));
+        expect(texts).toHaveLength(supportedLocales.length);
+        expect(texts.filter(({ settings }) => !settings.includes("Studio"))).toEqual([]);
+        // Every language but the two English ones has texts of its own.
+        for (const key of ["sessions", "settings"] as const) {
+            const translated = texts.filter(({ english }) => !english).map((text) => text[key]);
+            const english =
+                key === "sessions" ? enUS.translation[sessions] : enUS.translation[settings];
+            expect(new Set([english, ...translated]).size).toBe(supportedLocales.length - 1);
+        }
+        expect(noticeText()).toContain("the offline puzzles and the endgame trainer");
+        expect(noticeText()).toContain("Studio's display, board, sound");
     });
 
     test("the notice names the account's puzzles in every language", () => {
@@ -315,6 +344,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V22_KEY,
         V23_KEY,
         V24_KEY,
+        V25_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -335,7 +365,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(25);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(26);
     });
 
     test("without any earlier key nothing has changed", async () => {

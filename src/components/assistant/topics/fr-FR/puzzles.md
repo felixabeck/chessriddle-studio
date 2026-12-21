@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles et entraînement tactique
 summary: Résolvez des exercices tactiques avec l’entraînement en ligne ChessRiddle ou avec des bases de problèmes hors ligne.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Pour commencer à résoudre des problèmes, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ Lorsque l’entraînement ChessRiddle est disponible, vous pouvez basculer entre
 - Cliquez sur {{label:SideBar.Settings}} (l’icône d’engrenage) pour définir {{label:Puzzle.RatingRange}}, filtrer par {{label:Puzzle.Theme}} et activer ou désactiver {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} et {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} ou {{label:Training.Reply.Slow}}) définit combien de temps Studio attend après votre coup avant de jouer la réponse de l’adversaire. C’est le même réglage que dans l’onglet des finales.
 - Supprimez la base de problèmes sélectionnée avec {{label:Puzzle.DeleteDatabase}}.
+- Avec une connexion IA, votre Coach personnel peut lire le premier résultat de chaque puzzle : les coups joués, un indice ou la solution affichée, et le temps.
 
 **{{label:Puzzle.Source.Lessons}}** entraîne comme des fiches les leçons de votre carnet qui ont une position :
 - L'échiquier montre seulement la position et le camp au trait ; le titre de la leçon reste caché jusqu'à ce que vous la révéliez.

@@ -2,7 +2,7 @@
 id: endgames
 title: Entraînement aux finales
 summary: Jouez des finales théoriques contre Studio, qui vérifie chaque coup avec les tables de finales.
-source: 0deab09a9b66fc9c
+source: 5dccc0c9b8c936f4
 ---
 
 Pour vous entraîner aux finales, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Endgames.Title}}. Studio embarque les tables de finales de toutes les finales sauf une, donc l’onglet fonctionne hors ligne ; les tables de {{label:Endgames.Family.RookPawnRook}} se téléchargent une seule fois.
@@ -28,3 +28,5 @@ Si un coup gâche le résultat, la partie s’arrête aussitôt et Studio vous d
 Une position est résolue quand le résultat est assuré : pour l’attaquant au mat ou quand le matériel change et que le gain reste ; pour le défenseur à une nulle réglementaire, quand le matériel change et que la nulle reste, quand Studio n’a plus aucun moyen de vous mettre à l’épreuve, ou après que vous l’avez tenue pendant 40 coups. Cliquez sur {{label:Endgames.NextPosition}} pour la suivante, ou sur {{label:Endgames.Analyse}} pour ouvrir les coups sur un échiquier d’analyse.
 
 Les compteurs en haut montrent les résultats de cette session : {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} et {{label:Endgames.Results.NotSolved}}.
+
+Avec une connexion IA, votre Coach personnel peut lire comment s'est passée chaque position : les coups joués, les coups repris et un coup montré.

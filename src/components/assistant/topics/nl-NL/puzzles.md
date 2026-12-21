@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzels en tactische training
 summary: Los tactiek op met de onlinetraining van ChessRiddle of met offlinepuzzeldatabases.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Open [[page:new-tab]] en klik op {{label:Home.Card.Puzzle.Title}} om puzzels op te lossen.
@@ -31,6 +31,7 @@ Voor **{{label:Puzzle.Source.ChessRiddle}}** is een verbonden ChessRiddle-accoun
 - Klik op {{label:SideBar.Settings}} (het tandwiel) om {{label:Puzzle.RatingRange}} in te stellen, op {{label:Puzzle.Theme}} te filteren en {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} en {{label:Puzzle.TrackPuzzleTime}} in of uit te schakelen.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} of {{label:Training.Reply.Slow}}) bepaalt hoelang Studio na je zet wacht voordat het antwoord van de tegenstander wordt gespeeld. Het is dezelfde instelling als in het tabblad Eindspelen.
 - Verwijder de geselecteerde puzzeldatabase met {{label:Puzzle.DeleteDatabase}}.
+- Met een AI-verbinding kan je persoonlijke Coach het eerste resultaat van elke puzzel lezen: de zetten die je speelde, een hint of de getoonde oplossing, en de tijd.
 
 **{{label:Puzzle.Source.Lessons}}** traint de lessen uit je notitieboek die een stelling hebben, net als flashcards:
 - Het bord toont alleen de stelling en wie er aan zet is; de titel van de les blijft verborgen totdat je hem onthult.

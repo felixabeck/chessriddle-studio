@@ -13,6 +13,7 @@ import { ChessRiddleCommandError } from "@/platform/chessriddle";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import {
+    MAX_RECORDED_MS,
     practiceSessionRecorder,
     type PracticeSessionRecorder,
 } from "@/utils/coach/practiceSessionRecorder";
@@ -32,8 +33,6 @@ export const FLASH_MS = 700;
 const CLICKS_BEFORE_REVEAL = 2;
 const CLOCK_INTERVAL_MS = 100;
 const COORDINATES_SUBJECT = "Coordinates";
-/** The longest time one stored attempt can name. */
-const MAX_RECORDED_MS = 86_400_000;
 
 export const coordinatesSettingsSchema = z
     .object({

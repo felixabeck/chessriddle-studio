@@ -76,6 +76,8 @@ import {
   type PuzzleSession,
 } from "@/state/puzzleSession";
 import { tabStorage } from "@/state/store/tabStorage";
+import { disposeTabAtoms } from "@/state/atoms/tabFamilies";
+import { offlinePuzzleSessions } from "@/state/offlinePuzzleRecords";
 import { deserializeStorageValue, serializeStorageValue } from "@/state/store/debouncedStorage";
 
 const mocks = vi.hoisted(() => ({
@@ -90,6 +92,7 @@ const mocks = vi.hoisted(() => ({
   chessriddleTrainingClassify: vi.fn(),
   chessriddleTrainingSubmit: vi.fn(),
   coachPracticeSessionAppend: vi.fn(),
+  coachPracticeSessionEnd: vi.fn(),
   chessriddleMistakeCount: vi.fn(),
   chessriddleOpenPage: vi.fn(),
   chessriddleAccount: vi.fn(),
@@ -160,6 +163,7 @@ vi.mock("@/platform/tauri", async () => {
       chessriddleTrainingNext: mocks.chessriddleTrainingNext,
       chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
       coachPracticeSessionAppend: mocks.coachPracticeSessionAppend,
+      coachPracticeSessionEnd: mocks.coachPracticeSessionEnd,
       chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
       chessriddleMistakeCount: mocks.chessriddleMistakeCount,
       chessriddleOpenPage: mocks.chessriddleOpenPage,
@@ -816,6 +820,218 @@ test("ChessRiddle is usable after offline restore fails, and switching keeps bot
   expect(treeStore.getState().currentNode().san).toBe("e5");
   expect(mocks.chessriddleTrainingNext).toHaveBeenCalledOnce();
 });
+
+test("an offline puzzle's first result is stored for the Coach once, from the answering side", async () => {
+  mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
+  mocks.coachPracticeSessionEnd.mockResolvedValue(undefined);
+  mocks.getPuzzle.mockResolvedValue({
+    id: 7,
+    fen: INITIAL_FEN,
+    moves: "e2e4 e7e5",
+    rating: 1200,
+    rating_deviation: 50,
+    popularity: 1,
+    nb_plays: 1,
+  });
+  const atoms = await renderSource("offline");
+  await act(async () => atoms.set(jumpToNextPuzzleAtom, false));
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click(),
+  );
+  // A wrong answer, then the right one: only the first result is stored.
+  await act(async () => mocks.board!.movable!.events!.after!("e7", "e6", { premove: false }));
+  await act(async () => mocks.board!.movable!.events!.after!("e7", "e5", { premove: false }));
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledTimes(1));
+  expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledWith(
+    expect.objectContaining({ surface: "offlinePuzzles", subject: "Offline puzzles: Tactics.db3" }),
+    [
+      expect.objectContaining({
+        exercise: "puzzle 7, rating 1200",
+        fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        result: "wrong",
+        expected: "e5",
+        moves: ["e6"],
+        hint: false,
+        solutionShown: false,
+      }),
+    ],
+  );
+  // Leaving the offline puzzles ends their session; a later puzzle starts another one.
+  const sessionId = mocks.coachPracticeSessionAppend.mock.calls[0][0].id;
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  await act(async () => sessions.available("puzzles-test"));
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[value="chessriddle"]')!.click(),
+  );
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionEnd).toHaveBeenCalledWith(sessionId));
+});
+
+test("an offline puzzle stores the moves on the board, a hint or the solution, and its session ends with the tab", async () => {
+  mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
+  mocks.coachPracticeSessionEnd.mockResolvedValue(undefined);
+  mocks.getPuzzle.mockResolvedValue({
+    id: 8,
+    fen: INITIAL_FEN,
+    moves: "e2e4 e7e5 g1f3 b8c6",
+    rating: 1300,
+    rating_deviation: 50,
+    popularity: 1,
+    nb_plays: 1,
+  });
+  const atoms = await renderSource("offline");
+  await act(async () => {
+    atoms.set(jumpToNextPuzzleAtom, false);
+    atoms.set(replyPaceAtom, "instant");
+  });
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click(),
+  );
+  await act(async () => mocks.board!.movable!.events!.after!("e7", "e5", { premove: false }));
+  expect(treeStore.getState().currentNode().san).toBe("Nf3");
+  // Stepped back to look again, then a hint: the moves on the board count, not the cursor's.
+  await act(async () => treeStore.getState().goToMove([0]));
+  await clickTraining("Puzzle.GetAHint");
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledTimes(1));
+  expect(mocks.coachPracticeSessionAppend.mock.calls[0][1]).toEqual([
+    expect.objectContaining({
+      exercise: "puzzle 8, rating 1300",
+      result: "wrong",
+      expected: "e5",
+      moves: ["e5"],
+      hint: true,
+      solutionShown: false,
+    }),
+  ]);
+  // The next puzzle's solution, shown before any move.
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click(),
+  );
+  await act(async () => solutionButton().click());
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledTimes(2));
+  expect(mocks.coachPracticeSessionAppend.mock.calls[1][1]).toEqual([
+    expect.objectContaining({ moves: [], hint: false, solutionShown: true }),
+  ]);
+  // One session for both, ended when the session is cleared.
+  const sessionId = mocks.coachPracticeSessionAppend.mock.calls[0][0].id;
+  expect(mocks.coachPracticeSessionAppend.mock.calls[1][0].id).toBe(sessionId);
+  await clickTraining("Puzzle.ClearSession");
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionEnd).toHaveBeenCalledWith(sessionId));
+  // The next puzzle starts another session, which the tab's close ends.
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click(),
+  );
+  await act(async () => solutionButton().click());
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledTimes(3));
+  const next = mocks.coachPracticeSessionAppend.mock.calls[2][0].id;
+  expect(next).not.toBe(sessionId);
+  disposeTabAtoms("puzzles-test");
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionEnd).toHaveBeenCalledWith(next));
+});
+
+test("an offline puzzle whose result Studio could not save is not stored for the Coach", async () => {
+  mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
+  mocks.getPuzzle.mockResolvedValue({
+    id: 9,
+    fen: INITIAL_FEN,
+    moves: "e2e4 e7e5",
+    rating: 1300,
+    rating_deviation: 50,
+    popularity: 1,
+    nb_plays: 1,
+  });
+  const atoms = await renderSource("offline");
+  await act(async () => atoms.set(jumpToNextPuzzleAtom, false));
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click(),
+  );
+  const refused = refusePuzzleTreeWrites();
+  try {
+    await act(async () => mocks.board!.movable!.events!.after!("e7", "e6", { premove: false }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(treeStore.getState().puzzleSession?.attempts[0].puzzle.completion).toBe("incomplete");
+    expect(mocks.coachPracticeSessionAppend).not.toHaveBeenCalled();
+  } finally {
+    refused.mockRestore();
+  }
+  // Saved on retry: stored then.
+  await clickTraining("Board.Practice.Retry");
+  expect(treeStore.getState().puzzleSession?.attempts[0].puzzle.completion).toBe("incorrect");
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledTimes(1));
+  expect(mocks.coachPracticeSessionAppend.mock.calls[0][1]).toEqual([
+    expect.objectContaining({ result: "wrong", moves: ["e6"] }),
+  ]);
+});
+
+test.each([
+  ["saved", true],
+  ["gone with the session a listener cleared", false],
+] as const)(
+  "an offline puzzle %s before a listener failed is stored for the Coach: %s",
+  async (_case, kept) => {
+    mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
+    mocks.getPuzzle.mockResolvedValue({
+      id: 10,
+      fen: INITIAL_FEN,
+      moves: "e2e4 e7e5",
+      rating: 1300,
+      rating_deviation: 50,
+      popularity: 1,
+      nb_plays: 1,
+    });
+    const atoms = await renderSource("offline");
+    await act(async () => atoms.set(jumpToNextPuzzleAtom, false));
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click(),
+    );
+    // A listener fails once the result is in the store: the result was saved all the same.
+    let thrown = false;
+    const unsubscribe = treeStore.subscribe((state) => {
+      if (thrown || state.puzzleSession?.attempts[0]?.puzzle.completion === "incomplete") return;
+      thrown = true;
+      if (!kept) treeStore.setState({ puzzleSession: puzzleSessions.emptyPuzzleSession() });
+      throw new Error("listener failed");
+    });
+    try {
+      await act(async () => mocks.board!.movable!.events!.after!("e7", "e6", { premove: false }));
+    } finally {
+      unsubscribe();
+    }
+    expect(thrown).toBe(true);
+    if (!kept) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(mocks.coachPracticeSessionAppend).not.toHaveBeenCalled();
+      return;
+    }
+    expect(treeStore.getState().puzzleSession?.attempts[0].puzzle.completion).toBe("incorrect");
+    await vi.waitFor(() => expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledTimes(1));
+    expect(mocks.coachPracticeSessionAppend.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ result: "wrong", moves: ["e6"] }),
+    ]);
+  },
+);
+
+/** Opens the test tab's offline practice session as a stored result does; answers its id. */
+async function openOfflineSession(): Promise<string> {
+  mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
+  mocks.coachPracticeSessionEnd.mockResolvedValue(undefined);
+  const before = mocks.coachPracticeSessionAppend.mock.calls.length;
+  offlinePuzzleSessions.append("puzzles-test", "Offline puzzles: Tactics.db3", {
+    exercise: "puzzle 1, rating 1500",
+    fen: INITIAL_FEN,
+    result: "right",
+    expected: null,
+    moves: [],
+    retries: 0,
+    hint: false,
+    solutionShown: false,
+    responseMs: 0,
+    at: 1,
+  });
+  await vi.waitFor(() =>
+    expect(mocks.coachPracticeSessionAppend.mock.calls.length).toBeGreaterThan(before),
+  );
+  return mocks.coachPracticeSessionAppend.mock.calls.at(-1)![0].id;
+}
 
 test("the rendered source control disables during submission and enables after settlement", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
@@ -3870,6 +4086,7 @@ test("database dropdown cancels a fetched malformed candidate without stale noti
     },
   );
   await newPuzzle();
+  const sessionId = await openOfflineSession();
   await act(async () =>
     document.querySelector<HTMLInputElement>('[placeholder="Puzzle.SelectDatabase"]')!.click(),
   );
@@ -3879,6 +4096,8 @@ test("database dropdown cancels a fetched malformed candidate without stale noti
       .click();
   });
   expect(atoms.get(selectedPuzzleDbAtom)).toEqual(otherDb);
+  // Another database is another practice session.
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionEnd).toHaveBeenCalledWith(sessionId));
   expect(signal.aborted).toBe(true);
   const before = treeStore.getState();
   const previousRows = storedHistoryBytes();
@@ -4031,6 +4250,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   sessions.remove("puzzles-test");
   lessonSessions.remove("puzzles-test");
+  offlinePuzzleSessions.end("puzzles-test");
   sessions.remove("training-one");
   sessions.remove("training-two");
   closeTreeStore("puzzles-test");
@@ -5449,6 +5669,27 @@ test.each([
   },
 );
 
+test("another workspace ends the offline practice session even when the board cannot be cleared", async () => {
+  const store = await renderPuzzles();
+  await vi.waitFor(() => {
+    expect(
+      document.querySelector('[data-testid="puzzle-state"]')?.getAttribute("data-database"),
+    ).toBe(selectedDb.id);
+  });
+  const sessionId = await openOfflineSession();
+  mocks.getPuzzleWorkspace.mockResolvedValue(otherWorkspace);
+  mocks.listPuzzleDatabases.mockResolvedValue([otherDatabase]);
+  const refused = refusePuzzleTreeWrites();
+  try {
+    await act(async () => {
+      store.set(puzzleWorkspaceGenerationAtom, store.get(puzzleWorkspaceGenerationAtom) + 1);
+    });
+    await vi.waitFor(() => expect(mocks.coachPracticeSessionEnd).toHaveBeenCalledWith(sessionId));
+  } finally {
+    refused.mockRestore();
+  }
+});
+
 test("retains a stored database across workspace switches and restores it on return", async () => {
   const store = await renderPuzzles();
   await vi.waitFor(() => {
@@ -5457,6 +5698,7 @@ test("retains a stored database across workspace switches and restores it on ret
     ).toBe(selectedDb.id);
   });
 
+  const sessionId = await openOfflineSession();
   mocks.getPuzzleWorkspace.mockResolvedValue(otherWorkspace);
   mocks.listPuzzleDatabases.mockResolvedValue([otherDatabase]);
   await act(async () => {
@@ -5466,6 +5708,8 @@ test("retains a stored database across workspace switches and restores it on ret
   expect(
     document.querySelector('[data-testid="puzzle-state"]')?.getAttribute("data-database"),
   ).toBe("none");
+  // Another workspace is another practice session.
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionEnd).toHaveBeenCalledWith(sessionId));
   await vi.waitFor(() => {
     expect(document.querySelector('[data-testid="puzzle-database-count"]')?.textContent).toBe("1");
   });
@@ -5714,7 +5958,11 @@ test("successful deletion clears the selected puzzle session and closes the moda
     store.set(puzzleTimerFamily("puzzles-test"), ownedTimer(123));
   });
 
+  const sessionId = await openOfflineSession();
+
   await openAndConfirmDeletion();
+  // The deleted database's practice session ends with it.
+  await vi.waitFor(() => expect(mocks.coachPracticeSessionEnd).toHaveBeenCalledWith(sessionId));
 
   await vi.waitFor(() => {
     expect(mocks.deletePuzzleDatabase).toHaveBeenCalledWith(selectedDb);

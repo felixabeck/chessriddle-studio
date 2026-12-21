@@ -2,7 +2,7 @@
 id: puzzles
 title: Problemas e treino tático
 summary: Resolva tática com o treino em linha ChessRiddle ou com bases de dados de problemas offline.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Para começar a resolver problemas, abra [[page:new-tab]] e clique em {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ Quando o treino ChessRiddle estiver disponível, pode alternar entre {{label:Puz
 - Clique em {{label:SideBar.Settings}} (o ícone de engrenagem) para definir {{label:Puzzle.RatingRange}}, filtrar por {{label:Puzzle.Theme}} e ativar ou desativar {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} e {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} ou {{label:Training.Reply.Slow}}) define quanto tempo o Studio espera depois do seu lance antes de jogar a resposta do adversário. É a mesma definição do separador de finais.
 - Remova a base de dados de problemas selecionada com {{label:Puzzle.DeleteDatabase}}.
+- Com uma ligação de IA, o seu Coach pessoal pode ler o primeiro resultado de cada problema: os lances jogados, uma dica ou a solução mostrada, e o tempo.
 
 **{{label:Puzzle.Source.Lessons}}** treina como cartões as lições do seu caderno que têm posição:
 - O tabuleiro mostra só a posição e o lado a jogar; o título da lição fica oculto até a revelar.

@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzle e allenamento tattico
 summary: Risolvi esercizi tattici con l’allenamento online di ChessRiddle oppure con i database di puzzle offline.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Per iniziare a risolvere puzzle, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ Quando l’allenamento ChessRiddle è disponibile, puoi passare tra {{label:Puzz
 - Fai clic su {{label:SideBar.Settings}} (l’icona dell’ingranaggio) per impostare {{label:Puzzle.RatingRange}}, filtrare per {{label:Puzzle.Theme}} e attivare o disattivare {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} e {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} o {{label:Training.Reply.Slow}}) stabilisce quanto Studio aspetta dopo la tua mossa prima di giocare la risposta dell’avversario. È la stessa impostazione della scheda dei finali.
 - Rimuovi il database di puzzle selezionato con {{label:Puzzle.DeleteDatabase}}.
+- Con una connessione IA, il tuo Coach personale può leggere il primo risultato di ogni problema: le mosse giocate, un suggerimento o la soluzione mostrata, e il tempo.
 
 **{{label:Puzzle.Source.Lessons}}** allena come flashcard le lezioni del tuo quaderno che hanno una posizione:
 - La scacchiera mostra solo la posizione e il lato che muove; il titolo della lezione resta nascosto finché non la riveli.

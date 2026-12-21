@@ -2,7 +2,7 @@
 id: puzzles
 title: Bulmacalar ve taktik antrenmanı
 summary: ChessRiddle çevrimiçi antrenmanı veya çevrimdışı bulmaca veritabanları ile taktik çözün.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Bulmaca çözmeye başlamak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Puzzle.Title}} öğesine tıklayın.
@@ -31,6 +31,7 @@ ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısm
 - {{label:Puzzle.RatingRange}} ayarlamak, {{label:Puzzle.Theme}} ile filtrelemek ve {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} ile {{label:Puzzle.TrackPuzzleTime}} ayarlarını açıp kapatmak için {{label:SideBar.Settings}} (dişli simgesi) düğmesine tıklayın.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} veya {{label:Training.Reply.Slow}}), Studio'nun hamlenizden sonra rakibin yanıtını oynamadan önce ne kadar bekleyeceğini belirler. Oyun sonları sekmesindeki ayarla aynıdır.
 - Seçili bulmaca veritabanını {{label:Puzzle.DeleteDatabase}} ile kaldırın.
+- Bir yapay zekâ bağlantısıyla kişisel antrenörünüz her bulmacanın ilk sonucunu okuyabilir: oynadığınız hamleler, bir ipucu veya gösterilen çözüm ve süre.
 
 **{{label:Puzzle.Source.Lessons}}**, defterinizdeki konumu olan dersleri kartlar gibi çalıştırır:
 - Tahta yalnızca konumu ve sıranın kimde olduğunu gösterir; dersin başlığı siz gösterene kadar gizli kalır.

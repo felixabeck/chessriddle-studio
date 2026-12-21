@@ -4,6 +4,8 @@ import { CoachCommandError } from "@/platform/coach";
 import {
     createPracticeSessionRecorder,
     KEPT_PRACTICE_SESSION_OUTCOMES,
+    MAX_RECORDED_SUBJECT_BYTES,
+    storedSubject,
 } from "./practiceSessionRecorder";
 
 const start = (id: string): PracticeSessionStart => ({
@@ -261,5 +263,30 @@ describe("practiceSessionRecorder", () => {
         }
         await expect(recorder.settled("s0")).resolves.toBeNull();
         await expect(recorder.settled("s1")).resolves.not.toBeNull();
+    });
+
+    test("a subject is sent as the store takes it: no control character, cut to its bound", async () => {
+        const { api, releaseAll } = gatedApi();
+        const recorder = createPracticeSessionRecorder(api);
+        // A file name may hold a control character; a long one goes past the bound.
+        void recorder.append(
+            { ...start("s1"), subject: `Offline puzzles: a\tb${"é".repeat(200)}` },
+            attempt("e4"),
+        );
+        await releaseAll();
+        const sent = api.coachPracticeSessionAppend.mock.calls[0][0].subject;
+        expect(sent.startsWith("Offline puzzles: a b")).toBe(true);
+        expect(new TextEncoder().encode(sent).length).toBeLessThanOrEqual(
+            MAX_RECORDED_SUBJECT_BYTES,
+        );
+        expect(storedSubject("Sicilian.pgn, chapter 1")).toBe("Sicilian.pgn, chapter 1");
+        // Every control character becomes a space; other characters are kept as they are.
+        expect(storedSubject("a\u0000b\nc\u007fd\u0085é")).toBe("a b c d é");
+        // Cut between two characters at the bound: a two-byte character past it is left out.
+        expect(storedSubject(`${"a".repeat(299)}é`)).toBe("a".repeat(299));
+        expect(storedSubject(`${"a".repeat(298)}é`)).toBe(`${"a".repeat(298)}é`);
+        expect(storedSubject("x".repeat(400))).toBe("x".repeat(MAX_RECORDED_SUBJECT_BYTES));
+        // Nothing left to name it: the store's subject may not be blank.
+        expect(storedSubject("\u0007 ")).toBe("Practice session");
     });
 });

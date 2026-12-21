@@ -2,7 +2,7 @@
 id: puzzles
 title: पहेलियाँ और टैक्टिक्स का प्रशिक्षण
 summary: ChessRiddle के ऑनलाइन प्रशिक्षण या ऑफ़लाइन पहेली डेटाबेस से टैक्टिक्स हल करें।
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 पहेलियाँ हल करना शुरू करने के लिए [[page:new-tab]] खोलें और {{label:Home.Card.Puzzle.Title}} पर क्लिक करें।
@@ -31,6 +31,7 @@ source: a5b1d8376f9aa35e
 - {{label:Puzzle.RatingRange}} तय करने, {{label:Puzzle.Theme}} के अनुसार फ़िल्टर करने, और {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} और {{label:Puzzle.TrackPuzzleTime}} चालू या बंद करने के लिए {{label:SideBar.Settings}} (गियर आइकन) पर क्लिक करें।
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} या {{label:Training.Reply.Slow}}) तय करता है कि Studio आपकी चाल के बाद प्रतिद्वंद्वी का जवाब खेलने से पहले कितनी देर रुकता है। यह वही सेटिंग है जो अंतिम खेल टैब में है।
 - चुने हुए पहेली डेटाबेस को {{label:Puzzle.DeleteDatabase}} से हटाएँ।
+- AI कनेक्शन के साथ आपका निजी कोच हर पहेली का पहला परिणाम पढ़ सकता है: आपकी खेली गई चालें, संकेत या दिखाया गया हल, और समय।
 
 **{{label:Puzzle.Source.Lessons}}** आपकी नोटबुक के उन पाठों का फ़्लैशकार्ड की तरह अभ्यास कराता है जिनमें कोई स्थिति है:
 - बोर्ड केवल स्थिति और चाल चलने वाला पक्ष दिखाता है; पाठ का शीर्षक तब तक छिपा रहता है जब तक आप उसे न दिखाएँ।

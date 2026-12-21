@@ -2,7 +2,7 @@
 id: puzzles
 title: Головоломки и тактическая тренировка
 summary: Решение тактических задач с помощью онлайн-тренировки ChessRiddle или локальных баз головоломок.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Чтобы начать решать задачи, откройте [[page:new-tab]] и нажмите {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ source: a5b1d8376f9aa35e
 - Нажмите {{label:SideBar.Settings}} (значок шестерёнки), чтобы задать {{label:Puzzle.RatingRange}}, отфильтровать по {{label:Puzzle.Theme}} и переключить параметры {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} и {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} или {{label:Training.Reply.Slow}}) определяет, сколько Studio ждёт после вашего хода, прежде чем сыграть ответ соперника. Это та же настройка, что и во вкладке эндшпилей.
 - Удалить выбранную базу задач можно кнопкой {{label:Puzzle.DeleteDatabase}}.
+- С подключением к ИИ ваш личный тренер может прочитать первый результат каждой задачи: ваши ходы, подсказку или показанное решение и время.
 
 **{{label:Puzzle.Source.Lessons}}** тренирует уроки из вашего блокнота, у которых есть позиция, как карточки:
 - Доска показывает только позицию и очередь хода; название урока скрыто, пока вы его не откроете.

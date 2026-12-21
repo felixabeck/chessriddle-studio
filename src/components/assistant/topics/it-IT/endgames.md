@@ -2,7 +2,7 @@
 id: endgames
 title: Allenamento sui finali
 summary: Gioca finali teorici contro Studio, che controlla ogni mossa con le tablebase.
-source: 0deab09a9b66fc9c
+source: 5dccc0c9b8c936f4
 ---
 
 Per allenarti sui finali, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Endgames.Title}}. Studio include le tabelle dei finali per tutti i finali tranne uno, quindi la scheda funziona offline; le tabelle per {{label:Endgames.Family.RookPawnRook}} si scaricano una sola volta.
@@ -28,3 +28,5 @@ Se una mossa butta via il risultato, il gioco si ferma subito e Studio ti dice p
 Una posizione è risolta quando il risultato è sicuro: per l’attaccante con lo scacco matto o quando il materiale cambia e la vittoria resta; per il difensore con una patta da regolamento, quando il materiale cambia e la patta resta, quando Studio non ha più modo di metterti alla prova, oppure dopo che l’hai tenuta per 40 mosse. Fai clic su {{label:Endgames.NextPosition}} per la successiva oppure su {{label:Endgames.Analyse}} per aprire le mosse su una scacchiera di analisi.
 
 I contatori in alto mostrano i risultati di questa sessione: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} e {{label:Endgames.Results.NotSolved}}.
+
+Con una connessione IA, il tuo Coach personale può leggere com'è andata ogni posizione: le mosse giocate, le mosse ritirate e una mossa mostrata.

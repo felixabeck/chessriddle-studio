@@ -166,6 +166,7 @@ test.each([false, true])(
       "correct",
       expect.any(Function),
       expect.any(Function),
+      { kind: "solved" },
     );
     expect(store.getState().position).toEqual([0]);
     expect(mocks.playSound).toHaveBeenCalledOnce();
@@ -183,6 +184,7 @@ test("PuzzleBoard records a wrong move without moving the cursor and marks incor
     "incorrect",
     expect.any(Function),
     expect.any(Function),
+    { kind: "wrongMove" },
   );
   await act(async () => mocks.afterMove!("d2", "d4"));
   expect(changeCompletion).toHaveBeenCalledOnce();

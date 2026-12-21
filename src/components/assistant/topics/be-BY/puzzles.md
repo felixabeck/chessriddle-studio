@@ -2,7 +2,7 @@
 id: puzzles
 title: Галаваломкі і тактычная трэніроўка
 summary: Рашэнне тактычных задач з дапамогай анлайн-трэніроўкі ChessRiddle або аўтаномных баз задач.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Каб пачаць рашаць галаваломкі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ source: a5b1d8376f9aa35e
 - Націсніце {{label:SideBar.Settings}} (значок шасцярні), каб задаць {{label:Puzzle.RatingRange}}, адфільтраваць па {{label:Puzzle.Theme}} і пераключыць {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} і {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} ці {{label:Training.Reply.Slow}}) вызначае, колькі Studio чакае пасля вашага ходу, перш чым згуляць адказ саперніка. Гэта тая ж налада, што і ва ўкладцы эндшпіляў.
 - Выдаліце выбраную базу задач кнопкай {{label:Puzzle.DeleteDatabase}}.
+- З падключэннем да ШІ ваш асабісты трэнер можа прачытаць першы вынік кожнай задачы: вашы хады, падказку або паказанае рашэнне і час.
 
 **{{label:Puzzle.Source.Lessons}}** трэніруе ўрокі з вашага нататніка, якія маюць пазіцыю, як карткі:
 - Дошка паказвае толькі пазіцыю і чаргу ходу; назва ўрока схавана, пакуль вы яго не адкрыеце.

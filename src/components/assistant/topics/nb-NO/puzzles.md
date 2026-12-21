@@ -2,7 +2,7 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Sou
 - Klikk {{label:SideBar.Settings}} (tannhjulikonet) for å angi {{label:Puzzle.RatingRange}}, filtrere etter {{label:Puzzle.Theme}} og slå av/på {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} og {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} eller {{label:Training.Reply.Slow}}) bestemmer hvor lenge Studio venter etter trekket ditt før det spiller motstanderens svar. Det er den samme innstillingen som i sluttspillfanen.
 - Fjern den valgte oppgavedatabasen med {{label:Puzzle.DeleteDatabase}}.
+- Med en KI-tilkobling kan den personlige treneren din lese det første resultatet av hver oppgave: trekkene du spilte, et hint eller den viste løsningen, og tiden.
 
 **{{label:Puzzle.Source.Lessons}}** trener leksjonene i notatboken din som har en stilling, som kort:
 - Brettet viser bare stillingen og hvem som er i trekket; tittelen på leksjonen er skjult til du viser den.

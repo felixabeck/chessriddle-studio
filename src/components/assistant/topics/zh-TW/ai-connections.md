@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 與 AI 連線
 summary: 連線 AI 供應商或本機模型，以啟用分析棋盤上的 Coach 與 Assistant。
-source: 5ffe95a2b1c943f2
+source: fb010a5014ccbd46
 ---
 
 AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
@@ -36,4 +36,5 @@ AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[setting
 - 您可以向教練詢問自己下過的對局，例如最近的對局、與某人的對局、某個開局或某段時間的對局：它會在您的已覆盤對局中查找，並讀取問題需要的對局，包括您的註解、覆盤和對局筆記。工作時，它會顯示何時在瀏覽您的對局以及正在讀取哪盤對局。只有已覆盤對局才能被找到：足夠長、不過長並且在覆盤時間範圍內的對局。教練在回答中提到您的某盤對局時，旁邊的按鈕會打開這盤對局及其覆盤。
 - 如果您的某盤對局還沒有覆盤，教練可以告訴您原因，您也可以請教練安排覆盤：一次最多 20 盤，也包括 12 個月以前的對局，關閉自動覆盤時同樣可以。您的引擎會在這台電腦的背景覆盤它們，並排在所有其他對局之前。稍後再問教練，就可以一起看結果。只有您自己下過的對局才能這樣覆盤。
 - 教練把它對你的記憶保存在 [[page:coach]] → {{label:Coach.Section.Profile}}（{{label:Coach.Profile.Title}}）中：你的個人資料和{{label:Coach.Profile.CoachNotesTitle}}，它會主動保持更新，並在每次提問時讀取。你的西洋棋經歷也在那裡；教練會在問題需要時讀取它。當你要求時，或在你們討論之後，教練也會修改你自己的筆記本條目，並標記為「{{label:Coach.Notebook.Badge.ChangedByCoach}}」，它還會用你傳給它的文字建立訓練資料。在回答下方或{{label:Coach.Profile.CoachNotesTitle}}下方點擊{{label:Coach.Notebook.Changes.Action.Undo}}即可復原變更。在 [[page:coach]] → {{label:Coach.Section.MyGames}} 的 {{label:Coach.WriteAccess.Title}} 中開啟 {{label:Coach.WriteAccess.GameNotes}} 時，它也會自行寫對局筆記：你寫的筆記它只做補充，你自己的文字只有在你同意後才會被取代。一則回答做了多處修改時，{{label:Coach.Notebook.Changes.Action.UndoAll}} 會一併復原。
+- 你能手動做的事，教練在你要求時都會做，你的要求就足夠了：關注中的原則、已封存的條目、錯誤類型、刪除筆記本條目、對局筆記和資料、你的對局資訊和新對局、開局庫中的新變例和新章節以及新的開局庫檔案、開啟對局、頁面或訓練器、開始練習，以及 Studio 的顯示、棋盤、聲音、記譜、練習和題目設定。它的變更可以復原，但新的開局庫檔案和設定除外，設定由你自己改回。它從不刪除檔案或資料庫，不改變你下過的著法，不向 Studio 之外傳送任何內容，不花錢，也不更改它自己的連線和開關。它會讀取你在開局庫練習、ChessRiddle Training、離線題目、殘局訓練器和座標訓練器中的練習紀錄。
 - 它只會提出訓練計畫建議；點擊回覆下方的 {{label:PersonalCoach.Proposal.Review}} 即可在 [[page:coach-training]] ({{label:Coach.Section.Training}}) 中開啟，並由您自己儲存。

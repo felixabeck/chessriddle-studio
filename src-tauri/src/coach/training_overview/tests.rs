@@ -13,8 +13,8 @@ use crate::coach::{
             changed, coordinates, estimate, finished_round, practice, puzzle, recorded, riddle,
             right, solved, store, too_short, tools,
         },
-        PracticeAttemptInput, PracticeAttemptNote, PracticeSessionStore, PracticeSessionTools,
-        MAX_ATTEMPTS_PER_SESSION,
+        PracticeAttemptInput, PracticeAttemptNote, PracticeSessionStart, PracticeSessionStore,
+        PracticeSessionTools, PracticeSurface, MAX_ATTEMPTS_PER_SESSION,
     },
 };
 
@@ -106,6 +106,24 @@ async fn a_period_is_added_up_over_its_sessions_beside_the_one_before() {
     )
     .await
     .unwrap();
+    // The offline puzzles and the endgame trainer count on their own (d-20261220-20).
+    for (surface, id, subject) in [
+        (
+            PracticeSurface::OfflinePuzzles,
+            "offline",
+            "Offline puzzles: Lichess",
+        ),
+        (PracticeSurface::Endgames, "endgames", "Endgame trainer"),
+    ] {
+        let start = PracticeSessionStart {
+            id: id.into(),
+            surface,
+            subject: subject.into(),
+        };
+        append_session(&store, start, vec![right(MONDAY + 4.0 * DAY)])
+            .await
+            .unwrap();
+    }
     let (text, tail) = page(&store, 0).await;
     assert_eq!(tail, None);
     for expected in [
@@ -117,6 +135,10 @@ async fn a_period_is_added_up_over_its_sessions_beside_the_one_before() {
         "Repertoire practice\n- This period: about 0 min in 1 sessions; 1 answered, 1 right, 0 \
          wrong.\n- Before: none.",
         "Coordinates rounds\n- This period: 30-second rounds of Find: 1, best score 21",
+        "Offline puzzles\n- This period: about 0 min in 1 sessions; 1 answered, 1 right, 0 \
+         wrong.\n- Before: none.",
+        "Endgame trainer\n- This period: about 0 min in 1 sessions; 1 answered, 1 right, 0 \
+         wrong.\n- Before: none.",
         "Puzzle type tactical\n- This period: 3 judged, 2 solved (67%), rating change -24 over 3 \
          rated ones. Puzzles: 1 right at the first submission, 1 right after one that was too \
          short; not right: 1 weak opponent defence; average puzzle rating 2010",

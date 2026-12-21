@@ -23,6 +23,7 @@ import {
 import { getNodeAtPath } from "@/utils/treeReducer";
 import { chooserArrows, continuationBrushes } from "@/components/boards/continuationArrows";
 import { useVariationChooser } from "@/components/common/TreeStateContext";
+import type { PuzzleEnd } from "@/state/offlinePuzzleRecords";
 import PuzzleBoardSurface from "./PuzzleBoardSurface";
 import { TreeStateContext } from "../common/TreeStateContext";
 
@@ -41,6 +42,7 @@ function PuzzleBoard({
     completion: Completion,
     isCurrent?: () => boolean,
     refreshOwner?: () => void,
+    end?: PuzzleEnd,
   ) => Promise<boolean | void>;
   generatePuzzle: (db: PathRef, isCurrent?: () => boolean) => Promise<void>;
   db: PathRef | null;
@@ -163,7 +165,9 @@ function PuzzleBoard({
       };
       if (currentMove === puzzle.moves.length - 1 || newPos.isCheckmate()) {
         if (puzzle.completion !== "incorrect") {
-          const saved = await changeCompletion("correct", isCurrentAfterMove, refreshOwner);
+          const saved = await changeCompletion("correct", isCurrentAfterMove, refreshOwner, {
+            kind: "solved",
+          });
           if (saved === false) return;
           if (!isCurrentAfterMove()) return;
         }
@@ -185,9 +189,14 @@ function PuzzleBoard({
       let ownsAfterMove = captureOwner(state.root, state.position);
       const isCurrentAfterMove = () => ownsAfterMove();
       if (puzzle.completion === "incomplete") {
-        await changeCompletion("incorrect", isCurrentAfterMove, () => {
-          ownsAfterMove = captureOwner(store.getState().root, store.getState().position);
-        });
+        await changeCompletion(
+          "incorrect",
+          isCurrentAfterMove,
+          () => {
+            ownsAfterMove = captureOwner(store.getState().root, store.getState().position);
+          },
+          { kind: "wrongMove" },
+        );
         if (!isCurrentAfterMove()) return;
       }
     }

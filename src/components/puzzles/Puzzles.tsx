@@ -7,7 +7,7 @@ import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import type { PathRef, PuzzleDatabaseInfo } from "@/bindings";
+import type { PathRef, PracticeAttemptInput, PuzzleDatabaseInfo } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import {
@@ -23,6 +23,7 @@ import {
   tabsAtom,
   trackPuzzleTimeAtom,
 } from "@/state/atoms";
+import { getMainLine } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { makeMove as makeDraftMove, validateMoveSequence } from "@/state/store/tree";
 import {
@@ -56,6 +57,12 @@ import { createTab, runTabCreation, useTabActions } from "@/utils/tabs";
 import ChessRiddleTraining from "../chessriddle/ChessRiddleTraining";
 import { useTrainingSession } from "../chessriddle/useTrainingSession";
 import { chessRiddleTrainingSessions } from "@/state/chessRiddleTraining";
+import {
+  offlinePuzzleAttempt,
+  offlinePuzzleSessions,
+  offlinePuzzleSubject,
+  type PuzzleEnd,
+} from "@/state/offlinePuzzleRecords";
 import PuzzleSourceControl, { type PuzzleSource } from "./PuzzleSourceControl";
 import { playMoveSound } from "@/utils/moveSound";
 import {
@@ -123,9 +130,10 @@ function Puzzles({ id }: { id: string }) {
     if (sourceLocked || puzzleSource === source) return;
     const leaving = source;
     if (!updateTab(id, (previous) => ({ ...previous, puzzleSource }))) return;
-    // Leaving ChessRiddle Training ends the tab's run of attempts kept for the Coach; leaving
-    // lesson training ends its session.
+    // Leaving ChessRiddle Training ends the tab's run of attempts kept for the Coach, leaving the
+    // offline puzzles their practice session; leaving lesson training ends its session.
     if (leaving === "chessriddle") chessRiddleTrainingSessions.leave(id);
+    if (leaving === "offline") offlinePuzzleSessions.end(id);
     if (leaving === "lessons")
       leaveLessonTraining(id, () => getTab(id)?.puzzleSource !== "lessons");
   };
@@ -182,7 +190,7 @@ function OfflinePuzzles({ id, sourceControl }: { id: string; sourceControl: Reac
   }
   useEffect(restore, [store, id]);
   return ready ? (
-    <PuzzleSessionView sourceControl={sourceControl} />
+    <PuzzleSessionView tabId={id} sourceControl={sourceControl} />
   ) : sourceControl ? (
     <Portal target="#topRight">
       <Stack>
@@ -195,7 +203,7 @@ function OfflinePuzzles({ id, sourceControl }: { id: string; sourceControl: Reac
   );
 }
 
-function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
+function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceControl: ReactNode }) {
   const { t } = useTranslation();
   const commonErrorRef = useRef(t("Common.Error"));
   commonErrorRef.current = t("Common.Error");
@@ -214,6 +222,8 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
     attemptId: string | null;
     completion: Completion;
     timeSpent: number | undefined;
+    /** The Coach's record of this first result, stored once the result is saved. */
+    record?: { subject: string; attempt: PracticeAttemptInput };
   } | null>(null);
   const [completionRetry, setCompletionRetry] = useState<{
     attemptId: string | null;
@@ -555,6 +565,7 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
     completion: Completion,
     isCurrent: () => boolean = () => true,
     refreshOwner: () => void = () => {},
+    end?: PuzzleEnd,
   ) {
     if (!isCurrent()) return false;
     const attempt = store
@@ -563,13 +574,39 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
     const puzzle = attempt?.puzzle;
     if (!puzzle) return false;
     if (puzzle.completion !== "incomplete") return true;
-    if (firstResult.current?.attemptId !== attemptId)
-      firstResult.current = {
-        attemptId,
-        completion,
-        timeSpent: selectedTimer ? timerElapsed(selectedTimer) : puzzle.timeSpent,
-      };
+    if (firstResult.current?.attemptId !== attemptId) {
+      const timeSpent = selectedTimer ? timerElapsed(selectedTimer) : puzzle.timeSpent;
+      firstResult.current = { attemptId, completion, timeSpent };
+      // The first result is the Coach's too: one stored attempt per puzzle (d-20261220-20), with
+      // the moves on the board now, whatever the cursor shows.
+      const { root } = store.getState();
+      if (end) {
+        const database = attempt.database
+          ? puzzleDbs.find(
+              (candidate) => capabilityKey(candidate.path) === capabilityKey(attempt.database!),
+            )?.title
+          : undefined;
+        const record = offlinePuzzleAttempt(
+          puzzle,
+          end,
+          getMainLine(root).slice(1),
+          timeSpent,
+          Date.now(),
+        );
+        if (record)
+          firstResult.current.record = {
+            subject: offlinePuzzleSubject(database),
+            attempt: record,
+          };
+      }
+    }
     const first = firstResult.current;
+    // The Coach's record is stored only with the result Studio saved, and once.
+    const storeRecord = () => {
+      if (!first.record) return;
+      offlinePuzzleSessions.append(tabId, first.record.subject, first.record.attempt);
+      first.record = undefined;
+    };
     function queueRetry(save: () => boolean | Promise<boolean>, owns = isCurrent) {
       setCompletionRetry({
         attemptId,
@@ -611,14 +648,21 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
     } catch (error) {
       // Installation can throw from a subscriber after the complete candidate was saved.
       refreshOwner();
+      // Saved when the attempt is still there with its result.
+      const result = store
+        .getState()
+        .puzzleSession?.attempts.find((candidate) => candidate.attemptId === attemptId)
+        ?.puzzle.completion;
+      if (result !== undefined && result !== "incomplete") storeRecord();
       if (mounted.current && isCurrent()) notifyUnlessCancelled(commonErrorRef.current, error);
       return false;
     }
     if (!saved.success) {
-      queueRetry(() => changeCompletion(completion, isCurrent, refreshOwner));
+      queueRetry(() => changeCompletion(completion, isCurrent, refreshOwner, end));
       return false;
     }
     setCompletionRetry(null);
+    storeRecord();
     ownsSession = store.getState().capturePuzzleSessionOwner();
     refreshOwner();
     clearTimer(timer);
@@ -695,6 +739,9 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
   );
   const [, setTick] = useState(0);
   resetWorkspaceRef.current = () => {
+    // The workspace changed or the database is gone already: its practice session ends whether or
+    // not the board can be cleared.
+    offlinePuzzleSessions.end(tabId);
     if (
       !transition((draft) =>
         Object.assign(draft, defaultTree(), { puzzleSession: emptyPuzzleSession() }),
@@ -901,6 +948,8 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
             puzzleDbs={puzzleDbs}
             selectedDb={effectiveSelectedDb}
             onSelectDb={(database) => {
+              // Another database is another practice session.
+              offlinePuzzleSessions.end(tabId);
               requestGeneration.current++;
               puzzleRequest.current?.abort();
               setSelectedDb(database);
@@ -987,6 +1036,7 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
                     ).success
                   )
                     return;
+                  offlinePuzzleSessions.end(tabId);
                   requestGeneration.current++;
                   puzzleRequest.current?.abort();
                   solutionAbortRef.current?.abort();
@@ -1031,7 +1081,7 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
                 const nextMove = getPuzzleProgress(curPuzzle, state.root, state.position).nextMove;
                 if (!nextMove) return;
                 if (curPuzzle.completion === "incomplete") {
-                  void changeCompletion("incorrect");
+                  void changeCompletion("incorrect", undefined, undefined, { kind: "hint" });
                   if (
                     store
                       .getState()
@@ -1108,11 +1158,16 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
                   )
                     return;
                   if (curPuzzle.completion === "incomplete") {
-                    void changeCompletion("incorrect", isCurrent, () => {
-                      ownsSession = store.getState().capturePuzzleSessionOwner();
-                      ownsPosition = captureTreePositionOwner(store);
-                      state = store.getState();
-                    });
+                    void changeCompletion(
+                      "incorrect",
+                      isCurrent,
+                      () => {
+                        ownsSession = store.getState().capturePuzzleSessionOwner();
+                        ownsPosition = captureTreePositionOwner(store);
+                        state = store.getState();
+                      },
+                      { kind: "solution" },
+                    );
                     if (
                       store
                         .getState()

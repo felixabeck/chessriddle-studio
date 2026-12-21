@@ -7,8 +7,10 @@ import type {
     EndgameJudgement,
     EndgameSelection,
 } from "@/bindings";
+import { disposeTabAtoms } from "./atoms/tabFamilies";
 import {
     createEndgameSessions,
+    endgameSessions,
     effectiveSelection,
     endgameSelectionSchema,
     initialSession,
@@ -21,6 +23,27 @@ import {
     type ReplyTiming,
     type StoredEndgameSelection,
 } from "./endgameTraining";
+
+// A test that keeps the default records writes to no native store.
+const recorder = vi.hoisted(() => ({
+    append: vi.fn(async (_start: { id: string }, _attempt: unknown) => null),
+    end: vi.fn(),
+}));
+vi.mock("@/utils/coach/practiceSessionRecorder", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    practiceSessionRecorder: recorder,
+}));
+
+// The trainer Studio runs asks these natively.
+const native = vi.hoisted(() => ({
+    endgameCatalog: vi.fn(),
+    endgameNextExercise: vi.fn(),
+    endgameJudgeMove: vi.fn(),
+}));
+vi.mock("@/platform/tauri", async (importOriginal) => {
+    const actual = await importOriginal<{ tauri: object }>();
+    return { ...actual, tauri: { ...actual.tauri, ...native } };
+});
 
 const PAWN_WIN = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
 
@@ -81,10 +104,15 @@ function api() {
     };
 }
 
-async function started(fake = api()) {
-    const sessions = createEndgameSessions(fake);
+/** The tab's practice session records, as the Coach's store receives them. */
+function fakeRecords() {
+    return { append: vi.fn(), end: vi.fn() };
+}
+
+async function started(fake = api(), records = fakeRecords()) {
+    const sessions = createEndgameSessions(fake, undefined, undefined, records);
     await sessions.next("tab", selection);
-    return { sessions, fake };
+    return { sessions, fake, records };
 }
 
 describe("endgame sessions", () => {
@@ -195,6 +223,111 @@ describe("endgame sessions", () => {
         });
     });
 
+    test("each exercise is stored for the Coach when solved or left unsolved, as the results count it", async () => {
+        const fake = api();
+        fake.endgameJudgeMove
+            .mockResolvedValueOnce({ kind: "secured", reason: "materialChanged", reply: "e8d7" })
+            .mockResolvedValueOnce({ kind: "thrown", reason: "winLost", correctMove: "e1d2" })
+            .mockResolvedValueOnce({ kind: "secured", reason: "checkmate", reply: null })
+            .mockResolvedValueOnce({ kind: "continue", reply: "e8d7" })
+            .mockResolvedValueOnce({ kind: "thrown", reason: "winLost", correctMove: "e1d2" })
+            .mockResolvedValueOnce({ kind: "secured", reason: "checkmate", reply: null })
+            .mockResolvedValueOnce({ kind: "continue", reply: "e8d7" });
+        const { sessions, records } = await started(fake);
+        const stored = (index: number) => records.append.mock.calls[index];
+        // Solved at the first try.
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(stored(0)).toEqual([
+            "tab",
+            "Endgame trainer",
+            expect.objectContaining({
+                exercise: "kingPawnKing, attacker, pawnWin, level 1",
+                fen: PAWN_WIN,
+                result: "right",
+                moves: ["Kd2"],
+                retries: 0,
+                hint: false,
+                solutionShown: false,
+            }),
+        ]);
+        // Solved after a take-back.
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        sessions.takeBack("tab");
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(stored(1)[2]).toMatchObject({ result: "right", moves: ["Kd2"], retries: 1 });
+        // Left after a move: not solved. A fresh position left without a move is not stored.
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        await sessions.next("tab", selection);
+        expect(stored(2)[2]).toMatchObject({ result: "wrong", moves: ["Kd2"] });
+        await sessions.next("tab", selection);
+        expect(records.append).toHaveBeenCalledTimes(3);
+        // Solved after a shown move: not solved, with the solution shown.
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        sessions.showMove("tab");
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(stored(3)[2]).toMatchObject({ result: "wrong", solutionShown: true });
+        expect(sessions.get("tab")?.results).toEqual({
+            firstTry: 1,
+            withTakeBacks: 1,
+            notSolved: 2,
+        });
+        // Closing the tab stores a started exercise as not solved and ends the tab's session.
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        sessions.remove("tab");
+        expect(stored(4)[2]).toMatchObject({ result: "wrong", moves: ["Kd2"] });
+        expect(records.end).toHaveBeenCalledWith("tab");
+    });
+
+    test("an exercise stores the time from its position shown to its end", async () => {
+        const fake = api();
+        fake.endgameJudgeMove.mockResolvedValueOnce({
+            kind: "secured",
+            reason: "checkmate",
+            reply: null,
+        });
+        let clock = 1_000;
+        const timing: ReplyTiming = { delay: () => 0, now: () => clock, wait: async () => {} };
+        const records = fakeRecords();
+        const sessions = createEndgameSessions(fake, timing, undefined, records);
+        await sessions.next("tab", selection);
+        clock += 4_200;
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(records.append.mock.calls[0][2]).toMatchObject({ responseMs: 4_200 });
+    });
+
+    test("Studio's trainer stores under the endgame trainer and its tab's close ends the session", async () => {
+        native.endgameNextExercise.mockResolvedValue(exercise);
+        native.endgameJudgeMove.mockResolvedValue({
+            kind: "secured",
+            reason: "checkmate",
+            reply: null,
+        });
+        recorder.append.mockClear();
+        recorder.end.mockClear();
+        await endgameSessions.next("closing", selection);
+        endgameSessions.play("closing", "e1d2");
+        await vi.waitFor(() => expect(endgameSessions.get("closing")?.phase).toBe("secured"));
+        expect(recorder.append).toHaveBeenCalledWith(
+            expect.objectContaining({ surface: "endgames", subject: "Endgame trainer" }),
+            expect.objectContaining({ result: "right", moves: ["Kd2"] }),
+        );
+        const id = recorder.append.mock.calls[0][0].id;
+        disposeTabAtoms("closing");
+        expect(endgameSessions.get("closing")).toBeUndefined();
+        expect(recorder.end).toHaveBeenCalledWith(id);
+    });
+
     test("show a correct move does nothing when the answer names no move", async () => {
         const fake = api();
         fake.endgameJudgeMove.mockResolvedValueOnce({
@@ -270,7 +403,7 @@ describe("endgame sessions", () => {
 
     test("a catalogue retry after a failed judgement leaves that failure and its take-back", async () => {
         const fake = api();
-        const sessions = createEndgameSessions(fake);
+        const sessions = createEndgameSessions(fake, undefined, undefined, fakeRecords());
         await sessions.loadCatalog("tab");
         await sessions.next("tab", selection);
         fake.endgameJudgeMove.mockRejectedValueOnce(new Error("probe failed"));
@@ -293,7 +426,7 @@ describe("endgame sessions", () => {
             kind: "tablesMissing",
             tableSet: "krpkr",
         });
-        const sessions = createEndgameSessions(fake);
+        const sessions = createEndgameSessions(fake, undefined, undefined, fakeRecords());
         await sessions.loadCatalog("tab");
         expect(fake.endgameCatalog).toHaveBeenCalledTimes(1);
         await sessions.next("tab", { ...selection, family: "rookPawnRook" });
@@ -332,7 +465,7 @@ describe("endgame sessions", () => {
         const rookSelection: EndgameSelection = { ...selection, family: "rookPawnRook" };
         const fake = api();
         fake.endgameCatalog.mockResolvedValue(withRook("ready"));
-        const sessions = createEndgameSessions(fake);
+        const sessions = createEndgameSessions(fake, undefined, undefined, fakeRecords());
 
         // A tab closed during the download is not brought back.
         await sessions.afterInstall("closed", "rookPawnRook", () => rookSelection);
@@ -388,7 +521,7 @@ describe("endgame sessions", () => {
         const fake = api();
         fake.endgameCatalog.mockRejectedValueOnce(new Error("no"));
         fake.endgameNextExercise.mockRejectedValueOnce(new Error("no"));
-        const sessions = createEndgameSessions(fake);
+        const sessions = createEndgameSessions(fake, undefined, undefined, fakeRecords());
         await sessions.loadCatalog("tab");
         expect(sessions.get("tab")?.catalogFailure).toBe("unexpected");
         // The catalogue never touches the exercise: its phase and failure stay as they were.
@@ -638,7 +771,7 @@ describe("selection changes", () => {
 
     test("an opened tab sets up its first position once, and only when the tables are here", async () => {
         const fake = api();
-        const sessions = createEndgameSessions(fake);
+        const sessions = createEndgameSessions(fake, undefined, undefined, fakeRecords());
         // A tab whose session does not exist yet, or was closed, asks for nothing.
         await sessions.open("tab", selection, true);
         expect(fake.endgameNextExercise).not.toHaveBeenCalled();
@@ -662,7 +795,7 @@ describe("selection changes", () => {
     test("an opened tab whose first request failed waits for the retry", async () => {
         const fake = api();
         fake.endgameNextExercise.mockRejectedValueOnce(new Error("tables broke"));
-        const sessions = createEndgameSessions(fake);
+        const sessions = createEndgameSessions(fake, undefined, undefined, fakeRecords());
         await sessions.loadCatalog("tab");
         await sessions.open("tab", selection, true);
         expect(sessions.get("tab")?.phase).toBe("failed");
@@ -740,7 +873,7 @@ describe("selection changes", () => {
     test("the requested selection is kept for the exercise and its retry", async () => {
         const fake = api();
         fake.endgameNextExercise.mockRejectedValueOnce(new Error("boom"));
-        const sessions = createEndgameSessions(fake);
+        const sessions = createEndgameSessions(fake, undefined, undefined, fakeRecords());
         const hard = { ...selection, level: 2 };
         await sessions.next("tab", hard);
         expect(sessions.get("tab")).toMatchObject({ phase: "failed", requested: hard });

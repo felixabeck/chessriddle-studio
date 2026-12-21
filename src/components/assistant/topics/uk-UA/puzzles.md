@@ -2,7 +2,7 @@
 id: puzzles
 title: Задачі та тактичне тренування
 summary: Розв’язуйте тактичні задачі за допомогою онлайн-тренування ChessRiddle або офлайн-баз задач.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Щоб почати розв’язувати задачі, відкрийте [[page:new-tab]] та натисніть {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ source: a5b1d8376f9aa35e
 - Натисніть {{label:SideBar.Settings}} (значок шестірні), щоб задати {{label:Puzzle.RatingRange}}, відфільтрувати за {{label:Puzzle.Theme}} і перемкнути {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} та {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} або {{label:Training.Reply.Slow}}) визначає, скільки Studio чекає після вашого ходу, перш ніж зіграти відповідь суперника. Це те саме налаштування, що й у вкладці ендшпілів.
 - Видалити вибрану базу задач можна за допомогою {{label:Puzzle.DeleteDatabase}}.
+- З підключенням до ШІ ваш особистий тренер може прочитати перший результат кожної задачі: ваші ходи, підказку або показаний розв'язок і час.
 
 **{{label:Puzzle.Source.Lessons}}** тренує уроки з вашого блокнота, що мають позицію, як картки:
 - Дошка показує лише позицію й чергу ходу; назва уроку прихована, доки ви його не відкриєте.

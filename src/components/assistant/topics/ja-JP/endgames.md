@@ -2,7 +2,7 @@
 id: endgames
 title: エンドゲームのトレーニング
 summary: 理論的なエンドゲームを Studio 相手に指します。Studio はすべての手をエンドゲームテーブルで確認します。
-source: 0deab09a9b66fc9c
+source: 5dccc0c9b8c936f4
 ---
 
 エンドゲームを練習するには、[[page:new-tab]] を開いて「{{label:Home.Card.Endgames.Title}}」をクリックします。1 種類を除くすべてのエンドゲームテーブルが Studio に入っているので、このタブはオフラインで動きます。「{{label:Endgames.Family.RookPawnRook}}」のテーブルは一度だけダウンロードします。
@@ -28,3 +28,5 @@ source: 0deab09a9b66fc9c
 局面は、結果が確実になると解けたことになります。攻める側は、チェックメイトしたとき、または駒の構成が変わっても勝ちが残るときです。守る側は、規則により引き分けになったとき、駒の構成が変わっても引き分けが残るとき、Studio にもう試す手段がないとき、または 40 手守り切ったときです。「{{label:Endgames.NextPosition}}」で次の局面に進み、「{{label:Endgames.Analyse}}」で手順を分析盤に開きます。
 
 上部の数字は、このセッションの結果を示します: {{label:Endgames.Results.FirstTry}}、{{label:Endgames.Results.WithTakeBacks}}、{{label:Endgames.Results.NotSolved}}。
+
+AI 接続があれば、パーソナルコーチは各局面の結果を読めます：指した手、待った、表示した手。

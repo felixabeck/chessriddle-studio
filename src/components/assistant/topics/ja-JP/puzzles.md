@@ -2,7 +2,7 @@
 id: puzzles
 title: パズルとタクティクスのトレーニング
 summary: ChessRiddle のオンライントレーニングまたはオフラインのパズルデータベースでタクティクスを解きます。
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 パズルを始めるには、[[page:new-tab]] を開いて「{{label:Home.Card.Puzzle.Title}}」をクリックします。
@@ -31,6 +31,7 @@ ChessRiddle のトレーニングが使えるときは、パズルパネル上�
 - 「{{label:SideBar.Settings}}」（歯車のアイコン）をクリックすると、「{{label:Puzzle.RatingRange}}」を設定し、「{{label:Puzzle.Theme}}」で絞り込み、「{{label:Puzzle.Progressive}}」「{{label:Puzzle.HideRating}}」「{{label:Puzzle.JumpToNextPuzzleImmediately}}」「{{label:Puzzle.TrackPuzzleTime}}」を切り替えられます。
 - 「{{label:Training.ReplyLabel}}」（{{label:Training.Reply.Instant}}、{{label:Training.Reply.Normal}}、{{label:Training.Reply.Slow}}）は、手を指した後、Studio が相手の応手を指すまでの待ち時間を決めます。「エンドゲーム」タブと同じ設定です。
 - 選んだパズルデータベースは「{{label:Puzzle.DeleteDatabase}}」で削除します。
+- AI 接続があれば、パーソナルコーチは各パズルの最初の結果を読めます：指した手、ヒントまたは表示した解答、そして時間。
 
 **{{label:Puzzle.Source.Lessons}}** では、ノートのうち局面のあるレッスンを、フラッシュカードのように練習します。
 - 盤には局面と手番だけが表示されます。レッスンのタイトルは、答えを見るまで隠れています。

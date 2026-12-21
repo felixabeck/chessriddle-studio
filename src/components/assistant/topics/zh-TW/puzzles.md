@@ -2,7 +2,7 @@
 id: puzzles
 title: 戰術謎題與訓練
 summary: 透過 ChessRiddle 線上訓練或離線謎題資料庫進行戰術練習。
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 若要開始解題，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Puzzle.Title}}。
@@ -31,6 +31,7 @@ source: a5b1d8376f9aa35e
 - 點擊 {{label:SideBar.Settings}}（齒輪圖示）設定 {{label:Puzzle.RatingRange}}、依 {{label:Puzzle.Theme}} 篩選，並切換 {{label:Puzzle.Progressive}}、{{label:Puzzle.HideRating}}、{{label:Puzzle.JumpToNextPuzzleImmediately}} 與 {{label:Puzzle.TrackPuzzleTime}}。
 - {{label:Training.ReplyLabel}}（{{label:Training.Reply.Instant}}、{{label:Training.Reply.Normal}}或{{label:Training.Reply.Slow}}）決定你走棋後 Studio 等多久再走出對手的應著。它與殘局分頁中的設定相同。
 - 使用 {{label:Puzzle.DeleteDatabase}} 移除所選的謎題資料庫。
+- 有了 AI 連線，你的個人教練可以讀取每道題的第一次結果：你走的著法、提示或顯示的解答，以及用時。
 
 **{{label:Puzzle.Source.Lessons}}** 會像卡片一樣訓練你筆記本中帶有局面的課程：
 - 棋盤只顯示局面和輪到哪方走；課程標題在你揭曉之前保持隱藏。

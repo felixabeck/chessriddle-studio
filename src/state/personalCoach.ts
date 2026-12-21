@@ -46,7 +46,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * `-v22` of the training sessions, whose notice names their plan, results and rating changes,
  * `-v23` of the account's puzzles, whose notice names the attempts made outside this Studio,
  * `-v24` of the drawings, whose notice names the arrows and marked squares of games and repertoire,
- * and `-v25` of the Arenas, whose notice names rated Duels and finished Arenas.
+ * `-v25` of the Arenas, whose notice names rated Duels and finished Arenas,
+ * and `-v26` of full access (d-20261220-20), whose notice names the offline puzzles and the endgame
+ * trainer among the practice sessions and Studio's settings.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -94,6 +96,8 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v24",
     // Rated Duels by name, and the answers in finished Arenas.
     "personal-coach-notice-accepted-v25",
+    // Full access: offline puzzles and endgames among the practice sessions, Studio's settings.
+    "personal-coach-notice-accepted-v26",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

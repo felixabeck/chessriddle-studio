@@ -18,8 +18,32 @@ export const runSessionId = (run: number) => `run-${run}`;
 
 /** The most moves one stored attempt keeps (`MAX_MOVES_PLAYED` in `practice_sessions.rs`). */
 export const MAX_RECORDED_MOVES = 10;
+/** The longest time one stored attempt names: a day. */
+export const MAX_RECORDED_MS = 86_400_000;
 /** The most plies of a shown line one stored attempt keeps (`MAX_SHOWN_PLIES` natively). */
 export const MAX_RECORDED_SHOWN_PLIES = 40;
+
+/** The longest subject the store takes, in UTF-8 bytes (`MAX_SUBJECT_BYTES` natively). */
+export const MAX_RECORDED_SUBJECT_BYTES = 300;
+
+/**
+ * A session's subject as the store takes it: control characters, which a file name may hold,
+ * become spaces, and a long one is cut between two characters; one with nothing left reads
+ * "Practice session", as the store takes no blank subject. A subject is a name the Coach reads, never
+ * a key.
+ */
+export function storedSubject(subject: string): string {
+    const encoder = new TextEncoder();
+    let out = "";
+    let bytes = 0;
+    for (const char of subject.replace(/\p{Cc}/gu, " ")) {
+        const size = encoder.encode(char).length;
+        if (bytes + size > MAX_RECORDED_SUBJECT_BYTES) break;
+        out += char;
+        bytes += size;
+    }
+    return out.trim() || "Practice session";
+}
 
 /** Settled sessions whose outcome stays readable after their end. */
 export const KEPT_PRACTICE_SESSION_OUTCOMES = 50;
@@ -39,8 +63,8 @@ type Entry = {
 };
 
 /**
- * The only writer of practice session records, shared by repertoire Practice and ChessRiddle
- * Training. Writes of one session run in the order they were queued, whichever tab queued them
+ * The only writer of practice session records, shared by every trainer that keeps them: repertoire
+ * Practice, ChessRiddle Training, coordinates, the offline puzzles and the endgame trainer. Writes of one session run in the order they were queued, whichever tab queued them
  * (a timed run's segments live in several tabs), so an end always follows the appends queued
  * before it. Practice never waits for a write and never stops because one failed; a failure is
  * logged once per session. After a session's end its chain is released and its outcome stays
@@ -57,7 +81,7 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
         let entry = live.get(start.id);
         if (!entry) {
             entry = {
-                start,
+                start: { ...start, subject: storedSubject(start.subject) },
                 chain: Promise.resolve(),
                 outcome: kept.get(start.id) ?? { stored: 0, cut: false, failed: false },
                 logged: false,

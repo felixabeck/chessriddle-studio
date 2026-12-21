@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles y entrenamiento táctico
 summary: Resuelve táctica con el entrenamiento en línea de ChessRiddle o con bases de datos de puzles sin conexión.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Para empezar a resolver puzles, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ Cuando el entrenamiento de ChessRiddle esté disponible, puedes cambiar entre {{
 - Haz clic en {{label:SideBar.Settings}} (el icono del engranaje) para definir {{label:Puzzle.RatingRange}}, filtrar por {{label:Puzzle.Theme}} y activar o desactivar {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} y {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} o {{label:Training.Reply.Slow}}) define cuánto espera Studio después de tu jugada antes de jugar la respuesta del rival. Es el mismo ajuste que en la pestaña de finales.
 - Elimina la base de datos de puzles seleccionada con {{label:Puzzle.DeleteDatabase}}.
+- Con una conexión de IA, tu Coach personal puede leer el primer resultado de cada problema: las jugadas que hiciste, una pista o la solución mostrada, y el tiempo.
 
 **{{label:Puzzle.Source.Lessons}}** entrena como tarjetas las lecciones de tu cuaderno que tienen posición:
 - El tablero muestra solo la posición y el bando que mueve; el título de la lección queda oculto hasta que la revelas.

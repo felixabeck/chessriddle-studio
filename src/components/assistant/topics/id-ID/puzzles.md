@@ -2,7 +2,7 @@
 id: puzzles
 title: Teka-teki dan latihan taktik
 summary: Selesaikan taktik dengan latihan daring ChessRiddle atau basis data teka-teki luring.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 Untuk mulai menyelesaikan teka-teki, buka [[page:new-tab]] dan klik {{label:Home.Card.Puzzle.Title}}.
@@ -31,6 +31,7 @@ Jika latihan ChessRiddle tersedia, Anda dapat beralih antara {{label:Puzzle.Sour
 - Klik {{label:SideBar.Settings}} (ikon roda gigi) untuk menetapkan {{label:Puzzle.RatingRange}}, memfilter menurut {{label:Puzzle.Theme}}, dan mengaktifkan atau menonaktifkan {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}}, dan {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}}, atau {{label:Training.Reply.Slow}}) menentukan berapa lama Studio menunggu setelah langkah Anda sebelum memainkan balasan lawan. Pengaturan ini sama dengan yang ada di tab Akhir permainan.
 - Hapus basis data teka-teki yang dipilih dengan {{label:Puzzle.DeleteDatabase}}.
+- Dengan koneksi AI, Pelatih pribadi Anda dapat membaca hasil pertama setiap teka-teki: langkah yang Anda mainkan, petunjuk atau solusi yang ditampilkan, dan waktunya.
 
 **{{label:Puzzle.Source.Lessons}}** melatih pelajaran di buku catatan Anda yang memiliki posisi, seperti kartu hafalan:
 - Papan hanya menunjukkan posisi dan pihak yang melangkah; judul pelajaran tetap tersembunyi sampai Anda menampilkannya.

@@ -174,7 +174,7 @@ test("second-window: the Coach moves there from its dock and stays with and with
     ]);
     const answer = "Your last games show that you lose most points in rook endgames.";
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v25", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v26", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),

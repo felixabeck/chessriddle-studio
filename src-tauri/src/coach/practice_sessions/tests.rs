@@ -1483,3 +1483,70 @@ async fn announced_moves_are_kept_when_they_lead_to_the_puzzle() {
         );
     }
 }
+
+#[test]
+fn every_surface_is_stored_and_read_back_by_its_key() {
+    for surface in [
+        PracticeSurface::Practice,
+        PracticeSurface::Chessriddle,
+        PracticeSurface::Coordinates,
+        PracticeSurface::OfflinePuzzles,
+        PracticeSurface::Endgames,
+    ] {
+        assert_eq!(PracticeSurface::from_key(surface.key()), Some(surface));
+        // A surface the list query leaves out would be stored and never read.
+        assert!(
+            KNOWN_SURFACE.contains(&format!("'{}'", surface.key())),
+            "{surface:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_offline_puzzle_and_an_endgame_read_back_with_their_exercise() {
+    let (store, _dir) = store();
+    let cancel = CancellationToken::new();
+    for (id, surface, subject, exercise, label) in [
+        (
+            "o1",
+            PracticeSurface::OfflinePuzzles,
+            "Offline puzzles: Lichess",
+            "puzzle 42, rating 1512",
+            "offline puzzles",
+        ),
+        (
+            "e1",
+            PracticeSurface::Endgames,
+            "Endgame trainer",
+            "kingPawnKing, defender, opposition, level 2",
+            "endgame trainer",
+        ),
+    ] {
+        let start = PracticeSessionStart {
+            id: id.into(),
+            surface,
+            subject: subject.into(),
+        };
+        let attempt = PracticeAttemptInput {
+            exercise: exercise.into(),
+            ..right(T0)
+        };
+        append_session(&store, start, vec![attempt]).await.unwrap();
+        let (summary, attempts) = store
+            .read(id.into(), 0, 10, &cancel)
+            .await
+            .unwrap()
+            .unwrap();
+        let (text, _) = format_session(&summary, &attempts, 0, &|_| "T".into(), 10_000);
+        assert!(
+            text.starts_with(&format!("Session {id} ({label}): {subject}\n")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "1. [right] {exercise}; FEN {START}; expected e4; played e4"
+            )),
+            "{text}"
+        );
+    }
+}

@@ -1,6 +1,7 @@
 //! Practice session records (Coach full access, package C, f-20261212-03).
 //!
-//! Repertoire Practice, ChessRiddle Training and the coordinates trainer write one record per session into a store of its
+//! Repertoire Practice, ChessRiddle Training, the offline puzzles, the endgame trainer and the
+//! coordinates trainer write one record per session into a store of its
 //! own, `coach/practice-sessions.db3`, never into the notebook's file, so the notebook's daily and
 //! migration backups stay small (the precedent of `material-files.db3`). A session holds its
 //! surface, what was practised, its start, its last attempt and its end; an attempt holds the
@@ -116,6 +117,10 @@ pub(crate) enum PracticeSurface {
     Chessriddle,
     /// The coordinates trainer.
     Coordinates,
+    /// The offline puzzle databases of the Puzzles tab (d-20261220-20).
+    OfflinePuzzles,
+    /// The endgame trainer (d-20261220-20).
+    Endgames,
 }
 
 impl PracticeSurface {
@@ -124,6 +129,8 @@ impl PracticeSurface {
             Self::Practice => "practice",
             Self::Chessriddle => "chessriddle",
             Self::Coordinates => "coordinates",
+            Self::OfflinePuzzles => "offline_puzzles",
+            Self::Endgames => "endgames",
         }
     }
 
@@ -132,6 +139,8 @@ impl PracticeSurface {
             "practice" => Some(Self::Practice),
             "chessriddle" => Some(Self::Chessriddle),
             "coordinates" => Some(Self::Coordinates),
+            "offline_puzzles" => Some(Self::OfflinePuzzles),
+            "endgames" => Some(Self::Endgames),
             _ => None,
         }
     }
@@ -141,6 +150,8 @@ impl PracticeSurface {
             Self::Practice => "repertoire practice",
             Self::Chessriddle => "ChessRiddle Training",
             Self::Coordinates => "coordinates trainer",
+            Self::OfflinePuzzles => "offline puzzles",
+            Self::Endgames => "endgame trainer",
         }
     }
 }
@@ -770,7 +781,8 @@ impl StoreDomainError for PracticeStoreError {
 }
 
 /// The surfaces this version knows, for the rows of `PracticeSessions s` it lists and counts.
-const KNOWN_SURFACE: &str = "s.Surface IN ('practice', 'chessriddle', 'coordinates')";
+const KNOWN_SURFACE: &str =
+    "s.Surface IN ('practice', 'chessriddle', 'coordinates', 'offline_puzzles', 'endgames')";
 
 /// The time from the answer before to the answer of `PracticeAttempts a`, or the response time of a
 /// session's first one, as far as it counts as spent on the session.
@@ -1535,8 +1547,13 @@ fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> String {
         };
     }
     let mut line = format!("{}. [{}]", attempt.number, attempt.result.key());
-    if surface == PracticeSurface::Chessriddle {
-        line.push_str(&format!(" puzzle {},", attempt.exercise));
+    match surface {
+        PracticeSurface::Chessriddle => line.push_str(&format!(" puzzle {},", attempt.exercise)),
+        // The offline puzzle's number and rating; the endgame's kind, side, technique and level.
+        PracticeSurface::OfflinePuzzles | PracticeSurface::Endgames => {
+            line.push_str(&format!(" {};", attempt.exercise));
+        }
+        PracticeSurface::Practice | PracticeSurface::Coordinates => {}
     }
     if let Some(puzzle) = &attempt.puzzle {
         puzzle_line(&mut line, attempt, puzzle);
@@ -1829,7 +1846,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     vec![training_overview::tool_spec(), account_training::tool_spec(), ToolSpec {
         name: PRACTICE_SESSIONS,
         description: "The player's practice sessions in Studio, from repertoire Practice, \
-                      ChessRiddle Training and the coordinates trainer. Without session: the sessions with their counts and, \
+                      ChessRiddle Training, the offline puzzles, the endgame trainer and the \
+                      coordinates trainer. Without session: the sessions with their counts and, \
                       for puzzles, their totals by the reason they failed for, newest first, 20 \
                       at a time. With session: that session in full, attempt by attempt — the \
                       position, the expected answer, the moves played, retries, hint and \

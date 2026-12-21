@@ -2,7 +2,7 @@
 id: puzzles
 title: 퍼즐과 전술 훈련
 summary: ChessRiddle 온라인 훈련 또는 오프라인 퍼즐 데이터베이스로 전술 문제 풀기.
-source: a5b1d8376f9aa35e
+source: 70dd32fc0eae4d99
 ---
 
 퍼즐을 풀려면 [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을(를) 클릭하세요.
@@ -31,6 +31,7 @@ ChessRiddle 훈련을 사용할 수 있을 때는 퍼즐 패널 상단의 소스
 - {{label:SideBar.Settings}}(톱니바퀴 아이콘)를 클릭해 {{label:Puzzle.RatingRange}} 설정, {{label:Puzzle.Theme}}별 필터링 및 {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}}, {{label:Puzzle.TrackPuzzleTime}} 옵션을 켜거나 끌 수 있습니다.
 - {{label:Training.ReplyLabel}}({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}}, {{label:Training.Reply.Slow}})은 내가 수를 둔 뒤 Studio가 상대의 응수를 두기까지 기다리는 시간을 정합니다. 엔드게임 탭과 같은 설정입니다.
 - 선택한 퍼즐 데이터베이스를 제거하려면 {{label:Puzzle.DeleteDatabase}}을(를) 사용하세요.
+- AI 연결이 있으면 개인 코치가 각 퍼즐의 첫 결과를 읽을 수 있습니다: 둔 수, 힌트 또는 표시된 해답, 그리고 시간.
 
 **{{label:Puzzle.Source.Lessons}}**는 노트북에서 포지션이 있는 레슨을 플래시카드처럼 훈련합니다:
 - 보드에는 포지션과 둘 차례만 보이며, 레슨 제목은 공개할 때까지 숨겨집니다.

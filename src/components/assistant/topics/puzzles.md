@@ -30,6 +30,7 @@ When ChessRiddle training is available, you can switch between {{label:Puzzle.So
 - Click {{label:SideBar.Settings}} (the gear icon) to set {{label:Puzzle.RatingRange}}, filter by {{label:Puzzle.Theme}}, and toggle {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}}, and {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} or {{label:Training.Reply.Slow}}) sets how long Studio waits after your move before it plays the opponent's reply. It is the same setting as in the Endgames tab.
 - Remove the selected puzzle database with {{label:Puzzle.DeleteDatabase}}.
+- With an AI connection, your personal Coach can read the first result of each puzzle: the moves you played, a hint or the shown solution, and the time.
 
 **{{label:Puzzle.Source.Lessons}}** trains the lessons of your notebook that have a position, like flashcards:
 - The board shows only the position and the side to move; the lesson's title stays hidden until you reveal it.

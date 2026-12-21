@@ -7,7 +7,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
 - Free puzzle databases, such as the Lichess puzzles. One download, then no account and no internet connection, and no daily limit.
 - The player plays the solution move by move and Studio answers. Filters for rating range and theme.
 - Good for many puzzles in a short time, pattern recognition and one chosen theme.
-- The player sees the results there; you, the Coach, cannot read them.
+- You, the Coach, can read every puzzle the player finished or gave up with `practice_sessions`: the position, the moves played, hint and solution use and the time; `training_overview` counts them.
 
 ### ChessRiddle
 - Puzzles from the website chessriddle.com. Needs an account there and an internet connection. A free account has a daily puzzle limit; the paid plan, Gold, has none.
@@ -43,7 +43,7 @@ The Training session tab (the "Training session" button at the top of the Puzzle
 - You, the Coach, can read its attempts with `practice_sessions`: one training session is one practice session with its puzzles and coordinates rounds in their order, also when it was paused. Once it is over you also see its plan, its results by part and the rating changes. The session's summary has the button "Feedback from the Coach". Puzzles of the session solved on the website or another computer count in the results but are not among its attempts; `training_overview` has them. Sessions from before this was kept have their coordinates rounds in a practice session of their own and no plan.
 
 ## Endgames
-The Endgames tab (New Tab, "Endgames"): theoretical endgames against Studio, checked move by move with endgame tables. Win as the attacker or hold the draw as the defender, in several levels. Free, without an account and offline after at most one download. The player sees the results there; you, the Coach, cannot read them.
+The Endgames tab (New Tab, "Endgames"): theoretical endgames against Studio, checked move by move with endgame tables. Win as the attacker or hold the draw as the defender, in several levels. Free, without an account and offline after at most one download. You, the Coach, can read every exercise with `practice_sessions`: the position, the moves the player played, take-backs and a shown move, and whether it was won or held; `training_overview` counts them.
 
 ## Coordinates
 The Coordinates tab (New Tab, "Coordinates"): learn the names of the squares. In Find the player clicks the square whose name is shown; in Name the player picks the name of a marked square. Rounds of 30 seconds or without a limit, from either side, with or without the board's coordinates and pieces. Free, offline and without an account; with a connected ChessRiddle account, 30-second rounds count for the personal record there. You, the Coach, can read every finished round with `practice_sessions`.

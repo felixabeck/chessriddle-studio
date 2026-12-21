@@ -6369,7 +6369,15 @@ export type PracticeSurface =
 /**
  * The coordinates trainer.
  */
-"coordinates"
+"coordinates" | 
+/**
+ * The offline puzzle databases of the Puzzles tab (d-20261220-20).
+ */
+"offlinePuzzles" | 
+/**
+ * The endgame trainer (d-20261220-20).
+ */
+"endgames"
 /**
  * What a ChessRiddle verdict returned, its moves in SAN.
  */

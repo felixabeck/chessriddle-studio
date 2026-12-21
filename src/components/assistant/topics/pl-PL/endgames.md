@@ -2,7 +2,7 @@
 id: endgames
 title: Trening końcówek
 summary: Graj teoretyczne końcówki przeciwko Studio, który sprawdza każdy ruch w tablicach końcówek.
-source: 0deab09a9b66fc9c
+source: 5dccc0c9b8c936f4
 ---
 
 Aby trenować końcówki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Endgames.Title}}. Studio zawiera tablice końcówek dla wszystkich końcówek poza jedną, więc karta działa bez internetu; tablice dla {{label:Endgames.Family.RookPawnRook}} pobierasz jednorazowo.
@@ -28,3 +28,5 @@ Jeśli ruch zaprzepaszcza wynik, gra od razu się zatrzymuje, a Studio podaje po
 Pozycja jest rozwiązana, gdy wynik jest pewny: dla atakującego przy macie albo gdy zmienia się materiał, a wygrana zostaje; dla broniącego się przy remisie na mocy przepisów, gdy zmienia się materiał, a remis zostaje, gdy Studio nie ma już jak cię sprawdzić, albo gdy utrzymasz remis przez 40 ruchów. Kliknij {{label:Endgames.NextPosition}}, aby przejść do następnej pozycji, lub {{label:Endgames.Analyse}}, aby otworzyć ruchy na tablicy analizy.
 
 Liczniki u góry pokazują wyniki tej sesji: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} i {{label:Endgames.Results.NotSolved}}.
+
+Z połączeniem AI twój osobisty trener może odczytać, jak poszła każda pozycja: zagrane ruchy, cofnięcia i pokazany ruch.

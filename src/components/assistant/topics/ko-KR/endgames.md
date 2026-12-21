@@ -2,7 +2,7 @@
 id: endgames
 title: 엔드게임 훈련
 summary: Studio를 상대로 이론 엔드게임을 두고, Studio가 모든 수를 엔드게임 테이블로 확인합니다.
-source: 0deab09a9b66fc9c
+source: 5dccc0c9b8c936f4
 ---
 
 엔드게임을 훈련하려면 [[page:new-tab]]을 열고 {{label:Home.Card.Endgames.Title}}을(를) 클릭하세요. Studio에는 한 가지를 제외한 모든 엔드게임의 테이블이 들어 있어 이 탭은 오프라인에서도 작동합니다. {{label:Endgames.Family.RookPawnRook}} 테이블은 한 번만 다운로드하면 됩니다.
@@ -28,3 +28,5 @@ source: 0deab09a9b66fc9c
 결과가 확실해지면 포지션이 해결됩니다. 공격자는 체크메이트했을 때나 기물 구성이 바뀌어도 승리가 유지될 때, 수비자는 규칙에 따른 무승부가 되었을 때, 기물 구성이 바뀌어도 무승부가 유지될 때, Studio가 더 이상 당신을 시험할 방법이 없을 때, 또는 당신이 40수 동안 지켜 냈을 때입니다. 다음 포지션은 {{label:Endgames.NextPosition}}을(를), 수를 분석 보드에서 열려면 {{label:Endgames.Analyse}}을(를) 클릭하세요.
 
 상단의 숫자는 이번 세션의 결과를 보여 줍니다: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}}, {{label:Endgames.Results.NotSolved}}.
+
+AI 연결이 있으면 개인 코치가 각 포지션이 어떻게 진행됐는지 읽을 수 있습니다: 둔 수, 무르기, 표시된 수.
