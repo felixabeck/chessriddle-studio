@@ -266,7 +266,7 @@ pub(super) async fn write_row_details(
             &expected_stamp,
             remove_orphans_and_refresh_derived_data,
             |db, existing| {
-                let ids = details_ids(db, &details)?;
+                let ids = details_ids(db, &details, &existing)?;
                 let headers = RowHeaders {
                     ids,
                     round: details.round,
@@ -288,6 +288,7 @@ pub(super) async fn write_row_details(
 fn details_ids(
     db: &mut SqliteConnection,
     details: &RowDetails,
+    existing: &Game,
 ) -> Result<(i32, i32, i32, i32), Error> {
     let kept = details.ids;
     for (name, id) in [
@@ -337,6 +338,7 @@ fn details_ids(
         details.event.as_deref().filter(|_| revived_event.is_none()),
         details.site.as_deref(),
         details.date.as_deref(),
+        Some(existing),
     )?;
     Ok((white, black, revived_event.unwrap_or(event), site))
 }

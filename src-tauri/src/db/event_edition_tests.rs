@@ -59,6 +59,16 @@ fn production_date_edit_moves_edition_and_removes_emptied_edition() {
         &token,
     )
     .unwrap();
+    // The 2024 edition the edited game joins; a game alone on its row would keep it.
+    insert_db_game_from_reader(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        pgn.replace("2023.01.01", "2024.06.01").as_bytes(),
+        &token,
+    )
+    .unwrap();
     let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
     let old_id = games::table
         .find(first.id)
@@ -86,7 +96,7 @@ fn production_date_edit_moves_edition_and_removes_emptied_edition() {
         .filter(events::name.eq("Annual"))
         .first::<Event>(&mut db)
         .unwrap();
-    assert_eq!((edition.year, edition.game_count), (2024, 1));
+    assert_eq!((edition.year, edition.game_count), (2024, 2));
     assert_eq!(
         games::table
             .find(first.id)
@@ -681,4 +691,119 @@ fn create_event_reuses_the_lowest_id_row_of_a_name_and_year() {
             .id,
         created.id
     );
+}
+
+/// Inserts `games` as (event, date, white) through the production insert, applies `edit` to the
+/// first game through the production rewrite, and returns the rows of every game before and
+/// after, with the database for further checks.
+fn edit_first_game(
+    games_to_insert: &[(&str, &str, &str)],
+    edit: (&str, &str, &str),
+) -> (Vec<Game>, Vec<Game>, SqliteConnection, tempfile::TempDir) {
+    let (dir, app, handle, path) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let token = CancellationToken::new();
+    let pgn = |(event, date, white): (&str, &str, &str)| {
+        format!(
+            "[Event \"{event}\"]\n[Date \"{date}\"]\n[White \"{white}\"]\n[Black \"X\"]\n\n1. e4 *"
+        )
+    };
+    let inserted: Vec<_> = games_to_insert
+        .iter()
+        .map(|game| {
+            insert_db_game_from_reader(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                &state.search_cache,
+                handle.clone(),
+                pgn(*game).as_bytes(),
+                &token,
+            )
+            .unwrap()
+        })
+        .collect();
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    let rows = |db: &mut SqliteConnection| -> Vec<Game> {
+        inserted
+            .iter()
+            .map(|game| games::table.find(game.id).first::<Game>(db).unwrap())
+            .collect()
+    };
+    let before = rows(&mut db);
+    write_db_game_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle,
+        inserted[0].id,
+        pgn(edit),
+        inserted[0].stamp.clone(),
+        &token,
+    )
+    .unwrap();
+    let after = rows(&mut db);
+    event_summary_tests::assert_event_summaries(&mut db);
+    (before, after, db, dir)
+}
+
+fn row_and_stamp(game: &Game) -> (i32, String) {
+    (game.event_id, queries::game_row_stamp(game))
+}
+
+#[test]
+fn production_event_edit_leaves_a_distant_edition_of_the_same_year_on_its_row() {
+    // f-20261220-08: the calendar-year lookup put A on B's row, and the regrouping then gave
+    // that row to A, the earlier edition, and moved B to a new row.
+    let (before, after, mut db, _dir) = edit_first_game(
+        &[("Other", "2025.01.02", "A"), ("Open", "2025.09.01", "B")],
+        ("Open", "2025.01.02", "A"),
+    );
+    assert_eq!(row_and_stamp(&after[1]), row_and_stamp(&before[1]));
+    let rows = edition_rows(&mut db, "Open");
+    assert_eq!(rows.len(), 2, "two editions of Open expected: {rows:?}");
+}
+
+#[test]
+fn production_date_edit_away_from_a_shared_row_leaves_the_other_game_on_it() {
+    // The row's stored bounds still hold A's old date: measured with it, 2025.01.01 lies 90
+    // days from the row, A stayed and took the row from C, 151 days away.
+    let (before, after, mut db, _dir) = edit_first_game(
+        &[("Open", "2025.04.01", "A"), ("Open", "2025.06.01", "C")],
+        ("Open", "2025.01.01", "A"),
+    );
+    assert_eq!(before[0].event_id, before[1].event_id);
+    assert_eq!(row_and_stamp(&after[1]), row_and_stamp(&before[1]));
+    assert_ne!(after[0].event_id, after[1].event_id);
+    assert_eq!(edition_rows(&mut db, "Open").len(), 2);
+}
+
+#[test]
+fn production_date_edit_of_a_sole_game_keeps_its_row() {
+    let (before, after, mut db, _dir) =
+        edit_first_game(&[("Open", "2025.01.02", "A")], ("Open", "2025.11.01", "A"));
+    assert_eq!(after[0].event_id, before[0].event_id);
+    assert_eq!(edition_rows(&mut db, "Open").len(), 1);
+}
+
+#[test]
+fn create_event_joins_the_closest_dated_row_within_the_gap() {
+    let mut db = memory_database();
+    db.batch_execute(
+        "INSERT INTO Events(ID,Name,Year,StartDate,EndDate,GameCount) VALUES
+         (10,'Open',2024,'2024.10.01','2024.12.20',5),
+         (11,'Open',2025,'2025.09.01','2025.09.01',1),
+         (12,'Open',2025,'2025.03.01','2025.03.05',1);",
+    )
+    .unwrap();
+    let id = |db: &mut SqliteConnection, date: &str| {
+        ops::create_event(db, "Open", Some(date)).unwrap().id
+    };
+    // A game of the same calendar year as row 11 but 242 days away joins the 2024 season.
+    assert_eq!(id(&mut db, "2025.01.02"), 10);
+    assert_eq!(id(&mut db, "2025.04.01"), 12);
+    assert_eq!(id(&mut db, "2025.08.20"), 11);
+    // Nothing within the gap: a new row, which a later undated-bounds lookup of that year reuses.
+    let created = id(&mut db, "2026.06.01");
+    assert!(created > 12);
+    assert_eq!(id(&mut db, "2026.11.30"), created);
 }

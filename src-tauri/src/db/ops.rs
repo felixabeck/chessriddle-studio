@@ -50,12 +50,15 @@ pub(super) const EVENT_YEAR_SQL: &str = "CASE
         THEN CAST(substr(g.Date, 1, 4) AS INTEGER)
     ELSE 0 END";
 
+/// The event row of a new game of `name` dated `date` (`event_editions::find_or_create_for_date`,
+/// which production writes call through `resolve_game_index_ids`).
+#[cfg(test)]
 pub fn create_event(
     conn: &mut SqliteConnection,
     name: &str,
     date: Option<&str>,
 ) -> Result<Event, diesel::result::Error> {
-    find_or_create_event_edition(conn, name, event_year(name, date))
+    super::event_editions::find_or_create_for_date(conn, name, date, None)
 }
 
 /// The lowest-ID row of `(name, year)`, inserted when there is none. Editions are

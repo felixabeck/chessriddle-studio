@@ -74,6 +74,119 @@ fn date_span(date: Option<&str>) -> DateSpan {
     }
 }
 
+/// The days a date span covers, `None` when undated.
+fn span_days(span: DateSpan) -> Option<(i64, i64)> {
+    match span {
+        DateSpan::Day { day, .. } => Some((day, day)),
+        DateSpan::Range { first, last, .. } => Some((first, last)),
+        DateSpan::Undated => None,
+    }
+}
+
+/// Days between two day ranges, 0 where they overlap.
+fn gap_days((first, last): (i64, i64), (other_first, other_last): (i64, i64)) -> i64 {
+    if last < other_first {
+        other_first - last
+    } else if first > other_last {
+        first - other_last
+    } else {
+        0
+    }
+}
+
+/// The days an event row's stored StartDate and EndDate cover, as the summary refresh after
+/// the row's last write left them; `None` for a row not refreshed yet or without known dates.
+fn row_days(event: &Event) -> Option<(i64, i64)> {
+    let (first, _) = span_days(date_span(event.start_date.as_deref()))?;
+    let (_, last) = span_days(date_span(event.end_date.as_deref()))?;
+    Some((first, last))
+}
+
+/// The days the games of event row `event_id` other than `game_id` cover, and whether there is
+/// any such game. A rewrite resolves its event before its own row changes, so the stored bounds
+/// of the row it sits on still count its old date.
+fn other_games_days(
+    conn: &mut SqliteConnection,
+    event_id: i32,
+    game_id: i32,
+) -> Result<(Option<(i64, i64)>, bool), diesel::result::Error> {
+    let dates = games::table
+        .filter(games::event_id.eq(event_id))
+        .filter(games::id.ne(game_id))
+        .select(games::date)
+        .distinct()
+        .load::<Option<String>>(conn)?;
+    let days = dates
+        .iter()
+        .filter_map(|date| span_days(date_span(date.as_deref())))
+        .reduce(|(first, last), (other_first, other_last)| {
+            (first.min(other_first), last.max(other_last))
+        });
+    Ok((days, !dates.is_empty()))
+}
+
+/// The provisional row of a game of `name` dated `date`; the post-write regrouping confirms or
+/// corrects it. `replacing` is the stored game a rewrite replaces, `None` for a new game.
+///
+/// A dated game joins the row whose date bounds lie closest within `EDITION_GAP_DAYS` (ties:
+/// more games, then the lower ID). It never joins a row whose other games lie further away: the
+/// regrouping would split that row and could give it to this game, moving the games that held
+/// it (f-20261220-08). Other rows' bounds are the stored ones, refreshed after every write; the
+/// rewritten game's own row is measured without the game. Without a close row the game keeps
+/// its own row when no other game holds it, else takes the lowest-ID row of the date's calendar
+/// year that no refresh has dated yet (an earlier game of the same import), else a new row.
+/// Undated games and the names that are never regrouped keep the calendar-year lookup.
+pub(super) fn find_or_create_for_date(
+    conn: &mut SqliteConnection,
+    name: &str,
+    date: Option<&str>,
+    replacing: Option<&Game>,
+) -> Result<Event, diesel::result::Error> {
+    let year = ops::event_year(name, date);
+    let days = span_days(date_span(date));
+    let (Some(days), false) = (days, matches!(name, "" | "Unknown")) else {
+        return ops::find_or_create_event_edition(conn, name, year);
+    };
+    let rows = events::table
+        .filter(events::name.eq(name))
+        .load::<Event>(conn)?;
+    let own = replacing.filter(|game| rows.iter().any(|row| row.id == game.event_id));
+    let own_row = match own {
+        Some(game) => Some((
+            game.event_id,
+            other_games_days(conn, game.event_id, game.id)?,
+        )),
+        None => None,
+    };
+    let row_bounds = |row: &Event| match own_row {
+        Some((id, (days, _))) if id == row.id => days,
+        _ => row_days(row),
+    };
+    let closest = rows
+        .iter()
+        .filter_map(|row| {
+            let gap = gap_days(days, row_bounds(row)?);
+            (gap <= EDITION_GAP_DAYS)
+                .then_some(((gap, std::cmp::Reverse(row.game_count), row.id), row))
+        })
+        .min_by_key(|(key, _)| *key)
+        .map(|(_, row)| row);
+    let free_own_row = own_row
+        .filter(|(_, (_, others))| !others)
+        .and_then(|(id, _)| rows.iter().find(|row| row.id == id));
+    let chosen = closest.or(free_own_row).or_else(|| {
+        rows.iter()
+            .filter(|row| row.year == year && row_days(row).is_none())
+            .min_by_key(|row| row.id)
+    });
+    if let Some(row) = chosen {
+        return Ok(row.clone());
+    }
+    diesel::insert_into(events::table)
+        .values(&NewEvent { name, year })
+        .get_result::<Event>(conn)
+}
+
 struct Edition {
     first: i64,
     last: i64,
@@ -127,15 +240,8 @@ fn partition(groups: &[(DateSpan, i64)]) -> (Vec<usize>, Vec<i32>) {
             .iter()
             .enumerate()
             .map(|(edition_index, edition)| {
-                let distance = if last < edition.first {
-                    edition.first - last
-                } else if first > edition.last {
-                    first - edition.last
-                } else {
-                    0
-                };
                 (
-                    distance,
+                    gap_days((first, last), (edition.first, edition.last)),
                     std::cmp::Reverse(edition.full_games),
                     edition.first,
                     edition_index,

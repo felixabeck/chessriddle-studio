@@ -628,6 +628,7 @@ fn resolve_game_index_ids(
     event_name: Option<&str>,
     site_name: Option<&str>,
     date: Option<&str>,
+    replacing: Option<&Game>,
 ) -> Result<(i32, i32, i32, i32), diesel::result::Error> {
     let white_id = if let Some(name) = database_index_name(white_name) {
         create_player(db, name)?.id
@@ -641,7 +642,7 @@ fn resolve_game_index_ids(
     };
 
     let event_id = if let Some(name) = database_index_name(event_name) {
-        create_event(db, name, date)?.id
+        event_editions::find_or_create_for_date(db, name, date, replacing)?.id
     } else {
         0
     };
@@ -656,9 +657,11 @@ fn resolve_game_index_ids(
 }
 
 impl TempGame {
+    /// The name ids of this game; `replacing` is the stored game a rewrite replaces.
     fn index_ids(
         &self,
         db: &mut SqliteConnection,
+        replacing: Option<&Game>,
     ) -> Result<(i32, i32, i32, i32), diesel::result::Error> {
         resolve_game_index_ids(
             db,
@@ -667,6 +670,7 @@ impl TempGame {
             self.event_name.as_deref(),
             self.site_name.as_deref(),
             self.date.as_deref(),
+            replacing,
         )
     }
 
@@ -681,7 +685,7 @@ impl TempGame {
         id: Option<i32>,
     ) -> Result<i32, diesel::result::Error> {
         let pawn_home = get_pawn_home(self.position.board());
-        let (white_id, black_id, event_id, site_id) = self.index_ids(db)?;
+        let (white_id, black_id, event_id, site_id) = self.index_ids(db, None)?;
 
         let ply_count = iter_mainline_move_bytes(&self.moves).count() as i32;
         let minimum_material = self.material_count.minimum_material(self.position.board());
@@ -2854,9 +2858,9 @@ fn write_parsed_db_game(
         expected_stamp,
         maintain_metadata,
         |db, existing| {
+            let (white_id, black_id, event_id, site_id) =
+                temp_game.index_ids(db, Some(&existing))?;
             let game_time = temp_game.time.clone().or(existing.time);
-
-            let (white_id, black_id, event_id, site_id) = temp_game.index_ids(db)?;
             let white_fide_id = temp_game
                 .white_fide_id
                 .or_else(|| kept_fide_id(white_id, existing.white_id, existing.white_fide_id));
@@ -3171,6 +3175,7 @@ fn write_validated_db_game_headers(
                 validated.event.as_deref(),
                 validated.site.as_deref(),
                 validated.date.as_deref(),
+                Some(&existing),
             )?;
 
             let headers = RowHeaders {
