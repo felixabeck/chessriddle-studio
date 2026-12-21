@@ -14,3 +14,7 @@ patchedDependencies:
   "@lichess-org/chessground@10.1.1": patches/@lichess-org__chessground@10.1.1.patch
   "@mantine/hooks@8.3.14": patches/@mantine__hooks@8.3.14.patch
   react-mosaic-component@6.1.1: patches/react-mosaic-component@6.1.1.patch
+# Every `pnpm <script>` first installs when node_modules no longer match the
+# lockfile, e.g. after a pull or another session changed a patch. Remove this
+# line to go back to installing by hand.
+verifyDepsBeforeRun: install
