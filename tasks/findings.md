@@ -35833,3 +35833,21 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Handled:** 2026-12-21, drain session 8396825a-ef4b-4277-9a69-198f68b90b1b, commit 5a66e715f. Measured the step over the last 40 Test runs: 548 s to 1125 s on green runs (median about 790 s); run 50738703415 attempt 1 crossed 1200 s and its rerun took 1067 s. The bound sat inside the normal spread, so this was not a one-off runner. "Build Rust tests" now has 30 minutes and the job 92 (install 12 + build 30 + tests 36 = 78, same 14-minute slack), with the parity checker constants and its fixtures moved together (d-20261221-09). Proof: `node scripts/check-tool-version-parity.mjs` OK, its tests 183/183; Grok lenses review-correctness and review-root-cause APPROVED.
 * **Rejected:** closing as a single slow runner (the limit lies inside the measured spread); cutting build time first (the step already runs on a full cache hit).
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1073064746462b861d967b27dff28e6d08a976898b2b36bceab41babae7dd239","header_sha256":"b6fda725800a77cd5efb0c6fe2c5e13819ec17e54a1205a23cde2c69ccdcc75d","header_status":"handled","input_sha256":"67c26bd0e1d87c6a096d5e1f87834db6782e1f372b8e388f5ec02abad0651b29","kind":"mutation-receipt","operation":"b1eb32fc497a9fe99fcc9ffa7d4bfffddb5d189121990c59c16c5d4605b42c7d","options":{"section":null},"request_id_sha256":null,"results":["f-20261221-05"],"target":"f-20261221-05","v":1} -->
+
+---
+
+## 2026-12-21 — filed through the inbox spool
+
+### Lichess "Log in with browser" waits five minutes in silence when the system browser does not open, with no link to open by hand
+
+* **ID:** f-20261221-06 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.5), 2026-12-21, investigating a user bug report (Ubuntu 24.04, Studio 1.16.0: the browser for the ChessRiddle sign-in does not open)
+* **Where:** `src-tauri/src/oauth.rs` `authenticate` (opener closure over `tauri_plugin_opener::open_url`), `src/utils/lichess/authentication.ts` `authenticateLichess`, the Add-account modal in `src/components/home/Accounts.tsx`
+* **Spotted outside diff:** yes; the sign-in link fallback build (ChessRiddle and Coach sign-ins) left Lichess out because it was outside Felix's mandate.
+* **Failure scenario:** on Linux `open_url` is `open::that_detached`, which reports success once `xdg-open`/`gio open` is spawned and never learns whether a browser appeared. When the desktop handler fails after spawning (observed for the ChessRiddle sign-in on the reporting user's Ubuntu 24.04 machine), the Lichess modal shows "Loading" for the whole 300 s deadline and then "authentication failed", with no way to continue.
+* **Defect:** the authorization URL never reaches the user, and an opener error fails the attempt at once.
+* **Next step:** reuse the `SignInLink` event, the shared sign-in opener and `SignInLinkFallback` from the ChessRiddle/Coach fallback. Lichess is job-plus-poll: `authenticate` needs a renderer-minted `attempt` passed through `authenticateLichess`/`addLichess`, and the subscription must live until `get_authentication_status` leaves `pending`, not until `authenticate` returns.
+* **Proof:** a Vitest/e2e waiting state of the Add-account modal shows the copy-link fallback after a `SignInLink` frame for its attempt; a Rust test shows the Lichess flow emits the link before opening and keeps waiting when the opener fails.
+* **Open question:** none.
+* **Related:** the sign-in link fallback commit for ChessRiddle and Coach (same session).
