@@ -35763,3 +35763,21 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Proof:** the test passes under the related-tests load, or a delay injected between the file statuses and the summary no longer fails it.
 * **Open question:** none; a test-only change.
 * **Related:** f-20261129-01 (same file, wall-clock waits under load).
+
+---
+
+## 2026-12-21 — filed through the inbox spool
+
+### A Coach comment written into a game from a PGN file flashes the whole board view
+
+* **ID:** f-20261221-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.5), 2026-12-21, from Felix's report ("I slightly see the whole window flushing" while the Coach thinks), traced in his app log and Coach change log
+* **Where:** `src/state/coachGameTabs.ts:225-235` (a Coach write sets every verified tab of the file game to `unverified`), `src/state/fileFreshness.ts` `applyFilePollOutcome` (the 2-second poll does the same for any change on disk), `src/components/tabs/FileFreshnessGate.tsx` `FileBackedGate` and `src/components/tabs/TreeTabGate.tsx` (an `unverified` tab renders `GateWaiting` instead of its children)
+* **Spotted outside diff:** no; a read-only investigation of a reported symptom.
+* **Failure scenario:** Felix reviews games of a PGN file with the personal Coach, the game open on the board. On 2026-12-21 the Coach's turn 83e10492 wrote two game comments, at 06:42:28 and 06:42:34; Felix saw the window flash twice while the Coach was thinking. Each write leaves the tab `unverified`, the gate replaces the board, notation and panels with "Checking the file…" and remounts them when the check verifies a moment later.
+* **Defect:** a re-check of a tab that already shows its game unmounts the whole board view, although nothing about the shown game needs withholding: an edit made meanwhile meets the reconcile's conflict test and a save meets the stored stamp.
+* **Next step:** keep the board mounted while a verified tab is checked again; keep the panel for a first check, an overdue file, a failed check, conflicts and unavailable files. The reconcile's conflict test must not compare root identity, because a mounted board's engine writes scores into the tree without unsaved changes.
+* **Proof:** a Coach write and a poll-detected change keep the same board element mounted through the check and the install (unit tests over `FileFreshnessGate` and `TreeTabGate`, and `pnpm verify:app`'s external PGN rewrite step); an edit made during the check still ends in the conflict state.
+* **Open question:** none; Felix approved the fix on 2026-12-21.
+* **Related:** f-20261029-12 (d-20261030-02 relies on the notation unmounting while unverified for citation lookups).
