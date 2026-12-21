@@ -7,6 +7,7 @@
 #   fetch.sh models <dir>                                       a small voice, a lexicon voice
 #                                                               and a recognizer
 set -euo pipefail
+# Archives go to tar on stdin: GNU tar on Windows reads "D:" in a file name as a remote host.
 
 release=https://github.com/k2-fsa/sherpa-onnx/releases/download
 version=1.13.8
@@ -36,7 +37,7 @@ case "${1:-}" in
     esac
     mkdir -p "$dir"
     fetch "$release/v$version/$name.tar.bz2" "$sha" "$dir/$name.tar.bz2"
-    tar -xjf "$dir/$name.tar.bz2" -C "$dir"
+    tar -xjf - -C "$dir" < "$dir/$name.tar.bz2"
     rm "$dir/$name.tar.bz2"
     echo "$dir/$name/lib"
     ;;
@@ -46,7 +47,7 @@ case "${1:-}" in
     mkdir -p "$dir"
     fetch "$release/tts-models/espeak-ng-data.tar.bz2" \
       4135ccf82e1f40613491c0874d4945ae9e9c7840933d8e25a6f9e003d9ebf533 "$dir/espeak-ng-data.tar.bz2"
-    tar -xjf "$dir/espeak-ng-data.tar.bz2" -C "$dir"
+    tar -xjf - -C "$dir" < "$dir/espeak-ng-data.tar.bz2"
     rm "$dir/espeak-ng-data.tar.bz2"
     echo "$dir/espeak-ng-data"
     ;;
@@ -55,20 +56,20 @@ case "${1:-}" in
     mkdir -p "$dir/voice" "$dir/recognizer"
     fetch "$release/tts-models/vits-piper-de_DE-thorsten-medium.tar.bz2" \
       50487d9c95fdf2191f31d2588569381063ba1591dcd4c7d4bdd30f12b2191714 "$dir/voice.tar.bz2"
-    tar -xjf "$dir/voice.tar.bz2" -C "$dir"
+    tar -xjf - -C "$dir" < "$dir/voice.tar.bz2"
     voice="$dir/vits-piper-de_DE-thorsten-medium"
     mv "$voice/de_DE-thorsten-medium.onnx" "$dir/voice/model.onnx"
     mv "$voice/tokens.txt" "$voice/espeak-ng-data" "$dir/voice/"
     fetch "$release/asr-models/sherpa-onnx-whisper-tiny.tar.bz2" \
       c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1 "$dir/recognizer.tar.bz2"
-    tar -xjf "$dir/recognizer.tar.bz2" -C "$dir"
+    tar -xjf - -C "$dir" < "$dir/recognizer.tar.bz2"
     recognizer="$dir/sherpa-onnx-whisper-tiny"
     mv "$recognizer/tiny-encoder.int8.onnx" "$dir/recognizer/encoder.onnx"
     mv "$recognizer/tiny-decoder.int8.onnx" "$dir/recognizer/decoder.onnx"
     mv "$recognizer/tiny-tokens.txt" "$dir/recognizer/tokens.txt"
     fetch "$release/tts-models/vits-piper-zh_CN-chaowen-medium.tar.bz2" \
       1b69bdcf10bb6331c7f8a7591940febeb175c6bb86caa3802d96531f8e4ad211 "$dir/lexicon-voice.tar.bz2"
-    tar -xjf "$dir/lexicon-voice.tar.bz2" -C "$dir"
+    tar -xjf - -C "$dir" < "$dir/lexicon-voice.tar.bz2"
     lexicon_voice="$dir/vits-piper-zh_CN-chaowen-medium"
     mkdir -p "$dir/lexicon-voice"
     mv "$lexicon_voice/zh_CN-chaowen-medium.onnx" "$dir/lexicon-voice/model.onnx"
