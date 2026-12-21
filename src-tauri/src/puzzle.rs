@@ -626,7 +626,6 @@ pub async fn open_puzzle_workspace(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<(), Error> {
-    use tauri_plugin_opener::OpenerExt;
     state
         .folder_switch
         .wait_for_migration(crate::infra::path_authority::FolderSwitchKind::Puzzle, None)
@@ -639,7 +638,7 @@ pub async fn open_puzzle_workspace(
         move || {
             crate::infra::path_authority::with_app_default_lookups(&lookup_app, |lookups| {
                 open_puzzle_workspace_blocking(&authority, lookups, |path| {
-                    app.opener().open_path(path.to_string_lossy(), None::<&str>)
+                    crate::infra::system_open::open_path(&app, path)
                 })
             })
         },

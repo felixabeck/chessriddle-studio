@@ -106,6 +106,9 @@ gtk = "0.18.1"
 # Same version as Tauri's Linux webview; `print_webview` hands its print operation a page setup.
 webkit2gtk = "2.0.2"
 arboard = { version = "3", features = ["wayland-data-control"] }
+# The opener commands the opener plugin itself runs (`open::commands`), started with the user's
+# environment from inside an AppImage (`infra::system_open`). The version is the one the plugin resolves.
+open = "5.3.0"
 # The keyring's Secret Service backend, named only to recognise a failure of a call's own session
 # (`credentials::is_secret_session_failure`). The version is the one keyring resolves.
 dbus-secret-service = { version = "4.1.0", default-features = false }

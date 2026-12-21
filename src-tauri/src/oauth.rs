@@ -2,7 +2,6 @@ use log::{error, info, warn};
 use oauth2::{basic::BasicClient, AuthorizationCode, PkceCodeVerifier, TokenResponse};
 use serde::Deserialize;
 use std::{sync::Arc, time::Duration};
-use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     credentials::{LichessAccountHandle, LichessAccountMetadata, LichessAccountStoreResult},
@@ -336,7 +335,7 @@ pub async fn authenticate(
     let http_client = state.json_http_client.clone();
     let job = lifecycle.create_job();
     let job_id = job.id.clone();
-    let opener = app.clone();
+    let app_for_browser = app.clone();
     let stashed_token = Arc::new(std::sync::Mutex::new(None));
     let token_for_delivery = stashed_token.clone();
     let username_for_store = username.clone();
@@ -346,9 +345,7 @@ pub async fn authenticate(
             username.clone(),
             lifecycle.clone(),
             move |url| {
-                opener
-                    .opener()
-                    .open_url(url, None::<&str>)
+                crate::infra::system_open::open_url(&app_for_browser, url)
                     .map_err(|source| source.to_string())
             },
             move |access_token| {

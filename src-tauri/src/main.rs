@@ -1446,11 +1446,8 @@ async fn open_app_log(app: tauri::AppHandle) -> Result<(), Error> {
 }
 
 fn open_app_log_blocking(app: tauri::AppHandle) -> Result<(), Error> {
-    use tauri_plugin_opener::OpenerExt;
     let path = app.path().app_log_dir()?.join(APP_LOG_FILE_NAME);
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(Error::from)
+    crate::infra::system_open::open_path(&app, &path).map_err(Error::from)
 }
 
 /// Validates and opens an external `http`, `https` or `mailto` URL in the system handler.
@@ -1466,14 +1463,11 @@ async fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), Err
 }
 
 fn open_external_url_blocking(app: tauri::AppHandle, url: url::Url) -> Result<(), Error> {
-    use tauri_plugin_opener::OpenerExt;
     let scheme = url.scheme().to_owned();
-    app.opener()
-        .open_url(url.as_str(), None::<&str>)
-        .map_err(|error| {
-            log::warn!("failed to open external {scheme} URL: {error}");
-            Error::from(error)
-        })
+    crate::infra::system_open::open_url(&app, url.as_str()).map_err(|error| {
+        log::warn!("failed to open external {scheme} URL: {error}");
+        Error::from(error)
+    })
 }
 
 /// Opens the platform print dialog for the calling webview, which shows the renderer's print

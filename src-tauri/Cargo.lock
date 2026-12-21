@@ -910,6 +910,7 @@ dependencies = [
  "nonzero_ext",
  "oauth2",
  "once_cell",
+ "open",
  "parking_lot",
  "pgn-reader",
  "polyglot-book-rs",

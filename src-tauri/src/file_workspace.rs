@@ -2041,14 +2041,13 @@ pub async fn open_file_workspace(
     workspace: FileWorkspaceHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
-    use tauri_plugin_opener::OpenerExt;
     let pgn_path_authority = state.pgn_path_authority.clone();
     crate::infra::operations::run_accepted_blocking(
         &state.operations,
         "open_file_workspace",
         move || {
             open_file_workspace_blocking(&pgn_path_authority, &workspace, |path| {
-                app.opener().open_path(path.to_string_lossy(), None::<&str>)
+                crate::infra::system_open::open_path(&app, path)
             })
         },
     )

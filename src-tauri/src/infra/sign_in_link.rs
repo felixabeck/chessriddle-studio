@@ -17,7 +17,6 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri_plugin_opener::OpenerExt;
 use tauri_specta::Event;
 
 /// Hands a link to the system browser.
@@ -48,9 +47,7 @@ pub(crate) fn sign_in_opener(
                 .map_err(|error| error.to_string())
         },
         move |url: &str| {
-            app.opener()
-                .open_url(url, None::<&str>)
-                .map_err(|error| error.to_string())
+            crate::infra::system_open::open_url(&app, url).map_err(|error| error.to_string())
         },
     )
 }

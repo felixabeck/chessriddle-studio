@@ -20,6 +20,7 @@ pub(crate) mod platform_support;
 mod reload_completion_tests;
 pub mod runtime;
 pub(crate) mod sign_in_link;
+pub(crate) mod system_open;
 #[cfg(all(test, unix))]
 pub(crate) mod test_executable;
 #[cfg(test)]

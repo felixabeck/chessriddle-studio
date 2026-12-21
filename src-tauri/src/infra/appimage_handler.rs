@@ -26,7 +26,7 @@
 pub(crate) fn reconcile_in_background() {}
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::reconcile_in_background;
+pub(crate) use linux::{reconcile_in_background, running_appdir};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -83,6 +83,25 @@ mod linux {
             });
         if let Err(error) = spawn {
             log::warn!("could not start AppImage scheme-handler reconciliation thread: {error}");
+        }
+    }
+
+    /// The canonical `APPDIR` while this process is a genuine AppImage run (the classification
+    /// the scheme-handler entry uses), for programs started on the user's behalf
+    /// (`infra::system_open`); `None` for every other start.
+    pub(crate) fn running_appdir() -> Option<PathBuf> {
+        appdir_of_run(&Environment::from_process(), std::env::current_exe())
+    }
+
+    fn appdir_of_run(
+        env: &Environment,
+        current_exe: Result<PathBuf, std::io::Error>,
+    ) -> Option<PathBuf> {
+        match classify_run(env, current_exe) {
+            RunKind::AppImage(_) => canonical_appdir(env),
+            RunKind::Other => None,
+            // Startup reconciliation has already logged the reason.
+            RunKind::Undetermined(_) => None,
         }
     }
 
@@ -1304,6 +1323,30 @@ mod linux {
             );
             assert!(!apps_dir.exists());
             assert!(refresh.calls().is_empty());
+        }
+
+        #[test]
+        fn only_a_genuine_run_has_an_appdir_for_openings() {
+            let fx = TestFixture::new();
+            assert_eq!(
+                appdir_of_run(&fx.appimage_env(), Ok(fx.exe_in_appdir.clone())),
+                Some(std::fs::canonicalize(&fx.appdir).unwrap())
+            );
+            assert_eq!(
+                appdir_of_run(&fx.appimage_env(), Ok(fx.exe_outside.clone())),
+                None
+            );
+            assert_eq!(
+                appdir_of_run(&fx.other_env(), Ok(fx.exe_in_appdir.clone())),
+                None
+            );
+            assert_eq!(
+                appdir_of_run(
+                    &fx.appimage_env(),
+                    Err(std::io::Error::other("no current exe"))
+                ),
+                None
+            );
         }
 
         #[test]

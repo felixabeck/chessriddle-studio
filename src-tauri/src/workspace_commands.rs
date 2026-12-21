@@ -2071,7 +2071,6 @@ pub async fn open_database_workspace(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
-    use tauri_plugin_opener::OpenerExt;
     state
         .folder_switch
         .wait_for_migration(
@@ -2087,7 +2086,7 @@ pub async fn open_database_workspace(
         move || {
             crate::infra::path_authority::with_app_default_lookups(&lookup_app, |lookups| {
                 open_database_workspace_blocking(&authority, lookups, |path| {
-                    app.opener().open_path(path.to_string_lossy(), None::<&str>)
+                    crate::infra::system_open::open_path(&app, path)
                 })
             })
         },
@@ -2110,7 +2109,6 @@ pub async fn open_engine_workspace(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
-    use tauri_plugin_opener::OpenerExt;
     state
         .folder_switch
         .wait_for_migration(crate::infra::path_authority::FolderSwitchKind::Engine, None)
@@ -2123,7 +2121,7 @@ pub async fn open_engine_workspace(
         move || {
             crate::infra::path_authority::with_app_default_lookups(&lookup_app, |lookups| {
                 open_engine_workspace_blocking(&authority, lookups, |path| {
-                    app.opener().open_path(path.to_string_lossy(), None::<&str>)
+                    crate::infra::system_open::open_path(&app, path)
                 })
             })
         },

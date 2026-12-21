@@ -94,7 +94,6 @@ use std::{
     sync::{atomic::AtomicBool, Arc, Mutex, PoisonError},
 };
 
-use tauri_plugin_opener::OpenerExt;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
@@ -774,8 +773,7 @@ pub(crate) async fn coach_remove_connection(
 
 fn browser_opener(app: tauri::AppHandle) -> BrowserOpener {
     Arc::new(move |url: &str| {
-        app.opener()
-            .open_url(url, None::<&str>)
+        crate::infra::system_open::open_url(&app, url)
             .map_err(|_| "the system browser could not be opened".into())
     })
 }

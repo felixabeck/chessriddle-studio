@@ -30,7 +30,6 @@ use oauth2::TokenResponse;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::{sync::Arc, time::Duration};
-use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -1646,8 +1645,7 @@ pub(crate) async fn chessriddle_coordinates_submit(
 
 fn browser_opener(app: tauri::AppHandle) -> BrowserOpener {
     Arc::new(move |url: &str| {
-        app.opener()
-            .open_url(url, None::<&str>)
+        crate::infra::system_open::open_url(&app, url)
             .map_err(|_| "ChessRiddle browser failed".into())
     })
 }
