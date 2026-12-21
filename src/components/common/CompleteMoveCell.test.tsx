@@ -237,6 +237,7 @@ import CompleteMoveCell, {
   type NotationMoveActions,
 } from "./CompleteMoveCell";
 import { MoveDeletionContext } from "./MoveDeletionContext";
+import styles from "./GameNotation.module.css";
 import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
 
 function CurrentGameMoves({
@@ -2267,7 +2268,8 @@ describe("recorded clock times", () => {
     expect(moveButton().contains(clockTime())).toBe(false);
     expect(moveButton().textContent).toContain("+0.3");
     expect(clockTime()?.parentElement).toBe(moveButton().parentElement);
-    expect(clockTime()?.parentElement?.style.display).toBe("flex");
+    expect(clockTime()?.parentElement?.classList.contains(styles.tableMove)).toBe(true);
+    expect(clockTime()?.parentElement?.classList.contains(styles.inlineMove)).toBe(false);
   });
 
   test("shows a recorded flag fall (0 seconds) like the board clock", async () => {

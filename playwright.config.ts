@@ -416,11 +416,12 @@ export default defineConfig({
             },
         },
         {
-            // Felix's desktop app renders in WebKitGTK: the board clock's double-click and the
-            // set-up palette's drag run there too. No screenshots in these tests.
+            // Felix's desktop app renders in WebKitGTK, so these run there too: the board clock's
+            // double-click, the set-up palette's drag and the narrow notation's clock times. No
+            // screenshots in these tests.
             name: "board-pointer-webkit",
             testMatch: /(clock-times|board-keyboard)\.spec\.ts/,
-            grep: /double-clicking a board clock|one compact line|dragging a palette piece onto the board/,
+            grep: /double-clicking a board clock|one compact line|in a narrow preview every move|dragging a palette piece onto the board/,
             use: {
                 ...devices["Desktop Safari"],
                 viewport: { width: 800, height: 720 },

@@ -516,3 +516,120 @@ test("read-only database preview fits the resolved time control at 20rem", async
     );
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
+
+test("in a narrow preview every move stays whole and a clock time that does not fit is hidden, never cut", async ({
+    page,
+    mockScenario,
+}) => {
+    const sans = ["Nf3", "Nf6", "Nc3", "Nc6", "Nb5", "Nb4", "Nxa7", "Nxa2", "Nxc8", "Nxc1"];
+    const clocks = sans.map((_, ply) => `1:${String(29 - ply).padStart(2, "0")}:5${ply % 10}`);
+    const moves = `${sans
+        .map(
+            (san, ply) =>
+                `${ply % 2 === 0 ? `${ply / 2 + 1}. ` : ""}${san} {[%clk ${clocks[ply]}]}`,
+        )
+        .join(" ")} *`;
+    const clockedGame: NormalizedGame = {
+        ...gameOpeningFixture.games[0],
+        ply_count: sans.length,
+        moves,
+    };
+    const tokens: Token[] = [
+        { type: "Header", value: { tag: "Event", value: clockedGame.event } },
+        { type: "Header", value: { tag: "White", value: clockedGame.white } },
+        { type: "Header", value: { tag: "Black", value: clockedGame.black } },
+        ...sans.flatMap((san, ply): Token[] => [
+            { type: "San", value: san },
+            { type: "Comment", value: `[%clk ${clocks[ply]}]` },
+        ]),
+        { type: "Outcome", value: "*" },
+    ];
+    const games = [clockedGame, gameOpeningFixture.games[1]];
+    await mockScenario({
+        commands: {
+            ...gameOpeningCommands,
+            get_games: { result: { data: games, count: 2 } },
+            get_db_game: { databaseGames: games },
+            lex_pgn: { pgnTokens: { [moves]: tokens }, lexUnknown: true },
+        },
+    });
+    await page.addInitScript(() => {
+        localStorage.setItem("mantine-color-scheme", "light");
+        localStorage.setItem("database-table-percentage", "80");
+        localStorage.setItem("table-view", JSON.stringify(true));
+    });
+
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    await page.locator("tbody tr").filter({ hasText: "First White" }).click();
+
+    // The Games view's preview: the Players and Tournaments views keep their own preview panes.
+    const previewPane = page
+        .locator('[data-database-pane="preview"]')
+        .filter({ has: page.locator("[data-notation-clock]") });
+    await expect(previewPane.locator("[data-notation-clock]")).toHaveCount(sans.length);
+    const rows = previewPane.locator("[data-notation-rows][data-notation-table]");
+    const measure = () =>
+        rows.evaluate((notation) => {
+            const textRect = (element: Element) => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                return range.getBoundingClientRect();
+            };
+            // Painted where it is laid out: the topmost element there is the text's own.
+            const paintedAt = (element: Element, rect: DOMRect) =>
+                element.contains(
+                    document.elementFromPoint(
+                        rect.left + rect.width / 2,
+                        rect.top + rect.height / 2,
+                    ),
+                );
+            const moves = [...notation.querySelectorAll("button [class*='moveText']")].map(
+                (text) => {
+                    text.scrollIntoView({ block: "nearest" });
+                    const glyphs = textRect(text);
+                    const box = text.getBoundingClientRect();
+                    const cell = text.closest("td")!.getBoundingClientRect();
+                    return {
+                        move: text.textContent,
+                        whole: glyphs.right <= box.right + 0.5 && box.right <= cell.right + 0.5,
+                    };
+                },
+            );
+            const clocks = [...notation.querySelectorAll("[data-notation-clock]")].map((clock) => {
+                clock.scrollIntoView({ block: "nearest" });
+                const box = clock.getBoundingClientRect();
+                const glyphs = textRect(clock);
+                const shown =
+                    glyphs.width > 0 &&
+                    glyphs.left >= box.left - 0.5 &&
+                    glyphs.right <= box.right + 0.5 &&
+                    glyphs.top >= box.top - 0.5 &&
+                    glyphs.bottom <= box.bottom + 0.5 &&
+                    paintedAt(clock, glyphs);
+                const hidden = glyphs.top >= box.bottom - 0.5 && !paintedAt(clock, glyphs);
+                return { clock: clock.textContent, shown, hidden, cut: !shown && !hidden };
+            });
+            return { moves, clocks };
+        });
+
+    // With room for both, every move and every time stands whole on its row.
+    await waitForFontsSettled(page);
+    const roomy = await measure();
+    expect(roomy.moves.filter((move) => !move.whole)).toEqual([]);
+    expect(roomy.clocks.filter((clock) => !clock.shown)).toEqual([]);
+
+    // As narrow as the notation beside a large preview board (about 210 px in Felix's window); the
+    // pane itself has a floor, and in this viewport the board stands above the notation.
+    await rows.evaluate((notation: HTMLElement) => {
+        notation.style.width = "13rem";
+    });
+    const narrow = await measure();
+    // Every move's text is whole: the clock time gives way, never the move.
+    expect(narrow.moves.filter((move) => !move.whole)).toEqual([]);
+    expect(narrow.moves).toHaveLength(sans.length);
+    // Each time is either whole beside its move or not painted at all, never cut in half.
+    expect(narrow.clocks.filter((clock) => clock.cut)).toEqual([]);
+    // The notation is narrow enough that at least one time had to give way.
+    expect(narrow.clocks.some((clock) => clock.hidden)).toBe(true);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});

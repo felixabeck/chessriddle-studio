@@ -112,13 +112,14 @@
   color: var(--cf-primary-foreground);
 }
 
+/* A table cell's move fills the row beside its clock time and marks, and never shrinks below its
+   own text: in a narrow cell the clock time gives way (GameNotation.module.css .tableMove). */
 .cellFullWidth {
   display: flex;
+  flex: 1 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  width: 100%;
-  min-width: 0;
   text-align: left;
   border-radius: 0;
 }
