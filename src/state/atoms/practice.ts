@@ -11,6 +11,7 @@ import { tabAtomFamily } from "./tabFamilies";
 import type { FileMetadata } from "@/components/files/file";
 import type { RepertoireDocument } from "@/state/repertoireDocument";
 import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/practice/runPlanner";
+import type { MoveOrder } from "@/utils/opponentPreparation";
 
 export type { PracticeData } from "../practiceStorage";
 
@@ -144,6 +145,15 @@ export type TimedRunLaunch = {
     /** New cards beyond "New moves per session", which weights counted later can still move in. */
     reserve?: TimedRunCandidate[];
     chapters: TimedRunChapter[];
+    /** An opponent preparation's positions his games reach only in another order. */
+    transpositions?: TimedRunTranspositions;
+};
+
+/** The opponent's move order per board state, for the card to name. */
+export type TimedRunTranspositions = {
+    /** His short name. */
+    opponent: string;
+    orders: ReadonlyMap<string, MoveOrder>;
 };
 
 export const timedRunLaunchAtom = atom<TimedRunLaunch | null>(null);
@@ -175,6 +185,7 @@ export type TimedRun = {
     openedTabIds: readonly string[];
     lastSegmentTabId: string | null;
     phase: "running" | "finished" | "cancelled";
+    transpositions?: TimedRunTranspositions;
 };
 
 export const timedRunAtom = atom<TimedRun | null>(null);

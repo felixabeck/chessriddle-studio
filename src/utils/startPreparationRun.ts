@@ -35,6 +35,7 @@ export type PreparationStart =
 export async function startPreparationRun({
     store,
     owner,
+    opponent,
     settings,
     targets,
     signal,
@@ -44,6 +45,8 @@ export async function startPreparationRun({
     store: ReturnType<typeof createStore>;
     /** `null`: the opponent's database has no known file, so nothing can be saved. */
     owner: PreparationOwner | null;
+    /** The opponent's short name, for the card that names his move order. */
+    opponent: string;
     settings: PreparationSettings;
     targets: readonly PreparationTarget[];
     signal: AbortSignal;
@@ -85,6 +88,11 @@ export async function startPreparationRun({
         signal.throwIfAborted();
         const id = crypto.randomUUID();
         const startedAt = Date.now();
+        const orders = new Map(
+            targets.flatMap(({ boardState, transposed }) =>
+                transposed ? [[boardState, transposed] as const] : [],
+            ),
+        );
         store.set(timedRunLaunchAtom, {
             id,
             deadline: startedAt + settings.minutes * 60 * 1000,
@@ -92,6 +100,7 @@ export async function startPreparationRun({
             newTabId,
             candidates,
             chapters,
+            ...(orders.size > 0 ? { transpositions: { opponent, orders } } : {}),
         });
         try {
             await show?.();

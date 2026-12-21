@@ -19,7 +19,13 @@ import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
-import { formatMoveNumber, formatNumber } from "@/utils/format";
+import { MoveTokens } from "@/components/common/MoveTokens";
+import {
+  formatMoveNumber,
+  formatNumber,
+  formatNumberedLine,
+  MOVE_NUMBER_NO_BREAK,
+} from "@/utils/format";
 import { useStore } from "zustand";
 import { useSettledPair, useTreeViewDeferred } from "@/state/deferredTreeView";
 import ConfirmModal from "@/components/common/ConfirmModal";
@@ -325,6 +331,17 @@ function PracticePanel() {
     return () => window.clearInterval(timer);
   }, [timedRun?.phase, timedRun?.id]);
   const remainingMs = timedRun?.phase === "running" ? Math.max(0, timedRun.deadline - now) : 0;
+  // An opponent preparation asks a position his games reach in another order: the card names it.
+  const transpositions =
+    timedRun?.phase === "running" &&
+    currentTab !== undefined &&
+    timedRun.currentSegment?.status === "active" &&
+    timedRun.currentSegment.tabId === currentTab.value
+      ? timedRun.transpositions
+      : undefined;
+  const transposed = practiceState.positionKey
+    ? transpositions?.orders.get(practiceState.positionKey)
+    : undefined;
 
   const displayedSessionStats = completedSummary ?? sessionStats;
   const showPracticeContent = deckHasPositions(deck);
@@ -642,6 +659,24 @@ function PracticePanel() {
                     practiceState.phase === "revealed") && (
                     <Paper p="sm" withBorder>
                       <Stack gap="xs">
+                        {transpositions && transposed && (
+                          <Text fz="sm" c="dimmed" data-practice-transposed>
+                            {t("Board.Practice.TheirOrder", {
+                              name:
+                                transpositions.opponent ||
+                                t("Databases.OpeningTree.Player", { defaultValue: "Player" }),
+                              defaultValue: "{{name}} reaches this position in another order:",
+                            })}{" "}
+                            <MoveTokens
+                              text={formatNumberedLine(
+                                transposed.moves,
+                                transposed.startHalfMoves,
+                                formatSan,
+                                MOVE_NUMBER_NO_BREAK,
+                              )}
+                            />
+                          </Text>
+                        )}
                         {currentFen !== practiceState.currentFen ? (
                           <>
                             <Text fz="sm">{t("Board.Practice.NotOnPosition")}</Text>

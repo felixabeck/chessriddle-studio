@@ -3,6 +3,7 @@ import { parseUci } from "chessops";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { TimedRunTranspositions } from "@/state/atoms";
 
 const fixtures = vi.hoisted(() => ({
   language: "en-US",
@@ -83,6 +84,8 @@ const fixtures = vi.hoisted(() => ({
     phase: string;
     id: string;
     deadline: number;
+    currentSegment?: { tabId: string; status: string };
+    transpositions?: TimedRunTranspositions;
   } | null,
   runSummary: null as {
     positions: number;
@@ -361,19 +364,22 @@ vi.mock("react-i18next", () => ({
         correct?: number;
         incorrect?: number;
         accuracy?: number;
+        name?: string;
       },
     ) =>
-      options?.time !== undefined
-        ? `${key}:${options.time}`
-        : options?.elapsed !== undefined
-          ? `${key}:${options.elapsed}:${options.positions}:${options.correct}:${options.incorrect}:${options.accuracy}`
-          : options?.date !== undefined
-            ? `${key}:${options.date}`
-            : options?.value !== undefined
-              ? `${key}:${options.value}`
-              : options?.count === undefined
-                ? key
-                : `${key}:${options.count}`,
+      options?.name !== undefined
+        ? `${key}:${options.name}`
+        : options?.time !== undefined
+          ? `${key}:${options.time}`
+          : options?.elapsed !== undefined
+            ? `${key}:${options.elapsed}:${options.positions}:${options.correct}:${options.incorrect}:${options.accuracy}`
+            : options?.date !== undefined
+              ? `${key}:${options.date}`
+              : options?.value !== undefined
+                ? `${key}:${options.value}`
+                : options?.count === undefined
+                  ? key
+                  : `${key}:${options.count}`,
     i18n: { language: fixtures.language },
   }),
 }));
@@ -1053,6 +1059,46 @@ test("countdown ticks from timedRunAtom", async () => {
     expect(container?.textContent).toContain("Board.Practice.RunCountdown:1:04");
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test("a preparation run's card names the opponent's other move order", async () => {
+  fixtures.practiceState = { phase: "waiting", positionKey: "in-repertoire", currentFen: "root" };
+  const running = {
+    phase: "running",
+    id: "run-order",
+    deadline: Date.now() + 65_000,
+    currentSegment: { tabId: "practice-tab", status: "active" },
+    transpositions: {
+      opponent: "Poysti",
+      orders: new Map([["in-repertoire", { moves: ["f5", "g3", "O-O"], startHalfMoves: 1 }]]),
+    },
+  };
+  fixtures.timedRun = running;
+  await rerenderPracticePanel();
+  const note = () => container?.querySelector("[data-practice-transposed]");
+  expect(note()?.textContent).toBe("Board.Practice.TheirOrder:Poysti 1...\u00a0f5 2.\u00a0g3 O-O");
+  // A name that shortens to nothing reads "Player".
+  fixtures.timedRun = { ...running, transpositions: { ...running.transpositions, opponent: "" } };
+  await rerenderPracticePanel();
+  expect(note()?.textContent).toMatch(
+    /^Board\.Practice\.TheirOrder:Databases\.OpeningTree\.Player /,
+  );
+
+  // Another position of the run, the run's segment in another tab or still waiting for its tab,
+  // or a run that has ended, names nothing.
+  fixtures.practiceState = { phase: "waiting", positionKey: "elsewhere", currentFen: "root" };
+  await rerenderPracticePanel();
+  expect(note()).toBeNull();
+  fixtures.practiceState = { phase: "waiting", positionKey: "in-repertoire", currentFen: "root" };
+  for (const ended of [
+    { ...running, currentSegment: { tabId: "other-tab", status: "active" } },
+    { ...running, currentSegment: { tabId: "practice-tab", status: "waiting" } },
+    { ...running, phase: "finished" },
+  ]) {
+    fixtures.timedRun = ended;
+    await rerenderPracticePanel();
+    expect(note()).toBeNull();
   }
 });
 

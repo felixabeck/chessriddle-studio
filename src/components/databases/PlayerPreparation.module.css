@@ -63,10 +63,6 @@
   white-space: nowrap;
 }
 
-.moveToken {
-  white-space: nowrap;
-}
-
 .chapterTitle {
   color: var(--mantine-color-dimmed);
 }

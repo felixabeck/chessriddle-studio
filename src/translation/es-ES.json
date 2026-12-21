@@ -578,6 +578,7 @@
     "Board.Practice.SyncRemoved_one": "{{number}} posición eliminada",
     "Board.Practice.SyncRemoved_many": "{{number}} posiciones eliminadas",
     "Board.Practice.SyncRemoved_other": "{{number}} posiciones eliminadas",
+    "Board.Practice.TheirOrder": "{{name}} llega a esta posición con otro orden de jugadas:",
     "Board.Practice.TrainingPart": "Práctica de las líneas desde {{position}}",
     "Board.Practice.TryAgain": "Ese movimiento no — inténtalo otra vez",
     "Board.Practice.UnappliedReviews_one": "Se registró {{count}} valoración, pero no se guardó su programación",

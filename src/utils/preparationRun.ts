@@ -11,7 +11,7 @@ import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { abortError, subscribeUntil } from "@/state/subscribeUntil";
 import { createConcurrencyLimit } from "@/utils/concurrency";
-import type { PreparationView } from "@/utils/opponentPreparation";
+import type { MoveOrder, PreparationView } from "@/utils/opponentPreparation";
 import type { Position } from "@/utils/practicePosition";
 import type { GraphSource, PreparationGraph, PreparationSelection } from "@/utils/preparationGraph";
 import { getBoardState } from "@/utils/treeReducer";
@@ -50,6 +50,8 @@ export type PreparationTarget = {
     his: boolean;
     reach: number;
     sources: readonly PreparationSourceFile[];
+    /** His move order, where his games reach the position only through a transposition. */
+    transposed?: MoveOrder;
 };
 
 export type PreparationRunBuildResult = {
@@ -79,17 +81,21 @@ function sourceFiles(
 
 /** The positions a selection trains in `scope`, the opponent's own first, then by likelihood. */
 export function preparationTargets(
-    view: Pick<PreparationView, "graph" | "reach">,
+    view: Pick<PreparationView, "graph" | "reach" | "transposed">,
     selection: Pick<PreparationSelection, "his" | "replies">,
     scope: PreparationScope,
 ): PreparationTarget[] {
-    const target = (boardState: string, tier: number, his: boolean): PreparationTarget => ({
-        boardState,
-        tier,
-        his,
-        reach: view.reach.get(boardState)!,
-        sources: sourceFiles(view.graph, view.graph.positions.get(boardState)!.sources),
-    });
+    const target = (boardState: string, tier: number, his: boolean): PreparationTarget => {
+        const transposed = view.transposed.get(boardState);
+        return {
+            boardState,
+            tier,
+            his,
+            reach: view.reach.get(boardState)!,
+            sources: sourceFiles(view.graph, view.graph.positions.get(boardState)!.sources),
+            ...(transposed ? { transposed } : {}),
+        };
+    };
     const targets = [...selection.his].map((key) => target(key, 0, true));
     if (scope !== "strict") {
         const tier = scope === "all" ? 0 : 1;

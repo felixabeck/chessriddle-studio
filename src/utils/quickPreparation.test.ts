@@ -432,7 +432,9 @@ describe("a quick preparation", () => {
     test("a start whose tab cannot be shown is taken back and not saved", async () => {
         await run();
         store.set(savedPreparationsAtom, []);
-        const { candidates } = store.get(timedRunLaunchAtom)!;
+        const { candidates, transpositions } = store.get(timedRunLaunchAtom)!;
+        // His games reach nothing in another order: the run names no order.
+        expect(transpositions).toBeUndefined();
         store.set(timedRunLaunchAtom, null);
         const target = {
             boardState: candidates[0].positionKey,
@@ -453,6 +455,7 @@ describe("a quick preparation", () => {
             startPreparationRun({
                 store,
                 owner,
+                opponent: "Kasparov",
                 settings,
                 targets: [target],
                 signal: controller.signal,
@@ -468,5 +471,12 @@ describe("a quick preparation", () => {
         // Without a known database file it trains, and nothing is saved.
         expect((await start({ owner: null })).kind).toBe("started");
         expect(store.get(savedPreparationsAtom)).toEqual([]);
+        // A position his games reach in another order takes his order and name into the run.
+        const order = { moves: ["e4", "c5"], startHalfMoves: 0 };
+        expect((await start({ targets: [{ ...target, transposed: order }] })).kind).toBe("started");
+        expect(store.get(timedRunLaunchAtom)!.transpositions).toEqual({
+            opponent: "Kasparov",
+            orders: new Map([[target.boardState, order]]),
+        });
     });
 });

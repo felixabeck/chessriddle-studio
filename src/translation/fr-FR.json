@@ -578,6 +578,7 @@
     "Board.Practice.SyncRemoved_one": "{{number}} position supprimée",
     "Board.Practice.SyncRemoved_many": "{{number}} positions supprimées",
     "Board.Practice.SyncRemoved_other": "{{number}} positions supprimées",
+    "Board.Practice.TheirOrder": "{{name}} atteint cette position par un autre ordre de coups :",
     "Board.Practice.TrainingPart": "Entraînement des lignes à partir de {{position}}",
     "Board.Practice.TryAgain": "Pas ce coup — réessayez",
     "Board.Practice.UnappliedReviews_one": "{{count}} évaluation a été enregistrée, mais sa planification n’a pas été sauvegardée",

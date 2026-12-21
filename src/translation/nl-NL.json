@@ -572,6 +572,7 @@
     "Board.Practice.SyncAdded_other": "{{number}} nieuwe stellingen toegevoegd",
     "Board.Practice.SyncRemoved_one": "{{number}} stelling verwijderd",
     "Board.Practice.SyncRemoved_other": "{{number}} stellingen verwijderd",
+    "Board.Practice.TheirOrder": "{{name}} bereikt deze stelling via een andere zetvolgorde:",
     "Board.Practice.TrainingPart": "Je traint de varianten vanaf {{position}}",
     "Board.Practice.TryAgain": "Niet deze zet — probeer het opnieuw",
     "Board.Practice.UnappliedReviews_one": "{{count}} herhaling is vastgelegd, maar de planning ervan is niet opgeslagen",

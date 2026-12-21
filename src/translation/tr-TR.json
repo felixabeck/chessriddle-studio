@@ -572,6 +572,7 @@
     "Board.Practice.SyncAdded_other": "{{number}} yeni pozisyon eklendi",
     "Board.Practice.SyncRemoved_one": "{{number}} pozisyon kaldırıldı",
     "Board.Practice.SyncRemoved_other": "{{number}} pozisyon kaldırıldı",
+    "Board.Practice.TheirOrder": "{{name}} bu konuma başka bir hamle sırasıyla ulaşıyor:",
     "Board.Practice.TrainingPart": "{{position}} itibarıyla varyantların çalışması",
     "Board.Practice.TryAgain": "Bu hamle değil — yeniden dene",
     "Board.Practice.UnappliedReviews_one": "{{count}} değerlendirme kaydedildi ancak planı kaydedilmedi",

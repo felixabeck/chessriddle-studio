@@ -584,6 +584,7 @@
     "Board.Practice.SyncRemoved_few": "Usunięto {{number}} pozycje",
     "Board.Practice.SyncRemoved_many": "Usunięto {{number}} pozycji",
     "Board.Practice.SyncRemoved_other": "Usunięto {{number}} pozycji",
+    "Board.Practice.TheirOrder": "{{name}} dochodzi do tej pozycji inną kolejnością ruchów:",
     "Board.Practice.TrainingPart": "Trening wariantów od {{position}}",
     "Board.Practice.TryAgain": "Nie ten ruch — spróbuj ponownie",
     "Board.Practice.UnappliedReviews_one": "Zapisano {{count}} ocenę, ale jej harmonogramu nie zapisano",

@@ -572,6 +572,7 @@
     "Board.Practice.SyncAdded_other": "{{number}} new positions added",
     "Board.Practice.SyncRemoved_one": "{{number}} position removed",
     "Board.Practice.SyncRemoved_other": "{{number}} positions removed",
+    "Board.Practice.TheirOrder": "{{name}} reaches this position in another order:",
     "Board.Practice.TrainingPart": "Training the lines from {{position}}",
     "Board.Practice.TryAgain": "Not this move — try again",
     "Board.Practice.UnappliedReviews_one": "{{count}} review was recorded but its scheduling was not saved",

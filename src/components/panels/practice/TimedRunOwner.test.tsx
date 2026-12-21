@@ -374,6 +374,18 @@ test("a skipped file's reserve does not come back with the counted weights", asy
   expect(store.get(timedRunAtom)?.phase).toBe("finished");
 });
 
+test("the run keeps the opponent's move orders its launch carries", async () => {
+  openEveryFile();
+  await renderOwner();
+  const transpositions = {
+    opponent: "Poysti",
+    orders: new Map([["a1", { moves: ["c4", "f5", "g3"], startHalfMoves: 0 }]]),
+  };
+  await act(async () => store.set(timedRunLaunchAtom, launch({ transpositions })));
+  await flush();
+  expect(store.get(timedRunAtom)?.transpositions).toBe(transpositions);
+});
+
 test("another run's weights do not order this one", async () => {
   openEveryFile();
   store.set(timedRunWeightsAtom, countedWeights("an-earlier-run"));

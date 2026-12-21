@@ -566,6 +566,7 @@
     "Board.Practice.Status": "상태",
     "Board.Practice.SyncAdded_other": "새로운 포지션 {{number}}개 추가됨",
     "Board.Practice.SyncRemoved_other": "포지션 {{number}}개 제거됨",
+    "Board.Practice.TheirOrder": "{{name}}은(는) 다른 수순으로 이 포지션에 도달합니다:",
     "Board.Practice.TrainingPart": "{{position}}부터의 수순 연습",
     "Board.Practice.TryAgain": "이 수가 아닙니다 — 다시 시도하세요",
     "Board.Practice.UnappliedReviews_other": "{{count}}개의 평가가 기록되었지만 일정이 저장되지 않았습니다",

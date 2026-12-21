@@ -1,5 +1,5 @@
 import { Button, Checkbox, Group } from "@mantine/core";
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExplainedLabel } from "@/components/common/ExplainedLabel";
 import type { LineTitle } from "@/utils/lineTitle";
@@ -11,19 +11,6 @@ import classes from "./PlayerPreparation.module.css";
 const INITIAL_ROW_LIMIT = 30;
 
 export type PreparationRow = PreparationLine | PreparationGap;
-
-/**
- * A numbered line of moves that wraps only between moves: a move such as `O-O` never breaks at
- * its hyphen. The text stays the same.
- */
-export function MoveTokens({ text }: { text: string }) {
-  return text.split(" ").map((token, index) => (
-    <Fragment key={index}>
-      {index > 0 && " "}
-      <span className={classes.moveToken}>{token}</span>
-    </Fragment>
-  ));
-}
 
 /** A chance as whole per cent; what rounds to nothing is below 1 %. */
 export function formatChance(chance: number): string {

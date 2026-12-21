@@ -572,6 +572,7 @@
     "Board.Practice.SyncAdded_other": "{{number}} nye stillinger lagt til",
     "Board.Practice.SyncRemoved_one": "{{number}} stilling fjernet",
     "Board.Practice.SyncRemoved_other": "{{number}} stillinger fjernet",
+    "Board.Practice.TheirOrder": "{{name}} når denne stillingen med en annen trekkrekkefølge:",
     "Board.Practice.TrainingPart": "Trening av linjene fra {{position}}",
     "Board.Practice.TryAgain": "Ikke dette trekket — prøv igjen",
     "Board.Practice.UnappliedReviews_one": "{{count}} vurdering ble registrert, men planleggingen ble ikke lagret",

@@ -3347,6 +3347,7 @@ function emptyModel(removedMoves: ReadonlySet<string> = new Set()) {
     reach: new Map<string, number>(),
     groups: [],
     oldGroups: new Set<string>(),
+    transposed: new Map(),
   };
 }
 

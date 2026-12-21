@@ -179,6 +179,7 @@ export default function TimedRunOwner() {
       openedTabIds: [],
       lastSegmentTabId: null,
       phase: "running",
+      ...(launch.transpositions ? { transpositions: launch.transpositions } : {}),
     };
     setRun(run);
 

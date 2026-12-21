@@ -584,6 +584,7 @@
     "Board.Practice.SyncRemoved_few": "Видалено {{number}} позиції",
     "Board.Practice.SyncRemoved_many": "Видалено {{number}} позицій",
     "Board.Practice.SyncRemoved_other": "Видалено {{number}} позицій",
+    "Board.Practice.TheirOrder": "{{name}} доходить до цієї позиції іншим порядком ходів:",
     "Board.Practice.TrainingPart": "Тренування варіантів з {{position}}",
     "Board.Practice.TryAgain": "Не цей хід — спробуйте ще раз",
     "Board.Practice.UnappliedReviews_one": "Записано {{count}} оцінку, але її розклад не збережено",

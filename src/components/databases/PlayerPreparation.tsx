@@ -90,7 +90,8 @@ import { usePreparationReference } from "./usePreparationReference";
 import { usePreparationSettings } from "./usePreparationSettings";
 import { notifySkippedChapters } from "./notifySkippedChapters";
 import PreparationLines, { DefenceSelect } from "./PreparationLines";
-import { MoveTokens, PreparationTable } from "./PreparationTable";
+import { MoveTokens } from "@/components/common/MoveTokens";
+import { PreparationTable } from "./PreparationTable";
 
 /** Period options in display order: Automatic, All games, 5 years, 3 years, 1 year. */
 const PERIOD_OPTIONS: readonly PreparationPeriod[] = ["auto", ...[...OPPONENT_PERIODS].reverse()];
@@ -326,6 +327,7 @@ export default function PlayerPreparation({
       const result = await startPreparationRun({
         store: atoms,
         owner,
+        opponent: shortName,
         settings,
         targets,
         signal: controller.signal,
@@ -352,7 +354,7 @@ export default function PlayerPreparation({
         setStartingRun(false);
       }
     }
-  }, [atoms, navigate, owner, setTabs, settings, state.kind, t, targets]);
+  }, [atoms, navigate, owner, setTabs, settings, shortName, state.kind, t, targets]);
 
   const otbLabel = t("Databases.OpeningTree.OverTheBoard", {
     defaultValue: "Over the board",

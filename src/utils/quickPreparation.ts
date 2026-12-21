@@ -185,6 +185,7 @@ export async function quickPreparation({
             const start = await startPreparationRun({
                 store,
                 owner,
+                opponent: preparation.opponentName,
                 settings,
                 targets: preparationTargets(
                     view,

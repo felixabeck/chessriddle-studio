@@ -584,6 +584,7 @@
     "Board.Practice.SyncRemoved_few": "Удалено {{number}} позиции",
     "Board.Practice.SyncRemoved_many": "Удалено {{number}} позиций",
     "Board.Practice.SyncRemoved_other": "Удалено {{number}} позиций",
+    "Board.Practice.TheirOrder": "{{name}} приходит к этой позиции другим порядком ходов:",
     "Board.Practice.TrainingPart": "Тренировка вариантов с {{position}}",
     "Board.Practice.TryAgain": "Не этот ход — попробуйте ещё раз",
     "Board.Practice.UnappliedReviews_one": "Записана {{count}} оценка, но её расписание не сохранено",

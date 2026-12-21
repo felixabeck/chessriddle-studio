@@ -566,6 +566,7 @@
     "Board.Practice.Status": "状態",
     "Board.Practice.SyncAdded_other": "新しい局面を {{number}} 件追加しました",
     "Board.Practice.SyncRemoved_other": "局面を {{number}} 件削除しました",
+    "Board.Practice.TheirOrder": "{{name}}は別の手順でこの局面に到達します：",
     "Board.Practice.TrainingPart": "{{position}} からの手順を練習中",
     "Board.Practice.TryAgain": "この手ではありません。もう一度考えてください",
     "Board.Practice.UnappliedReviews_other": "復習 {{count}} 件は記録されましたが、次回の予定は保存されませんでした",

@@ -158,7 +158,15 @@ export type PreparationView = {
     playedPositions: ReadonlySet<string>;
     /** The first moves that start unticked: he has long played another one. */
     oldGroups: ReadonlySet<MoveKey>;
+    /**
+     * His move order to each position his games reach only through a transposition, under the
+     * first move it is shown for; the files reach these positions in another order.
+     */
+    transposed: ReadonlyMap<string, MoveOrder>;
 };
+
+/** SAN moves to a position and the half-move count they start at (`PreparationLine.moves`). */
+export type MoveOrder = { moves: readonly string[]; startHalfMoves: number };
 
 export type PreparationViews = {
     otb: PreparationView;
@@ -406,11 +414,15 @@ function preparationViewOf(
 
     const rankedLines: Ranked[] = [];
     const rankedGaps: (Ranked & { move: string })[] = [];
+    const transposed = new Map<string, MoveOrder>();
     for (const boardState of graph.order) {
         const games = positionGames.get(boardState);
         if (games === undefined) continue;
         const position = graph.positions.get(boardState)!;
         const group = shownGroup(boardState);
+        if (routes.get(boardState)?.get(group)?.bridged === true) {
+            transposed.set(boardState, pathThrough(graph, boardState, group, routes));
+        }
         const place = placeIn(graph, position, group);
         const chance = reach.get(boardState)!;
         if (!outgoing(position).some(({ child }) => playedPositions.has(child))) {
@@ -440,15 +452,15 @@ function preparationViewOf(
     const lines = rankedLines.map(
         ({ group, place, games, lastPlayed, chance }): PreparationLine => {
             const shown = shownPlace(graph, place, group);
-            const transposes = routes.get(shown.boardState)?.get(group)?.bridged === true;
+            const order = transposed.get(shown.boardState);
             return {
                 ...shown,
-                ...(transposes ? pathThrough(graph, shown.boardState, group, routes) : {}),
+                ...order,
                 games,
                 lastPlayed,
                 chance,
                 group,
-                transposes,
+                transposes: order !== undefined,
             };
         },
     );
@@ -542,6 +554,7 @@ function preparationViewOf(
         total: positionStatsGames(stats.get(INITIAL_BOARD_STATE)),
         playedPositions,
         oldGroups,
+        transposed,
     };
 }
 

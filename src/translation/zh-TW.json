@@ -566,6 +566,7 @@
     "Board.Practice.Status": "状态",
     "Board.Practice.SyncAdded_other": "已添加 {{number}} 个新局面",
     "Board.Practice.SyncRemoved_other": "已移除 {{number}} 个局面",
+    "Board.Practice.TheirOrder": "{{name}} 以另一種著法次序到達此局面：",
     "Board.Practice.TrainingPart": "練習從 {{position}} 起的變化",
     "Board.Practice.TryAgain": "不是這步棋 — 請重試",
     "Board.Practice.UnappliedReviews_other": "已記錄 {{count}} 則評分，但未儲存其排程",

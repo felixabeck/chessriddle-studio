@@ -572,6 +572,7 @@
     "Board.Practice.SyncAdded_other": "{{number}} नई स्थितियाँ जोड़ी गईं",
     "Board.Practice.SyncRemoved_one": "{{number}} स्थिति हटाई गई",
     "Board.Practice.SyncRemoved_other": "{{number}} स्थितियाँ हटाई गईं",
+    "Board.Practice.TheirOrder": "{{name}} इस स्थिति तक दूसरे चाल-क्रम से पहुँचते हैं:",
     "Board.Practice.TrainingPart": "{{position}} से लाइनों का अभ्यास",
     "Board.Practice.TryAgain": "यह चाल नहीं — फिर कोशिश करें",
     "Board.Practice.UnappliedReviews_one": "{{count}} दोहराव दर्ज हुआ, लेकिन उसका अगला समय सहेजा नहीं गया",

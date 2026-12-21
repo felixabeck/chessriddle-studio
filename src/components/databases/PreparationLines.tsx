@@ -14,7 +14,8 @@ import type { PreparationGroup, PreparationLine } from "@/utils/opponentPreparat
 import type { DefenceOption, PreparationSelection } from "@/utils/preparationGraph";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
 import classes from "./PlayerPreparation.module.css";
-import { formatChance, MoveTokens, PreparationTable } from "./PreparationTable";
+import { MoveTokens } from "@/components/common/MoveTokens";
+import { formatChance, PreparationTable } from "./PreparationTable";
 
 /** With no more lines than this every group starts open. */
 const OPEN_ALL_LINES = 10;

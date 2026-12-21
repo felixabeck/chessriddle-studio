@@ -15,6 +15,7 @@ import {
     preparationSelection,
 } from "@/utils/opponentPreparation";
 import type { OpponentGame } from "@/utils/preparationGames";
+import { preparationTargets } from "@/utils/preparationRun";
 import {
     BRIDGE_MAX_PLIES,
     INITIAL_BOARD_STATE,
@@ -112,6 +113,22 @@ describe("transpositions in his games", () => {
         expect(selection.his.has(at("c4 f5 Nc3 Nf6"))).toBe(false);
     });
 
+    test("the training card gets his order where his games reach a position only by transposing", () => {
+        const view = poysti();
+        const hisOrder = "c4 f5 g3 Nf6 Bg2 g6 Nc3 Bg7 d3".split(" ");
+        expect(view.transposed.get(T)).toEqual({ moves: hisOrder, startHalfMoves: 0 });
+        expect(view.transposed.get(at(JAKEL))?.moves).toEqual(JAKEL.split(" "));
+        // Before his 2. g3 his games are still in the file's order.
+        expect(view.transposed.has(P)).toBe(false);
+        expect(view.transposed.has(at("c4"))).toBe(false);
+
+        const targets = preparationTargets(view, preparationSelection(view, NO_TICKS), "fill");
+        const of = (boardState: string) =>
+            targets.find((target) => target.boardState === boardState)!;
+        expect(of(T).transposed).toEqual({ moves: hisOrder, startHalfMoves: 0 });
+        expect(of(at("c4"))).not.toHaveProperty("transposed");
+    });
+
     test("a transposition into a position below the minimum games does not count", () => {
         const view = poysti(2, [game(JAKEL), game(JAKEL)]);
         expect(view.graph.positions.get(P)!.bridges).toEqual([]);
@@ -207,6 +224,8 @@ describe("transpositions in his games", () => {
         const [shown] = view.lines;
         expect(shown.transposes).toBe(false);
         expect(shown.moves.join(" ")).toBe(own);
+        // The training card names no other order either.
+        expect(view.transposed.size).toBe(0);
     });
 
     test("a line shows the move order of the first move it is listed under", () => {

@@ -566,6 +566,7 @@
     "Board.Practice.Status": "Status",
     "Board.Practice.SyncAdded_other": "{{number}} posisi baru ditambahkan",
     "Board.Practice.SyncRemoved_other": "{{number}} posisi dihapus",
+    "Board.Practice.TheirOrder": "{{name}} mencapai posisi ini dengan urutan langkah lain:",
     "Board.Practice.TrainingPart": "Melatih varian dari {{position}}",
     "Board.Practice.TryAgain": "Bukan langkah ini — coba lagi",
     "Board.Practice.UnappliedReviews_other": "{{count}} pengulangan tercatat, tetapi jadwalnya tidak disimpan",

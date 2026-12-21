@@ -578,6 +578,7 @@
     "Board.Practice.SyncRemoved_one": "{{number}} posição removida",
     "Board.Practice.SyncRemoved_many": "{{number}} posições removidas",
     "Board.Practice.SyncRemoved_other": "{{number}} posições removidas",
+    "Board.Practice.TheirOrder": "{{name}} chega a esta posição com outra ordem de lances:",
     "Board.Practice.TrainingPart": "Treino das linhas a partir de {{position}}",
     "Board.Practice.TryAgain": "Não é este lance — tenta novamente",
     "Board.Practice.UnappliedReviews_one": "Foi registada {{count}} avaliação, mas o agendamento não foi guardado",

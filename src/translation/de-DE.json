@@ -572,6 +572,7 @@
     "Board.Practice.SyncAdded_other": "{{number}} neue Stellungen hinzugefügt",
     "Board.Practice.SyncRemoved_one": "{{number}} Stellung entfernt",
     "Board.Practice.SyncRemoved_other": "{{number}} Stellungen entfernt",
+    "Board.Practice.TheirOrder": "{{name}} erreicht diese Stellung in anderer Zugfolge:",
     "Board.Practice.TrainingPart": "Training der Varianten ab {{position}}",
     "Board.Practice.TryAgain": "Dieser Zug passt nicht — versuche es noch einmal",
     "Board.Practice.UnappliedReviews_one": "{{count}} Bewertung wurde aufgezeichnet, aber ihre Planung wurde nicht gespeichert",

@@ -584,6 +584,7 @@
     "Board.Practice.SyncRemoved_few": "Выдалены {{number}} пазіцыі",
     "Board.Practice.SyncRemoved_many": "Выдалена {{number}} пазіцый",
     "Board.Practice.SyncRemoved_other": "Выдалена {{number}} пазіцый",
+    "Board.Practice.TheirOrder": "{{name}} дасягае гэтай пазіцыі іншым парадкам хадоў:",
     "Board.Practice.TrainingPart": "Трэніроўка варыянтаў з {{position}}",
     "Board.Practice.TryAgain": "Не гэты ход — паспрабуйце яшчэ раз",
     "Board.Practice.UnappliedReviews_one": "{{count}} водгук запісаны, але яго расклад не быў захаваны",

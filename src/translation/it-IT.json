@@ -578,6 +578,7 @@
     "Board.Practice.SyncRemoved_one": "{{number}} posizione rimossa",
     "Board.Practice.SyncRemoved_many": "{{number}} posizioni rimosse",
     "Board.Practice.SyncRemoved_other": "{{number}} posizioni rimosse",
+    "Board.Practice.TheirOrder": "{{name}} raggiunge questa posizione con un altro ordine di mosse:",
     "Board.Practice.TrainingPart": "Allenamento delle linee da {{position}}",
     "Board.Practice.TryAgain": "Non questa mossa — riprova",
     "Board.Practice.UnappliedReviews_one": "È stata registrata {{count}} valutazione, ma la programmazione non è stata salvata",
