@@ -165,8 +165,16 @@ fn handle(
             model,
             tokens,
             data_dir,
+            lexicon,
+            rule_fsts,
         } => engine
-            .load_voice(&model, &tokens, &data_dir)
+            .load_voice(
+                &model,
+                &tokens,
+                data_dir.as_deref(),
+                lexicon.as_deref(),
+                &rule_fsts,
+            )
             .map(|()| (Response::Ready { id }, Vec::new())),
         Request::LoadRecognizer {
             id,

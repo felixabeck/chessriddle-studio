@@ -4,7 +4,8 @@
 #
 #   fetch.sh libs <linux-x64|osx-x64|osx-arm64|win-x64> <dir>   prints the library directory
 #   fetch.sh espeak <dir>                                       espeak-ng's data; prints its path
-#   fetch.sh models <dir>                                       a small voice and recognizer
+#   fetch.sh models <dir>                                       a small voice, a lexicon voice
+#                                                               and a recognizer
 set -euo pipefail
 
 release=https://github.com/k2-fsa/sherpa-onnx/releases/download
@@ -65,7 +66,16 @@ case "${1:-}" in
     mv "$recognizer/tiny-encoder.int8.onnx" "$dir/recognizer/encoder.onnx"
     mv "$recognizer/tiny-decoder.int8.onnx" "$dir/recognizer/decoder.onnx"
     mv "$recognizer/tiny-tokens.txt" "$dir/recognizer/tokens.txt"
-    rm -rf "$voice" "$recognizer" "$dir/voice.tar.bz2" "$dir/recognizer.tar.bz2"
+    fetch "$release/tts-models/vits-piper-zh_CN-chaowen-medium.tar.bz2" \
+      1b69bdcf10bb6331c7f8a7591940febeb175c6bb86caa3802d96531f8e4ad211 "$dir/lexicon-voice.tar.bz2"
+    tar -xjf "$dir/lexicon-voice.tar.bz2" -C "$dir"
+    lexicon_voice="$dir/vits-piper-zh_CN-chaowen-medium"
+    mkdir -p "$dir/lexicon-voice"
+    mv "$lexicon_voice/zh_CN-chaowen-medium.onnx" "$dir/lexicon-voice/model.onnx"
+    mv "$lexicon_voice/tokens.txt" "$lexicon_voice/lexicon.txt" "$lexicon_voice/phone.fst" \
+      "$lexicon_voice/date.fst" "$lexicon_voice/number.fst" "$dir/lexicon-voice/"
+    rm -rf "$voice" "$recognizer" "$lexicon_voice" "$dir/voice.tar.bz2" "$dir/recognizer.tar.bz2" \
+      "$dir/lexicon-voice.tar.bz2"
     ;;
   *)
     echo "usage: fetch.sh libs <platform> <dir> | fetch.sh espeak <dir> | fetch.sh models <dir>" >&2

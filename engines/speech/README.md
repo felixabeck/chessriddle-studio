@@ -16,7 +16,7 @@ the header announces in `payload_bytes` (little-endian `f32` mono samples). Requ
 | `type` | Fields | Answer |
 | --- | --- | --- |
 | `hello` | `id` | `hello` with `protocol` and `version` |
-| `load_voice` | `id`, `model`, `tokens`, `data_dir` | `ready` |
+| `load_voice` | `id`, `model`, `tokens`, and either `data_dir` (espeak-ng data) or `lexicon` with `rule_fsts` (paths) | `ready` |
 | `load_recognizer` | `id`, `encoder`, `decoder`, `tokens` | `ready` |
 | `synthesize` | `id`, `text` (at most 4096 bytes), `speed` (0.5 to 2.0, 1.0 normal) | `audio` with `sample_rate` and samples, or `cancelled` |
 | `recognize` | `id`, `sample_rate`, `payload_bytes` + samples (at most 125 s) | `text` |

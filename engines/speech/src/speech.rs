@@ -43,8 +43,32 @@ fn require_files(paths: &[&str]) -> Result<(), Failure> {
 }
 
 impl Engine {
-    pub fn load_voice(&mut self, model: &str, tokens: &str, data_dir: &str) -> Result<(), Failure> {
-        let key = vec![model.to_owned(), tokens.to_owned(), data_dir.to_owned()];
+    /// Loads a voice that reads either espeak-ng's data (`data_dir`) or a lexicon with its text
+    /// rules (`rule_fsts`), never both.
+    pub fn load_voice(
+        &mut self,
+        model: &str,
+        tokens: &str,
+        data_dir: Option<&str>,
+        lexicon: Option<&str>,
+        rule_fsts: &[String],
+    ) -> Result<(), Failure> {
+        let pronunciation = match (data_dir, lexicon) {
+            (Some(data_dir), None) if rule_fsts.is_empty() => data_dir,
+            (None, Some(lexicon)) => lexicon,
+            _ => {
+                return Err((
+                    ErrorCode::BadRequest,
+                    "a voice reads either espeak-ng data or a lexicon with its rules".to_owned(),
+                ))
+            }
+        };
+        let mut key = vec![
+            model.to_owned(),
+            tokens.to_owned(),
+            pronunciation.to_owned(),
+        ];
+        key.extend(rule_fsts.iter().cloned());
         if self
             .voice
             .as_ref()
@@ -52,12 +76,25 @@ impl Engine {
         {
             return Ok(());
         }
-        require_files(&[model, tokens, data_dir])?;
+        let mut files = vec![model, tokens, pronunciation];
+        files.extend(rule_fsts.iter().map(String::as_str));
+        require_files(&files)?;
+        if rule_fsts.iter().any(|rule| rule.contains(',')) {
+            return Err((
+                ErrorCode::LoadFailed,
+                "a rule path contains a comma".to_owned(),
+            ));
+        }
         self.voice = None;
         let mut config = OfflineTtsConfig::default();
         config.model.vits.model = Some(model.to_owned());
         config.model.vits.tokens = Some(tokens.to_owned());
-        config.model.vits.data_dir = Some(data_dir.to_owned());
+        if lexicon.is_some() {
+            config.model.vits.lexicon = Some(pronunciation.to_owned());
+            config.rule_fsts = Some(rule_fsts.join(","));
+        } else {
+            config.model.vits.data_dir = Some(pronunciation.to_owned());
+        }
         config.model.num_threads = threads(MAX_VOICE_THREADS);
         config.model.debug = false;
         let tts = OfflineTts::create(&config).ok_or_else(|| {

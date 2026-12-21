@@ -74,6 +74,7 @@ jobs:
             echo "ESPEAK_DATA=$espeak"
             echo "SPEECH_SMOKE_VOICE=$RUNNER_TEMP/models/voice"
             echo "SPEECH_SMOKE_RECOGNIZER=$RUNNER_TEMP/models/recognizer"
+            echo "SPEECH_SMOKE_LEXICON_VOICE=$RUNNER_TEMP/models/lexicon-voice"
             echo "SPEECH_SMOKE_WAV=$GITHUB_WORKSPACE/engines/speech/tests/data/question-de.wav"
           } >> "$GITHUB_ENV"
 
@@ -217,6 +218,7 @@ jobs:
           cd engines/speech
           SHERPA_ONNX_LIB_DIR="$lib" SPEECH_HELPER="$GITHUB_WORKSPACE/chessriddle-speech/chessriddle-speech" \
             SPEECH_SMOKE_VOICE="$RUNNER_TEMP/models/voice" SPEECH_SMOKE_RECOGNIZER="$RUNNER_TEMP/models/recognizer" \
+            SPEECH_SMOKE_LEXICON_VOICE="$RUNNER_TEMP/models/lexicon-voice" \
             SPEECH_SMOKE_WAV="$PWD/tests/data/question-de.wav" \
             cargo test --release --locked --test process
 

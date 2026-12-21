@@ -232,6 +232,74 @@ fn work_before_a_model_is_loaded_is_refused() {
 }
 
 #[test]
+fn a_voice_reads_espeak_data_or_a_lexicon_never_both() {
+    let mut helper = Helper::start();
+    for (id, extra) in [
+        (31, serde_json::json!({})),
+        (
+            32,
+            serde_json::json!({"data_dir": "/nowhere", "lexicon": "/nowhere/lexicon.txt"}),
+        ),
+        (
+            33,
+            serde_json::json!({"data_dir": "/nowhere", "rule_fsts": ["/nowhere/phone.fst"]}),
+        ),
+    ] {
+        let mut request = serde_json::json!({"type": "load_voice", "id": id, "model": "/nowhere/model.onnx", "tokens": "/nowhere/tokens.txt"});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        helper.send(request, &[]);
+        match helper.receive().0 {
+            Response::Error {
+                id: Some(got),
+                code: ErrorCode::BadRequest,
+                ..
+            } => assert_eq!(got, id),
+            other => panic!("expected a refusal for {id}, got {other:?}"),
+        }
+    }
+    // A lexicon alone is a valid shape: refused only because its files do not exist.
+    helper.send(
+        serde_json::json!({"type": "load_voice", "id": 34, "model": "/nowhere/model.onnx", "tokens": "/nowhere/tokens.txt", "lexicon": "/nowhere/lexicon.txt", "rule_fsts": ["/nowhere/phone.fst"]}),
+        &[],
+    );
+    assert!(matches!(
+        helper.receive().0,
+        Response::Error {
+            id: Some(34),
+            code: ErrorCode::LoadFailed,
+            ..
+        }
+    ));
+    // sherpa-onnx joins the rules on commas, so a rule path with a comma is refused.
+    let dir = std::env::temp_dir().join(format!("speech-rules-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, b"x").unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    helper.send(
+        serde_json::json!({"type": "load_voice", "id": 35, "model": file("model.onnx"), "tokens": file("tokens.txt"), "lexicon": file("lexicon.txt"), "rule_fsts": [file("a,b.fst")]}),
+        &[],
+    );
+    match helper.receive().0 {
+        Response::Error {
+            id: Some(35),
+            code: ErrorCode::LoadFailed,
+            message,
+        } => {
+            assert_eq!(message, "a rule path contains a comma");
+        }
+        other => panic!("expected the comma refusal, got {other:?}"),
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(helper.close_and_wait(), 0);
+}
+
+#[test]
 fn a_cancel_for_a_request_not_yet_started_cancels_it() {
     let mut helper = Helper::start();
     helper.send(serde_json::json!({"type": "cancel", "id": 21}), &[]);
@@ -398,6 +466,45 @@ fn smoke_speaks_listens_and_cancels() {
             );
         }
         other => panic!("expected text, got {other:?}"),
+    }
+    // A voice with a lexicon (Chinese) speaks too, when the smoke models include one.
+    if let Ok(chinese) = std::env::var("SPEECH_SMOKE_LEXICON_VOICE") {
+        let rules: Vec<String> = ["phone", "date", "number"]
+            .iter()
+            .map(|rule| format!("{chinese}/{rule}.fst"))
+            .collect();
+        helper.send(
+            serde_json::json!({"type": "load_voice", "id": 40, "model": format!("{chinese}/model.onnx"), "tokens": format!("{chinese}/tokens.txt"), "lexicon": format!("{chinese}/lexicon.txt"), "rule_fsts": rules}),
+            &[],
+        );
+        assert!(matches!(helper.receive().0, Response::Ready { id: 40 }));
+        helper.send(
+            serde_json::json!({"type": "synthesize", "id": 41, "text": "白方三步将死。", "speed": 1.0}),
+            &[],
+        );
+        match helper.receive() {
+            (
+                Response::Audio {
+                    id: 41,
+                    sample_rate,
+                    ..
+                },
+                samples,
+            ) => {
+                assert!(sample_rate > 0);
+                assert!(
+                    samples.len() > sample_rate as usize,
+                    "at least a second of speech"
+                );
+                assert!(samples.iter().any(|s| s.abs() > 0.05), "audible");
+            }
+            other => panic!("expected audio, got {:?}", other.0),
+        }
+    } else {
+        assert!(
+            std::env::var_os("SPEECH_SMOKE_REQUIRED").is_none(),
+            "SPEECH_SMOKE_REQUIRED is set, but SPEECH_SMOKE_LEXICON_VOICE is not"
+        );
     }
     assert_eq!(helper.close_and_wait(), 0);
 }

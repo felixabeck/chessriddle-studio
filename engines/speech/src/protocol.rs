@@ -20,11 +20,18 @@ pub enum Request {
     Hello {
         id: u64,
     },
+    /// A Piper voice reads espeak-ng's pronunciation data (`data_dir`); a voice with a lexicon
+    /// (Chinese) reads that and its text rules (`rule_fsts`) instead.
     LoadVoice {
         id: u64,
         model: String,
         tokens: String,
-        data_dir: String,
+        #[serde(default)]
+        data_dir: Option<String>,
+        #[serde(default)]
+        lexicon: Option<String>,
+        #[serde(default)]
+        rule_fsts: Vec<String>,
     },
     LoadRecognizer {
         id: u64,
