@@ -35698,7 +35698,7 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 
 ### A preparation training shows a transposed position in the file's move order, not the opponent's
 
-* **ID:** f-20261220-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** felix-decision
+* **ID:** f-20261220-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** behaviour
 * **Where:** `src/components/panels/practice/usePracticeSession.ts` (`newPractice` replays each position along the file's own tree through `resolvePracticeCard` and `buildPracticeReplay`); `src/utils/preparationRun.ts` (a run candidate is file, chapter and position).
 * **Failure scenario:** Felix prepares against Poysti with his Dutch file (1. c4 f5 2. Nc3 Nf6 3. d3 g6 4. g3 Bg7 5. Bg2). Poysti's game went 1. c4 f5 2. g3 Nf6 3. Bg2 g6 4. Nc3 Bg7 5. d3. Since the transposition build (2026-12-20) the training asks the position after 5. Bg2, but the board reaches it by the file's moves 2. Nc3 … 5. Bg2, not by Poysti's 2. g3 … 5. d3, and nothing on the training card says that he plays it in another order. Felix had accepted "the bridge moves are played automatically in the training, with a short note 'transposes into …'".
@@ -35708,6 +35708,7 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Recommend:** (A). It tells you what the opponent actually plays at the moment you train the position, and leaves the practice engine and your file untouched. The case against it: the board still shows the file's order, so the move sequence you see played is not the one you will meet over the board.
 * **Product impact:** with (A) every training position his games reach only through a transposition shows his move order on the card; with (B) the board itself plays his moves before asking; with (C) the training looks as it does today and only the Preparation tab names the transposition.
 * **Session:** Claude Code (Opus 5.5) build session, worktree prep-transposition, 2026-12-20
+* **Decision made:** A: a line on the training card shows his move order; the board keeps the file's moves. Felix 2026-12-21: "do a" — felix: No reason given; he chose the recommended option.
 
 ---
 
