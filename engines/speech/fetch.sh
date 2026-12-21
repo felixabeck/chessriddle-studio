@@ -3,6 +3,7 @@
 # before it is unpacked (sherpa-onnx's own build script would download its libraries unchecked).
 #
 #   fetch.sh libs <linux-x64|osx-x64|osx-arm64|win-x64> <dir>   prints the library directory
+#   fetch.sh espeak <dir>                                       espeak-ng's data; prints its path
 #   fetch.sh models <dir>                                       a small voice and recognizer
 set -euo pipefail
 
@@ -37,6 +38,16 @@ case "${1:-}" in
     rm "$dir/$name.tar.bz2"
     echo "$dir/$name/lib"
     ;;
+  espeak)
+    # Shipped once with the helper: every Piper voice reads the same pronunciation data.
+    dir=$2
+    mkdir -p "$dir"
+    fetch "$release/tts-models/espeak-ng-data.tar.bz2" \
+      4135ccf82e1f40613491c0874d4945ae9e9c7840933d8e25a6f9e003d9ebf533 "$dir/espeak-ng-data.tar.bz2"
+    tar -xjf "$dir/espeak-ng-data.tar.bz2" -C "$dir"
+    rm "$dir/espeak-ng-data.tar.bz2"
+    echo "$dir/espeak-ng-data"
+    ;;
   models)
     dir=$2
     mkdir -p "$dir/voice" "$dir/recognizer"
@@ -56,7 +67,7 @@ case "${1:-}" in
     rm -rf "$voice" "$recognizer" "$dir/voice.tar.bz2" "$dir/recognizer.tar.bz2"
     ;;
   *)
-    echo "usage: fetch.sh libs <platform> <dir> | fetch.sh models <dir>" >&2
+    echo "usage: fetch.sh libs <platform> <dir> | fetch.sh espeak <dir> | fetch.sh models <dir>" >&2
     exit 2
     ;;
 esac

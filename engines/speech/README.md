@@ -4,7 +4,8 @@ The program behind the Coach's voice: it turns text into speech with a Piper voi
 text with Whisper, on the user's own computer. ChessRiddle Studio downloads it from a signed data
 release when the Coach's voice is first used, starts it, and talks to it over stdin and stdout.
 
-It opens only the model files Studio names, uses no network and no audio device (Studio plays and
+The archive holds the program, espeak-ng's pronunciation data (`espeak-ng-data`, shared by every
+voice, passed as `data_dir`), this README and the licence. It opens only the model files Studio names, uses no network and no audio device (Studio plays and
 records), and writes nothing but protocol frames to stdout.
 
 ## Protocol (version 1)

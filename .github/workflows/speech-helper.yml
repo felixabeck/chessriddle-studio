@@ -68,10 +68,14 @@ jobs:
             dir=$(bash engines/speech/fetch.sh libs "$platform" "$RUNNER_TEMP/libs-$platform")
             echo "LIBS_${platform//-/_}=$dir" >> "$GITHUB_ENV"
           done
+          espeak=$(bash engines/speech/fetch.sh espeak "$RUNNER_TEMP/espeak")
           bash engines/speech/fetch.sh models "$RUNNER_TEMP/models"
-          echo "SPEECH_SMOKE_VOICE=$RUNNER_TEMP/models/voice" >> "$GITHUB_ENV"
-          echo "SPEECH_SMOKE_RECOGNIZER=$RUNNER_TEMP/models/recognizer" >> "$GITHUB_ENV"
-          echo "SPEECH_SMOKE_WAV=$GITHUB_WORKSPACE/engines/speech/tests/data/question-de.wav" >> "$GITHUB_ENV"
+          {
+            echo "ESPEAK_DATA=$espeak"
+            echo "SPEECH_SMOKE_VOICE=$RUNNER_TEMP/models/voice"
+            echo "SPEECH_SMOKE_RECOGNIZER=$RUNNER_TEMP/models/recognizer"
+            echo "SPEECH_SMOKE_WAV=$GITHUB_WORKSPACE/engines/speech/tests/data/question-de.wav"
+          } >> "$GITHUB_ENV"
 
       - name: Format, lint and test
         working-directory: engines/speech
@@ -108,6 +112,8 @@ jobs:
             cp "${binaries[0]}" stage/chessriddle-speech/
           fi
           cp LICENSE README.md stage/chessriddle-speech/
+          # The pronunciation data every Piper voice reads; Studio names it in load_voice.
+          cp -R "$ESPEAK_DATA" stage/chessriddle-speech/espeak-ng-data
 
       - name: Smoke-test the staged build
         working-directory: engines/speech
