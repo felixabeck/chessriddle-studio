@@ -264,7 +264,11 @@ export function tasksByDay(tasks: TrainingTask[]): Map<CalendarDate, TrainingTas
     return out;
 }
 
-/** A day's tasks in numbers: done of all, and minutes done of minutes planned. */
+/**
+ * A day's tasks in numbers: done of all, and minutes done of minutes planned. A task with sessions
+ * attached counts their minutes (done or not, and above its plan), one without counts its planned
+ * minutes once ticked (#21).
+ */
 export function summarizeTasks(tasks: TrainingTask[]): {
     done: number;
     total: number;
@@ -276,10 +280,10 @@ export function summarizeTasks(tasks: TrainingTask[]): {
     let plannedMinutes = 0;
     for (const task of tasks) {
         if (task.done) done += 1;
-        if (task.minutes !== null) {
-            plannedMinutes += task.minutes;
-            if (task.done) doneMinutes += task.minutes;
-        }
+        if (task.minutes !== null) plannedMinutes += task.minutes;
+        // A task with sessions attached counts their real minutes, never its planned ones (#21).
+        if (task.loggedMinutes !== null) doneMinutes += task.loggedMinutes;
+        else if (task.done && task.minutes !== null) doneMinutes += task.minutes;
     }
     return { done, total: tasks.length, doneMinutes, plannedMinutes };
 }

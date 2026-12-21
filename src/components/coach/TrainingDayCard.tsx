@@ -20,9 +20,10 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CalendarEvent, NotebookError, TrainingTask } from "@/bindings";
+import { activityLabel } from "@/utils/coach/trainingActivity";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -42,6 +43,7 @@ import {
   type NotebookStoreFatalState,
 } from "./coachPageState";
 import { editBaseOf, isEditConflict } from "./editBase";
+import { TaskStartButton, TodayTrainingProvider, TrainingDueRows } from "./TrainingDueRows";
 import { TrainingEventLine } from "./TrainingEventLine";
 import { RangeState } from "./TrainingPeriodDays";
 import { formatTrainingErrorMessage } from "./trainingErrors";
@@ -187,7 +189,8 @@ export function TrainingDayCard({
         />
 
         {current && (
-          <>
+          <TodayOnly isToday={day === today} onStoreFatal={onStoreFatal}>
+            <TrainingDueRows />
             {dayEvents.length > 0 && (
               <Stack gap={6} data-testid="training-day-events">
                 {dayEvents.map(({ event, firstDay, lastDay }) => (
@@ -231,11 +234,25 @@ export function TrainingDayCard({
               onMore={(title) => onMoreTask(day, title)}
               onAddEvent={() => onAddEvent(day)}
             />
-          </>
+          </TodayOnly>
         )}
       </Stack>
     </Card>
   );
+}
+
+/** Today's training (#21) around today's card only: another day reads neither Library nor lessons. */
+function TodayOnly({
+  isToday,
+  onStoreFatal,
+  children,
+}: {
+  isToday: boolean;
+  onStoreFatal: (fatal: NotebookStoreFatalState) => void;
+  children: ReactNode;
+}) {
+  if (!isToday) return <>{children}</>;
+  return <TodayTrainingProvider onStoreFatal={onStoreFatal}>{children}</TodayTrainingProvider>;
 }
 
 /**
@@ -385,9 +402,17 @@ function TrainingTaskRow({
 
   const details = [
     task.minutes !== null ? t("Coach.Training.Week.Minutes", { minutes: task.minutes }) : null,
+    task.activity ? activityLabel(t, task.activity) : null,
     task.areaName,
     task.materialTitle,
   ].filter((item): item is string => Boolean(item));
+  // The real minutes of the sessions attached to the task (#21): "8 of 20 min", or "8 min".
+  const progress =
+    task.loggedMinutes === null
+      ? null
+      : task.minutes === null
+        ? t("Coach.Training.Task.Logged", { logged: task.loggedMinutes })
+        : t("Coach.Training.Task.Progress", { logged: task.loggedMinutes, planned: task.minutes });
 
   return (
     <div
@@ -419,6 +444,19 @@ function TrainingTaskRow({
                 {item}
               </Badge>
             ))}
+            {progress && (
+              <Text
+                size="xs"
+                c="dimmed"
+                className={classes.tabular}
+                data-testid="training-task-progress"
+              >
+                {progress}
+              </Text>
+            )}
+            {task.activity && !shownDone && (
+              <TaskStartButton activity={task.activity} title={task.title} />
+            )}
           </Group>
           {editing ? (
             <Stack gap={4} mt={4}>

@@ -23,9 +23,12 @@ import {
     shiftWeek,
     weekOfDate,
 } from "@/utils/coach/week";
+import { coachNotebookRevisionAtom } from "@/state/coachNotebookRevision";
 import { formatMistakeKind, type MistakeKind } from "@/utils/gameReview";
 import type { ReviewTimeClass } from "@/utils/timeControl";
 import type { NotebookContextItem } from "./coachPageContext";
+
+export { coachNotebookRevisionAtom };
 
 export type NotebookStoreFatalState = "unavailable" | "damaged" | "tooNew";
 
@@ -99,12 +102,6 @@ export const coachNotebookKindAtom = atom<CoachNotebookKind>("principle");
  * Session-only "Show archived" switch in the Coach Notebook section.
  */
 export const coachNotebookShowArchivedAtom = atom<boolean>(false);
-
-/**
- * Session-only revision counter bumped whenever the personal Coach changes or undoes notebook
- * entries, or when "Open" targets the Notebook, so an already-mounted NotebookSection reloads.
- */
-export const coachNotebookRevisionAtom = atom<number>(0);
 
 /**
  * A game note to open in the Game notes tab (its analysis key), set by a change line's "Open"

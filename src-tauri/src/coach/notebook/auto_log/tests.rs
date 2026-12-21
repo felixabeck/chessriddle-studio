@@ -1008,3 +1008,41 @@ async fn the_export_names_an_entrys_trainer_exercises_and_task() {
         "{out}"
     );
 }
+
+#[tokio::test]
+async fn the_training_pages_pass_fails_open_on_the_practice_store_and_reports_the_notebook() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    session(&sessions, practice("s-1"), DAY_START + MINUTE, 6).await;
+    end_session(&sessions, "s-1".into(), DAY_START)
+        .await
+        .unwrap();
+    // A finished session no pass logged yet reaches the log when the page opens.
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+
+    // The practice records cannot be read: the page reads on.
+    let unconfigured = PracticeSessionStore::new();
+    assert_eq!(log_for_training_page(&unconfigured, &store).await, Ok(0));
+
+    // The notebook cannot be read: the page is told.
+    let closed = NotebookStore::for_test_in_zone(
+        AppDataDir::for_test(dir.path()),
+        false,
+        MAX_ENTRIES,
+        clock(DAY_START),
+        chrono::FixedOffset::east_opt(0).unwrap(),
+    );
+    assert_eq!(
+        log_for_training_page(&sessions, &closed).await,
+        Err(NotebookError::Unavailable)
+    );
+
+    // A notebook shutting down cancels the pass: the page is told, never "0 written".
+    store.shutdown().await;
+    assert_eq!(
+        log_for_training_page(&sessions, &store).await,
+        Err(NotebookError::Cancelled)
+    );
+}

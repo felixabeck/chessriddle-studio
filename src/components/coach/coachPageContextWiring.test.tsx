@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   notebookListSessionNotes: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
   notebookListCalendar: vi.fn(),
+  notebookLogFinishedSessions: vi.fn(),
+  notebookGetAutoLog: vi.fn(),
+  notebookSetAutoLog: vi.fn(),
   notebookCreateTasks: vi.fn(),
   notebookUpdateTask: vi.fn(),
   notebookSetTaskDone: vi.fn(),
@@ -53,6 +56,14 @@ vi.mock("@/components/tabs/TabCommands", () => ({
   useTabCommands: () => ({ showPageTab: vi.fn() }),
 }));
 
+// Today's due rows read the Library; TrainingCalendar.test covers them (#21).
+vi.mock("./TrainingDueRows", () => ({
+  TodayTrainingProvider: ({ children }: { children: React.ReactNode }) => children,
+  TrainingDueRows: () => null,
+  TaskStartButton: () => null,
+  useTodayTraining: () => null,
+}));
+
 vi.mock("@/platform/tauri", () => ({
   tauri: {
     openExternalUrl: mocks.openExternalUrl,
@@ -67,6 +78,9 @@ vi.mock("@/platform/tauri", () => ({
     notebookListSessionNotes: mocks.notebookListSessionNotes,
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
     notebookListCalendar: mocks.notebookListCalendar,
+    notebookLogFinishedSessions: mocks.notebookLogFinishedSessions,
+    notebookGetAutoLog: mocks.notebookGetAutoLog,
+    notebookSetAutoLog: mocks.notebookSetAutoLog,
     notebookCreateTasks: mocks.notebookCreateTasks,
     notebookUpdateTask: mocks.notebookUpdateTask,
     notebookSetTaskDone: mocks.notebookSetTaskDone,
@@ -128,6 +142,9 @@ beforeEach(() => {
     },
     setupDismissed: false,
   });
+  mocks.notebookLogFinishedSessions.mockResolvedValue(0);
+  mocks.notebookGetAutoLog.mockResolvedValue(true);
+  mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
   mocks.notebookListCalendar.mockResolvedValue({
     events: [],
     occurrences: [],

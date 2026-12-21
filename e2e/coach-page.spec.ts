@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { NotebookEntry } from "../src/bindings/generated";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import {
@@ -2746,13 +2747,15 @@ const calendarSunday = {
             done: true,
             comment: "Checked the Najdorf line, all fine.",
             seriesId: null,
+            activity: null,
+            loggedMinutes: null,
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
         {
             id: "task-2",
             date: "2026-11-29",
-            title: "Write down thoughts after round 5",
+            title: "Tactics warm-up before round 5",
             minutes: 15,
             areaId: null,
             areaName: null,
@@ -2761,6 +2764,9 @@ const calendarSunday = {
             done: false,
             comment: "",
             seriesId: null,
+            // #21: a task naming its trainer, with 6 of its 15 minutes logged by Studio.
+            activity: "chessriddle",
+            loggedMinutes: 6,
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
@@ -2908,6 +2914,16 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
     await expect(page.getByTestId("training-session-note-card")).toHaveCount(3);
     await expect(page.getByTestId("training-day-card")).toBeVisible();
     await expect(page.getByTestId("training-task-row")).toHaveCount(2);
+    // #21: the open task with a trainer shows it, its logged minutes and a Start; no AI is
+    // connected in this scenario.
+    const trainerTask = page.getByTestId("training-task-row").nth(1);
+    await expect(trainerTask).toContainText("ChessRiddle puzzles");
+    await expect(trainerTask).toContainText("6 of 15 min");
+    await expect(trainerTask.getByTestId("training-task-start")).toBeVisible();
+    await expect(page.getByTestId("training-task-start")).toHaveCount(1);
+    await expect(
+        page.getByRole("switch", { name: "Log finished practice automatically" }),
+    ).toBeChecked();
     await expect(page.getByTestId("training-event-line")).toHaveCount(1);
     await expect(page.getByTestId("training-week-day")).toHaveCount(7);
     await expect(
@@ -2939,6 +2955,63 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
             stylePath: scrollbarFreeScreenshot,
         });
     }
+});
+
+const dueLesson: NotebookEntry = {
+    id: "lesson-due",
+    kind: "lesson",
+    writer: "user",
+    title: "Fight for d4 at once",
+    body: "Against 1. e4, c5 takes the d4 square under control from the side.",
+    group: "Openings",
+    source: null,
+    inFocus: false,
+    archived: false,
+    positionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+    orientation: "black",
+    lineSan: ["c5", "Nf3", "d6"],
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+    pictureId: null,
+    coachChanged: false,
+    whenToUse: null,
+    sourceId: null,
+    contentId: null,
+    rowNumberHint: null,
+    originLabel: null,
+    originWhite: null,
+};
+
+test("Coach Training Today: a lesson due shows on today's card, and Start opens the lessons trainer (#21)", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "The Today flow is pinned in the desktop light project",
+    );
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_calendar: { result: calendarSunday },
+            chessriddle_training_available: { result: false },
+            notebook_lesson_training_items: {
+                result: { items: [{ entry: dueLesson, review: null }], groups: ["Openings"] },
+            },
+        },
+    });
+    await page.goto("/coach?section=training");
+
+    // No AI connection is configured: the page works for the player alone.
+    const due = page.getByTestId("training-today-due");
+    await expect(due).toBeVisible();
+    await expect(page.getByTestId("training-today-lessons")).toContainText("1 lesson due");
+    // The Library holds no repertoire, so its row is left out rather than showing 0.
+    await expect(page.getByTestId("training-today-repertoire")).toHaveCount(0);
+
+    await page.getByTestId("training-today-lessons-start").click();
+    await expect(page.locator("[data-lesson-training-card]")).toBeVisible();
 });
 
 test("Coach Training This week empty state renders one sentence when no notes are logged", async ({

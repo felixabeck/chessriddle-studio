@@ -3206,6 +3206,39 @@ async notebookTrainingMinutesSummary(query: TrainingMinutesSummaryQuery) : Promi
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Whether Studio logs finished practice sessions by itself.
+ */
+async notebookGetAutoLog() : Promise<Result<boolean, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_get_auto_log") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Switches the automatic training log on (from now) or off; answers the state stored.
+ */
+async notebookSetAutoLog(on: boolean) : Promise<Result<boolean, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_auto_log", { on }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * See [`log_for_training_page`].
+ */
+async notebookLogFinishedSessions() : Promise<Result<number, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_log_finished_sessions") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookTrainingReviewOfferFacts(query: TrainingReviewOfferFactsQuery) : Promise<Result<TrainingReviewOfferFacts, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_training_review_offer_facts", { query }) };

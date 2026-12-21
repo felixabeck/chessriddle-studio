@@ -4,7 +4,6 @@ import type {
     StudioPage,
     StudioSettingsRequest,
     StudioTarget,
-    StudioTrainer,
 } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import {
@@ -14,20 +13,17 @@ import {
     type OpenReviewedGameResult,
 } from "@/components/coach/openReviewedGame";
 import type { Atom, WritableAtom } from "jotai";
-import i18n from "@/i18n";
 import { normalizeError, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import type { Atoms } from "@/state/aiTurnController";
 import {
-    activeTabAtom,
     addRecentFileAtom,
-    closingTabsAtom,
     type FocusLanding,
     practiceStartRequestFamily,
     tabsAtom,
 } from "@/state/atoms";
 import { coachToolHostAtom, type StudioNavigate } from "@/state/coachToolHost";
-import type { GameOrigin, Tab } from "@/state/workspaceTypes";
+import type { GameOrigin } from "@/state/workspaceTypes";
 import { error, ok } from "@/utils/coach/personalToolAnswer";
 import { STUDIO_SETTINGS } from "@/utils/coach/studioSettingsRegistry";
 import { preferenceSaveFailures } from "@/state/utils";
@@ -35,7 +31,8 @@ import { openDatabaseGame } from "@/utils/databaseGame";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { openFile } from "@/utils/openFile";
 import { getBoardState, locatePositionAt, rootHalfMoves, type TreeNode } from "@/utils/treeReducer";
-import { createTab, type DatabaseGameOrigin, type SetTabs, storedGameOrigin } from "@/utils/tabs";
+import { openTrainer } from "@/utils/coach/openTrainer";
+import { type DatabaseGameOrigin, type SetTabs, storedGameOrigin } from "@/utils/tabs";
 
 const PAGE_ROUTES: Record<StudioPage, Parameters<StudioNavigate>[0]> = {
     library: { to: "/library" },
@@ -49,31 +46,6 @@ const PAGE_ROUTES: Record<StudioPage, Parameters<StudioNavigate>[0]> = {
     accounts: { to: "/accounts" },
     guide: { to: "/guide" },
 };
-
-/** A trainer's board tab, as New Tab and the Coach's notebook open it. */
-function trainerTab(trainer: StudioTrainer): Omit<Tab, "value" | "gameOrigin"> {
-    const t = i18n.t.bind(i18n);
-    switch (trainer) {
-        case "puzzles":
-            return { name: t("Home.PuzzleTraining"), type: "puzzles", puzzleSource: "chessriddle" };
-        case "offlinePuzzles":
-            return { name: t("Home.PuzzleTraining"), type: "puzzles", puzzleSource: "offline" };
-        case "lessons":
-            return { name: t("LessonTraining.TabName"), type: "puzzles", puzzleSource: "lessons" };
-        case "endgames":
-            return { name: t("Home.Card.Endgames.Title"), type: "endgames" };
-        case "coordinates":
-            return { name: t("Coordinates.Title"), type: "coordinates" };
-        case "play":
-            return { name: t("Home.NewGame"), type: "play" };
-    }
-}
-
-/** Whether an open tab is the trainer's: a puzzle tab without a source is the offline one. */
-function isTrainerTab(tab: Tab, wanted: Omit<Tab, "value" | "gameOrigin">): boolean {
-    if (tab.type !== wanted.type) return false;
-    return wanted.type !== "puzzles" || (tab.puzzleSource ?? "offline") === wanted.puzzleSource;
-}
 
 /** The answer of a call its deadline or the turn stopped, as the other handlers give it. */
 const stopped = () => error("tooSlow");
@@ -102,20 +74,13 @@ export async function openInStudio(
             return ok(`The ${target.page} page is shown.`);
         }
         case "trainer": {
-            const tab = trainerTab(target.trainer);
-            const closing = atoms.get(closingTabsAtom);
-            const shown = atoms
-                .get(tabsAtom)
-                .find((candidate) => !closing.has(candidate.value) && isTrainerTab(candidate, tab));
-            if (signal.aborted) return stopped();
-            const tabId = shown
-                ? atoms.set(activeTabAtom, shown.value)
-                    ? shown.value
-                    : null
-                : await createTab({ tab, setTabs, store: atoms, signal });
-            if (!tabId) return signal.aborted ? stopped() : error("unconfirmed");
+            const opened = await openTrainer(atoms, target.trainer, signal);
+            if (opened.kind === "cancelled") return stopped();
+            if (opened.kind === "refused") return error("unconfirmed");
             await toBoard();
-            return ok(`The ${target.trainer} trainer is shown${shown ? " in its open tab" : ""}.`);
+            return ok(
+                `The ${target.trainer} trainer is shown${opened.reused ? " in its open tab" : ""}.`,
+            );
         }
         case "game": {
             if (signal.aborted) return stopped();

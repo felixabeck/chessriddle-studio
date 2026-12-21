@@ -73,14 +73,30 @@ export function trainOpeningsHasEligible(
   return false;
 }
 
+/**
+ * Where a started run is trained: `inNewTab`, in the New Tab the popover stands in; `openTab` (from
+ * the training day, #21), in a board tab opened for it once there is something to train and shown
+ * after the run is handed over. A tab that cannot be shown, or whose start was given up, takes the
+ * run back and is discarded.
+ */
+export type TrainOpeningsLaunch =
+  | { kind: "inNewTab"; newTabId: string }
+  | {
+      kind: "openTab";
+      openTab: (signal: AbortSignal) => Promise<string | null>;
+      show: () => Promise<void>;
+      /** Removes the tab `openTab` opened, putting back the tab that was active before. */
+      discard: (tabId: string) => void;
+    };
+
 export default function TrainOpeningsPopover({
-  newTabId,
+  launch,
   due,
   listingInFlight,
   discoveryFailed,
   trigger,
 }: {
-  newTabId: string;
+  launch: TrainOpeningsLaunch;
   due: TrainOpeningsDue;
   listingInFlight: boolean;
   discoveryFailed: boolean;
@@ -171,6 +187,17 @@ export default function TrainOpeningsPopover({
         notifications.show({ message: t("Home.DuePractice.NothingDue") });
         return;
       }
+      // Opened only once there is something to train, so no empty tab is left behind.
+      const newTabId =
+        launch.kind === "inNewTab" ? launch.newTabId : await launch.openTab(controller.signal);
+      if (controller.signal.aborted) {
+        if (launch.kind === "openTab" && newTabId !== null) launch.discard(newTabId);
+        return;
+      }
+      if (newTabId === null) {
+        notifications.show({ color: "danger", message: t("Coach.Training.Today.StartFailed") });
+        return;
+      }
       const launchId = crypto.randomUUID();
       // A count can take minutes: the run starts in its order without it and takes it over between
       // segments (TimedRunWeights).
@@ -186,6 +213,15 @@ export default function TrainOpeningsPopover({
         chapters: snapshotChapters,
       });
       setOpened(false);
+      if (launch.kind === "openTab") {
+        try {
+          await launch.show();
+        } catch (error) {
+          if (jotaiStore.get(timedRunLaunchAtom)?.id === launchId) setLaunch(null);
+          launch.discard(newTabId);
+          throw error;
+        }
+      }
     } catch (error) {
       if (!controller.signal.aborted) notifyUnlessCancelled(t("Common.Error"), error);
     } finally {
@@ -267,8 +303,8 @@ export default function TrainOpeningsPopover({
             >
               {t("Home.TrainOpenings.Start")}
             </Button>
-            <Divider />
-            {opened && hasSaved && (
+            {launch.kind === "inNewTab" && <Divider />}
+            {launch.kind === "inNewTab" && opened && hasSaved && (
               <Suspense fallback={null}>
                 <SavedPreparations
                   decks={inFlight || incomplete ? null : due.decks}
@@ -277,22 +313,24 @@ export default function TrainOpeningsPopover({
                 />
               </Suspense>
             )}
-            <Button
-              fullWidth
-              variant="default"
-              onClick={() => prepareOpponent(null)}
-              data-prepare-opponent-open
-            >
-              {t("Home.Prepare.Title")}
-            </Button>
+            {launch.kind === "inNewTab" && (
+              <Button
+                fullWidth
+                variant="default"
+                onClick={() => prepareOpponent(null)}
+                data-prepare-opponent-open
+              >
+                {t("Home.Prepare.Title")}
+              </Button>
+            )}
           </Stack>
         </AppPopover.Dropdown>
       </AppPopover>
-      {preparation && (
+      {preparation && launch.kind === "inNewTab" && (
         <Suspense fallback={null}>
           <PrepareOpponentModal
             entry={preparation.entry}
-            newTabId={newTabId}
+            newTabId={launch.newTabId}
             countsSource={referenceCountsSource(resolution)}
             onClose={() => setPreparation(null)}
           />

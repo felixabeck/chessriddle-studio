@@ -1,6 +1,8 @@
 import type { PracticeAttemptInput, PracticeRun, PracticeSessionStart } from "@/bindings";
 import { coachErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
+import { getDefaultStore } from "jotai";
+import { coachNotebookRevisionAtom } from "@/state/coachNotebookRevision";
 import { tauri } from "@/platform/tauri";
 
 /**
@@ -207,10 +209,34 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
 
 export type PracticeSessionRecorder = ReturnType<typeof createPracticeSessionRecorder>;
 
-/** The window's recorder, writing through the native commands. */
-export const practiceSessionRecorder = createPracticeSessionRecorder({
+/**
+ * The end of a session through the native command, which also runs the training log's pass before
+ * it answers (#21). An end the store recorded (`true`) refreshes the Training page, which reads
+ * whatever the pass wrote; a failed end or one for a session the store does not hold leaves it as
+ * it is.
+ */
+export async function endAndRefresh(
+    end: (id: string) => Promise<boolean>,
+    refresh: () => void,
+    id: string,
+): Promise<boolean> {
+    const ended = await end(id);
+    if (ended) refresh();
+    return ended;
+}
+
+/** The window's recorder's native commands; the end refreshes an open Training page. */
+export const nativeRecorderApi: RecorderApi = {
     coachPracticeSessionAppend: (session, attempts) =>
         tauri.coachPracticeSessionAppend(session, attempts),
-    coachPracticeSessionEnd: (id) => tauri.coachPracticeSessionEnd(id),
+    coachPracticeSessionEnd: (id) =>
+        endAndRefresh(
+            (session) => tauri.coachPracticeSessionEnd(session),
+            () => getDefaultStore().set(coachNotebookRevisionAtom, (n) => n + 1),
+            id,
+        ),
     coachPracticeSessionRun: (id, run) => tauri.coachPracticeSessionRun(id, run),
-});
+};
+
+/** The window's recorder, writing through the native commands. */
+export const practiceSessionRecorder = createPracticeSessionRecorder(nativeRecorderApi);

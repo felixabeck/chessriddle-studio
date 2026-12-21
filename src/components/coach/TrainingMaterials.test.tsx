@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   coachAttachChosenMaterialFile: vi.fn(),
   coachDiscardChosenMaterialFile: vi.fn(),
   notificationsShow: vi.fn(),
+  notebookListCalendar: vi.fn(),
   coachUsable: true,
 }));
 
@@ -104,6 +105,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.coachUsable = true;
   mocks.coachDiscardChosenMaterialFile.mockResolvedValue(undefined);
+  // The session dialog offers the chosen day's tasks (#21); none here.
+  mocks.notebookListCalendar.mockResolvedValue({
+    events: [],
+    occurrences: [],
+    tasks: [],
+    truncated: false,
+  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);

@@ -12,6 +12,20 @@ import {
 import { projectLibrary } from "./libraryData";
 import { useWorkspaceListing } from "./useWorkspaceListing";
 
+/**
+ * Whether part of the Library could not be read, so its due counts may be short: shared by New Tab
+ * and the training day's due rows (#21).
+ */
+export function libraryDiscoveryFailed(library: ReturnType<typeof useLibraryData>): boolean {
+    return (
+        !!library.listingError ||
+        !!library.databaseError ||
+        library.unread.length > 0 ||
+        library.failedFiles.length > 0 ||
+        library.unreadDatabases.length > 0
+    );
+}
+
 /** No Library actions or database-view mount effects run in this read-only source. */
 export function useLibraryData() {
     const workspace = useAtomValue(fileWorkspaceAtom);

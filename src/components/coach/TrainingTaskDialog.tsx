@@ -14,7 +14,7 @@ import { AlertCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, TrainingTask } from "@/bindings";
+import type { NotebookError, PracticeSurface, TrainingTask } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -27,6 +27,7 @@ import {
   type TaskDraftErrors,
   validateTaskDraft,
 } from "@/utils/coach/calendar";
+import { activityLabel, TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivity";
 import { addCalendarDays, type CalendarDate, weekdayOfCalendarDate } from "@/utils/coach/week";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
@@ -97,6 +98,7 @@ export function TrainingTaskDialog({
   const [minutesText, setMinutesText] = useState("");
   const [areaId, setAreaId] = useState<string | null>(null);
   const [materialId, setMaterialId] = useState<string | null>(null);
+  const [activity, setActivity] = useState<PracticeSurface | null>(null);
   const [repeat, setRepeat] = useState(false);
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [until, setUntil] = useState("");
@@ -128,12 +130,14 @@ export function TrainingTaskDialog({
       setMinutesText(target.task.minutes === null ? "" : String(target.task.minutes));
       setAreaId(target.task.areaId ?? null);
       setMaterialId(target.task.materialId ?? null);
+      setActivity(target.task.activity ?? null);
     } else {
       setTitle(target.title);
       setDate(target.day);
       setMinutesText("");
       setAreaId(null);
       setMaterialId(null);
+      setActivity(null);
       setWeekdays([weekdayOfCalendarDate(target.day)]);
       setUntil(addCalendarDays(target.day, CALENDAR_DEFAULT_REPEAT_WEEKS * 7 - 1));
     }
@@ -164,13 +168,13 @@ export function TrainingTaskDialog({
         minutes: checked.minutes,
         areaId: areaId || null,
         materialId: materialId || null,
+        activity,
       };
       const saved =
         target.mode === "edit"
           ? [
               await tauri.notebookUpdateTask(
-                // The edit keeps the task's trainer (#21).
-                { id: target.task.id, ...fields, activity: target.task.activity },
+                { id: target.task.id, ...fields },
                 // The form was filled from `target.task` when the target was set.
                 editBaseOf(target.task.updatedAt, replaceChange),
               ),
@@ -304,6 +308,22 @@ export function TrainingTaskDialog({
                 data-testid="training-task-material-select"
               />
             )}
+            <Select
+              label={t("Coach.Training.Task.ActivityLabel")}
+              placeholder={t("Coach.Training.Optional")}
+              description={t("Coach.Training.Task.ActivityHint")}
+              value={activity}
+              onChange={(next) =>
+                setActivity(TRAINING_ACTIVITIES.find((item) => item === next) ?? null)
+              }
+              data={TRAINING_ACTIVITIES.map((item) => ({
+                value: item,
+                label: activityLabel(t, item),
+              }))}
+              clearable
+              disabled={submitting}
+              data-testid="training-task-activity-select"
+            />
             {!editTask && (
               <Stack gap="xs">
                 <Switch

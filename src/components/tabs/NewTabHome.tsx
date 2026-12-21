@@ -56,7 +56,7 @@ import { FileIcon } from "@/components/files/FileIcon";
 import { useTrainingSession } from "@/components/chessriddle/useTrainingSession";
 import { chessRiddleTrainingSessions as trainingSessions } from "@/state/chessRiddleTraining";
 
-import { useLibraryData } from "@/components/library/useLibraryData";
+import { libraryDiscoveryFailed, useLibraryData } from "@/components/library/useLibraryData";
 import {
   duePracticeChapterOf,
   dueTotalLabel,
@@ -582,12 +582,7 @@ export default function NewTabHome({ id }: { id: string }) {
       }
     }
   }
-  const discoveryFailed =
-    !!library.listingError ||
-    !!library.databaseError ||
-    library.unread.length > 0 ||
-    library.failedFiles.length > 0 ||
-    library.unreadDatabases.length > 0;
+  const discoveryFailed = libraryDiscoveryFailed(library);
   const incomplete = library.loading || due.incomplete || discoveryFailed;
   const actionGroups = [
     [
@@ -683,7 +678,7 @@ export default function NewTabHome({ id }: { id: string }) {
         label: t("Home.Card.TrainOpenings.Title"),
         wrap: (button: ReactNode) => (
           <TrainOpeningsPopover
-            newTabId={id}
+            launch={{ kind: "inNewTab", newTabId: id }}
             due={due}
             listingInFlight={library.loading}
             discoveryFailed={discoveryFailed}

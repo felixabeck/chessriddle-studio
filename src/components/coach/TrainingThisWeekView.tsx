@@ -9,6 +9,7 @@ import type {
   TrainingPlan,
   TrainingSessionNote,
 } from "@/bindings";
+import { automaticEntryLine } from "@/utils/coach/trainingActivity";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -30,6 +31,7 @@ import {
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
+import { TrainingAutoLogSwitch } from "./TrainingAutoLogSwitch";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { TrainingMinutesRows } from "./TrainingMinutesRows";
@@ -324,6 +326,7 @@ export function TrainingThisWeekView({
                 withoutAreaTestId="training-week-without-area"
                 totalTestId="training-week-total"
               />
+              <TrainingAutoLogSwitch reloadKey={reloadKey} onStoreFatal={onStoreFatal} />
             </Stack>
           </Card>
 
@@ -373,7 +376,22 @@ export function TrainingThisWeekView({
                               {note.materialTitle}
                             </Badge>
                           )}
+                          {note.taskTitle && (
+                            <Badge
+                              size="sm"
+                              variant="light"
+                              color="gray"
+                              data-testid="training-session-note-task"
+                            >
+                              {t("Coach.Training.Session.Task", { title: note.taskTitle })}
+                            </Badge>
+                          )}
                         </Group>
+                        {note.source && (
+                          <Text size="xs" c="dimmed" data-testid="training-session-note-source">
+                            {automaticEntryLine(t, note)}
+                          </Text>
+                        )}
                       </div>
 
                       <div className={classes.notebookCardActions}>

@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 import type { CalendarEvent, CalendarRange, TrainingPlan, TrainingTask } from "@/bindings";
 import { NotebookCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { stubScrollIntoView } from "@/tests/scrollIntoView";
+import { activeTabAtom } from "@/state/atoms";
 import {
   coachTrainingMonthOffsetAtom,
   coachTrainingPeriodKindAtom,
@@ -32,6 +34,46 @@ const mocks = vi.hoisted(() => ({
   notebookListSessionNotes: vi.fn(),
   notebookDeleteSessionNote: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
+  notebookGetAutoLog: vi.fn(),
+  notebookSetAutoLog: vi.fn(),
+  notebookLessonTrainingItems: vi.fn(),
+  navigate: vi.fn(),
+  openTrainer: vi.fn(),
+  takeBackTrainerOpen: vi.fn(),
+  library: {
+    rows: [],
+    loading: false,
+    listingError: null as unknown,
+    databaseError: null as unknown,
+    unread: [] as unknown[],
+    failedFiles: [] as unknown[],
+    unreadDatabases: [] as unknown[],
+  },
+  due: { rows: [], total: 0, incomplete: false, discoveryPending: false, decks: new Map() },
+}));
+
+// Today's card reads the Library's due positions and the lessons due (#21); the reads themselves
+// have their own tests, here they answer what each test sets.
+vi.mock("@/components/library/useLibraryData", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/library/useLibraryData")>()),
+  useLibraryData: () => mocks.library,
+}));
+vi.mock("@/components/library/useLibraryDueCounts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/library/useLibraryDueCounts")>()),
+  useLibraryDueCounts: () => mocks.due,
+}));
+vi.mock("@/state/lessonTraining", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/state/lessonTraining")>()),
+  buildLessonQueue: (items: unknown[]) => items,
+}));
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => mocks.navigate,
+}));
+vi.mock("@/utils/coach/openTrainer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/openTrainer")>()),
+  openTrainer: mocks.openTrainer,
+  takeBackTrainerOpen: mocks.takeBackTrainerOpen,
 }));
 
 vi.mock("@mantine/notifications", () => ({
@@ -182,6 +224,27 @@ describe("Training calendar view", () => {
       sessionCount: 0,
     });
     mocks.notebookListSessionNotes.mockResolvedValue({ notes: [], total: 0 });
+    mocks.notebookGetAutoLog.mockResolvedValue(true);
+    mocks.notebookLessonTrainingItems.mockResolvedValue({ items: [], groups: [] });
+    mocks.navigate.mockResolvedValue(undefined);
+    mocks.openTrainer.mockResolvedValue({ kind: "shown", tabId: "tab-1", reused: false });
+    mocks.due = {
+      rows: [],
+      total: 0,
+      incomplete: false,
+      discoveryPending: false,
+      decks: new Map(),
+    };
+    mocks.library = {
+      rows: [],
+      loading: false,
+      listingError: null,
+      databaseError: null,
+      unread: [],
+      failedFiles: [],
+      unreadDatabases: [],
+    };
+    mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
     mocks.notebookListMaterials.mockResolvedValue({
       materials: [],
       areas: [],
@@ -579,6 +642,7 @@ describe("Training calendar view", () => {
       minutes: 20,
       areaId: null,
       materialId: null,
+      activity: null,
       repeat: { weekdays: [1, 3], until: "2027-01-05" },
     });
     expect(onChanged).toHaveBeenCalled();
@@ -634,6 +698,219 @@ describe("Training calendar view", () => {
       { kind: "loaded", updatedAt: 0 },
     );
     expect(mocks.notebookCreateTasks).not.toHaveBeenCalled();
+  });
+
+  /** Opens a Select by its test id and picks the option whose text is `label`. */
+  async function choose(testId: string, label: string) {
+    const restore = stubScrollIntoView();
+    try {
+      await click(inputOf(testId));
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (node) => node.textContent === label,
+      );
+      await click(option);
+    } finally {
+      restore();
+    }
+  }
+
+  test("a task's trainer is chosen in the dialog and cleared on edit (#21)", async () => {
+    await render();
+    await type(inputOf("training-day-add-input"), "Endgame drill");
+    await click(byTestId("training-day-add-more"));
+    await choose("training-task-activity-select", "Coach.Training.Activity.Endgames");
+    mocks.notebookCreateTasks.mockResolvedValueOnce([makeTask({ id: "t9" })]);
+    await click(byTestId("training-task-save-button"));
+    expect(mocks.notebookCreateTasks).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Endgame drill", activity: "endgames" }),
+    );
+
+    stored.tasks[0] = makeTask({ id: "t1", activity: "chessriddle" });
+    await render(createStore(), null, 1);
+    await click(rows()[0].querySelector('[data-testid="training-task-edit"]'));
+    expect(inputOf("training-task-activity-select").value).toBe(
+      "Coach.Training.Activity.Chessriddle",
+    );
+    const clear = byTestId("training-task-dialog")!.querySelector<HTMLButtonElement>(
+      '[data-testid="training-task-activity-select"] ~ * button, .mantine-InputClearButton-root, button[aria-label][class*="CloseButton"]',
+    );
+    await click(clear);
+    mocks.notebookUpdateTask.mockResolvedValueOnce(makeTask({ id: "t1" }));
+    await click(byTestId("training-task-save-button"));
+    expect(mocks.notebookUpdateTask).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t1", activity: null }),
+      { kind: "loaded", updatedAt: 0 },
+    );
+  });
+
+  test("today's card lists what is due and starts each trainer; a task shows its logged minutes (#21)", async () => {
+    mocks.due = {
+      rows: [],
+      total: 7,
+      incomplete: false,
+      discoveryPending: false,
+      decks: new Map(),
+    };
+    mocks.notebookLessonTrainingItems.mockResolvedValue({ items: [{}, {}], groups: [] });
+    stored.tasks = [
+      makeTask({ id: "t1", activity: "endgames", minutes: 20, loggedMinutes: 8 }),
+      makeTask({ id: "t2", title: "Done drill", activity: "coordinates", done: true }),
+      makeTask({ id: "t3", title: "Read a chapter" }),
+    ];
+    const store = await render();
+    expect(byTestId("training-today-due")).toBeTruthy();
+    expect(byTestId("training-today-repertoire")).toBeTruthy();
+    expect(byTestId("training-today-lessons")?.textContent).toContain(
+      "Coach.Training.Today.Lessons",
+    );
+
+    expect(rows()[0].textContent).toContain("Coach.Training.Activity.Endgames");
+    expect(rows()[0].textContent).toContain("Coach.Training.Task.Progress");
+    // A done task and a task without a trainer offer no Start.
+    expect(rows()[1].querySelector('[data-testid="training-task-start"]')).toBeNull();
+    expect(rows()[2].querySelector('[data-testid="training-task-start"]')).toBeNull();
+
+    await click(rows()[0].querySelector('[data-testid="training-task-start"]'));
+    expect(mocks.openTrainer).toHaveBeenLastCalledWith(store, "endgames");
+    expect(mocks.navigate).toHaveBeenLastCalledWith({ to: "/" });
+
+    await click(byTestId("training-today-lessons-start"));
+    expect(mocks.openTrainer).toHaveBeenLastCalledWith(store, "lessons");
+
+    mocks.openTrainer.mockResolvedValueOnce({ kind: "refused" });
+    mocks.navigate.mockClear();
+    await click(rows()[0].querySelector('[data-testid="training-task-start"]'));
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Coach.Training.Today.StartFailed" }),
+    );
+
+    // Another day shows neither the due block nor a Start.
+    await click(byTestId("training-day-next"));
+    expect(byTestId("training-today-due")).toBeNull();
+    expect(document.querySelector('[data-testid="training-task-start"]')).toBeNull();
+    expect(mocks.notebookLessonTrainingItems).toHaveBeenCalledTimes(1);
+  });
+
+  test("nothing due leaves the block out; a failed lessons read says so and offers Try again (#21)", async () => {
+    await render();
+    expect(byTestId("training-today-due")).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+
+    mocks.notebookLessonTrainingItems.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await render();
+    expect(byTestId("training-today-lessons-error")?.textContent).toContain(
+      "Coach.Training.Today.LessonsFailed",
+    );
+    const retry = [...byTestId("training-today-lessons")!.querySelectorAll("button")].find(
+      (button) => button.textContent === "Common.Retry",
+    );
+    mocks.notebookLessonTrainingItems.mockResolvedValueOnce({ items: [{}], groups: [] });
+    await click(retry);
+    expect(byTestId("training-today-lessons-error")).toBeNull();
+    expect(byTestId("training-today-lessons")?.textContent).toContain(
+      "Coach.Training.Today.Lessons",
+    );
+
+    mocks.notebookLessonTrainingItems.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render();
+    expect(onStoreFatal).toHaveBeenCalledWith("damaged");
+  });
+
+  test("a Start whose boards cannot be shown takes the tab back and says so (#21)", async () => {
+    stored.tasks = [makeTask({ id: "t1", activity: "endgames" })];
+    const store = await render();
+    mocks.navigate.mockRejectedValueOnce(new Error("navigation failed"));
+    await click(rows()[0].querySelector('[data-testid="training-task-start"]'));
+    expect(mocks.openTrainer).toHaveBeenLastCalledWith(store, "endgames");
+    // The tab the Start opened is taken back, and the tab active before it shown again.
+    expect(mocks.takeBackTrainerOpen).toHaveBeenCalledWith(
+      store,
+      { kind: "shown", tabId: "tab-1", reused: false },
+      store.get(activeTabAtom),
+    );
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Coach.Training.Today.StartFailed" }),
+    );
+  });
+
+  test("a task without planned minutes shows the minutes logged toward it (#21)", async () => {
+    stored.tasks = [
+      makeTask({ id: "t1", minutes: null, activity: "coordinates", loggedMinutes: 12 }),
+    ];
+    await render();
+    expect(rows()[0].textContent).toContain("Coach.Training.Task.Logged");
+    expect(rows()[0].textContent).not.toContain("Coach.Training.Task.Progress");
+  });
+
+  test("a Library that could not be read shows the repertoire row as incomplete, never as nothing due (#21)", async () => {
+    mocks.library = { ...mocks.library, listingError: new Error("unreadable") };
+    await render();
+    const row = byTestId("training-today-repertoire");
+    expect(row?.textContent).toContain("Home.DuePractice.Incomplete");
+    expect(byTestId("training-today-repertoire-start")).toBeNull();
+  });
+
+  test("while the decks are still read, no repertoire row shows (#21)", async () => {
+    mocks.due = { rows: [], total: 0, incomplete: true, discoveryPending: true, decks: new Map() };
+    await render();
+    expect(byTestId("training-today-repertoire")).toBeNull();
+  });
+
+  test("a lessons Retry keeps the failure on screen until the next answer (#21)", async () => {
+    mocks.notebookLessonTrainingItems.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await render();
+    const pending = deferred<{ items: unknown[]; groups: string[] }>();
+    mocks.notebookLessonTrainingItems.mockReturnValueOnce(pending.promise);
+    const retry = [...byTestId("training-today-lessons")!.querySelectorAll("button")].find(
+      (button) => button.textContent === "Common.Retry",
+    );
+    await click(retry);
+    expect(byTestId("training-today-lessons-error")).toBeTruthy();
+    await act(async () => pending.resolve({ items: [{}], groups: [] }));
+    await flush();
+    expect(byTestId("training-today-lessons-error")).toBeNull();
+  });
+
+  test("the switch names a failed read, clears it on the next read, and a reload never strands a save (#21)", async () => {
+    mocks.notebookGetAutoLog.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    const store = await render();
+    expect(byTestId("training-auto-log-error")?.textContent).toBe("Coach.Notebook.Error.Storage");
+    expect(inputOf("training-auto-log-switch").disabled).toBe(true);
+    await render(store, null, 1);
+    expect(byTestId("training-auto-log-error")).toBeNull();
+    expect(inputOf("training-auto-log-switch").checked).toBe(true);
+
+    const save = deferred<boolean>();
+    mocks.notebookSetAutoLog.mockReturnValueOnce(save.promise);
+    await click(inputOf("training-auto-log-switch"));
+    expect(inputOf("training-auto-log-switch").disabled).toBe(true);
+    // A reload lands while the save is out; the save's answer still ends the wait.
+    await render(store, null, 2);
+    await act(async () => save.resolve(false));
+    await flush();
+    expect(inputOf("training-auto-log-switch").disabled).toBe(false);
+  });
+
+  test("the automatic log switch reads, saves, puts back a failed change and hands a broken store on (#21)", async () => {
+    await render();
+    const toggle = () => inputOf("training-auto-log-switch");
+    expect(toggle().checked).toBe(true);
+    await click(toggle());
+    expect(mocks.notebookSetAutoLog).toHaveBeenLastCalledWith(false);
+    expect(toggle().checked).toBe(false);
+
+    mocks.notebookSetAutoLog.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await click(toggle());
+    expect(toggle().checked).toBe(false);
+    expect(byTestId("training-auto-log-error")?.textContent).toBe("Coach.Training.AutoLog.Failed");
+
+    mocks.notebookSetAutoLog.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    await click(toggle());
+    expect(onStoreFatal).toHaveBeenCalledWith("damaged");
   });
 
   test("the task dialog offers Try again when its areas and materials do not load", async () => {

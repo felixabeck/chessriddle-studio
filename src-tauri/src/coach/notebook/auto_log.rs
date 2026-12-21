@@ -462,5 +462,50 @@ pub(crate) async fn log_pending_sessions(
     result
 }
 
+/// The pass the Training page runs when it opens (#21), beside its first reads: finished sessions
+/// no pass logged yet (one the practice store's open sweep closed, or one whose end hook failed)
+/// reach the log, and the page reads again when this answers more than 0. Answers how many entries
+/// were written or updated. A practice store that cannot be read fails open (`0`, logged by the
+/// pass); a notebook failure, `Cancelled` included, is the page's to handle.
+pub(crate) async fn log_for_training_page(
+    practice: &PracticeSessionStore,
+    notebook: &Arc<NotebookStore>,
+) -> Result<u32, NotebookError> {
+    match log_pending_sessions(practice, notebook, "the Training page opening").await {
+        Ok(written) => Ok(written.created + written.updated),
+        Err(PassFailure::Cancelled) => Err(NotebookError::Cancelled),
+        Err(PassFailure::Notebook(error)) => Err(error),
+        Err(PassFailure::Practice(_)) => Ok(0),
+    }
+}
+
+/// Whether Studio logs finished practice sessions by itself.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_get_auto_log(
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<bool, NotebookError> {
+    state.notebook.auto_log_on().await
+}
+
+/// Switches the automatic training log on (from now) or off; answers the state stored.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_set_auto_log(
+    on: bool,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<bool, NotebookError> {
+    state.notebook.set_auto_log(on).await
+}
+
+/// See [`log_for_training_page`].
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_log_finished_sessions(
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<u32, NotebookError> {
+    log_for_training_page(&state.practice_sessions, &state.notebook).await
+}
+
 #[cfg(test)]
 mod tests;

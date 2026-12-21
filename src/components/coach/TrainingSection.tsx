@@ -165,6 +165,28 @@ export function TrainingSection({
     }
   }, []);
 
+  // Finished practice sessions no pass has logged yet (one the practice store's open sweep closed,
+  // or one whose end hook failed) become log entries when the page opens (#21). The pass runs
+  // beside the first reads, and the page reads again when it wrote or changed an entry. A practice
+  // store that cannot be read logs nothing and the page reads on; an unusable notebook shows the
+  // same card as every other read.
+  useEffect(() => {
+    let live = true;
+    tauri
+      .notebookLogFinishedSessions()
+      .then((written) => {
+        if (live && written > 0) setSessionsReloadNonce((n) => n + 1);
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        const code = notebookErrorCode(error);
+        if (isNotebookStoreFatalError(code)) setStoreFatal(code);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   // A Coach turn that wrote the plan bumps the notebook revision (area 3).
   useEffect(() => {
     void loadPlan();
@@ -300,7 +322,11 @@ export function TrainingSection({
                 }}
                 onStoreFatal={setStoreFatal}
                 onEditSession={(note) => setSessionDialog({ opened: true, mode: "edit", note })}
-                onSessionDeleted={() => onOfferInputsChanged?.()}
+                onSessionDeleted={() => {
+                  // The day card above shows the minutes a task's sessions add up to (#21).
+                  setSessionsReloadNonce((n) => n + 1);
+                  onOfferInputsChanged?.();
+                }}
               />
             </Stack>
           )}

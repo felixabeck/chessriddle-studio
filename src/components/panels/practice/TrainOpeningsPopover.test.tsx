@@ -19,7 +19,10 @@ import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import { defaultPreparationSettings, withStartedPreparation } from "@/state/savedPreparations";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import TrainOpeningsPopover, { type TrainOpeningsDue } from "./TrainOpeningsPopover";
+import TrainOpeningsPopover, {
+  type TrainOpeningsDue,
+  type TrainOpeningsLaunch,
+} from "./TrainOpeningsPopover";
 import { getBoardState } from "@/utils/treeReducer";
 
 vi.mock("@/state/atoms", async (importOriginal) => {
@@ -231,13 +234,14 @@ async function renderPopover(
   due: TrainOpeningsDue,
   listingInFlight = false,
   discoveryFailed = false,
+  launch: TrainOpeningsLaunch = { kind: "inNewTab", newTabId: "home" },
 ) {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
         <Provider store={store}>
           <TrainOpeningsPopover
-            newTabId="home"
+            launch={launch}
             due={due}
             listingInFlight={listingInFlight}
             discoveryFailed={discoveryFailed}
@@ -319,7 +323,7 @@ test("the minute choice persists", async () => {
       <MantineProvider env="test">
         <Provider store={next}>
           <TrainOpeningsPopover
-            newTabId="home"
+            launch={{ kind: "inNewTab", newTabId: "home" }}
             due={dueState()}
             listingInFlight={false}
             discoveryFailed={false}
@@ -601,6 +605,105 @@ test("without a reference database nothing is counted and the run starts", async
   await clickStart();
   expect(store.get(timedRunLaunchAtom)?.candidates).toHaveLength(2);
   expect(store.get(timedRunWeightsAtom)).toBeNull();
+});
+
+test("from the training day, Start opens a tab, hands it the run and shows it (#21)", async () => {
+  mocks.realTraining = true;
+  const { row, document: repertoire, deck } = await whiteRepertoire("file-a");
+  mocks.documents.set(row.key, repertoire);
+  store.set(deckAtomFamily(fileDeckKey(row.key)), deck);
+  const openTab = vi.fn(async () => "opened-tab");
+  const show = vi.fn(async () => {});
+  const discard = vi.fn();
+  await renderPopover(dueState({ decks: new Map([[row.key, deck]]) }), false, false, {
+    kind: "openTab",
+    openTab,
+    show,
+    discard,
+  });
+  await open();
+  // Only the run starts here: preparing for an opponent needs a New Tab of its own.
+  expect(document.querySelector("[data-prepare-opponent-open]")).toBeNull();
+  await clickStart();
+  expect(openTab).toHaveBeenCalledTimes(1);
+  expect(store.get(timedRunLaunchAtom)?.newTabId).toBe("opened-tab");
+  expect(show).toHaveBeenCalledTimes(1);
+  expect(discard).not.toHaveBeenCalled();
+});
+
+test("from the training day, a tab that cannot be shown takes the run back (#21)", async () => {
+  mocks.realTraining = true;
+  const { row, document: repertoire, deck } = await whiteRepertoire("file-a");
+  mocks.documents.set(row.key, repertoire);
+  store.set(deckAtomFamily(fileDeckKey(row.key)), deck);
+  const discard = vi.fn();
+  await renderPopover(dueState({ decks: new Map([[row.key, deck]]) }), false, false, {
+    kind: "openTab",
+    openTab: async () => "opened-tab",
+    show: async () => {
+      throw new Error("navigation failed");
+    },
+    discard,
+  });
+  await open();
+  await clickStart();
+  expect(store.get(timedRunLaunchAtom)).toBeNull();
+  // The tab opened for the run goes again: a failed Start leaves nothing behind.
+  expect(discard).toHaveBeenCalledWith("opened-tab");
+  expect(mocks.notify).toHaveBeenCalled();
+});
+
+test("from the training day, a refused tab starts nothing (#21)", async () => {
+  mocks.realTraining = true;
+  const { row, document: repertoire, deck } = await whiteRepertoire("file-a");
+  mocks.documents.set(row.key, repertoire);
+  store.set(deckAtomFamily(fileDeckKey(row.key)), deck);
+  await renderPopover(dueState({ decks: new Map([[row.key, deck]]) }), false, false, {
+    kind: "openTab",
+    openTab: async () => null,
+    show: async () => {},
+    discard: () => {},
+  });
+  await open();
+  await clickStart();
+  expect(store.get(timedRunLaunchAtom)).toBeNull();
+  expect(mocks.notify).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "Coach.Training.Today.StartFailed" }),
+  );
+});
+
+test("from the training day, a tab opened after the popover closed is discarded (#21)", async () => {
+  mocks.realTraining = true;
+  const { row, document: repertoire, deck } = await whiteRepertoire("file-a");
+  mocks.documents.set(row.key, repertoire);
+  store.set(deckAtomFamily(fileDeckKey(row.key)), deck);
+  let opened!: (tabId: string) => void;
+  let seenSignal: AbortSignal | null = null;
+  const discard = vi.fn();
+  await renderPopover(dueState({ decks: new Map([[row.key, deck]]) }), false, false, {
+    kind: "openTab",
+    openTab: (signal) => {
+      seenSignal = signal;
+      return new Promise<string>((resolve) => {
+        opened = resolve;
+      });
+    },
+    show: async () => {},
+    discard,
+  });
+  await open();
+  await clickStart();
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>("[data-train-openings-trigger]")!.click();
+  });
+  expect(seenSignal!.aborted).toBe(true);
+  await act(async () => {
+    opened("late-tab");
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(discard).toHaveBeenCalledWith("late-tab");
+  expect(store.get(timedRunLaunchAtom)).toBeNull();
 });
 
 test("closing the popover while the files are read starts nothing", async () => {

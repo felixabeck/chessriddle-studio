@@ -1,8 +1,15 @@
+import { getDefaultStore } from "jotai";
 import { describe, expect, test, vi } from "vitest";
+import { coachNotebookRevisionAtom } from "@/state/coachNotebookRevision";
+
+const native = vi.hoisted(() => ({ coachPracticeSessionEnd: vi.fn() }));
+vi.mock("@/platform/tauri", () => ({ tauri: native }));
 import type { PracticeAttemptInput, PracticeRun, PracticeSessionStart } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import {
     createPracticeSessionRecorder,
+    endAndRefresh,
+    nativeRecorderApi,
     KEPT_PRACTICE_SESSION_OUTCOMES,
     MAX_RECORDED_SUBJECT_BYTES,
     storedSubject,
@@ -288,5 +295,58 @@ describe("practiceSessionRecorder", () => {
         expect(storedSubject("x".repeat(400))).toBe("x".repeat(MAX_RECORDED_SUBJECT_BYTES));
         // Nothing left to name it: the store's subject may not be blank.
         expect(storedSubject("\u0007 ")).toBe("Practice session");
+    });
+});
+
+describe("endAndRefresh (#21)", () => {
+    test("a stored end refreshes the Training page after the native end answered", async () => {
+        const order: string[] = [];
+        const ended = await endAndRefresh(
+            async (id) => {
+                order.push(`end ${id}`);
+                return true;
+            },
+            () => order.push("refresh"),
+            "s-1",
+        );
+        expect(ended).toBe(true);
+        expect(order).toEqual(["end s-1", "refresh"]);
+    });
+
+    test("an end for a session the store does not hold refreshes nothing", async () => {
+        const refresh = vi.fn();
+        expect(await endAndRefresh(async () => false, refresh, "s-x")).toBe(false);
+        expect(refresh).not.toHaveBeenCalled();
+    });
+
+    test("the window's recorder bumps the notebook revision after a recorded end only", async () => {
+        const store = getDefaultStore();
+        const before = store.get(coachNotebookRevisionAtom);
+        native.coachPracticeSessionEnd.mockResolvedValueOnce(true);
+        expect(await nativeRecorderApi.coachPracticeSessionEnd("s-1")).toBe(true);
+        expect(native.coachPracticeSessionEnd).toHaveBeenLastCalledWith("s-1");
+        expect(store.get(coachNotebookRevisionAtom)).toBe(before + 1);
+
+        native.coachPracticeSessionEnd.mockResolvedValueOnce(false);
+        await nativeRecorderApi.coachPracticeSessionEnd("s-2");
+        native.coachPracticeSessionEnd.mockRejectedValueOnce(new CoachCommandError("storage"));
+        await expect(nativeRecorderApi.coachPracticeSessionEnd("s-3")).rejects.toBeInstanceOf(
+            CoachCommandError,
+        );
+        expect(store.get(coachNotebookRevisionAtom)).toBe(before + 1);
+    });
+
+    test("a failed end refreshes nothing and passes its error on", async () => {
+        const refresh = vi.fn();
+        await expect(
+            endAndRefresh(
+                async () => {
+                    throw new CoachCommandError("storage");
+                },
+                refresh,
+                "s-1",
+            ),
+        ).rejects.toBeInstanceOf(CoachCommandError);
+        expect(refresh).not.toHaveBeenCalled();
     });
 });

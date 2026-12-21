@@ -10,7 +10,7 @@ import {
   TextInput,
 } from "@mantine/core";
 import { AlertCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingSessionNote } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
@@ -23,10 +23,12 @@ import {
   type TrainingSessionNoteFieldError,
   validateTrainingSessionNoteDraft,
 } from "@/utils/coach/training";
-import type { CalendarDate } from "@/utils/coach/week";
+import { automaticEntryLine } from "@/utils/coach/trainingActivity";
+import { type CalendarDate, isValidCalendarDate } from "@/utils/coach/week";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+import { useCalendarRange } from "./useCalendarRange";
 import { useTrainingMaterialOptions } from "./useTrainingMaterialOptions";
 
 function formatSessionFieldError(
@@ -53,6 +55,77 @@ function formatSessionFieldError(
   }
 }
 
+/**
+ * The task of the chosen day a session counts toward (#21). Only that day's tasks are offered: the
+ * store refuses a task of another day.
+ */
+function SessionTaskSelect({
+  date,
+  value,
+  onChange,
+  disabled,
+}: {
+  date: CalendarDate;
+  value: string | null;
+  onChange: (next: string | null) => void;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  // The dialog has no store-fatal card of its own; an unusable store reads as a failed list here
+  // and the save shows the store's answer.
+  const [fatal, setFatal] = useState<NotebookError | null>(null);
+  const onStoreFatal = useCallback((code: NotebookError) => setFatal(code), []);
+  const { range, error, retry } = useCalendarRange({
+    start: date,
+    end: date,
+    reloadKey: 0,
+    onStoreFatal,
+  });
+  // A failed read stays on screen through a Retry until the next answer, never reading as "no tasks".
+  const [lastFailure, setLastFailure] = useState<NotebookError | null>(null);
+  const current = error ?? fatal;
+  useEffect(() => {
+    if (current !== null) setLastFailure(current);
+  }, [current]);
+  useEffect(() => {
+    if (range !== null) setLastFailure(null);
+  }, [range]);
+  const failed = current ?? lastFailure;
+  if (failed) {
+    return (
+      <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+        <Text size="sm" c="danger" data-testid="training-session-task-error">
+          {t("Coach.Training.SessionDialog.TasksFailed")} {formatTrainingErrorMessage(t, failed)}
+        </Text>
+        <Button
+          size="xs"
+          variant="default"
+          onClick={() => {
+            setFatal(null);
+            retry();
+          }}
+        >
+          {t("Common.Retry")}
+        </Button>
+      </Group>
+    );
+  }
+  const tasks = range?.tasks ?? [];
+  if (tasks.length === 0) return null;
+  return (
+    <Select
+      label={t("Coach.Training.SessionDialog.TaskLabel")}
+      placeholder={t("Coach.Training.Optional")}
+      value={tasks.some((task) => task.id === value) ? value : null}
+      onChange={onChange}
+      data={tasks.map((task) => ({ value: task.id, label: task.title }))}
+      clearable
+      disabled={disabled}
+      data-testid="training-session-task-select"
+    />
+  );
+}
+
 export function TrainingSessionNoteDialog({
   opened,
   mode,
@@ -74,6 +147,7 @@ export function TrainingSessionNoteDialog({
   const [minutesText, setMinutesText] = useState("");
   const [areaId, setAreaId] = useState<string | null>(null);
   const [materialId, setMaterialId] = useState<string | null>(null);
+  const [taskId, setTaskId] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [fieldErrors, setFieldErrors] = useState<TrainingSessionNoteDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
@@ -111,12 +185,14 @@ export function TrainingSessionNoteDialog({
       setMinutesText(String(note.minutes));
       setAreaId(note.areaId ?? null);
       setMaterialId(note.materialId ?? null);
+      setTaskId(note.taskId ?? null);
       setText(note.text);
     } else {
       setDate(todayRef.current);
       setMinutesText("");
       setAreaId(null);
       setMaterialId(null);
+      setTaskId(null);
       setText("");
     }
     setFieldErrors({});
@@ -144,14 +220,13 @@ export function TrainingSessionNoteDialog({
         minutes: prepared.parsedMinutes,
         areaId: areaId || null,
         materialId: materialId || null,
+        taskId,
         text,
       };
       const saved =
         mode === "edit" && note
           ? await tauri.notebookUpdateSessionNote(
-              // A session counts toward a task of its own day only: moved to another day, it
-              // leaves its task (#21).
-              { id: note.id, ...payload, taskId: payload.date === note.date ? note.taskId : null },
+              { id: note.id, ...payload },
               editBaseOf(loadedUpdatedAt, replaceChange),
             )
           : await tauri.notebookCreateSessionNote(payload);
@@ -230,6 +305,8 @@ export function TrainingSessionNoteDialog({
               value={date}
               onChange={(next) => {
                 setDate(next);
+                // A session counts toward a task of its own day only (#21).
+                if (next !== date) setTaskId(null);
                 if (fieldErrors.date) {
                   setFieldErrors((prev) => ({ ...prev, date: undefined }));
                 }
@@ -282,6 +359,22 @@ export function TrainingSessionNoteDialog({
                 disabled={submitting}
                 data-testid="training-session-material-select"
               />
+            )}
+
+            {isValidCalendarDate(date.trim()) && (
+              <SessionTaskSelect
+                key={date.trim()}
+                date={date.trim()}
+                value={taskId}
+                onChange={setTaskId}
+                disabled={submitting}
+              />
+            )}
+
+            {mode === "edit" && note?.source && (
+              <Text size="xs" c="dimmed" data-testid="training-session-dialog-source">
+                {automaticEntryLine(t, note)}
+              </Text>
             )}
 
             <Textarea

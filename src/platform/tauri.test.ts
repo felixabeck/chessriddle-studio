@@ -131,6 +131,9 @@ const mocks = vi.hoisted(() => ({
     notebookUpdateSessionNote: vi.fn(),
     notebookDeleteSessionNote: vi.fn(),
     notebookTrainingMinutesSummary: vi.fn(),
+    notebookGetAutoLog: vi.fn(),
+    notebookSetAutoLog: vi.fn(),
+    notebookLogFinishedSessions: vi.fn(),
     notebookTrainingReviewOfferFacts: vi.fn(),
     notebookCreateTrainingReview: vi.fn(),
     notebookSkipTrainingReview: vi.fn(),
@@ -784,6 +787,9 @@ test.each([
     "notebookUpdateSessionNote",
     "notebookDeleteSessionNote",
     "notebookTrainingMinutesSummary",
+    "notebookGetAutoLog",
+    "notebookSetAutoLog",
+    "notebookLogFinishedSessions",
     "notebookTrainingReviewOfferFacts",
     "notebookCreateTrainingReview",
     "notebookSkipTrainingReview",
@@ -1045,6 +1051,12 @@ test.each([
                     startDate: "2026-11-23",
                     endDate: "2026-11-29",
                 });
+            case "notebookGetAutoLog":
+                return tauri.notebookGetAutoLog();
+            case "notebookSetAutoLog":
+                return tauri.notebookSetAutoLog(false);
+            case "notebookLogFinishedSessions":
+                return tauri.notebookLogFinishedSessions();
             case "notebookTrainingReviewOfferFacts":
                 return tauri.notebookTrainingReviewOfferFacts({
                     weekStartDate: "2026-11-16",
@@ -1489,6 +1501,9 @@ vi.mock("@/bindings/generated", () => ({
         notebookUpdateSessionNote: mocks.notebookUpdateSessionNote,
         notebookDeleteSessionNote: mocks.notebookDeleteSessionNote,
         notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
+        notebookGetAutoLog: mocks.notebookGetAutoLog,
+        notebookSetAutoLog: mocks.notebookSetAutoLog,
+        notebookLogFinishedSessions: mocks.notebookLogFinishedSessions,
         notebookTrainingReviewOfferFacts: mocks.notebookTrainingReviewOfferFacts,
         notebookCreateTrainingReview: mocks.notebookCreateTrainingReview,
         notebookSkipTrainingReview: mocks.notebookSkipTrainingReview,

@@ -301,4 +301,14 @@ describe("days of a range", () => {
             ]),
         ).toEqual({ done: 2, total: 3, doneMinutes: 30, plannedMinutes: 75 });
     });
+
+    test("a task with sessions attached counts their minutes, done or not (#21)", () => {
+        expect(
+            summarizeTasks([
+                task({ done: false, minutes: 20, loggedMinutes: 8 }),
+                task({ done: true, minutes: 30, loggedMinutes: 45 }),
+                task({ done: true, minutes: 10 }),
+            ]),
+        ).toEqual({ done: 2, total: 3, doneMinutes: 63, plannedMinutes: 60 });
+    });
 });
