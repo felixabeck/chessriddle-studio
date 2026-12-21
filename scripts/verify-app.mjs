@@ -6577,6 +6577,14 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
      };
      state.observer = new MutationObserver(observeFreshness);
      state.observer.observe(gate, { attributes: true, attributeFilter: ["data-file-freshness"] });
+     // The verified tab's board view: a check of the changed file must not swap it for the
+     // "Checking the file" panel and back, which the player sees as a flash.
+     const shownBoard = gate.firstElementChild;
+     state.boardReplaced = shownBoard === null;
+     state.boardObserver = new MutationObserver(() => {
+       if (!state.terminal && !shownBoard?.isConnected) state.boardReplaced = true;
+     });
+     state.boardObserver.observe(gate, { childList: true });
      window.__verifyAppFileFreshnessMeasurement = state;
      return { startedAt: state.startedAt };`,
     [openFreshnessBeforeWrite.reloadCount],
@@ -6610,10 +6618,11 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
        readFinishedAt: measurement.terminal?.readFinishedAt ?? null,
        lexAwaitMs: measurement.terminal?.lexAwaitMs ?? null,
        appliedAt: measurement.terminal?.appliedAt ?? null,
+       boardReplaced: measurement.boardReplaced,
      };`,
   );
   await session.execute(
-    "const measurement = window.__verifyAppFileFreshnessMeasurement; measurement.armed = false; measurement.observer?.disconnect(); delete window.__verifyAppRecordReadGame; delete window.__verifyAppRecordLexPgn; delete window.__verifyAppRecordTreeApplied; measurement.observer = null; return true;",
+    "const measurement = window.__verifyAppFileFreshnessMeasurement; measurement.armed = false; measurement.observer?.disconnect(); measurement.boardObserver?.disconnect(); delete window.__verifyAppRecordReadGame; delete window.__verifyAppRecordLexPgn; delete window.__verifyAppRecordTreeApplied; measurement.observer = null; measurement.boardObserver = null; return true;",
   );
   const freshnessElapsedMs =
     freshnessMeasurement.observedAt - measurementReady.startedAt - rewriteDurationMs;
@@ -6638,6 +6647,12 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
     "the open file-backed tab reloads or withholds the changed PGN",
     `freshness state: ${freshnessTransition.state}`,
   );
+  if (freshnessTransition.state === "verified")
+    check(
+      freshnessMeasurement.boardReplaced === false,
+      "the open file-backed tab keeps its board mounted while the changed PGN is checked and installed",
+      "the board view was replaced during the check",
+    );
   check(
     Number.isFinite(measuredReadTimeMs) && measuredReadTimeMs >= 0,
     "the file freshness transition includes a measured native read_game call",
