@@ -35759,7 +35759,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Library sync test reads the summary state before it counts both refused files under load
 
-* **ID:** f-20261221-02 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261221-02 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), 2026-12-21, push gates of build coach-full-access (`pnpm gates:push -- --rust`, related-tests)
 * **Where:** `src-tauri/src/library_sync/worker.rs`, test `without_a_safety_version_a_download_changes_neither_a_pgn_file_nor_a_database` (assertion at line 8649)
@@ -35770,6 +35770,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Proof:** the test passes under the related-tests load, or a delay injected between the file statuses and the summary no longer fails it.
 * **Open question:** none; a test-only change.
 * **Related:** f-20261129-01 (same file, wall-clock waits under load).
+* **Handled 2026-12-21 (drain, Claude Code Opus 5.5):** commit 897f4355c. The worker publishes each file's result with `Syncing { done, total }` and the final `Attention { count }` only after the per-file loop (`run` around worker.rs:2313/2332), so a wait on file statuses alone could return in between. The test now holds `Attention { count: 2 }` in the `wait_for_state` predicate. The same race existed in three sibling tests (conflict at turn-on, `both_changed_is_a_conflict_without_upload_and_use_website_replaces_the_file`, `a_corrupt_download_changes_nothing_and_is_not_refetched_until_sync_now`), fixed the same way.
+* **Proof:** with a 400 ms sleep injected before the final publish, the old tests failed (this test and the corrupt-download sibling); with the fix all 125 `library_sync::` tests pass with and without the sleep (via agent-gate).
+* **Rejected:** publishing files and summary in one final update — the intermediate `Syncing` with per-file results is deliberate progress reporting, and each publish is already atomic.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"5ae2e607be98c28723f2534f01cf18b38f951682fb94a180ea8c60d979853cf9","header_sha256":"638268f954a561d067d3ca81ef39af54237332ab5806a4094ba63fc21318b801","header_status":"handled","input_sha256":"90019acada5a2d99f827f8423e50d91b6833841ca42810c344224e868738b657","kind":"mutation-receipt","operation":"b4afbf823d7f0d775196855a4c55e7d1fa943d61cb150cc34754198fb35f16ca","options":{"section":null},"request_id_sha256":null,"results":["f-20261221-02"],"target":"f-20261221-02","v":1} -->
 
 ---
 
