@@ -8,7 +8,8 @@
 //! a variation at any move (a main-line move, or a move inside a variation named by its line), or
 //! the player's comment before the first move, and never change the moves played
 //! ([`super::game_comment_edit`]); the write, its change record and its undo are
-//! [`super::game_comments`]. Offered only while the player lets the Coach write game comments.
+//! [`super::game_comments`]. Offered only while the player lets the Coach write into games and
+//! repertoires; reading the repertoire files ([`super::repertoire_tools`]) is offered always.
 
 use std::sync::Arc;
 
@@ -73,9 +74,8 @@ pub(crate) enum BoardStoredGameInput {
     },
 }
 
-/// The tool specifications, only while the player lets the Coach write into games.
-/// Reading the repertoire files is always offered; the writing tools while the player lets the
-/// Coach write into games and repertoires.
+/// The tool specifications: reading the repertoire files always, the writing tools while the
+/// player lets the Coach write into games and repertoires.
 pub(crate) fn tool_specs(writes_game_comments: bool) -> Vec<ToolSpec> {
     let mut specs = vec![repertoire_tools::read_spec()];
     if writes_game_comments {
@@ -454,7 +454,8 @@ struct NamedGame {
     link: Option<String>,
 }
 
-/// The tools that write into stored games: this one and those of [`super::game_detail_tools`].
+/// The tools that write into stored games and repertoires: this one and those of
+/// [`super::game_detail_tools`] and [`super::repertoire_tools`].
 pub(crate) struct CommentWriteTools<'a> {
     pub(super) notebook: Arc<NotebookStore>,
     pub(super) store: Option<Arc<dyn CoachGameStore>>,

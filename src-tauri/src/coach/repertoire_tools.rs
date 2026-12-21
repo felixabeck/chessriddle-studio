@@ -26,11 +26,12 @@ use super::{
         create_stored_game, CoachGameStore, GameCreateOutcome, GameCreation, GameEdit,
         GameWriteFailure, NewGamePlace,
     },
-    game_detail_tools::{new_start, resolve_moves, NewStart},
+    game_detail_tools::{game_pgn, new_start, resolve_moves, NewStart},
     lines::normalize_move_token,
     personal::{PersonalActivity, PersonalActivitySource},
     personal_bridge::{
-        BridgeFailure, PersonalColor, PersonalToolCall, PersonalToolErrorCode, PersonalToolOutcome,
+        activity_of, BridgeFailure, PersonalColor, PersonalToolCall, PersonalToolErrorCode,
+        PersonalToolOutcome,
     },
     personal_tools::{bound_tool_result, error_result},
     repertoire_files::{chapter_ref, find_file, RepertoireFile},
@@ -38,7 +39,7 @@ use super::{
 use crate::{
     chessriddle_training::same_position,
     db::{
-        coach_game_details::{changed_tags, DetailsChange},
+        coach_game_details::DetailsChange,
         coach_game_write::ReadOutcome,
         coach_repertoire::{ChapterHead, FileChapters},
         encoding::decode_game_to_movetext_cancellable,
@@ -110,7 +111,7 @@ fn line_properties(max_moves: usize) -> serde_json::Map<String, Value> {
     }
 }
 
-/// The tools that write, offered while the player lets the Coach write into games.
+/// The tools that write, offered while the player lets the Coach write into games and repertoires.
 pub(super) fn write_specs() -> Vec<ToolSpec> {
     let mut line = line_properties(MAX_LINE_FROM_START);
     line.insert(
@@ -268,7 +269,16 @@ fn add_line(
                 .to_owned(),
         );
     }
-    Ok(CommentOperation::AddLine {
+    Ok(line_operation(moves, comments, by_player))
+}
+
+/// The operation that adds `moves`, already one move each, with their comments.
+fn line_operation(
+    moves: Vec<String>,
+    comments: &[LineCommentArg],
+    by_player: bool,
+) -> CommentOperation {
+    CommentOperation::AddLine {
         author: if by_player {
             Author::Player
         } else {
@@ -276,7 +286,7 @@ fn add_line(
         },
         moves,
         comments: line_comments(comments),
-    })
+    }
 }
 
 /// The start a new chapter takes: the one the file's chapters share, or `fen`, which must be one of
@@ -346,7 +356,7 @@ fn chapter_pgn(
     if moves.len() != chapter.line.len() && !chapter.comments.is_empty() {
         return Err("Give one move per item, without move numbers.".to_owned());
     }
-    let line = add_line(&moves, &chapter.comments, chapter.by_player)?;
+    let line = line_operation(moves, &chapter.comments, chapter.by_player);
     let edited = match edit_game(&[], &start.position, &[line], token) {
         Ok(Ok(edited)) => edited,
         Ok(Err(refusal)) => return Err(refusal.text()),
@@ -360,34 +370,15 @@ fn chapter_pgn(
     };
     let movetext = decode_game_to_movetext_cancellable(&edited.moves, fen, token)
         .map_err(|_| "The line cannot be written.".to_owned())?;
-    let tags = changed_tags(
-        &DetailsChange {
-            white: Some(title.to_owned()),
-            black: Some(String::new()),
-            event: Some(String::new()),
-            result: Some("*".to_owned()),
-            ..DetailsChange::default()
-        },
-        None,
-    )
-    .map_err(|error| match error {
-        Error::InvalidInput(problem) => format!("{problem}."),
-        _ => "The title cannot be stored.".to_owned(),
-    })?;
-    let mut pgn = String::new();
-    for (tag, value) in tags {
-        if let Some(value) = value {
-            pgn.push_str(&format!("[{tag} \"{value}\"]\n"));
-        }
-    }
-    if let Some(color) = color {
-        pgn.push_str(&format!("[Orientation \"{}\"]\n", color.name()));
-    }
-    if let Some(fen) = &start.fen {
-        pgn.push_str(&format!("[SetUp \"1\"]\n[FEN \"{fen}\"]\n"));
-    }
-    pgn.push_str(&format!("\n{movetext} *\n"));
-    Ok(pgn)
+    let details = DetailsChange {
+        white: Some(title.to_owned()),
+        black: Some(String::new()),
+        event: Some(String::new()),
+        result: Some("*".to_owned()),
+        ..DetailsChange::default()
+    };
+    let orientation = color.map(|color| ("Orientation", color.name()));
+    game_pgn(&details, orientation.as_slice(), start, &movetext)
 }
 
 fn listing(file: &RepertoireFile, chapters: &FileChapters) -> String {
@@ -720,15 +711,12 @@ impl CommentWriteTools<'_> {
         let Some(bridge) = self.bridge.clone() else {
             return refused("Studio's Library cannot be reached in this question.");
         };
-        on_activity(PersonalActivity::with_text(
-            PersonalActivitySource::WritingRepertoire,
-            None,
-        ));
         let call = PersonalToolCall::CreateRepertoire {
             name: name.clone(),
             color: args.color,
             pgn: pgns.join("\n"),
         };
+        on_activity(activity_of(&call));
         let unconfirmed = || {
             let reason =
                 "The file may have been created, but Studio could not confirm it. Look it \
@@ -750,6 +738,9 @@ impl CommentWriteTools<'_> {
                 }
                 _ => refused("the file could not be created."),
             },
+            // Creating is never answered with links: the window was asked, what it did is not
+            // known.
+            Ok(PersonalToolOutcome::RepertoireLinks { .. }) => unconfirmed(),
             // The window was never asked.
             Err(BridgeFailure::Unavailable) => {
                 refused("Studio's Library cannot be reached in this question.")

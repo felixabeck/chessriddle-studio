@@ -38,6 +38,9 @@ export const puzzleThemeAtom = atomWithStorage<string | null>(
     createZodStorage(z.string().nullable(), localStorage),
 );
 
+/** The repertoire depth presets: the fewest games a move needs to count in each. */
+export const PRESET_MIN_GAMES = { essential: 200, standard: 50, deep: 20 } as const;
+
 export const coverageMinGamesAtom = atomWithStorage<number>(
     "coverage-min-games",
     50,

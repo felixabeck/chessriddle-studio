@@ -53,8 +53,9 @@ use super::{
     personal_tools::{self, copyable_messages, PersonalTools},
     picture_lessons::{self, PictureLessonTools},
     practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
-    prompt, puzzle_records, repertoire_links,
+    prompt, puzzle_records,
     repertoire_files::{self, RepertoireFile, RepertoireFileInput},
+    repertoire_links,
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
     scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
@@ -1467,8 +1468,9 @@ struct PersonalExecutor<'a, 'b> {
     board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `write_game_notes` and `undo_changes`, in every personal turn (area 1).
     game_notes: NoteWriteTools<'a>,
-    /// `write_game_comments`, `write_game_details` and `create_game`, while the player lets the
-    /// Coach write into games (area 2).
+    /// `write_game_comments`, `write_game_details`, `create_game`, `write_repertoire` and
+    /// `create_repertoire`, while the player lets the Coach write into games and repertoires
+    /// (area 2, d-20261220-20); `read_repertoire` in every turn.
     game_comments: CommentWriteTools<'a>,
     /// `write_plan`, `write_calendar`, `write_review`, `edit_material` and `sort_materials`, while the player lets
     /// the Coach write the training side (area 3).

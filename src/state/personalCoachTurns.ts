@@ -150,8 +150,8 @@ type PersonalTurnPrepared = {
     /** The ready review sources a note the Coach writes reads its game from (area 1). */
     reviewSources?: ReviewSourceInput[];
     /**
-     * The stored games open with unsaved changes, which the Coach's comments leave alone (area 2);
-     * `null` when there are too many to name, so the turn writes no comments.
+     * The stored games open with unsaved changes, which the Coach's writes leave alone (area 2);
+     * `null` when there are too many to name, so the turn writes into no game or repertoire.
      */
     busyGames?: BusyGameInput[] | null;
     /** The player's repertoire files, which the Coach reads and adds to (d-20261220-20). */

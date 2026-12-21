@@ -8,6 +8,7 @@ import {
     PRACTICE_GRADINGS,
     PRACTICE_NEW_PER_SESSION,
     PRACTICE_TRAIN_MINUTES,
+    PRESET_MIN_GAMES,
     THEME_VARIANTS,
     autoPromoteAtom,
     autoSaveAtom,
@@ -32,7 +33,6 @@ import {
     moveNotationTypeAtom,
     pieceSetAtom,
     pieceSizeAtom,
-    practiceCoachFeedbackAlwaysAtom,
     practiceGradingAtom,
     practiceNewPerSessionAtom,
     practiceTrainMinutesAtom,
@@ -68,6 +68,8 @@ export type StudioSetting = {
 };
 
 function entry<T>(atom: Settable<T>, allowed: string, parse: (text: string) => T | undefined) {
+    // A writable atom's value type is invariant, so settings of different types share one list
+    // only with their type erased here; `parse` gives each atom a value of its own type.
     return { atom, allowed, parse } as unknown as StudioSetting;
 }
 
@@ -102,8 +104,9 @@ function fraction(atom: Settable<number>, min: number, max: number) {
 
 /**
  * The settings the Coach reads and changes (d-20261220-20), the same closed list as native code's
- * `StudioSettingKey`. Not among them: connections, keys, the Coach's own switches, folders,
- * accounts, engines, telemetry, and the puzzle theme (it depends on the database).
+ * `StudioSettingKey`. Not among them: connections, keys, the Coach's own switches (whether practice
+ * sends its feedback to the Coach by itself included), folders, accounts, engines, telemetry, and
+ * the puzzle theme (it depends on the database).
  */
 export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
     fontSize: whole(fontSizeAtom, FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP),
@@ -143,9 +146,12 @@ export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
         PRACTICE_NEW_PER_SESSION.max,
     ),
     practiceTrainMinutes: choice(practiceTrainMinutesAtom, PRACTICE_TRAIN_MINUTES),
-    practiceCoachFeedbackAlways: flag(practiceCoachFeedbackAlwaysAtom),
     // The stored schema bounds it below only; a safe integer is its own upper bound.
-    repertoireDepth: whole(coverageMinGamesAtom, 1, Number.MAX_SAFE_INTEGER),
+    // The fewest games a move needs to count: fewer means a deeper repertoire.
+    repertoireDepth: {
+        ...whole(coverageMinGamesAtom, 1, Number.MAX_SAFE_INTEGER),
+        allowed: `the fewest games a move needs to count, a whole number from 1; fewer is deeper (Essential ${PRESET_MIN_GAMES.essential}, Standard ${PRESET_MIN_GAMES.standard}, Deep ${PRESET_MIN_GAMES.deep})`,
+    },
     hidePuzzleRating: flag(hidePuzzleRatingAtom),
     progressivePuzzles: flag(progressivePuzzlesAtom),
     jumpToNextPuzzle: flag(jumpToNextPuzzleAtom),

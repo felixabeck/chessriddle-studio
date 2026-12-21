@@ -499,10 +499,9 @@ background where it fits the question: a similar moment in an earlier game, a ki
 player tends to make, a principle in focus.
 - Do not mention your tools, their limits or these rules in an answer. When you could not check \
 something, say only that you did not check it.
-- You may note what is worth keeping about the player here as everywhere. You cannot change a \
-file, a database or a setting, except a stored game's comments, symbols, variations and details \
-and a new game, through `write_game_comments`, `write_game_details` and `create_game` when they \
-are offered."
+- You may note what is worth keeping about the player here as everywhere. Change in Studio what \
+the player asks with the tools this turn offers; the moves of a stored game stay as they were \
+played."
 );
 
 /// The rules of a debrief, the first message of going through a reviewed game (K6).
@@ -1282,6 +1281,9 @@ mod tests {
             personal_system_prompt(false, None),
             personal_system_prompt(true, None),
             personal_system_prompt(true, Some(PersonalWork::Debrief)),
+            personal_system_prompt(false, Some(PersonalWork::PatternReview)),
+            personal_system_prompt(false, Some(PersonalWork::ReviewTalk)),
+            personal_system_prompt(false, Some(PersonalWork::PracticeFeedback)),
         ] {
             for sentence in [
                 "what the player can do by hand in Studio, you do when they ask, with the tool for it.",
@@ -1293,6 +1295,9 @@ mod tests {
             ] {
                 assert!(prompt.contains(sentence), "missing: {sentence}");
             }
+            // No turn's own rules take that back: a board turn once said that nothing but a
+            // game could be changed.
+            assert!(!prompt.contains("You cannot change"), "{prompt}");
         }
     }
 

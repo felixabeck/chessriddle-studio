@@ -3790,7 +3790,7 @@ test("Personal Coach notice names the ratings and training materials it sends", 
     await expect(notice.getByTestId("personal-coach-notice-look-up")).toContainText(
         "your puzzle attempts from the website, the app and Studio on other computers, including rated Duels and finished Arenas",
     );
-    // Full access / v25: Studio's settings.
+    // Full access / v26: Studio's settings.
     await expect(notice.getByTestId("personal-coach-notice-look-up")).toContainText(
         "Studio's display, board, sound, notation, practice and puzzle settings",
     );

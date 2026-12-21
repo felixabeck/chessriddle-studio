@@ -18,13 +18,10 @@ use super::{
     error::CoachError,
     game_comments::CoachGameStore,
     game_note_tools::{resolve_stored_game_name, ReviewSourceInput, StoredGameName},
-    personal::{PersonalActivity, PersonalActivitySource},
-    personal_bridge::{
-        error_code_result, BridgeFailure, PersonalToolBridge, PersonalToolCall,
-        PersonalToolErrorCode, PersonalToolOutcome,
-    },
+    personal::PersonalActivity,
+    personal_bridge::{ask_window, PersonalToolBridge, PersonalToolCall, PersonalToolErrorCode},
     personal_databases::LookupList,
-    personal_tools::{bound_tool_result, error_result},
+    personal_tools::error_result,
     repertoire_files::{find_chapter, find_file, RepertoireFile},
     review_cache::ReviewCache,
 };
@@ -140,7 +137,6 @@ pub(crate) enum StudioSettingKey {
     PracticeGrading,
     PracticeNewPerSession,
     PracticeTrainMinutes,
-    PracticeCoachFeedbackAlways,
     RepertoireDepth,
     HidePuzzleRating,
     ProgressivePuzzles,
@@ -313,31 +309,24 @@ impl StudioTools<'_> {
             },
             _ => return None,
         };
-        let Some(bridge) = self.bridge.clone() else {
-            return Some(Ok(error_code_result(PersonalToolErrorCode::Unavailable)));
-        };
-        on_activity(PersonalActivity::with_text(
-            PersonalActivitySource::Studio,
-            None,
-        ));
         let tag = if call.name == OPEN_IN_STUDIO {
             "open_in_studio_result"
         } else {
             "studio_settings_result"
         };
-        Some(match bridge.ask(request, &self.cancellation).await {
-            Ok(PersonalToolOutcome::Ok { text }) => Ok(bound_tool_result(tag, &text)),
-            Ok(PersonalToolOutcome::Error { code }) => Ok(error_code_result(code)),
-            Err(BridgeFailure::Unavailable) => {
-                Ok(error_code_result(PersonalToolErrorCode::Unavailable))
-            }
-            // Asked, so it may have been done: the window checks its cancellation right before
-            // it acts and passes it on, but an open already under way may still finish.
-            Err(BridgeFailure::TooSlow | BridgeFailure::Lost) => {
-                Ok(error_code_result(PersonalToolErrorCode::Unconfirmed))
-            }
-            Err(BridgeFailure::Cancelled) => Err(CoachError::Cancelled),
-        })
+        // Asked, so it may have been done: the window checks its cancellation right before it
+        // acts and passes it on, but an open already under way may still finish.
+        Some(
+            ask_window(
+                self.bridge.as_ref(),
+                request,
+                tag,
+                PersonalToolErrorCode::Unconfirmed,
+                &self.cancellation,
+                on_activity,
+            )
+            .await,
+        )
     }
 
     async fn open_target(

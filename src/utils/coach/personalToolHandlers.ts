@@ -330,7 +330,7 @@ export async function coachRepertoireFiles(
     workspace: FileWorkspaceHandle | null,
 ): Promise<RepertoireFileInput[]> {
     if (workspace === null) return [];
-    const snapshot = await repertoireSnapshot(workspace);
+    const snapshot = await settledRepertoire(workspace);
     if (!snapshot || unreadable(snapshot)) {
         warnSafely("personal Coach: the repertoire files could not be read for the turn");
         return [];
@@ -387,7 +387,7 @@ async function repertoireFileOf(
 ): Promise<FileMetadata | null> {
     if (workspace === null) return null;
     const key = fileWorkspaceKey(handle);
-    const snapshot = await repertoireSnapshot(workspace);
+    const snapshot = await settledRepertoire(workspace);
     // An unreadable repertoire is not a missing file: the answer is then `unavailable`.
     if (!snapshot || unreadable(snapshot)) throw new Error("the repertoire could not be read");
     return snapshot.files.find((file) => fileWorkspaceKey(file.file.handle) === key)?.file ?? null;

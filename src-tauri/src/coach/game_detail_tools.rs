@@ -256,9 +256,26 @@ fn new_game_pgn(
         white_elo: details.white_elo,
         black_elo: details.black_elo,
     };
+    game_pgn(
+        &complete,
+        &[],
+        &start,
+        &numbered_movetext(&start.position, &moves),
+    )
+}
+
+/// One game's PGN, as a new game and a new repertoire chapter are written: the tags `details`
+/// sets, then `extra`, then the start's `SetUp` and `FEN` when it is not the standard one, and the
+/// movetext with the details' result (`*` without one). A problem of the details in words.
+pub(super) fn game_pgn(
+    details: &DetailsChange,
+    extra: &[(&str, &str)],
+    start: &NewStart,
+    movetext: &str,
+) -> Result<String, String> {
     let mut pgn = String::new();
     let mut result = "*".to_owned();
-    for (tag, value) in changed_tags(&complete, None).map_err(|error| problem_of(&error))? {
+    for (tag, value) in changed_tags(details, None).map_err(|error| problem_of(&error))? {
         if let Some(value) = value {
             if tag == "Result" {
                 result.clone_from(&value);
@@ -266,14 +283,13 @@ fn new_game_pgn(
             pgn.push_str(&format!("[{tag} \"{value}\"]\n"));
         }
     }
+    for (tag, value) in extra {
+        pgn.push_str(&format!("[{tag} \"{value}\"]\n"));
+    }
     if let Some(fen) = &start.fen {
         pgn.push_str(&format!("[SetUp \"1\"]\n[FEN \"{fen}\"]\n"));
     }
-    pgn.push('\n');
-    pgn.push_str(&numbered_movetext(&start.position, &moves));
-    pgn.push(' ');
-    pgn.push_str(&result);
-    pgn.push('\n');
+    pgn.push_str(&format!("\n{movetext} {result}\n"));
     Ok(pgn)
 }
 

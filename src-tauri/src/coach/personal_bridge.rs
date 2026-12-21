@@ -704,25 +704,17 @@ impl<'a> BridgeTools<'a> {
             Ok(request) => request,
             Err(answer) => return Some(Ok(answer)),
         };
-        let Some(bridge) = self.bridge.clone() else {
-            return Some(Ok(error_code_result(PersonalToolErrorCode::Unavailable)));
-        };
-        on_activity(activity_of(&request));
-        Some(match bridge.ask(request, &self.cancellation).await {
-            Ok(PersonalToolOutcome::Ok { text }) => Ok(bound_tool_result(tag, &text)),
-            Ok(PersonalToolOutcome::Error { code }) => Ok(error_code_result(code)),
-            // No tool the model calls is answered with links.
-            Ok(PersonalToolOutcome::RepertoireLinks { .. }) => {
-                Ok(error_code_result(PersonalToolErrorCode::Unavailable))
-            }
-            Err(BridgeFailure::Unavailable) => {
-                Ok(error_code_result(PersonalToolErrorCode::Unavailable))
-            }
-            // The window was asked: what it did is not known.
-            Err(BridgeFailure::Lost) => Ok(error_code_result(PersonalToolErrorCode::Unconfirmed)),
-            Err(BridgeFailure::TooSlow) => Ok(error_code_result(PersonalToolErrorCode::TooSlow)),
-            Err(BridgeFailure::Cancelled) => Err(CoachError::Cancelled),
-        })
+        Some(
+            ask_window(
+                self.bridge.as_ref(),
+                request,
+                tag,
+                PersonalToolErrorCode::TooSlow,
+                &self.cancellation,
+                on_activity,
+            )
+            .await,
+        )
     }
 
     fn repertoire_lookup(&self, arguments: &str) -> Result<PersonalToolCall, String> {
@@ -854,7 +846,39 @@ fn request_reviews(arguments: &str) -> Result<PersonalToolCall, String> {
     Ok(PersonalToolCall::RequestReviews { games })
 }
 
-fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
+/// Asks the window for `request` and gives the model its answer, `tag` around a text answer.
+/// `slow` is the answer when the window did not answer in time: `TooSlow` for a look-up, and
+/// `Unconfirmed` for a tool that acts, as the window may still have done it.
+pub(super) async fn ask_window(
+    bridge: Option<&Arc<dyn PersonalToolBridge>>,
+    request: PersonalToolCall,
+    tag: &str,
+    slow: PersonalToolErrorCode,
+    cancellation: &CancellationToken,
+    on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+) -> Result<String, CoachError> {
+    let Some(bridge) = bridge else {
+        return Ok(error_code_result(PersonalToolErrorCode::Unavailable));
+    };
+    on_activity(activity_of(&request));
+    match bridge.ask(request, cancellation).await {
+        Ok(PersonalToolOutcome::Ok { text }) => Ok(bound_tool_result(tag, &text)),
+        Ok(PersonalToolOutcome::Error { code }) => Ok(error_code_result(code)),
+        // No tool the model calls is answered with links.
+        Ok(PersonalToolOutcome::RepertoireLinks { .. }) => {
+            Ok(error_code_result(PersonalToolErrorCode::Unavailable))
+        }
+        Err(BridgeFailure::Unavailable) => {
+            Ok(error_code_result(PersonalToolErrorCode::Unavailable))
+        }
+        // The window was asked: what it did is not known.
+        Err(BridgeFailure::Lost) => Ok(error_code_result(PersonalToolErrorCode::Unconfirmed)),
+        Err(BridgeFailure::TooSlow) => Ok(error_code_result(slow)),
+        Err(BridgeFailure::Cancelled) => Err(CoachError::Cancelled),
+    }
+}
+
+pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
     match request {
         PersonalToolCall::RepertoireLookup { .. } | PersonalToolCall::RepertoireLinks { .. } => {
             PersonalActivity::reading_repertoire()

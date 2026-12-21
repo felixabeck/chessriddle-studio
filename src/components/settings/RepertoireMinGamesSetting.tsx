@@ -3,11 +3,10 @@ import { useAtom } from "jotai";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import DraftNumberInput from "@/components/common/DraftNumberInput";
-import { coverageMinGamesAtom } from "@/state/atoms";
+import { coverageMinGamesAtom, PRESET_MIN_GAMES } from "@/state/atoms";
 import { SettingLabelContext } from "./SettingsLayout";
 import SettingsSelect from "./SettingsSelect";
 
-const PRESET_MIN_GAMES = { essential: 200, standard: 50, deep: 20 } as const;
 type Preset = keyof typeof PRESET_MIN_GAMES | "custom";
 
 function presetFor(minGames: number): Preset {

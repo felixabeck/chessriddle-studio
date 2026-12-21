@@ -39,7 +39,10 @@ vi.mock("jotai", async () => {
     },
   };
 });
-vi.mock("@/state/atoms", () => ({ coverageMinGamesAtom: {} }));
+vi.mock("@/state/atoms", () => ({
+  coverageMinGamesAtom: {},
+  PRESET_MIN_GAMES: { essential: 200, standard: 50, deep: 20 },
+}));
 // The free-entry field is Mantine's real NumberInput, so its number-or-string
 // onChange and its blur normalisation (clamp to `min`, trim leading zeros)
 // are the ones the app ships. The preset select stays a plain <select>.

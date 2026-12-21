@@ -3,8 +3,10 @@
 //!
 //! Reading tools leave their result as the model received it, when it is small enough. The three
 //! tools over attached files never leave their result: each carries text of the file, which exists
-//! only in the request of the turn that read it (step 6). Writing and proposing tools leave one
-//! line with the status they returned. Nothing is executed again: the record is text.
+//! only in the request of the turn that read it (step 6). Most writing and proposing tools leave
+//! one line with the status they returned; the writes that answer item by item (game comments,
+//! game details, repertoire lines, plans, calendars, reviews, materials) and `studio_settings`
+//! leave their answer as a look-up does. Nothing is executed again: the record is text.
 //!
 //! Each record has a short form besides its full text (step 7b, T1): its heading and one line per
 //! call, without results. A conversation keeps only its newest records in full; an older one is
@@ -12,6 +14,7 @@
 
 use super::{
     backend::ToolCall,
+    game_detail_tools::CREATE_GAME,
     game_note_tools::{UNDO_CHANGES, WRITE_GAME_NOTES},
     notebook_access_tools::{DELETE_ITEMS, RESTORE_NOTE, SET_FOCUS, WRITE_MISTAKE_KINDS},
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
@@ -21,6 +24,8 @@ use super::{
     },
     picture_lessons::WRITE_LESSONS,
     prompt,
+    repertoire_tools::CREATE_REPERTOIRE,
+    studio_tools::OPEN_IN_STUDIO,
     tools::{ANALYSE, OPENING_STATS},
     training_write_tools::SORT_MATERIALS,
 };
@@ -223,11 +228,14 @@ impl LookupRecord {
                 }
             }
             // What was noted or proposed, by its status: the arguments may be long and are in the
-            // answer's own words anyway.
+            // answer's own words anyway. The writes that answer item by item
+            // (`write_game_comments`, `write_game_details`, `write_repertoire`, `write_plan`,
+            // `write_calendar`, `write_review`, `edit_material`) and `studio_settings`, which also
+            // reads, keep their answer whole below, like a look-up.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
             | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES | UNDO_CHANGES
             | SORT_MATERIALS | WRITE_LESSONS | SET_FOCUS | RESTORE_NOTE | WRITE_MISTAKE_KINDS
-            | DELETE_ITEMS => Noted {
+            | DELETE_ITEMS | CREATE_GAME | CREATE_REPERTOIRE | OPEN_IN_STUDIO => Noted {
                 call: name,
                 result: None,
                 line: one_line(result),
@@ -323,6 +331,25 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_read_keeps_every_setting_for_the_next_turn() {
+        // `studio_settings` reads as well as changes: its read is kept whole like a look-up.
+        let mut record = LookupRecord::default();
+        let settings = (0..38)
+            .map(|index| format!("setting{index}: value (one of a, b, c)"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let answer = format!("<studio_settings_result>\n{settings}\n</studio_settings_result>");
+        record.note(
+            &call(
+                crate::coach::studio_tools::STUDIO_SETTINGS,
+                r#"{"action": "read"}"#,
+            ),
+            &answer,
+        );
+        assert!(full(record).contains("setting37: value (one of a, b, c)"));
+    }
+
+    #[test]
     fn the_short_form_names_each_call_and_keeps_only_statuses_and_errors() {
         let mut record = LookupRecord::default();
         record.note(
@@ -354,7 +381,15 @@ mod tests {
             ),
             r#"{"status":"changed","field":"style"}"#,
         );
-        for name in [SET_FOCUS, RESTORE_NOTE, WRITE_MISTAKE_KINDS, DELETE_ITEMS] {
+        for name in [
+            SET_FOCUS,
+            RESTORE_NOTE,
+            WRITE_MISTAKE_KINDS,
+            DELETE_ITEMS,
+            CREATE_GAME,
+            CREATE_REPERTOIRE,
+            OPEN_IN_STUDIO,
+        ] {
             record.note(&call(name, r#"{"id": "BODY-MARKER"}"#), r#"{"done":1}"#);
         }
         record.note(
@@ -379,6 +414,9 @@ mod tests {
                  restore_note → {{\"done\":1}}\n\
                  write_mistake_kinds → {{\"done\":1}}\n\
                  delete_items → {{\"done\":1}}\n\
+                 create_game → {{\"done\":1}}\n\
+                 create_repertoire → {{\"done\":1}}\n\
+                 open_in_studio → {{\"done\":1}}\n\
                  search_notebook {{\"kind\": 3}} → {{\"error\":\"Invalid arguments.\"}}"
             )
         );
