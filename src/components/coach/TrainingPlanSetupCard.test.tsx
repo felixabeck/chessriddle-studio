@@ -140,7 +140,7 @@ describe("TrainingPlanSetupCard", () => {
     });
   });
 
-  test("the template path asks for hours, then builds the unchanged template", async () => {
+  test("the template path asks for hours and a rating, then builds the template for that band", async () => {
     await renderCard();
 
     await act(async () => byTestId("training-setup-template")!.click());
@@ -148,8 +148,40 @@ describe("TrainingPlanSetupCard", () => {
     const useTemplate = byTestId("training-setup-use-template");
     expect(useTemplate?.textContent).toBe("Coach.Training.Setup.UseTemplate");
 
+    // No band is chosen in advance: the first click asks for one and builds nothing.
+    await act(async () => useTemplate!.click());
+    expect(onSuggestionReady).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Coach.Training.Setup.RatingError");
+
+    const band = byTestId("training-setup-rating-1000to1500") as HTMLInputElement;
+    await act(async () => band.click());
+    expect(host.textContent).not.toContain("Coach.Training.Setup.RatingError");
+
     await act(async () => useTemplate!.click());
     expect(onSuggestionReady).toHaveBeenCalledTimes(1);
-    expect(onSuggestionReady.mock.calls[0][0].hoursPerWeek).toBe(5);
+    const suggestion = onSuggestionReady.mock.calls[0][0];
+    expect(suggestion.hoursPerWeek).toBe(5);
+    expect(suggestion.ratingBand).toBe("1000to1500");
+    expect(
+      suggestion.areas.map((a: { weeklyTargetMinutes: number }) => a.weeklyTargetMinutes),
+    ).toEqual([90, 45, 135, 30]);
+  });
+
+  test("hours outside 1..40 show the hours error and build nothing, even with a rating", async () => {
+    await renderCard();
+
+    await act(async () => byTestId("training-setup-template")!.click());
+    await act(async () => (byTestId("training-setup-rating-2000plus") as HTMLInputElement).click());
+    const hours = byTestId("training-setup-hours-input") as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(hours, "41");
+      hours.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => byTestId("training-setup-use-template")!.click());
+
+    expect(onSuggestionReady).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Coach.Training.Setup.HoursError");
+    expect(host.textContent).not.toContain("Coach.Training.Setup.RatingError");
   });
 });

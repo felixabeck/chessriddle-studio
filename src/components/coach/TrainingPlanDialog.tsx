@@ -39,6 +39,7 @@ import {
   TRAINING_MAX_REVIEW_QUESTIONS,
   TRAINING_MAX_WEEKLY_TARGET_MINUTES,
   type TrainingPlanDraftErrors,
+  trainingRatingBandLabel,
   validateTrainingPlanDraft,
 } from "@/utils/coach/training";
 import { editBaseOf, isEditConflict } from "./editBase";
@@ -265,7 +266,7 @@ export function TrainingPlanDialog({
       : suggestion
         ? {
             goal: "",
-            note: "",
+            note: suggestion.note,
             firstWeekday: 1,
             areas: suggestion.areas.map((a) => ({
               id: null,
@@ -453,7 +454,10 @@ export function TrainingPlanDialog({
             <Text size="sm">
               {isCoachProposalSuggestion(suggestion)
                 ? t("PersonalCoach.Proposal.EditorBanner")
-                : t("Coach.Training.Template.Banner", { hours: suggestion.hoursPerWeek })}
+                : t("Coach.Training.Template.Banner", {
+                    hours: suggestion.hoursPerWeek,
+                    rating: trainingRatingBandLabel(suggestion.ratingBand, t),
+                  })}
             </Text>
           </Alert>
         )}

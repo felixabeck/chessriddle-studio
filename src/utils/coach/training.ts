@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { PersonalPlanProposal, TrainingPlan } from "@/bindings";
 import { charCount, hasControlChars, utf8ByteLength } from "@/utils/coach/notebook";
+import { MINUTES_PER_HOUR } from "@/utils/format";
 import { isValidCalendarDate } from "@/utils/coach/week";
 
 export const TRAINING_MAX_PLAN_GOAL_BYTES = 2 * 1024;
@@ -31,7 +32,9 @@ export type SuggestedArea = {
 
 export type StartingPlanSuggestion = {
     hoursPerWeek: number;
+    ratingBand: TrainingRatingBand;
     areas: SuggestedArea[];
+    note: string;
     weeklyQuestions: string[];
     monthlyQuestions: string[];
 };
@@ -123,48 +126,103 @@ export function mapProposalToEditorSuggestion(
     };
 }
 
-const SUGGESTION_WEIGHTS = [3, 3, 2, 2] as const;
+/**
+ * The player's rough playing strength, chosen in the template step. Any rating system works:
+ * online rapid or blitz, FIDE or a national rating (Felix, 2026-12-21).
+ */
+export const TRAINING_RATING_BANDS = ["under1000", "1000to1500", "1500to2000", "2000plus"] as const;
+export type TrainingRatingBand = (typeof TRAINING_RATING_BANDS)[number];
+
+/** The four areas of the starting plan, in the order the template lists them. */
+export const TRAINING_STARTING_AREAS = ["calculation", "study", "play", "fix"] as const;
+export type TrainingStartingArea = (typeof TRAINING_STARTING_AREAS)[number];
 
 /**
- * Computes Studio's starting training plan suggestion for a whole number of hours per week
- * between 1 and 40 (T2). Returns `null` outside that range or for non-integers.
+ * Starting shares in percent of the weekly time, per area. Lower-rated players play more and study less; the study share grows with rating. Derived from
+ * ChessMood's study plans (study/practice/fix by rating) with tactics taken out of study into
+ * Calculation (Felix, 2026-12-21, `docs/context/PRODUCT-DECISIONS.md`). The Coach's system prompt
+ * (`PERSONAL_COACH_SYSTEM_PROMPT` in `src-tauri/src/coach/prompt.rs`) states the same table;
+ * `training.test.ts` keeps the two equal.
+ */
+export const TRAINING_STARTING_SHARES: Record<
+    TrainingRatingBand,
+    Readonly<Record<TrainingStartingArea, number>>
+> = {
+    under1000: { calculation: 25, study: 10, play: 55, fix: 10 },
+    "1000to1500": { calculation: 30, study: 15, play: 45, fix: 10 },
+    "1500to2000": { calculation: 25, study: 25, play: 35, fix: 15 },
+    "2000plus": { calculation: 25, study: 35, play: 25, fix: 15 },
+};
+
+/** The minutes of one planning step; area targets are whole multiples of it. */
+export const TRAINING_SUGGESTION_STEP_MINUTES = 15;
+
+/**
+ * Splits `totalUnits` by `percentages` (summing to 100) into whole units by the largest remainder:
+ * each area gets its rounded-down share, and the units left over go to the areas with the largest
+ * cut-off fractions, the earlier area first on a tie. The result always sums to `totalUnits`.
+ */
+export function splitByLargestRemainder(
+    totalUnits: number,
+    percentages: readonly number[],
+): number[] {
+    const exact = percentages.map((percent) => (percent * totalUnits) / 100);
+    const units = exact.map((value) => Math.floor(value));
+    let remainder = totalUnits - units.reduce((acc, value) => acc + value, 0);
+    const order = exact
+        .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+        .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+    for (let i = 0; remainder > 0; i = (i + 1) % order.length) {
+        units[order[i].index] += 1;
+        remainder -= 1;
+    }
+    return units;
+}
+
+/**
+ * Whether the template accepts `hours` per week: a whole number from
+ * `TRAINING_SUGGESTION_MIN_HOURS` to `TRAINING_SUGGESTION_MAX_HOURS`.
+ */
+export function isValidSuggestionHours(hours: number): boolean {
+    return (
+        Number.isInteger(hours) &&
+        hours >= TRAINING_SUGGESTION_MIN_HOURS &&
+        hours <= TRAINING_SUGGESTION_MAX_HOURS
+    );
+}
+
+/**
+ * Computes Studio's starting training plan suggestion for the hours per week and the player's
+ * rating band (T2). Returns `null` when `isValidSuggestionHours` refuses the hours.
  *
- * Splits total 15-minute units in ratio 3:3:2:2 rounded down, distributing leftover units
- * one each in area order so the area targets always sum to `hoursPerWeek * 60`.
+ * Four areas, Calculation, Study, Play and Fix, share the week by the band's percentages in steps
+ * of `TRAINING_SUGGESTION_STEP_MINUTES` (`splitByLargestRemainder`), so the targets always sum to
+ * the week's minutes.
+ * The plan's note explains the four areas and how the shares are meant.
  */
 export function buildStartingPlanSuggestion(
     hoursPerWeek: number,
+    ratingBand: TrainingRatingBand,
     t: TFunction,
 ): StartingPlanSuggestion | null {
-    if (
-        !Number.isInteger(hoursPerWeek) ||
-        hoursPerWeek < TRAINING_SUGGESTION_MIN_HOURS ||
-        hoursPerWeek > TRAINING_SUGGESTION_MAX_HOURS
-    ) {
+    if (!isValidSuggestionHours(hoursPerWeek)) {
         return null;
     }
 
-    const totalUnits = hoursPerWeek * 4;
-    const units = SUGGESTION_WEIGHTS.map((weight) => Math.floor((weight * totalUnits) / 10));
-    let remainder = totalUnits - units.reduce((acc, value) => acc + value, 0);
-    for (let i = 0; i < units.length && remainder > 0; i += 1) {
-        units[i] += 1;
-        remainder -= 1;
-    }
-
-    const areaNames = [
-        t("Coach.Training.Suggestion.Area.OwnGames"),
-        t("Coach.Training.Suggestion.Area.Tactics"),
-        t("Coach.Training.Suggestion.Area.Openings"),
-        t("Coach.Training.Suggestion.Area.Endgames"),
-    ];
+    const shares = TRAINING_STARTING_SHARES[ratingBand];
+    const units = splitByLargestRemainder(
+        (hoursPerWeek * MINUTES_PER_HOUR) / TRAINING_SUGGESTION_STEP_MINUTES,
+        TRAINING_STARTING_AREAS.map((area) => shares[area]),
+    );
 
     return {
         hoursPerWeek,
-        areas: areaNames.map((name, index) => ({
-            name,
-            weeklyTargetMinutes: units[index] * 15,
+        ratingBand,
+        areas: TRAINING_STARTING_AREAS.map((area, index) => ({
+            name: trainingStartingAreaName(area, t),
+            weeklyTargetMinutes: units[index] * TRAINING_SUGGESTION_STEP_MINUTES,
         })),
+        note: t("Coach.Training.Suggestion.Note"),
         weeklyQuestions: [
             t("Coach.Training.Suggestion.WeeklyQuestion.WentWell"),
             t("Coach.Training.Suggestion.WeeklyQuestion.WasHard"),
@@ -176,6 +234,34 @@ export function buildStartingPlanSuggestion(
             t("Coach.Training.Suggestion.MonthlyQuestion.NextFocus"),
         ],
     };
+}
+
+/** The name of a starting area, with literal keys so extraction keeps them. */
+function trainingStartingAreaName(area: TrainingStartingArea, t: TFunction): string {
+    switch (area) {
+        case "calculation":
+            return t("Coach.Training.Suggestion.Area.Calculation");
+        case "study":
+            return t("Coach.Training.Suggestion.Area.Study");
+        case "play":
+            return t("Coach.Training.Suggestion.Area.Play");
+        case "fix":
+            return t("Coach.Training.Suggestion.Area.Fix");
+    }
+}
+
+/** The label of a rating band, with literal keys so extraction keeps them. */
+export function trainingRatingBandLabel(band: TrainingRatingBand, t: TFunction): string {
+    switch (band) {
+        case "under1000":
+            return t("Coach.Training.Setup.Rating.Under1000");
+        case "1000to1500":
+            return t("Coach.Training.Setup.Rating.From1000To1500");
+        case "1500to2000":
+            return t("Coach.Training.Setup.Rating.From1500To2000");
+        case "2000plus":
+            return t("Coach.Training.Setup.Rating.From2000");
+    }
 }
 
 /**

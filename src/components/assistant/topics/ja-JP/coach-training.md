@@ -2,14 +2,14 @@
 id: coach-training
 title: コーチ: 自分のトレーニング
 summary: 自分のトレーニング計画、教材、分単位のセッション記録、週間・月間の振り返りを Studio に保存します。すべてローカルで、自分のルールで使えます。
-source: 3d3cd4cb785b4c6d
+source: 01a4cfbac98e2fec
 ---
 
 [[page:coach]]（{{label:SideBar.Coach}}）を開いて [[page:coach-training]]（{{label:Coach.Section.Training}}）に切り替えると、トレーニング計画、教材、セッションの記録、振り返りを 1 か所にまとめられます。すべて AI 接続なしで使え、必須の項目はありません。コーチと一緒に計画を立てない限り、このコンピューターの外には何も送られません。
 
 計画がまだないときは、「{{label:Coach.Section.Training}}」で計画の作り方を選びます。
-- {{label:Coach.Training.Setup.PlanWithCoach}}: AI 接続があるときに表示されます。横のパネルでコーチを開き、トレーニング計画作りの手伝いを頼みます。現在の会話にすでにメッセージがあるときは、先に「{{label:PersonalCoach.Start.Question.New}}」「{{label:PersonalCoach.Start.Question.Continue}}」「{{label:PersonalCoach.Start.Question.NotNow}}」から選びます。コーチは計画を提案する前に、1 週間に使える時間と目標を質問します。すでに知っている場合は質問しません。コーチが提案した計画は、計画のエディターで自分が保存したときにだけ保存されます。
-- {{label:Coach.Training.Setup.StartFromTemplate}}: 週に練習したい時間（1～40 時間）を入力し、「{{label:Coach.Training.Setup.UseTemplate}}」を選びます。この簡単なひな形は、時間を 4 つの分野（対局と自分の対局の分析、タクティクスと読み、オープニング、エンドゲームと戦略）に 3:3:2:2 で分け、週間の質問 3 つと月間の質問 3 つを用意します。各自の状況は何も反映していないので、保存する前に自由に変えてください。
+- {{label:Coach.Training.Setup.PlanWithCoach}}: AI 接続があるときに表示されます。横のパネルでコーチを開き、トレーニング計画作りの手伝いを頼みます。現在の会話にすでにメッセージがあるときは、先に「{{label:PersonalCoach.Start.Question.New}}」「{{label:PersonalCoach.Start.Question.Continue}}」「{{label:PersonalCoach.Start.Question.NotNow}}」から選びます。コーチは計画を提案する前に、1 週間に使える時間、目標、おおよそのレーティングを質問します。すでに知っている場合は質問しません。コーチが提案した計画は、計画のエディターで自分が保存したときにだけ保存されます。
+- {{label:Coach.Training.Setup.StartFromTemplate}}: 週に練習したい時間（1～40 時間）を入力し、レーティングを選んでから「{{label:Coach.Training.Setup.UseTemplate}}」を選びます。ひな形は時間を 4 つの分野に分けます: 読み（どれだけよく考えられるか？）、学習（何を知り、理解しているか？）、対局（どれだけ実戦で生かせるか？）、振り返り（自分の対局から何を学べるか？）。割合はレーティングによって変わり、レーティングが低いほど対局に多くの時間を充てます。プランのメモで 4 つの分野を説明し、週間の質問 3 つと月間の質問 3 つも入ります。保存する前に自由に変更してください。
 - {{label:Coach.Training.Setup.HavePlan}}: 空の計画エディターを開き、自分の構成を最初から入力します。
 - {{label:Coach.Training.Setup.NotNow}}: 今は設定を飛ばし、この選択を記憶します。「{{label:Coach.Training.Tab.Plan}}」の「{{label:Coach.Training.Plan.StartPlan}}」から、いつでも同じ質問に戻れます。
 
