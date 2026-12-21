@@ -35715,7 +35715,7 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 
 ### Test run 50697434820: e2e (3/3) red on the Library file menu snapshot after the training pause
 
-* **ID:** f-20261221-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261221-01 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 50697434820
 * **Repair owner:** 355da3bd-ccfe-4e4b-b485-7facc3640c8c on tuxedo-atlas, 2026-12-21T00:15Z
@@ -35723,3 +35723,6 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Failure scenario:** `e2e (3/3)` failed `files-preview: Export to PGN saves the file under its name where the user picks`: a repertoire file's ⋯ menu now holds the new Training group (Pause training), so the committed menu picture no longer matches.
 * **Defect:** the training pause (f5f56f72e range) changed a repertoire file's ⋯ menu without re-recording the snapshot that pictures it; the snapshot was not predicted before the push.
 * **Found by:** Claude Code (Opus 5.5), 2026-12-21, waiting on CI after the training pause push.
+
+Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--update-snapshots=changed`; only `files-detail-menu.png` moved, by the new Training group alone, and the test passes in the container without updating. Proof: the next `Test` run's `e2e (3/3)` job is green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"551845e79ebcc4ef1ea7cd2635b8e362c915b2923770073647d25dda14e96759","header_sha256":"c5e30af5bd13d0e79963fb9e8bf350903af4546e7d2d09b47529b95c1b97b2b5","header_status":"handled","input_sha256":"84a8594dbfe4e670e75d44e6fe7179d5eefac2b08a6c642cc1a0424f9933c098","kind":"mutation-receipt","operation":"547fca6ee6f2d06e0b39e7a9f586fbb91f08e6d63d2885b3f1b5d7cef28e7783","options":{"section":null},"request_id_sha256":null,"results":["f-20261221-01"],"target":"f-20261221-01","v":1} -->
