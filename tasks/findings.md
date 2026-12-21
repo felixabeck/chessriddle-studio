@@ -35801,7 +35801,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### `pnpm verify:app` stops at opening the large practice file: it waits for a "Practice" panel tab the board no longer has
 
-* **ID:** f-20261221-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261221-04 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), 2026-12-21, full `pnpm verify:app` run on build/coach-file-game-flash-20261221 (base 2aeffbf3f plus the f-20261221-03 fix, which does not touch this path)
 * **Where:** `scripts/verify-app.mjs` `openFilesEntry`, the wait "`${name} to open in the real renderer`" (`[role="tablist"] [role="tab"]` with text `Practice`), reached from `verifyFullApplication` for `verify-practice-large`
@@ -35812,6 +35812,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Proof:** a full `pnpm verify:app` run passes the large practice stage and reaches the "open file freshness" lines.
 * **Open question:** none.
 * **Related:** f-20261221-03 (its real-app board-mounted assertion sits in the rewrite step behind this stage).
+* **Handled (2026-12-21):** ecb5335ee (Claude Code, Opus 5.5, drain). The Practice panel tab had not gone: board panel tabs that do not fit show only their icon and keep the name in `aria-label` (`BoardTabList`, ae9b2798c), and the Repertoire tab before Practice made the strip tight. `verify-app.mjs` now reads every board-tab name through one `BOARD_TAB_NAME` snippet (aria-label, else text), including the repertoire-scale lookups. Getting past the stop showed three more harness drifts, all fixed in the same commit: the large practice fixture is seeded, read and inventoried as the file deck (practice trains it since 2959527a0), the $8 hint check reads the SVG's `aria-label` (a4dddce52), and CC0 reads Games rows with BigInt (a 64-bit column broke `Number`). Proof: a full `pnpm verify:app` run exits 0 with 201 checks ok, reaching the open file freshness lines and f-20261221-03's board-mounted assertion. Lenses: review-correctness PASS, review-root-cause PASS after one repair (`setReadBigInts` returns undefined and cannot be chained).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8a1641896a3e00f135f2261bebaffd1ce1da15fcae7cce7da5461ec59c0cf738","header_sha256":"74563515bdd269293859b78b1990c11d2b39c48c35b662a0cd2b4909ee6c7b44","header_status":"handled","input_sha256":"a039049b326976922b125b449295ca4a6a53b8d59771c755e2d14e2c7c7f6598","kind":"mutation-receipt","operation":"e79c50e2c9cf54b0b4c5d990ecd0ddd5a5b5f09bdda857ec2f2540bd0f4f8bda","options":{"section":null},"request_id_sha256":null,"results":["f-20261221-04"],"target":"f-20261221-04","v":1} -->
 
 ---
 
