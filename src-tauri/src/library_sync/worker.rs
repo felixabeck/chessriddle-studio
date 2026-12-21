@@ -4210,16 +4210,14 @@ mod tests {
             .await
             .unwrap();
 
+        // The summary state is published apart from the file statuses, so the wait covers both.
         let conflicted = wait_for_state(&harness.owner, &harness.workspace, |s| {
             s.files
                 .first()
                 .is_some_and(|f| matches!(f.status, LibrarySyncFileStatus::Conflict { .. }))
+                && matches!(s.state, LibrarySyncState::Attention { count: 1 })
         })
         .await;
-        assert!(matches!(
-            conflicted.state,
-            LibrarySyncState::Attention { count: 1 }
-        ));
         let LibrarySyncFileStatus::Conflict {
             server_version,
             local_sha,
@@ -7934,13 +7932,13 @@ mod tests {
         let origin = start_mock_server(Arc::clone(&server)).await;
         let (b, _) = conflicted_device(&server, &origin).await;
         let puts_before = server.put_count.load(Ordering::SeqCst);
-        let snapshot = wait_for_state(&b.owner, &b.workspace, |s| conflict_of(s).is_some()).await;
+        // The summary state is published apart from the file statuses, so the wait covers both.
+        let snapshot = wait_for_state(&b.owner, &b.workspace, |s| {
+            conflict_of(s).is_some() && matches!(s.state, LibrarySyncState::Attention { count: 1 })
+        })
+        .await;
         let (server_version, local_sha) = conflict_of(&snapshot).unwrap();
         assert_eq!(server_version, 2);
-        assert!(matches!(
-            snapshot.state,
-            LibrarySyncState::Attention { count: 1 }
-        ));
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(server.put_count.load(Ordering::SeqCst), puts_before);
 
@@ -8044,19 +8042,16 @@ mod tests {
             None,
             BETA_PGN,
         );
-        let failed = wait_for_state(&b.owner, &b.workspace, |s| {
+        // The summary state is published apart from the file statuses, so the wait covers both.
+        wait_for_state(&b.owner, &b.workspace, |s| {
             s.files.first().is_some_and(|f| {
                 f.status
                     == LibrarySyncFileStatus::DownloadFailed {
                         problem: LibrarySyncTransferProblem::Corrupt,
                     }
-            })
+            }) && matches!(s.state, LibrarySyncState::Attention { count: 1 })
         })
         .await;
-        assert!(matches!(
-            failed.state,
-            LibrarySyncState::Attention { count: 1 }
-        ));
         assert_eq!(
             std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
             ALPHA_PGN
@@ -8636,7 +8631,8 @@ mod tests {
             };
             mock_remote_write(&server, id, &name, LibraryFileKind::Games, source, BETA_PGN);
         }
-        let refused = wait_for_state(&b.owner, &b.workspace, |s| {
+        // The summary state is published apart from the file statuses, so the wait covers both.
+        wait_for_state(&b.owner, &b.workspace, |s| {
             s.files.len() == 2
                 && s.files.iter().all(|f| {
                     f.status
@@ -8644,12 +8640,9 @@ mod tests {
                             problem: LibrarySyncTransferProblem::SafetyVersion,
                         }
                 })
+                && matches!(s.state, LibrarySyncState::Attention { count: 2 })
         })
         .await;
-        assert!(matches!(
-            refused.state,
-            LibrarySyncState::Attention { count: 2 }
-        ));
         assert_eq!(
             std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
             ALPHA_PGN
