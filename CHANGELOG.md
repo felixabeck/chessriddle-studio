@@ -2,7 +2,7 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.16.0
 
 ### Analysis board
 
@@ -13,10 +13,13 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Pieces glide more evenly from square to square, and they start moving sooner after you press a key. This is easiest to see when you step through a game quickly.
 - In variations, the gold highlight of one of Black's moves sits evenly around the move again. Since 1.15.0 it ended right at the move's last letter, and the next move followed a little too close.
 - In the notation's table view, a move is no longer cut off behind its clock time. This happened where the notation is narrow, as in a database's game preview next to a large board. The move now always keeps its full width. A clock time that does not fit beside its move is not shown, and never cut in half. Widen the notation to see it again.
+- When you pick an item in a menu very quickly, the keyboard focus now stays where the action put it. Before, the closing menu could take it back, for example when two engine windows traded places with the keyboard.
+- In the Review panel, a mark that came with the game, such as a ? from a Lichess import, is now labeled "Game" instead of "You", and "Explain" asks about it as the game's mark. "You" is kept for marks you set or changed yourself. The Coach no longer takes such a mark for your own judgement.
+- A game from a file no longer flashes when the file changes on disk or the Coach writes a comment into it. The board stays while Studio checks the file again.
 
 ### Repertoires
 
-- You can now pause the training of a repertoire you do not play at the moment. In the Library, choose "Pause training" in the file's ⋯ menu, or right-click a single chapter in its list. "Train openings", the due counts and opponent preparation then leave it out, and the Library marks the file "Paused". Its moves and your practice progress stay, and you can still practice it in its own tab. "Resume training" brings it back.
+- You can now pause the training of a repertoire you do not play at the moment. In the Library, choose "Pause training" in the file's ⋯ menu, or right-click a single chapter in its list. "Train openings", the due counts and opponent preparation then leave it out, and the Library marks the file "Paused", or "Partly paused" when only some of its chapters are paused. Its moves and your practice progress stay, and you can still practice it in its own tab. "Resume training" brings it back.
 - The pause is stored in the chapter's PGN, so it reaches your other computers through Library sync.
 
 ### Opponent preparation
@@ -26,17 +29,17 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Every line shows the chance that it comes up when you play your repertoire. Newer games count more, and the likeliest lines come first, also in the list of gaps.
 - You choose what to train: the lines are grouped by the opponent's first move, and each group and line has a tick. A first move the opponent gave up years ago starts unticked. Where your repertoire has several defenses, pick the one you want to play; Studio remembers it for the next opponent.
 - "Automatic" is the new period: the last 3 years, and more if the opponent has fewer than 20 games in them. The control shows which period it took, and its list explains the rule. Hover over "Chance" to read what the percentage means.
-- A preparation you trained is kept with its settings. It is listed under "Train openings" with the number of positions you have trained since, and "Continue" takes you straight back into it. The lines are read anew each time, so your changes to the repertoire and new games count.
+- A preparation you trained is kept with its settings. The last five are listed under "Train openings" with the number of positions you have trained since, and "Continue" takes you straight back into it. The lines are read anew each time, so your changes to the repertoire and new games count.
 - The preparation follows the opponent through another move order. When his games leave your repertoire with a move of his and come back to it within a few moves, a line he reaches only this way shows his moves with "transposes into your line", the training asks your moves from that position on, and those games no longer count as gaps. A first move of his that is not in your repertoire but leads back into it gets a group of its own.
 - When the training asks a position the opponent reaches only in another order, the card names his moves, for example "Poysti reaches this position in another order: 1. c4 f5 2. g3 Nf6 3. Bg2 g6 4. Nc3 Bg7 5. d3". The board still plays your repertoire's moves.
-- A first move the opponent gave up counts less. At his first move, a dated game now counts half when it is one and a half years older than his newest game; deeper in the lines this stays three years, and games without a date keep their weight. A move he often played years ago keeps a small chance, so you can still tick it if you expect a surprise.
+- A first move the opponent gave up counts less. At his first move, a dated game now counts half when it is one and a half years older than his newest game; deeper in the lines this stays three years. Games without a date are not affected by this. A move he often played years ago keeps a small chance, so you can still tick it if you expect a surprise.
 - Moves in the preparation lists no longer break across two lines inside a move such as O-O.
 
 ### Coach
 
 - The Coach can now do in Studio what you can do yourself, when you ask it. It puts a principle in focus or takes it out, brings back an archived entry, renames, sorts or removes your kinds of mistake, and deletes notebook entries, game notes or materials. It corrects a game's names, result, event and date, creates games, adds lines and chapters to your repertoire and creates new repertoire files. Every change is listed in its answer and can be undone there, except a new repertoire file and a changed setting.
 - The Coach opens things for you: a page, a game at the move it talks about, a repertoire file or chapter, the practice of a repertoire, or a trainer, each in its own tab. It also reads and changes Studio's display, board, sound, notation, practice and puzzle settings and tells you the old and the new value.
-- It never deletes files or databases, never changes the moves of a game, sends nothing out of Studio, spends no money, and leaves its own connections, keys and switches to you. The switch "Game comments" under the Coach's write access is now "Games and repertoires" and covers both.
+- It never deletes files or databases, never changes the moves of a game, posts or sends nothing on your behalf, spends no money, and leaves its own connections, keys and switches to you. The switch "Game comments" under the Coach's write access is now "Games and repertoires" and covers both.
 - The Coach now also sees your offline puzzles and your endgame training: the first result of each puzzle, and each endgame you solved or left after a move. The Coach's notice names this and the settings, so every connection asks you once more.
 - The Coach can now point to a move of any of your games, not only of the game on the board. Point at the move to see the position on a small board. Click it, and the game opens at exactly that move, while your board stays as it is. This works for your reviewed games and for games in your databases, also when you come back to an older answer with another game open.
 - The same works for lines that start in another game: you can step through them in the answer, and the arrow opens the game where the line starts. There you can insert the line as a variation.
@@ -48,6 +51,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach now sees the arrows and marked squares in your repertoire and in the game on the board, and your notes at the position it looks up. If you draw a prepared answer as an arrow instead of entering a variation, tell the Coach what your colors mean, and it can take them into account. Because this is new data for your AI provider, the Coach asks you once more to accept its notice.
 - A picture you add to a question stays there when you switch to another tab and come back, as your text already did. The Assistant now keeps both, too.
 
+### Training
+
+- The variation tree of ChessRiddle puzzles looks like the website's: two moves in a row, with White's and Black's moves side by side, and no second frame inside the card. A bin beside the last move of your line deletes that move while you solve.
+
 ### Player statistics
 
 - The period in a player's Ratings tab is easier to choose. The buttons, the chart and the slider now stand together, the first and last day are always shown below the slider, and the game count names its period. The slider runs evenly through time: half of it is half of the years. Move it back to its full width, and "All time" is chosen again.
@@ -56,12 +63,15 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Openings tab of a player in a database has the same filter, so you can look at an opponent's classical and rapid games only. It counts for the over-the-board and the online games. "Prepare on board" takes your choice along: the database panel opens with these time controls set. "Analyze on board" on your own statistics under Accounts does the same when the statistics show a single account.
 - "Last games" on a player's card follows the filter: it lists the last ten games of the time controls you ticked, and only those of the website you chose.
 - Games whose time control is not given have their own entry, "Not stated". They used to count as classical. Tick both to see them together.
+- On a player's Ratings tab, the first row keeps its gap below the card's tabs, also when the player's games are all of one kind and the Standard, Rapid and Blitz switch is hidden.
 - Sliders with two handles, such as the period or a rating range, stop exactly where you let go, also when you let go quickly.
 
 ### Databases
 
 - The games list now shows the time control of each game, so you can tell a 3+2 blitz game from a 5+3 one without opening it. Hover over it to read it in words. Click "Time" to sort the games by length. The column appears where games state a time control.
 - The preview of a game whose time control was written in minutes, such as "3+2" or "90+30", no longer reads it as seconds.
+- "Remove Duplicates" keeps every scoresheet photo. A copy with other photos is merged only when its photos fit beside the kept game's, up to four. Otherwise both games stay.
+- When you change a game's event to a tournament that took place more than once in a year, the game now goes to the edition its date lies in. The other games of that tournament stay where they are.
 
 ### Languages
 
