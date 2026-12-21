@@ -28,33 +28,25 @@ import {
 const fakeT = ((key: string) => key) as unknown as TFunction;
 
 describe("buildStartingPlanSuggestion", () => {
-    test("splits every whole hour 1..40 into 15-minute units summing to the exact hours entered", () => {
+    test("splits every whole hour 1..40 equally across the four areas in 15-minute steps", () => {
         for (let hours = 1; hours <= 40; hours += 1) {
             const suggestion = buildStartingPlanSuggestion(hours, fakeT);
             expect(suggestion).not.toBeNull();
             expect(suggestion?.hoursPerWeek).toBe(hours);
-            expect(suggestion?.areas).toHaveLength(4);
+            expect(suggestion?.areas.map((a) => a.name)).toEqual([
+                "Coach.Training.Suggestion.Area.Calculation",
+                "Coach.Training.Suggestion.Area.Study",
+                "Coach.Training.Suggestion.Area.Play",
+                "Coach.Training.Suggestion.Area.Fix",
+            ]);
+            expect(suggestion?.note).toBe("Coach.Training.Suggestion.Note");
             expect(suggestion?.weeklyQuestions).toHaveLength(3);
             expect(suggestion?.monthlyQuestions).toHaveLength(3);
 
             const minutes = suggestion!.areas.map((a) => a.weeklyTargetMinutes);
-            for (const m of minutes) {
-                expect(m % 15).toBe(0);
-                expect(m).toBeGreaterThanOrEqual(0);
-            }
-            const total = minutes.reduce((acc, m) => acc + m, 0);
-            expect(total).toBe(hours * 60);
+            // A quarter of an hour per area for every hour of the week.
+            expect(minutes).toEqual([hours * 15, hours * 15, hours * 15, hours * 15]);
         }
-
-        // Spot-check specific values:
-        // 1h = 4 units -> floor(1.2, 1.2, 0.8, 0.8) = [1, 1, 0, 0], rem=2 -> [2, 2, 0, 0] -> [30, 30, 0, 0]
-        expect(
-            buildStartingPlanSuggestion(1, fakeT)?.areas.map((a) => a.weeklyTargetMinutes),
-        ).toEqual([30, 30, 0, 0]);
-        // 5h = 20 units -> [6, 6, 4, 4] -> [90, 90, 60, 60]
-        expect(
-            buildStartingPlanSuggestion(5, fakeT)?.areas.map((a) => a.weeklyTargetMinutes),
-        ).toEqual([90, 90, 60, 60]);
     });
 
     test("refuses values outside 1..40 or non-integers", () => {

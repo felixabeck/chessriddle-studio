@@ -265,7 +265,7 @@ export function TrainingPlanDialog({
       : suggestion
         ? {
             goal: "",
-            note: "",
+            note: suggestion.note,
             firstWeekday: 1,
             areas: suggestion.areas.map((a) => ({
               id: null,

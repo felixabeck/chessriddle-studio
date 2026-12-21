@@ -2064,7 +2064,7 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
         bannerText: "A simple template for 5 h/week. It knows nothing about you; change anything.",
         areas: validAreas.map((a, idx) => (idx === 2 ? { ...a, target: "45" } : a)),
       }),
-    /expected Openings \(60\)/u,
+    /expected Play \(75\)/u,
   );
 
   const validPlanItems = COACH_TRAINING_SUGGESTED_AREAS.map(
@@ -2078,33 +2078,31 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
   assert.throws(
     () =>
       evaluateCoachTrainingPlanView({
-        areaItems: validPlanItems.map((item, idx) =>
-          idx === 1 ? "Tactics and calculation" : item,
-        ),
+        areaItems: validPlanItems.map((item, idx) => (idx === 1 ? "Study" : item)),
       }),
-    /expected Tactics and calculation with 90 min \/ week/u,
+    /expected Study with 75 min \/ week/u,
   );
 
   const validWeek = {
     sessionCountText: "2 sessions",
     areaRows: [
       {
-        text: "Playing and analyzing own games\n0 / 90 min",
-        hasBar: false,
-        hasReference: true,
-      },
-      {
-        text: "Tactics and calculation\n45 / 90 min",
+        text: "Calculation\n45 / 75 min",
         hasBar: true,
         hasReference: true,
       },
       {
-        text: "Openings\n0 / 60 min",
+        text: "Study\n0 / 75 min",
         hasBar: false,
         hasReference: true,
       },
       {
-        text: "Endgames and strategy\n0 / 60 min",
+        text: "Play\n0 / 75 min",
+        hasBar: false,
+        hasReference: true,
+      },
+      {
+        text: "Fix\n0 / 75 min",
         hasBar: false,
         hasReference: true,
       },
@@ -2113,7 +2111,7 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
     totalText: "Total\n75 / 300 min",
     noteCards: [
       `Nov 29, 2026\n30 min\n${COACH_TRAINING_SESSIONS[1].text}`,
-      `Nov 29, 2026\n45 min\nTactics and calculation\n${COACH_TRAINING_SESSIONS[0].text}`,
+      `Nov 29, 2026\n45 min\nCalculation\n${COACH_TRAINING_SESSIONS[0].text}`,
     ],
   };
   assert.doesNotThrow(() => evaluateCoachTrainingThisWeekView(validWeek));
@@ -2122,7 +2120,7 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
       ...validWeek,
       noteCards: [
         "Nov 29, 2026\n30 MIN\n\n\nEndgame study over the board without an area.\n",
-        "Nov 29, 2026\n45 MIN\nTACTICS AND CALCULATION\n\n\nCalculated candidate moves and checks for 45 minutes.\n",
+        "Nov 29, 2026\n45 MIN\nCALCULATION\n\n\nCalculated candidate moves and checks for 45 minutes.\n",
       ],
     }),
   );
@@ -2136,20 +2134,20 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
         ...validWeek,
         areaRows: [
           {
-            text: "Tactics and calculation\n0 / 90 min",
+            text: "Calculation\n0 / 75 min",
             hasBar: false,
             hasReference: true,
           },
         ],
       }),
-    /45 \/ 90 min/u,
+    /45 \/ 75 min/u,
   );
   assert.throws(
     () =>
       evaluateCoachTrainingThisWeekView({
         ...validWeek,
         areaRows: validWeek.areaRows.map((row) =>
-          row.text.includes("Tactics and calculation") ? { ...row, hasBar: false } : row,
+          row.text.includes("Calculation") ? { ...row, hasBar: false } : row,
         ),
       }),
     /missing bar fill/u,
@@ -2159,7 +2157,7 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
       evaluateCoachTrainingThisWeekView({
         ...validWeek,
         areaRows: validWeek.areaRows.map((row) =>
-          row.text.includes("Tactics and calculation") ? { ...row, hasReference: false } : row,
+          row.text.includes("Calculation") ? { ...row, hasReference: false } : row,
         ),
       }),
     /missing target reference tick/u,
@@ -2185,7 +2183,7 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
           `Nov 29, 2026\n45 MIN\n\n\n${COACH_TRAINING_SESSIONS[0].text}`,
         ],
       }),
-    /missing Tactics session note card/u,
+    /missing Calculation session note card/u,
   );
   assert.throws(
     () =>
@@ -2193,10 +2191,10 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
         ...validWeek,
         noteCards: [
           validWeek.noteCards[0],
-          "Nov 29, 2026\n45 MIN\nTACTICS AND CALCULATION\n\n\nOther note text.",
+          "Nov 29, 2026\n45 MIN\nCALCULATION\n\n\nOther note text.",
         ],
       }),
-    /missing Tactics session note card/u,
+    /missing Calculation session note card/u,
   );
   assert.throws(
     () =>

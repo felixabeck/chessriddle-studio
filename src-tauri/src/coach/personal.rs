@@ -9571,6 +9571,13 @@ pub(crate) mod tests {
                     .any(|digits| digits.len() >= 3),
                 "prompt holds a rating-like number"
             );
+            // Nor a share of time in percent (Felix, 2026-12-21: the Coach finds the balance).
+            assert!(
+                !p.as_bytes()
+                    .windows(2)
+                    .any(|pair| pair[0].is_ascii_digit() && pair[1] == b'%'),
+                "prompt holds a percentage"
+            );
         }
     }
 

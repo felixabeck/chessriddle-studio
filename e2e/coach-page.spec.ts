@@ -2125,25 +2125,10 @@ test("Coach Training setup builds an editable starting plan suggestion and shows
         note: "Sunday is a rest day.",
         firstWeekday: 1,
         areas: [
-            {
-                id: "area-1",
-                name: "Playing and analyzing own games",
-                weeklyTargetMinutes: 90,
-                sortOrder: 0,
-            },
-            {
-                id: "area-2",
-                name: "Tactics and calculation",
-                weeklyTargetMinutes: 90,
-                sortOrder: 1,
-            },
-            { id: "area-3", name: "Openings", weeklyTargetMinutes: 60, sortOrder: 2 },
-            {
-                id: "area-4",
-                name: "Endgames and strategy",
-                weeklyTargetMinutes: 60,
-                sortOrder: 3,
-            },
+            { id: "area-1", name: "Calculation", weeklyTargetMinutes: 75, sortOrder: 0 },
+            { id: "area-2", name: "Study", weeklyTargetMinutes: 75, sortOrder: 1 },
+            { id: "area-3", name: "Play", weeklyTargetMinutes: 75, sortOrder: 2 },
+            { id: "area-4", name: "Fix", weeklyTargetMinutes: 75, sortOrder: 3 },
         ],
         weeklyQuestions: [
             { id: "wq-1", text: "What went well?", sortOrder: 0 },
@@ -2199,6 +2184,17 @@ test("Coach Training setup builds an editable starting plan suggestion and shows
     // Request a 5-hour starting plan suggestion, verify editor rows, edit goal, and save.
     await page.getByTestId("training-setup-template").click();
     await expect(page.getByTestId("training-setup-hours-input")).toHaveValue("5");
+    await assertNoHorizontalOverflow();
+    if (testInfo.project.name === "coach-page") {
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await assertAccessible();
+
+        await expect(page.getByTestId("training-setup-card")).toHaveScreenshot(
+            "coach-training-setup-hours.png",
+            { stylePath: scrollbarFreeScreenshot },
+        );
+    }
     await page.getByTestId("training-setup-use-template").click();
 
     await expect(page.getByTestId("training-plan-dialog")).toBeVisible();
@@ -2207,20 +2203,15 @@ test("Coach Training setup builds an editable starting plan suggestion and shows
     );
     const areaRows = page.getByTestId("training-plan-area-row");
     await expect(areaRows).toHaveCount(4);
-    await expect(areaRows.nth(0).getByTestId("training-plan-area-name")).toHaveValue(
-        "Playing and analyzing own games",
+    for (const [index, name] of ["Calculation", "Study", "Play", "Fix"].entries()) {
+        await expect(areaRows.nth(index).getByTestId("training-plan-area-name")).toHaveValue(name);
+        await expect(areaRows.nth(index).getByTestId("training-plan-area-target")).toHaveValue(
+            "75",
+        );
+    }
+    await expect(page.getByTestId("training-plan-note-input")).toHaveValue(
+        /^Calculation: How well can I think\?[\s\S]*Equal shares are only a neutral starting point\./,
     );
-    await expect(areaRows.nth(0).getByTestId("training-plan-area-target")).toHaveValue("90");
-    await expect(areaRows.nth(1).getByTestId("training-plan-area-name")).toHaveValue(
-        "Tactics and calculation",
-    );
-    await expect(areaRows.nth(1).getByTestId("training-plan-area-target")).toHaveValue("90");
-    await expect(areaRows.nth(2).getByTestId("training-plan-area-name")).toHaveValue("Openings");
-    await expect(areaRows.nth(2).getByTestId("training-plan-area-target")).toHaveValue("60");
-    await expect(areaRows.nth(3).getByTestId("training-plan-area-name")).toHaveValue(
-        "Endgames and strategy",
-    );
-    await expect(areaRows.nth(3).getByTestId("training-plan-area-target")).toHaveValue("60");
     await expect(page.getByTestId("training-plan-weekly-question-input")).toHaveCount(3);
     await expect(page.getByTestId("training-plan-monthly-question-input")).toHaveCount(3);
 

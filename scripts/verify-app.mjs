@@ -9800,10 +9800,10 @@ export const COACH_NOTEBOOK_GAME_NOTE = {
 export const COACH_TRAINING_TEMPLATE_BANNER_START = "A simple template for 5 h/week";
 
 export const COACH_TRAINING_SUGGESTED_AREAS = [
-  { name: "Playing and analyzing own games", minutesPerWeek: "90" },
-  { name: "Tactics and calculation", minutesPerWeek: "90" },
-  { name: "Openings", minutesPerWeek: "60" },
-  { name: "Endgames and strategy", minutesPerWeek: "60" },
+  { name: "Calculation", minutesPerWeek: "75" },
+  { name: "Study", minutesPerWeek: "75" },
+  { name: "Play", minutesPerWeek: "75" },
+  { name: "Fix", minutesPerWeek: "75" },
 ];
 
 /** Step 20: what the Calendar checks add and expect after the restart. */
@@ -9828,7 +9828,7 @@ async function rendererLocalDate(session, days = 0) {
 export const COACH_TRAINING_SESSIONS = [
   {
     minutes: "45",
-    area: "Tactics and calculation",
+    area: "Calculation",
     text: "Calculated candidate moves and checks for 45 minutes.",
   },
   {
@@ -9902,26 +9902,24 @@ export function evaluateCoachTrainingThisWeekView({
   if (!includesIgnoreCase(sessionCountText, "2 sessions")) {
     throw new Error(`This week missing "2 sessions": ${String(sessionCountText)}`);
   }
-  const tacticsRow = Array.isArray(areaRows)
+  const calculationRow = Array.isArray(areaRows)
     ? areaRows.find(
         (row) =>
-          includesIgnoreCase(row?.text, "Tactics and calculation") &&
-          includesIgnoreCase(row?.text, "45 / 90 min"),
+          includesIgnoreCase(row?.text, "Calculation") &&
+          includesIgnoreCase(row?.text, "45 / 75 min"),
       )
     : null;
-  if (!tacticsRow) {
+  if (!calculationRow) {
+    throw new Error(`This week missing Calculation 45 / 75 min row: ${JSON.stringify(areaRows)}`);
+  }
+  if (!calculationRow.hasBar) {
     throw new Error(
-      `This week missing Tactics and calculation 45 / 90 min row: ${JSON.stringify(areaRows)}`,
+      `This week Calculation row missing bar fill: ${JSON.stringify(calculationRow)}`,
     );
   }
-  if (!tacticsRow.hasBar) {
+  if (!calculationRow.hasReference) {
     throw new Error(
-      `This week Tactics and calculation row missing bar fill: ${JSON.stringify(tacticsRow)}`,
-    );
-  }
-  if (!tacticsRow.hasReference) {
-    throw new Error(
-      `This week Tactics and calculation row missing target reference tick: ${JSON.stringify(tacticsRow)}`,
+      `This week Calculation row missing target reference tick: ${JSON.stringify(calculationRow)}`,
     );
   }
   if (
@@ -9936,14 +9934,17 @@ export function evaluateCoachTrainingThisWeekView({
   if (!Array.isArray(noteCards) || noteCards.length < 2) {
     throw new Error(`This week expected 2 session note cards, got ${JSON.stringify(noteCards)}`);
   }
-  const hasTacticsNote = noteCards.some(
+  // "Calculated …" in the note's text never contains "Calculation", so the area label is needed.
+  const hasCalculationNote = noteCards.some(
     (card) =>
       includesIgnoreCase(card, "45 min") &&
-      includesIgnoreCase(card, "Tactics and calculation") &&
+      includesIgnoreCase(card, "Calculation") &&
       includesIgnoreCase(card, COACH_TRAINING_SESSIONS[0].text),
   );
-  if (!hasTacticsNote) {
-    throw new Error(`This week missing Tactics session note card: ${JSON.stringify(noteCards)}`);
+  if (!hasCalculationNote) {
+    throw new Error(
+      `This week missing Calculation session note card: ${JSON.stringify(noteCards)}`,
+    );
   }
   const hasWithoutAreaNote = noteCards.some(
     (card) =>
@@ -11009,7 +11010,7 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
     );
 
     const savedTrainingPlan = await assertion(
-      "CN12 Start from a simple template for 5 hours shows 90, 90, 60 and 60 min/week, saves, and shows Plan view",
+      "CN12 Start from a simple template for 5 hours shows 75 min/week for each area, saves, and shows Plan view",
       async () => {
         if (!openedTrainingSetup) throw new Error("CN11 Training setup question was not shown");
         const suggestButton = await reachableStableCoordinates(

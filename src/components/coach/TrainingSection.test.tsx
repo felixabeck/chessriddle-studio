@@ -778,8 +778,9 @@ describe("TrainingSection", () => {
     expect(mocks.notebookSaveTrainingPlan).toHaveBeenCalledTimes(1);
     const sent = mocks.notebookSaveTrainingPlan.mock.calls[0][0];
     expect(sent.areas[0].name).toBe("Classical games");
+    expect(sent.note).toBe("Coach.Training.Suggestion.Note");
     expect(sent.areas.map((a: { weeklyTargetMinutes: number }) => a.weeklyTargetMinutes)).toEqual([
-      90, 90, 60, 60,
+      75, 75, 75, 75,
     ]);
     expect(sent.weeklyQuestions).toHaveLength(3);
     expect(sent.monthlyQuestions).toHaveLength(3);

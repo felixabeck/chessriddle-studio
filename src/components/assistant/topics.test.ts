@@ -641,6 +641,13 @@ describe("help topics", () => {
         expect(topic).not.toContain("every mark in the game counts as yours");
     });
 
+    test("the Guide says the plan template splits equally and the Coach fits the plan to the player", () => {
+        // The translations carry the same labels and source hash (checked below).
+        const topic = englishTopicSources["./topics/coach-training.md"];
+        expect(topic).toContain("The template splits the hours equally across four areas:");
+        expect(topic).toContain("roughly how strong you are, unless it already knows");
+    });
+
     describe("localized topic translations", () => {
         test("every required non-English locale translates every English topic with matching refs and source hash", async () => {
             expect(REQUIRED_TRANSLATED_LOCALES.length).toBe(supportedLocales.length - 2);

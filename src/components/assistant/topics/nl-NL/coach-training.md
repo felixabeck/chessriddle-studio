@@ -2,14 +2,14 @@
 id: coach-training
 title: Coach: je training
 summary: Houd je eigen trainingsplan, studiemateriaal, sessienotities in minuten en wekelijkse of maandelijkse terugblikken bij in Studio, helemaal lokaal en volgens je eigen regels.
-source: 3d3cd4cb785b4c6d
+source: 9eb0a6144ac2ae62
 ---
 
 Open [[page:coach]] ({{label:SideBar.Coach}}) en ga naar [[page:coach-training]] ({{label:Coach.Section.Training}}) om je trainingsplan, materiaal, sessienotities en terugblikken op één plek te bewaren. Alles werkt hier zonder AI-verbinding, niets is verplicht, en er verlaat niets deze computer, tenzij je samen met de Coach plant.
 
 Als er nog geen plan is, vraagt {{label:Coach.Section.Training}} hoe je je plan wilt opstellen:
-- {{label:Coach.Training.Setup.PlanWithCoach}}: wordt getoond zolang er een AI-verbinding is. Opent de Coach in het zijpaneel en vraagt hem je te helpen een trainingsplan te maken. Bevat je huidige gesprek al berichten, dan vraagt de Coach eerst: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} of {{label:PersonalCoach.Start.Question.NotNow}}. Voordat hij een plan voorstelt, vraagt de Coach hoeveel tijd je per week hebt en wat je wilt bereiken, tenzij hij dat al weet. Een plan dat de Coach voorstelt, wordt pas bewaard als je het in de planeditor opslaat.
-- {{label:Coach.Training.Setup.StartFromTemplate}}: voer in hoeveel uur per week (1 tot 40) je wilt trainen en kies {{label:Coach.Training.Setup.UseTemplate}}. Het eenvoudige sjabloon verdeelt de uren 3:3:2:2 over vier gebieden (eigen partijen spelen en analyseren, tactiek en rekenen, openingen, en eindspelen en strategie), met drie wekelijkse en drie maandelijkse vragen. Het weet niets over jou; pas aan wat je wilt voordat je opslaat.
+- {{label:Coach.Training.Setup.PlanWithCoach}}: wordt getoond zolang er een AI-verbinding is. Opent de Coach in het zijpaneel en vraagt hem je te helpen een trainingsplan te maken. Bevat je huidige gesprek al berichten, dan vraagt de Coach eerst: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} of {{label:PersonalCoach.Start.Question.NotNow}}. Voordat hij een plan voorstelt, vraagt de Coach hoeveel tijd je per week hebt, wat je wilt bereiken en hoe sterk je ongeveer bent, tenzij hij dat al weet. Een plan dat de Coach voorstelt, wordt pas bewaard als je het in de planeditor opslaat.
+- {{label:Coach.Training.Setup.StartFromTemplate}}: voer in hoeveel uur per week (1 tot 40) je wilt trainen en kies {{label:Coach.Training.Setup.UseTemplate}}. Het sjabloon verdeelt de uren gelijk over vier gebieden: Rekenen (hoe goed kan ik denken?), Studie (wat weet en begrijp ik?), Spelen (hoe goed kan ik het toepassen?) en Verbeteren (wat kan ik leren van mijn partijen?). Het weet niets over jou; pas aan wat je wilt voordat je opslaat. Met een lagere rating levert tactiek meestal meer op, en openingsvoorbereiding wordt belangrijker naarmate de rating stijgt. Een notitie in het plan legt de vier gebieden uit, en het plan heeft drie wekelijkse en drie maandelijkse vragen.
 - {{label:Coach.Training.Setup.HavePlan}}: opent een lege planeditor, zodat je je eigen indeling vanaf nul kunt invoeren.
 - {{label:Coach.Training.Setup.NotNow}}: slaat het opstellen voorlopig over en onthoudt je keuze; met {{label:Coach.Training.Plan.StartPlan}} onder {{label:Coach.Training.Tab.Plan}} kun je altijd naar dezelfde vraag terug.
 

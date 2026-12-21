@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { PersonalPlanProposal, TrainingPlan } from "@/bindings";
 import { charCount, hasControlChars, utf8ByteLength } from "@/utils/coach/notebook";
 import { isValidCalendarDate } from "@/utils/coach/week";
+import { MINUTES_PER_HOUR } from "@/utils/format";
 
 export const TRAINING_MAX_PLAN_GOAL_BYTES = 2 * 1024;
 export const TRAINING_MAX_PLAN_NOTE_BYTES = 4 * 1024;
@@ -32,6 +33,7 @@ export type SuggestedArea = {
 export type StartingPlanSuggestion = {
     hoursPerWeek: number;
     areas: SuggestedArea[];
+    note: string;
     weeklyQuestions: string[];
     monthlyQuestions: string[];
 };
@@ -123,14 +125,14 @@ export function mapProposalToEditorSuggestion(
     };
 }
 
-const SUGGESTION_WEIGHTS = [3, 3, 2, 2] as const;
-
 /**
  * Computes Studio's starting training plan suggestion for a whole number of hours per week
  * between 1 and 40 (T2). Returns `null` outside that range or for non-integers.
  *
- * Splits total 15-minute units in ratio 3:3:2:2 rounded down, distributing leftover units
- * one each in area order so the area targets always sum to `hoursPerWeek * 60`.
+ * Calculation, Study, Play and Fix get the same time: the template knows nothing about the player,
+ * so it favours no area, and a balance that fits the player is the Coach's job
+ * (`docs/context/PRODUCT-DECISIONS.md`, 2026-12-21). A quarter of whole hours is always a whole
+ * multiple of 15 minutes. The plan's note explains the areas.
  */
 export function buildStartingPlanSuggestion(
     hoursPerWeek: number,
@@ -144,27 +146,18 @@ export function buildStartingPlanSuggestion(
         return null;
     }
 
-    const totalUnits = hoursPerWeek * 4;
-    const units = SUGGESTION_WEIGHTS.map((weight) => Math.floor((weight * totalUnits) / 10));
-    let remainder = totalUnits - units.reduce((acc, value) => acc + value, 0);
-    for (let i = 0; i < units.length && remainder > 0; i += 1) {
-        units[i] += 1;
-        remainder -= 1;
-    }
-
     const areaNames = [
-        t("Coach.Training.Suggestion.Area.OwnGames"),
-        t("Coach.Training.Suggestion.Area.Tactics"),
-        t("Coach.Training.Suggestion.Area.Openings"),
-        t("Coach.Training.Suggestion.Area.Endgames"),
+        t("Coach.Training.Suggestion.Area.Calculation"),
+        t("Coach.Training.Suggestion.Area.Study"),
+        t("Coach.Training.Suggestion.Area.Play"),
+        t("Coach.Training.Suggestion.Area.Fix"),
     ];
+    const weeklyTargetMinutes = (hoursPerWeek * MINUTES_PER_HOUR) / areaNames.length;
 
     return {
         hoursPerWeek,
-        areas: areaNames.map((name, index) => ({
-            name,
-            weeklyTargetMinutes: units[index] * 15,
-        })),
+        areas: areaNames.map((name) => ({ name, weeklyTargetMinutes })),
+        note: t("Coach.Training.Suggestion.Note"),
         weeklyQuestions: [
             t("Coach.Training.Suggestion.WeeklyQuestion.WentWell"),
             t("Coach.Training.Suggestion.WeeklyQuestion.WasHard"),
