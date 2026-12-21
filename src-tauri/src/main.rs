@@ -5031,9 +5031,11 @@ mod blocking_offload_scans {
             "{write_command}"
         );
         for (signature, command, core_name, owner_name) in [
+            // The `delete_game` command delegates to this helper, which the Coach's deletion also
+            // uses (d-20261220-20); the delegation is pinned below.
             (
-                "pub async fn",
-                "delete_game",
+                "pub(crate) async fn",
+                "delete_workspace_game",
                 "delete_game_core",
                 "delete_game_core",
             ),
@@ -5093,6 +5095,17 @@ mod blocking_offload_scans {
                 "{command}: {core_body}"
             );
         }
+        let delete_command = body_at_indent(pgn, "pub async fn delete_game(");
+        assert_eq!(
+            delete_command.matches("delete_workspace_game(").count(),
+            1,
+            "{delete_command}"
+        );
+        assert!(
+            !delete_command.contains("delete_game_core(")
+                && !delete_command.contains("state.operations.accept("),
+            "{delete_command}"
+        );
     }
 
     #[test]
