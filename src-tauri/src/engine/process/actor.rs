@@ -261,7 +261,7 @@ impl EngineRuntime {
             }
         }
         #[cfg(target_os = "windows")]
-        command.creation_flags(crate::infra::console_window::CREATE_NO_WINDOW);
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
 
         let mut child = timeout(deadlines.spawn, async { command.spawn() })
             .await

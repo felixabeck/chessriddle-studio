@@ -6,8 +6,6 @@ pub mod blocking;
 pub mod cancellable_lock;
 pub(crate) mod capped_grants;
 pub(crate) mod clipboard;
-#[cfg(windows)]
-pub(crate) mod console_window;
 pub(crate) mod external_url;
 pub mod fs;
 pub(crate) mod game_link;
