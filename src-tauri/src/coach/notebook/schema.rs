@@ -22,7 +22,8 @@ pub(super) const SCHEMA_VERSION_V16: i32 = 16;
 pub(super) const SCHEMA_VERSION_V17: i32 = 17;
 pub(super) const SCHEMA_VERSION_V18: i32 = 18;
 pub(super) const SCHEMA_VERSION_V19: i32 = 19;
-pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V19;
+pub(super) const SCHEMA_VERSION_V20: i32 = 20;
+pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V20;
 pub(super) const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 pub(super) const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -120,7 +121,28 @@ pub(super) const NOTEBOOK_V15_REQUIRED_TABLES: &[&str] = &[
     "CalendarEvents",
 ];
 /// Schema 17 changes `TrainingMaterials` only, so version 16 requires the same tables.
-pub(super) const NOTEBOOK_V16_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+pub(super) const NOTEBOOK_V16_REQUIRED_TABLES: &[&str] = NOTEBOOK_V19_REQUIRED_TABLES;
+/// Schemas 18 and 19 add no table; schema 20 adds `AutoLoggedSessions`, so version 19 requires the
+/// tables before it.
+pub(super) const NOTEBOOK_V19_REQUIRED_TABLES: &[&str] = &[
+    "Entries",
+    "NotebookMeta",
+    "MistakeCategories",
+    "GameNotes",
+    "GameNoteTakeaways",
+    "GameNotePrincipleMarks",
+    "TrainingPlan",
+    "TrainingAreas",
+    "TrainingReviewQuestions",
+    "TrainingMaterials",
+    "TrainingSessionNotes",
+    "TrainingReviews",
+    "CoachChanges",
+    "PlayerProfile",
+    "TrainingTasks",
+    "CalendarEvents",
+    "LessonReviews",
+];
 pub(super) const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -139,6 +161,7 @@ pub(super) const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "TrainingTasks",
     "CalendarEvents",
     "LessonReviews",
+    "AutoLoggedSessions",
 ];
 pub(super) const MIGRATION_V2_BACKUP_NAME: &str = "notebook-before-v2.db3";
 pub(super) const MIGRATION_V2_TMP_NAME: &str = "notebook-before-v2.tmp";
@@ -176,6 +199,8 @@ pub(super) const MIGRATION_V18_BACKUP_NAME: &str = "notebook-before-v18.db3";
 pub(super) const MIGRATION_V18_TMP_NAME: &str = "notebook-before-v18.tmp";
 pub(super) const MIGRATION_V19_BACKUP_NAME: &str = "notebook-before-v19.db3";
 pub(super) const MIGRATION_V19_TMP_NAME: &str = "notebook-before-v19.tmp";
+pub(super) const MIGRATION_V20_BACKUP_NAME: &str = "notebook-before-v20.db3";
+pub(super) const MIGRATION_V20_TMP_NAME: &str = "notebook-before-v20.tmp";
 
 pub(super) const V2_ADDITIONS_SQL: &str = "\
     CREATE TABLE NotebookMeta ( \
@@ -914,17 +939,28 @@ pub(super) fn notebook_schema_sql() -> String {
          {V17_ADDITIONS_SQL} \
          {V18_ADDITIONS_SQL} \
          {V19_ADDITIONS_SQL} \
+         {V20_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
 }
 
 #[cfg(test)]
-pub(super) fn notebook_v18_schema_sql() -> String {
+pub(super) fn notebook_v19_schema_sql() -> String {
     notebook_schema_sql()
-        .replace(V19_ADDITIONS_SQL, "")
+        .replace(V20_ADDITIONS_SQL, "")
         .replace(
             &format!("user_version = {SCHEMA_VERSION}"),
+            &format!("user_version = {SCHEMA_VERSION_V19}"),
+        )
+}
+
+#[cfg(test)]
+pub(super) fn notebook_v18_schema_sql() -> String {
+    notebook_v19_schema_sql()
+        .replace(V19_ADDITIONS_SQL, "")
+        .replace(
+            &format!("user_version = {SCHEMA_VERSION_V19}"),
             &format!("user_version = {SCHEMA_VERSION_V18}"),
         )
 }
@@ -1390,18 +1426,26 @@ pub(super) const MIGRATION_STEPS: &[MigrationStep] = &[
     MigrationStep {
         from_version: SCHEMA_VERSION_V17,
         to_version: SCHEMA_VERSION_V18,
-        from_required_tables: NOTEBOOK_REQUIRED_TABLES,
+        from_required_tables: NOTEBOOK_V19_REQUIRED_TABLES,
         additions_sql: V18_ADDITIONS_SQL,
         backup_name: MIGRATION_V18_BACKUP_NAME,
         tmp_name: MIGRATION_V18_TMP_NAME,
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V18,
-        to_version: SCHEMA_VERSION,
-        from_required_tables: NOTEBOOK_REQUIRED_TABLES,
+        to_version: SCHEMA_VERSION_V19,
+        from_required_tables: NOTEBOOK_V19_REQUIRED_TABLES,
         additions_sql: V19_ADDITIONS_SQL,
         backup_name: MIGRATION_V19_BACKUP_NAME,
         tmp_name: MIGRATION_V19_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V19,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V19_REQUIRED_TABLES,
+        additions_sql: V20_ADDITIONS_SQL,
+        backup_name: MIGRATION_V20_BACKUP_NAME,
+        tmp_name: MIGRATION_V20_TMP_NAME,
     },
 ];
 
@@ -1721,7 +1765,8 @@ pub(super) fn open_notebook_store(
                     | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
                     | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12
                     | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14 | SCHEMA_VERSION_V15
-                    | SCHEMA_VERSION_V16 | SCHEMA_VERSION_V17 | SCHEMA_VERSION_V18),
+                    | SCHEMA_VERSION_V16 | SCHEMA_VERSION_V17 | SCHEMA_VERSION_V18
+                    | SCHEMA_VERSION_V19),
                 ..
             }) => migrate_notebook_from(
                 dir,

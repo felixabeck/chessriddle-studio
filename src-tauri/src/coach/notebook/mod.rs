@@ -33,6 +33,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+pub(crate) mod auto_log;
 pub(crate) mod calendar;
 mod coach_access;
 mod coach_changes;
@@ -45,6 +46,7 @@ pub(crate) mod profile;
 mod recovery;
 mod schema;
 mod training;
+use auto_log::V20_ADDITIONS_SQL;
 use calendar::V8_ADDITIONS_SQL;
 pub(crate) use coach_access::*;
 pub(crate) use coach_changes::*;
@@ -66,6 +68,7 @@ use crate::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
             MaterialFileStore, MaterialStoreError,
         },
+        practice_sessions::PracticeSurface,
         review_cache::{
             is_valid_date_key, is_valid_sha256_hex, ReviewCache, ReviewTimeClass,
             MAX_SOURCE_ID_BYTES,

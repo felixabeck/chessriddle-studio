@@ -120,6 +120,11 @@ const tasksProposalSchema = z.object({
             areaName: z.string().nullable(),
             materialId: z.string().nullable(),
             materialTitle: z.string().nullable(),
+            // #21: the trainer a proposed task names; a conversation saved before has none.
+            activity: z
+                .enum(["practice", "chessriddle", "coordinates", "offlinePuzzles", "endgames"])
+                .nullable()
+                .default(null),
         }),
     ),
     added: z.object({ count: z.number(), firstDay: z.string() }).optional(),

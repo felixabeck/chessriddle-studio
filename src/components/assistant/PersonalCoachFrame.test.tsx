@@ -1664,6 +1664,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
                 areaName: null,
                 materialId: null,
                 materialTitle: null,
+                activity: null,
               },
             ],
             added: { count: 1, firstDay: "2026-12-10" },

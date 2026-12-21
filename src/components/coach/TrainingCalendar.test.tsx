@@ -69,6 +69,8 @@ function makeTask(fields: Partial<TrainingTask>): TrainingTask {
     done: false,
     comment: "",
     seriesId: null,
+    activity: null,
+    loggedMinutes: null,
     createdAt: 0,
     updatedAt: 0,
     ...fields,
@@ -609,6 +611,8 @@ describe("Training calendar view", () => {
   });
 
   test("editing a task writes the changed task and offers no repeat", async () => {
+    // #21: the edit keeps the trainer the task names.
+    stored.tasks[0] = makeTask({ id: "t1", activity: "chessriddle" });
     await render();
     await click(rows()[0].querySelector('[data-testid="training-task-edit"]'));
     expect(inputOf("training-task-title-input").value).toBe("Tactics set A");
@@ -625,6 +629,7 @@ describe("Training calendar view", () => {
         minutes: 45,
         areaId: null,
         materialId: null,
+        activity: "chessriddle",
       },
       { kind: "loaded", updatedAt: 0 },
     );

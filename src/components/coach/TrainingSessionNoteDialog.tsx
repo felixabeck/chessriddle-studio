@@ -149,7 +149,9 @@ export function TrainingSessionNoteDialog({
       const saved =
         mode === "edit" && note
           ? await tauri.notebookUpdateSessionNote(
-              { id: note.id, ...payload },
+              // A session counts toward a task of its own day only: moved to another day, it
+              // leaves its task (#21).
+              { id: note.id, ...payload, taskId: payload.date === note.date ? note.taskId : null },
               editBaseOf(loadedUpdatedAt, replaceChange),
             )
           : await tauri.notebookCreateSessionNote(payload);

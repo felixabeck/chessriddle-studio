@@ -661,15 +661,30 @@ pub(crate) fn format_session_note_line(
             )
         })
         .unwrap_or_default();
+    let task = session
+        .task_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(|title| {
+            format!(
+                ", for the task \"{}\"",
+                truncate_chars(title, MAX_SESSION_MATERIAL_TITLE_CHARS)
+            )
+        })
+        .unwrap_or_default();
+    let source = crate::coach::notebook::auto_log::entry_source_text(session)
+        .map(|source| format!(", {source}"))
+        .unwrap_or_default();
     if text.is_empty() {
         format!(
-            "- {} ({} min, {}{})",
-            session.date, session.minutes, area_label, material
+            "- {} ({} min, {}{}{}{})",
+            session.date, session.minutes, area_label, material, task, source
         )
     } else {
         format!(
-            "- {} ({} min, {}{}): {}",
-            session.date, session.minutes, area_label, material, text
+            "- {} ({} min, {}{}{}{}): {}",
+            session.date, session.minutes, area_label, material, task, source, text
         )
     }
 }

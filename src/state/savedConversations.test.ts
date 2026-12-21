@@ -284,6 +284,7 @@ describe("the stored projection", () => {
                         areaName: null,
                         materialId: "m1",
                         materialTitle: "Silman",
+                        activity: "endgames",
                     },
                 ],
                 added: { count: 1, firstDay: "2026-12-16" },
@@ -306,6 +307,38 @@ describe("the stored projection", () => {
             ],
         };
         expect(readStoredConversation(storedBody(full) as string)).toEqual(full);
+    });
+
+    test("a task proposal stored before tasks named a trainer reads with none (#21)", () => {
+        const stored = {
+            version: 1,
+            id: ID,
+            messages: [
+                {
+                    id: "a1",
+                    role: "assistant",
+                    text: "Tasks.",
+                    state: "completed",
+                    tasksProposal: {
+                        reason: "r",
+                        tasks: [
+                            {
+                                date: "2026-12-16",
+                                title: "Rook endings",
+                                minutes: 30,
+                                areaId: null,
+                                areaName: null,
+                                materialId: null,
+                                materialTitle: null,
+                            },
+                        ],
+                    },
+                },
+            ],
+        };
+        const parsed = readStoredConversation(JSON.stringify(stored));
+        const answer = parsed?.messages[0];
+        expect(answer?.role === "assistant" && answer.tasksProposal?.tasks[0].activity).toBeNull();
     });
 
     test("an answer stored before lines had a start keeps its lines at the answer's position", () => {

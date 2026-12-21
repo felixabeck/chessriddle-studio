@@ -4979,6 +4979,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
             area_id: Some(tactics_id.clone()),
             material_id: Some(mat.id.clone()),
             text: "Cycle 1 set A".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -4992,6 +4993,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
             area_id: Some(endgames_id.clone()),
             material_id: None,
             text: "Lucena drill".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -5004,6 +5006,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
             area_id: None,
             material_id: None,
             text: "Casual blitz review".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -5016,6 +5019,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
             area_id: Some(tactics_id.clone()),
             material_id: None,
             text: "Earlier week".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -5029,6 +5033,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: None,
                 material_id: None,
                 text: String::new(),
+                task_id: None,
             })
             .await,
         Err(NotebookError::Full)
@@ -5141,6 +5146,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: Some(tactics_id.clone()),
                 material_id: None,
                 text: "Updated note".into(),
+                task_id: None,
             },
             EditBase::Replace,
         )
@@ -5179,6 +5185,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                     area_id: None,
                     material_id: None,
                     text: String::new(),
+                    task_id: None,
                 },
                 EditBase::Replace
             )
@@ -5195,6 +5202,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: None,
                 material_id: None,
                 text: String::new(),
+                task_id: None,
             })
             .await,
         Err(NotebookError::InvalidInput)
@@ -5207,6 +5215,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: None,
                 material_id: None,
                 text: String::new(),
+                task_id: None,
             })
             .await,
         Err(NotebookError::InvalidInput)
@@ -5219,6 +5228,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: None,
                 material_id: None,
                 text: String::new(),
+                task_id: None,
             })
             .await,
         Err(NotebookError::InvalidInput)
@@ -5231,6 +5241,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: None,
                 material_id: None,
                 text: "x".repeat(MAX_SESSION_TEXT_BYTES + 1),
+                task_id: None,
             })
             .await,
         Err(NotebookError::InvalidInput)
@@ -5243,6 +5254,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: None,
                 material_id: None,
                 text: "bad\0text".into(),
+                task_id: None,
             })
             .await,
         Err(NotebookError::InvalidInput)
@@ -5255,6 +5267,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: Some("missing-area".into()),
                 material_id: None,
                 text: String::new(),
+                task_id: None,
             })
             .await,
         Err(NotebookError::InvalidInput)
@@ -5267,6 +5280,7 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                 area_id: None,
                 material_id: Some("missing-material".into()),
                 text: String::new(),
+                task_id: None,
             })
             .await,
         Err(NotebookError::InvalidInput)
@@ -5345,6 +5359,7 @@ async fn training_reviews_crud_duplicate_skip_paging_and_offer_facts() {
             area_id: None,
             material_id: None,
             text: "Puzzles".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -5780,6 +5795,7 @@ async fn export_markdown_keeps_multi_line_session_and_event_notes_inside_their_b
             area_id: None,
             material_id: None,
             text: "a\n\n## b\r\n- c\r## d".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -5861,6 +5877,7 @@ async fn export_markdown_includes_training_plan_materials_sessions_by_month_and_
             area_id: Some(tactics_id.clone()),
             material_id: Some(mat.id.clone()),
             text: "October set".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -5871,6 +5888,7 @@ async fn export_markdown_includes_training_plan_materials_sessions_by_month_and_
             area_id: Some(tactics_id),
             material_id: None,
             text: "November set".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -7654,6 +7672,7 @@ async fn material_totals_sums_time_per_material() {
                 area_id: None,
                 material_id,
                 text: String::new(),
+                task_id: None,
             })
             .await
             .unwrap();
@@ -8182,6 +8201,7 @@ async fn v7_notebook_migrates_to_v8_keeps_its_sessions_and_takes_tasks_and_dates
             area_id: None,
             material_id: None,
             repeat: None,
+            activity: None,
         })
         .await
         .unwrap();
@@ -8677,6 +8697,7 @@ async fn a_coach_materials_undo_is_refused_once_the_player_used_it() {
             area_id: None,
             material_id: Some(used.material.id.clone()),
             text: String::new(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -8846,6 +8867,7 @@ async fn a_task_with_a_coach_material_ends_its_undo() {
             area_id: None,
             material_id: Some(planned.material.id.clone()),
             repeat: None,
+            activity: None,
         })
         .await
         .unwrap();
@@ -9135,6 +9157,7 @@ async fn training_saves_based_on_an_older_load_are_refused() {
         area_id: None,
         material_id: None,
         text: text.into(),
+        task_id: None,
     };
     let session = store
         .create_session_note(CreateTrainingSessionNoteInput {
@@ -9143,6 +9166,7 @@ async fn training_saves_based_on_an_older_load_are_refused() {
             area_id: None,
             material_id: None,
             text: "Lucena drill".into(),
+            task_id: None,
         })
         .await
         .unwrap();

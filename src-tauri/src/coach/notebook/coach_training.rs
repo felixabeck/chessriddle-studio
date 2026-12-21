@@ -26,11 +26,12 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
+    auto_log,
     calendar::{
-        ensure_task_capacity, ensure_task_refs, fetch_event, fetch_task, format_date,
-        insert_event_tx, insert_task, set_task_comment_tx, set_task_done_tx, update_event_tx,
-        update_task_tx, validate_event, validate_task_fields, CalendarEvent, CalendarEventInput,
-        NewTask, TrainingTask, MAX_TASK_COMMENT_BYTES,
+        detach_notes_off_date, ensure_task_capacity, ensure_task_refs, fetch_event, fetch_task,
+        format_date, insert_event_tx, insert_task, set_task_comment_tx, set_task_done_tx,
+        update_event_tx, update_task_tx, validate_event, validate_task_fields, CalendarEvent,
+        CalendarEventInput, NewTask, TrainingTask, MAX_TASK_COMMENT_BYTES,
     },
     fetch_material_by_id, fetch_session_note_by_id, fetch_training_plan, has_later_live_change,
     insert_session_note_tx, maybe_run_daily_backup, parse_calendar_date, record_coach_change,
@@ -44,6 +45,7 @@ use super::{
     TrainingReviewRatingLine, TrainingSessionNote, MAX_MATERIAL_GROUP_CHARS,
     MAX_MATERIAL_NOTE_BYTES,
 };
+use crate::coach::practice_sessions::PracticeSurface;
 
 /// Most training changes (plan, tasks, dates, sessions, reviews, material edits) the Coach makes
 /// in one turn: a week of tasks with comments, dates and a review fit.
@@ -294,6 +296,16 @@ pub(super) fn restore_row(
 /// reference both, and the bundled SQLite enforces foreign keys, so a stale link would refuse the
 /// whole undo.
 fn drop_missing_refs(conn: &Connection, row: &mut Map<String, Value>) -> rusqlite::Result<()> {
+    // A session's task must still exist on the session's day (#21).
+    if let Some(Value::String(task_id)) = row.get("TaskId") {
+        let on_day = match row.get("Date").and_then(Value::as_str) {
+            Some(date) => auto_log::task_is_on(conn, task_id, date)?,
+            None => false,
+        };
+        if !on_day {
+            row.insert("TaskId".to_owned(), Value::Null);
+        }
+    }
     for (column, target) in [
         ("AreaId", "TrainingAreas"),
         ("MaterialId", "TrainingMaterials"),
@@ -392,6 +404,9 @@ pub(crate) enum CoachTrainingRefusal {
     PlanExists,
     /// There is no plan to patch.
     NoPlan,
+    /// The session's task is missing or on another day: a session counts toward a task of its own
+    /// day only (#21).
+    TaskNotOnDay,
 }
 
 /// A Coach training write the store did: the item read back and the change's id.
@@ -553,10 +568,32 @@ fn check_change(
     if writer == NotebookEntryWriter::User && needs_agreement && !player_agreed {
         return Ok(Err(CoachTrainingRefusal::PlayersItem));
     }
-    let Some(snapshot) = snapshot_item(conn, table, id)? else {
+    let Some(mut snapshot) = snapshot_item(conn, table, id)? else {
         return Ok(Err(CoachTrainingRefusal::NotFound));
     };
+    if table == OwnedTable::Tasks {
+        snapshot.insert(
+            ATTACHED_NOTES_KEY.to_owned(),
+            Value::Array(
+                attached_note_ids(conn, id)?
+                    .into_iter()
+                    .map(Value::String)
+                    .collect(),
+            ),
+        );
+    }
     Ok(Ok(snapshot))
+}
+
+/// The key under which a task's snapshot keeps the ids of the log entries attached to it, so an
+/// undo puts them back (#21). It is not a column: the undo takes it out before restoring the row.
+const ATTACHED_NOTES_KEY: &str = "_AttachedNotes";
+
+fn attached_note_ids(conn: &Connection, task_id: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt =
+        conn.prepare("SELECT Id FROM TrainingSessionNotes WHERE TaskId = ?1 ORDER BY Id ASC")?;
+    let ids = stmt.query_map([task_id], |row| row.get(0))?;
+    ids.collect()
 }
 
 fn to_json(snapshot: &Map<String, Value>) -> String {
@@ -577,6 +614,7 @@ pub(crate) struct CoachTaskPatch {
     pub(crate) minutes: Patch<u32>,
     pub(crate) area_id: Patch<String>,
     pub(crate) material_id: Patch<String>,
+    pub(crate) activity: Patch<PracticeSurface>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -592,6 +630,7 @@ pub(crate) struct CoachSessionPatch {
     pub(crate) area_id: Patch<String>,
     pub(crate) material_id: Patch<String>,
     pub(crate) text: Option<String>,
+    pub(crate) task_id: Patch<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -806,6 +845,8 @@ impl NotebookStore {
 
     // --- Tasks -------------------------------------------------------------------------------
 
+    // One argument per field the Coach writes, as the tool reads them (#21 added the last).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn coach_add_task(
         self: &Arc<Self>,
         turn_id: String,
@@ -814,10 +855,17 @@ impl NotebookStore {
         minutes: Option<u32>,
         area_id: Option<String>,
         material_id: Option<String>,
+        activity: Option<PracticeSurface>,
     ) -> Result<CoachTrainingOutcome<TrainingTask>, NotebookError> {
         self.coach_training_write("coach_add_task", turn_id, move |tx, log, _cancel| {
-            let fields = match validate_task_fields(&date, &title, minutes, &area_id, &material_id)
-            {
+            let fields = match validate_task_fields(
+                &date,
+                &title,
+                minutes,
+                &area_id,
+                &material_id,
+                activity,
+            ) {
                 Ok(fields) => fields,
                 Err(_) => return Ok(Err(CoachTrainingRefusal::Invalid)),
             };
@@ -834,6 +882,7 @@ impl NotebookStore {
                         area_id: fields.area_id.as_deref(),
                         material_id: fields.material_id.as_deref(),
                         series_id: None,
+                        activity: fields.activity,
                     },
                     log.now,
                 )?)
@@ -878,8 +927,15 @@ impl NotebookStore {
             let minutes = patch.minutes.unwrap_or(current.minutes);
             let area_id = patch.area_id.unwrap_or(current.area_id);
             let material_id = patch.material_id.unwrap_or(current.material_id);
-            let fields = match validate_task_fields(&date, &title, minutes, &area_id, &material_id)
-            {
+            let activity = patch.activity.unwrap_or(current.activity);
+            let fields = match validate_task_fields(
+                &date,
+                &title,
+                minutes,
+                &area_id,
+                &material_id,
+                activity,
+            ) {
                 Ok(fields) => fields,
                 Err(_) => return Ok(Err(CoachTrainingRefusal::Invalid)),
             };
@@ -1008,10 +1064,15 @@ impl NotebookStore {
                 .and_then(Value::as_str)
                 .map(|t| super::truncate_chars(t, MAX_CHANGE_TITLE_CHARS))
                 .unwrap_or_default();
-            tx.execute(
-                &format!("DELETE FROM {} WHERE Id = ?1", table.table()),
-                [&id],
-            )?;
+            if table == OwnedTable::SessionNotes {
+                super::training::delete_session_note_tx(tx, &id, log.now)?;
+            } else {
+                // A deleted task's entries lose their link through the foreign key.
+                tx.execute(
+                    &format!("DELETE FROM {} WHERE Id = ?1", table.table()),
+                    [&id],
+                )?;
+            }
             let change_id = log.record(
                 tx,
                 CoachChangeAction::Deleted,
@@ -1103,6 +1164,8 @@ impl NotebookStore {
 
     // --- Sessions ----------------------------------------------------------------------------
 
+    // One argument per field the Coach writes, as the tool reads them (#21 added the last).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn coach_log_session(
         self: &Arc<Self>,
         turn_id: String,
@@ -1111,14 +1174,25 @@ impl NotebookStore {
         area_id: Option<String>,
         material_id: Option<String>,
         text: String,
+        task_id: Option<String>,
     ) -> Result<CoachTrainingOutcome<TrainingSessionNote>, NotebookError> {
         let max_session_notes = self.max_session_notes;
         self.coach_training_write("coach_log_session", turn_id, move |tx, log, _cancel| {
-            let Ok(fields) =
-                validate_session_note_fields(&date, minutes, &area_id, &material_id, &text)
-            else {
+            let Ok(fields) = validate_session_note_fields(
+                &date,
+                minutes,
+                &area_id,
+                &material_id,
+                &text,
+                &task_id,
+            ) else {
                 return Ok(Err(CoachTrainingRefusal::Invalid));
             };
+            if let Some(task_id) = fields.task_id.as_deref() {
+                if !auto_log::task_is_on(tx, task_id, &fields.date)? {
+                    return Ok(Err(CoachTrainingRefusal::TaskNotOnDay));
+                }
+            }
             let id = Uuid::new_v4().to_string();
             if let Err(refusal) = refusal_of(insert_session_note_tx(
                 tx,
@@ -1163,15 +1237,32 @@ impl NotebookStore {
             let Some(current) = fetch_session_note_by_id(tx, &id)? else {
                 return Ok(Err(CoachTrainingRefusal::NotFound));
             };
+            let date_changed = patch
+                .date
+                .as_ref()
+                .is_some_and(|date| *date != current.date);
+            // A session moved to another day leaves its task behind unless the change names a task
+            // of the new day (#21).
+            let task_id = match patch.task_id {
+                Some(task_id) => task_id,
+                None if date_changed => None,
+                None => current.task_id,
+            };
             let Ok(fields) = validate_session_note_fields(
                 &patch.date.unwrap_or(current.date),
                 patch.minutes.unwrap_or(current.minutes),
                 &patch.area_id.unwrap_or(current.area_id),
                 &patch.material_id.unwrap_or(current.material_id),
                 &patch.text.unwrap_or(current.text),
+                &task_id,
             ) else {
                 return Ok(Err(CoachTrainingRefusal::Invalid));
             };
+            if let Some(task_id) = fields.task_id.as_deref() {
+                if !auto_log::task_is_on(tx, task_id, &fields.date)? {
+                    return Ok(Err(CoachTrainingRefusal::TaskNotOnDay));
+                }
+            }
             if let Err(refusal) = refusal_of(update_session_note_tx(tx, &id, &fields, log.now))? {
                 return Ok(Err(refusal));
             }
@@ -1800,7 +1891,11 @@ fn restore_training_change(
         (CoachChangeAction::Written, OwnedTable::Materials) => {
             return Err(corrupt(change_id, "material creation outside its undo"));
         }
+        (CoachChangeAction::Written, OwnedTable::SessionNotes) => {
+            super::training::delete_session_note_tx(conn, &record.entry_id, undo_now())?;
+        }
         (CoachChangeAction::Written, _) => {
+            // A task's entries lose their link through the foreign key.
             conn.execute(
                 &format!("DELETE FROM {} WHERE Id = ?1", table.table()),
                 [&record.entry_id],
@@ -1824,9 +1919,38 @@ fn restore_training_change(
                 return Err(corrupt(change_id, "snapshot is of another item"));
             }
             drop_missing_refs(conn, &mut snapshot)?;
+            let attached = snapshot.remove(ATTACHED_NOTES_KEY);
+            // The task an entry counted toward before the undo, whose progress may change.
+            let task_before: Option<String> = if table == OwnedTable::SessionNotes {
+                conn.query_row(
+                    "SELECT TaskId FROM TrainingSessionNotes WHERE Id = ?1",
+                    [&record.entry_id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten()
+            } else {
+                None
+            };
             restore_row(conn, table.table(), "Id", &snapshot, change_id)?;
             if table == OwnedTable::Materials && record.action == CoachChangeAction::Deleted {
                 super::coach_access::relink_material(conn, &snapshot, change_id)?;
+            }
+            let now = undo_now();
+            match table {
+                OwnedTable::Tasks => {
+                    relink_task_notes(conn, &record.entry_id, attached.as_ref())?;
+                    auto_log::refresh_task_progress(conn, [record.entry_id.as_str()], now)?;
+                }
+                OwnedTable::SessionNotes => {
+                    let task_after = snapshot.get("TaskId").and_then(Value::as_str);
+                    auto_log::refresh_task_progress(
+                        conn,
+                        task_before.as_deref().into_iter().chain(task_after),
+                        now,
+                    )?;
+                }
+                _ => {}
             }
         }
         (
@@ -1836,6 +1960,44 @@ fn restore_training_change(
             | CoachChangeAction::Restored,
             _,
         ) => unreachable!("refused above"),
+    }
+    Ok(())
+}
+
+/// The time an undo stamps on a task whose tick it recomputes.
+fn undo_now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// After a task's row was put back: its entries on another day leave it, and the entries the
+/// snapshot names come back when they still exist on its day and count toward no other task (#21).
+fn relink_task_notes(
+    conn: &Connection,
+    task_id: &str,
+    attached: Option<&Value>,
+) -> rusqlite::Result<()> {
+    let Some(date) = conn
+        .query_row(
+            "SELECT Date FROM TrainingTasks WHERE Id = ?1",
+            [task_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+    else {
+        return Ok(());
+    };
+    detach_notes_off_date(conn, task_id, &date)?;
+    for note_id in attached
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        conn.execute(
+            "UPDATE TrainingSessionNotes SET TaskId = ?1 \
+             WHERE Id = ?2 AND TaskId IS NULL AND Date = ?3",
+            params![task_id, note_id, date],
+        )?;
     }
     Ok(())
 }
@@ -1930,6 +2092,7 @@ mod tests {
                 Some(30),
                 None,
                 None,
+                None,
             )
             .await
             .unwrap()
@@ -1945,6 +2108,7 @@ mod tests {
                 area_id: None,
                 material_id: None,
                 repeat: None,
+                activity: None,
             })
             .await
             .unwrap()
@@ -2043,6 +2207,7 @@ mod tests {
                     minutes: Some(30),
                     area_id: None,
                     material_id: None,
+                    activity: None,
                 },
                 EditBase::Replace,
             )
@@ -2391,6 +2556,7 @@ mod tests {
                     None,
                     None,
                     None,
+                    None,
                 )
                 .await
                 .unwrap()
@@ -2401,6 +2567,7 @@ mod tests {
                 TURN.into(),
                 "2026-12-20".into(),
                 "One more".into(),
+                None,
                 None,
                 None,
                 None,
@@ -2449,6 +2616,7 @@ mod tests {
                 None,
                 None,
                 "Endgames".into(),
+                None,
             )
             .await
             .unwrap()
@@ -2481,6 +2649,7 @@ mod tests {
                     area_id: None,
                     material_id: None,
                     text: "Endgames, mine".into(),
+                    task_id: None,
                 },
                 EditBase::Replace,
             )
@@ -2711,6 +2880,7 @@ mod tests {
                     minutes: task.minutes,
                     area_id: Some(area),
                     material_id: None,
+                    activity: None,
                 },
                 EditBase::Replace,
             )
@@ -2837,6 +3007,7 @@ mod tests {
                 Some(30),
                 None,
                 Some(material.id.clone()),
+                None,
             )
             .await
             .unwrap()
@@ -2908,6 +3079,7 @@ mod tests {
                 Some(30),
                 Some(area.clone()),
                 Some(material.id.clone()),
+                None,
             )
             .await
             .unwrap()
@@ -2973,6 +3145,7 @@ mod tests {
                     minutes: task.minutes,
                     area_id: Some(tactics.clone()),
                     material_id: None,
+                    activity: None,
                 },
                 EditBase::Replace,
             )

@@ -1033,6 +1033,7 @@ test.each([
                         minutes: 60,
                         areaId: null,
                         materialId: null,
+                        taskId: null,
                         text: "Updated",
                     },
                     { kind: "replace" },
@@ -1124,6 +1125,7 @@ test.each([
                         minutes: null,
                         areaId: null,
                         materialId: null,
+                        activity: null,
                     },
                     { kind: "replace" },
                 );

@@ -537,6 +537,8 @@ pub(crate) struct ProposedTask {
     pub area_name: Option<String>,
     pub material_id: Option<String>,
     pub material_title: Option<String>,
+    /// The trainer whose finished sessions count toward the task (#21).
+    pub activity: Option<crate::coach::practice_sessions::PracticeSurface>,
 }
 
 /// Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
@@ -1710,6 +1712,22 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
 ) -> TurnOutcome<PersonalAnswer> {
     if cancellation.is_cancelled() {
         return cancelled_outcome();
+    }
+
+    // Finished sessions not in the training log yet are written first (#21), so the briefing and
+    // `training_log` read them. The log fails open: a broken store is logged by the pass and the
+    // turn goes on.
+    if let Some(practice) = context.practice_sessions.as_deref() {
+        if let Err(crate::coach::notebook::auto_log::PassFailure::Cancelled) =
+            crate::coach::notebook::auto_log::log_pending_sessions(
+                practice,
+                notebook,
+                &format!("the start of Coach turn {turn_id}"),
+            )
+            .await
+        {
+            return cancelled_outcome();
+        }
     }
 
     let briefing = match personal_briefing::build_briefing_parts(
@@ -3663,6 +3681,7 @@ pub(crate) mod tests {
                 area_id: Some(tactics_id.clone()),
                 material_id: None,
                 text: "Solved 30 endgame studies".into(),
+                task_id: None,
             })
             .await
             .unwrap();
@@ -3673,6 +3692,7 @@ pub(crate) mod tests {
                 area_id: Some(tactics_id),
                 material_id: None,
                 text: "Last week puzzles".into(),
+                task_id: None,
             })
             .await
             .unwrap();
@@ -4717,6 +4737,7 @@ pub(crate) mod tests {
                     area_id: Some(area_id.clone()),
                     material_id: None,
                     text: format!("Session {i} {} </training_weeks>", "s".repeat(250)),
+                    task_id: None,
                 })
                 .await
                 .unwrap();
@@ -4825,6 +4846,7 @@ pub(crate) mod tests {
                         area_id: None,
                         material_id: None,
                         repeat: None,
+                        activity: None,
                     })
                     .await
                     .unwrap()
@@ -5035,6 +5057,7 @@ pub(crate) mod tests {
                 area_id: Some(plan.areas[0].id.clone()),
                 material_id: None,
                 text: format!("{}SESSION_TAIL", "z".repeat(350)),
+                task_id: None,
             })
             .await
             .unwrap();
@@ -8226,6 +8249,99 @@ pub(crate) mod tests {
         assert!(result.contains("### Offline databases"), "{result}");
     }
 
+    /// #21: a session that ended but is not in the training log yet (Studio was closed before
+    /// its end was logged) is written at the start of a turn, so the briefing reads it.
+    #[tokio::test]
+    async fn a_turn_logs_finished_sessions_before_its_briefing_reads_the_log() {
+        let (store, dir) = test_notebook();
+        let sessions = practice_sessions::PracticeSessionStore::for_test(AppDataDir::for_test(
+            &dir.path().join("practice"),
+        ));
+        // After the notebook's migration switched automatic logging on.
+        assert!(store.auto_log_on().await.unwrap());
+        let start = chrono::Utc::now().timestamp_millis() + 60_000;
+        let attempts = (0..6)
+            .map(|n| practice_sessions::tests::right((start + n * 60_000) as f64))
+            .collect();
+        practice_sessions::append_session(
+            &sessions,
+            practice_sessions::tests::practice("s-auto"),
+            attempts,
+        )
+        .await
+        .unwrap();
+        practice_sessions::end_session(&sessions, "s-auto".into(), start)
+            .await
+            .unwrap();
+
+        let backend = ScriptedBackend::new(vec![Ok(Round {
+            text: "Fine.".into(),
+            ..Default::default()
+        })]);
+        let request = base_request("How was my week?");
+        let context = TurnContext::new(None).with_practice_sessions(Arc::clone(&sessions));
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-auto-log",
+            &backend,
+            &store,
+            &Arc::new(ReviewCache::new()),
+            &unavailable_material_files(),
+            &request,
+            None,
+            chrono::Utc::now().date_naive(),
+            &context,
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        let messages = backend.seen_messages.lock().unwrap();
+        let sent: String = messages[0]
+            .iter()
+            .filter_map(|message| match message {
+                Message::User(content) => Some(content.clone()),
+                Message::UserWithImages { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            sent.contains("logged by Studio: repertoire practice, 6 exercises"),
+            "{sent}"
+        );
+    }
+
+    /// #21: a practice store that cannot be read does not stop a turn; the automatic log waits for
+    /// a later pass.
+    #[tokio::test]
+    async fn a_turn_goes_on_when_the_practice_records_cannot_be_read() {
+        let (store, _dir) = test_notebook();
+        // Never configured: every read answers unavailable.
+        let sessions = Arc::new(practice_sessions::PracticeSessionStore::new());
+        let backend = ScriptedBackend::new(vec![Ok(Round {
+            text: "Fine.".into(),
+            ..Default::default()
+        })]);
+        let request = base_request("How was my week?");
+        let context = TurnContext::new(None).with_practice_sessions(sessions);
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-auto-log-unread",
+            &backend,
+            &store,
+            &Arc::new(ReviewCache::new()),
+            &unavailable_material_files(),
+            &request,
+            None,
+            NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
+            &context,
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+    }
+
     /// f-20261212-03: a practice feedback turn carries its session as a fenced part before the
     /// question, gets the feedback rules and offers `practice_sessions`.
     #[tokio::test]
@@ -8704,6 +8820,7 @@ pub(crate) mod tests {
                     area_id: None,
                     material_id: Some(woodpecker.id.clone()),
                     text: "Set A".into(),
+                    task_id: None,
                 })
                 .await
                 .unwrap();
@@ -8876,6 +8993,7 @@ pub(crate) mod tests {
                                 area_id: None,
                                 material_id: Some(created.id.clone()),
                                 text: String::new(),
+                                task_id: None,
                             })
                             .await
                             .unwrap();
@@ -9267,6 +9385,7 @@ pub(crate) mod tests {
                         area_id: None,
                         material_id,
                         text: format!("{minutes} minutes"),
+                        task_id: None,
                     })
                     .await
                     .unwrap();
@@ -9334,6 +9453,7 @@ pub(crate) mod tests {
                         area_id: None,
                         material_id: None,
                         text: String::new(),
+                        task_id: None,
                     })
                     .await
                     .unwrap();
@@ -9383,6 +9503,10 @@ pub(crate) mod tests {
                 created_at: 0.0,
                 updated_at: 0.0,
                 coach_written: false,
+                source: None,
+                exercises: None,
+                task_id: None,
+                task_title: None,
             };
             assert_eq!(
                 format_session_note_line(&note, "Tactics", 200),
@@ -10879,6 +11003,7 @@ pub(crate) mod tests {
                 area_id: None,
                 material_id: None,
                 text: "Calculation".into(),
+                task_id: None,
             })
             .await
             .unwrap();
@@ -13036,6 +13161,7 @@ pub(crate) mod tests {
                 area_id: None,
                 material_id: None,
                 repeat: None,
+                activity: None,
             }
         }
 
@@ -13054,6 +13180,51 @@ pub(crate) mod tests {
             .with_today(today)
         }
 
+        /// #21: `training_log` says whether automatic logging is on, and names an unreadable
+        /// switch instead of leaving it out.
+        #[tokio::test]
+        async fn the_training_log_names_the_automatic_log_switch() {
+            let (store, dir) = test_notebook();
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+            let read = |store: &Arc<NotebookStore>| {
+                let mut tools = tools_for(store, today);
+                async move {
+                    tools
+                        .execute(
+                            &call(
+                                TRAINING_LOG,
+                                json!({ "start_date": "2026-12-01", "end_date": "2026-12-07" }),
+                            ),
+                            &mut |_| {},
+                        )
+                        .await
+                        .unwrap()
+                }
+            };
+            let out = read(&store).await;
+            assert!(
+                out.contains("Automatic logging of finished sessions: on"),
+                "{out}"
+            );
+            store.set_auto_log(false).await.unwrap();
+            let out = read(&store).await;
+            assert!(
+                out.contains("Automatic logging of finished sessions: off"),
+                "{out}"
+            );
+            break_table(
+                &dir,
+                "ALTER TABLE NotebookMeta RENAME COLUMN Value TO Gone;",
+            );
+            let out = read(&store).await;
+            assert!(
+                out.contains(&format!(
+                    "Automatic logging of finished sessions: {STORE_UNREADABLE_LINE}"
+                )),
+                "{out}"
+            );
+        }
+
         #[tokio::test]
         async fn an_unreadable_calendar_is_named_in_the_briefing_and_the_training_log() {
             let (store, dir) = test_notebook();
@@ -13068,6 +13239,7 @@ pub(crate) mod tests {
                     area_id: None,
                     material_id: None,
                     text: "Ending study".into(),
+                    task_id: None,
                 })
                 .await
                 .unwrap();
@@ -13206,6 +13378,64 @@ pub(crate) mod tests {
                     .unwrap_err();
                 assert_eq!(err, CoachError::Cancelled);
             }
+        }
+
+        /// #21: a proposed task keeps its trainer from the proposal to the calendar, and an unknown
+        /// trainer refuses the call.
+        #[tokio::test]
+        async fn a_proposed_tasks_trainer_reaches_the_calendar() {
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+            let (store, _dir) = test_notebook();
+            let mut tools = tools_for(&store, today);
+            let out = tools
+                .execute(
+                    &call(
+                        PROPOSE_TASKS,
+                        json!({ "reason": "r", "tasks": [
+                            { "date": "2026-12-07", "title": "Tactics", "minutes": 20,
+                              "activity": "chessriddle" }
+                        ] }),
+                    ),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(out.contains("\"proposed\""), "{out}");
+            let proposal = tools.into_proposals().1.unwrap();
+            let task = &proposal.tasks[0];
+            assert_eq!(
+                task.activity,
+                Some(crate::coach::practice_sessions::PracticeSurface::Chessriddle)
+            );
+            let added = store
+                .add_proposed_tasks(vec![
+                    crate::coach::notebook::calendar::AddProposedTaskInput {
+                        date: task.date.clone(),
+                        title: task.title.clone(),
+                        minutes: task.minutes,
+                        area_id: None,
+                        material_id: None,
+                        activity: task.activity,
+                    },
+                ])
+                .await
+                .unwrap();
+            assert_eq!(added[0].activity, task.activity);
+
+            let mut tools = tools_for(&store, today);
+            let out = tools
+                .execute(
+                    &call(
+                        PROPOSE_TASKS,
+                        json!({ "reason": "r", "tasks": [
+                            { "date": "2026-12-07", "title": "x", "activity": "chess" }
+                        ] }),
+                    ),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(out.contains("Unknown activity"), "{out}");
         }
 
         #[tokio::test]
@@ -13373,6 +13603,7 @@ pub(crate) mod tests {
                     minutes: Some(20),
                     area_id: area.map(str::to_owned),
                     material_id: material.map(str::to_owned),
+                    activity: None,
                 };
             // An area removed since the proposal and an unknown material become none.
             let added = store

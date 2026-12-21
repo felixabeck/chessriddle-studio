@@ -124,7 +124,8 @@ pub(crate) enum PracticeSurface {
 }
 
 impl PracticeSurface {
-    fn key(self) -> &'static str {
+    /// The surface's value in SQLite (this store and the notebook's automatic log entries).
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Practice => "practice",
             Self::Chessriddle => "chessriddle",
@@ -134,7 +135,8 @@ impl PracticeSurface {
         }
     }
 
-    fn from_key(key: &str) -> Option<Self> {
+    /// The surface a stored value names; `None` for a value this version does not know.
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
         match key {
             "practice" => Some(Self::Practice),
             "chessriddle" => Some(Self::Chessriddle),
@@ -145,7 +147,8 @@ impl PracticeSurface {
         }
     }
 
-    fn label(self) -> &'static str {
+    /// The surface's English name, as the Coach and the notebook's export read it.
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Practice => "repertoire practice",
             Self::Chessriddle => "ChessRiddle Training",
@@ -355,6 +358,20 @@ pub(crate) struct SessionSummary {
     pub finished: u32,
     /// The plan and the results of a training session that is over.
     pub run: Option<PracticeRun>,
+}
+
+/// A session that ended, as the notebook's automatic log reads it (GitHub #21).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FinishedSession {
+    pub id: String,
+    pub surface: PracticeSurface,
+    pub started_at: i64,
+    pub ended_at: i64,
+    /// The time spent, as [`SessionSummary::active_ms`] counts it.
+    pub active_ms: i64,
+    /// The exercises asked: attempts without introduced cards and too-short submissions, which
+    /// repeat a puzzle already counted.
+    pub exercises: u32,
 }
 
 /// One stored attempt.
@@ -586,6 +603,45 @@ impl PracticeSessionStore {
                 )?;
             }
             Ok(exists)
+        })
+        .await
+    }
+
+    /// Every session of a known surface that ended at or after `since` (ms), oldest end first.
+    /// Bounded by the store's [`MAX_SESSIONS`].
+    pub(crate) async fn finished_since(
+        &self,
+        since: i64,
+    ) -> Result<Vec<FinishedSession>, PracticeStoreError> {
+        self.run("finished", move |open, cancel| {
+            let mut select = open.prepare(&format!(
+                "{} WHERE {KNOWN_SURFACE} AND s.EndedAt IS NOT NULL AND s.EndedAt >= ?1 \
+                 ORDER BY s.EndedAt ASC, s.Seq ASC",
+                *SUMMARY_SELECT
+            ))?;
+            let rows = select.query_map([since], row_to_summary)?;
+            let mut sessions = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                let Some(summary) = row? else { continue };
+                let Some(ended_at) = summary.ended_at else {
+                    continue;
+                };
+                sessions.push(FinishedSession {
+                    exercises: summary
+                        .attempts
+                        .saturating_sub(summary.introduced)
+                        .saturating_sub(summary.too_short),
+                    id: summary.id,
+                    surface: summary.surface,
+                    started_at: summary.started_at,
+                    ended_at,
+                    active_ms: summary.active_ms,
+                });
+            }
+            Ok(sessions)
         })
         .await
     }
@@ -1308,7 +1364,22 @@ pub(crate) async fn coach_practice_session_end(
     id: String,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<bool, CoachError> {
-    end_session(&state.practice_sessions, id, now_ms()).await
+    end_and_log(&state.practice_sessions, &state.notebook, id, now_ms()).await
+}
+
+/// Ends session `id` and then writes the training log's automatic entries (#21), awaited, so the
+/// page that re-reads after this answer finds the entry. The log never changes the answer: a
+/// failure of it is logged by the pass and written by its next run.
+pub(crate) async fn end_and_log(
+    store: &PracticeSessionStore,
+    notebook: &Arc<crate::coach::notebook::NotebookStore>,
+    id: String,
+    now: i64,
+) -> Result<bool, CoachError> {
+    let trigger = format!("the end of practice session {id}");
+    let ended = end_session(store, id, now).await?;
+    let _ = crate::coach::notebook::auto_log::log_pending_sessions(store, notebook, &trigger).await;
+    Ok(ended)
 }
 
 /// Keeps the plan and the results of a training session that is over, for the Coach. `false` when

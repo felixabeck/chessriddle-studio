@@ -36,6 +36,7 @@ use super::{
         bound_tool_result, error_result, material_text, parse_status, resolve_area, CopySpeaker,
         CopyableMessage, TextSource,
     },
+    practice_sessions::PracticeSurface,
 };
 
 pub(crate) const WRITE_PLAN: &str = "write_plan";
@@ -146,15 +147,22 @@ fn calendar_spec() -> ToolSpec {
         name: WRITE_CALENDAR,
         description: "Write the player's calendar and training log directly, 1 to 42 \
                       operations per call. op: add_task (date, title, minutes?, area?, \
-                      material_id?), change_task (id and the fields to change), tick_task (id, \
+                      material_id?, activity?), change_task (id and the fields to change), \
+                      tick_task (id, \
                       done), comment_task (id, text, mode 'add' or 'replace'), delete_task (id), \
                       add_date (kind, title, start_date, end_date?, start_time?, end_time?, \
                       location?, note?, repeat_weekly?, repeat_until?), change_date (id and the \
                       fields to change), delete_date (id), log_session (date, minutes, area?, \
-                      material_id?, text?), change_session (id and the fields to change), \
-                      delete_session (id). Ids come from training_log. minutes 0, area '' and \
-                      material_id '' remove the value. The result says per operation what was \
-                      done or refused, with the change id.",
+                      material_id?, text?, task_id?), change_session (id and the fields to \
+                      change), delete_session (id), set_auto_log (on). Ids come from \
+                      training_log. minutes 0, area '', material_id '', activity '' and task_id \
+                      '' remove the value. activity is the trainer whose finished sessions Studio \
+                      logs by itself and counts toward the task. task_id names a task of the \
+                      session's own day that the session counts toward. set_auto_log switches \
+                      Studio's automatic logging of finished sessions on or off; it is a \
+                      setting, not undone from the change list, and the player can switch it \
+                      back on the Training page. The result says per operation what was done or \
+                      refused, with the change id.",
         parameters: json!({
             "type": "object",
             "properties": {
@@ -170,7 +178,8 @@ fn calendar_spec() -> ToolSpec {
                                 "enum": [
                                     "add_task", "change_task", "tick_task", "comment_task",
                                     "delete_task", "add_date", "change_date", "delete_date",
-                                    "log_session", "change_session", "delete_session"
+                                    "log_session", "change_session", "delete_session",
+                                    "set_auto_log"
                                 ]
                             },
                             "id": { "type": "string" },
@@ -191,6 +200,13 @@ fn calendar_spec() -> ToolSpec {
                             "note": { "type": "string" },
                             "repeat_weekly": { "type": "boolean" },
                             "repeat_until": { "type": "string" },
+                            "activity": {
+                                "type": "string",
+                                "enum": ["", "practice", "chessriddle", "offline_puzzles", "endgames", "coordinates"],
+                                "description": "practice: repertoire practice; chessriddle: ChessRiddle tactics; offline_puzzles; endgames: the endgame trainer; coordinates."
+                            },
+                            "task_id": { "type": "string" },
+                            "on": { "type": "boolean" },
                             "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
                         },
                         "required": ["op"],
@@ -438,6 +454,12 @@ struct CalendarOp {
     #[serde(default)]
     repeat_until: Option<String>,
     #[serde(default)]
+    activity: Option<String>,
+    #[serde(default)]
+    task_id: Option<String>,
+    #[serde(default)]
+    on: Option<bool>,
+    #[serde(default)]
     player_agreed: bool,
 }
 
@@ -606,6 +628,10 @@ fn refusal_text(refusal: CoachTrainingRefusal) -> &'static str {
              the player agreed."
         }
         CoachTrainingRefusal::NoPlan => "There is no plan yet; create one.",
+        CoachTrainingRefusal::TaskNotOnDay => {
+            "A session counts toward a task of its own day only: task_id names no task on the \
+             session's date. Read training_log for the day's tasks, or leave task_id out."
+        }
     }
 }
 
@@ -613,6 +639,8 @@ fn task_value(task: &TrainingTask) -> Value {
     json!({
         "id": task.id, "date": task.date, "title": task.title, "minutes": task.minutes,
         "area": task.area_name, "done": task.done, "comment": task.comment,
+        "activity": task.activity.map(PracticeSurface::key),
+        "logged_minutes": task.logged_minutes,
     })
 }
 
@@ -627,7 +655,8 @@ fn event_value(event: &CalendarEvent) -> Value {
 fn session_value(note: &TrainingSessionNote) -> Value {
     json!({
         "id": note.id, "date": note.date, "minutes": note.minutes, "area": note.area_name,
-        "text": note.text,
+        "text": note.text, "task_id": note.task_id,
+        "source": note.source.map(PracticeSurface::key), "exercises": note.exercises,
     })
 }
 
@@ -947,6 +976,16 @@ impl TrainingWriteTools {
             },
         };
         let material = clearable(op.material_id.clone());
+        // `None` keeps the trainer, `Some(None)` removes it.
+        let activity = match op.activity.as_deref().map(str::trim) {
+            None => None,
+            Some("") => Some(None),
+            Some(key) => match PracticeSurface::from_key(key) {
+                Some(surface) => Some(Some(surface)),
+                None => return Ok(refused("activity is not one of the trainers.")),
+            },
+        };
+        let task_link = clearable(op.task_id.clone());
         let need_id = || op.id.clone().filter(|id| !id.trim().is_empty());
         Ok(match op.op.as_str() {
             "add_task" => {
@@ -962,6 +1001,7 @@ impl TrainingWriteTools {
                             op.minutes.filter(|m| *m > 0),
                             area.flatten(),
                             material.flatten(),
+                            activity.flatten(),
                         )
                         .await,
                     task_value,
@@ -977,6 +1017,7 @@ impl TrainingWriteTools {
                     minutes: op.minutes.map(|m| (m > 0).then_some(m)),
                     area_id: area,
                     material_id: material,
+                    activity,
                 };
                 outcome(
                     store
@@ -1085,6 +1126,7 @@ impl TrainingWriteTools {
                             area.flatten(),
                             material.flatten(),
                             op.text.unwrap_or_default(),
+                            task_link.flatten(),
                         )
                         .await,
                     session_value,
@@ -1100,6 +1142,7 @@ impl TrainingWriteTools {
                     area_id: area,
                     material_id: material,
                     text: op.text,
+                    task_id: task_link,
                 };
                 outcome(
                     store
@@ -1107,6 +1150,23 @@ impl TrainingWriteTools {
                         .await,
                     session_value,
                 )?
+            }
+            "set_auto_log" => {
+                let Some(on) = op.on else {
+                    return Ok(refused("set_auto_log needs on."));
+                };
+                match store.set_auto_log(on).await {
+                    Ok(stored) => Written::Value(json!({
+                        "outcome": "done",
+                        "auto_log": stored,
+                        "note": "A setting: not in the change list; the player switches it on the \
+                                 Training page.",
+                    })),
+                    Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+                    Err(error) => refused(&format!(
+                        "The notebook could not store the setting ({error})."
+                    )),
+                }
             }
             _ => refused("Unknown op; see the tool's description."),
         })
@@ -1559,6 +1619,68 @@ mod tests {
         let item = &moved["operations"][0]["item"];
         assert_eq!(item["date"], "2026-12-19");
         assert!(item["minutes"].is_null(), "minutes 0 removes the length");
+    }
+
+    #[tokio::test]
+    async fn the_coach_sets_a_tasks_trainer_links_a_session_and_switches_the_automatic_log() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let added = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [
+                { "op": "add_task", "date": "2026-12-17", "title": "Tactics", "minutes": 20,
+                  "activity": "chessriddle" },
+                { "op": "add_task", "date": "2026-12-17", "title": "x", "activity": "chess" }
+            ] }),
+        )
+        .await;
+        let ops = added["operations"].as_array().unwrap();
+        assert_eq!(ops[0]["item"]["activity"], "chessriddle");
+        assert_eq!(ops[1]["outcome"], "refused");
+        let task_id = ops[0]["item"]["id"].as_str().unwrap().to_owned();
+
+        let logged = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [
+                { "op": "log_session", "date": "2026-12-17", "minutes": 8, "task_id": task_id },
+                { "op": "log_session", "date": "2026-12-18", "minutes": 8, "task_id": task_id }
+            ] }),
+        )
+        .await;
+        let ops = logged["operations"].as_array().unwrap();
+        assert_eq!(ops[0]["item"]["task_id"], task_id.as_str());
+        assert_eq!(ops[1]["outcome"], "refused", "a task of another day");
+        assert!(
+            ops[1]["reason"].as_str().unwrap().contains("own day"),
+            "{}",
+            ops[1]
+        );
+        let session_id = ops[0]["item"]["id"].as_str().unwrap().to_owned();
+
+        // Detached again with task_id '', and the trainer removed with activity ''.
+        let changed = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [
+                { "op": "change_session", "id": session_id, "task_id": "" },
+                { "op": "change_task", "id": task_id, "activity": "" }
+            ] }),
+        )
+        .await;
+        let ops = changed["operations"].as_array().unwrap();
+        assert!(ops[0]["item"]["task_id"].is_null());
+        assert!(ops[1]["item"]["activity"].is_null());
+
+        let off = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [{ "op": "set_auto_log", "on": false }] }),
+        )
+        .await;
+        assert_eq!(off["operations"][0]["auto_log"], false);
+        assert!(!fx.notebook.auto_log_on().await.unwrap());
     }
 
     #[tokio::test]

@@ -46,6 +46,8 @@ function task(fields: Partial<TrainingTask>): TrainingTask {
         done: false,
         comment: "",
         seriesId: null,
+        activity: null,
+        loggedMinutes: null,
         createdAt: 0,
         updatedAt: 0,
         ...fields,

@@ -169,7 +169,8 @@ export function TrainingTaskDialog({
         target.mode === "edit"
           ? [
               await tauri.notebookUpdateTask(
-                { id: target.task.id, ...fields },
+                // The edit keeps the task's trainer (#21).
+                { id: target.task.id, ...fields, activity: target.task.activity },
                 // The form was filled from `target.task` when the target was set.
                 editBaseOf(target.task.updatedAt, replaceChange),
               ),

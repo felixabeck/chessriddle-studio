@@ -4,14 +4,19 @@
 //!
 //! Tasks are rows, one per day: a repeat creates one row per day it falls on, sharing a series id,
 //! so every day keeps its own tick and comment. A ticked task with minutes counts as logged
-//! training through the `TrainingLoggedMinutes` view, beside the session notes.
+//! training through the `TrainingLoggedMinutes` view, beside the session notes, while no session
+//! note is attached to it (#21: then its entries' real minutes count instead).
 //!
 //! A weekly date is one row with a rule expanded on read; an occurrence has no state of its own.
 //! Dates leave the machine only as an .ics file the player saves, or through the add-event page
 //! of Google Calendar that the player opens in the browser (built in the renderer).
 //!
-//! Foreign keys are not enforced in `notebook.db3`, so `save_training_plan` and `delete_material`
-//! clear a removed area or material on tasks explicitly, as they do on session notes.
+//! `save_training_plan` and `delete_material` clear a removed area or material on tasks explicitly,
+//! as they do on session notes. Foreign keys are enforced in `notebook.db3` (the bundled SQLite is
+//! built with `SQLITE_DEFAULT_FOREIGN_KEYS=1`), which the automatic log's links rely on.
+//!
+//! A task can name the trainer whose sessions count toward it (`Activity`, #21); its logged minutes
+//! are the entries attached to it, and `auto_log::refresh_task_progress` keeps its tick.
 
 use std::{collections::BTreeMap, collections::BTreeSet, collections::HashMap, sync::Arc};
 
@@ -21,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use uuid::Uuid;
 
+use super::auto_log;
 use super::{
     coach_training::{mark_player_write, OwnedTable},
     ensure_training_row_exists, escape_markdown_inline, map_native_export_error,
@@ -29,7 +35,7 @@ use super::{
     validate_required_short, EditBase, NotebookError, NotebookStore, StoreOpError,
     TrainingRefTable,
 };
-use crate::AppState;
+use crate::{coach::practice_sessions::PracticeSurface, AppState};
 
 /// Most tasks in the notebook.
 pub(crate) const MAX_TRAINING_TASKS: usize = 20_000;
@@ -129,6 +135,10 @@ pub(crate) struct TrainingTask {
     pub(crate) material_title: Option<String>,
     pub(crate) done: bool,
     pub(crate) comment: String,
+    /// The trainer whose finished sessions count toward this task (#21).
+    pub(crate) activity: Option<PracticeSurface>,
+    /// The minutes of the log entries attached to this task; `None` without one.
+    pub(crate) logged_minutes: Option<u32>,
     /// The id the tasks of one repeat share; `None` for a single task.
     pub(crate) series_id: Option<String>,
     /// The Coach wrote this task and the player has not changed it since (area 3).
@@ -154,6 +164,10 @@ pub(crate) struct CreateTrainingTasksInput {
     pub(crate) area_id: Option<String>,
     pub(crate) material_id: Option<String>,
     pub(crate) repeat: Option<TaskRepeat>,
+    /// The trainer whose finished sessions count toward the task (#21).
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) activity: Option<PracticeSurface>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -165,6 +179,9 @@ pub(crate) struct UpdateTrainingTaskInput {
     pub(crate) minutes: Option<u32>,
     pub(crate) area_id: Option<String>,
     pub(crate) material_id: Option<String>,
+    /// The trainer whose finished sessions count toward the task (#21). Required: an edit sends
+    /// the trainer it keeps, so an omitted field never clears it.
+    pub(crate) activity: Option<PracticeSurface>,
 }
 
 /// One task the player kept from a Coach proposal (step 20, D).
@@ -176,6 +193,10 @@ pub(crate) struct AddProposedTaskInput {
     pub(crate) minutes: Option<u32>,
     pub(crate) area_id: Option<String>,
     pub(crate) material_id: Option<String>,
+    /// The trainer whose finished sessions count toward the task (#21).
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) activity: Option<PracticeSurface>,
 }
 
 /// Which tasks a delete removes.
@@ -339,6 +360,7 @@ pub(super) struct ValidatedTaskFields {
     pub(super) minutes: Option<u32>,
     pub(super) area_id: Option<String>,
     pub(super) material_id: Option<String>,
+    pub(super) activity: Option<PracticeSurface>,
 }
 
 pub(super) fn validate_task_fields(
@@ -347,6 +369,7 @@ pub(super) fn validate_task_fields(
     minutes: Option<u32>,
     area_id: &Option<String>,
     material_id: &Option<String>,
+    activity: Option<PracticeSurface>,
 ) -> Result<ValidatedTaskFields, NotebookError> {
     Ok(ValidatedTaskFields {
         date: parse_date(date)?,
@@ -354,6 +377,7 @@ pub(super) fn validate_task_fields(
         minutes: validate_task_minutes(minutes)?,
         area_id: validate_optional_id(area_id)?,
         material_id: validate_optional_id(material_id)?,
+        activity,
     })
 }
 
@@ -551,7 +575,8 @@ pub(crate) fn expand_occurrences(
 
 const TASK_SELECT: &str = "SELECT t.Id, t.Date, t.Title, t.Minutes, t.AreaId, a.Name, \
             t.MaterialId, m.Title, t.Done, t.Comment, t.SeriesId, t.CreatedAt, t.UpdatedAt, \
-            t.Writer \
+            t.Writer, t.Activity, \
+            (SELECT SUM(n.Minutes) FROM TrainingSessionNotes n WHERE n.TaskId = t.Id) \
      FROM TrainingTasks t \
      LEFT JOIN TrainingAreas a ON a.Id = t.AreaId \
      LEFT JOIN TrainingMaterials m ON m.Id = t.MaterialId";
@@ -562,8 +587,12 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingTask> {
     let created_at: i64 = row.get(11)?;
     let updated_at: i64 = row.get(12)?;
     let writer: String = row.get(13)?;
+    let id: String = row.get(0)?;
+    let logged: Option<i64> = row.get(15)?;
     Ok(TrainingTask {
-        id: row.get(0)?,
+        activity: auto_log::surface_column(row.get(14)?, "task", &id),
+        logged_minutes: logged.and_then(|minutes| u32::try_from(minutes).ok()),
+        id,
         date: row.get(1)?,
         title: row.get(2)?,
         minutes: minutes.and_then(|m| u32::try_from(m).ok()),
@@ -742,6 +771,7 @@ pub(super) struct NewTask<'a> {
     pub(super) area_id: Option<&'a str>,
     pub(super) material_id: Option<&'a str>,
     pub(super) series_id: Option<&'a str>,
+    pub(super) activity: Option<PracticeSurface>,
 }
 
 pub(super) fn insert_task(
@@ -754,8 +784,8 @@ pub(super) fn insert_task(
     conn.execute(
         "INSERT INTO TrainingTasks ( \
             Id, Date, Title, Minutes, AreaId, MaterialId, Done, Comment, SeriesId, SortOrder, \
-            CreatedAt, UpdatedAt \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, '', ?7, ?8, ?9, ?9)",
+            CreatedAt, UpdatedAt, Activity \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, '', ?7, ?8, ?9, ?9, ?10)",
         params![
             &id,
             &task.date,
@@ -766,6 +796,7 @@ pub(super) fn insert_task(
             task.series_id,
             sort_order,
             now,
+            task.activity.map(PracticeSurface::key),
         ],
     )?;
     Ok(id)
@@ -811,7 +842,7 @@ pub(super) fn update_task_tx(
     };
     conn.execute(
         "UPDATE TrainingTasks SET Date = ?2, Title = ?3, Minutes = ?4, AreaId = ?5, \
-            MaterialId = ?6, SortOrder = ?7, UpdatedAt = ?8 \
+            MaterialId = ?6, SortOrder = ?7, UpdatedAt = ?8, Activity = ?9 \
          WHERE Id = ?1",
         params![
             id,
@@ -822,9 +853,27 @@ pub(super) fn update_task_tx(
             fields.material_id.as_deref(),
             sort_order,
             now,
+            fields.activity.map(PracticeSurface::key),
         ],
     )?;
+    // A session counts toward a task of its own day only: a task moved to another day leaves its
+    // entries behind (#21).
+    detach_notes_off_date(conn, id, &date)?;
+    auto_log::refresh_task_progress(conn, [id], now)?;
     fetch_task_or_not_found(conn, id)
+}
+
+/// Detaches the log entries of task `id` that are not on `date`.
+pub(super) fn detach_notes_off_date(
+    conn: &Connection,
+    id: &str,
+    date: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE TrainingSessionNotes SET TaskId = NULL WHERE TaskId = ?1 AND Date <> ?2",
+        params![id, date],
+    )?;
+    Ok(())
 }
 
 /// Ticks a task off or back on inside the caller's transaction.
@@ -836,8 +885,17 @@ pub(super) fn set_task_done_tx(
 ) -> Result<TrainingTask, StoreOpError<NotebookError>> {
     fetch_task_or_not_found(conn, id)?;
     conn.execute(
-        "UPDATE TrainingTasks SET Done = ?2, UpdatedAt = ?3 WHERE Id = ?1",
-        params![id, i64::from(done), now],
+        "UPDATE TrainingTasks SET Done = ?2, AutoDone = ?4, UpdatedAt = ?3 WHERE Id = ?1",
+        params![
+            id,
+            i64::from(done),
+            now,
+            if done {
+                auto_log::AUTO_TICK_ALLOWED
+            } else {
+                auto_log::UNTICKED_BY_HAND
+            },
+        ],
     )?;
     fetch_task_or_not_found(conn, id)
 }
@@ -953,6 +1011,7 @@ impl NotebookStore {
             input.minutes,
             &input.area_id,
             &input.material_id,
+            input.activity,
         )?;
         let dates = task_dates(fields.date, input.repeat.as_ref())?;
         let series_id = input.repeat.is_some().then(|| Uuid::new_v4().to_string());
@@ -990,6 +1049,7 @@ impl NotebookStore {
                         area_id: fields.area_id.as_deref(),
                         material_id: fields.material_id.as_deref(),
                         series_id: series_id.as_deref(),
+                        activity: fields.activity,
                     },
                     now,
                 )?);
@@ -1018,6 +1078,7 @@ impl NotebookStore {
             input.minutes,
             &input.area_id,
             &input.material_id,
+            input.activity,
         )?;
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -1132,6 +1193,7 @@ impl NotebookStore {
                 task.minutes,
                 &task.area_id,
                 &task.material_id,
+                task.activity,
             )?);
         }
         let now = self.now_ms();
@@ -1156,14 +1218,21 @@ impl NotebookStore {
                     Some(id) if exists(TrainingRefTable::Materials, &id)? => Some(id),
                     _ => None,
                 };
-                kept.push((task.date, task.title, task.minutes, area_id, material_id));
+                kept.push((
+                    task.date,
+                    task.title,
+                    task.minutes,
+                    area_id,
+                    material_id,
+                    task.activity,
+                ));
             }
 
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
             let mut ids = Vec::with_capacity(kept.len());
-            for (date, title, minutes, area_id, material_id) in &kept {
+            for (date, title, minutes, area_id, material_id, activity) in &kept {
                 ids.push(insert_task(
                     &tx,
                     &NewTask {
@@ -1173,6 +1242,7 @@ impl NotebookStore {
                         area_id: area_id.as_deref(),
                         material_id: material_id.as_deref(),
                         series_id: None,
+                        activity: *activity,
                     },
                     now,
                 )?);
@@ -1470,6 +1540,15 @@ pub(crate) fn format_task_line(task: &TrainingTask, comment_chars: usize) -> Str
     if let Some(material) = task.material_title.as_deref().filter(|s| !s.is_empty()) {
         line.push_str(&format!(" · {material}"));
     }
+    if let Some(activity) = task.activity {
+        line.push_str(&format!(" · trainer: {}", activity.label()));
+    }
+    if let Some(logged) = task.logged_minutes {
+        match task.minutes {
+            Some(planned) => line.push_str(&format!(" · {logged} of {planned} min logged")),
+            None => line.push_str(&format!(" · {logged} min logged")),
+        }
+    }
     let comment = task.comment.trim();
     if !comment.is_empty() {
         let one_line = comment.replace("\r\n", " ").replace(['\r', '\n'], " ");
@@ -1655,6 +1734,7 @@ mod tests {
             area_id: None,
             material_id: None,
             repeat: None,
+            activity: None,
         }
     }
 
@@ -1955,6 +2035,7 @@ mod tests {
                         minutes: None,
                         area_id: None,
                         material_id: None,
+                        activity: None,
                     },
                     EditBase::Replace
                 )
@@ -2024,6 +2105,7 @@ mod tests {
                     minutes: Some(40),
                     area_id: None,
                     material_id: None,
+                    activity: None,
                 },
                 EditBase::Replace,
             )
@@ -2057,6 +2139,7 @@ mod tests {
             minutes: Some(30),
             area_id: None,
             material_id: None,
+            activity: None,
         };
         let loaded = EditBase::Loaded {
             updated_at: t.updated_at,
@@ -2406,6 +2489,8 @@ mod tests {
             created_at: 0.0,
             updated_at: 0.0,
             coach_written: false,
+            activity: None,
+            logged_minutes: None,
         };
         assert_eq!(
             format_task_line(&t, 4),
@@ -2523,6 +2608,7 @@ mod tests {
                             minutes: None,
                             area_id,
                             material_id,
+                            activity: None,
                         },
                         EditBase::Replace
                     )
@@ -2555,6 +2641,7 @@ mod tests {
                     minutes: Some(10),
                     area_id: None,
                     material_id: None,
+                    activity: None,
                 },
                 EditBase::Replace,
             )

@@ -37,6 +37,7 @@ const PROPOSAL: PersonalTasksProposal = {
       areaName: null,
       materialId: null,
       materialTitle: null,
+      activity: null,
     },
     {
       date: "2026-12-10",
@@ -46,6 +47,7 @@ const PROPOSAL: PersonalTasksProposal = {
       areaName: "Tactics",
       materialId: "m1",
       materialTitle: "Woodpecker",
+      activity: "chessriddle",
     },
     {
       date: "2026-12-10",
@@ -55,6 +57,7 @@ const PROPOSAL: PersonalTasksProposal = {
       areaName: null,
       materialId: null,
       materialTitle: null,
+      activity: null,
     },
   ],
 };
@@ -97,6 +100,8 @@ function stored(date: string): TrainingTask {
     done: false,
     comment: "",
     seriesId: null,
+    activity: null,
+    loggedMinutes: null,
     createdAt: 0,
     updatedAt: 0,
   };
@@ -224,8 +229,22 @@ describe("PersonalTasksProposalCard", () => {
     await click(q("personal-coach-tasks-proposal-add"));
     expect(mocks.notebookAddProposedTasks).toHaveBeenCalledTimes(1);
     expect(mocks.notebookAddProposedTasks).toHaveBeenCalledWith([
-      { date: "2026-12-10", title: "Tactics set", minutes: 30, areaId: "a1", materialId: "m1" },
-      { date: "2026-12-10", title: "Endgame drill", minutes: null, areaId: null, materialId: null },
+      {
+        date: "2026-12-10",
+        title: "Tactics set",
+        minutes: 30,
+        areaId: "a1",
+        materialId: "m1",
+        activity: "chessriddle",
+      },
+      {
+        date: "2026-12-10",
+        title: "Endgame drill",
+        minutes: null,
+        areaId: null,
+        materialId: null,
+        activity: null,
+      },
     ]);
 
     await act(async () => pending.resolve([stored("2026-12-10"), stored("2026-12-10")]));

@@ -95,12 +95,13 @@ export function PersonalTasksProposalCard({
     setAddError(null);
     try {
       const added = await tauri.notebookAddProposedTasks(
-        chosen.map(({ date, title, minutes, areaId, materialId }) => ({
+        chosen.map(({ date, title, minutes, areaId, materialId, activity }) => ({
           date,
           title,
           minutes,
           areaId,
           materialId,
+          activity,
         })),
       );
       const firstDay = added.reduce(

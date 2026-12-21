@@ -238,6 +238,14 @@ pub(crate) struct TrainingSessionNote {
     pub(crate) material_id: Option<String>,
     pub(crate) material_title: Option<String>,
     pub(crate) text: String,
+    /// The trainer of an entry Studio wrote by itself when a practice session ended (#21); `None`
+    /// for one logged by hand.
+    pub(crate) source: Option<PracticeSurface>,
+    /// How many exercises an automatic entry's session asked.
+    pub(crate) exercises: Option<u32>,
+    /// The task of the same day this entry counts toward.
+    pub(crate) task_id: Option<String>,
+    pub(crate) task_title: Option<String>,
     /// The Coach logged this session and the player has not changed it since (area 3).
     pub(crate) coach_written: bool,
     pub(crate) created_at: f64,
@@ -268,6 +276,10 @@ pub(crate) struct CreateTrainingSessionNoteInput {
     pub(crate) area_id: Option<String>,
     pub(crate) material_id: Option<String>,
     pub(crate) text: String,
+    /// A task of the same date (#21); `None` counts toward no task.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) task_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -279,6 +291,9 @@ pub(crate) struct UpdateTrainingSessionNoteInput {
     pub(crate) area_id: Option<String>,
     pub(crate) material_id: Option<String>,
     pub(crate) text: String,
+    /// A task of the same date (#21); `None` counts toward no task. Required: an edit sends the
+    /// task it keeps, so an omitted field never detaches the session.
+    pub(crate) task_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -829,17 +844,13 @@ impl NotebookStore {
                 )?
                 .max(0) as u32;
 
-            let mut stmt = conn.prepare(
-                "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, \
-                        s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer \
-                 FROM TrainingSessionNotes s \
-                 LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
-                 LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
+            let mut stmt = conn.prepare(&format!(
+                "{SESSION_NOTE_SELECT} \
                  WHERE (?1 IS NULL OR s.Date >= ?1) \
                    AND (?2 IS NULL OR s.Date <= ?2) \
                  ORDER BY s.Date DESC, s.CreatedAt DESC, s.Id ASC \
-                 LIMIT ?3 OFFSET ?4",
-            )?;
+                 LIMIT ?3 OFFSET ?4"
+            ))?;
             let rows = stmt.query_map(
                 params![
                     start_date.as_deref(),
@@ -901,6 +912,7 @@ impl NotebookStore {
             &input.area_id,
             &input.material_id,
             &input.text,
+            &input.task_id,
         )?;
         let id = Uuid::new_v4().to_string();
         let now = self.now_ms();
@@ -931,6 +943,7 @@ impl NotebookStore {
             &input.area_id,
             &input.material_id,
             &input.text,
+            &input.task_id,
         )?;
         let id = input.id;
         let now = self.now_ms();
@@ -960,6 +973,7 @@ impl NotebookStore {
     ) -> Result<(), NotebookError> {
         validate_id(&id)?;
         let today = self.local_now().date();
+        let now = self.now_ms();
 
         self.run_db("delete_session_note", move |open, _max_entries, cancel| {
             if fetch_session_note_by_id(&open.connection, &id)?.is_none() {
@@ -969,7 +983,7 @@ impl NotebookStore {
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute("DELETE FROM TrainingSessionNotes WHERE Id = ?1", [&id])?;
+            delete_session_note_tx(&tx, &id, now)?;
             tx.commit()?;
             Ok(())
         })
@@ -2077,6 +2091,10 @@ pub(super) struct ValidatedSessionNoteFields {
     pub(super) area_id: Option<String>,
     pub(super) material_id: Option<String>,
     pub(super) text: String,
+    pub(super) task_id: Option<String>,
+    /// Set only by the automatic log (#21): the trainer and the exercises of its session.
+    pub(super) source: Option<PracticeSurface>,
+    pub(super) exercises: Option<u32>,
 }
 
 pub(super) fn validate_session_note_fields(
@@ -2085,6 +2103,7 @@ pub(super) fn validate_session_note_fields(
     area_id: &Option<String>,
     material_id: &Option<String>,
     text: &str,
+    task_id: &Option<String>,
 ) -> Result<ValidatedSessionNoteFields, NotebookError> {
     let date = validate_calendar_date(date)?;
     if !(MIN_SESSION_MINUTES..=MAX_SESSION_MINUTES).contains(&minutes) {
@@ -2092,6 +2111,7 @@ pub(super) fn validate_session_note_fields(
     }
     let area_id = validate_optional_id(area_id)?;
     let material_id = validate_optional_id(material_id)?;
+    let task_id = validate_optional_id(task_id)?;
     validate_bounded_text(text, MAX_SESSION_TEXT_BYTES)?;
     Ok(ValidatedSessionNoteFields {
         date,
@@ -2099,6 +2119,9 @@ pub(super) fn validate_session_note_fields(
         area_id,
         material_id,
         text: text.to_owned(),
+        task_id,
+        source: None,
+        exercises: None,
     })
 }
 
@@ -2112,6 +2135,12 @@ pub(super) fn ensure_session_note_refs(
     }
     if let Some(material_id) = &validated.material_id {
         ensure_training_row_exists(conn, TrainingRefTable::Materials, material_id)?;
+    }
+    // A session counts toward a task of its own day only (#21).
+    if let Some(task_id) = &validated.task_id {
+        if !auto_log::task_is_on(conn, task_id, &validated.date)? {
+            return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+        }
     }
     Ok(())
 }
@@ -2134,8 +2163,9 @@ pub(super) fn insert_session_note_tx(
     ensure_session_note_refs(conn, validated)?;
     conn.execute(
         "INSERT INTO TrainingSessionNotes ( \
-            Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt, TaskId, Source, \
+            Exercises \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             id,
             &validated.date,
@@ -2145,8 +2175,14 @@ pub(super) fn insert_session_note_tx(
             &validated.text,
             now,
             now,
+            validated.task_id.as_deref(),
+            validated.source.map(PracticeSurface::key),
+            validated.exercises,
         ],
     )?;
+    if let Some(task_id) = validated.task_id.as_deref() {
+        auto_log::refresh_task_progress(conn, [task_id], now)?;
+    }
     fetch_session_note_by_id(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
 }
 
@@ -2157,13 +2193,14 @@ pub(super) fn update_session_note_tx(
     validated: &ValidatedSessionNoteFields,
     now: i64,
 ) -> Result<TrainingSessionNote, StoreOpError<NotebookError>> {
-    if fetch_session_note_by_id(conn, id)?.is_none() {
+    let Some(previous) = fetch_session_note_by_id(conn, id)? else {
         return Err(StoreOpError::Domain(NotebookError::NotFound));
-    }
+    };
     ensure_session_note_refs(conn, validated)?;
     conn.execute(
         "UPDATE TrainingSessionNotes \
-         SET Date = ?1, Minutes = ?2, AreaId = ?3, MaterialId = ?4, Text = ?5, UpdatedAt = ?6 \
+         SET Date = ?1, Minutes = ?2, AreaId = ?3, MaterialId = ?4, Text = ?5, UpdatedAt = ?6, \
+             TaskId = ?8 \
          WHERE Id = ?7",
         params![
             &validated.date,
@@ -2173,10 +2210,30 @@ pub(super) fn update_session_note_tx(
             &validated.text,
             now,
             id,
+            validated.task_id.as_deref(),
         ],
+    )?;
+    auto_log::refresh_task_progress(
+        conn,
+        previous
+            .task_id
+            .as_deref()
+            .into_iter()
+            .chain(validated.task_id.as_deref()),
+        now,
     )?;
     fetch_session_note_by_id(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
 }
+
+/// The columns [`row_to_session_note`] reads, with the area, material and task they name. Every
+/// read of a session note starts here, so a new column reaches each of them.
+pub(super) const SESSION_NOTE_SELECT: &str = "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, \
+        s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer, s.Source, s.Exercises, \
+        s.TaskId, t.Title \
+     FROM TrainingSessionNotes s \
+     LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
+     LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
+     LEFT JOIN TrainingTasks t ON t.Id = s.TaskId";
 
 pub(super) fn row_to_session_note(
     row: &rusqlite::Row<'_>,
@@ -2185,8 +2242,14 @@ pub(super) fn row_to_session_note(
     let created_at: i64 = row.get(8)?;
     let updated_at: i64 = row.get(9)?;
     let writer: String = row.get(10)?;
+    let id: String = row.get(0)?;
+    let exercises: Option<i64> = row.get(12)?;
     Ok(TrainingSessionNote {
-        id: row.get(0)?,
+        source: auto_log::surface_column(row.get(11)?, "session note", &id),
+        exercises: exercises.and_then(|count| u32::try_from(count).ok()),
+        task_id: row.get(13)?,
+        task_title: row.get(14)?,
+        id,
         date: row.get(1)?,
         minutes: u32::try_from(minutes.max(0)).unwrap_or(u32::MAX),
         area_id: row.get(3)?,
@@ -2200,17 +2263,32 @@ pub(super) fn row_to_session_note(
     })
 }
 
+/// Deletes a logged session inside the caller's transaction and unticks the task it completed by
+/// itself. The automatic log's ledger forgets the entry through its foreign key, so the session is
+/// not logged again.
+pub(super) fn delete_session_note_tx(
+    conn: &Connection,
+    id: &str,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let task_id: Option<String> = conn
+        .query_row(
+            "SELECT TaskId FROM TrainingSessionNotes WHERE Id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    conn.execute("DELETE FROM TrainingSessionNotes WHERE Id = ?1", [id])?;
+    auto_log::refresh_task_progress(conn, task_id.as_deref(), now)
+}
+
 pub(super) fn fetch_session_note_by_id(
     conn: &Connection,
     id: &str,
 ) -> rusqlite::Result<Option<TrainingSessionNote>> {
     conn.query_row(
-        "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, \
-                s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer \
-         FROM TrainingSessionNotes s \
-         LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
-         LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
-         WHERE s.Id = ?1",
+        &format!("{SESSION_NOTE_SELECT} WHERE s.Id = ?1"),
         [id],
         row_to_session_note,
     )

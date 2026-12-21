@@ -211,6 +211,10 @@ function makeSessionNote(overrides: Partial<TrainingSessionNote> = {}): Training
     materialId: "mat-1",
     materialTitle: "Woodpecker Method",
     text: "Cycle 1 set A",
+    source: null,
+    exercises: null,
+    taskId: null,
+    taskTitle: null,
     createdAt: 1000,
     updatedAt: 2000,
     ...overrides,
@@ -1984,6 +1988,41 @@ describe("TrainingSection", () => {
     }
   });
 
+  test("an edit that moves a session to another day leaves its task (#21)", async () => {
+    const note = makeSessionNote({
+      id: "sn-move",
+      date: "2026-11-25",
+      minutes: 35,
+      taskId: "task-1",
+      taskTitle: "Tactics",
+    });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({ notes: [note], total: 1 }),
+    );
+    await renderTraining("week");
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-session-note-edit"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      setInputValue(
+        document.querySelector('[data-testid="training-session-date-input"]') as HTMLInputElement,
+        "2026-11-26",
+      );
+    });
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-session-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.notebookUpdateSessionNote).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "sn-move", date: "2026-11-26", taskId: null }),
+      expect.anything(),
+    );
+  });
+
   test("session dialog edit mode loads finished material named by the note and updates via notebookUpdateSessionNote", async () => {
     const finishedMat = makeMaterial({
       id: "mat-finished",
@@ -1998,6 +2037,9 @@ describe("TrainingSection", () => {
       materialId: "mat-finished",
       materialTitle: "Finished Book",
       text: "Original session",
+      // #21: an edit on the same day keeps the task the session counts toward.
+      taskId: "task-1",
+      taskTitle: "Tactics",
     });
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(
@@ -2048,6 +2090,7 @@ describe("TrainingSection", () => {
         areaId: "area-1",
         materialId: "mat-finished",
         text: "Original session",
+        taskId: "task-1",
       },
       { kind: "loaded", updatedAt: 2000 },
     );

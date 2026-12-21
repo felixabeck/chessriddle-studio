@@ -234,6 +234,11 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                                 "material_id": {
                                     "type": "string",
                                     "description": "Identifier of one of the player's training materials, from the briefing or the materials tool."
+                                },
+                                "activity": {
+                                    "type": "string",
+                                    "enum": ["practice", "chessriddle", "offline_puzzles", "endgames", "coordinates"],
+                                    "description": "The trainer whose finished sessions Studio logs by itself and counts toward the task; leave out for other training."
                                 }
                             },
                             "required": ["date", "title"],
@@ -948,6 +953,8 @@ struct ProposeTaskArgs {
     area: Option<String>,
     #[serde(default)]
     material_id: Option<String>,
+    #[serde(default)]
+    activity: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -2560,6 +2567,23 @@ impl PersonalTools {
                 ));
             }
         }
+        // #21: whether Studio writes finished sessions into the log by itself.
+        match self.notebook.auto_log_on().await {
+            Ok(on) => lines.push(format!(
+                "Automatic logging of finished sessions: {} (write_calendar set_auto_log changes it).",
+                if on { "on" } else { "off" }
+            )),
+            Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+            Err(err) => {
+                log::warn!(
+                    "personal_coach: tool store read failed (turn_id={}, tool={TRAINING_LOG}, part=auto_log): {err:?}",
+                    self.turn_id
+                );
+                lines.push(format!(
+                    "Automatic logging of finished sessions: {STORE_UNREADABLE_LINE}"
+                ));
+            }
+        }
         // Step 20: the period's tasks and dates; a failed read says so instead of "none".
         match self
             .notebook
@@ -3428,7 +3452,19 @@ impl PersonalTools {
                     }
                 },
             };
+            let activity = match task.activity.as_deref() {
+                None => None,
+                Some(key) => match crate::coach::practice_sessions::PracticeSurface::from_key(key) {
+                    Some(surface) => Some(surface),
+                    None => {
+                        return Ok(error_result(&format!(
+                            "Unknown activity {key:?}: use one of practice, chessriddle, offline_puzzles, endgames, coordinates, or leave it out."
+                        )))
+                    }
+                },
+            };
             tasks.push(ProposedTask {
+                activity,
                 date: task.date,
                 title: task.title.trim().to_owned(),
                 minutes: task.minutes,
@@ -3527,6 +3563,8 @@ mod tests {
             coach_written: true,
             created_at: 0.0,
             updated_at: 0.0,
+            activity: None,
+            logged_minutes: None,
         };
         let event = CalendarEvent {
             id: "event-1".into(),

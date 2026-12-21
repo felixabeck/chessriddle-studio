@@ -100,13 +100,9 @@ impl NotebookStore {
 
             let mut session_notes = Vec::new();
             {
-                let mut stmt = open.connection.prepare(
-                    "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer \
-                     FROM TrainingSessionNotes s \
-                     LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
-                     LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
-                     ORDER BY s.Date DESC, s.CreatedAt DESC, s.Id ASC",
-                )?;
+                let mut stmt = open.connection.prepare(&format!(
+                    "{SESSION_NOTE_SELECT} ORDER BY s.Date DESC, s.CreatedAt DESC, s.Id ASC"
+                ))?;
                 let rows = stmt.query_map([], row_to_session_note)?;
                 for row in rows {
                     if cancel.is_cancelled() {
@@ -669,6 +665,14 @@ pub(super) fn append_markdown_session_notes(
         if let Some(material) = note.material_title.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(" · ");
             out.push_str(&escape_markdown_inline(material));
+        }
+        if let Some(task) = note.task_title.as_deref().filter(|s| !s.is_empty()) {
+            out.push_str(" · task: ");
+            out.push_str(&escape_markdown_inline(task));
+        }
+        if let Some(source) = auto_log::entry_source_text(note) {
+            out.push_str(" · ");
+            out.push_str(&escape_markdown_inline(&source));
         }
         if !note.text.trim().is_empty() {
             out.push_str(": ");

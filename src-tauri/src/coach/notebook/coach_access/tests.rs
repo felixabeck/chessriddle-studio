@@ -241,6 +241,7 @@ async fn a_deleted_material_keeps_its_file_for_the_undo_and_gets_its_links_back(
             material_id: Some(material.id.clone()),
             minutes: 30,
             text: "Read".into(),
+            task_id: None,
         })
         .await
         .unwrap();
@@ -266,6 +267,7 @@ async fn a_deleted_material_keeps_its_file_for_the_undo_and_gets_its_links_back(
                 area_id: None,
                 material_id: Some(material.id.clone()),
                 repeat: None,
+                activity: None,
             })
             .await
             .unwrap();

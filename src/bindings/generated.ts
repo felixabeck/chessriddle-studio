@@ -3503,7 +3503,11 @@ export type AccountStatus = { status: "disconnected" } | { status: "reconnectNee
 /**
  * One task the player kept from a Coach proposal (step 20, D).
  */
-export type AddProposedTaskInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null }
+export type AddProposedTaskInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; 
+/**
+ * The trainer whose finished sessions count toward the task (#21).
+ */
+activity?: PracticeSurface | null }
 export type AdjacentDirection = "next" | "previous"
 export type AdjacentGame = { game: NormalizedGame; 
 /**
@@ -4285,8 +4289,16 @@ whenToUse: string | null;
 sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string; source: string | null; series: string | null; status: TrainingMaterialStatus | null }
 export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
-export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
-export type CreateTrainingTasksInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; repeat: TaskRepeat | null }
+export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string; 
+/**
+ * A task of the same date (#21); `None` counts toward no task.
+ */
+taskId?: string | null }
+export type CreateTrainingTasksInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; repeat: TaskRepeat | null; 
+/**
+ * The trainer whose finished sessions count toward the task (#21).
+ */
+activity?: PracticeSurface | null }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
  * The player's highest positive rating among that day's games; `None` when every game of
@@ -6441,7 +6453,11 @@ export type ProposedTakeaway = { moveNumber: number; side: ProposedSide; categor
  * One task of a Coach proposal (step 20, D): a day, a title, minutes, and the plan's area and a
  * material when the Coach named them (both checked against the notebook when proposed).
  */
-export type ProposedTask = { date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null }
+export type ProposedTask = { date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; 
+/**
+ * The trainer whose finished sessions count toward the task (#21).
+ */
+activity: PracticeSurface | null }
 /**
  * One area of a training plan proposed by the personal Coach (C4).
  */
@@ -7186,6 +7202,19 @@ warmupMinutes: number | null; cooldownMinutes: number; sectionIndex: number;
 exerciseIndex: number; results: RunResult[]; ratingsBefore: RunRatings | null; ratingsAfter: RunRatings | null; hasFeedback: boolean }
 export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; 
 /**
+ * The trainer of an entry Studio wrote by itself when a practice session ended (#21); `None`
+ * for one logged by hand.
+ */
+source: PracticeSurface | null; 
+/**
+ * How many exercises an automatic entry's session asked.
+ */
+exercises: number | null; 
+/**
+ * The task of the same day this entry counts toward.
+ */
+taskId: string | null; taskTitle: string | null; 
+/**
  * The Coach logged this session and the player has not changed it since (area 3).
  */
 coachWritten: boolean; createdAt: number; updatedAt: number }
@@ -7224,6 +7253,14 @@ language: string }
  * One task on one day.
  */
 export type TrainingTask = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; done: boolean; comment: string; 
+/**
+ * The trainer whose finished sessions count toward this task (#21).
+ */
+activity: PracticeSurface | null; 
+/**
+ * The minutes of the log entries attached to this task; `None` without one.
+ */
+loggedMinutes: number | null; 
 /**
  * The id the tasks of one repeat share; `None` for a single task.
  */
@@ -7330,8 +7367,18 @@ whenToUse: string | null;
 sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; source: string | null; series: string | null; status: TrainingMaterialStatus | null }
 export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
-export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
-export type UpdateTrainingTaskInput = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null }
+export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string; 
+/**
+ * A task of the same date (#21); `None` counts toward no task. Required: an edit sends the
+ * task it keeps, so an omitted field never detaches the session.
+ */
+taskId: string | null }
+export type UpdateTrainingTaskInput = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; 
+/**
+ * The trainer whose finished sessions count toward the task (#21). Required: an edit sends
+ * the trainer it keeps, so an omitted field never clears it.
+ */
+activity: PracticeSurface | null }
 export type VersionHistoryOverview = { pgnBytes: number; databaseBytes: number; removed: RemovedFileVersions[] }
 export type VersionKind = "pgn" | "database"
 export type VersionList = { 
