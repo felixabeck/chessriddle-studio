@@ -35745,3 +35745,21 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Defect:** observed 2026-12-20 in a disposable test of the details undo, which resolves the event as an edit by hand does: B's EventID went from 6 to 7. The lookup chooses an edition by name and the date's calendar year, while editions are defined by gaps between dates, so the regrouping corrects the attachment by moving whichever game loses the tie.
 * **Next step:** pick the edition by date proximity (the edition whose dates lie within 120 days) in the lookup, or let the regrouping keep a row for the games that held it before the write.
 * **Proof:** a test in `db/event_editions.rs` with the scenario above: B keeps EventID and stamp after A's event is set.
+
+---
+
+## 2026-12-21 — filed through the inbox spool
+
+### Library sync test reads the summary state before it counts both refused files under load
+
+* **ID:** f-20261221-02 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), 2026-12-21, push gates of build coach-full-access (`pnpm gates:push -- --rust`, related-tests)
+* **Where:** `src-tauri/src/library_sync/worker.rs`, test `without_a_safety_version_a_download_changes_neither_a_pgn_file_nor_a_database` (assertion at line 8649)
+* **Spotted outside diff:** yes; the build changed no Library sync code.
+* **Failure scenario:** the whole native suite running beside other load: `wait_for_state` returns as soon as both files show `UpdateFailed { SafetyVersion }`, but `refused.state` is not yet `Attention { count: 2 }`, and the test fails with `assertion failed: matches!(refused.state, LibrarySyncState::Attention { count: 2 })` (log `artifacts/gates/20261221T044043640Z-1385509/related-tests.log`). Run alone it passes in 1.8 s, and CI run 50724910779 passed it on Linux, macOS and Windows.
+* **Defect:** the wait's predicate checks the per-file statuses only, while the assertion reads the summary state, which may be published after them.
+* **Next step:** wait for the summary state in the same predicate (`s.state` is `Attention { count: 2 }`), or publish files and summary in one update.
+* **Proof:** the test passes under the related-tests load, or a delay injected between the file statuses and the summary no longer fails it.
+* **Open question:** none; a test-only change.
+* **Related:** f-20261129-01 (same file, wall-clock waits under load).
