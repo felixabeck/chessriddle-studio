@@ -12,6 +12,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - You can see the pieces move again when you step through a game. The movement used to lose its start while the rest of the window was still being drawn, so a piece could jump straight to its square. Every movement is now shown, and all three speeds of "Piece Animation" are a little slower. If you chose "Slow" because "Normal" was too short to see, try "Normal" again.
 - Pieces glide more evenly from square to square, and they start moving sooner after you press a key. This is easiest to see when you step through a game quickly.
 - In variations, the gold highlight of one of Black's moves sits evenly around the move again. Since 1.15.0 it ended right at the move's last letter, and the next move followed a little too close.
+- In the notation's table view, a move is no longer cut off behind its clock time. This happened where the notation is narrow, as in a database's game preview next to a large board. The move now always keeps its full width. A clock time that does not fit beside its move is not shown, and never cut in half. Widen the notation to see it again.
 
 ### Repertoires
 
