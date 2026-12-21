@@ -368,6 +368,9 @@ const expectedProgressGeneration =
 // type filter's options carry a decorative aria-hidden emoji since 4aee1135b, so a raw
 // textContent match against their translated word fails.
 const ACCESSIBLE_TEXT = String.raw`((root) => { const walk = (node) => { let text = ''; for (const child of node.childNodes) { if (child.nodeType === Node.TEXT_NODE) text += child.textContent; else if (child.nodeType === Node.ELEMENT_NODE && child.getAttribute('aria-hidden') !== 'true') text += walk(child); } return text; }; return walk(root).trim(); })`;
+// A board panel tab's name. A strip too narrow for every name keeps text only on the active tab;
+// the others show their icon and carry the name in aria-label (BoardTabList).
+const BOARD_TAB_NAME = String.raw`((tab) => (tab.getAttribute('aria-label') || tab.textContent).trim())`;
 const BASE_DIRECTORY_APP_DATA = 14; // @tauri-apps/api BaseDirectory.AppData
 const IPC_PROBE_TIMEOUT_MS = 5_000;
 const INSTANCE_PROBE_TIMEOUT_MS = 15_000;
@@ -786,6 +789,11 @@ export function shownMoveText(text) {
 const practiceStateKey = (fen) => fen.split(" ").slice(0, 4).join(" ");
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const practiceDeckHash = (fileId, game) => sha256(`${fileId}\0${game}`);
+/** `FILE_DECK_NUMBER` in practice.rs: a file's one deck, which every tab of the file trains. */
+const PRACTICE_FILE_DECK = -1;
+/** The `PracticeDeckAddress` of a deck number. */
+const practiceDeckAddress = (game) =>
+  game === PRACTICE_FILE_DECK ? { kind: "file" } : { kind: "game", ordinal: game };
 
 function practiceLegalMoves(position) {
   const moves = [];
@@ -1037,6 +1045,8 @@ async function seedNativePracticeDeck(
     migratedEntries: null,
     migratedPositionsDigest: null,
     positions: positionValues,
+    // A file deck carries its epoch; a per-game deck has none.
+    ...(game === PRACTICE_FILE_DECK ? { deckEpoch: randomUUID() } : {}),
   };
   await mkdir(practiceDirectory, { recursive: true });
   await writeFile(join(practiceDirectory, `${hash}-positions.json`), JSON.stringify(envelope));
@@ -1175,7 +1185,7 @@ async function updateActiveTreePgnInEditor(
 ) {
   const info = await locate(
     "Info tab",
-    `[...document.querySelectorAll('[role="tab"]')].find(node => node.textContent.trim() === 'Info')`,
+    `[...document.querySelectorAll('[role="tab"]')].find(node => ${BOARD_TAB_NAME}(node) === 'Info')`,
   );
   await clickAt(session, info.x, info.y);
   await locate("PGN editor", `document.querySelector('#pgn-editor')`);
@@ -2702,7 +2712,24 @@ async function verifyConversionCancellation(session, ownedRoot) {
       const revision = Number(
         db.prepare("SELECT Value FROM Info WHERE Name = 'DataRevision'").get()?.Value ?? 0,
       );
-      const games = count <= 2 ? db.prepare("SELECT * FROM Games ORDER BY ID").all() : [];
+      // Some Games columns hold 64-bit values beyond Number's range: read them as BigInt and keep
+      // them as decimal strings so the rows stay comparable through JSON.stringify.
+      const gamesQuery = db.prepare("SELECT * FROM Games ORDER BY ID");
+      // setReadBigInts returns undefined, so it cannot be chained.
+      gamesQuery.setReadBigInts(true);
+      const games =
+        count <= 2
+          ? gamesQuery
+              .all()
+              .map((row) =>
+                Object.fromEntries(
+                  Object.entries(row).map(([key, value]) => [
+                    key,
+                    typeof value === "bigint" ? value.toString() : value,
+                  ]),
+                ),
+              )
+          : [];
       return { count, revision, games };
     } finally {
       db.close();
@@ -3121,7 +3148,7 @@ async function loadPracticeDeckThroughIpc(session, fileId, game, globalName) {
     globalName,
     `window.__TAURI_INTERNALS__.invoke("load_practice_deck", ${JSON.stringify({
       fileId,
-      deck: { kind: "game", ordinal: game },
+      deck: practiceDeckAddress(game),
     })})`,
   );
 }
@@ -3138,7 +3165,7 @@ async function loadAllPracticeReviews(session, fileId, game, globalPrefix, expec
       `${globalPrefix}${page}`,
       `window.__TAURI_INTERNALS__.invoke("load_practice_reviews", ${JSON.stringify({
         fileId,
-        deck: { kind: "game", ordinal: game },
+        deck: practiceDeckAddress(game),
         cursor,
         limit: PRACTICE_REVIEW_PAGE_LIMIT,
         expectedEpoch,
@@ -3595,7 +3622,7 @@ async function openFilesEntry(session, name, timeoutMs = FILES_PROBE_TIMEOUT_MS)
         session
           .execute(
             `return location.pathname === '/' && !!document.querySelector('cg-board') &&
-              [...document.querySelectorAll('[role="tablist"] [role="tab"]')].some(tab => tab.textContent.trim() === 'Practice');`,
+              [...document.querySelectorAll('[role="tablist"] [role="tab"]')].some(tab => ${BOARD_TAB_NAME}(tab) === 'Practice');`,
           )
           .catch(() => false),
       { timeoutMs },
@@ -3612,7 +3639,7 @@ async function selectPracticeTab(session, timeoutMs = FILES_PROBE_TIMEOUT_MS) {
   const tab = await reachableStableCoordinates(
     session,
     "the Practice tab",
-    `[...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.trim() === 'Practice')`,
+    `[...document.querySelectorAll('[role="tab"]')].find(tab => ${BOARD_TAB_NAME}(tab) === 'Practice')`,
     [],
     { timeoutMs },
   );
@@ -5443,7 +5470,7 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
           ),
       });
       const accordionControl = `(() => {
-        const info = [...document.querySelectorAll('[role="tab"]')].find(node => node.textContent.trim() === 'Info' && node.getAttribute('aria-selected') === 'true');
+        const info = [...document.querySelectorAll('[role="tab"]')].find(node => ${BOARD_TAB_NAME}(node) === 'Info' && node.getAttribute('aria-selected') === 'true');
         const panel = info && document.getElementById(info.getAttribute('aria-controls'));
         return panel && [...panel.querySelectorAll('button.mantine-Accordion-control[aria-controls][aria-expanded]')].find(node => /^2\\./.test(node.textContent.trim()));
       })()`;
@@ -5766,6 +5793,7 @@ const handleSignal = () => {
 };
 
 async function verifyFullApplication(profileDirectory, appEnvironment) {
+  // The legacy fixture is a per-game deck; the large one is the file deck a repertoire tab trains.
   const practiceGame = 0;
   const largePracticeId = "verify-practice-large-00000000-0000-4000-8000-000000000001";
   const legacyPracticeId = "verify-practice-legacy-00000000-0000-4000-8000-000000000002";
@@ -5903,7 +5931,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const seededLargePractice = await seedNativePracticeDeck(
     practiceDirectory,
     largePracticeId,
-    practiceGame,
+    PRACTICE_FILE_DECK,
     initialPracticePositions,
     100_001,
   );
@@ -6227,7 +6255,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const largeDeckSnapshot = await loadPracticeDeckThroughIpc(
     session,
     largePracticeId,
-    practiceGame,
+    PRACTICE_FILE_DECK,
     "__verifyAppLargeDeckSnapshot",
   );
   const largePositions = practicePositionsFromSnapshot(largeDeckSnapshot.value?.deck);
@@ -6241,7 +6269,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const largeReviewPage = await loadAllPracticeReviews(
     session,
     largePracticeId,
-    practiceGame,
+    PRACTICE_FILE_DECK,
     "__verifyAppLargeReviews",
     largeDeckSnapshot.value?.epoch,
   );
@@ -6411,14 +6439,14 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const writerSnapshot = await loadPracticeDeckThroughIpc(
     session,
     largePracticeId,
-    practiceGame,
+    PRACTICE_FILE_DECK,
     "__verifyAppWriterSnapshot",
   );
   const writerPositions = practicePositionsFromSnapshot(writerSnapshot.value?.deck);
   const writerReviews = await loadAllPracticeReviews(
     session,
     largePracticeId,
-    practiceGame,
+    PRACTICE_FILE_DECK,
     "__verifyAppWriterReviews",
     writerSnapshot.value?.epoch,
   );
@@ -6730,7 +6758,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
         const loaded = await loadPracticeDeckThroughIpc(
           session,
           largePracticeId,
-          practiceGame,
+          PRACTICE_FILE_DECK,
           "__verifyAppExtendedDeckSnapshot",
         );
         return practicePositionsFromSnapshot(loaded.value?.deck)?.length === 12_500;
@@ -6748,7 +6776,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const extendedSnapshot = await loadPracticeDeckThroughIpc(
     session,
     largePracticeId,
-    practiceGame,
+    PRACTICE_FILE_DECK,
     "__verifyAppExtendedDeckSnapshotFinal",
   );
   const extendedPositions = practicePositionsFromSnapshot(extendedSnapshot.value?.deck);
@@ -6764,7 +6792,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const finalLargeSnapshot = await loadPracticeDeckThroughIpc(
     session,
     largePracticeId,
-    practiceGame,
+    PRACTICE_FILE_DECK,
     "__verifyAppFinalLargeSnapshot",
   );
   const finalLegacySnapshot = await loadPracticeDeckThroughIpc(
@@ -6776,7 +6804,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const finalLargeReviews = await loadAllPracticeReviews(
     session,
     largePracticeId,
-    practiceGame,
+    PRACTICE_FILE_DECK,
     "__verifyAppFinalLargeReviews",
     finalLargeSnapshot.value?.epoch,
   );
@@ -6809,10 +6837,9 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   );
   check(
     finalInventory.value?.anomalies?.length === 0 &&
-      finalInventory.value?.decks?.length === 2 &&
-      finalInventory.value.decks.some(
-        ({ fileId, game }) => fileId === largePracticeId && game === practiceGame,
-      ) &&
+      finalInventory.value?.decks?.length === 1 &&
+      finalInventory.value?.fileDecks?.length === 1 &&
+      finalInventory.value.fileDecks[0].fileId === largePracticeId &&
       finalInventory.value.decks.some(
         ({ fileId, game }) => fileId === legacyPracticeId && game === practiceGame,
       ),
@@ -7377,7 +7404,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
     const wrapper = board?.closest('[data-board-surface]');
     const hint = wrapper?.querySelector('[data-board-annotation-hint]');
     const svg = hint?.querySelector(':scope > svg');
-    if (!hint) return { rendered: false, title: null, path: false, width: 0, height: 0, ancestors: [], visible: false };
+    if (!hint) return { rendered: false, label: null, path: false, width: 0, height: 0, ancestors: [], visible: false };
     const box = hint.getBoundingClientRect();
     const ancestors = [];
     let reachedBoardWrapper = false;
@@ -7389,7 +7416,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
       element = element.parentElement;
     }
     return {
-      rendered: true, title: svg?.querySelector('title')?.textContent ?? null,
+      rendered: true, label: svg?.getAttribute('aria-label') ?? null,
       path: Boolean(svg?.querySelector('g path')),
       width: box.width, height: box.height, ancestors,
       visible: reachedBoardWrapper && box.width > 0 && box.height > 0 && ancestors.every((style) =>
@@ -7406,8 +7433,9 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   await nagAssertion("the $8 board hint is rendered with a glyph path", nagE4, () =>
     assertNagHint((hint) => hint.rendered && hint.path),
   );
-  await nagAssertion("the $8 board hint SVG title is □", nagE4, () =>
-    assertNagHint((hint) => hint.title === "□"),
+  // The glyph is named by the SVG's aria-label, which the app's tooltip shows too (a4dddce52).
+  await nagAssertion("the $8 board hint SVG is labelled □", nagE4, () =>
+    assertNagHint((hint) => hint.label === "□"),
   );
   await nagAssertion(
     "the $8 board hint has a visible box and positive opacity through its board ancestors",
@@ -7425,7 +7453,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const nagNc3 = await nagSetup("navigation to 3.Nc3", nagOpened, () => navigateNagMove("Nc3"));
   const nagAnnotated = await nagSetup("Annotate panel ?! click", nagNc3, async () => {
     const tab = await session.execute(`
-      const tab = [...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.trim() === 'Annotate');
+      const tab = [...document.querySelectorAll('[role="tab"]')].find((tab) => ${BOARD_TAB_NAME}(tab) === 'Annotate');
       if (!tab) return false;
       const box = tab.getBoundingClientRect();
       return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
@@ -8707,7 +8735,7 @@ async function verifyGameReport(session) {
       // The default 800x648 window clips the Report tab below its first card.
       await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
       const stripTab = (name) =>
-        `[...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.trim() === ${JSON.stringify(name)})`;
+        `[...document.querySelectorAll('[role="tab"]')].find(tab => ${BOARD_TAB_NAME}(tab) === ${JSON.stringify(name)})`;
       const analysisTab = await reachableStableCoordinates(
         session,
         "the Analysis tab",
@@ -11900,7 +11928,7 @@ async function timedRunPageText(session) {
   return session.execute(`
     const tab = document.querySelector('header [role="tablist"] [role="tab"][aria-selected="true"]');
     // The board's Practice tab (Practice once had a Train sub-tab; the run now opens Practice itself).
-    const practiceTab = [...document.querySelectorAll('[role="tab"]')].find((node) => node.textContent.trim() === 'Practice');
+    const practiceTab = [...document.querySelectorAll('[role="tab"]')].find((node) => ${BOARD_TAB_NAME}(node) === 'Practice');
     const body = (document.body && document.body.innerText ? document.body.innerText : "").replace(/\\s+/g, " ").trim();
     const countdown = body.match(/(\\d+):(\\d{2}) remaining/);
     const summary = body.match(/(\\d+) positions · (\\d+) correct · (\\d+) wrong · (\\d+)% accuracy/);
@@ -13085,7 +13113,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       await waitFor("the Repertoire panel selected", () =>
         session.execute(`
           const tab = [...document.querySelectorAll('#topRight [role="tab"]')]
-            .find((element) => element.textContent.trim() === 'Repertoire');
+            .find((element) => ${BOARD_TAB_NAME}(element) === 'Repertoire');
           return tab?.getAttribute('aria-selected') === 'true';
         `),
       );
@@ -13123,7 +13151,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         timings.returnMs = {};
         const failures = [];
         const repertoireSelected = `[...document.querySelectorAll('#topRight [role="tab"]')]
-          .find((element) => element.textContent.trim() === 'Repertoire')?.getAttribute('aria-selected') === 'true'`;
+          .find((element) => ${BOARD_TAB_NAME}(element) === 'Repertoire')?.getAttribute('aria-selected') === 'true'`;
         const measureReturn = async (label, clickBack) => {
           await session.execute(
             `const state = { loading: false, startedAt: performance.now(), readyMs: null };
@@ -13162,7 +13190,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         const clickStrip = (name) =>
           session.execute(
             `[...document.querySelectorAll('#topRight [role="tab"]')]
-              .find((element) => element.textContent.trim() === arguments[0])?.click();
+              .find((element) => ${BOARD_TAB_NAME}(element) === arguments[0])?.click();
              return true;`,
             [name],
           );
@@ -13180,13 +13208,13 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         await waitFor("the Info panel", () =>
           session.execute(
             `return [...document.querySelectorAll('#topRight [role="tab"]')]
-              .find((element) => element.textContent.trim() === 'Info')?.getAttribute('aria-selected') === 'true';`,
+              .find((element) => ${BOARD_TAB_NAME}(element) === 'Info')?.getAttribute('aria-selected') === 'true';`,
           ),
         );
         await measureReturn(
           "another panel",
           `[...document.querySelectorAll('#topRight [role="tab"]')]
-            .find((element) => element.textContent.trim() === 'Repertoire')?.click();`,
+            .find((element) => ${BOARD_TAB_NAME}(element) === 'Repertoire')?.click();`,
         );
 
         await session.execute(
@@ -13493,7 +13521,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
           throw new Error("RS3 the Repertoire panel edits did not complete");
         await session.execute(`
           const info = [...document.querySelectorAll('[role="tab"]')]
-            .find((element) => element.textContent.trim() === 'Info');
+            .find((element) => ${BOARD_TAB_NAME}(element) === 'Info');
           info?.click();
           return true;
         `);
@@ -13502,7 +13530,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
           async () => {
             const selected = await session.execute(`
               const info = [...document.querySelectorAll('[role="tab"]')]
-                .find((element) => element.textContent.trim() === 'Info');
+                .find((element) => ${BOARD_TAB_NAME}(element) === 'Info');
               return info?.getAttribute('aria-selected') === 'true';
             `);
             return selected && (await totalMoves()) === count - edits;
@@ -14136,7 +14164,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
           `${practiceDeckHash(REPERTOIRE_LISTS_FILE_ID, -1)}-positions.json`,
         );
         const strip = (tab) =>
-          `[...document.querySelectorAll('#topRight [role="tab"]')].find((element) => element.textContent.trim() === '${tab}')`;
+          `[...document.querySelectorAll('#topRight [role="tab"]')].find((element) => ${BOARD_TAB_NAME}(element) === '${tab}')`;
         const showPanel = async (tab) => {
           const point = await reachableStableCoordinates(session, `the ${tab} tab`, strip(tab), []);
           await clickAt(session, point.x, point.y);
@@ -14703,7 +14731,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         const panel = await reachableStableCoordinates(
           session,
           "the Repertoire tab",
-          `[...document.querySelectorAll('#topRight [role="tab"]')].find((tab) => tab.textContent.trim() === 'Repertoire')`,
+          `[...document.querySelectorAll('#topRight [role="tab"]')].find((tab) => ${BOARD_TAB_NAME}(tab) === 'Repertoire')`,
           [],
           { timeoutMs: COMBINE_TIMEOUT_MS },
         );
