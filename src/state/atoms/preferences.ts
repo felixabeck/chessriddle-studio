@@ -128,7 +128,7 @@ export const fontSizeAtom = atomWithStorage(
     createZodStorage(fontScaleSchema, localStorage),
 );
 
-const THEME_VARIANTS = ["default", "dim"] as const;
+export const THEME_VARIANTS = ["default", "dim"] as const;
 export type ThemeVariant = (typeof THEME_VARIANTS)[number];
 
 export function isDimActive(colorScheme: MantineColorScheme, variant: ThemeVariant) {
@@ -155,10 +155,11 @@ export const moveNotationTypeAtom = atomWithStorage<MoveNotationType>(
     "symbols",
     createZodStorage(z.enum(MOVE_NOTATION_TYPES), localStorage),
 );
-export const moveMethodAtom = atomWithStorage<"drag" | "select" | "both">(
+export const MOVE_METHODS = ["drag", "select", "both"] as const;
+export const moveMethodAtom = atomWithStorage<(typeof MOVE_METHODS)[number]>(
     "move-method",
     "both",
-    createZodStorage(z.enum(["drag", "select", "both"]), localStorage),
+    createZodStorage(z.enum(MOVE_METHODS), localStorage),
 );
 export const spellCheckAtom = atomWithStorage<boolean>(
     "spell-check",

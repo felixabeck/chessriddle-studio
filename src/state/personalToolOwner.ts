@@ -14,10 +14,7 @@ export type PersonalToolOwner = { stop: () => void };
  * exit of the turn) aborts every handler still running and unsubscribes, so cleanup never
  * depends on the cancel event arriving.
  */
-export async function servePersonalTools(
-    atoms: Pick<Atoms, "get" | "set">,
-    turnId: string,
-): Promise<PersonalToolOwner> {
+export async function servePersonalTools(atoms: Atoms, turnId: string): Promise<PersonalToolOwner> {
     const running = new Map<string, AbortController>();
     let stopped = false;
     const stopRequest = await tauriSubscriptions.personalToolRequest(({ payload }) => {

@@ -65,10 +65,21 @@ export function createDocumentStorageAtoms(initializeDocument: () => void) {
     };
 }
 
+let preferenceSaveFailureCount = 0;
+
+/**
+ * How many preference writes have failed so far. A write's storage keeps its failure to itself, so
+ * a caller that must know whether one write was stored compares the count before and after it.
+ */
+export function preferenceSaveFailures(): number {
+    return preferenceSaveFailureCount;
+}
+
 export function reportPreferenceStorageFailure(
     operation: "read" | "repair" | "save",
     cause: unknown,
 ) {
+    if (operation === "save") preferenceSaveFailureCount += 1;
     const safeCause = storageErrorCause(cause);
     const message =
         operation === "read"

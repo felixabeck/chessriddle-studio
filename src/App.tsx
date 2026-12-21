@@ -46,7 +46,7 @@ import ThemeVariantSync from "@/styles/ThemeVariantSync";
 import { useConversionProgress } from "@/hooks/useConversionProgress";
 import { useCoachGameChanges } from "@/hooks/useCoachGameChanges";
 import { useLibrarySyncWrites } from "@/hooks/useLibrarySyncWrites";
-import { useLibraryListingCache } from "@/state/libraryListingCache";
+import { type StudioNavigate, useCoachToolHost } from "@/state/coachToolHost";
 import { useDatabaseContentValidation } from "@/hooks/useDatabaseContentValidation";
 import { useDocumentLanguage } from "@/hooks/useDocumentLanguage";
 import { routeTree } from "./routeTree.gen";
@@ -63,6 +63,10 @@ const router = createRouter({
   defaultErrorComponent: ErrorComponent,
   context: {},
 });
+
+/** The router's navigation for the Coach's tools, which name a route of the app by its path. */
+const navigateRouter: StudioNavigate = (target) =>
+  router.navigate(target as Parameters<typeof router.navigate>[0]);
 
 declare module "@tanstack/react-router" {
   interface Register {
@@ -263,7 +267,7 @@ export default function App() {
   useDocumentLanguage();
   useConversionProgress();
   useLibrarySyncWrites();
-  useLibraryListingCache();
+  useCoachToolHost(navigateRouter);
   useCoachGameChanges();
   useDatabaseContentValidation();
 

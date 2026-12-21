@@ -91,10 +91,11 @@ export const practiceCoachFeedbackAlwaysAtom = atomWithStorage<boolean>(
     createZodStorage(z.boolean(), localStorage),
 );
 
-export const practiceGradingAtom = atomWithStorage<"auto" | "manual">(
+export const PRACTICE_GRADINGS = ["auto", "manual"] as const;
+export const practiceGradingAtom = atomWithStorage<(typeof PRACTICE_GRADINGS)[number]>(
     "practice-grading",
     "auto",
-    createZodStorage(z.enum(["auto", "manual"]), localStorage),
+    createZodStorage(z.enum(PRACTICE_GRADINGS), localStorage),
 );
 
 export const PRACTICE_NEW_PER_SESSION = { min: 0, max: 100, default: 10 } as const;
@@ -225,13 +226,18 @@ export type PracticeFolderRequest = {
     folder: string;
 };
 
+/** The Coach starts a file's practice as the Start button does (d-20261220-20). */
+export type PracticeWholeRequest = { whole: true };
+
 /**
- * "Train this part" from the Repertoire panel (the focus it set) or "Train" on a folder (its card
- * positions), for the Practice panel to start those due and new cards once its deck is ready.
- * One-shot, kept for the tab, never persisted.
+ * "Train this part" from the Repertoire panel (the focus it set), "Train" on a folder (its card
+ * positions) or the Coach's start of the whole file, for the Practice panel to start those due and
+ * new cards once its deck is ready. One-shot, kept for the tab, never persisted.
  */
 export const practiceStartRequestFamily = tabAtomFamily((_tab: string) =>
-    atom<import("./boardPanels").NotationFocus | PracticeFolderRequest | null>(null),
+    atom<
+        import("./boardPanels").NotationFocus | PracticeFolderRequest | PracticeWholeRequest | null
+    >(null),
 );
 
 export type PracticeRunRequest = {

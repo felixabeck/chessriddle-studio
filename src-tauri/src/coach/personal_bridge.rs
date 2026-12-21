@@ -123,6 +123,16 @@ pub(crate) enum PersonalToolCall {
     /// turn itself, never by the model.
     #[serde(rename_all = "camelCase")]
     RepertoireLinks { codes: Vec<String> },
+    /// Shows something in Studio (`d-20261220-20`).
+    #[serde(rename_all = "camelCase")]
+    OpenInStudio {
+        target: super::studio_tools::StudioTarget,
+    },
+    /// Reads Studio's settings, or changes one (`d-20261220-20`).
+    #[serde(rename_all = "camelCase")]
+    StudioSettings {
+        request: super::studio_tools::StudioSettingsRequest,
+    },
     /// Creates a repertoire file in the Library's root (`d-20261220-20`). Native code built and
     /// checked its chapters; `pgn` is the whole file.
     #[serde(rename_all = "camelCase")]
@@ -166,6 +176,14 @@ pub(crate) enum PersonalToolErrorCode {
     NameTaken,
     /// The window started the work but could not confirm it.
     Unconfirmed,
+    /// What `open_in_studio` names is not there.
+    UnknownTarget,
+    /// The setting cannot be read or changed here.
+    SettingUnavailable,
+    /// The value is not one of the setting's allowed values.
+    InvalidValue,
+    /// The setting could not be stored.
+    NotStored,
 }
 
 /// The renderer's answer to one call.
@@ -585,11 +603,11 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     ]
 }
 
-fn error_code_result(code: PersonalToolErrorCode) -> String {
+pub(crate) fn error_code_result(code: PersonalToolErrorCode) -> String {
     match code {
         PersonalToolErrorCode::Unavailable => coded_error_result(
             "unavailable",
-            "Studio could not read this part of the player's files.",
+            "Studio could not do this now: the part was not readable or no Studio window answered.",
         ),
         PersonalToolErrorCode::NotIndexed => coded_error_result(
             "notIndexed",
@@ -624,6 +642,23 @@ fn error_code_result(code: PersonalToolErrorCode) -> String {
         PersonalToolErrorCode::Unconfirmed => coded_error_result(
             "unconfirmed",
             "Studio started this but could not confirm it. Look it up before trying again.",
+        ),
+        PersonalToolErrorCode::UnknownTarget => coded_error_result(
+            "unknownTarget",
+            "Studio has nothing of this name open or in the Library; nothing was opened.",
+        ),
+        PersonalToolErrorCode::SettingUnavailable => coded_error_result(
+            "settingUnavailable",
+            "This setting cannot be read or changed here; nothing was changed.",
+        ),
+        PersonalToolErrorCode::InvalidValue => coded_error_result(
+            "invalidValue",
+            "That value is not one of the setting's allowed values; read the settings first. \
+             Nothing was changed.",
+        ),
+        PersonalToolErrorCode::NotStored => coded_error_result(
+            "notStored",
+            "The setting could not be stored; nothing was changed.",
         ),
     }
 }
@@ -833,6 +868,9 @@ fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
         }
         PersonalToolCall::CreateRepertoire { .. } => {
             PersonalActivity::with_text(PersonalActivitySource::WritingRepertoire, None)
+        }
+        PersonalToolCall::OpenInStudio { .. } | PersonalToolCall::StudioSettings { .. } => {
+            PersonalActivity::with_text(PersonalActivitySource::Studio, None)
         }
     }
 }

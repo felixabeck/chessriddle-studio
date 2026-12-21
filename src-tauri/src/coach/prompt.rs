@@ -200,6 +200,10 @@ chapters at the end of the file; nothing that is there is moved or removed. Comm
 variations of a chapter go through `write_game_comments`, its title through \
 `write_game_details`, both with `<alias>:<chapter>` as the game. When the player wants a new \
 repertoire, `create_repertoire` makes the file; it cannot be undone from here.
+- Studio itself: `open_in_studio` shows a page, a game at a move, a repertoire file or chapter, a \
+repertoire's practice, or a trainer, when the player asks for it or agrees; it opens in its own \
+tab and replaces nothing. `studio_settings` reads the display, board, sound, notation, practice \
+and puzzle settings, and changes one when the player asks; say the old and the new value.
 - The player's own notebook entries and training materials belong to the player. When the player \
 asks you to save something, save it directly: a principle, a lesson or a note with `write_note` \
 (a lesson may take a position as a FEN or from a named game move, a legal line, a free-text source \
@@ -1263,6 +1267,25 @@ mod tests {
         // The Assistant has no game links.
         assert!(!ASSISTANT_SYSTEM_PROMPT.contains("[[rep:"));
         assert!(!ASSISTANT_SYSTEM_PROMPT.contains("[[game:"));
+    }
+
+    #[test]
+    fn personal_instructions_name_the_studio_tools_in_every_turn() {
+        // d-20261220-20: the Coach shows Studio's places and changes a setting when asked.
+        for prompt in [
+            personal_system_prompt(false, None),
+            personal_system_prompt(true, None),
+            personal_system_prompt(true, Some(PersonalWork::Debrief)),
+        ] {
+            for sentence in [
+                "`open_in_studio` shows a page",
+                "`studio_settings` reads the display",
+                "it opens in its own tab and replaces nothing.",
+                "changes one when the player asks; say the old and the new value.",
+            ] {
+                assert!(prompt.contains(sentence), "missing: {sentence}");
+            }
+        }
     }
 
     #[test]

@@ -408,16 +408,13 @@ export async function openReviewedGame(
     }
     if (deps.signal?.aborted) return { status: "cancelled" };
 
-    if (target.landingFen !== undefined && landing) {
-        const openTab = origin ? openTabOf(deps.store, origin) : null;
-        if (openTab) {
-            const root = currentTreeRootOf(openTab);
-            if (root) {
-                const path = locateLanding(root, landing.path, landing.boardState);
-                if (!path) return { status: "positionMissing" };
-                landing = { path, boardState: landing.boardState };
-            }
-        }
+    if (target.landingFen !== undefined && landing && origin) {
+        const { path: hint, boardState } = landing;
+        const path = locateInOpenTab(deps.store, origin, (root) =>
+            locateLanding(root, hint, boardState),
+        );
+        if (path === null) return { status: "positionMissing" };
+        if (path) landing = { path, boardState };
     }
 
     return activateOrOpenTab({
@@ -483,6 +480,21 @@ export async function activateOrOpenTab(params: {
             ? { status: "failed", error, tabOpened: true }
             : { status: "failed", error };
     }
+}
+
+/**
+ * Where `locate` finds a landing in the current tree of the open tab that holds `origin`:
+ * `undefined` when no such tab is open or its tree cannot be read (the usual landing toast handles
+ * it), `null` when its tree no longer has the position.
+ */
+export function locateInOpenTab(
+    store: OpenReviewedGameDeps["store"],
+    origin: GameOrigin,
+    locate: (root: TreeNode) => number[] | null,
+): number[] | null | undefined {
+    const openTab = openTabOf(store, origin);
+    const root = openTab ? currentTreeRootOf(openTab) : null;
+    return root ? locate(root) : undefined;
 }
 
 /** The open tab, not one that is closing, whose game has `origin`. */

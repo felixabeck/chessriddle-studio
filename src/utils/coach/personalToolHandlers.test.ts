@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     trainable: vi.fn(),
     createFile: vi.fn(),
     reconcileWorkspaceListing: vi.fn(),
+    openFile: vi.fn(),
 }));
 
 vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
@@ -60,6 +61,7 @@ vi.mock("@/utils/files", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     createFile: mocks.createFile,
 }));
+vi.mock("@/utils/openFile", () => ({ openFile: mocks.openFile }));
 vi.mock("@/utils/db", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     getDatabases: mocks.getDatabases,
@@ -67,7 +69,7 @@ vi.mock("@/utils/db", async (importOriginal) => ({
 
 const { answerPersonalTool, buildCoachOverview, coachRepertoireFiles, MAX_OVERVIEW_BYTES } =
     await import("./personalToolHandlers");
-const { libraryListingCacheAtom } = await import("@/state/libraryListingCache");
+const { coachToolHostAtom } = await import("@/state/coachToolHost");
 const { Result } = await import("@badrap/result");
 const { fittingLinks, MAX_TOOL_ANSWER_BYTES } = await import("./personalToolAnswer");
 
@@ -1120,6 +1122,56 @@ describe("the Coach's repertoire files", () => {
         expect(await coachRepertoireFiles(workspace)).toHaveLength(64);
     });
 
+    test("open_in_studio finds the repertoire file by its key; an unreadable repertoire is unavailable", async () => {
+        const store = createStore();
+        store.set(fileWorkspaceAtom, workspace);
+        store.set(coachToolHostAtom, {
+            listingCache: { cache: new Map(), mutate: vi.fn() } as never,
+            navigate: vi.fn(async () => undefined),
+        });
+        const listed = { name: "Caro", handle: { id: { id: "caro" }, kind: "fileWorkspace" } };
+        const read = snapshot([chapter(0, ["e4", "c6"])]);
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...read,
+            files: [{ ...read.files[0], file: { ...listed, numGames: 1 } as never }],
+        });
+        mocks.openFile.mockResolvedValue("t1");
+        // The same file as native code names it: an equal handle, not the same object.
+        const ask = (id: string) =>
+            answerPersonalTool(
+                store,
+                {
+                    kind: "openInStudio",
+                    target: {
+                        kind: "repertoireFile",
+                        file: {
+                            id: { id },
+                            kind: "fileWorkspace",
+                        } as unknown as FileWorkspaceHandle,
+                    },
+                },
+                new AbortController().signal,
+            );
+        expect(await ask("caro")).toMatchObject({ kind: "ok" });
+        expect(mocks.openFile).toHaveBeenCalledWith(
+            expect.objectContaining({ name: "Caro" }),
+            expect.any(Function),
+            expect.objectContaining({ store }),
+        );
+        expect(await ask("other")).toEqual({ kind: "error", code: "unknownTarget" });
+        mocks.readRepertoireIndex.mockReturnValue(null);
+        expect(await ask("caro")).toEqual({ kind: "error", code: "unavailable" });
+        expect(mocks.openFile).toHaveBeenCalledTimes(1);
+        // The settings go through the same window.
+        expect(
+            await answerPersonalTool(
+                store,
+                { kind: "studioSettings", request: { action: "read" } },
+                new AbortController().signal,
+            ),
+        ).toMatchObject({ kind: "ok" });
+    });
+
     test("a new repertoire is created in the Library's root; a taken name creates nothing", async () => {
         const store = createStore();
         store.set(fileWorkspaceAtom, workspace);
@@ -1135,7 +1187,7 @@ describe("the Coach's repertoire files", () => {
         expect(mocks.createFile).not.toHaveBeenCalled();
 
         const listingCache = { cache: new Map(), mutate: vi.fn() } as never;
-        store.set(libraryListingCacheAtom, listingCache);
+        store.set(coachToolHostAtom, { listingCache, navigate: vi.fn() });
         mocks.reconcileWorkspaceListing.mockResolvedValue(undefined);
         mocks.createFile.mockResolvedValueOnce(Result.ok({ name: "Caro-Kann" }));
         expect(await ask()).toEqual({ kind: "ok", text: "Caro-Kann" });

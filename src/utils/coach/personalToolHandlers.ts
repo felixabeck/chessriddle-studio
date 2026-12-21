@@ -10,9 +10,12 @@ import type {
 import { getCardStatus, getStats, inScopeCards } from "@/components/files/opening";
 import { normalizeError, warnSafely } from "@/platform/errors";
 import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
-import { libraryListingCacheAtom } from "@/state/libraryListingCache";
+import { coachToolHostAtom } from "@/state/coachToolHost";
 import { createFile } from "@/utils/files";
 import { reconcileWorkspaceListing } from "@/utils/workspaceListing";
+import { openInStudio, studioSettings } from "@/utils/coach/studioTools";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import type { FileMetadata } from "@/components/files/file";
 import type { Atoms } from "@/state/aiTurnController";
 import { isLookupOn, lookupSourceOf } from "@/state/coachLookup";
 import {
@@ -51,6 +54,7 @@ import {
     repertoirePlaceOf,
 } from "@/utils/coach/repertoireLinks";
 import { answerReviewTool } from "@/utils/coach/reviewRequestTools";
+import { isCancelledError } from "@/utils/coach/sourceListing";
 import { getDatabases } from "@/utils/db";
 import { formatNumberedLine } from "@/utils/format";
 import {
@@ -348,7 +352,7 @@ async function createRepertoire(
     workspace: FileWorkspaceHandle | null,
     request: Extract<PersonalToolCall, { kind: "createRepertoire" }>,
 ): Promise<PersonalToolOutcome> {
-    const listingCache = atoms.get(libraryListingCacheAtom);
+    const listingCache = atoms.get(coachToolHostAtom)?.listingCache;
     if (!workspace || !listingCache) return error("unavailable");
     const created = await createFile({
         filename: request.name,
@@ -374,6 +378,19 @@ async function createRepertoire(
         ),
     );
     return ok(created.value.name);
+}
+
+/** A repertoire file of the Library by its handle, as the turn named it. */
+async function repertoireFileOf(
+    workspace: FileWorkspaceHandle | null,
+    handle: FileWorkspaceHandle,
+): Promise<FileMetadata | null> {
+    if (workspace === null) return null;
+    const key = fileWorkspaceKey(handle);
+    const snapshot = await repertoireSnapshot(workspace);
+    // An unreadable repertoire is not a missing file: the answer is then `unavailable`.
+    if (!snapshot || unreadable(snapshot)) throw new Error("the repertoire could not be read");
+    return snapshot.files.find((file) => fileWorkspaceKey(file.file.handle) === key)?.file ?? null;
 }
 
 /** The answer when the repertoire has nothing to read: unreadable, or no files at all. */
@@ -670,7 +687,7 @@ async function practiceResults(
  * (the turn ended or native code cancelled the call).
  */
 export async function answerPersonalTool(
-    atoms: Pick<Atoms, "get" | "set">,
+    atoms: Atoms,
     request: PersonalToolCall,
     signal: AbortSignal,
     deadlineMs = TOOL_DEADLINE_MS,
@@ -702,11 +719,20 @@ export async function answerPersonalTool(
                     return await answerReviewTool(atoms, request, controller.signal);
                 case "createRepertoire":
                     return await createRepertoire(atoms, workspace, request);
+                case "openInStudio":
+                    return await openInStudio(atoms, request.target, controller.signal, (handle) =>
+                        repertoireFileOf(workspace, handle),
+                    );
+                case "studioSettings":
+                    return studioSettings(atoms, request.request, controller.signal);
             }
         } catch (cause) {
-            return normalizeError(cause).backendCategory === "not-indexed"
-                ? error("notIndexed")
-                : error("unavailable");
+            // A handler stopped by the deadline or the turn: no failure to report.
+            if (controller.signal.aborted || isCancelledError(cause)) return error("tooSlow");
+            const failure = normalizeError(cause);
+            if (failure.backendCategory === "not-indexed") return error("notIndexed");
+            warnSafely(`personal Coach: ${request.kind} failed: ${failure.message}`);
+            return error("unavailable");
         }
     })();
     try {

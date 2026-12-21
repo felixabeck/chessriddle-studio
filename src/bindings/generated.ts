@@ -5443,6 +5443,10 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "writingRepertoire" | 
 /**
+ * The Coach opens something in Studio or reads or changes its settings.
+ */
+"studio" | 
+/**
  * The Coach looks through the player's reviewed games (`find_games`, step 4b).
  */
 "findingGames" | 
@@ -5749,6 +5753,14 @@ export type PersonalToolCall =
  */
 { kind: "repertoireLinks"; codes: string[] } | 
 /**
+ * Shows something in Studio (`d-20261220-20`).
+ */
+{ kind: "openInStudio"; target: StudioTarget } | 
+/**
+ * Reads Studio's settings, or changes one (`d-20261220-20`).
+ */
+{ kind: "studioSettings"; request: StudioSettingsRequest } | 
+/**
  * Creates a repertoire file in the Library's root (`d-20261220-20`). Native code built and
  * checked its chapters; `pgn` is the whole file.
  */
@@ -5768,7 +5780,23 @@ export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | 
 /**
  * The window started the work but could not confirm it.
  */
-"unconfirmed"
+"unconfirmed" | 
+/**
+ * What `open_in_studio` names is not there.
+ */
+"unknownTarget" | 
+/**
+ * The setting cannot be read or changed here.
+ */
+"settingUnavailable" | 
+/**
+ * The value is not one of the setting's allowed values.
+ */
+"invalidValue" | 
+/**
+ * The setting could not be stored.
+ */
+"notStored"
 /**
  * The renderer's answer to one call.
  */
@@ -6820,6 +6848,47 @@ export type StartupPathOwners = { retainedIds: PathRef[]; trustedFamilies: PathO
  * Outcome for one requested photo id in a [`read_photos`] batch.
  */
 export type StoredPhotoRead = { status: "ok"; dataUrl: string } | { status: "missing" } | { status: "unreadable" }
+/**
+ * A page of Studio.
+ */
+export type StudioPage = "library" | "databases" | "coachGames" | "coachProfile" | "coachNotebook" | "coachTraining" | "settings" | "engines" | "accounts" | "guide"
+/**
+ * The settings the Coach reads and changes; anything else is not one of them (connections,
+ * keys, write and look-up switches, folders, accounts, engines, telemetry, the puzzle theme).
+ */
+export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardImage" | "boardWoodTexture" | "boardBorder" | "showCoordinates" | "boardAnimationSpeed" | "themeVariant" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "practiceCoachFeedbackAlways" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | "jumpToNextPuzzle" | "trackPuzzleTime"
+/**
+ * What `studio_settings` asks the window.
+ */
+export type StudioSettingsRequest = { action: "read" } | 
+/**
+ * `value` as text; the window checks it against the setting's allowed values.
+ */
+{ action: "set"; key: StudioSettingKey; value: string }
+/**
+ * What `open_in_studio` shows.
+ */
+export type StudioTarget = { kind: "page"; page: StudioPage } | 
+/**
+ * A database game; `fen`, when given, is the position of its main line to land on.
+ */
+{ kind: "game"; database: DatabaseHandle; gameId: number; fen?: string | null } | 
+/**
+ * A repertoire file's tree.
+ */
+{ kind: "repertoireFile"; file: FileWorkspaceHandle } | 
+/**
+ * One chapter of a repertoire file, counted from 0.
+ */
+{ kind: "chapter"; file: FileWorkspaceHandle; gameNumber: number } | 
+/**
+ * The file's tree with its practice started.
+ */
+{ kind: "practice"; file: FileWorkspaceHandle } | { kind: "trainer"; trainer: StudioTrainer }
+/**
+ * A trainer, opened as a board tab of its kind.
+ */
+export type StudioTrainer = "puzzles" | "offlinePuzzles" | "lessons" | "endgames" | "coordinates" | "play"
 /**
  * Which tasks a delete removes.
  */

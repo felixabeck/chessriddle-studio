@@ -54,7 +54,7 @@ enum Answer {
 }
 
 /// One plain game in memory; a commit installs the prepared moves under the stamp check.
-struct MemoryGames {
+pub(super) struct MemoryGames {
     database: DatabaseHandle,
     moves: Mutex<Vec<u8>>,
     commit: Mutex<Answer>,
@@ -84,7 +84,7 @@ struct MemoryGames {
 }
 
 impl MemoryGames {
-    fn new(moves: Vec<u8>) -> Arc<Self> {
+    pub(super) fn new(moves: Vec<u8>) -> Arc<Self> {
         Arc::new(Self {
             database: database(),
             moves: Mutex::new(moves),
@@ -356,7 +356,7 @@ impl CoachGameStore for MemoryGames {
     }
 }
 
-fn database() -> DatabaseHandle {
+pub(super) fn database() -> DatabaseHandle {
     DatabaseHandle::new(PathRef {
         id: "db-handle".into(),
     })
@@ -375,7 +375,7 @@ fn e4_e5() -> Vec<u8> {
 }
 
 /// Main-line moves in SAN as a stored move stream.
-fn encoded(line: &[&str]) -> Vec<u8> {
+pub(super) fn encoded(line: &[&str]) -> Vec<u8> {
     let mut position = Chess::default();
     let mut moves = Vec::new();
     for san in line {

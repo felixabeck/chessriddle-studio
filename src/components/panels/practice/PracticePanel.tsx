@@ -47,6 +47,7 @@ import {
   timedRunAtom,
   type NotationFocus,
   type PracticeFolderRequest,
+  type PracticeWholeRequest,
 } from "@/state/atoms";
 import { practiceColorOf } from "@/state/repertoireDocument";
 import { selectStripTab } from "@/state/stripTab";
@@ -264,13 +265,13 @@ function PracticePanel() {
   }, [setDeck]);
   if (rereadingAtMount.current && deck.status !== "write-blocked") rereadingAtMount.current = false;
 
-  // "Train this part" or "Train" on a folder from the Repertoire panel: taken over at once, started
-  // when the deck is ready and synced and the board still shows that part or document; dropped
-  // otherwise (never persisted).
+  // "Train this part" or "Train" on a folder from the Repertoire panel, or the Coach's start of the
+  // whole file: taken over at once, started when the deck is ready and synced and the board still
+  // shows that part or document; dropped otherwise (never persisted).
   const [startRequest, setStartRequest] = useAtom(useTabAtom(practiceStartRequestFamily));
-  const [pendingStart, setPendingStart] = useState<NotationFocus | PracticeFolderRequest | null>(
-    null,
-  );
+  const [pendingStart, setPendingStart] = useState<
+    NotationFocus | PracticeFolderRequest | PracticeWholeRequest | null
+  >(null);
   useEffect(() => {
     if (startRequest === null) return;
     setPendingStart(startRequest);
@@ -280,13 +281,16 @@ function PracticePanel() {
   const documentId = useStore(store, (s) => s.documentId);
   useEffect(() => {
     if (pendingStart === null) return;
+    const whole = "whole" in pendingStart;
     const folder = "folder" in pendingStart;
-    // Both requests are read against the board as it is when Practice starts: a folder's cards
+    // Every request is read against the board as it is when Practice starts: a folder's cards
     // come from the tree, colour and Start of then (an edit, a reload or another colour can not
-    // leave stale cards), a part's while the board still shows that part.
+    // leave stale cards), a part's while the board still shows that part, the whole file's from
+    // the tab's own deck.
     const stillShown =
-      documentId === pendingStart.documentId &&
-      (folder || (sameFocus(focus, pendingStart) && focusPath.length > 0));
+      whole ||
+      (documentId === pendingStart.documentId &&
+        (folder || (sameFocus(focus, pendingStart) && focusPath.length > 0)));
     const unwritable =
       deck.status === "read-failed" ||
       (deck.status === "write-blocked" && !rereadingAtMount.current);
@@ -296,6 +300,11 @@ function PracticePanel() {
     }
     if (deck.status !== "ready" || !syncedWithTreeAndScope || deckTreeNotReady) return;
     setPendingStart(null);
+    if (whole) {
+      // The whole file's due and new cards, as Start takes them with no part in focus.
+      startPractice(tabKeys, false);
+      return;
+    }
     let keys: ReadonlySet<string>;
     if (folder) {
       // The listed position must still be in the tree, every move of it.
@@ -321,6 +330,7 @@ function PracticePanel() {
     root,
     practiceColor,
     practiceStart,
+    tabKeys,
   ]);
 
   const [now, setNow] = useState(() => Date.now());

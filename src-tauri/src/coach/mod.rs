@@ -76,6 +76,9 @@ pub(crate) mod scoresheet_photo_sweep;
 pub(crate) mod sqlite_store;
 pub(crate) mod sse;
 pub(crate) mod stats;
+pub(crate) mod studio_tools;
+#[cfg(test)]
+mod studio_tools_tests;
 #[cfg(test)]
 pub(crate) mod test_server;
 pub(crate) mod tools;

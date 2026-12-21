@@ -333,6 +333,46 @@ test("a folder's Train starts the cards of the folder's lines once the deck is r
   expectOpenGameCard();
 });
 
+test("the Coach's start of a file's practice starts its due and new cards once the deck is ready", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  await act(async () => atoms.set(practiceStartRequestFamily(owner.value), { whole: true }));
+  expect(atoms.get(practiceStartRequestFamily(owner.value))).toBeNull();
+  expect(phase()).toBe("idle");
+  await act(async () => load.resolve(deckResponse(cards())));
+  await vi.waitFor(() => expect(phase()).not.toBe("idle"));
+  // Both lines' cards, 1. e4 e5's and 1. d4 d5 2. c4's, not one part.
+  const all = cards().map((card) => getBoardState(card.fen));
+  expect(all).toHaveLength(2);
+  expect(
+    [...atoms.get(practiceSessionStatsFamily(owner.value)).remainingPositionKeys].sort(),
+  ).toEqual([...all].sort());
+});
+
+test("the Coach's start of a file's practice is dropped when the deck's write is blocked, also after a re-read", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  await act(async () => atoms.set(practiceStartRequestFamily(owner.value), { whole: true }));
+  mocks.native.syncPracticePositions.mockRejectedValue(new Error("disk full"));
+  await act(async () => load.resolve(deckResponse(cards().slice(1))));
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("write-blocked"), {
+    timeout: 3000,
+  });
+  // A re-read deck is ready again: the dropped start does not come back.
+  mocks.native.syncPracticePositions.mockImplementation(
+    async (_file, _game, _generation, revision) => revision + 1,
+  );
+  mocks.native.loadPracticeDeck.mockImplementation(async () => deckResponse(cards()));
+  await act(async () => {
+    await atoms.set(deckAtom(), { type: "retry" });
+  });
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("ready"));
+  await flush();
+  expect(phase()).toBe("idle");
+});
+
 test("a folder's Train is dropped after the document changed or its position left the tree", async () => {
   for (const spoil of ["document", "deleted", "deeper", "other-folder"] as const) {
     const load = deferred<unknown>();

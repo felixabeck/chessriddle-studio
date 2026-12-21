@@ -58,6 +58,7 @@ use super::{
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
     scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
+    studio_tools::{self, StudioTools},
     tools::{self, ToolActivity, ToolSource},
     training_options::{self, TrainingOptionsTool},
     training_write_tools::{self, TrainingWriteTools},
@@ -369,6 +370,8 @@ pub(crate) enum PersonalActivitySource {
     GameDetails,
     /// The Coach adds lines or chapters to the player's repertoire files, or creates one.
     WritingRepertoire,
+    /// The Coach opens something in Studio or reads or changes its settings.
+    Studio,
     /// The Coach looks through the player's reviewed games (`find_games`, step 4b).
     FindingGames,
     /// The Coach reads one of the player's games (`read_game`); the text names its players.
@@ -1454,6 +1457,8 @@ struct PersonalExecutor<'a, 'b> {
     databases: DatabaseTools<'a>,
     /// The repertoire, preparation and practice tools the window serves (step 18, G).
     bridge: BridgeTools<'a>,
+    /// `open_in_studio` and `studio_settings`, in every personal turn (`d-20261220-20`).
+    studio: StudioTools<'a>,
     /// `practice_sessions`, `training_overview` and `account_puzzle`, in every personal turn
     /// (f-20261212-03).
     practice: PracticeSessionTools,
@@ -1505,6 +1510,9 @@ impl PersonalExecutor<'_, '_> {
             return result;
         }
         if let Some(result) = self.bridge.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.studio.execute(call, on_activity).await {
             return result;
         }
         if let Some(result) = self.practice.execute(call, on_activity).await {
@@ -1887,6 +1895,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     tool_list.extend(picture_lessons::tool_specs());
     tool_list.extend(personal_databases::tool_specs());
     tool_list.extend(personal_bridge::tool_specs());
+    tool_list.extend(studio_tools::tool_specs());
     tool_list.extend(practice_sessions::tool_specs());
     tool_list.extend(training_options::tool_specs());
     if board.is_some() {
@@ -1983,6 +1992,17 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         databases: DatabaseTools::new(&lookup, context.lookup_access.clone(), cancellation.clone())
             .with_resolved_games(resolved_games.clone()),
         bridge: BridgeTools::new(&lookup, context.tool_bridge.clone(), cancellation.clone()),
+        studio: StudioTools {
+            list: &lookup,
+            sources: &request.review_sources,
+            review_cache: Arc::clone(review_cache),
+            rules_version: request.rules_version,
+            turn_id: turn_id.to_owned(),
+            repertoire_files: &request.repertoire_files,
+            store: context.game_store.clone(),
+            bridge: context.tool_bridge.clone(),
+            cancellation: cancellation.clone(),
+        },
         practice: PracticeSessionTools::new(
             context.practice_sessions.clone(),
             context.chessriddle.clone(),
@@ -2231,6 +2251,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::GameComment
                 | PersonalActivitySource::GameDetails
                 | PersonalActivitySource::WritingRepertoire
+                | PersonalActivitySource::Studio
                 | PersonalActivitySource::FindingGames
                 | PersonalActivitySource::ReadingGame
                 | PersonalActivitySource::SearchingMaterials
@@ -9942,6 +9963,56 @@ pub(crate) mod tests {
             text: text.into(),
             ..Round::default()
         })
+    }
+
+    /// d-20261220-20: a turn offers the Studio tools and runs a call through its window.
+    #[tokio::test]
+    async fn a_turn_offers_the_studio_tools_and_asks_its_window() {
+        use crate::coach::personal_bridge::{
+            tests::FakeBridge, PersonalToolCall, PersonalToolOutcome,
+        };
+        use crate::coach::studio_tools::{
+            StudioPage, StudioTarget, OPEN_IN_STUDIO, STUDIO_SETTINGS,
+        };
+        let mut talk = Talk::new();
+        let fake = Arc::new(FakeBridge {
+            answer: Ok(PersonalToolOutcome::Ok {
+                text: "STUDIO-SHOWN".into(),
+            }),
+            asked: Mutex::default(),
+        });
+        talk.tool_bridge = Some(fake.clone());
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "o1".into(),
+                    name: OPEN_IN_STUDIO.into(),
+                    arguments: json!({ "page": "library" }).to_string(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            }),
+            answer("The Library is open."),
+        ]);
+        let outcome = talk
+            .turn(&backend, &page_request("Open my Library."), None)
+            .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        let tools_seen = backend.seen_tools.lock().unwrap()[0].clone();
+        assert!(tools_seen.contains(&OPEN_IN_STUDIO) && tools_seen.contains(&STUDIO_SETTINGS));
+        assert_eq!(
+            *fake.asked.lock().unwrap(),
+            [PersonalToolCall::OpenInStudio {
+                target: StudioTarget::Page {
+                    page: StudioPage::Library
+                }
+            }]
+        );
+        let seen = backend.seen_messages.lock().unwrap().clone();
+        assert!(seen[1].iter().any(|message| matches!(
+            message,
+            Message::ToolResult { content, .. } if content.contains("STUDIO-SHOWN")
+        )));
     }
 
     fn page_request(question: &str) -> PersonalTurnRequest {
