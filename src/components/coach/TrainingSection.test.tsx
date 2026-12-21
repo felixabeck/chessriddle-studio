@@ -744,12 +744,6 @@ describe("TrainingSection", () => {
     await act(async () => {
       setInputValue(hoursInput, "5");
     });
-    const ratingBand = container.querySelector(
-      '[data-testid="training-setup-rating-1500to2000"]',
-    ) as HTMLInputElement;
-    await act(async () => {
-      ratingBand.click();
-    });
 
     const buildBtn = container.querySelector(
       '[data-testid="training-setup-use-template"]',
@@ -785,7 +779,7 @@ describe("TrainingSection", () => {
     const sent = mocks.notebookSaveTrainingPlan.mock.calls[0][0];
     expect(sent.areas[0].name).toBe("Classical games");
     expect(sent.areas.map((a: { weeklyTargetMinutes: number }) => a.weeklyTargetMinutes)).toEqual([
-      75, 75, 105, 45,
+      90, 90, 60, 60,
     ]);
     expect(sent.weeklyQuestions).toHaveLength(3);
     expect(sent.monthlyQuestions).toHaveLength(3);

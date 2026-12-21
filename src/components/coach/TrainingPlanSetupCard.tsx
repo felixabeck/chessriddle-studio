@@ -1,15 +1,4 @@
-import {
-  Alert,
-  Anchor,
-  Button,
-  Card,
-  Group,
-  Radio,
-  Stack,
-  Text,
-  TextInput,
-  Title,
-} from "@mantine/core";
+import { Alert, Anchor, Button, Card, Group, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue, useStore } from "jotai";
 import { AlertCircle } from "lucide-react";
@@ -21,13 +10,9 @@ import { startPersonalCoachWork } from "@/state/dockMode";
 import { personalRunningTurnAtom } from "@/state/personalCoach";
 import {
   buildStartingPlanSuggestion,
-  isValidSuggestionHours,
   type StartingPlanSuggestion,
-  TRAINING_RATING_BANDS,
   TRAINING_SUGGESTION_MAX_HOURS,
   TRAINING_SUGGESTION_MIN_HOURS,
-  type TrainingRatingBand,
-  trainingRatingBandLabel,
 } from "@/utils/coach/training";
 import classes from "./CoachPage.module.css";
 import { formatTrainingErrorMessage } from "./trainingErrors";
@@ -78,30 +63,34 @@ export function TrainingPlanSetupCard({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const coachUsable = useAtomValue(assistantAvailableAtom);
-  const [step, setStep] = useState<"choice" | "template">("choice");
+  const [step, setStep] = useState<"choice" | "hours">("choice");
   const [hoursText, setHoursText] = useState("5");
   const [hoursError, setHoursError] = useState<string | null>(null);
-  // No band is chosen in advance: a wrong default would split the week silently.
-  const [ratingBand, setRatingBand] = useState<TrainingRatingBand | null>(null);
-  const [ratingError, setRatingError] = useState<string | null>(null);
 
   const handleBuildSuggestion = () => {
     const trimmed = hoursText.trim();
-    const hours = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
-    // Both errors show at once, so one click names everything that is missing.
-    setHoursError(
-      isValidSuggestionHours(hours)
-        ? null
-        : t("Coach.Training.Setup.HoursError", {
-            min: TRAINING_SUGGESTION_MIN_HOURS,
-            max: TRAINING_SUGGESTION_MAX_HOURS,
-          }),
-    );
-    setRatingError(ratingBand ? null : t("Coach.Training.Setup.RatingError"));
-    const suggestion = ratingBand ? buildStartingPlanSuggestion(hours, ratingBand, t) : null;
-    if (suggestion) {
-      onSuggestionReady(suggestion);
+    if (!/^\d+$/.test(trimmed)) {
+      setHoursError(
+        t("Coach.Training.Setup.HoursError", {
+          min: TRAINING_SUGGESTION_MIN_HOURS,
+          max: TRAINING_SUGGESTION_MAX_HOURS,
+        }),
+      );
+      return;
     }
+    const parsed = Number(trimmed);
+    const suggestion = buildStartingPlanSuggestion(parsed, t);
+    if (!suggestion) {
+      setHoursError(
+        t("Coach.Training.Setup.HoursError", {
+          min: TRAINING_SUGGESTION_MIN_HOURS,
+          max: TRAINING_SUGGESTION_MAX_HOURS,
+        }),
+      );
+      return;
+    }
+    setHoursError(null);
+    onSuggestionReady(suggestion);
   };
 
   return (
@@ -142,8 +131,7 @@ export function TrainingPlanSetupCard({
                 disabled={dismissing}
                 onClick={() => {
                   setHoursError(null);
-                  setRatingError(null);
-                  setStep("template");
+                  setStep("hours");
                 }}
                 data-testid="training-setup-template"
               >
@@ -194,7 +182,7 @@ export function TrainingPlanSetupCard({
           <>
             <Stack gap={4}>
               <Title order={2} size="h4">
-                {t("Coach.Training.Setup.TemplateTitle")}
+                {t("Coach.Training.Setup.HoursTitle")}
               </Title>
               <Text size="sm" c="dimmed">
                 {t("Coach.Training.Setup.TemplateHint")}
@@ -214,29 +202,6 @@ export function TrainingPlanSetupCard({
               data-testid="training-setup-hours-input"
             />
 
-            <Radio.Group
-              label={t("Coach.Training.Setup.RatingLabel")}
-              description={t("Coach.Training.Setup.RatingHint")}
-              value={ratingBand ?? ""}
-              onChange={(value) => {
-                setRatingBand(TRAINING_RATING_BANDS.find((band) => band === value) ?? null);
-                setRatingError(null);
-              }}
-              error={ratingError ?? undefined}
-              data-testid="training-setup-rating"
-            >
-              <Stack gap="xs" mt="xs">
-                {TRAINING_RATING_BANDS.map((band) => (
-                  <Radio
-                    key={band}
-                    value={band}
-                    label={trainingRatingBandLabel(band, t)}
-                    data-testid={`training-setup-rating-${band}`}
-                  />
-                ))}
-              </Stack>
-            </Radio.Group>
-
             <Group gap="sm" wrap="wrap">
               <Button
                 variant="filled"
@@ -249,7 +214,6 @@ export function TrainingPlanSetupCard({
                 variant="default"
                 onClick={() => {
                   setHoursError(null);
-                  setRatingError(null);
                   setStep("choice");
                 }}
                 data-testid="training-setup-back"

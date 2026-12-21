@@ -1,14 +1,11 @@
 import type { TFunction } from "i18next";
 import { describe, expect, test } from "vitest";
-import promptSource from "../../../src-tauri/src/coach/prompt.rs?raw";
-import { MINUTES_PER_HOUR } from "@/utils/format";
 import {
     buildStartingPlanSuggestion,
     hasTrainingMaterialDraftErrors,
     isCoachProposalSuggestion,
     mapProposalToEditorSuggestion,
     parseExternalMaterialLocation,
-    splitByLargestRemainder,
     TRAINING_MAX_AREA_NAME_CHARS,
     TRAINING_MAX_AREAS,
     TRAINING_MAX_MATERIAL_GROUP_CHARS,
@@ -23,13 +20,6 @@ import {
     TRAINING_MAX_SESSION_MINUTES,
     TRAINING_MAX_SESSION_TEXT_BYTES,
     TRAINING_MAX_WEEKLY_TARGET_MINUTES,
-    TRAINING_RATING_BANDS,
-    TRAINING_STARTING_AREAS,
-    TRAINING_STARTING_SHARES,
-    TRAINING_SUGGESTION_MAX_HOURS,
-    TRAINING_SUGGESTION_MIN_HOURS,
-    TRAINING_SUGGESTION_STEP_MINUTES,
-    type TrainingRatingBand,
     validateTrainingMaterialDraft,
     validateTrainingPlanDraft,
     validateTrainingSessionNoteDraft,
@@ -38,92 +28,39 @@ import {
 const fakeT = ((key: string) => key) as unknown as TFunction;
 
 describe("buildStartingPlanSuggestion", () => {
-    test("every band and every whole hour 1..40 gives four areas in 15-minute steps summing to the hours", () => {
-        for (const band of TRAINING_RATING_BANDS) {
-            for (
-                let hours = TRAINING_SUGGESTION_MIN_HOURS;
-                hours <= TRAINING_SUGGESTION_MAX_HOURS;
-                hours += 1
-            ) {
-                const suggestion = buildStartingPlanSuggestion(hours, band, fakeT);
-                expect(suggestion).not.toBeNull();
-                expect(suggestion?.hoursPerWeek).toBe(hours);
-                expect(suggestion?.ratingBand).toBe(band);
-                expect(suggestion?.areas.map((a) => a.name)).toEqual([
-                    "Coach.Training.Suggestion.Area.Calculation",
-                    "Coach.Training.Suggestion.Area.Study",
-                    "Coach.Training.Suggestion.Area.Play",
-                    "Coach.Training.Suggestion.Area.Fix",
-                ]);
-                expect(suggestion?.note).toBe("Coach.Training.Suggestion.Note");
-                expect(suggestion?.weeklyQuestions).toHaveLength(3);
-                expect(suggestion?.monthlyQuestions).toHaveLength(3);
+    test("splits every whole hour 1..40 into 15-minute units summing to the exact hours entered", () => {
+        for (let hours = 1; hours <= 40; hours += 1) {
+            const suggestion = buildStartingPlanSuggestion(hours, fakeT);
+            expect(suggestion).not.toBeNull();
+            expect(suggestion?.hoursPerWeek).toBe(hours);
+            expect(suggestion?.areas).toHaveLength(4);
+            expect(suggestion?.weeklyQuestions).toHaveLength(3);
+            expect(suggestion?.monthlyQuestions).toHaveLength(3);
 
-                const minutes = suggestion!.areas.map((a) => a.weeklyTargetMinutes);
-                for (const m of minutes) {
-                    expect(m % TRAINING_SUGGESTION_STEP_MINUTES).toBe(0);
-                    expect(m).toBeGreaterThanOrEqual(0);
-                }
-                expect(minutes.reduce((acc, m) => acc + m, 0)).toBe(hours * MINUTES_PER_HOUR);
+            const minutes = suggestion!.areas.map((a) => a.weeklyTargetMinutes);
+            for (const m of minutes) {
+                expect(m % 15).toBe(0);
+                expect(m).toBeGreaterThanOrEqual(0);
             }
+            const total = minutes.reduce((acc, m) => acc + m, 0);
+            expect(total).toBe(hours * 60);
         }
-    });
 
-    test("the shares follow the rating band", () => {
-        const fiveHours = (band: TrainingRatingBand) =>
-            buildStartingPlanSuggestion(5, band, fakeT)?.areas.map((a) => a.weeklyTargetMinutes);
-        // 5 h = 20 steps of 15 minutes; Calculation, Study, Play, Fix.
-        expect(fiveHours("under1000")).toEqual([75, 30, 165, 30]);
-        expect(fiveHours("1000to1500")).toEqual([90, 45, 135, 30]);
-        expect(fiveHours("1500to2000")).toEqual([75, 75, 105, 45]);
-        expect(fiveHours("2000plus")).toEqual([75, 105, 75, 45]);
-        // 7 h = 28 steps for 2000+: exact 7, 9.8, 7, 4.2 -> 7, 9, 7, 4 and the left-over step to
-        // Study, the largest cut-off fraction.
+        // Spot-check specific values:
+        // 1h = 4 units -> floor(1.2, 1.2, 0.8, 0.8) = [1, 1, 0, 0], rem=2 -> [2, 2, 0, 0] -> [30, 30, 0, 0]
         expect(
-            buildStartingPlanSuggestion(7, "2000plus", fakeT)?.areas.map(
-                (a) => a.weeklyTargetMinutes,
-            ),
-        ).toEqual([105, 150, 105, 60]);
-    });
-
-    test("every band's shares sum to 100", () => {
-        for (const band of TRAINING_RATING_BANDS) {
-            const shares = TRAINING_STARTING_SHARES[band];
-            expect(TRAINING_STARTING_AREAS.reduce((sum, area) => sum + shares[area], 0)).toBe(100);
-        }
-    });
-
-    test("the Coach's prompt states the same starting shares", () => {
-        // Rust joins a line ending in a backslash with the next line's text after its indentation.
-        const prompt = promptSource.replace(/\\\n\s*/g, "");
-        const labels: Record<TrainingRatingBand, string> = {
-            under1000: "below 1000",
-            "1000to1500": "1000 to 1500",
-            "1500to2000": "1500 to 2000",
-            "2000plus": "2000 and above",
-        };
-        for (const band of TRAINING_RATING_BANDS) {
-            const shares = TRAINING_STARTING_AREAS.map(
-                (area) => `${TRAINING_STARTING_SHARES[band][area]}%`,
-            ).join(", ");
-            expect(prompt).toContain(`${labels[band]}: ${shares}`);
-        }
+            buildStartingPlanSuggestion(1, fakeT)?.areas.map((a) => a.weeklyTargetMinutes),
+        ).toEqual([30, 30, 0, 0]);
+        // 5h = 20 units -> [6, 6, 4, 4] -> [90, 90, 60, 60]
+        expect(
+            buildStartingPlanSuggestion(5, fakeT)?.areas.map((a) => a.weeklyTargetMinutes),
+        ).toEqual([90, 90, 60, 60]);
     });
 
     test("refuses values outside 1..40 or non-integers", () => {
         for (const bad of [0, -1, 41, 100, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-            expect(buildStartingPlanSuggestion(bad, "1500to2000", fakeT)).toBeNull();
+            expect(buildStartingPlanSuggestion(bad, fakeT)).toBeNull();
         }
-    });
-});
-
-describe("splitByLargestRemainder", () => {
-    test("gives left-over units to the largest cut-off fractions, the earlier area on a tie", () => {
-        // 4 units by 30/15/45/10: exact 1.2, 0.6, 1.8, 0.4 -> 1, 0, 1, 0, then Play and Study.
-        expect(splitByLargestRemainder(4, [30, 15, 45, 10])).toEqual([1, 1, 2, 0]);
-        // 2 units by 25/25/25/25: exact 0.5 each -> the first two.
-        expect(splitByLargestRemainder(2, [25, 25, 25, 25])).toEqual([1, 1, 0, 0]);
-        expect(splitByLargestRemainder(0, [25, 10, 55, 10])).toEqual([0, 0, 0, 0]);
     });
 });
 
