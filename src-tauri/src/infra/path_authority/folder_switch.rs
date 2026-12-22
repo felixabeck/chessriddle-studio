@@ -862,13 +862,13 @@ fn open_directory_nofollow_writable(path: &Path) -> Result<fs::File, Error> {
     open_windows_nofollow(path, true)
 }
 
-fn probe_target_writable(target_dir: &fs::File) -> Result<(), Error> {
+/// Proves that entries can be created in `dir`. A probe file that cannot be removed is only logged.
+fn probe_writable(dir: &fs::File) -> Result<(), Error> {
     let probe_name = format!(".chessriddle-probe-{}", Uuid::new_v4());
     let leaf = OsStr::new(&probe_name);
-    let (file, identity) = create_regular_at(target_dir, leaf, NewEntryAccess::Private)
-        .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::TargetUnwritable))?;
+    let (file, identity) = create_regular_at(dir, leaf, NewEntryAccess::Private)?;
     drop(file);
-    if let Err(error) = remove_entry_at(target_dir, leaf, identity, false) {
+    if let Err(error) = remove_entry_at(dir, leaf, identity, false) {
         log::warn!(
             "folder switch write probe cleanup failed: {}",
             error.diagnostic()
@@ -1294,7 +1294,8 @@ fn check_collisions(target_dir: &fs::File, items: &[JournalItem]) -> Result<(), 
     Ok(())
 }
 
-/// Explicit, error-returning rollback of a transfer before commit.
+/// Explicit, error-returning rollback of a transfer before commit. A rename stops at the first
+/// item it cannot put back. A copy removes every copy it can and returns the first failure.
 pub(super) fn rollback_transfer(
     journal: &mut FolderSwitchJournal,
     source_dir: &fs::File,
@@ -1306,6 +1307,7 @@ pub(super) fn rollback_transfer(
             "injected rollback failure",
         ))));
     }
+    let mut first_copy_failure = None;
     for item in journal.items.iter_mut().rev() {
         let leaf_path = item.leaf.to_path()?;
         let leaf = leaf_path.as_os_str();
@@ -1365,12 +1367,14 @@ pub(super) fn rollback_transfer(
                         item.transferred = false;
                         item.target_identity = None;
                     }
-                    Err(error) => return Err(error),
+                    Err(error) => {
+                        first_copy_failure.get_or_insert(error);
+                    }
                 }
             }
         }
     }
-    Ok(())
+    first_copy_failure.map_or(Ok(()), Err)
 }
 
 fn live_legacy_default_identity(
@@ -1395,17 +1399,32 @@ fn cleanup_after_commit(
             "injected cleanup failure",
         ))));
     }
+    // One original that cannot be deleted does not keep the others, except the sidecars listed
+    // after a database: without them its original could lose its latest changes.
+    let mut first_failure = None;
+    let mut keep_sidecars = false;
     if journal.mode == TransferMode::Copy {
         for item in &journal.items {
+            if item.is_primary_db || item.is_dir {
+                keep_sidecars = false;
+            } else if keep_sidecars {
+                continue;
+            }
             let leaf_path = item.leaf.to_path()?;
             let leaf = leaf_path.as_os_str();
             let expected = (item.source_identity.a, item.source_identity.b);
             match remove_entry_at(source_dir.as_file(), leaf, expected, item.is_dir) {
                 Ok(()) => {}
                 Err(error) if error.is_missing_entry() => {}
-                Err(error) => return Err(error),
+                Err(error) => {
+                    keep_sidecars = item.is_primary_db;
+                    first_failure.get_or_insert(error);
+                }
             }
         }
+    }
+    if let Some(error) = first_failure {
+        return Err(error);
     }
 
     // Remove the old root directory ONLY if it is the legacy app-data default (by identity),
@@ -1469,7 +1488,7 @@ fn update_rebound_sidecar_identity(
     Ok(())
 }
 
-fn rebind_copied_database_sidecars(
+pub(super) fn rebind_copied_database_sidecars(
     authority: &SharedPathAuthority,
     source_dir: &fs::File,
     target_dir: &fs::File,
@@ -1483,9 +1502,9 @@ fn rebind_copied_database_sidecars(
         .collect();
 
     for db_leaf_owned in primary_leaves {
-        for rebound in rebind_database_sidecars_at(source_dir, target_dir, &db_leaf_owned)? {
-            update_rebound_sidecar_identity(authority, journal, target_dir, &rebound)?;
-        }
+        rebind_database_sidecars_at(source_dir, target_dir, &db_leaf_owned, &mut |rebound| {
+            update_rebound_sidecar_identity(authority, journal, target_dir, rebound)
+        })?;
     }
     // Databases inside moved folders: the folder item's identity is what rollback and cleanup
     // check, so their rebound sidecars need no journal entry of their own.
@@ -1522,7 +1541,7 @@ fn rebind_copied_database_folder(
                 rebind_copied_database_folder(&source, &target, depth + 1)?;
             }
             DirectoryEntryKind::RegularFile if is_db3_leaf(&entry.name) => {
-                rebind_database_sidecars_at(source_dir, target_dir, &entry.name)?;
+                rebind_database_sidecars_at(source_dir, target_dir, &entry.name, &mut |_| Ok(()))?;
             }
             _ => {}
         }
@@ -1531,50 +1550,48 @@ fn rebind_copied_database_folder(
 }
 
 /// Rebinds the copied `.ecsi` index and `.integrity` stamp of the copy of `db_leaf` to the
-/// copy, and returns the sidecar leaves it rewrote.
+/// copy. `on_rebound` gets each sidecar leaf directly after its replacement.
 fn rebind_database_sidecars_at(
     source_dir: &fs::File,
     target_dir: &fs::File,
     db_leaf: &OsStr,
-) -> Result<Vec<OsString>, Error> {
-    let mut rebound = Vec::new();
-    {
-        let src_file = open_regular_at(source_dir, db_leaf, RegularFileAccess::ReadOnly)?;
-        let src_object = opened_file_identity(&src_file)?;
-        let src_meta = src_file.metadata()?;
-        let src_len = src_meta.len();
-        let src_modified = src_meta.modified()?;
-        drop(src_file);
+    on_rebound: &mut dyn FnMut(&OsStr) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let src_file = open_regular_at(source_dir, db_leaf, RegularFileAccess::ReadOnly)?;
+    let src_object = opened_file_identity(&src_file)?;
+    let src_meta = src_file.metadata()?;
+    let src_len = src_meta.len();
+    let src_modified = src_meta.modified()?;
+    drop(src_file);
 
-        let db_file = open_regular_at(target_dir, db_leaf, RegularFileAccess::ReadOnly)?;
-        let new_object = opened_file_identity(&db_file)?;
-        let meta = db_file.metadata()?;
-        let new_len = meta.len();
-        let new_modified = meta.modified()?;
-        drop(db_file);
+    let db_file = open_regular_at(target_dir, db_leaf, RegularFileAccess::ReadOnly)?;
+    let new_object = opened_file_identity(&db_file)?;
+    let meta = db_file.metadata()?;
+    let new_len = meta.len();
+    let new_modified = meta.modified()?;
+    drop(db_file);
 
-        let src_stamp = crate::db::SidecarFileStamp {
-            object: src_object,
-            length: src_len,
-            modified: src_modified,
-        };
-        let dst_stamp = crate::db::SidecarFileStamp {
-            object: new_object,
-            length: new_len,
-            modified: new_modified,
-        };
+    let src_stamp = crate::db::SidecarFileStamp {
+        object: src_object,
+        length: src_len,
+        modified: src_modified,
+    };
+    let dst_stamp = crate::db::SidecarFileStamp {
+        object: new_object,
+        length: new_len,
+        modified: new_modified,
+    };
 
-        // Rebind `.db3.ecsi` if present and valid for source.
-        let preferred = crate::db::preferred_sidecar_leaf(db_leaf);
-        if crate::db::rebind_index_source_at(target_dir, &preferred, src_stamp, dst_stamp)? {
-            rebound.push(preferred);
-        }
-        // Rebind `.db3.integrity` stamp if present and valid for source.
-        if crate::db::rebind_stamp_at(target_dir, db_leaf, src_stamp, dst_stamp)? {
-            rebound.push(crate::db::integrity_stamp_leaf(db_leaf));
-        }
+    // Rebind `.db3.ecsi` if present and valid for source.
+    let preferred = crate::db::preferred_sidecar_leaf(db_leaf);
+    if crate::db::rebind_index_source_at(target_dir, &preferred, src_stamp, dst_stamp)? {
+        on_rebound(&preferred)?;
     }
-    Ok(rebound)
+    // Rebind `.db3.integrity` stamp if present and valid for source.
+    if crate::db::rebind_stamp_at(target_dir, db_leaf, src_stamp, dst_stamp)? {
+        on_rebound(&crate::db::integrity_stamp_leaf(db_leaf))?;
+    }
+    Ok(())
 }
 
 pub(crate) enum FolderSwitchGrantLookup {
@@ -1881,8 +1898,14 @@ impl PathAuthority {
 
     /// Runs at startup before any root of any kind is served. Settles any leftover move journal
     /// idempotently (rollback if active root is still source; finish cleanup if active root is
-    /// target). If recovery cannot reach a complete state, the kind is marked unresolved so it
-    /// surfaces as `RootFailure::InterruptedMove` and retries on the next start.
+    /// target).
+    ///
+    /// Two failures leave the active folder complete: an uncommitted copy, whose originals were
+    /// never touched, and the cleanup after a commit. Both get this one attempt. Then the journal
+    /// goes and the leftover copies or originals stay where they are, because a journal that outlives the next
+    /// switch could delete the wrong copies. A half-done rename, an unreadable journal or an
+    /// unknown active folder marks the kind unresolved, so it surfaces as
+    /// `RootFailure::InterruptedMove` and retries on the next start.
     pub(crate) fn recover_folder_switch_journals(&mut self, lookups: &DefaultDirLookups<'_>) {
         for kind in FolderSwitchKind::ALL {
             let path = self.journal_path(kind);
@@ -1977,6 +2000,18 @@ impl PathAuthority {
                     log::info!(
                         "recovered interrupted folder switch for {kind:?} (committed={active_is_target})"
                     );
+                }
+                Err(error) if active_is_target || journal.mode == TransferMode::Copy => {
+                    log::warn!(
+                        "folder switch recovery for {kind:?} left {} behind: {}",
+                        if active_is_target {
+                            "originals in the previous folder"
+                        } else {
+                            "copies in the folder that was chosen"
+                        },
+                        error.diagnostic()
+                    );
+                    self.remove_journal_file(kind);
                 }
                 Err(error) => {
                     log::error!(
@@ -2672,7 +2707,8 @@ pub(crate) fn execute_folder_move_blocking(
         return Err(Error::FolderSwitch(FolderSwitchFailure::NestedFolders));
     }
 
-    probe_target_writable(target_dir.as_file())?;
+    probe_writable(target_dir.as_file())
+        .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::TargetUnwritable))?;
 
     let plan = authority.with_mut(|auth| {
         auth.enumerate_movable_for_kind(
@@ -2701,6 +2737,21 @@ pub(crate) fn execute_folder_move_blocking(
     } else {
         TransferMode::Copy
     };
+    // A copy deletes the originals after the commit. A source folder that cannot be
+    // written to is refused here, with the same answer a refused rename gives.
+    let probe_source_writable = || {
+        probe_writable(source_dir.as_file()).map_err(|error| {
+            log::error!(
+                "folder switch cannot remove the originals of {:?} after a copy: {}",
+                prepared.kind,
+                error.diagnostic()
+            );
+            Error::FolderSwitch(FolderSwitchFailure::TransferFailedRolledBack)
+        })
+    };
+    if initial_mode == TransferMode::Copy {
+        probe_source_writable()?;
+    }
 
     let grant_id = grant
         .map(|g| g.id.id.clone())
@@ -2799,6 +2850,7 @@ pub(crate) fn execute_folder_move_blocking(
                         }
                         Err(error) if idx == 0 && is_cross_device_error(&error) => {
                             // Cross-device fallback on first rename -> switch to verified Copy mode.
+                            probe_source_writable()?;
                             journal.mode = TransferMode::Copy;
                             authority.with_mut(|auth| auth.write_journal_file(&journal))??;
                             // Retry same idx in Copy mode.
@@ -2947,36 +2999,24 @@ pub(crate) fn execute_folder_move_blocking(
     if cancellation.is_cancelled() {
         return Err(abandon_cancelled_move("before cleanup", &mut backstop));
     }
-    match cleanup_after_commit(&journal, source_dir, &prepared.source_path, lookups) {
-        Ok(()) => {
-            if let Ok(Ok(updated)) = authority.with_mut(|auth| {
-                auth.remove_journal_file(prepared.kind);
-                let updated = auth.folder_status_for_kind(prepared.kind, lookups)?;
-                if let Some(grant) = grant {
-                    auth.mark_folder_switch_grant_committed(grant, updated.clone());
-                }
-                Ok::<FolderStatus, Error>(updated)
-            }) {
-                status = updated;
-            }
+    if let Err(error) = cleanup_after_commit(&journal, source_dir, &prepared.source_path, lookups) {
+        // The new folder is complete and active. A journal kept for a later attempt would block the
+        // kind, and after another switch it could delete the wrong copies.
+        log::warn!(
+            "folder switch left originals in the previous folder of {:?}: {}",
+            prepared.kind,
+            error.diagnostic()
+        );
+    }
+    if let Ok(Ok(updated)) = authority.with_mut(|auth| {
+        auth.remove_journal_file(prepared.kind);
+        let updated = auth.folder_status_for_kind(prepared.kind, lookups)?;
+        if let Some(grant) = grant {
+            auth.mark_folder_switch_grant_committed(grant, updated.clone());
         }
-        Err(cleanup_err) => {
-            log::warn!(
-                "folder switch post-commit cleanup deferred to next startup for {:?}: {}",
-                prepared.kind,
-                cleanup_err.diagnostic()
-            );
-            if let Ok(Ok(updated)) = authority.with_mut(|auth| {
-                auth.mark_unresolved_journal(prepared.kind);
-                let updated = auth.folder_status_for_kind(prepared.kind, lookups)?;
-                if let Some(grant) = grant {
-                    auth.mark_folder_switch_grant_committed(grant, updated.clone());
-                }
-                Ok::<FolderStatus, Error>(updated)
-            }) {
-                status = updated;
-            }
-        }
+        Ok::<FolderStatus, Error>(updated)
+    }) {
+        status = updated;
     }
     backstop.disarm();
     Ok(status)

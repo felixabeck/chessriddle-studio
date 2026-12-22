@@ -41,6 +41,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Problems with the engine or puzzle folder are now explained in your language.
 - Moving the Engines folder now works when a file in it was deleted or edited before. Until now a single changed readme made every attempt fail with "Moving files failed". Databases move too when one of them was deleted outside Studio.
 - When you move your databases, puzzles or engines to another drive, Studio now makes sure the new folder is safely on that drive before it deletes the originals.
+- If such a move is interrupted and the other drive is no longer connected at the next start, your databases, puzzles or engines are available again in the previous folder. Before, Studio kept them locked until the same drive came back. Copies that were already on the other drive stay there; delete them before you move to that folder again.
 - "Remove Duplicates" and "Merge Databases" keep two different Lichess or Chess.com games between the same players apart, even when both have the same few moves on the same day. Before, one of them could be removed as a copy.
 - When copies of a game are merged, the game that stays now takes over the site, start time and annotator if only the removed copy had them.
 - "Delete game" in a database now deletes only the game the question names. If the database changed in the meantime, for example through a Library sync, nothing is deleted, Studio says so and reloads the list.
