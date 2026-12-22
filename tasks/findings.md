@@ -35942,6 +35942,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
   * **Known limit:** released versions up to 1.16.0 still fail on records they do not know.
 <!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"7cb19830d1c2bb09a32b8349c1aefae1aff30a058bff02c60e1f4aac2e4c2c75","header_sha256":"d0b43453c379c87883e19ca674ddcb5cbf356103028fbf01ad262bef7e31bd99","header_status":"handled","input_sha256":"3b31e6bfc7c8d26577d6c1f6690169dfdbe384e38b52623b4bac0b8a7f6edc22","kind":"mutation-receipt","operation":"19f4fd6a792d76b9f1fa1a83a53276b8f34cb88a96ab95f50340905ee677096a","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-04"],"target":"f-20261222-04","v":1} -->
 
+* **Commit on master:** 31acea28f (ca8169955 before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"68f7da434ed964b4921a1a478f628b8b450bfb2084326b23432d2f635df3c7c7","input_sha256":"21788e2e34e0501a66ce0bbd5780a5df1a9a8b22bc33e85899e65a7e72abe988","kind":"mutation-receipt","operation":"9a01468a7a87ca266a35d3158533a19735bd44b2f10aa62756aa9a4125b5ad7a","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-04"],"target":"f-20261222-04","v":1} -->
+
 ---
 
 ## 2026-12-22 — filed through the inbox spool
