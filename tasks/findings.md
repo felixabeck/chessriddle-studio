@@ -36456,3 +36456,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
   * **Recommend:** A. The strongest case against it: somebody who deleted a game by mistake cannot get it back by downloading again.
   * **Product impact:** decides whether deleting a downloaded game is final for the user or is undone at the next start.
   * **Session:** d57a712d-661f-444f-af98-3145907bbced
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The Lichess explorer's Player filter always fails, and typing a name sends one request per letter
+
+* **ID:** f-20261222-38 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/lichess/api.tsx:145-168`, `:236-250`, `:353-365`; `src/components/panels/database/options/LichessOptionsPanel.tsx:95-105`; `src/components/panels/database/useExplorerColumns.ts:120`, `:286`
+* **Defect:** the response schema requires `averageRating` on every move. Per the official API specification (fetched 2026-12-22; no live call made) the `/player` endpoint does not send it, so every answer with a move row is rejected. Nothing reads the field. The name field also stores each key press untrimmed, so every prefix is its own request; the failure hides this today.
+* **Failure scenario:** signed in to Lichess, source "Lichess all", Filters, enter a player who reached the position: an error instead of moves and games. Typing "DrNykterstein" sends 13 requests.
+* **Fix direction:** remove `averageRating` from the schema and from `PositionData`. Keep the typed text in the field and store the trimmed name after `NAME_SEARCH_DEBOUNCE_MS`, on Enter and on blur, with a functional update so that a rating click made meanwhile survives. Do both together: the first alone exposes the second.
+* **Proof:** `getLichessGames` with a player and a body whose moves carry `averageOpponentRating` and `performance` only: rejects today. Typing letter by letter changes the stored player once. Controls: a `/lichess` body still resolves, a move without `san` is still rejected, a rating click is stored at once.
+* **Prior art:** f-20261112-25 (handled) fixed the body format of the same feature and records no live call; this is an independent cause.
