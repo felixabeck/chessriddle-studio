@@ -24,6 +24,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - After you restore the default Library folder from a backup or copy it to a new computer, the files in it keep their practice progress and version history.
 - You can choose a folder again after it was deleted and created anew in the same place, for example a Library folder restored from a backup. Studio used to refuse it every time.
 - Problems with the engine or puzzle folder are now explained in your language.
+- "Remove Duplicates" and "Merge Databases" keep two different Lichess or Chess.com games between the same players apart, even when both have the same few moves on the same day. Before, one of them could be removed as a copy.
+- When copies of a game are merged, the game that stays now takes over the site, start time and annotator if only the removed copy had them.
 
 ## 1.16.0
 
