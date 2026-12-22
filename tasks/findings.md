@@ -36060,7 +36060,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### On a Mac nothing can be saved to a folder on an SMB network share
 
-* **ID:** f-20261222-12 · **Status:** open · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-12 · **Status:** handled · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/fs.rs:1336`, `:1510`, `:2294`, `:5843`, `:5876`, `:6987`; `src-tauri/src/infra/inode_ownership.rs:504`; `src-tauri/src/infra/path_authority/workspace.rs:72`, `:208`; `src-tauri/src/infra/path_authority/databases.rs:618`; `src-tauri/src/infra/path_authority/folder_switch.rs:1121`, `:1242`
@@ -36068,6 +36068,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** a Mac user keeps the PGN folder on a NAS over SMB. Every save fails, also over an existing file. The original stays intact.
 * **Fix direction:** one sync helper, usable by all listed sites, that falls back to `fsync` on ENOTSUP only. Ship with the exclusive-rename entry of this Root; otherwise overwriting works and new names still fail.
 * **Proof:** test the choice function: ENOTSUP leads to `fsync`, EIO stays an error. Check that no direct `sync_all` remains at these sites. The final proof is one save to an SMB share from a Mac; whether `fsync` works on SMB folder handles is not confirmed.
+* **Handled 2026-12-22:** `infra::fs::sync_file` is the one sync for files and folders. On macOS it falls back from F_FULLFSYNC to `fsync` on ENOTSUP only; every other error is reported. `OwnedFile::sync_all` and all direct folder syncs, linked collections and Coach included, go through it.
+* **Proof:** an injected ENOTSUP at the full sync saves durably through content, metadata and folder sync; an injected EIO fails the save and leaves no file. Still unconfirmed, as filed: whether `fsync` succeeds on a folder handle of a real SMB share from a Mac. If it does not, the save lands and is reported as possibly not durable.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"81ed04626b541a7537029c962328b5fd9e6a21822ee73f84d538abecafc62255","header_sha256":"897b2f33b0f58519ea0b3cf8d9fec06d38c525d502c6cd44680b6823146edd6b","header_status":"handled","input_sha256":"7f75b6132989bf03f1f403bd9ca6b31e74b9dc62aad17184ae02489b1bb713d7","kind":"mutation-receipt","operation":"28e439e29fc103a63ed047cf794a098d86e661e496bfcd09082d8d84104b3d46","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-12"],"target":"f-20261222-12","v":1} -->
 
 ---
 
