@@ -36455,7 +36455,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### One move added to the newest Lichess game stops that account from downloading new games
 
-* **ID:** f-20261222-36 · **Status:** open · **Area:** pgn-import · **Root:** download-judged-by-current-file · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-36 · **Status:** handled · **Area:** pgn-import · **Root:** download-judged-by-current-file · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/linked_collections/batch.rs:270`, `:290-303`, `:324`; `src-tauri/src/db/linked_collections.rs:4200-4275`; `src/state/accountDownload.ts:169`, `:313-320`; `src/state/atoms/preferences.ts:233` (autosave default)
@@ -36465,6 +36465,12 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** a downloaded game whose ID is written in a stored game counts as present: keep the stored bytes, append nothing for it, go on. Drop the second term at `batch.rs:270` for the same reason. For games without a readable ID treat more than one stored match as present. Keep refusing two contents under one ID inside one download, and keep the `Evidence` checks for stored games without an ID.
 * **Proof:** stored ID 123 `1. e4 e5 2. Nf3`, batch of 123 `1. e4 e5` plus new 456: expect one game appended and the stored bytes unchanged; today `Conflict`. Control: one batch with two contents under one ID is refused. The first half of `conflicting_known_id_and_incomplete_download_refuse_append` changes on purpose.
 * **Decision to supersede:** d-20261020-06, d-20261020-10 and d-20261103-19 (agent decisions), only where both copies carry the same ID. New evidence: every Lichess game has a readable ID since f-20261129-02, and the start fetch exists since 2026-12-19. f-20261129-02 names the refusal as a side effect and did not decide it.
+* **Handled:** 2026-12-22, drain session da108548 (lens tier), "fix(accounts): keep downloading after a stored game was edited". `append_absent` collects every provider ID written in a stored game (also in games the index omits) and treats a download with such an ID as present: stored bytes stay, nothing is appended, and neither the fingerprint comparison nor the evidence checks run for it. A download without a readable ID is present when one or more stored games match it. Two contents under one ID in one download, an incomplete download of a game that is not present, and the `Evidence` checks for stored games without an ID still refuse. Decision d-20261222-10 narrows d-20261020-06, d-20261020-10 and d-20261103-19.
+* **Rejected:** keeping the refusal and naming the game; replacing the stored copy with the download.
+* **Changed on purpose:** besides the test the entry names, four cases of `native_repair_reselection_*` and two omitted-game tests expected a refusal although the ID was written in the file; they now expect 0 appended.
+* **Proof:** `edited_stored_game_with_a_written_id_is_present_and_never_blocks_new_games` (extra move, renamed player, changed date, two versions, incomplete download) and `download_without_an_id_is_present_however_often_it_is_stored`; with only the production change reverted, 5 tests fail with `Conflict`. 173 tests of `db::linked_collections::` and `db::import::` pass. Not tried in the running app. Lenses correctness, root-cause, pgn-index, tests, code-quality, minimalism: approved.
+* **Next under this Root:** f-20261222-37 has its own entry and run.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"e9f4bd2e752e3260e85f50da2bd97964725e4c41a157b4db89a555541ebba500","header_sha256":"3c9292be91e227aef9f8707e78fff74cf50319424493143d67a49b8d160c7df3","header_status":"handled","input_sha256":"583115019a422558b07aeacbd830e830295ee08440145368af8d955a03941754","kind":"mutation-receipt","operation":"ed681de396da275e25b709a324bde130db51c78e8727920f5bec49ea970dc92c","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-36"],"target":"f-20261222-36","v":1} -->
 
 ---
 
