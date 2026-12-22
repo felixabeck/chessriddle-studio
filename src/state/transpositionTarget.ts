@@ -23,6 +23,9 @@ export type FileChapterOccurrence = {
     moveOrder: string;
     /** The chapter's colour: its own, else its file's. */
     color: RepertoireColor;
+    /** The game's date and result as its file has them, absent when unknown. */
+    date?: string;
+    result?: string;
 };
 
 export type TranspositionTarget =
@@ -87,13 +90,7 @@ function* transpositionCandidates(
 
     for (const candidate of orderedFileOccurrences) {
         if (move.chapter !== undefined && candidate.chapter === move.chapter) continue;
-        if (
-            candidate.rootKey === move.rootKey &&
-            candidate.moveOrder === move.moveOrder &&
-            candidate.color !== sameMovesColor
-        ) {
-            continue;
-        }
+        if (isSameLine(move, candidate) && candidate.color !== sameMovesColor) continue;
         yield {
             target: {
                 scope: "file",
@@ -126,6 +123,11 @@ export function getTranspositionTarget(
         firstCandidate ??= target;
     }
     return firstCandidate;
+}
+
+/** Whether `occurrence` is reached by the same moves from the same starting position as `move`. */
+export function isSameLine(move: OpenMoveLine, occurrence: FileChapterOccurrence): boolean {
+    return occurrence.rootKey === move.rootKey && occurrence.moveOrder === move.moveOrder;
 }
 
 /**

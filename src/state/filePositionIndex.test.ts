@@ -762,3 +762,18 @@ test("the default registry rejects a file over MAX_FILE_INDEX_BYTES before parsi
     );
     expect(mocks.lexPgn).not.toHaveBeenCalled();
 });
+
+test("an occurrence carries its game's date and result, and no unknown ones", async () => {
+    const file = makeFile("ws-details", { name: "Games.pgn", type: "game" });
+    serveChapters([
+        stamped('[White "A"]\n[Date "2024.05.??"]\n[Result "1-0"]\n\n1. e4 1-0'),
+        stamped('[White "B"]\n[Date "????.??.??"]\n[Result "*"]\n\n1. e4 *'),
+    ]);
+    expect(await requestFilePositionIndex(file, "r1").finished).toBe("built");
+    const index = getFilePositionIndex(file.handle, "r1")!;
+    const afterE4 = getBoardState("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+    expect(getFileChapterOccurrences(index, afterE4).map((o) => [o.date, o.result])).toEqual([
+        ["2024.05.??", "1-0"],
+        [undefined, undefined],
+    ]);
+});

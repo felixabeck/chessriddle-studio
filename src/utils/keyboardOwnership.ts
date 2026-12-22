@@ -56,6 +56,8 @@ const KEY_HANDLING_WIDGETS: { selector: string; keys: readonly string[] }[] = [
     { selector: "[data-named-position-grip]", keys: [...ARROW_KEYS, " ", "Escape"] },
     // a radio card (Mantine Radio.Card, e.g. the Endgames family cards): the arrows move the choice
     { selector: '[role="radio"]', keys: ARROW_KEYS },
+    // an open menu (Mantine Menu): the arrows, Home and End walk its rows, Enter and Space choose one
+    { selector: '[role="menu"]', keys: [...ARROW_KEYS, "Home", "End", "Enter", " "] },
 ];
 
 /** True when the event target is inside a widget that handles this key itself (keydown targets the focused element). */

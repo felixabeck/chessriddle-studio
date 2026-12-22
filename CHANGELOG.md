@@ -8,7 +8,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - A new analysis board now starts your engines by itself: the engines you last started by hand, so you no longer click play on every new board. Pausing all engines does not make Studio forget them. Under "Start engines on a new board" in the Analysis settings, choose "Last used", "Off" or "All loaded engines".
 - In a file of games, the transposition icon beside a move now opens the other game in a new tab, at the same position. Before, it replaced the game you were looking at.
+- If several games of the file have the position, the transposition icon now lists them all, with date and result: first those with another move order, then those with the same moves. Click a game to open it. In a repertoire the list shows chapters.
 - In a repertoire, the icon still opens the other chapter in the same tab. A button above the moves now takes you back to the chapter and the move you came from.
+- While a menu is open, the arrow keys now only move through its entries. Before, they also moved on the board behind it.
 - The report Studio makes of your own games in the background now shows the engine's better lines in the notation, each with a small engine icon. They are only shown: nothing is written into your game. Add a move or a comment to such a line and it becomes your own variation. "Better lines from a game review" in the Analysis settings turns them off.
 - "Save to game" in the Report tab writes such a report into the game with one click: its evaluations, marks and better lines.
 - You choose how strong the automatic reports are: "Quick (0.5 s per position)" or "Same as my own reports", for example depth 24. The choice is in the Analysis settings and on the Coach page, and applies to games reviewed from then on.

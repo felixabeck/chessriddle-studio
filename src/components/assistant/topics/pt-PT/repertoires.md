@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, veja os seus capítulos como uma única árvore ou como uma lista, organize as suas linhas em grupos, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: 2692dc8bd43e7032
+source: 0c520e9979f6ee55
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. As partidas de um ficheiro de repertório chamam-se capítulos, por exemplo um por variante. Abrir um ficheiro de repertório mostra todos os seus capítulos fundidos numa única árvore (ver abaixo). O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -29,7 +29,7 @@ Em [[page:library]], selecione um ficheiro de repertório e escolha {{label:File
 
 Na notação do tabuleiro de análise:
 - Uma linha secundária com apenas um lance é destacada com uma moldura tracejada como {{label:Notation.OpenVariation}} para identificar ramos inacabados. Prima o atalho {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar para a próxima. Esta marca só aparece nos repertórios; em partidas e noutros ficheiros, uma linha secundária de um só lance não é assinalada.
-- Quando uma posição aparece noutro ramo do mesmo repertório, surge um ícone {{label:Notation.Transposition}} junto ao lance; clique nele para saltar para o outro ramo. Se o ícone indicar outro capítulo, este abre no mesmo separador e um botão por cima dos lances leva-o de volta ao lance de onde veio. Num ficheiro de partidas, a outra partida abre num novo separador.
+- Quando uma posição aparece noutro ramo do mesmo repertório, surge um ícone {{label:Notation.Transposition}} junto ao lance; clique nele para saltar para o outro ramo. Se o ícone indicar outro capítulo, este abre no mesmo separador e um botão por cima dos lances leva-o de volta ao lance de onde veio. Num ficheiro de partidas, a outra partida abre num novo separador. Se a posição estiver em vários sítios, o ícone mostra uma lista: primeiro as partidas ou os capítulos que lá chegam por outra ordem de lances, depois os que têm os mesmos lances. Clique num deles para o abrir.
 - No fim de uma linha cuja posição continua noutro ramo, a tecla de seta para a direita continua lá. Enquanto ficares nesse ramo, a tecla de seta para a esquerda leva-te de volta ao fim da linha de onde vieste; depois de um clique noutro sítio, recua pelo outro ramo.
 
 Várias respostas suas:

@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, seine Kapitel als einen Baum oder als Liste sehen, seine Varianten in Gruppen ordnen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
-source: 2692dc8bd43e7032
+source: 0c520e9979f6ee55
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Die Partien einer Repertoiredatei heißen Kapitel, zum Beispiel eines pro Variante. Öffnest du eine Repertoiredatei, werden alle ihre Kapitel zu einem Baum zusammengeführt (siehe unten). Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}.
@@ -29,7 +29,7 @@ Wähle in [[page:library]] eine Repertoiredatei und dann {{label:Files.TrainingP
 
 In der Notation auf dem Analysebrett:
 - Eine Nebenvariante, die nur einen Zug lang ist, wird mit gestricheltem Rahmen als {{label:Notation.OpenVariation}} markiert, damit du unfertige Zweige erkennst. Drücke das Tastenkürzel {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, um zur nächsten zu springen. Diese Markierung gibt es nur in Repertoires. In Partien und anderen Dateien bleibt eine Nebenvariante mit nur einem Zug unmarkiert.
-- Taucht eine Stellung in einem anderen Zweig desselben Repertoires auf, erscheint neben dem Zug ein {{label:Notation.Transposition}}-Symbol; klicke darauf, um zum anderen Zweig zu wechseln. Nennt das Symbol ein anderes Kapitel, öffnet sich dieses im selben Reiter, und eine Schaltfläche über den Zügen bringt dich zu dem Zug zurück, von dem du kamst. In einer Datei mit Partien öffnet sich die andere Partie stattdessen in einem neuen Reiter.
+- Taucht eine Stellung in einem anderen Zweig desselben Repertoires auf, erscheint neben dem Zug ein {{label:Notation.Transposition}}-Symbol; klicke darauf, um zum anderen Zweig zu wechseln. Nennt das Symbol ein anderes Kapitel, öffnet sich dieses im selben Reiter, und eine Schaltfläche über den Zügen bringt dich zu dem Zug zurück, von dem du kamst. In einer Datei mit Partien öffnet sich die andere Partie stattdessen in einem neuen Reiter. Gibt es mehrere Stellen mit der Stellung, zeigt das Symbol eine Liste: zuerst die Partien oder Kapitel mit anderer Zugfolge, dann die mit denselben Zügen. Klicke auf einen Eintrag, um ihn zu öffnen.
 - Am Ende einer Variante, deren Stellung in einem anderen Zweig weitergeht, geht es mit der Pfeiltaste nach rechts dort weiter. Solange du in diesem Zweig bleibst, bringt dich die Pfeiltaste nach links an das Ende der Variante zurück, aus der du gekommen bist; nach einem Klick an eine andere Stelle geht sie durch den anderen Zweig zurück.
 
 Mehrere eigene Antworten:

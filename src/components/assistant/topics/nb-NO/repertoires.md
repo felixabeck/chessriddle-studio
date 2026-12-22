@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se kapitlene som ett tre eller som en liste, sorter linjene i grupper, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 2692dc8bd43e7032
+source: 0c520e9979f6ee55
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Partiene i en repertoarfil kalles kapitler, for eksempel ett per variant. Når du åpner en repertoarfil, vises alle kapitlene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -29,7 +29,7 @@ I [[page:library]] velger du en repertoarfil og så {{label:Files.TrainingPause.
 
 I notasjonen på analysebrettet:
 - En sidevariant som bare er ett trekk lang får en stiplet ramme som {{label:Notation.OpenVariation}} slik at du ser uferdige grener. Trykk hurtigtasten {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} for å hoppe til den neste. Bare repertoarer viser denne markeringen; i partier og andre filer blir en sidevariant på ett trekk ikke markert.
-- Når en stilling dukker opp i en annen gren av det samme repertoaret, vises et {{label:Notation.Transposition}}-ikon ved siden av trekket; klikk på det for å hoppe til den andre grenen. Hvis ikonet nevner et annet kapittel, åpnes det i samme fane, og en knapp over trekkene tar deg tilbake til trekket du kom fra. I en fil med partier åpnes det andre partiet i en ny fane.
+- Når en stilling dukker opp i en annen gren av det samme repertoaret, vises et {{label:Notation.Transposition}}-ikon ved siden av trekket; klikk på det for å hoppe til den andre grenen. Hvis ikonet nevner et annet kapittel, åpnes det i samme fane, og en knapp over trekkene tar deg tilbake til trekket du kom fra. I en fil med partier åpnes det andre partiet i en ny fane. Finnes stillingen flere steder, viser ikonet en liste: først partiene eller kapitlene som når den med en annen trekkrekkefølge, deretter dem med de samme trekkene. Klikk på en av dem for å åpne.
 - På slutten av en linje der stillingen fortsetter i en annen gren, går piltasten til høyre videre der. Så lenge du blir i den grenen, tar piltasten til venstre deg tilbake til slutten av linjen du kom fra; etter et klikk et annet sted går den tilbake gjennom den andre grenen.
 
 Flere egne svar:

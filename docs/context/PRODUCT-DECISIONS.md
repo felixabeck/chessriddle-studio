@@ -2127,7 +2127,14 @@ finding ids and date.
 - **Choice (Felix, 2026-12-22, accepting the recommendation):** In a file of games, the marker opens the other game in a new tab at the same position and leaves the open game as it is. In a repertoire it still switches the chapter in the same tab, and a "Back to <chapter>" button above the moves returns to the exact move. Within one game the marker jumps in the notation as before. This replaces "Switch chapter in same tab" of 2026-11-24 for every file that is not a repertoire.
 - **Felix's words (verbatim, 2026-12-22):** "Do everything as you recommend."
 - **Decided by the implementing session (not Felix's words):** a game that is already open in a tab is shown there instead of opened twice; the way back leads through several jumps, latest first, at most 20, can be closed with ×, lands on the nearest earlier move when the move left was discarded, and ends with the tab, a restart, or a change of the order or number of chapters.
-- **Left for later:** a list of all games with the position instead of the first one, recommended as a separate step.
+- **Left for later:** a list of all games with the position instead of the first one, recommended as a separate step. Ordered and built the same day, see the next entry.
+
+## 2026-12-22 — The transposition marker lists all games with the position
+
+- **Question:** The marker leads to one game, even if several games of the file reached that position. Should a list of all of them be added?
+- **Choice (Felix, 2026-12-22, accepting the recommendation):** Yes.
+- **Felix's words (verbatim, 2026-12-22):** "Yes, build the list of all games now."
+- **Decided by the implementing session (not Felix's words):** the list opens at the marker when more than one place holds the position; with a single place the marker still goes there at once, and a transposition only within the open game still jumps. One row per game with its date and result; games with another move order come first, those with the same moves after them. A row opens its game as the marker did: a new tab for a game, the same tab with the way back for a repertoire chapter. The list covers the open file, within the marker's existing size limits, and a position that every game reaches by the same moves still has no marker.
 
 ## 2026-12-22 — Automatic reports: strength, better lines, and what is saved in the game
 

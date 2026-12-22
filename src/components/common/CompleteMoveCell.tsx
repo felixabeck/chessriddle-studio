@@ -33,6 +33,7 @@ import {
   showClockTimesAtom,
   showEngineMarksAtom,
 } from "@/state/atoms";
+import { getTranspositionChoices, type TranspositionChoices } from "@/state/transpositionChoices";
 import {
   getTranspositionTarget,
   transpositionInputs,
@@ -57,6 +58,7 @@ import { useFileOccurrences } from "@/hooks/openVariationHooks";
 import MoveCell, { releasePointerFocus } from "./MoveCell";
 import { TreeStateContext } from "./TreeStateContext";
 import { MoveDeletionContext } from "./MoveDeletionContext";
+import { TranspositionMenu } from "./TranspositionMenu";
 import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
 import classes from "./GameNotation.module.css";
 
@@ -152,14 +154,20 @@ function CompleteMoveCell({
   const solutionMark = solutionMarks?.get(solutionMarkKey(path));
   const isStart = providedIsStart ?? equal(path, state.headers.start || []);
   const boardState = useMemo(() => getBoardState(fen), [fen]);
-  const transpositionTarget = useMemo(() => {
+  const transposition = useMemo(() => {
     if (path.length === 0) return undefined;
     const {
       move,
       openOccurrences,
       fileOccurrences: otherChapters,
     } = transpositionInputs(root, path, fen, fileOccurrences);
-    return getTranspositionTarget(move, openOccurrences, otherChapters);
+    const target = getTranspositionTarget(move, openOccurrences, otherChapters);
+    return (
+      target && {
+        target,
+        choices: getTranspositionChoices(move, openOccurrences, otherChapters),
+      }
+    );
   }, [fen, fileOccurrences, path, root]);
   const [open, setOpen] = useState(false);
   const { t } = useTranslation();
@@ -331,19 +339,16 @@ function CompleteMoveCell({
             }}
           />
         )}
-        {transpositionTarget && (
+        {transposition && (
           <TranspositionAction
-            target={transpositionTarget}
-            onClick={() => {
+            target={transposition.target}
+            choices={transposition.choices}
+            onOpenPath={(openPath) => {
+              if (store.getState().root === root) store.getState().goToMove(openPath);
+            }}
+            onGame={(game) => {
               if (store.getState().root !== root) return;
-              if (transpositionTarget.scope === "chapter") {
-                store.getState().goToMove(transpositionTarget.path);
-              } else {
-                void followTransposition?.(transpositionTarget.chapter, {
-                  path: transpositionTarget.path,
-                  boardState,
-                });
-              }
+              void followTransposition?.(game.chapter, { path: game.path, boardState });
             }}
           />
         )}
@@ -362,14 +367,38 @@ function recordedClockText(clock: number | undefined): string | undefined {
     : undefined;
 }
 
+/** The marker of a transposed position: goes to its one other place, or lists them all. */
 function TranspositionAction({
   target,
-  onClick,
+  choices,
+  onOpenPath,
+  onGame,
 }: {
   target: TranspositionTarget;
-  onClick: () => void;
+  choices?: TranspositionChoices;
+  onOpenPath: (path: number[]) => void;
+  onGame: (game: { chapter: number; path: number[] }) => void;
 }) {
   const { t } = useTranslation();
+  const [currentTab] = useOwnerTab();
+  if (choices) {
+    const repertoire = isRepertoireTab(currentTab);
+    return (
+      <TranspositionMenu
+        choices={choices}
+        repertoire={repertoire}
+        onOpenPath={onOpenPath}
+        onGame={onGame}
+      >
+        <IconAction
+          label={t("Notation.PositionGames", { context: repertoire ? "chapter" : undefined })}
+          size="xs"
+        >
+          <Merge size="0.875rem" />
+        </IconAction>
+      </TranspositionMenu>
+    );
+  }
   const label =
     target.scope === "file"
       ? t("Notation.TranspositionInChapter", { chapter: target.chapterName })
@@ -380,7 +409,8 @@ function TranspositionAction({
       size="xs"
       onClick={(event) => {
         releasePointerFocus(event);
-        onClick();
+        if (target.scope === "chapter") onOpenPath(target.path);
+        else onGame(target);
       }}
     >
       <Merge size="0.875rem" />

@@ -34,6 +34,7 @@ const { currentTabAtom, moveCell, tab, playFromHere, setGameNoteRequest, mocks }
     setGameNoteRequest: vi.fn(),
     mocks: {
       tabs: null as unknown[] | null,
+      repertoireTab: true,
       switchChapter: null as SwitchFileChapter | null,
       followTransposition: null as FollowTransposition | null,
       countPgnGames: vi.fn(),
@@ -87,7 +88,7 @@ vi.mock("@/components/boards/usePlayFromHere", () => ({
 }));
 vi.mock("@/utils/tabs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/tabs")>()),
-  isRepertoireTab: (tab: unknown) => !!tab,
+  isRepertoireTab: (tab: unknown) => !!tab && mocks.repertoireTab,
 }));
 vi.mock("@/components/boards/gameSwitchContext", () => ({
   useFileChapterSwitch: () => mocks.switchChapter,
@@ -113,8 +114,12 @@ vi.mock("@/platform/native", () => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     i18n: { language: "en-US" },
-    t: (key: string, options?: { chapter?: string }) =>
-      options?.chapter === undefined ? key : `${key}(${options.chapter})`,
+    t: (key: string, options?: { chapter?: string; context?: string }) =>
+      options?.chapter !== undefined
+        ? `${key}(${options.chapter})`
+        : options?.context
+          ? `${key}_${options.context}`
+          : key,
   }),
 }));
 vi.mock("lucide-react", async (importOriginal) => {
@@ -290,6 +295,7 @@ beforeEach(() => {
   playFromHere.mockReset();
   setGameNoteRequest.mockReset();
   mocks.tabs = null;
+  mocks.repertoireTab = true;
   mocks.switchChapter = null;
   mocks.followTransposition = null;
   mocks.clockTimes.value = true;
@@ -2762,4 +2768,98 @@ test("in Read the move menu replaces ShowLinesFromHere with EditLinesFromHere, d
   } finally {
     moveCell.useReal = false;
   }
+});
+
+test("a position in several games: the marker lists them and each row opens its own game", async () => {
+  const fileTab: FileBackedTab = {
+    value: "tab",
+    name: "Game 2",
+    type: "analysis",
+    gameOrigin: {
+      kind: "file",
+      gameNumber: 1,
+      file: {
+        type: "file",
+        handle: { id: { id: "games-file" }, kind: "fileWorkspace" },
+        name: "games.pgn",
+        numGames: 4,
+        metadata: { type: "game", tags: [] },
+        lastModified: 1,
+      },
+    },
+  };
+  mocks.repertoireTab = false;
+  const own = '[White "Open"]\n\n1. Nf3 Nc6 2. e4 e5 (2... d6) (2... e6) *';
+  const pgns = [
+    '[White "Same"]\n\n1. Nf3 Nc6 2. e4 e5 3. Bb5 *',
+    own,
+    '[White "Italian"]\n[Date "2024.05.??"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 1-0',
+    '[White "Scotch"]\n\n1. e4 Nc6 2. Nf3 e5 3. d4 *',
+  ];
+  mocks.countPgnGames.mockResolvedValue(pgns.length);
+  mocks.readGames.mockResolvedValue(
+    pgns.map((pgn, i) => ({
+      pgn,
+      stamp: `s${i}`,
+      revision: "rev-1",
+      present: true,
+      omission: null,
+      linked: null,
+    })),
+  );
+  expect(await requestFilePositionIndex(fileTab.gameOrigin.file, "rev-1").finished).toBe("built");
+  const tree = await (await import("@/utils/chess")).parsePGN(own);
+  const store = createTreeStore();
+  store.setState({ ...store.getState(), root: tree.root });
+  const followTransposition = vi.fn().mockResolvedValue(undefined);
+  mocks.tabs = [fileTab];
+  mocks.switchChapter = vi.fn();
+  mocks.followTransposition = followTransposition;
+  setFileFreshness("tab", "verified", { verifiedRevision: "rev-1" });
+  const node = store.getState().getNode([0, 0, 0, 0])!;
+  const renderCell = () =>
+    root.render(
+      <TreeStateContext.Provider value={store}>
+        <WorkspaceTabScope tabId="tab">
+          <CompleteMoveCell
+            node={node}
+            nodeIndex={createNotationNodeIndex(tree.root)}
+            root={tree.root}
+            halfMoves={node.halfMoves}
+            move={node.san}
+            fen={node.fen}
+            comment=""
+            annotations={[]}
+            showComments={false}
+          />
+        </WorkspaceTabScope>
+      </TreeStateContext.Provider>,
+    );
+  await act(async () => renderCell());
+
+  expect(host.querySelector('[aria-label="Notation.PositionGames"]')).not.toBeNull();
+  const rows = [...host.querySelectorAll<HTMLButtonElement>("[data-menu-item]")];
+  expect(rows).toHaveLength(3);
+  expect(rows[0].textContent).toContain("Italian");
+  expect(rows[0].textContent).toContain("2024.05 · 1-0");
+  expect(rows[1].textContent).toContain("Scotch");
+  expect(rows[2].textContent).toContain("Same");
+  await act(async () => rows[1].click());
+  expect(followTransposition).toHaveBeenCalledExactlyOnceWith(3, {
+    path: [0, 0, 0, 0],
+    boardState: getBoardState(node.fen),
+  });
+
+  // A tree replaced since the menu was drawn is not left through a stale row.
+  await act(async () => {
+    store.setState({ ...store.getState(), root: { ...tree.root } });
+  });
+  await act(async () => rows[0].click());
+  expect(followTransposition).toHaveBeenCalledTimes(1);
+
+  // In a repertoire the marker speaks of chapters.
+  mocks.repertoireTab = true;
+  await act(async () => root.render(null));
+  await act(async () => renderCell());
+  expect(host.querySelector('[aria-label="Notation.PositionGames_chapter"]')).not.toBeNull();
 });

@@ -11,6 +11,7 @@ import { scanChapterPositions, type ChapterScanResult } from "@/state/chapterSca
 import { readPgnGamePages } from "@/utils/chess";
 import { getFileGameName } from "@/utils/files";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { knownPgnDate } from "@/utils/pgnDate";
 import type { FileChapterOccurrence } from "@/state/transpositionTarget";
 import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
 
@@ -45,6 +46,9 @@ export type IndexedChapter = {
     usable: boolean;
     /** Its own `Orientation`, when it has one. */
     ownColor?: RepertoireColor;
+    /** Its date and result tags, when known: they tell games of the same players apart. */
+    date?: string;
+    result?: string;
 };
 
 export type IndexedFileOccurrence = {
@@ -190,7 +194,8 @@ async function buildFilePositionIndex(
                     return { outcome: "ineligible" };
                 }
 
-                const orientation = scanResult.headers.orientation;
+                const { orientation, result } = scanResult.headers;
+                const date = knownPgnDate(scanResult.headers.date);
                 chapters.set(chapterIndex, {
                     name: getFileGameName(scanResult.headers, file),
                     rootKey: scanResult.rootKey,
@@ -198,6 +203,8 @@ async function buildFilePositionIndex(
                     ...(orientation === "white" || orientation === "black"
                         ? { ownColor: orientation }
                         : {}),
+                    ...(date ? { date } : {}),
+                    ...(result && result !== "*" ? { result } : {}),
                 });
             }
         }
@@ -473,6 +480,8 @@ export function getFileChapterOccurrences(
             rootKey: chapterInfo.rootKey,
             moveOrder: occ.moveOrder,
             color: chapterInfo.ownColor ?? index.color,
+            date: chapterInfo.date,
+            result: chapterInfo.result,
         });
     }
     return occurrences;

@@ -764,6 +764,7 @@ By-hand features without a Coach tool, each with its reason. A new feature adds 
 - The Coach voice's downloads (the speech program, the voices and speech recognition): they put programs and models on this computer; the player installs and removes them in Settings or under an answer. Choosing the voice of a language belongs here too: another voice is another download.
 - Asking by voice: the microphone opens only when the player presses its button.
 - "Save to game" in the Report panel (the evaluations, marks and better lines of a shown report): the Coach writes comments and lines of its own, and what the engine's report puts into a game is the player's choice. The notation's view options, "Show engine lines" and "Show engine marks" among them: they change only what this window shows.
+- The list at the notation's transposition icon: it only shows and opens the open file's other games or chapters with a position. The Coach looks up a position itself (`repertoire_lookup`, `position_stats`) and links the places it names.
 
 ### One Coach (2026-12-15)
 

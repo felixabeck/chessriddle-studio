@@ -147,6 +147,11 @@ test.each([
     { role: "radio", key: "ArrowRight", nested: true, handled: true },
     { role: "radio", key: "ArrowUp", nested: false, handled: true },
     { role: "radio", key: "Home", nested: false, handled: false },
+    // An open menu walks and chooses its rows itself, so the board's hotkeys stay out.
+    { role: "menu", key: "ArrowDown", nested: true, handled: true },
+    { role: "menu", key: " ", nested: true, handled: true },
+    { role: "menu", key: "End", nested: false, handled: true },
+    { role: "menu", key: "Escape", nested: true, handled: false },
     // VariationChooserCard's focusable listbox is driven by MoveControls' arrow hotkeys.
     { role: "listbox", key: "ArrowDown", nested: false, handled: false },
     // An evaluation puzzle's bar alone also moves by a page.
