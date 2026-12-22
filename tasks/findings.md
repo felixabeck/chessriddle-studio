@@ -36136,7 +36136,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### One file that was already missing or edited makes every move of the Engines folder fail
 
-* **ID:** f-20261222-17 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-17 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/catalog_install.rs:613` (`rebase_catalog_installs_for_move`), `src-tauri/src/infra/path_authority/folder_switch.rs:2439` (`commit_folder_move`)
@@ -36144,6 +36144,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** install a catalog engine, delete its readme or edit a bundled config file, then move the Engines folder: everything is copied, then "Moving files failed", on every attempt and without naming the file. The migration from the legacy folder repeats this on every start. Databases are affected only for a file deleted in a subfolder since the last listing.
 * **Fix direction:** compare with the source state. For an install that already differed, drop only its install record, as the collector does. For a missing registered file, keep the identity, rewrite the path and mark it unavailable. A difference that appears only after the copy must stay an error; the engine move test pins that.
 * **Proof:** in the engine move test, delete one inventory file before the move, once per mode: the move succeeds, the engine still resolves, the install record is gone. Fails today.
+* **Handled 2026-12-22 (Claude Code, Opus 5.6, drain, commit "fix(native-fs): make folder moves durable and tolerant of earlier changes"):** the commit compares a difference in the target with the source folder. A difference the source shows too is older than the move: a confirmed engine install loses only its install record, and a missing registered file or folder follows its parent with its identity kept and is unavailable. A difference only the copy shows still rolls back, and the log now names the install and file.
+* **Deviation from the fix direction:** an install whose publication is unconfirmed keeps its record. The collector retains such records too, because the record is what refuses adoption of the tree.
+* **Proof:** `an_engine_install_changed_before_the_move_moves_without_its_record` (deleted and edited file, deleted folder, folder replaced by a file, each in both modes), `damage_after_the_copy_stays_an_error_beside_an_older_change`, `a_changed_install_without_confirmed_publication_keeps_its_record_in_a_move`, `a_registered_database_missing_from_a_moved_folder_follows_it_as_unavailable`. Each was seen red with its rule switched off.
+* **Rejected:** hashing the source before every move, which reads all engine files once more in the normal case.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"69964b2484e19ff3846bceaaff6f63a3780b1bb39f07f28c7d3bc1b41d52c5db","header_sha256":"14fb30cdfaecfb3e7ca783c9cc0584918b934ab95720559c1a5aa5cc21903d27","header_status":"handled","input_sha256":"ee31da1f88ba4b66ed13d928e1f4b70263b202678c77edca759c34ac46eddc8f","kind":"mutation-receipt","operation":"09d91661b92d5bc23b37f361503cd0653cf9dec3e32a342b94ecdeee292c2ef7","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-17"],"target":"f-20261222-17","v":1} -->
 
 ---
 
