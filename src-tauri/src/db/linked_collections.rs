@@ -976,7 +976,7 @@ impl CollectionService {
             };
             remove_entry_at(self.root.descriptor(), leaf, identity, false)?;
         }
-        self.root.descriptor().sync_all()?;
+        crate::infra::fs::sync_file(self.root.descriptor())?;
         Ok(())
     }
 
@@ -2218,7 +2218,7 @@ impl CollectionService {
         if self.target(record).is_err() {
             let (file, _) = create_regular_at(self.root.descriptor(), OsStr::new(&leaf))?;
             file.sync_all()?;
-            self.root.descriptor().sync_all()?;
+            crate::infra::fs::sync_file(self.root.descriptor())?;
         }
         let database = authority.with_mut(|authority| {
             authority.acquire_collection_cache(

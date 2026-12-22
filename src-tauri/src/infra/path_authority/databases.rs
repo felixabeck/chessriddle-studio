@@ -609,7 +609,7 @@ impl PathAuthority {
         };
         let sync_result = (|| {
             file.sync_all()?;
-            parent.sync_all()?;
+            crate::infra::fs::sync_file(parent)?;
             Ok::<_, Error>(())
         })();
         if let Err(error) = sync_result {

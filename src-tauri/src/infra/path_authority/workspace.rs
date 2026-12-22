@@ -70,7 +70,7 @@ impl PathAuthority {
                     let (file, identity) = crate::infra::fs::create_regular_at(&parent, &leaf)?;
                     created_identity = Some(identity);
                     file.sync_all()?;
-                    parent.sync_all()?;
+                    crate::infra::fs::sync_file(&parent)?;
                     #[cfg(test)]
                     PGN_EXPORT_POST_CREATE_HOOK.with(|slot| {
                         if let Some(hook) = slot.borrow_mut().take() {
@@ -206,7 +206,7 @@ impl PathAuthority {
                     let (file, identity) = crate::infra::fs::create_regular_at(&parent, &leaf)?;
                     created_identity = Some(identity);
                     file.sync_all()?;
-                    parent.sync_all()?;
+                    crate::infra::fs::sync_file(&parent)?;
                     #[cfg(test)]
                     PGN_EXPORT_POST_CREATE_HOOK.with(|slot| {
                         if let Some(hook) = slot.borrow_mut().take() {

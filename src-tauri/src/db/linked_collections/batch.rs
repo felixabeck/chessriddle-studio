@@ -384,7 +384,7 @@ fn append_absent(
         legacy::remember_source_fingerprints(&transaction, account)?;
     }
     transaction.commit().map_err(batch_error)?;
-    service.root.descriptor().sync_all()?;
+    crate::infra::fs::sync_file(service.root.descriptor())?;
     Ok(appended)
 }
 

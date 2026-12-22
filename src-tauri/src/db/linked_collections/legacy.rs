@@ -13,7 +13,7 @@ pub(super) fn open(
         Err(error) if error.is_missing_entry() => {
             let (file, _) = create_regular_at(service.root.descriptor(), OsStr::new(&leaf))?;
             file.sync_all()?;
-            service.root.descriptor().sync_all()?;
+            crate::infra::fs::sync_file(service.root.descriptor())?;
         }
         Err(error) => return Err(error),
     }
@@ -42,7 +42,7 @@ pub(super) fn open(
     }
     connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS Evidence(Provider TEXT NOT NULL,Account TEXT NOT NULL,ID TEXT NOT NULL,Binding TEXT NOT NULL,Generation TEXT NOT NULL,Ordinal INTEGER NOT NULL,Stamp TEXT NOT NULL,Fingerprint TEXT NOT NULL,PRIMARY KEY(Provider,Account,ID)); CREATE INDEX IF NOT EXISTS EvidenceFingerprint ON Evidence(Provider,Account,Fingerprint); CREATE TABLE IF NOT EXISTS FingerprintAliases(Provider TEXT NOT NULL,Account TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,Fingerprint TEXT NOT NULL,PRIMARY KEY(Provider,Account,LegacyFingerprint,Fingerprint)); PRAGMA user_version=1; COMMIT;").map_err(batch::batch_error)?;
     // SQLite synced the transaction. The verified directory also owns creation of this leaf.
-    service.root.descriptor().sync_all()?;
+    crate::infra::fs::sync_file(service.root.descriptor())?;
     Ok(connection)
 }
 

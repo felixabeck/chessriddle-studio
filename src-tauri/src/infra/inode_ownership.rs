@@ -502,7 +502,7 @@ impl OwnedFile {
         self.file()?.metadata()
     }
     pub(crate) fn sync_all(&self) -> io::Result<()> {
-        self.file()?.sync_all()
+        crate::infra::fs::sync_file(self.file()?)
     }
     #[cfg(all(test, windows))]
     pub(crate) fn set_len(&self, length: u64) -> io::Result<()> {

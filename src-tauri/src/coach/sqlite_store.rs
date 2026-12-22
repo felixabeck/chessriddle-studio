@@ -559,8 +559,7 @@ pub(crate) fn remove_database_files(dir: &AuthorizedDir, leaves: &[&str]) -> Res
             }
         }
     }
-    dir.descriptor()
-        .sync_all()
+    crate::infra::fs::sync_file(dir.descriptor())
         .map_err(|error| format!("directory sync after removal failed: {error}"))?;
     Ok(())
 }
@@ -694,16 +693,14 @@ pub(crate) fn create_fresh_database(
     file.sync_all()
         .map_err(|error| format!("could not sync new database file: {error}"))?;
     drop(file);
-    dir.descriptor()
-        .sync_all()
+    crate::infra::fs::sync_file(dir.descriptor())
         .map_err(|error| format!("could not sync coach dir: {error}"))?;
 
     let connection = open_bound_connection(dir, file_name, SqliteMode::ReadWrite)?;
     connection
         .execute_batch(schema_sql)
         .map_err(|error| format!("schema creation failed: {error}"))?;
-    dir.descriptor()
-        .sync_all()
+    crate::infra::fs::sync_file(dir.descriptor())
         .map_err(|error| format!("could not sync coach dir after schema: {error}"))?;
 
     Ok(connection)

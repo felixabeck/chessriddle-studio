@@ -1170,7 +1170,7 @@ fn install_dir_at_driver<A: DirInstallAdapter>(
             crate::error::DurabilityStage::DirectoryInstall,
         ));
     }
-    if let Err(error) = parent.sync_all() {
+    if let Err(error) = sync_file(parent) {
         log::warn!("directory installation parent sync failed: {error}");
         return Err(Error::CommittedDurabilityUncertain(
             crate::error::DurabilityStage::DirectoryInstall,
@@ -1196,7 +1196,7 @@ fn install_dir_at_driver<A: DirInstallAdapter>(
                 crate::error::DurabilityStage::OldDirectoryCleanup,
             ));
         }
-        if let Err(error) = parent.sync_all() {
+        if let Err(error) = sync_file(parent) {
             log::warn!("old directory cleanup parent sync failed: {error}");
             return Err(Error::CommittedDurabilityUncertain(
                 crate::error::DurabilityStage::OldDirectoryCleanupSync,
@@ -1507,7 +1507,7 @@ where
             modified_seconds: metadata.modified_seconds,
         });
     }
-    let parent_sync = dir.sync_all();
+    let parent_sync = sync_file(&dir);
     record_durability("dir.sync_all");
     let outcome = match parent_sync {
         Ok(()) => AtomicFileOutcome::DurableCommit,
@@ -1580,6 +1580,11 @@ mod unix {
     pub(crate) trait RemovalInjector {
         fn inject(&self, _: RemovalFaultPoint) -> std::io::Result<Option<u64>> {
             Ok(None)
+        }
+
+        /// Supplies the inode number a directory read reports for one entry.
+        fn directory_entry_ino(&self, actual: u64) -> u64 {
+            actual
         }
 
         /// Supplies raw `statx` attribute-mask and attribute bits to the production decision.
@@ -1822,7 +1827,11 @@ mod unix {
             let entry = entry.map_err(|error| io(error.into()))?;
             let bytes = entry.file_name().to_bytes();
             if bytes != b"." && bytes != b".." {
-                visit(bytes, entry.ino(), entry.file_type())?;
+                let ino = entry.ino();
+                #[cfg(test)]
+                let ino = current_test_removal_injector()
+                    .map_or(ino, |injector| injector.directory_entry_ino(ino));
+                visit(bytes, ino, entry.file_type())?;
             }
         }
         #[cfg(test)]
@@ -2289,8 +2298,7 @@ mod unix {
             original: Option<&Self::Target>,
         ) -> Result<(), Error> {
             let final_mode = original.map_or(0o600, |stat| stat.st_mode & 0o7777);
-            fs::fchmod(&mut *temp, Mode::from_raw_mode(final_mode))
-                .map_err(|error| io(error.into()))?;
+            set_mode_where_supported(temp, final_mode)?;
             let result = temp.sync_all().map_err(io);
             record_durability("temp.sync_all:metadata");
             result
@@ -2308,24 +2316,22 @@ mod unix {
             if replace {
                 fs::renameat(dir, temp_name, dir, target).map_err(|error| io(error.into()))
             } else {
-                fs::renameat_with(dir, temp_name, dir, target, RenameFlags::NOREPLACE).map_err(
-                    |error| {
-                        if mode == AtomicFileMode::CreateWorkspaceSidecar {
-                            return workspace_collision(io(error.into()));
-                        }
-                        if mode == AtomicFileMode::Create && error == rustix::io::Errno::EXIST {
-                            match self.target_stat(dir, target, mode) {
-                                Ok(Some(actual)) => {
-                                    atomic_create_collision_error(self.is_regular(&actual))
-                                }
-                                Ok(None) => io(error.into()),
-                                Err(error) => error,
+                rename_noreplace_at(dir, temp_name, dir, target).map_err(|error| {
+                    if mode == AtomicFileMode::CreateWorkspaceSidecar {
+                        return workspace_collision(io(error.into()));
+                    }
+                    if mode == AtomicFileMode::Create && error == rustix::io::Errno::EXIST {
+                        match self.target_stat(dir, target, mode) {
+                            Ok(Some(actual)) => {
+                                atomic_create_collision_error(self.is_regular(&actual))
                             }
-                        } else {
-                            io(error.into())
+                            Ok(None) => io(error.into()),
+                            Err(error) => error,
                         }
-                    },
-                )
+                    } else {
+                        io(error.into())
+                    }
+                })
             }
             .map(|()| RenameOutcome::Committed)
         }
@@ -2450,7 +2456,7 @@ mod unix {
             Ok(())
         })?;
         ensure_directory_not_removed(dir)?;
-        dir.sync_all().map_err(io)
+        sync_file(dir).map_err(io)
     }
 
     pub(super) fn remove_tree_at(
@@ -2531,13 +2537,19 @@ mod unix {
                         "directory cleanup entry changed concurrently".into(),
                     ));
                 }
-                walk_directory(&child, |bytes, ino, _kind| {
+                walk_directory(&child, |bytes, _ino, _kind| {
+                    let name = OsStr::from_bytes(bytes);
+                    // sshfs and gvfs report one constant inode number for every directory entry,
+                    // so only a no-follow stat identifies the child (d-20260914-01). The device
+                    // stays the parent's: a file mounted from another device is still refused.
+                    let listed = fs::statat(&child, name, AtFlags::SYMLINK_NOFOLLOW)
+                        .map_err(|e| io(e.into()))?;
                     #[cfg(test)]
                     inject_removal(RemovalFaultPoint::BeforeChildStat)?;
                     remove_tree_at(
                         &child,
-                        OsStr::from_bytes(bytes),
-                        (opened_identity.0, ino),
+                        name,
+                        (opened_identity.0, raw_stat_identity(&listed).1),
                         depth + 1,
                         opened_identity.0,
                         removed_entries,
@@ -2619,13 +2631,18 @@ mod unix {
             inject_atomic_dir(AtomicDirFaultPoint::BackupRename)?;
             #[cfg(test)]
             inject_atomic_dir(AtomicDirFaultPoint::InstallRename)?;
-            let flags = if original.is_some() {
-                RenameFlags::EXCHANGE
+            if original.is_some() {
+                fs::renameat_with(
+                    parent,
+                    source_name,
+                    parent,
+                    target_name,
+                    RenameFlags::EXCHANGE,
+                )
             } else {
-                RenameFlags::NOREPLACE
-            };
-            fs::renameat_with(parent, source_name, parent, target_name, flags)
-                .map_err(|e| io(e.into()))?;
+                rename_noreplace_at(parent, source_name, parent, target_name)
+            }
+            .map_err(|e| io(e.into()))?;
             // After `EXCHANGE` the displaced old target sits at the source name.
             Ok(original.map(|_| source_name.to_os_string()))
         }
@@ -4779,11 +4796,11 @@ mod win {
                         ));
                     }
                     sync_windows_tree(&child, depth + 1)?;
-                    child.sync_all().map_err(io)?;
+                    sync_file(&child).map_err(io)?;
                 }
             }
         }
-        dir.sync_all().map_err(io)
+        sync_file(dir).map_err(io)
     }
 
     /// Rename the parked old tree back onto the destination name after a failed install rename.
@@ -5837,15 +5854,130 @@ fn take_entry_observation_fault() -> Result<(), Error> {
     }
 }
 
+/// Flushes a file or directory to its volume. Every sync of a user-chosen location goes through
+/// here: on macOS `File::sync_all` issues only `F_FULLFSYNC`, which SMB shares answer with
+/// `ENOTSUP`, and plain `fsync` is then the strongest flush the volume offers.
+pub(crate) fn sync_file(file: &File) -> std::io::Result<()> {
+    let full = file.sync_all();
+    #[cfg(all(test, unix))]
+    let full = volume_fault(|faults| faults.full_sync).map_or(full, |error| Err(error.into()));
+    // Unix test builds compile the fallback everywhere, so its choice is proven off macOS too.
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    let full = match full {
+        Err(error) if error.raw_os_error() == Some(rustix::io::Errno::NOTSUP.raw_os_error()) => {
+            let plain = rustix::fs::fsync(file).map_err(Into::into);
+            record_durability("sync_file:fsync");
+            plain
+        }
+        result => result,
+    };
+    full
+}
+
+#[cfg(unix)]
+fn volume_lacks_operation(error: rustix::io::Errno) -> bool {
+    use rustix::io::Errno;
+    error == Errno::NOTSUP || error == Errno::OPNOTSUPP || error == Errno::NOSYS
+}
+
+/// Applies `mode`, or keeps the mode the volume assigned when it has no permission bits to set
+/// (an SMB share opened through gvfs). Every other failure is reported.
+#[cfg(unix)]
+pub(crate) fn set_mode_where_supported(
+    file: &OwnedFile,
+    mode: rustix::fs::RawMode,
+) -> Result<(), Error> {
+    let result = rustix::fs::fchmod(file, rustix::fs::Mode::from_raw_mode(mode));
+    #[cfg(test)]
+    let result = volume_fault(|faults| faults.set_mode).map_or(result, Err);
+    match result {
+        Err(error) if volume_lacks_operation(error) => {
+            log::debug!("volume does not support file permissions: {error}");
+            Ok(())
+        }
+        result => result.map_err(|error| Error::Io(Box::new(error.into()))),
+    }
+}
+
+/// Errors a volume without a feature reports for it, injected at the real syscall sites.
+#[cfg(all(test, unix))]
+#[derive(Clone, Copy, Default)]
+struct VolumeFaults {
+    exclusive_rename: Option<rustix::io::Errno>,
+    set_mode: Option<rustix::io::Errno>,
+    full_sync: Option<rustix::io::Errno>,
+}
+
+#[cfg(all(test, unix))]
+std::thread_local! {
+    static VOLUME_FAULTS: std::cell::Cell<VolumeFaults> =
+        std::cell::Cell::new(VolumeFaults::default());
+    /// Injected refusals so far, so a test can prove that each site reached the shared helper.
+    static VOLUME_FAULT_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(all(test, unix))]
+fn volume_fault(
+    select: impl FnOnce(VolumeFaults) -> Option<rustix::io::Errno>,
+) -> Option<rustix::io::Errno> {
+    let fault = select(VOLUME_FAULTS.with(std::cell::Cell::get));
+    if fault.is_some() {
+        VOLUME_FAULT_COUNT.with(|count| count.set(count.get() + 1));
+    }
+    fault
+}
+
+/// The one no-replace rename on Unix. NFS, sshfs, ntfs-3g, and SMB or FAT on macOS have no
+/// exclusive rename and refuse the flag; there the target is checked without following links and
+/// a plain rename follows. Another program that creates the same name between those two calls
+/// loses its file. A hard link would close that window, but FAT has none and FUSE
+/// volumes give the link a new inode number, which breaks identity checks after the move.
+#[cfg(unix)]
+fn rename_noreplace_at(
+    source_parent: &File,
+    source: &OsStr,
+    target_parent: &File,
+    target: &OsStr,
+) -> Result<(), rustix::io::Errno> {
+    use rustix::{
+        fs::{self as rfs, AtFlags, RenameFlags},
+        io::Errno,
+    };
+    let flagged = || {
+        #[cfg(test)]
+        if let Some(error) = volume_fault(|faults| faults.exclusive_rename) {
+            return Err(error);
+        }
+        rfs::renameat_with(
+            source_parent,
+            source,
+            target_parent,
+            target,
+            RenameFlags::NOREPLACE,
+        )
+    };
+    match flagged() {
+        // `EINVAL` also reports a folder moved into itself; the plain rename repeats that refusal.
+        Err(error) if error == Errno::INVAL || volume_lacks_operation(error) => {}
+        result => return result,
+    }
+    match rfs::statat(target_parent, target, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(_) => return Err(Errno::EXIST),
+        Err(error) if error == Errno::NOENT => {}
+        Err(error) => return Err(error),
+    }
+    rfs::renameat(source_parent, source, target_parent, target)
+}
+
 fn parent_sync_as_atomic_outcome(parent: &File) -> AtomicFileOutcome {
     #[cfg(test)]
     let sync_result = match inject_atomic_file(AtomicFileFaultPoint::ParentSync) {
-        Ok(()) => parent.sync_all(),
+        Ok(()) => sync_file(parent),
         Err(Error::Io(error)) => Err(*error),
         Err(_) => unreachable!("atomic file injectors only produce I/O errors"),
     };
     #[cfg(not(test))]
-    let sync_result = parent.sync_all();
+    let sync_result = sync_file(parent);
     match sync_result {
         Ok(()) => AtomicFileOutcome::DurableCommit,
         Err(error) => AtomicFileOutcome::CommittedDurabilityUncertain(error),
@@ -6227,18 +6359,10 @@ fn rename_entry_at_with_collision(
     target: &OsStr,
     workspace_name: bool,
 ) -> Result<AtomicFileOutcome, Error> {
-    use rustix::fs::{self as rfs, RenameFlags};
     let distinct_parents = crate::infra::path_authority::opened_file_identity(source_parent)?
         != crate::infra::path_authority::opened_file_identity(target_parent)?;
     assert_entry_identity(source_parent, source, expected, source_is_dir)?;
-    rfs::renameat_with(
-        source_parent,
-        source,
-        target_parent,
-        target,
-        RenameFlags::NOREPLACE,
-    )
-    .map_err(|error| {
+    rename_noreplace_at(source_parent, source, target_parent, target).map_err(|error| {
         let error = Error::Io(Box::new(error.into()));
         if workspace_name {
             workspace_collision(error)
@@ -6301,7 +6425,7 @@ fn rename_optional_regular_at_with_collision(
     workspace_name: bool,
 ) -> Result<Option<AtomicFileOutcome>, Error> {
     use rustix::{
-        fs::{self as rfs, AtFlags, FileType, RenameFlags},
+        fs::{self as rfs, AtFlags, FileType},
         io::Errno,
     };
     match rfs::statat(source_parent, source, AtFlags::SYMLINK_NOFOLLOW) {
@@ -6316,14 +6440,7 @@ fn rename_optional_regular_at_with_collision(
     }
     let distinct_parents = crate::infra::path_authority::opened_file_identity(source_parent)?
         != crate::infra::path_authority::opened_file_identity(target_parent)?;
-    rfs::renameat_with(
-        source_parent,
-        source,
-        target_parent,
-        target,
-        RenameFlags::NOREPLACE,
-    )
-    .map_err(|error| {
+    rename_noreplace_at(source_parent, source, target_parent, target).map_err(|error| {
         let error = Error::Io(Box::new(error.into()));
         if workspace_name {
             workspace_collision(error)
@@ -6438,7 +6555,7 @@ fn sync_parent_after_workspace_removal(parent: &File) -> Result<(), Error> {
             crate::error::DurabilityStage::WorkspaceRemoval,
         ));
     }
-    if let Err(error) = parent.sync_all() {
+    if let Err(error) = sync_file(parent) {
         log::warn!("workspace removal parent sync failed: {error}");
         return Err(Error::CommittedDurabilityUncertain(
             crate::error::DurabilityStage::WorkspaceRemoval,
@@ -10643,6 +10760,339 @@ mod tests {
             std::fs::read(child.join("keep")).expect("substituted tree survives"),
             b"replacement"
         );
+    }
+
+    /// Errors with which volumes refuse an exclusive rename: NFS, sshfs and ntfs-3g answer
+    /// `EINVAL`, macOS SMB and FAT `ENOTSUP`, old kernels `ENOSYS`.
+    #[cfg(unix)]
+    const RENAME_REFUSALS: [rustix::io::Errno; 4] = [
+        rustix::io::Errno::INVAL,
+        rustix::io::Errno::NOTSUP,
+        rustix::io::Errno::OPNOTSUPP,
+        rustix::io::Errno::NOSYS,
+    ];
+
+    #[cfg(unix)]
+    fn with_volume_faults<T>(faults: VolumeFaults, run: impl FnOnce() -> T) -> T {
+        struct Restore(VolumeFaults);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                VOLUME_FAULTS.with(|current| current.set(self.0));
+            }
+        }
+        VOLUME_FAULT_COUNT.with(|count| count.set(0));
+        let _restore = Restore(VOLUME_FAULTS.with(|current| current.replace(faults)));
+        run()
+    }
+
+    #[cfg(unix)]
+    fn injected_volume_faults() -> usize {
+        VOLUME_FAULT_COUNT.with(std::cell::Cell::get)
+    }
+
+    #[cfg(unix)]
+    fn without_exclusive_rename<T>(error: rustix::io::Errno, run: impl FnOnce() -> T) -> T {
+        with_volume_faults(
+            VolumeFaults {
+                exclusive_rename: Some(error),
+                ..VolumeFaults::default()
+            },
+            run,
+        )
+    }
+
+    #[cfg(unix)]
+    fn assert_durable(outcome: Result<AtomicFileOutcome, Error>) {
+        assert!(
+            matches!(outcome, Ok(AtomicFileOutcome::DurableCommit)),
+            "{outcome:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    fn publish(parent: &File, name: &str, content: &'static [u8]) -> Result<(), Error> {
+        atomic_create_at_identified(parent, OsStr::new(name), move |file| {
+            file.write_all(content).map_err(io)
+        })
+        .map(|_| ())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn volumes_without_exclusive_rename_still_create_move_and_install() {
+        for refusal in RENAME_REFUSALS {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::create_dir(root.path().join("trash")).unwrap();
+            let parent = test_parent(root.path());
+            let trash = test_parent(&root.path().join("trash"));
+            without_exclusive_rename(refusal, || {
+                publish(&parent, "new.pgn", b"game").unwrap();
+                let identity = entry_identity_at(&parent, OsStr::new("new.pgn"), false).unwrap();
+                let renamed = OsStr::new("renamed.pgn");
+                assert_durable(rename_workspace_entry_at(
+                    &parent,
+                    OsStr::new("new.pgn"),
+                    identity,
+                    false,
+                    &parent,
+                    renamed,
+                ));
+                assert_durable(rename_entry_at(
+                    &parent, renamed, identity, false, &trash, renamed,
+                ));
+                std::fs::write(root.path().join("a.info"), b"info").unwrap();
+                assert_durable(
+                    rename_workspace_sidecar_at(
+                        &parent,
+                        OsStr::new("a.info"),
+                        &trash,
+                        OsStr::new("a.info"),
+                    )
+                    .map(|outcome| outcome.expect("sidecar was present")),
+                );
+
+                let staged = tempfile::tempdir_in(root.path()).unwrap();
+                std::fs::write(staged.path().join("engine"), b"engine").unwrap();
+                let mut source = OwnedStagingDir::adopt(&staged).unwrap();
+                let _ = staged.keep();
+                install_staging_dir_at(
+                    &mut source,
+                    &parent,
+                    OsStr::new("installed"),
+                    DirectoryInstallPolicy::Absent,
+                )
+                .unwrap();
+            });
+            assert_eq!(
+                injected_volume_faults(),
+                5,
+                "each of the five moves must reach the shared rename"
+            );
+            let read = |path: &str| std::fs::read(root.path().join(path)).unwrap();
+            assert_eq!(read("trash/renamed.pgn"), b"game", "{refusal}");
+            assert_eq!(read("trash/a.info"), b"info", "{refusal}");
+            assert_eq!(read("installed/engine"), b"engine", "{refusal}");
+            assert!(!root.path().join("new.pgn").exists());
+            assert!(!root.path().join("renamed.pgn").exists());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn volumes_without_exclusive_rename_still_refuse_an_existing_target() {
+        for refusal in RENAME_REFUSALS {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::write(root.path().join("source"), b"source").unwrap();
+            std::fs::write(root.path().join("taken"), b"taken").unwrap();
+            std::os::unix::fs::symlink("nowhere", root.path().join("dangling")).unwrap();
+            let parent = test_parent(root.path());
+            let identity = entry_identity_at(&parent, OsStr::new("source"), false).unwrap();
+            for target in ["taken", "dangling"] {
+                let error = without_exclusive_rename(refusal, || {
+                    rename_entry_at(
+                        &parent,
+                        OsStr::new("source"),
+                        identity,
+                        false,
+                        &parent,
+                        OsStr::new(target),
+                    )
+                })
+                .expect_err("an occupied name must be refused");
+                assert!(
+                    matches!(&error, Error::Io(io) if io.kind() == std::io::ErrorKind::AlreadyExists),
+                    "{refusal}: {error:?}"
+                );
+            }
+            let sidecar = without_exclusive_rename(refusal, || {
+                rename_workspace_sidecar_at(
+                    &parent,
+                    OsStr::new("source"),
+                    &parent,
+                    OsStr::new("taken"),
+                )
+            });
+            assert!(matches!(sidecar, Err(Error::Conflict(_))), "{sidecar:?}");
+            assert_eq!(
+                std::fs::read(root.path().join("source")).unwrap(),
+                b"source"
+            );
+            assert_eq!(std::fs::read(root.path().join("taken")).unwrap(), b"taken");
+            assert!(root.path().join("dangling").is_symlink());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_ordinary_rename_failure_never_reaches_the_plain_rename() {
+        for refusal in [rustix::io::Errno::ACCESS, rustix::io::Errno::IO] {
+            let root = tempfile::tempdir().unwrap();
+            let parent = test_parent(root.path());
+            let error = without_exclusive_rename(refusal, || publish(&parent, "new.pgn", b"game"))
+                .expect_err("the failure must be reported");
+            assert!(
+                matches!(&error, Error::Io(io) if io.raw_os_error() == Some(refusal.raw_os_error())),
+                "{error:?}"
+            );
+            assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_volume_without_permission_bits_still_accepts_atomic_writes() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = test_parent(root.path());
+        let write = |error, name| {
+            with_volume_faults(
+                VolumeFaults {
+                    set_mode: Some(error),
+                    ..VolumeFaults::default()
+                },
+                || publish(&parent, name, b"game"),
+            )
+        };
+        write(rustix::io::Errno::NOTSUP, "new.pgn").unwrap();
+        assert_eq!(std::fs::read(root.path().join("new.pgn")).unwrap(), b"game");
+        assert!(matches!(
+            write(rustix::io::Errno::PERM, "refused.pgn"),
+            Err(Error::Io(_))
+        ));
+        assert!(!root.path().join("refused.pgn").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_an_unsupported_full_sync_falls_back_to_plain_fsync() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = test_parent(root.path());
+        let save = |error, name| {
+            with_volume_faults(
+                VolumeFaults {
+                    full_sync: Some(error),
+                    ..VolumeFaults::default()
+                },
+                || {
+                    atomic_create_at_identified(&parent, OsStr::new(name), |file| {
+                        file.write_all(b"game").map_err(io)
+                    })
+                },
+            )
+        };
+        let plain_syncs = || {
+            durability_log()
+                .iter()
+                .filter(|label| **label == "sync_file:fsync")
+                .count()
+        };
+        clear_durability_log();
+        let saved = save(rustix::io::Errno::NOTSUP, "new.pgn").unwrap();
+        assert_eq!(plain_syncs(), 3, "each refused full sync needs a plain one");
+        assert!(matches!(saved.outcome, AtomicFileOutcome::DurableCommit));
+        assert_eq!(
+            injected_volume_faults(),
+            3,
+            "content, metadata and folder syncs must all use the shared helper"
+        );
+        clear_durability_log();
+        assert_eq!(std::fs::read(root.path().join("new.pgn")).unwrap(), b"game");
+        let error = save(rustix::io::Errno::IO, "refused.pgn").expect_err("EIO stays an error");
+        assert_eq!(plain_syncs(), 0);
+        assert!(
+            matches!(&error, Error::Io(io) if io.raw_os_error() == Some(libc::EIO)),
+            "{error:?}"
+        );
+        assert!(!root.path().join("refused.pgn").exists());
+    }
+
+    /// The real volume behind the injected cases: macOS FAT has no exclusive rename.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_fat_volume_creates_renames_and_trashes() {
+        struct Mounted(PathBuf);
+        impl Drop for Mounted {
+            fn drop(&mut self) {
+                let _ = std::process::Command::new("hdiutil")
+                    .args(["detach", "-force"])
+                    .arg(&self.0)
+                    .status();
+            }
+        }
+        let hdiutil = |args: &[&OsStr]| {
+            let output = std::process::Command::new("hdiutil")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let (image, mount) = (base.join("fat.dmg"), base.join("volume"));
+        std::fs::create_dir(&mount).unwrap();
+        hdiutil(&[
+            "create".as_ref(),
+            "-size".as_ref(),
+            "16m".as_ref(),
+            "-fs".as_ref(),
+            "MS-DOS FAT16".as_ref(),
+            "-volname".as_ref(),
+            "STUDIO".as_ref(),
+            image.as_ref(),
+        ]);
+        hdiutil(&[
+            "attach".as_ref(),
+            "-nobrowse".as_ref(),
+            "-mountpoint".as_ref(),
+            mount.as_ref(),
+            image.as_ref(),
+        ]);
+        let _mounted = Mounted(mount.clone());
+        let parent = test_parent(&mount);
+        assert_durable(create_workspace_directory_at(&parent, OsStr::new("trash")));
+        let trash = test_parent(&mount.join("trash"));
+        publish(&parent, "new.pgn", b"game").unwrap();
+        let identity = entry_identity_at(&parent, OsStr::new("new.pgn"), false).unwrap();
+        let renamed = OsStr::new("renamed.pgn");
+        assert_durable(rename_workspace_entry_at(
+            &parent,
+            OsStr::new("new.pgn"),
+            identity,
+            false,
+            &parent,
+            renamed,
+        ));
+        let identity = entry_identity_at(&parent, renamed, false).unwrap();
+        assert_durable(rename_entry_at(
+            &parent, renamed, identity, false, &trash, renamed,
+        ));
+        assert_eq!(
+            std::fs::read(mount.join("trash/renamed.pgn")).unwrap(),
+            b"game"
+        );
+        assert!(!mount.join("new.pgn").exists() && !mount.join("renamed.pgn").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recursive_delete_ignores_the_inode_number_of_the_directory_entry() {
+        struct ConstantIno;
+        impl unix::RemovalInjector for ConstantIno {
+            fn directory_entry_ino(&self, _: u64) -> u64 {
+                0xffff_ffff
+            }
+        }
+        let (_temp, _root, victim, expected, parent) = removal_fixture();
+        std::fs::create_dir_all(victim.join("child/nested")).unwrap();
+        std::fs::write(victim.join("child/nested/game.pgn"), b"game").unwrap();
+        std::fs::write(victim.join("top.pgn"), b"game").unwrap();
+        remove_entry_with_injector(
+            &parent,
+            OsStr::new("victim"),
+            expected,
+            Arc::new(ConstantIno),
+        )
+        .unwrap();
+        assert!(!victim.exists());
     }
 
     #[cfg(unix)]

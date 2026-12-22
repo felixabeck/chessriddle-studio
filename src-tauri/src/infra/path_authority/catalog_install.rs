@@ -848,7 +848,7 @@ impl PathAuthority {
             ))?;
             // Recovery may observe a rename whose producer never reached its parent sync.
             // Only after exact proof may this failure be described as applied uncertainty.
-            root.sync_all().map_err(|error| {
+            crate::infra::fs::sync_file(root).map_err(|error| {
                 log::warn!("catalog publication parent sync failed: {error}");
                 Error::CommittedDurabilityUncertain(crate::error::DurabilityStage::DirectoryInstall)
             })?;

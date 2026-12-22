@@ -1117,8 +1117,8 @@ fn copy_and_verify_file_at(
         }
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            dest_file.set_permissions(fs::Permissions::from_mode(source_mode))?;
+            let mode = crate::infra::fs::raw_mode_from(source_mode)?;
+            crate::infra::fs::set_mode_where_supported(&dest_file, mode)?;
         }
         dest_file.sync_all()?;
         drop(dest_file);
@@ -1241,7 +1241,7 @@ fn copy_and_verify_tree_at(
                 }
             }
         }
-        target_dir.sync_all()?;
+        crate::infra::fs::sync_file(&target_dir)?;
         Ok(())
     })();
     drop(target_dir);
@@ -2841,7 +2841,7 @@ pub(crate) fn execute_folder_move_blocking(
                     "injected target folder sync failure",
                 ))));
             }
-            target_dir.as_file().sync_all()?;
+            crate::infra::fs::sync_file(target_dir.as_file())?;
         }
         Ok(())
     })();

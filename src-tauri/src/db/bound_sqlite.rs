@@ -2934,7 +2934,7 @@ pub(crate) fn backup_connection_to_target(
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
         .map_err(|_| Error::Conflict("database backup could not be flushed".into()))?;
     drop(destination_db);
-    destination.parent().sync_all()?;
+    crate::infra::fs::sync_file(destination.parent())?;
     Ok(())
 }
 

@@ -469,7 +469,7 @@ pub(super) fn create_and_sync_regular_file(dir: &AuthorizedDir, name: &OsStr) ->
     let (file, _) = create_regular_at(dir.descriptor(), name)?;
     file.sync_all().map_err(Error::from)?;
     drop(file);
-    dir.descriptor().sync_all().map_err(Error::from)
+    crate::infra::fs::sync_file(dir.descriptor()).map_err(Error::from)
 }
 
 pub(super) fn rename_identified_regular_file(

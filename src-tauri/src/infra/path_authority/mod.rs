@@ -6109,7 +6109,7 @@ impl PathAuthority {
         let parent = resolved.parent().ok_or(Error::StaleGame)?;
         #[cfg(test)]
         crate::infra::fs::inject_atomic_file(crate::infra::fs::AtomicFileFaultPoint::ParentSync)?;
-        parent.sync_all()?;
+        crate::infra::fs::sync_file(parent)?;
         let current = self
             .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
             .pgn_snapshot()?;

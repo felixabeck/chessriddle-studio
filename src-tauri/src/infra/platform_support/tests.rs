@@ -1056,7 +1056,8 @@ fn real_durability_calls_and_their_receivers_are_pinned() {
     for call in [
         "temp.flush()",
         "temp.sync_all()",
-        "dir.sync_all()",
+        "sync_file(&dir)",
+        "letplain=rustix::fs::fsync(file).map_err(Into::into);record_durability(\"sync_file:fsync\");",
         "record_durability(\"temp.flush\")",
         "record_durability(\"temp.sync_all:content\")",
         "record_durability(\"dir.sync_all\")",
@@ -1265,7 +1266,7 @@ fn windows_pgn_export_adopts_an_existing_file_and_creates_only_a_missing_one() {
         "{body}"
     );
     assert!(
-        body.contains("file.sync_all()?;parent.sync_all()?;"),
+        body.contains("file.sync_all()?;crate::infra::fs::sync_file(&parent)?;"),
         "{body}"
     );
     assert!(
@@ -1746,7 +1747,7 @@ fn directory_listing_bound_options_survive_platform_wrappers() {
         unix.contains("ifletSome(visit)=visit.as_mut(){visit(entry)?;}else{result.push(entry);}")
     );
     let walk = compact(&source[braced_body(source, "pub(super) fn walk_directory(")]);
-    assert!(walk.contains("visit(bytes,entry.ino(),entry.file_type())?;"));
+    assert!(walk.contains("visit(bytes,ino,entry.file_type())?;"));
     assert!(!walk.contains("Vec") && !walk.contains(".push("));
     let windows_source = &source[starts[1]..];
     let windows = compact(

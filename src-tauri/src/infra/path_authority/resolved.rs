@@ -650,7 +650,7 @@ impl ResolvedPath {
             .ok_or_else(|| Error::Conflict("PGN parent descriptor is unavailable".into()))?
             .try_clone()?;
         Ok(move || {
-            parent.sync_all().map_err(|_| {
+            crate::infra::fs::sync_file(&parent).map_err(|_| {
                 Error::CommittedDurabilityUncertain(crate::error::DurabilityStage::PgnEdit)
             })
         })
