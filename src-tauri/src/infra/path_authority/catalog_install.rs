@@ -5500,7 +5500,12 @@ mod tests {
             vec![template.clone(); MAX_AUTHORITY_IDS + 1],
         ));
         let mut record = template;
-        record.path = NativePath::from_path(&f.root.join("x".repeat(MAX_REGISTRY_BYTES)));
+        // Over the limit of the records, but not over that of the whole file, which would be set
+        // aside. A stored Windows character takes four bytes (`120,`).
+        let length = MAX_REGISTRY_BYTES / if cfg!(windows) { 4 } else { 1 };
+        record.path = NativePath::from_path(&f.root.join("x".repeat(length)));
+        let encoded = serde_json::to_vec(&record).unwrap().len();
+        assert!((MAX_REGISTRY_BYTES..2 * MAX_REGISTRY_BYTES).contains(&encoded));
         cases.push(("excess encoded bytes", vec![record]));
         for (label, records) in cases {
             let mut registry = original.clone();
