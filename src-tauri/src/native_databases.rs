@@ -31,7 +31,7 @@ mod import_tests;
 mod scid_tests;
 
 pub(crate) use pgn_stream::ReadReport;
-pub(crate) use staging::{sweep_leftovers, DatabaseSet, StagingRoot};
+pub(crate) use staging::{DatabaseSet, StagingRoot, SWEPT_PREFIXES};
 
 /// Every ChessBase file extension. The pickers list them so a ChessBase file is recognised rather
 /// than hidden; only [`import_kind`]'s subset can be imported.

@@ -273,7 +273,11 @@ impl ResolvedPath {
         access: crate::infra::fs::NewEntryAccess<'static>,
     ) -> Result<crate::infra::fs::OwnedStagingDir, Error> {
         let parent = self.checked_archive_parent()?;
-        crate::infra::fs::OwnedStagingDir::create_in(parent, ".archive", access)
+        crate::infra::fs::OwnedStagingDir::create_in(
+            parent,
+            crate::infra::staging_folders::ARCHIVE_STAGING_PREFIX,
+            access,
+        )
     }
 
     /// Publishes through the same retained parent that created the staging owner.

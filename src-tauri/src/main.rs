@@ -2576,7 +2576,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 (),
             )
             .map_err(|error| format!("path authority initialization failed: {error}"))?;
-            let scoresheet_photo_sweep_enabled = app_data_locked;
+            let startup_sweeps_enabled = app_data_locked;
             authority.set_engine_image_sweep_root(app_data_locked.then_some(app_data));
             let legacy_migrations =
                 crate::infra::path_authority::with_app_default_lookups(app.handle(), |lookups| {
@@ -2596,8 +2596,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 app.handle(),
                 app.state::<AppState>().pgn_path_authority.clone(),
                 app.state::<AppState>().folder_switch.clone(),
-                scoresheet_photo_sweep_enabled,
+                startup_sweeps_enabled,
             ));
+            infra::archive_staging_sweep::start(
+                crate::infra::path_authority::AppDataDir::for_app(app.handle()),
+                &app.state::<AppState>(),
+                startup_sweeps_enabled,
+            );
             if !pending_legacy_migrations.is_empty() {
                 let migration_state = app.state::<AppState>().inner().clone();
                 let migration_dirs =
@@ -5441,6 +5446,22 @@ mod blocking_offload_scans {
         assert!(setup.rfind("PathAuthority::open_for_app(").unwrap() < permitted);
         assert!(!setup[permitted + setter.len()..].contains("app_data"));
         assert!(permitted < setup.find(".install(authority)").unwrap());
+    }
+
+    #[test]
+    fn the_archive_staging_sweep_starts_once_with_the_authority_and_the_migration_gates_in_place() {
+        let setup = body_at_indent(include_str!("main.rs"), ".setup(move |app| {");
+        let call = "infra::archive_staging_sweep::start(";
+        assert_eq!(setup.matches(call).count(), 1, "{setup}");
+        let start = setup.find(call).unwrap();
+        assert!(setup.find(".raise_migration_gates(").unwrap() < start);
+        assert!(setup.find(".install(authority)").unwrap() < start);
+        assert!(setup[start..]
+            .split(';')
+            .next()
+            .unwrap()
+            .contains("startup_sweeps_enabled"));
+        assert!(setup.contains("let startup_sweeps_enabled = app_data_locked;"));
     }
 
     #[test]

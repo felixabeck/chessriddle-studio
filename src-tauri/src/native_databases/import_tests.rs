@@ -777,11 +777,16 @@ fn the_root_sweep_removes_leftovers_and_keeps_live_folders() {
         &CancellationToken::new(),
     )
     .expect("stage");
-    assert!(staging::is_live(&live.folder_leaf()));
 
     let root = case.staging_root();
     assert_eq!(
-        staging::sweep_leftovers(&root.directory, 64, &CancellationToken::new()),
+        crate::infra::staging_folders::sweep_leftovers(
+            "database",
+            &root.directory,
+            &staging::SWEPT_PREFIXES,
+            64,
+            &CancellationToken::new()
+        ),
         2
     );
     assert!(!leftover.exists(), "a crashed import's folder is removed");
@@ -796,7 +801,6 @@ fn the_root_sweep_removes_leftovers_and_keeps_live_folders() {
     assert!(unrelated.exists(), "only staging folder names are swept");
     let leaf = live.folder_leaf();
     drop(live);
-    assert!(!staging::is_live(&leaf));
     assert!(!case.root.join(leaf).exists());
 }
 

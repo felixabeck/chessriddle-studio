@@ -11,7 +11,7 @@
 
 use crate::{
     error::{Error, WORKSPACE_FILE_NAME_TAKEN},
-    infra::inode_ownership::OwnedFile,
+    infra::{inode_ownership::OwnedFile, staging_folders::LiveStagingName},
 };
 // `temp.flush()` in replace_at_driver is platform-neutral, so this trait must be in scope on
 // every target, not only unix.
@@ -7284,6 +7284,8 @@ pub(crate) struct OwnedStagingDir {
     identity: (u64, u64),
     armed: bool,
     access: NewEntryAccess<'static>,
+    /// Fields drop after `Drop::drop`, so the name stays registered until the folder is gone.
+    _live: LiveStagingName,
     /// The mode the installed directory gets; `None` keeps the private staging mode.
     #[cfg(unix)]
     installed_mode: Option<rustix::fs::RawMode>,
@@ -7308,6 +7310,8 @@ impl OwnedStagingDir {
         for _ in 0..STAGING_DIRECTORY_CREATE_ATTEMPTS {
             let leaf = staging_directory_name(prefix);
             single_leaf(&leaf)?;
+            // Before the folder exists, so that no sweep finds it unregistered.
+            let live = LiveStagingName::register(&leaf);
             #[cfg(unix)]
             let created = rustix::fs::mkdirat(
                 &parent,
@@ -7336,6 +7340,7 @@ impl OwnedStagingDir {
                 identity,
                 armed: true,
                 access,
+                _live: live,
                 #[cfg(unix)]
                 installed_mode: None,
             };
@@ -7403,6 +7408,7 @@ impl OwnedStagingDir {
         }
         Ok(Self {
             parent,
+            _live: LiveStagingName::register(&leaf),
             leaf,
             child: Some(child),
             identity,

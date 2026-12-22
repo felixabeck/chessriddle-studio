@@ -7,11 +7,12 @@
 //! (no-follow, regular files only). Nothing here follows a symlink or opens a user path by name.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
+#[cfg(test)]
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use cbvault_format::archive::{Archive, Member, Scratch};
 use tokio_util::sync::CancellationToken;
@@ -20,11 +21,13 @@ use crate::error::{DatabaseImportFailure, Error};
 use crate::infra::fs::{NewEntryAccess, OwnedStagingDir, SameStemSiblings};
 use crate::infra::path_authority::FileSetSource;
 
-/// Prefix of every staging folder in the database root; the root sweep removes leftovers.
+/// Prefix of every staging folder in the database root.
 pub(crate) const STAGING_PREFIX: &str = ".database-import";
 /// The prefix staging folders had before SCID databases were imported too; the sweep still removes
 /// leftovers under it.
 const FORMER_STAGING_PREFIX: &str = ".chessbase-import";
+/// What the root sweep looks for.
+pub(crate) const SWEPT_PREFIXES: [&str; 2] = [STAGING_PREFIX, FORMER_STAGING_PREFIX];
 /// Stem every staged member is written under, whatever the database was called.
 const STEM: &str = "db";
 /// Bytes copied between two cancellation checks.
@@ -104,53 +107,11 @@ impl DatabaseSet {
     }
 }
 
-/// Staging folders of running imports in this process. The root sweep never removes one of them;
-/// one process serves a database root (the single-instance locks), so this set is complete.
-static LIVE: Mutex<BTreeSet<OsString>> = Mutex::new(BTreeSet::new());
-
-fn live_set() -> std::sync::MutexGuard<'static, BTreeSet<OsString>> {
-    // A panic while the set was held cannot leave it inconsistent: every critical section is a
-    // single insert, remove or lookup.
-    LIVE.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Whether `leaf` names the staging folder of a running import.
-#[cfg(test)]
-pub(crate) fn is_live(leaf: &OsStr) -> bool {
-    live_set().contains(leaf)
-}
-
-/// Whether `leaf` is a staging folder name, live or left behind, under the current or the former
-/// prefix.
-pub(crate) fn is_staging_name(leaf: &OsStr) -> bool {
-    leaf.to_str().is_some_and(|name| {
-        [STAGING_PREFIX, FORMER_STAGING_PREFIX]
-            .iter()
-            .any(|prefix| {
-                name.strip_prefix(prefix)
-                    .and_then(|rest| rest.strip_prefix('-'))
-                    .is_some_and(|suffix| uuid::Uuid::parse_str(suffix).is_ok())
-            })
-    })
-}
-
-/// Removes a folder's name from the live set when the import that owns it ends.
-struct LiveEntry(OsString);
-
-impl Drop for LiveEntry {
-    fn drop(&mut self) {
-        live_set().remove(&self.0);
-    }
-}
-
 /// A staged database: its private folder and the path of its headers file for the reader.
 pub(crate) struct StagedDatabase {
-    // Declaration order is drop order: the folder is removed before its name leaves the live set,
-    // so the root sweep never sees an unregistered folder of a running import. Held for its drop.
+    // Held for its drop.
     #[cfg_attr(not(test), allow(dead_code))]
     folder: OwnedStagingDir,
-    _live: LiveEntry,
     headers: PathBuf,
     /// Byte length of every staged member, by lower-case extension.
     lengths: BTreeMap<String, u64>,
@@ -181,19 +142,12 @@ pub(crate) struct StagingRoot {
     pub(crate) path: PathBuf,
 }
 
-/// Creates a registered staging folder. The registry stays locked until the folder's name is in
-/// it, so a concurrent root sweep cannot list the folder before it is protected. The entry comes
-/// first so that callers bind it first: locals drop in reverse order, so on an early error the
-/// folder is removed before its name leaves the registry.
-fn create_folder(root: &StagingRoot) -> Result<(LiveEntry, OwnedStagingDir, PathBuf), Error> {
-    let mut live = live_set();
+/// Creates a staging folder and returns it with its path.
+fn create_folder(root: &StagingRoot) -> Result<(OwnedStagingDir, PathBuf), Error> {
     let folder =
         OwnedStagingDir::create_in(&root.directory, STAGING_PREFIX, NewEntryAccess::Private)?;
-    let leaf = folder.binding().1.to_os_string();
-    live.insert(leaf.clone());
-    drop(live);
-    let path = root.path.join(&leaf);
-    Ok((LiveEntry(leaf), folder, path))
+    let path = root.path.join(folder.binding().1);
+    Ok((folder, path))
 }
 
 fn staged_name(extension: &str) -> String {
@@ -273,7 +227,7 @@ pub(crate) fn stage_database(
     } = source;
     let siblings = SameStemSiblings::of(&parent, &leaf)
         .ok_or(Error::DatabaseImport(DatabaseImportFailure::Unreadable))?;
-    let (live, folder, path) = create_folder(root)?;
+    let (folder, path) = create_folder(root)?;
     let headers = set.headers_extension();
     let mut lengths = BTreeMap::new();
     let copied = copy_into(&mut file, &folder, &staged_name(headers), cancellation)?;
@@ -294,7 +248,6 @@ pub(crate) fn stage_database(
     Ok(StagedDatabase {
         headers: path.join(staged_name(headers)),
         folder,
-        _live: live,
         lengths,
     })
 }
@@ -380,7 +333,7 @@ pub(crate) fn stage_archive(
         (false, _) => None,
     };
     let FileSetSource { mut file, .. } = source;
-    let (live, folder, path) = create_folder(root)?;
+    let (folder, path) = create_folder(root)?;
     let archive_name = if protected {
         "archive.cbz"
     } else {
@@ -452,58 +405,6 @@ pub(crate) fn stage_archive(
     Ok(StagedDatabase {
         headers: path.join(staged_name(set.headers_extension())),
         folder,
-        _live: live,
         lengths,
     })
-}
-
-/// Removes staging folders a crashed import left in the database root, skipping those of running
-/// imports. Called by the one-shot database-root orphan sweep, which passes its bound on the
-/// root's listing: the bound counts every entry of the root, not only staging folders.
-pub(crate) fn sweep_leftovers(
-    root: &File,
-    listing_bound: usize,
-    cancellation: &CancellationToken,
-) -> usize {
-    let listing = match crate::infra::fs::read_listing_directory_entries_at(
-        root,
-        cancellation,
-        Some(listing_bound),
-        &mut is_staging_name,
-    ) {
-        Ok(listing) => listing,
-        Err(Error::Cancellation) => return 0,
-        Err(error) => {
-            log::warn!(
-                "database import staging sweep listing failed: {}",
-                error.category()
-            );
-            return 0;
-        }
-    };
-    let mut removed = 0;
-    for entry in &listing.entries {
-        if cancellation.is_cancelled() {
-            break;
-        }
-        if entry.kind != crate::infra::fs::DirectoryEntryKind::Directory {
-            continue;
-        }
-        // Held across the removal: a folder registered after this check cannot be this entry,
-        // because registration happens under the same lock as creation.
-        let live = live_set();
-        if live.contains(&entry.name) {
-            continue;
-        }
-        match crate::infra::fs::remove_entry_at(root, &entry.name, entry.identity, true) {
-            Ok(()) => removed += 1,
-            Err(error) => log::warn!(
-                "database import staging sweep could not remove {}: {}",
-                entry.name.to_string_lossy(),
-                error.category()
-            ),
-        }
-        drop(live);
-    }
-    removed
 }

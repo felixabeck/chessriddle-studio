@@ -2,6 +2,7 @@
 #![allow(clippy::disallowed_methods)]
 
 pub(crate) mod appimage_handler;
+pub(crate) mod archive_staging_sweep;
 pub mod blocking;
 pub mod cancellable_lock;
 pub(crate) mod capped_grants;
@@ -20,6 +21,7 @@ pub(crate) mod platform_support;
 mod reload_completion_tests;
 pub mod runtime;
 pub(crate) mod sign_in_link;
+pub(crate) mod staging_folders;
 pub(crate) mod system_open;
 #[cfg(all(test, unix))]
 pub(crate) mod test_executable;

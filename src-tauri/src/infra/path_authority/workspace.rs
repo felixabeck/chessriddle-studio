@@ -1095,6 +1095,30 @@ impl PathAuthority {
         ))
     }
 
+    /// How to open the active engine folder for the removal of interrupted installs. `None` when
+    /// there is none, or while its startup check has no answer. The caller runs the returned
+    /// opener after it released the authority, so that a slow volume holds no lock.
+    pub(crate) fn engine_folder_for_sweep(
+        &self,
+    ) -> Result<Option<impl FnOnce() -> Result<fs::File, Error>>, Error> {
+        if self.has_unresolved_journal(FolderSwitchKind::Engine) {
+            return Err(Self::interrupted_move_root_error());
+        }
+        let Some(entry) = self
+            .active_engine_root
+            .as_ref()
+            .filter(|id| !self.startup_check_is_outstanding(&id.id))
+            .and_then(|id| self.persistent.get(&id.id))
+        else {
+            return Ok(None);
+        };
+        if self.is_engine_root_quiesced((entry.stored.identity.a, entry.stored.identity.b)) {
+            return Err(Error::Conflict("engine folder move is in progress".into()));
+        }
+        let stored = entry.stored.clone();
+        Ok(Some(move || engine_install_directory(&stored)))
+    }
+
     pub(crate) fn open_pgn_workspace_for_sweep(
         &mut self,
         handle: &FileWorkspaceHandle,

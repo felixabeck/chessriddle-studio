@@ -717,8 +717,10 @@ fn sweep_database_atomic_orphans_blocking(
     if removed > 0 {
         log::debug!("database atomic orphan sweep removed {removed} orphaned temporary file(s)");
     }
-    let staging = native_databases::sweep_leftovers(
+    let staging = crate::infra::staging_folders::sweep_leftovers(
+        "database",
         &root_dir,
+        &native_databases::SWEPT_PREFIXES,
         MAX_DATABASE_ATOMIC_SWEEP_ENTRIES,
         cancellation,
     );
@@ -3096,6 +3098,13 @@ mod tests {
         let fixture = ActiveDatabaseSweepFixture::new();
         let aged_orphan = create_aged_atomic_orphan(&fixture.databases);
         let young_temp = create_young_atomic_temp(&fixture.databases);
+        let import_leftovers = [".database-import", ".chessbase-import"].map(|prefix| {
+            let folder = fixture
+                .databases
+                .join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&folder).unwrap();
+            folder
+        });
         let db_file = fixture.databases.join("games.db3");
         let ecsi_file = fixture.databases.join("games.db3.ecsi");
         let integrity_file = fixture.databases.join("games.db3.integrity");
@@ -3172,6 +3181,9 @@ mod tests {
         await_operations_drain(&operations).await;
 
         assert!(!aged_orphan.exists(), "aged orphan should be removed");
+        for folder in import_leftovers {
+            assert!(!folder.exists(), "{}", folder.display());
+        }
         assert!(
             young_temp.is_file(),
             "young temporary within grace must be kept"
