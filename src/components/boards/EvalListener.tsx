@@ -20,6 +20,8 @@ import type { BestMovesPayload, EngineOptions, GoMode } from "@/bindings";
 import { notifyListenerError, notifyUnlessCancelled } from "@/components/files/notifyError";
 import {
   activeTabAtom,
+  BOARD_ANIMATION_DURATION_MS,
+  boardAnimationSpeedAtom,
   closingTabsAtom,
   threatFamily,
   engineMovesFamily,
@@ -63,7 +65,50 @@ type SearchAttempt = {
   hasLines: boolean;
   failed: boolean;
   dispatched: boolean;
+  /** While stepping quickly the search waits until this time (`performance.now()`). */
+  searchFrom: number;
+  /** Lines wait until this time, so no re-render interrupts the piece's movement. */
+  publishFrom: number;
+  /** The newest lines waiting for `publishFrom`. */
+  held: { timer: number; publish: () => void } | null;
+  /** Ends the wait for `searchFrom`: when it is over, or early for a stale attempt. */
+  endWait: (() => void) | null;
 };
+
+/** Two steps closer together than this are quick stepping. */
+const QUICK_STEP_MS = 500;
+/** How long the position must stay on the board after a quick step before its search starts. */
+const STEP_SETTLE_MS = 200;
+
+/** Shows the lines still waiting for the piece: once it has landed, or before a failure. */
+function publishHeld(attempt: SearchAttempt) {
+  const { held } = attempt;
+  if (!held) return;
+  window.clearTimeout(held.timer);
+  attempt.held = null;
+  held.publish();
+}
+
+/** Drops what an attempt still has scheduled; the caller has made it stale. */
+function clearSchedule(attempt: SearchAttempt | null) {
+  if (!attempt) return;
+  if (attempt.held) window.clearTimeout(attempt.held.timer);
+  attempt.held = null;
+  attempt.endWait?.();
+}
+
+function waitForSearchTime(attempt: SearchAttempt): Promise<void> | null {
+  const delay = attempt.searchFrom - performance.now();
+  if (attempt.cancelled || delay <= 0) return null;
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => attempt.endWait?.(), delay);
+    attempt.endWait = () => {
+      window.clearTimeout(timer);
+      attempt.endWait = null;
+      resolve();
+    };
+  });
+}
 
 type NativeSearchOwner = {
   engine: LocalEngine;
@@ -114,6 +159,7 @@ function EvalListener() {
     [fen, moves, threat],
   );
   const isGameOver = position?.isEnd() ?? false;
+  const stepKey = `${fen}:${moves.join()}`;
 
   const tabId = useOwnerTabId();
   // The one writer of the node's engine score. It follows the engines' live score for this
@@ -141,6 +187,7 @@ function EvalListener() {
         searchingFen={searchingFen}
         searchingMoves={searchingMoves}
         searchedKey={key}
+        stepKey={stepKey}
       />
     ));
 }
@@ -151,12 +198,15 @@ function EngineListener({
   searchingFen,
   searchingMoves,
   searchedKey,
+  stepKey,
 }: {
   engine: Engine;
   isGameOver: boolean;
   searchingFen: string | null;
   searchingMoves: string[] | null;
   searchedKey: string | null;
+  /** The position on the board; unlike `searchedKey` it does not change with threat mode. */
+  stepKey: string;
 }) {
   const { t } = useTranslation();
   const ownerTabId = useOwnerTabId();
@@ -175,6 +225,7 @@ function EngineListener({
   const settingsFingerprint = JSON.stringify(settings);
   const lineContext = engineLineContext(settings, engine);
   const activeAttempt = useRef<SearchAttempt | null>(null);
+  const lastStep = useRef<{ key: string; at: number } | null>(null);
   // A preparation does not yet own the previous warm actor. Retain its exact
   // owner until a later stop confirms which search the actor actually served.
   const retainedOwner = useRef<NativeSearchOwner | null>(null);
@@ -199,6 +250,7 @@ function EngineListener({
       setTerminal(null);
       setRetry(0);
       const attempt = activeAttempt.current;
+      clearSchedule(attempt);
       for (const owner of new Set([
         attempt?.nativeOwner,
         attempt?.predecessorOwner,
@@ -217,7 +269,10 @@ function EngineListener({
       const isClosing = jotaiStore.get(closingTabsAtom).has(tab);
       if (isClosing && !wasClosing) {
         const attempt = activeAttempt.current;
-        if (attempt?.tab === tab) attempt.cancelled = true;
+        if (attempt?.tab === tab) {
+          attempt.cancelled = true;
+          clearSchedule(attempt);
+        }
         setProgress(0);
         setTerminal(null);
       } else if (!isClosing && wasClosing) {
@@ -258,6 +313,28 @@ function EngineListener({
       )
     );
   }, []);
+  /** Publishes at once, or when the piece has landed; newer lines replace the ones still waiting. */
+  const publishLines = useCallback(
+    (attempt: SearchAttempt, publish: () => void) => {
+      attempt.hasLines = true;
+      if (attempt.held) {
+        attempt.held.publish = publish;
+        return;
+      }
+      const delay = attempt.publishFrom - performance.now();
+      if (delay <= 0) {
+        publish();
+        return;
+      }
+      const timer = window.setTimeout(() => {
+        if (isCurrentAttempt(attempt)) publishHeld(attempt);
+        // Stale: the lines belong to a search that no longer counts.
+        else attempt.held = null;
+      }, delay);
+      attempt.held = { timer, publish };
+    },
+    [isCurrentAttempt],
+  );
   const onBestMoves = useCallback(
     ({ payload }: { payload: BestMovesPayload }) => {
       const ev = payload.bestLines;
@@ -277,15 +354,16 @@ function EngineListener({
         )
       ) {
         const attempt = activeAttempt.current;
-        attempt.hasLines = true;
-        setTerminal(null);
-        startTransition(() => {
-          setEngineVariation((prev) => {
-            const newMap = new AnalysisLineMemory(prev);
-            newMap.remember(searchedKey, ev, attempt);
-            return newMap;
+        publishLines(attempt, () => {
+          setTerminal(null);
+          startTransition(() => {
+            setEngineVariation((prev) => {
+              const newMap = new AnalysisLineMemory(prev);
+              newMap.remember(searchedKey, ev, attempt);
+              return newMap;
+            });
+            setProgress(payload.progress);
           });
-          setProgress(payload.progress);
         });
       }
     },
@@ -299,6 +377,7 @@ function EngineListener({
       setProgress,
       searchedKey,
       isCurrentAttempt,
+      publishLines,
     ],
   );
   const subscribeBestMoves = useCallback(
@@ -334,6 +413,17 @@ function EngineListener({
     const previous = activeAttempt.current;
     if (previous?.fingerprint === requestFingerprint && !previous.cancelled) return;
     if (previous) previous.cancelled = true;
+    clearSchedule(previous);
+    const now = performance.now();
+    const stepBefore = lastStep.current;
+    const stepped = stepBefore !== null && stepBefore.key !== stepKey;
+    if (stepBefore?.key !== stepKey) {
+      // Opening the board is no step, so the first step after it is never a quick one.
+      lastStep.current = { key: stepKey, at: stepBefore ? now : Number.NEGATIVE_INFINITY };
+    }
+    const quick = stepped && now - stepBefore.at < QUICK_STEP_MS;
+    const speed = getDefaultStore().get(boardAnimationSpeedAtom);
+    const movementMs = speed === "off" ? 0 : BOARD_ANIMATION_DURATION_MS[speed];
     const attempt: SearchAttempt = {
       fingerprint: requestFingerprint,
       engineIdentity: engineIdentity(engine),
@@ -344,6 +434,10 @@ function EngineListener({
       hasLines: false,
       failed: false,
       dispatched: false,
+      searchFrom: quick ? now + STEP_SETTLE_MS : now,
+      publishFrom: stepped ? now + movementMs : (previous?.publishFrom ?? now),
+      held: null,
+      endWait: null,
     };
     activeAttempt.current = attempt;
     setTerminal(null);
@@ -358,13 +452,11 @@ function EngineListener({
       }
     }
     setEngineVariation((prev) => {
-      const memory = new AnalysisLineMemory(prev);
-      if (memory.context !== lineContext) {
-        const empty = new AnalysisLineMemory();
-        empty.context = lineContext;
-        return empty;
-      }
-      return memory;
+      // The same memory again: a step must not re-render every reader of the lines.
+      if (prev instanceof AnalysisLineMemory && prev.context === lineContext) return prev;
+      const empty = new AnalysisLineMemory();
+      empty.context = lineContext;
+      return empty;
     });
     setProgress(0);
   }, [
@@ -378,6 +470,7 @@ function EngineListener({
     settingsFingerprint,
     lineContext,
     notifyFailure,
+    stepKey,
   ]);
 
   useEffect(() => {
@@ -404,6 +497,8 @@ function EngineListener({
       if (searchedKey === null || !isCurrentAttempt(attempt)) return;
       const failure = errorUnlessCancelled(error);
       if (!failure || failure.category === "cancelled") return;
+      // The lines found before the failure stay on screen, dimmed beside it.
+      publishHeld(attempt);
       attempt.failed = true;
       setTerminal({
         ...terminalIdentity(searchedKey),
@@ -430,6 +525,10 @@ function EngineListener({
       // Absence is a lifecycle boundary too. Retire the predecessor above,
       // without reserving a generation or submitting a local or remote request.
       if (searchingFen === null || searchingMoves === null || searchedKey === null) return;
+      // The predecessor is stopped at once, but a position passed while stepping quickly is not
+      // searched: starting an engine and showing its first lines would make the steps stutter.
+      const wait = waitForSearchTime(attempt);
+      if (wait) await wait;
       if (engine.type === "local") {
         if (!isCurrentAttempt(attempt)) return;
         let nativeGeneration: string;
@@ -488,14 +587,15 @@ function EngineListener({
             result[1].every((line) => line && line.score && Array.isArray(line.uciMoves))
           ) {
             const [progress, bestMoves] = result;
-            attempt.hasLines = true;
-            setTerminal(null);
-            setEngineVariation((prev) => {
-              const newMap = new AnalysisLineMemory(prev);
-              newMap.remember(searchedKey, bestMoves, attempt);
-              return newMap;
+            publishLines(attempt, () => {
+              setTerminal(null);
+              setEngineVariation((prev) => {
+                const newMap = new AnalysisLineMemory(prev);
+                newMap.remember(searchedKey, bestMoves, attempt);
+                return newMap;
+              });
+              setProgress(progress);
             });
-            setProgress(progress);
           }
           finishWithoutLines();
         })
@@ -538,6 +638,7 @@ function EngineListener({
     searchedKey,
     lineContext,
     retry,
+    publishLines,
   ]);
   return null;
 }

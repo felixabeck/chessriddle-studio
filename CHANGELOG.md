@@ -6,6 +6,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Analysis board
 
+- Stepping through a game quickly is now smooth, with the engine on as well. While you step, the engine waits: it starts on the position where you stop, and its lines appear once the piece has landed. A single step still starts it at once.
 - A new analysis board now starts your engines by itself: the engines you last started by hand, so you no longer click play on every new board. Pausing all engines does not make Studio forget them. Under "Start engines on a new board" in the Analysis settings, choose "Last used", "Off" or "All loaded engines".
 - In a file of games, the transposition icon beside a move now opens the other game in a new tab, at the same position. Before, it replaced the game you were looking at.
 - If several games of the file have the position, the transposition icon now lists them all, with date and result: first those with another move order, then those with the same moves. Click a game to open it. In a repertoire the list shows chapters.

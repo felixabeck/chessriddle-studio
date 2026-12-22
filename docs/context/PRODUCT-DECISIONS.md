@@ -2145,3 +2145,17 @@ finding ids and date.
 - **Ruled out:** A setting that always saves automatic reports; reviewing already reviewed games again (Felix: "It's fine if it only works for games which I upload from now on, not for the ones I already analyzed.").
 - **Decided by the implementing session (not Felix's words):** "Better lines" is one switch for own and automatic reports, as for the marks; the right arrow does not stop at a line that is only shown; before another game replaces one whose report still runs, Studio asks.
 - **Date:** 2026-12-22.
+
+## 2026-12-22 — The engine waits while the user steps through a game quickly
+
+- **Question:** Stepping quickly with the engine on felt "laggy and slow and heavy", while it was
+  smooth with the engine paused. What should the engine do during quick steps?
+- **Choice (Felix, 2026-12-22, accepting the recommendations):** A single step starts the engine at
+  once. During quick steps the old search stops and the new one starts about 200 ms after the last
+  step. New lines, arrows and scores appear once the piece has landed. Positions passed on the way
+  get no new score.
+- **Ruled out:** Searching every position passed, as before.
+- **Felix's reason (verbatim):** "when I step through a game quickly, I don't care about the engine
+  evaluation anyway because I don't expect the engine to show anything sensible in the fraction of
+  a second. So my only goal is to go through the game smoothly".
+- **Date:** 2026-12-22.

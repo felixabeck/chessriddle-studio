@@ -4,7 +4,10 @@ import { Grid2x2 } from "lucide-react";
 import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
 import { Markdown } from "@tiptap/markdown";
+import { EditorState } from "@tiptap/pm/state";
 import {
+  createDocument,
+  type Editor,
   Extension,
   getExtensionField,
   type JSONContent,
@@ -15,7 +18,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { useAtomValue } from "jotai";
 import equal from "fast-deep-equal";
 import type { marked } from "marked";
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useReducer, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -78,6 +81,25 @@ export { parseNotationComment } from "@/utils/commentNotation";
 // take the content's inline inset so they never touch the border.
 const FRAME_INSET = { px: "md", pb: "xs" } as const;
 
+/** Without text or marks to type with, so the toolbar shows nothing as active. */
+function isBlank({ doc, storedMarks }: EditorState): boolean {
+  return doc.textContent === "" && !storedMarks?.length;
+}
+
+/**
+ * Shows another comment in the same editor, with a fresh selection and undo history, as if the
+ * editor were new. Building an editor for every move took most of a step through a game in
+ * WebKitGTK. Emits no update, so nothing is written. Returns whether the toolbar's
+ * active marks may have changed.
+ */
+function loadComment(editor: Editor, comment: string): boolean {
+  const before = editor.state;
+  const doc = createDocument(comment ? editor.markdown!.parse(comment) : null, editor.schema);
+  const after = EditorState.create({ doc, plugins: before.plugins });
+  editor.view.updateState(after);
+  return !isBlank(before) || !isBlank(after);
+}
+
 function AnnotationEditor() {
   "use no memo";
   // The React compiler would retain the mutable Marked instance across editor recreations.
@@ -85,6 +107,8 @@ function AnnotationEditor() {
   const [saveFailed, setSaveFailed] = useState<boolean>();
   const [focused, setFocused] = useState(false);
   const focusDestination = useRef<string | null>(null);
+  const loadedField = useRef<{ editor: Editor; field: string } | null>(null);
+  const [, refreshToolbar] = useReducer((revision: number) => revision + 1, 0);
   const keyMap = useAtomValue(keyMapAtom);
 
   const store = useContext(TreeStateContext)!;
@@ -152,11 +176,6 @@ function AnnotationEditor() {
       contentType: "markdown",
       editable: !reading,
       autofocus: false,
-      onCreate: ({ editor }) => {
-        if (focusDestination.current !== position.join()) return;
-        focusDestination.current = null;
-        editor.commands.focus("end", { scrollIntoView: false });
-      },
       onFocus: () => setFocused(true),
       onBlur: () => setFocused(false),
       onUpdate: ({ editor }) => {
@@ -177,7 +196,8 @@ function AnnotationEditor() {
         },
       },
     },
-    [position.join(), documentId, i18n.language, writesBefore],
+    // The editor's labels and placeholder are fixed when it is built.
+    [i18n.language],
   );
 
   useEffect(() => {
@@ -185,9 +205,23 @@ function AnnotationEditor() {
     if (editor) editor.setEditable(!reading, false);
   }, [editor, reading]);
 
-  const editedFieldIdentity = `${position.join()}:${currentNode.fen}:${writesBefore}`;
+  const positionKey = position.join();
+  // The comment being written: another one gets its own document and undo history.
+  const field = `${documentId}:${positionKey}:${writesBefore}`;
   useEffect(() => {
     if (!editor) return;
+    const loaded = loadedField.current;
+    loadedField.current = { editor, field };
+    if (loaded?.editor === editor && loaded.field !== field) {
+      const keepsFocus = focusDestination.current === positionKey;
+      focusDestination.current = null;
+      // Leaving the move any other way also leaves its comment, so typing never lands in the next.
+      if (!keepsFocus) editor.view.dom.blur();
+      if (loadComment(editor, comment)) refreshToolbar();
+      if (keepsFocus) editor.commands.focus("end", { scrollIntoView: false });
+      setSaveFailed(false);
+      return;
+    }
     const expected = flattenCommentDocument(normalizeCommentDocument(editor.getJSON()));
     // Equivalent source spellings must not replace the document or move its caret.
     const matches = [editor.markdown!.parse(comment), parseNotationComment(comment)].every(
@@ -197,7 +231,8 @@ function AnnotationEditor() {
       editor.commands.setContent(comment, { emitUpdate: false, contentType: "markdown" });
     }
     setSaveFailed(false);
-  }, [comment, editor, editedFieldIdentity]);
+    // A new board under the same comment (`fen`) drops a refused draft.
+  }, [comment, editor, field, positionKey, currentNode.fen]);
 
   const navigate = (forward: boolean) => {
     const state = store.getState();

@@ -215,8 +215,7 @@ test.each(["different FEN", "same FEN", "setState"])(
     expect(store.getState().root.comment).toBe(expected);
     const installed = store.getState();
     writeComment.mockClear();
-    // Exercise the actual history commands before checking instance identity, so the
-    // regression proves that no old commentary can be written into this document.
+    // The editor stays the same, so its history commands must reach no old commentary.
     await act(async () => {
       editor().commands.undo();
     });
@@ -228,7 +227,7 @@ test.each(["different FEN", "same FEN", "setState"])(
     expect(editor().getText()).toBe(expected);
     expect(store.getState()).toBe(installed);
     expect(writeComment).not.toHaveBeenCalled();
-    expect(editor()).not.toBe(oldEditor);
+    expect(editor()).toBe(oldEditor);
   },
 );
 
@@ -1413,31 +1412,77 @@ test("Mod-U keeps the underline mark and its Markdown serialization", async () =
   expect(store.getState().currentNode().comment).toBe("x");
 });
 
-test("node switches keep each editor's tokenizer registrations bounded and isolated", async () => {
+test("node switches keep one editor, whose tokenizer registrations do not grow", async () => {
   const globalCounts = registeredCounts(marked);
   await mount("root comment");
   await act(async () => {
     store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
     store.getState().goToStart();
   });
-  const editors = [editor()];
-  const instances = [editor().markdown!.instance];
-  const counts = [registeredCounts(instances[0])];
+  const first = editor();
+  const element = editorElement();
+  expect(registeredCounts(first.markdown!.instance)).toEqual({ inline: 2, block: 0 });
 
   for (const path of [[0], [0, 0], [0, 0, 0], [], [0], []]) {
     await act(async () => store.getState().goToMove(path));
-    editors.push(editor());
-    instances.push(editor().markdown!.instance);
-    counts.push(registeredCounts(instances.at(-1)!));
+    expect(editor()).toBe(first);
+    expect(editorElement()).toBe(element);
+    expect(editor().getText()).toBe(path.length === 0 ? "root comment" : "");
   }
 
-  expect(new Set(editors).size).toBe(editors.length);
-  expect(new Set(instances).size).toBe(instances.length);
-  expect(counts[0]).toEqual({ inline: 2, block: 0 });
-  expect(counts).toEqual(instances.map(() => counts[0]));
-  expect(instances.map(registeredCounts)).toEqual(counts);
+  expect(registeredCounts(first.markdown!.instance)).toEqual({ inline: 2, block: 0 });
   expect(registeredCounts(marked)).toEqual(globalCounts);
   expect(writeComment).not.toHaveBeenCalled();
+});
+
+test("stepping by another way than the editor's own keys leaves the comment", async () => {
+  await mount("");
+  await addLine();
+  await focusEditor();
+  expect(document.activeElement).toBe(editorElement());
+  await act(async () => store.getState().goToNext());
+  await flushFocusFrames();
+  expect(document.activeElement).not.toBe(editorElement());
+  expect(editor().isFocused).toBe(false);
+  expect(editor().getText()).toBe("second");
+  expect(document.getElementById(editorElement().getAttribute("aria-describedby")!)?.hidden).toBe(
+    true,
+  );
+});
+
+test("after a step an edit is written to the move shown, and undo stops at its own comment", async () => {
+  await mount("");
+  await addLine();
+  await act(async () =>
+    editor().commands.insertContentAt(editor().state.doc.content.size - 1, " draft"),
+  );
+  await act(async () => store.getState().goToNext());
+  await act(async () =>
+    editor().commands.insertContentAt(editor().state.doc.content.size - 1, " more"),
+  );
+  expect(store.getState().currentNode().comment).toBe("second more");
+  await act(async () => {
+    editor().commands.undo();
+  });
+  await act(async () => {
+    editor().commands.undo();
+  });
+  expect(editor().getText()).toBe("second");
+  expect(store.getState().root.children[0].comment).toBe("first draft");
+});
+
+test("the toolbar follows the comment of the move stepped to", async () => {
+  await mount("**bold**");
+  await act(async () => {
+    store.getState().makeMoves({ payload: ["e4"] });
+  });
+  const bold = () =>
+    host.querySelector('[aria-label="RichText.Bold"]')!.getAttribute("data-active");
+  expect(bold()).toBeNull();
+  await act(async () => store.getState().goToStart());
+  expect(bold()).toBe("true");
+  await act(async () => store.getState().goToNext());
+  expect(bold()).toBeNull();
 });
 
 test("the Diagram control marks and unmarks the current position, the start position included", async () => {
