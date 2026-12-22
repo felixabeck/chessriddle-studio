@@ -36382,3 +36382,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Order:** after the open bug fixes in this file.
 * **Proof:** move only: the same tests pass, no changed production line, and the scans are proven to read the new files.
 * **Related:** f-20261111-83 (the previous split).
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Every solved puzzle copies the whole 1.2 GB puzzle database, and the next puzzle waits for it
+
+* **ID:** f-20261222-34 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/puzzle.rs:942` (`get_themes_for_puzzle`), `:224` (`load_themes_for_puzzle`), callers of the same path `:164`, `:209`, `:257`; `src-tauri/src/db/repository.rs:1637-1696` (`schema_specific_connection_expected_file_cancellable`); `src/components/puzzles/PuzzleBoard.tsx:168-181`; `src/components/puzzles/Puzzles.tsx:319`, `:377`, `:690`
+* **Defect:** every read of a puzzle database first copies the complete file into the temp folder and syncs it. The first result of each puzzle (solved, wrong, hint, solution) triggers one copy to read a few theme names, and loading the next puzzle awaits it. No cache, reflink or open handle avoids the copy. Opening the page copies again, once per puzzle database for the count and once for the theme list.
+* **Failure scenario:** install "Lichess Puzzles 2026" (1,237,663,744 bytes) and solve 50 puzzles: about 68 GB written, with a pause before every next puzzle. The same copy loop in Python took 1.8 to 1.9 s on this machine; the theme query on the original file took 0.4 ms. With `/tmp` in memory each copy needs 1.2 GB of RAM.
+* **Open question:** how can puzzle reads open the original file through the bound SQLite open while path authority, inode ownership, puzzle deletion and re-download agree on one rule for a live binding?
+* **Fix direction:** open the original read-only through the bound SQLite open, following the direct open in `content_validation.rs:730-742`. Not through the repository pool: its setup switches the file to WAL and would rewrite it. The puzzle capability holds an ordinary descriptor, which `Registry::check_sqlite` refuses beside a SQLite binding, so puzzle reads need a resolution without descriptor like `database_file_target`. Check puzzle deletion and re-download against a live read. Merely not awaiting the themes hides the pause and keeps the writes.
+* **Proof:** call `load_themes_for_puzzle` twice and count snapshots: 2 today, 0 wanted. Controls: a file swapped between resolution and open is refused; deletion during a read ends in a defined result; bytes and journal mode of the file are unchanged. The four "cancels during snapshot copy" tests pin the copy and must be replaced.
+* **Prior art:** the copy was the portable protection against a swapped file before the bound open existed (d-20260929-04, which itself rejects snapshots for large game databases). Respect the admission rule d-20261012-01.
