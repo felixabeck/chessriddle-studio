@@ -392,26 +392,12 @@ describe("database game deletion with real SWR revalidation", () => {
   });
 
   test.each([
-    {
-      linked: false,
-      category: "stale-game",
-      message:
-        "The database changed in the meantime, so no game was deleted. The list is being reloaded.",
-    },
-    {
-      linked: true,
-      category: "stale-game",
-      message:
-        "The database changed in the meantime, so no game was deleted. The list is being reloaded.",
-    },
-    {
-      linked: false,
-      category: "missing-resource",
-      message: "This game no longer exists in the database.",
-    },
+    { linked: false, category: "stale-game" },
+    { linked: true, category: "stale-game" },
+    { linked: false, category: "missing-resource" },
   ] as const)(
     "a delete refused as $category (linked=$linked) deletes nothing, says so and re-reads the lists",
-    async ({ linked, category, message }) => {
+    async ({ linked, category }) => {
       const locator = {
         collection: "22222222-2222-4222-8222-222222222222",
         generation: "source-generation",
@@ -425,7 +411,11 @@ describe("database game deletion with real SWR revalidation", () => {
       await render(linked ? { ...game, linked: locator } : game);
       await clickDelete();
       expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ title: "Error", message }),
+        expect.objectContaining({
+          title: "Error",
+          message:
+            "The database changed in the meantime, so no game was deleted. The list is being reloaded.",
+        }),
       );
       expectRefreshes();
       expectOtherQueriesUntouched();
@@ -434,6 +424,29 @@ describe("database game deletion with real SWR revalidation", () => {
       expect(deleteButton().disabled).toBe(false);
     },
   );
+
+  test("a linked collection's missing resource keeps its own message and re-reads nothing", async () => {
+    const locator = {
+      collection: "22222222-2222-4222-8222-222222222222",
+      generation: "source-generation",
+      ordinal: 4,
+      stamp: "a".repeat(64),
+    };
+    mocks.editLinkedCollection.mockRejectedValueOnce(
+      new TauriCommandError({
+        tag: "backend-error",
+        category: "missing-resource",
+        message: "The collection is not available",
+      }),
+    );
+    await render({ ...game, linked: locator });
+    await clickDelete();
+    expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: "Error", message: "The collection is not available" }),
+    );
+    expectRefreshes(file, 1);
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
 
   test("real native cancellation is silent and terminal, while connection aborted is visible", async () => {
     mocks.deleteDbGame.mockRejectedValueOnce(cancellationError());

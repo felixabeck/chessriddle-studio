@@ -76,18 +76,17 @@ export function useDeleteDatabaseGame({
                 } else await tauri.deleteDbGame(file, game.id, game.stamp ?? "");
             } catch (error) {
                 const failure = errorUnlessCancelled(error);
-                const alreadyMissing =
-                    !game.linked &&
-                    failure?.backendCategory === "missing-resource" &&
-                    failure.rootFailure == null;
-                if (alreadyMissing || failure?.backendCategory === "stale-game") {
+                if (
+                    failure?.backendCategory === "stale-game" ||
+                    (failure?.backendCategory === "missing-resource" &&
+                        !failure.rootFailure &&
+                        !game.linked)
+                ) {
                     if (mounted.current) {
                         notifications.show({
                             color: "danger",
                             title: t("Common.Error"),
-                            message: alreadyMissing
-                                ? t("Databases.Game.NoLongerExists")
-                                : t("Databases.Game.DeleteStale"),
+                            message: t("Databases.Game.DeleteStale"),
                         });
                     }
                     await refreshLists(t("Common.Error"));
