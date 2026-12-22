@@ -77,6 +77,7 @@ function reviewRequest(store: Store, marks: ReportMarksMode) {
         engine: "Stockfish 17",
         goMode: { t: "Time" as const, c: 500 },
         marks,
+        lines: false,
         createdAt: 1,
     };
 }

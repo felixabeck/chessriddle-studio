@@ -83,6 +83,26 @@ export const showEvaluationsAtom = atomWithStorage<boolean>(
 );
 
 /**
+ * Move-quality marks a game report wrote (`getReportOwnedMark`), in the notation and on the board
+ * (View menu); on unless switched off. The player's own marks always show.
+ */
+export const showEngineMarksAtom = atomWithStorage<boolean>(
+    "notation-engine-marks",
+    true,
+    createPreferenceStorage(true),
+);
+
+/**
+ * Better lines a game report added (`TreeNode.reportLine`), in the notation and on the board (View
+ * menu); on unless switched off. The player's own variations always show.
+ */
+export const showEngineLinesAtom = atomWithStorage<boolean>(
+    "notation-engine-lines",
+    true,
+    createPreferenceStorage(true),
+);
+
+/**
  * Whether the Repertoire panel's table shows the reference database's moves the repertoire does not
  * hold at the position ("Other moves from the database"); closed unless opened. An unreadable stored
  * value reads as closed.

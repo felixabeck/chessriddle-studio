@@ -16,6 +16,7 @@ describe("backgroundReviewSettings", () => {
         expect(defaultBackgroundReviewSettings).toEqual({
             enabled: true,
             includeOlderGames: false,
+            strength: "quick",
         });
     });
 
@@ -44,13 +45,14 @@ describe("backgroundReviewSettings", () => {
         storage.setItem(BACKGROUND_REVIEW_SETTINGS_STORAGE_KEY, {
             enabled: false,
             includeOlderGames: true,
+            strength: "quick",
         });
         expect(
             storage.getItem(
                 BACKGROUND_REVIEW_SETTINGS_STORAGE_KEY,
                 defaultBackgroundReviewSettings,
             ),
-        ).toEqual({ enabled: false, includeOlderGames: true });
+        ).toEqual({ enabled: false, includeOlderGames: true, strength: "quick" });
 
         // Corrupt JSON -> default
         backing.set(BACKGROUND_REVIEW_SETTINGS_STORAGE_KEY, "{not-valid");
@@ -80,6 +82,18 @@ describe("backgroundReviewSettings", () => {
                 BACKGROUND_REVIEW_SETTINGS_STORAGE_KEY,
                 defaultBackgroundReviewSettings,
             ),
-        ).toEqual({ enabled: false, includeOlderGames: false });
+        ).toEqual({ enabled: false, includeOlderGames: false, strength: "quick" });
+    });
+
+    test("settings without a strength, or with an unknown one, review quickly", () => {
+        for (const strength of [undefined, "fast"]) {
+            expect(
+                backgroundReviewSettingsSchema.parse({
+                    enabled: false,
+                    includeOlderGames: true,
+                    strength,
+                }),
+            ).toEqual({ enabled: false, includeOlderGames: true, strength: "quick" });
+        }
     });
 });

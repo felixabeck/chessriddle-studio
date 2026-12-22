@@ -158,7 +158,7 @@ function isCaptureMove(
 
 /**
  * Plays up to `maxPlies` UCI moves from `fen` using chessops, stopping at the first unparsable or
- * illegal move. Shared by `reportLineNodes`, `buildReviewFacts` and material-swing calculation.
+ * illegal move. Shared by `buildReviewFacts` and material-swing calculation.
  */
 export function playUciLine(
     fen: string,
@@ -677,6 +677,15 @@ export function getReportOwnedMark(
     if (getReportMarkState(node) !== "report") return null;
     const glyph = nagGlyph(node.reportMark!);
     return glyph && isBasicAnnotation(glyph) ? glyph : null;
+}
+
+/** The NAGs of `node` to show: without the mark a game report wrote unless `engineMarks`. */
+export function shownNags(
+    node: Pick<TreeNode, "nags" | "reportMark" | "reportMarkOverridden">,
+    engineMarks: boolean,
+): readonly number[] {
+    if (engineMarks || getReportMarkState(node) !== "report") return node.nags;
+    return node.nags.filter((code) => code !== node.reportMark);
 }
 
 /**

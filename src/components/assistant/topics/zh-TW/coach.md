@@ -2,7 +2,7 @@
 id: coach
 title: 教練：你的對局與洞察
 summary: 使用本地引擎在背景自動覆盤自己的對局，掌握跨對局統計洞察，並在不重新分析的情況下直接開啟已儲存的覆盤。
-source: ab7591eb41d0ae5c
+source: eb195d47a5dd6171
 ---
 
 透過頁首中固定的連結或應用程式選單開啟 [[page:coach]] ({{label:SideBar.Coach}})，檢討你自己的對局並追蹤其中的規律。檢討在本機以你自己的西洋棋引擎執行，你的對局和檢討結果都留在這台電腦上。在 Coach 頁面上，只有你透過 AI 連線使用時才會有內容傳給 AI 服務商：向你的個人 Coach 提出的問題，以及你在筆記本中用來讀出課程局面的棋盤圖片。匯入筆記本的筆記也會在你開始讀取後分部分傳送。你讀入為對局筆記的對局也會傳送，每局附帶你的評註，一次一局。當你要求讀取匯入文件中某張圖片的局面時，該圖片會被傳送。當問題需要你附加到訓練資料的檔案時，個人 Coach 會讀取其中的部分內容，這些部分會連同檔名一起傳送給供應商。 當你要求用其中的棋圖建立課程時，Coach 讀取的圖片也會傳送到那裡。匯入筆記時，筆記本中已有的原則、課程和筆記的標題與開頭也會一併傳送，以便找出重複。
@@ -16,6 +16,7 @@ source: ab7591eb41d0ae5c
 - 當你手動執行對局報告時，背景覆盤會自動暫停。你也可以隨時使用 {{label:Coach.Status.Pause}} 與 {{label:Coach.Status.Resume}}。
 - 可在這裡或 [[settings-category:analysis]] 中透過 [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}) 關閉自動覆盤。
 - 預設情況下，Studio 會從最新對局開始覆盤最近 12 個月內的對局。開啟 [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) 即可一併包含更早的對局。
+- [[setting:background-review-strength]] 設定引擎計算每個局面的時長：「{{label:Settings.BackgroundReview.Strength.Quick}}」或「{{label:Settings.BackgroundReview.Strength.Own}}」，後者使用你上次為報告選擇的限制。它適用於此後覆盤的對局；更強的覆盤需要更長時間。
 
 在 {{label:Coach.Insights.Title}} 下，可依區間（最近 30 局、最近 100 局或最近 12 個月）、時限類型與執棋顏色篩選，檢視：
 - 整體準確率與各階段準確率（開局、中局、殘局）。

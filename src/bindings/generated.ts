@@ -7094,7 +7094,15 @@ export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardIma
 /**
  * The Coach voice's speed in percent.
  */
-"coachVoiceSpeed"
+"coachVoiceSpeed" | 
+/**
+ * How long the background review searches each position.
+ */
+"automaticReviewStrength" | 
+/**
+ * Whether game reports show the engine's better lines.
+ */
+"betterLines"
 /**
  * What `studio_settings` asks the window.
  */

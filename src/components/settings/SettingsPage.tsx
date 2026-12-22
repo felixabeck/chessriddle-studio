@@ -37,6 +37,7 @@ import {
   autoSaveAtom,
   backgroundReviewEnabledAtom,
   backgroundReviewIncludeOlderAtom,
+  reportLinesAtom,
   chooseVariationAtom,
   defaultPanelTabAtom,
   type DefaultPanelTab,
@@ -127,6 +128,7 @@ import PercentagePreferenceSlider from "./PercentagePreferenceSlider";
 import PiecesSelect from "./PiecesSelect";
 import RepertoireMinGamesSetting from "./RepertoireMinGamesSetting";
 import ReviewMarksSetting from "./ReviewMarksSetting";
+import ReviewStrengthSetting from "./ReviewStrengthSetting";
 import { WorkspaceDirectorySetting } from "./WorkspaceDirectorySetting";
 import shellClasses from "../common/SidebarTabsPage.module.css";
 import classes from "./SettingsPage.module.css";
@@ -415,10 +417,12 @@ export default function Page() {
       ),
       "auto-save": () => <SettingsSwitch atom={autoSaveAtom} />,
       "review-marks": () => <ReviewMarksSetting />,
+      "review-lines": () => <SettingsSwitch atom={reportLinesAtom} />,
       "background-review-enabled": () => <SettingsSwitch atom={backgroundReviewEnabledAtom} />,
       "background-review-include-older": () => (
         <SettingsSwitch atom={backgroundReviewIncludeOlderAtom} />
       ),
+      "background-review-strength": () => <ReviewStrengthSetting />,
       "preview-board": () => <SettingsSwitch atom={previewBoardOnHoverAtom} />,
       "flip-board-after-move": () => <SettingsSwitch atom={flipBoardAfterMoveAtom} />,
       "scroll-moves": () => <SettingsSwitch atom={enableBoardScrollAtom} />,

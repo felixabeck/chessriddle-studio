@@ -870,6 +870,35 @@ test("an edit to the mainline cancels the run at once, also with the panel unmou
   expect(tree.getState().report.inProgress).toBe(false);
 });
 
+test.each([
+  { document: "another game", tree: defaultTree },
+  { document: "the same game read again", tree: e4Tree },
+])("$document installed in the tab stops the engine with one notice", async ({ tree: next }) => {
+  const completion = deferred<GameAnalysis>();
+  mocks.analyzeGame.mockReturnValueOnce(completion.promise);
+  await renderReportModal();
+  await act(async () => host.querySelector("button")!.click());
+  await act(async () => tree.getState().setState(next()));
+  expect(mocks.cancelAnalysis).toHaveBeenCalledExactlyOnceWith("report_tab-id_operation-uuid");
+  await act(async () => completion.reject({ tag: "cancelled", message: "Cancellation" }));
+  expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  expect(mocks.notificationsShow).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ message: "Board.Analysis.Report.GameChanged" }),
+  );
+});
+
+test("a replaced game whose engine cannot be stopped says so", async () => {
+  const completion = deferred<GameAnalysis>();
+  mocks.analyzeGame.mockReturnValueOnce(completion.promise);
+  mocks.cancelAnalysis.mockRejectedValueOnce(new Error("stuck"));
+  await renderReportModal();
+  await act(async () => host.querySelector("button")!.click());
+  await act(async () => tree.getState().setState(defaultTree()));
+  expect(mocks.notifyUnlessCancelled).toHaveBeenCalledOnce();
+  await act(async () => completion.resolve(completedAnalysis));
+  expect(analysisPublished).not.toHaveBeenCalled();
+});
+
 test("a result that finishes after an edit is dropped with one notice", async () => {
   const completion = deferred<GameAnalysis>();
   const cancelled = deferred<void>();

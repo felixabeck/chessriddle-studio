@@ -64,6 +64,50 @@ function lineHeads(rows: NotationRow[]) {
 
 describe("buildNotationRows", () => {
     test.each([false, true])(
+        "hidden engine lines leave no trace beside the player's own lines (table: %s)",
+        (tableView) => {
+            const tree = variedTree();
+            const c4 = fixtureNode("c4");
+            c4.reportLine = true;
+            tree.root.children.push(c4);
+            tree.c5.reportLine = true;
+            const names = (showEngineLines?: boolean) =>
+                moveNames(
+                    buildNotationRows(tree.root, {
+                        tableView,
+                        showComments: true,
+                        showDiagrams: true,
+                        showVariations: true,
+                        showEngineLines,
+                    }).rows,
+                );
+            expect(names()).toEqual(expect.arrayContaining(["d4", "c4", "c5"]));
+            expect(names(false)).toEqual(
+                expect.arrayContaining(["e4", "d4", "e5", "Nf3", "Nc6", "Bb5", "a6"]),
+            );
+            expect(names(false)).not.toContain("c4");
+            expect(names(false)).not.toContain("c5");
+
+            // With nothing but engine lines at a move, the rows are those of a game without them.
+            const plain = variedTree();
+            plain.root.children = [plain.e4];
+            plain.e4.children = [plain.e5];
+            const only = variedTree();
+            only.d4.reportLine = true;
+            only.c5.reportLine = true;
+            const shape = (root: TreeNode) =>
+                buildNotationRows(root, {
+                    tableView,
+                    showComments: true,
+                    showDiagrams: true,
+                    showVariations: true,
+                    showEngineLines: false,
+                }).rows.map((row) => moveNames([row]));
+            expect(shape(only.root)).toEqual(shape(plain.root));
+        },
+    );
+
+    test.each([false, true])(
         "numbers a resumed black move after expanded and collapsed variations (analysis: %s)",
         (analysis) => {
             const tree = variedTree();

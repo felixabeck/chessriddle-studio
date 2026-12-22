@@ -1,10 +1,10 @@
 import { MantineProvider } from "@mantine/core";
-import { Provider, useAtom } from "jotai";
+import { Provider, useAtom, useSetAtom } from "jotai";
 import { act, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
-import { showVariationsFamily } from "@/state/atoms";
+import { showEngineLinesAtom, showVariationsFamily } from "@/state/atoms";
 import { EphemeralTabScope, useTabAtom } from "@/state/tabScope";
 import { press } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -118,7 +118,9 @@ function CaptureStore() {
 
 /** The tab's "show variations" setting as the controls see it. */
 let variations: { shown: boolean; set: (shown: boolean) => void };
+let setEngineLines: (shown: boolean) => void;
 function CaptureVariations() {
+  setEngineLines = useSetAtom(showEngineLinesAtom);
   const [shown, set] = useAtom(useTabAtom(showVariationsFamily));
   variations = { shown, set };
   return null;
@@ -1051,4 +1053,35 @@ test("the open-variation key typed into a comment field does not move the game",
   press("u", { target: input });
 
   expect(store.getState().position).toEqual([]);
+});
+
+/** 1.e4, beside it a shown better line 1.d4 and, when asked, the player's own 1.c4. */
+function reportLineStore(own: boolean) {
+  const tree = defaultTree();
+  tree.root.children = [
+    fixtureNode("e4"),
+    { ...fixtureNode("d4"), reportLine: true, shownLine: true },
+    ...(own ? [fixtureNode("c4")] : []),
+  ];
+  return createTreeStore(undefined, tree);
+}
+
+test("a better line that is only shown does not stop the right arrow", () => {
+  store = reportLineStore(false);
+  render();
+  press("ArrowRight");
+  expect(options()).toHaveLength(0);
+  expect(store.getState().position).toEqual([0]);
+});
+
+test("hidden engine lines are not offered, and the listed move is the one played", () => {
+  store = reportLineStore(true);
+  render();
+  act(() => setEngineLines(false));
+  press("ArrowRight");
+  expect(options()).toHaveLength(2);
+  press("ArrowDown");
+  press("ArrowRight");
+  expect(store.getState().currentNode().san).toBe("c4");
+  act(() => setEngineLines(true));
 });

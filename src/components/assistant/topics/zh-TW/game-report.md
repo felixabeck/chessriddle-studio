@@ -2,7 +2,7 @@
 id: game-report
 title: 對局覆盤與報告
 summary: 使用本機引擎分析對局，檢視準確度、評估與用時圖表、開局與開局庫提示，以及棋盤上的關鍵時刻。
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 對局報告會以本機西洋棋引擎分析主變中的每一步棋，並將結果整理成引導式的對局覆盤。
@@ -30,6 +30,6 @@ source: d2d3a83d8c7462e8
 - 在你自己的 `?!`、`?` 與 `??` 時刻上，以及僅在對手的 `?` 或 `??` 時刻上，點擊 {{label:Board.Analysis.Report.Explain}} 可聚焦該局面並開啟 {{label:Board.Tabs.Coach}}，附上關於該時刻的問題。未設定任何 AI 連線時，此按鈕會隱藏。
 - 存在 AI 連線且覆盤仍然有效時，{{label:Board.Analysis.Report.Regenerate}} 旁邊會出現 {{label:Board.Analysis.Report.Debrief}}。覆盤會和你一起看過這盤棋：教練把你的註解當作你在用引擎之前的想法來讀，用引擎核對它的說法，選出最關鍵的兩到四個時刻，並在教練頁面的 {{label:Coach.WriteAccess.Title}} 中開啟 {{label:Coach.WriteAccess.GameNotes}} 時把它們寫進這盤棋的筆記。你自己寫的筆記，它只做補充；你自己的文字只有在你同意後才會被取代。修改會顯示在回答下方，可用 {{label:Coach.Notebook.Changes.Action.Undo}} 復原；對局本身不會被寫入任何內容。如果對話中已有訊息，Studio 會先問你要開始新對話、在目前對話中繼續，還是暫不。
 
-Studio 會在這台電腦上保留每局棋的最新報告。再次開啟該對局時，這份報告會自動開啟，或者開啟 Studio 在背景為你自己的對局產生的報告。它只是顯示：不會向對局寫入任何內容，你自己的標記也會保留。若要把其中的評估和標記儲存到對局中，請使用 {{label:Board.Analysis.Report.Regenerate}}。開局庫檔案不會自動開啟報告。
+Studio 會在這台電腦上保留每局棋的最新報告。再次開啟該對局時，這份報告會自動開啟，或者開啟 Studio 在背景為你自己的對局產生的報告。它只是顯示：不會向對局寫入任何內容，你自己的標記也會保留。其中的更好變化帶有小的引擎圖示；可用 [[setting:review-lines]] 關閉。為這樣的變化加入著法或評註後，它就成為你自己的變化，並隨對局儲存。要將整個報告儲存到對局，請點選「{{label:Board.Analysis.Report.SaveToGame}}」。在記譜的檢視選項中，「{{label:Notation.ShowEngineLines}}」和「{{label:Notation.ShowEngineMarks}}」會隱藏報告加入的內容，你自己的變化和標記保持不變。開局庫檔案不會自動開啟報告。
 
 若之後編輯了對局，請以 {{label:Board.Analysis.GenerateReport}} 或 {{label:Board.Analysis.Report.Regenerate}} 重新產生報告，以更新覆盤內容。

@@ -5,9 +5,11 @@ import { memo, useContext, useRef } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { chooseVariationAtom } from "@/state/atoms";
+import { chooseVariationAtom, showEngineLinesAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { nextContinuation } from "@/state/store/tree";
+import { chosenContinuationIndex } from "@/state/store/variationChooser";
+import { isVisibleContinuation } from "@/utils/treeReducer";
 import { isEngineLinePreviewOpen, isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { useMarksOpenVariations, useVariationJump } from "@/hooks/openVariationHooks";
 import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
@@ -49,6 +51,8 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
   const goToNextOpenVariation = useVariationJump(store);
   const chooseVariation = useAtomValue(chooseVariationAtom);
 
+  const showEngineLines = useAtomValue(showEngineLinesAtom);
+
   const { choice, open, select, close } = useVariationChooser();
 
   const navigate = (action: () => void) => () => {
@@ -64,19 +68,23 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
   const next = () => {
     if (choice) {
       close();
-      goToContinuation(choice.selected);
+      goToContinuation(chosenContinuationIndex(store, choice));
     } else {
       const state = store.getState();
       const c = nextContinuation(state);
       // In Read the arrow follows one line, the most played move (`goToNext`), so no chooser.
+      const listed = c
+        ? c.children.filter((child, index) => isVisibleContinuation(child, index, showEngineLines))
+        : [];
       if (
         chooseVariation &&
         state.practicePath === null &&
         state.editMode !== "read" &&
         c &&
-        c.children.length > 1
+        // A better line that is only shown on the game does not stop the arrow by itself.
+        listed.some((child, index) => index > 0 && !child.shownLine)
       ) {
-        open(c.children);
+        open(listed, c.children.length);
       } else {
         goToNext();
       }

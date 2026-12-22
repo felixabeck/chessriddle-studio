@@ -620,6 +620,40 @@ describe("GameSwitchProvider", () => {
     );
   });
 
+  test("asks before a switch ends a running report; it runs on until the other game is installed", async () => {
+    const targetTree = buildChapterTree(["d4", "d5", "c4"]);
+    mocks.loadFileGame.mockResolvedValue({
+      pgn: "1. d4 d5 2. c4 *",
+      stamp: targetTree.sourceStamp,
+      revision: "rev-report",
+      present: true,
+      tree: targetTree,
+    });
+    await act(async () => root.render(renderOwner()));
+    await act(async () => {
+      treeStore.getState().setComment("unsaved");
+      treeStore.getState().setReportOperationId("op-1");
+      treeStore.getState().setReportInProgress(true);
+    });
+
+    // Cancel keeps the game and the report.
+    await act(async () => void (await capturedSwitch!(1)));
+    expect(document.body.textContent).toContain("Board.GameNavigation.ReportRunning.Desc");
+    await act(async () => modalButton("Common.Cancel").click());
+    expect(mocks.loadFileGame).not.toHaveBeenCalled();
+    expect(treeStore.getState().report).toMatchObject({ inProgress: true, operationId: "op-1" });
+
+    // Agreed: the unsaved changes are still asked about, and the report runs on meanwhile.
+    await act(async () => void (await capturedSwitch!(1)));
+    await act(async () => modalButton("Board.GameNavigation.ReportRunning.Confirm").click());
+    expect(mocks.loadFileGame).not.toHaveBeenCalled();
+    expect(treeStore.getState().report).toMatchObject({ inProgress: true, operationId: "op-1" });
+
+    await act(async () => modalButton("Tab.CloseWithoutSaving").click());
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 1 });
+    expect(treeStore.getState().report).toMatchObject({ inProgress: false, operationId: null });
+  });
+
   test("dirty tree prompts before a landing switch with no InfoPanel mounted, supporting Cancel, Discard, and Save", async () => {
     const targetTree = buildChapterTree(["d4", "d5", "c4"]);
     const landing: ChapterLandingTarget = {

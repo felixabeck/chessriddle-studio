@@ -76,9 +76,18 @@
   vertical-align: -1px;
 }
 
-.coachLine svg {
+.coachLine svg,
+.reportLine svg {
   width: 0.8em;
   height: 0.8em;
+}
+
+/* The small engine icon before a better line of the game report. */
+.reportLine {
+  display: inline-flex;
+  margin-right: 3px;
+  color: var(--mantine-color-dimmed);
+  vertical-align: -1px;
 }
 
 .moveNumber {

@@ -130,9 +130,16 @@ export interface TreeNode {
     diagram?: true;
     /**
      * First node of a better line a game report added. Session and tab storage only: never
-     * written to PGN, so a saved and reopened line is an ordinary variation.
+     * written to PGN, so a saved and reopened line is an ordinary variation. A line the player
+     * edits loses it and is theirs (`ownEditedReportLines`).
      */
     reportLine?: true;
+    /**
+     * With `reportLine`: the line belongs to a stored review that is only shown (`shownReview`),
+     * so `writePGN` leaves it out. Session and tab storage only. Saving the review into the game,
+     * or editing the line, ends it.
+     */
+    shownLine?: true;
     /**
      * NAG code of the move-quality mark a game report wrote on this move, so a later report can
      * tell its own marks from the user's. Only valid while it is the move's one move-quality
@@ -218,6 +225,18 @@ export function savedAnalysis(
         depth: shownReview.depth,
         nags: shownReview.mark ? nags.filter((code) => code !== reportMark) : nags,
     };
+}
+
+/**
+ * Whether the continuation `child` at `index` of its parent shows. The game's own continuation and
+ * the player's variations always do; `showEngineLines` false hides the better lines a report added.
+ */
+export function isVisibleContinuation(
+    child: Pick<TreeNode, "reportLine">,
+    index: number,
+    showEngineLines: boolean,
+): boolean {
+    return index === 0 || showEngineLines || child.reportLine !== true;
 }
 
 export type ListNode = {
@@ -693,6 +712,7 @@ function persistedNodeFields(node: TreeNode): Omit<TreeNode, "children"> {
         coachLine: _coachLine,
         engineScore: _engineScore,
         reportLine: _reportLine,
+        shownLine: _shownLine,
         reportMark: _reportMark,
         reportMarkOverridden: _reportMarkOverridden,
         playerSetMark: _playerSetMark,
@@ -848,6 +868,11 @@ export interface ReportSummary {
     judgement?: ReviewJudgementEntry[];
     /** A stored review shown on the game (`TreeNode.shownReview`), not written into it. */
     shownOnly?: true;
+    /**
+     * With `shownOnly`: whether the review was shown with its better lines. Absent on summaries
+     * from earlier builds, which showed none.
+     */
+    lines?: boolean;
 }
 
 export interface ReportState {

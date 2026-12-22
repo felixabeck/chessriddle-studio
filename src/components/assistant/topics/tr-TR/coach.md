@@ -2,7 +2,7 @@
 id: coach
 title: Antrenör: kendi oyunlarınız ve içgörüler
 summary: Kendi oyunlarınızı yerel motorunuzla arka planda otomatik olarak analiz edin, oyunlar arası eğilimleri izleyin ve kayıtlı analizleri yeniden hesaplamadan açın.
-source: ab7591eb41d0ae5c
+source: eb195d47a5dd6171
 ---
 
 Kendi oyunlarınızı incelemek ve aralarındaki örüntüleri izlemek için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını başlıktaki sabitlenmiş bağlantıdan veya uygulama menüsünden açın. İnceleme kendi satranç motorunuzla yerel olarak çalışır; oyunlarınız ve incelemeleriniz bu bilgisayarda kalır. Coach sayfasından bir yapay zekâ sağlayıcısına yalnızca bir yapay zekâ bağlantısıyla kullandığınız şeyler gider: kişisel Coach'unuza sorduğunuz sorular ve not defterinde bir dersin konumunu okuduğunuz tahta resmi. Deftere aktardığınız notlar da okumayı başlattığınızda bölüm bölüm gönderilir. Oyun notlarına dönüştürdüğünüz oyunlar da gönderilir; her biri yorumlarınızla, her seferinde bir oyun. İçe aktarılan bir belgedeki resim, konumunun okunmasını istediğinizde gönderilir. Bir soru, bir eğitim materyaline eklediğiniz bir dosyaya ihtiyaç duyduğunda kişisel Coach dosyanın bölümlerini okur ve bu bölümler dosyanın adıyla birlikte sağlayıcıya gider. Diyagramlarından ders istediğinizde Coach’un okuduğu resimler de oraya gider. Not aktardığınızda, kopyaların bulunabilmesi için not defterinizde zaten bulunan ilke, ders ve notların başlıkları ile başlangıçları da onlarla birlikte gönderilir.
@@ -16,6 +16,7 @@ Daha küçük bir pencerede {{label:Coach.Section.MyGames}} üç sekmeden oluşu
 - Siz elle bir oyun raporu çalıştırırken arka plan incelemesi otomatik olarak duraklatılır. Ayrıca istediğiniz zaman {{label:Coach.Status.Pause}} ve {{label:Coach.Status.Resume}} düğmelerini kullanabilirsiniz.
 - Otomatik incelemeyi buradaki veya [[settings-category:analysis]] altındaki [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}) anahtarıyla kapatabilirsiniz.
 - Varsayılan olarak Studio son 12 aydaki oyunları en yenisinden başlayarak inceler. Daha eski oyunları da katmak için [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) seçeneğini açın.
+- [[setting:background-review-strength]], motorun her konumu ne kadar süre hesapladığını belirler: {{label:Settings.BackgroundReview.Strength.Quick}} veya {{label:Settings.BackgroundReview.Strength.Own}}; ikincisi bir rapor için en son seçtiğiniz sınırı kullanır. Bundan sonra incelenen oyunlar için geçerlidir; daha güçlü bir inceleme daha uzun sürer.
 
 {{label:Coach.Insights.Title}} altında pencereye (son 30 oyun, son 100 oyun veya son 12 ay), zaman kontrolüne ve renge göre filtreleyerek şunları görebilirsiniz:
 - Genel doğruluk ve oyun aşamalarına göre doğruluk (açılış, oyun ortası, oyun sonu).

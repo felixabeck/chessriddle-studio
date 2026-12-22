@@ -2,7 +2,7 @@
 id: game-report
 title: 게임 복기 및 보고서
 summary: 로컬 엔진으로 기보를 분석하여 정확도, 평가 및 시간 그래프, 오프닝과 레퍼토리 메모, 보드 위 주요 장면을 확인합니다.
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 게임 보고서는 로컬 체스 엔진으로 메인라인의 모든 수를 분석하고 그 결과를 단계별 게임 복기로 정리해 줍니다.
@@ -30,6 +30,6 @@ source: d2d3a83d8c7462e8
 - 내 `?!`, `?`, `??` 장면과 상대의 `?`, `??` 장면에서만 {{label:Board.Analysis.Report.Explain}}을 클릭해 해당 포지션에 포커스하고 그 장면에 대한 질문과 함께 {{label:Board.Tabs.Coach}}를 열 수 있습니다. AI 연결이 설정되어 있지 않으면 이 버튼은 숨겨집니다.
 - AI 연결이 있고 리뷰가 최신인 동안 {{label:Board.Analysis.Report.Regenerate}} 옆에 {{label:Board.Analysis.Report.Debrief}}가 나타납니다. 복기는 대국을 함께 살펴봅니다. 코치는 당신의 주석을 엔진을 쓰기 전의 당신 생각으로 읽고, 자신의 주장을 엔진으로 확인하고, 가장 중요했던 두세 개에서 네 개의 순간을 고르고, 코치 페이지의 {{label:Coach.WriteAccess.Title}}에서 {{label:Coach.WriteAccess.GameNotes}}이 켜져 있으면 그 내용을 대국 노트에 씁니다. 직접 쓴 노트에는 내용을 보태고, 당신의 글은 동의한 경우에만 바꿉니다. 변경은 답변 아래에 표시되며 {{label:Coach.Notebook.Changes.Action.Undo}}로 되돌릴 수 있습니다. 대국 자체에는 아무것도 쓰이지 않습니다. 대화에 이미 메시지가 있으면 Studio가 먼저 새 대화를 시작할지, 이 대화에서 계속할지, 나중에 할지 묻습니다.
 
-Studio는 각 대국의 최신 보고서를 이 컴퓨터에 보관합니다. 대국을 다시 열면 그 보고서 또는 Studio가 자신의 대국을 위해 백그라운드에서 만든 보고서가 저절로 열립니다. 표시만 될 뿐 대국에는 아무것도 기록되지 않으며 자신의 기호는 그대로 남습니다. 평가와 기호를 대국에 저장하려면 {{label:Board.Analysis.Report.Regenerate}}을 사용하세요. 레퍼토리 파일에서는 보고서가 저절로 열리지 않습니다.
+Studio는 각 대국의 최신 보고서를 이 컴퓨터에 보관합니다. 대국을 다시 열면 그 보고서 또는 Studio가 자신의 대국을 위해 백그라운드에서 만든 보고서가 저절로 열립니다. 표시만 될 뿐 대국에는 아무것도 기록되지 않으며 자신의 기호는 그대로 남습니다. 더 나은 수순에는 작은 엔진 아이콘이 붙으며, [[setting:review-lines]]에서 끌 수 있습니다. 이런 수순에 수나 코멘트를 추가하면 내 변형 수순이 되어 게임과 함께 저장됩니다. 보고서 전체를 게임에 저장하려면 {{label:Board.Analysis.Report.SaveToGame}}을 클릭하세요. 기보의 보기 옵션에서 {{label:Notation.ShowEngineLines}} 및 {{label:Notation.ShowEngineMarks}} 항목은 보고서가 추가한 것을 숨기고, 내 수순과 표시는 그대로 둡니다. 레퍼토리 파일에서는 보고서가 저절로 열리지 않습니다.
 
 나중에 기보를 수정했다면 {{label:Board.Analysis.GenerateReport}} 또는 {{label:Board.Analysis.Report.Regenerate}}로 보고서를 다시 생성해 복기 내용을 업데이트하세요.

@@ -2,7 +2,7 @@
 id: game-report
 title: Revisión de partida y reporte
 summary: Analiza una partida con un motor local para ver la precisión, gráficos de valoración y tiempo, notas de apertura y repertorio, y momentos clave en el tablero.
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 El reporte de partida analiza cada jugada de la línea principal con un motor de ajedrez local y convierte los resultados en una revisión guiada de la partida.
@@ -30,6 +30,6 @@ Una vez terminado, {{label:Board.Analysis.Report}} muestra:
 - En tus momentos `?!`, `?` y `??`, y solo en los momentos `?` o `??` del rival, haz clic en {{label:Board.Analysis.Report.Explain}} para enfocar esa posición y abrir {{label:Board.Tabs.Coach}} con una pregunta sobre ese momento. Este botón permanece oculto si no hay ninguna conexión de IA configurada.
 - Mientras existe una conexión de IA y la revisión está al día, {{label:Board.Analysis.Report.Debrief}} aparece junto a {{label:Board.Analysis.Report.Regenerate}}. El repaso recorre la partida contigo: el Coach lee tus comentarios como tus propias ideas de antes del motor, comprueba lo que afirma con el motor, elige los dos a cuatro momentos que más importaron y los escribe en la nota de la partida mientras {{label:Coach.WriteAccess.GameNotes}} esté activado en {{label:Coach.WriteAccess.Title}}, en la página del Coach. Completa una nota que escribiste tú y solo sustituye tu propio texto si estás de acuerdo. El cambio aparece bajo la respuesta, donde {{label:Coach.Notebook.Changes.Action.Undo}} lo deshace; en la propia partida no se escribe nada. Si la conversación ya tiene mensajes, Studio pregunta primero si quieres empezar una conversación nueva, continuar en esta o no hacerlo ahora.
 
-Studio guarda el último reporte de cada partida en este ordenador. Cuando vuelves a abrir la partida, ese reporte se abre solo, o el que Studio hizo en segundo plano para tus propias partidas. Solo se muestra: no se escribe nada en la partida y tus propias marcas se conservan. Para guardar sus evaluaciones y marcas en la partida, usa {{label:Board.Analysis.Report.Regenerate}}. Los archivos de repertorio no abren un reporte por sí solos.
+Studio guarda el último reporte de cada partida en este ordenador. Cuando vuelves a abrir la partida, ese reporte se abre solo, o el que Studio hizo en segundo plano para tus propias partidas. Solo se muestra: no se escribe nada en la partida y tus propias marcas se conservan. Sus mejores líneas llevan un pequeño icono de motor; [[setting:review-lines]] las desactiva. Si añades una jugada o un comentario a una de ellas, pasa a ser tu propia variante y se guarda con la partida. Para guardar todo el informe en la partida, haz clic en {{label:Board.Analysis.Report.SaveToGame}}. En las opciones de vista de la notación, {{label:Notation.ShowEngineLines}} y {{label:Notation.ShowEngineMarks}} ocultan lo que añadió un informe y dejan tus propias líneas y marcas. Los archivos de repertorio no abren un reporte por sí solos.
 
 Si editas la partida después, vuelve a generar el reporte con {{label:Board.Analysis.GenerateReport}} o {{label:Board.Analysis.Report.Regenerate}} para actualizar la revisión.

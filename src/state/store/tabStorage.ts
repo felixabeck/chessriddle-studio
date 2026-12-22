@@ -268,14 +268,16 @@ const reportSummarySchema = z
         // A malformed judgement list is dropped without losing the rest of the summary; `[]` is kept.
         judgement: reviewJudgementSchema.optional().catch(undefined),
         shownOnly: z.literal(true).optional().catch(undefined),
+        lines: z.boolean().optional().catch(undefined),
     })
     .transform((summary) => {
-        const { facts, judgement, shownOnly, ...rest } = summary;
+        const { facts, judgement, shownOnly, lines, ...rest } = summary;
         return {
             ...rest,
             ...(facts !== undefined ? { facts } : {}),
             ...(judgement !== undefined ? { judgement } : {}),
             ...(shownOnly ? { shownOnly } : {}),
+            ...(lines !== undefined ? { lines } : {}),
         };
     });
 
@@ -359,6 +361,7 @@ function createPersistedTreeSchema() {
         diagram: z.literal(true).optional(),
         // A wrong-typed marker is dropped, never a reason to refuse the node or the tree.
         reportLine: z.literal(true).optional().catch(undefined),
+        shownLine: z.literal(true).optional().catch(undefined),
         reportMark: z.number().int().min(0).max(MAX_NAG).optional().catch(undefined),
         // Absent in tabs stored before 2026-11-29: no override, as before.
         reportMarkOverridden: z.literal(true).optional().catch(undefined),

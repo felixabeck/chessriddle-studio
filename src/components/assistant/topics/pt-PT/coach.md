@@ -2,7 +2,7 @@
 id: coach
 title: Treinador: as suas partidas e tendências
 summary: Analise automaticamente as suas próprias partidas em segundo plano com o motor local, acompanhe indicadores entre partidas e abra análises guardadas sem voltar a analisar.
-source: ab7591eb41d0ae5c
+source: eb195d47a5dd6171
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) a partir da ligação fixada no cabeçalho ou do menu da aplicação para rever as suas próprias partidas e acompanhar padrões entre elas. A revisão corre localmente com o seu próprio motor de xadrez, e as suas partidas e revisões ficam neste computador. A partir da página do Coach, algo vai para um fornecedor de IA só quando o usa com uma ligação de IA: as perguntas ao seu Coach pessoal e uma imagem de tabuleiro da qual lê a posição de uma lição no caderno. As notas que importa para o caderno também são enviadas, parte a parte, quando inicia a leitura. As partidas que lê como notas de partida também são enviadas, cada uma com os seus comentários, uma partida de cada vez. Uma imagem de um documento importado é enviada quando pede a leitura da sua posição. Quando uma pergunta precisa de um ficheiro que anexaste a um material de treino, o Coach pessoal lê partes dele, e essas partes vão para o fornecedor com o nome do ficheiro. Quando pedes lições a partir dos diagramas, as imagens que o Coach lê também vão para lá. Ao importar notas, seguem com elas os títulos e inícios dos princípios, lições e notas que já estão no seu caderno, para encontrar duplicados.
@@ -16,6 +16,7 @@ Em {{label:Coach.Status.Title}}, a análise em segundo plano está ativa por pre
 - A análise em segundo plano faz pausa automaticamente enquanto executa um relatório manual. Também pode usar {{label:Coach.Status.Pause}} e {{label:Coach.Status.Resume}} em qualquer altura.
 - Desative a análise automática com [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), aqui ou em [[settings-category:analysis]].
 - Por predefinição, o Studio analisa partidas dos últimos 12 meses, das mais recentes para as mais antigas. Ative [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) para incluir também partidas mais antigas.
+- [[setting:background-review-strength]] define quanto tempo o motor calcula cada posição: {{label:Settings.BackgroundReview.Strength.Quick}} ou {{label:Settings.BackgroundReview.Strength.Own}}, com o limite que escolheu por último para um relatório. Aplica-se às partidas analisadas a partir daí; uma análise mais forte demora mais.
 
 Em {{label:Coach.Insights.Title}}, filtre por janela (últimas 30 partidas, últimas 100 partidas ou últimos 12 meses), controlo de tempo e cor para ver:
 - Precisão global e precisão por fase da partida (abertura, meio-jogo e final).

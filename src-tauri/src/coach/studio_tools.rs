@@ -152,6 +152,10 @@ pub(crate) enum StudioSettingKey {
     CoachReadAloud,
     /// The Coach voice's speed in percent.
     CoachVoiceSpeed,
+    /// How long the background review searches each position.
+    AutomaticReviewStrength,
+    /// Whether game reports show the engine's better lines.
+    BetterLines,
 }
 
 /// What `studio_settings` asks the window.
@@ -226,8 +230,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: STUDIO_SETTINGS,
-            description: "Read Studio's display, board, sound, notation, practice and puzzle \
-                          settings with their allowed values (action read), or change one when \
+            description: "Read Studio's display, board, sound, notation, game report, practice \
+                          and puzzle settings with their allowed values (action read), or change one when \
                           the player asks for it (action set, with key and value). The answer \
                           says the old and the new value. Connections, keys, the Coach's own \
                           switches, folders, accounts, engines, telemetry and the puzzle theme are \

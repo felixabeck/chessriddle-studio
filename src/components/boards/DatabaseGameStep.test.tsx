@@ -224,6 +224,22 @@ describe("GameSwitchProvider database steps", () => {
     tabStorage.flush();
   });
 
+  test("a step asks first while a report runs, and replaces the game once agreed", async () => {
+    setup(databaseTab(byDateList));
+    mocks.getAdjacentGame.mockResolvedValueOnce(adjacent(11, 2));
+    await act(async () => root.render(render()));
+    await act(async () => treeStore.getState().setReportInProgress(true));
+    press("PageDown");
+    await settle();
+    expect(mocks.getAdjacentGame).not.toHaveBeenCalled();
+    const confirm = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent === "Board.GameNavigation.ReportRunning.Confirm",
+    )!;
+    await act(async () => confirm.click());
+    await settle();
+    expect(treeStore.getState().headers).toMatchObject({ white: "White 11" });
+  });
+
   test("PageDown from a non-Info panel replaces the game in the same tab and records it", async () => {
     setup(databaseTab(byDateList));
     jotaiStore.set(hidePreviewMovesAtom, true);

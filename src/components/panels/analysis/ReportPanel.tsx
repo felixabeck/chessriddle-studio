@@ -4,7 +4,7 @@ import { tauri } from "@/platform/tauri";
 import { Button, Group, Paper, Stack, Text } from "@mantine/core";
 import equal from "fast-deep-equal";
 import type { TFunction } from "i18next";
-import { RotateCcw, ScanSearch } from "lucide-react";
+import { RotateCcw, Save, ScanSearch } from "lucide-react";
 import type { Color } from "chessops";
 import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +30,13 @@ import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { matchUserSide } from "@/state/ownGamesIdentity";
 import { selectStripTab } from "@/state/stripTab";
 import type { BasicAnnotation, MomentAnnotation } from "@/utils/annotation";
-import { emptyCounts, getGameStats, getMainLine, reportRootFingerprint } from "@/utils/chess";
+import {
+  emptyCounts,
+  getGameStats,
+  getMainLine,
+  hasUnsavedReview,
+  reportRootFingerprint,
+} from "@/utils/chess";
 import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
 import { formatMoveNumber } from "@/utils/format";
 import {
@@ -190,6 +196,11 @@ function ReportPanel() {
   const fingerprint = useMemo(() => reportRootFingerprint(root.fen, moves), [root.fen, moves]);
   const summaryCurrent = !!summary && summary.fingerprint === fingerprint;
   const hasMoves = root.children.length > 0;
+  const saveShownReview = useStore(store, (s) => s.saveShownReview);
+  const unsavedReview = useMemo(
+    () => summary?.shownOnly === true && hasUnsavedReview(root),
+    [summary?.shownOnly, root],
+  );
 
   const userSide = useMemo(
     () => matchUserSide(headers.white, headers.black, ownNames),
@@ -451,6 +462,18 @@ function ReportPanel() {
                     data-testid="report-debrief"
                   >
                     {t("Board.Analysis.Report.Debrief")}
+                  </Button>
+                )}
+                {unsavedReview && (
+                  <Button
+                    variant="default"
+                    size="xs"
+                    leftSection={<Save size="0.875rem" />}
+                    onClick={saveShownReview}
+                    data-tooltip={t("Board.Analysis.Report.SaveToGameDesc")}
+                    data-testid="report-save-to-game"
+                  >
+                    {t("Board.Analysis.Report.SaveToGame")}
                   </Button>
                 )}
                 <Button

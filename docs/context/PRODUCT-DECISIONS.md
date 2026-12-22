@@ -2128,4 +2128,13 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-22):** "Do everything as you recommend."
 - **Decided by the implementing session (not Felix's words):** a game that is already open in a tab is shown there instead of opened twice; the way back leads through several jumps, latest first, at most 20, can be closed with ×, lands on the nearest earlier move when the move left was discarded, and ends with the tab, a restart, or a change of the order or number of chapters.
 - **Left for later:** a list of all games with the position instead of the first one, recommended as a separate step.
+
+## 2026-12-22 — Automatic reports: strength, better lines, and what is saved in the game
+
+- **Question:** Felix, after a report he had not started stood on his game: "Maybe this should be a user setting, how those automatic reports should be generated. Because maybe some users prefer a quick report. prefer, like myself, to always have a depth 24 report. And maybe there should also be a setting about how better lines, if they should be added or not. Because I think if there is already an automatic report running, it's not sensible that I have to run a different report again."
+- **Choice (Felix, 2026-12-22, accepting the recommendations):** Automatic reports are "Quick (0.5 s per position)" by default or "Same as my own reports", for games reviewed from then on. Their better lines show in the notation by default, with a switch, recognizable as engine lines and not saved. "Save to game" in the report writes everything into the game. Engine lines and engine marks can be hidden without hiding the player's own. A move or comment added to an engine line makes it the player's.
+- **On saving automatically:** Felix asked "I'm not sure if it's really necessary to show and save with one click or if we shouldn't do the setting always save. Because I think Leachess does it differently." After the recommendation against it: "build it. Do everything as you recommend."
+- **Reason (from the recommendation he accepted):** The report opens with its game every time anyway. Written into the file it would mix engine lines with the player's own notes and change games nobody opened.
+- **Ruled out:** A setting that always saves automatic reports; reviewing already reviewed games again (Felix: "It's fine if it only works for games which I upload from now on, not for the ones I already analyzed.").
+- **Decided by the implementing session (not Felix's words):** "Better lines" is one switch for own and automatic reports, as for the marks; the right arrow does not stop at a line that is only shown; before another game replaces one whose report still runs, Studio asks.
 - **Date:** 2026-12-22.

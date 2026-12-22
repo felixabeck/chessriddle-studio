@@ -63,7 +63,11 @@ describe("BackgroundReviewHost", () => {
   test("derives noEngine, off, paused, and notStarted synchronously before the 20s delay", async () => {
     const store = createStore();
     store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
-    store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+    store.set(backgroundReviewSettingsAtom, {
+      enabled: true,
+      includeOlderGames: false,
+      strength: "quick",
+    });
     store.set(backgroundReviewPausedAtom, false);
     store.set(activeUserReportsAtom, 0);
     store.set(enginesAtom, []);
@@ -89,13 +93,21 @@ describe("BackgroundReviewHost", () => {
 
     // Turning setting off derives "off" immediately.
     await act(async () => {
-      store.set(backgroundReviewSettingsAtom, { enabled: false, includeOlderGames: false });
+      store.set(backgroundReviewSettingsAtom, {
+        enabled: false,
+        includeOlderGames: false,
+        strength: "quick",
+      });
     });
     expect(store.get(backgroundReviewStateAtom).phase).toBe("off");
 
     // Re-enabling and pausing derives "paused".
     await act(async () => {
-      store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+      store.set(backgroundReviewSettingsAtom, {
+        enabled: true,
+        includeOlderGames: false,
+        strength: "quick",
+      });
       store.set(backgroundReviewPausedAtom, true);
     });
     expect(store.get(backgroundReviewStateAtom).phase).toBe("paused");
@@ -104,7 +116,11 @@ describe("BackgroundReviewHost", () => {
   test("starts the driver immediately when backgroundReviewTriggerAtom bumps before startup delay", async () => {
     const store = createStore();
     store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
-    store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+    store.set(backgroundReviewSettingsAtom, {
+      enabled: true,
+      includeOlderGames: false,
+      strength: "quick",
+    });
     await store.set(enginesAtom, [VALID_LOCAL_ENGINE]);
 
     const startProductionBackgroundReviewer = vi.fn(() => vi.fn());
@@ -132,7 +148,11 @@ describe("BackgroundReviewHost", () => {
   test("a requested review counts like automatic review before the driver runs", async () => {
     const store = createStore();
     store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
-    store.set(backgroundReviewSettingsAtom, { enabled: false, includeOlderGames: false });
+    store.set(backgroundReviewSettingsAtom, {
+      enabled: false,
+      includeOlderGames: false,
+      strength: "quick",
+    });
     store.set(backgroundReviewPausedAtom, false);
     store.set(reviewRequestsAtom, []);
     await store.set(enginesAtom, []);
@@ -162,7 +182,11 @@ describe("BackgroundReviewHost", () => {
   test("sets phase to startFailed and warns if loading the driver rejects", async () => {
     const store = createStore();
     store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
-    store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+    store.set(backgroundReviewSettingsAtom, {
+      enabled: true,
+      includeOlderGames: false,
+      strength: "quick",
+    });
     await store.set(enginesAtom, [VALID_LOCAL_ENGINE]);
 
     const loadDriver = vi.fn().mockRejectedValue(new Error("chunk failed"));
@@ -186,7 +210,11 @@ describe("BackgroundReviewHost", () => {
   test("sets phase to startFailed if startProductionBackgroundReviewer throws synchronously", async () => {
     const store = createStore();
     store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
-    store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+    store.set(backgroundReviewSettingsAtom, {
+      enabled: true,
+      includeOlderGames: false,
+      strength: "quick",
+    });
     await store.set(enginesAtom, [VALID_LOCAL_ENGINE]);
 
     const startProductionBackgroundReviewer = vi.fn(() => {

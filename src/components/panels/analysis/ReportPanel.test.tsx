@@ -341,6 +341,7 @@ vi.mock("lucide-react", () => ({
   FileText: () => null,
   Info: () => null,
   RotateCcw: () => null,
+  Save: () => null,
   ScanSearch: () => null,
 }));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
@@ -1191,6 +1192,56 @@ test.each([
     expect(store.getState().root.children[0].score?.value).toEqual({ type: "cp", value: -70 });
   },
 );
+
+test("O10: the better lines follow their switch at once, and Save to game writes the review", async () => {
+  getDefaultStore().set(reportSettingsAtom, { ...mocks.reportSettings, variations: true });
+  mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(2));
+  store.getState().save();
+  await renderPanel();
+  const lines = () => store.getState().root.children.map((child) => child.san);
+  await waitForAssertion(() => expect(lines()).toEqual(["e4", "d4"]));
+
+  await act(async () =>
+    getDefaultStore().set(reportSettingsAtom, { ...mocks.reportSettings, variations: false }),
+  );
+  await waitForAssertion(() => expect(lines()).toEqual(["e4"]));
+  const lookups = mocks.reviewCacheGetAnalysis.mock.calls.length;
+  await act(async () => await Promise.resolve());
+  expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(lookups);
+
+  await act(async () =>
+    getDefaultStore().set(reportSettingsAtom, { ...mocks.reportSettings, variations: true }),
+  );
+  await waitForAssertion(() => expect(lines()).toEqual(["e4", "d4"]));
+  expect(store.getState().dirty).toBe(false);
+
+  const saveButton = () =>
+    host.querySelector<HTMLButtonElement>('[data-testid="report-save-to-game"]');
+  await act(async () => saveButton()!.click());
+  expect(store.getState().dirty).toBe(true);
+  expect(reviewShown()).toBe(false);
+  expect(saveButton()).toBeNull();
+});
+
+test("O10: a review shown by an earlier build gets its better lines", async () => {
+  getDefaultStore().set(reportSettingsAtom, { ...mocks.reportSettings, variations: true });
+  mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(2));
+  const { root } = store.getState();
+  store.getState().showStoredReview(makeStoredDerived(2), {
+    fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
+    engine: "Stockfish 17",
+    goMode: { t: "Time", c: 500 },
+    marks: "unmarked",
+    lines: false,
+    createdAt: 1,
+  });
+  store.setState((state) => {
+    const { lines: _lines, ...summary } = state.report.summary!;
+    return { report: { ...state.report, summary } };
+  });
+  await renderPanel();
+  await waitForAssertion(() => expect(store.getState().root.children[1]?.san).toBe("d4"));
+});
 
 test("O10: a scoresheet under review opens no stored review until the review ends", async () => {
   mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(2));

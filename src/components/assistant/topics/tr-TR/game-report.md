@@ -2,7 +2,7 @@
 id: game-report
 title: Oyun incelemesi ve rapor
 summary: Doğruluk, değerlendirme ve süre grafiklerini, açılış ve repertuvar notlarını ve tahtadaki önemli anları görmek için oyunu yerel bir motorla analiz edin.
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 Oyun raporu, ana varyanttaki her hamleyi yerel bir satranç motoruyla analiz eder ve sonuçları adım adım bir oyun incelemesine dönüştürür.
@@ -30,6 +30,6 @@ Tamamlandığında {{label:Board.Analysis.Report}} şunları gösterir:
 - Kendi `?!`, `?` ve `??` anlarınızda, rakibinizin ise yalnızca `?` veya `??` anlarında {{label:Board.Analysis.Report.Explain}} düğmesine tıklayarak o konuma odaklanın ve o anla ilgili bir soruyla {{label:Board.Tabs.Coach}} sekmesini açın. Yapay zekâ bağlantısı yapılandırılmadığında bu düğme gizlenir.
 - Bir yapay zeka bağlantısı varken ve inceleme güncel olduğu sürece {{label:Board.Analysis.Report.Regenerate}} yanında {{label:Board.Analysis.Report.Debrief}} görünür. Değerlendirme oyunu seninle birlikte gözden geçirir: Koç yorumlarını motordan önceki kendi düşüncelerin olarak okur, iddialarını motorla kontrol eder, en önemli iki ila dört anı seçer ve Koç sayfasındaki {{label:Coach.WriteAccess.Title}} altında {{label:Coach.WriteAccess.GameNotes}} açık olduğu sürece bunları oyunun notuna yazar. Senin yazdığın bir nota ekleme yapar ve kendi metnini yalnızca onay verirsen değiştirir. Değişiklik yanıtın altında görünür ve {{label:Coach.Notebook.Changes.Action.Undo}} onu geri alır; oyunun kendisine hiçbir şey yazılmaz. Sohbette zaten mesajlar varsa Studio önce yeni bir sohbet mi başlatmak, bu sohbette mi devam etmek yoksa şimdi değil mi diye sorar.
 
-Studio her oyunun en son raporunu bu bilgisayarda saklar. Oyunu yeniden açtığınızda bu rapor ya da Studio'nun kendi oyunlarınız için arka planda hazırladığı rapor kendiliğinden açılır. Yalnızca gösterilir: oyuna hiçbir şey yazılmaz ve kendi işaretleriniz kalır. Değerlendirmelerini ve işaretlerini oyuna kaydetmek için {{label:Board.Analysis.Report.Regenerate}} düğmesini kullanın. Repertuvar dosyaları kendiliğinden rapor açmaz.
+Studio her oyunun en son raporunu bu bilgisayarda saklar. Oyunu yeniden açtığınızda bu rapor ya da Studio'nun kendi oyunlarınız için arka planda hazırladığı rapor kendiliğinden açılır. Yalnızca gösterilir: oyuna hiçbir şey yazılmaz ve kendi işaretleriniz kalır. Daha iyi varyantları küçük bir motor simgesi taşır; [[setting:review-lines]] bunları kapatır. Böyle bir varyanta hamle veya yorum eklerseniz kendi varyantınız olur ve oyunla birlikte kaydedilir. Raporun tamamını oyuna kaydetmek için {{label:Board.Analysis.Report.SaveToGame}} düğmesine tıklayın. Notasyonun görünüm seçeneklerinde {{label:Notation.ShowEngineLines}} ve {{label:Notation.ShowEngineMarks}}, bir raporun eklediklerini gizler; kendi varyantlarınız ve işaretleriniz kalır. Repertuvar dosyaları kendiliğinden rapor açmaz.
 
 Oyunu sonradan düzenlerseniz, incelemeyi güncellemek için {{label:Board.Analysis.GenerateReport}} veya {{label:Board.Analysis.Report.Regenerate}} ile raporu yeniden oluşturun.

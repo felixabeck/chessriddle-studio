@@ -97,7 +97,11 @@ function setup(games: NormalizedGame[], byFile: Record<string, NormalizedGame[]>
     atoms.set(enginesAtom, [ENGINE]);
     atoms.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
     atoms.set(backgroundReviewPausedAtom, false);
-    atoms.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+    atoms.set(backgroundReviewSettingsAtom, {
+        enabled: true,
+        includeOlderGames: false,
+        strength: "quick",
+    });
     atoms.set(reviewRequestsAtom, []);
     atoms.set(ownGamesIdentityAtom, {
         names: ["Felix Beck"],
@@ -210,7 +214,11 @@ describe("unreviewed_games", () => {
 
     test("says that automatic review is off, and what keeps every review from running", async () => {
         const atoms = setup([game(1)]);
-        atoms.set(backgroundReviewSettingsAtom, { enabled: false, includeOlderGames: false });
+        atoms.set(backgroundReviewSettingsAtom, {
+            enabled: false,
+            includeOlderGames: false,
+            strength: "quick",
+        });
         let text = await answer(atoms, list());
         expect(text).toContain(": automatic review is off");
         expect(text).toContain("requested games are reviewed all the same");

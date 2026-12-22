@@ -1,3 +1,4 @@
+import { chosenContinuationIndex } from "@/state/store/variationChooser";
 import { Paper, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useContext, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -51,7 +52,7 @@ export default function VariationChooserCard() {
             onMouseEnter={() => selectIndex(index)}
             onClick={() => {
               close();
-              tree.getState().goToContinuation(index);
+              tree.getState().goToContinuation(chosenContinuationIndex(tree, choice, index));
             }}
           >
             <Text component="span" size="sm" fw={index === 0 ? 600 : undefined}>

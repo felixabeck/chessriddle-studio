@@ -20,6 +20,7 @@ import {
   Button,
 } from "@mantine/core";
 import {
+  BadgeAlert,
   Check,
   Split,
   MessageSquare,
@@ -60,7 +61,7 @@ import type { TreeStore } from "@/state/store/tree";
 import { isTreeViewDeferred, useTreeView, useTreeViewDeferred } from "@/state/deferredTreeView";
 import { MoveComments } from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
-import { NotationIcon } from "@/components/common/iconCatalog";
+import { EngineIcon, NotationIcon } from "@/components/common/iconCatalog";
 import PanelHeader from "@/components/boards/PanelHeader";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useOpenVariationCheck } from "@/hooks/openVariationHooks";
@@ -74,6 +75,8 @@ import {
   tabPreparationViewFamily,
   tableViewAtom,
   showClockTimesAtom,
+  showEngineLinesAtom,
+  showEngineMarksAtom,
   showEvaluationsAtom,
   readCurrentCommentOnlyAtom,
 } from "@/state/atoms";
@@ -608,6 +611,7 @@ function GameNotation({
   const showComments = useAtomValue(useTabAtom(showCommentsFamily));
   const readCurrentCommentOnly = useAtomValue(readCurrentCommentOnlyAtom);
   const showVariations = useAtomValue(useTabAtom(showVariationsFamily));
+  const showEngineLines = useAtomValue(showEngineLinesAtom);
   const showDiagrams = useAtomValue(useTabAtom(showDiagramsFamily));
   const [tableView] = useAtom(tableViewAtom);
   /** The table where it is asked for; otherwise the View setting, which a fixed view ignores. */
@@ -824,6 +828,7 @@ function GameNotation({
     }
     return buildNotationRows(root, {
       showVariations: fixedView ? true : showVariations,
+      showEngineLines: fixedView || showEngineLines,
       showComments,
       showDiagrams,
       tableView: tableLayout,
@@ -840,6 +845,7 @@ function GameNotation({
   }, [
     root,
     showVariations,
+    showEngineLines,
     showComments,
     showDiagrams,
     tableLayout,
@@ -1573,6 +1579,8 @@ function NotationHeader({
   const [tableView, setTableView] = useAtom(tableViewAtom);
   const [showClockTimes, setShowClockTimes] = useAtom(showClockTimesAtom);
   const [showEvaluations, setShowEvaluations] = useAtom(showEvaluationsAtom);
+  const [showEngineMarks, setShowEngineMarks] = useAtom(showEngineMarksAtom);
+  const [showEngineLines, setShowEngineLines] = useAtom(showEngineLinesAtom);
 
   return (
     <Stack gap={0}>
@@ -1689,6 +1697,23 @@ function NotationHeader({
                   onClick={() => setShowVariations((value) => !value)}
                 >
                   {t("Notation.ShowVariations")}
+                </MenuCheckboxItem>
+                <MenuCheckboxItem
+                  checked={showEngineLines}
+                  disabled={!showVariations}
+                  leftSection={<EngineIcon size="0.875rem" />}
+                  rightSection={showEngineLines ? <Check size="0.875rem" /> : null}
+                  onClick={() => setShowEngineLines((value) => !value)}
+                >
+                  {t("Notation.ShowEngineLines")}
+                </MenuCheckboxItem>
+                <MenuCheckboxItem
+                  checked={showEngineMarks}
+                  leftSection={<BadgeAlert size="0.875rem" />}
+                  rightSection={showEngineMarks ? <Check size="0.875rem" /> : null}
+                  onClick={() => setShowEngineMarks((value) => !value)}
+                >
+                  {t("Notation.ShowEngineMarks")}
                 </MenuCheckboxItem>
               </Menu.Dropdown>
             </Menu>

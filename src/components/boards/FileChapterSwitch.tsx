@@ -18,6 +18,7 @@ import {
 import { listedDatabaseTitle } from "@/components/common/useOpenDatabaseGame";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import ConfirmChangesModal from "@/components/tabs/ConfirmChangesModal";
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
 import { errorUnlessCancelled } from "@/platform/errors";
@@ -79,6 +80,8 @@ type ChapterSwitchRequest = ChapterSwitchOptions & {
   chapter: number;
   generation: number;
   controller: AbortController;
+  /** The player agreed that the running report ends with the switch. */
+  stopsReport?: true;
 };
 
 type DatabaseGameTab = Tab & { gameOrigin: DatabaseGameOrigin };
@@ -90,11 +93,18 @@ type DatabaseStepRequest = {
   direction: AdjacentDirection;
   generation: number;
   controller: AbortController;
+  /** The player agreed that the running report ends with the switch. */
+  stopsReport?: true;
 };
 
 type GameSwitchRequest = ChapterSwitchRequest | DatabaseStepRequest;
 
 type ChapterTreeSnapshot = Pick<ReturnType<TreeStore["getState"]>, "root" | "headers" | "dirty">;
+
+/** Whether the switch would end a report that still runs in the tab, unasked. */
+function endsRunningReport(request: GameSwitchRequest): boolean {
+  return !request.stopsReport && request.store.getState().report.inProgress;
+}
 
 function isDatabaseGameTab(tab?: Tab | null): tab is DatabaseGameTab {
   return tab?.gameOrigin.kind === "database";
@@ -211,6 +221,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
   const [chapterReturns, setChapterReturns] = useAtom(useTabAtom(chapterReturnsFamily));
 
   const [switchConfirmation, setSwitchConfirmation] = useState<GameSwitchRequest | null>(null);
+  const [reportConfirmation, setReportConfirmation] = useState<GameSwitchRequest | null>(null);
 
   const switchAbortRef = useRef<AbortController | null>(null);
   const switchGenerationRef = useRef(0);
@@ -219,6 +230,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setSwitchConfirmation(null);
+    setReportConfirmation(null);
     return () => {
       switchGenerationRef.current += 1;
       switchAbortRef.current?.abort();
@@ -256,6 +268,10 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
       if (!isCurrentSwitchRequest(request)) return;
       const { tab, store: ownerStore, chapter, landing, back, controller } = request;
       switchAbortRef.current = controller;
+      if (endsRunningReport(request)) {
+        setReportConfirmation(request);
+        return;
+      }
       const initialTree = discardSnapshot ?? ownerStore.getState();
       if (!discardSnapshot && initialTree.dirty) {
         setSwitchConfirmation(request);
@@ -372,6 +388,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
         controller: new AbortController(),
       };
       setSwitchConfirmation(null);
+      setReportConfirmation(null);
       return loadChapter(request);
     },
     [loadChapter],
@@ -480,6 +497,10 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
       const { tab, store: ownerStore, direction, controller } = request;
       const origin = tab.gameOrigin;
       switchAbortRef.current = controller;
+      if (endsRunningReport(request)) {
+        setReportConfirmation(request);
+        return;
+      }
       const initialTree = discardSnapshot ?? ownerStore.getState();
       if (!discardSnapshot && initialTree.dirty) {
         setSwitchConfirmation(request);
@@ -606,6 +627,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
         controller: new AbortController(),
       };
       setSwitchConfirmation(null);
+      setReportConfirmation(null);
       return loadDatabaseStep(request);
     },
     [loadDatabaseStep, switchChapter],
@@ -630,11 +652,28 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
     else void loadDatabaseStep(switchConfirmation, snapshot);
   }
 
+  function continueReportConfirmation() {
+    if (!reportConfirmation || !isCurrentSwitchRequest(reportConfirmation)) return;
+    // The report runs on until the other game is installed; its own run then stops the engine.
+    if (reportConfirmation.kind === "file")
+      void loadChapter({ ...reportConfirmation, stopsReport: true });
+    else void loadDatabaseStep({ ...reportConfirmation, stopsReport: true });
+  }
+
   return (
     <FileChapterSwitchContext.Provider value={switchChapter}>
       <FollowTranspositionContext.Provider value={followTransposition}>
         <ChapterReturnContext.Provider value={chapterReturn}>
           <StepGameContext.Provider value={stepGame}>
+            <ConfirmModal
+              title={t("Board.GameNavigation.ReportRunning")}
+              description={t("Board.GameNavigation.ReportRunning.Desc")}
+              confirmLabel={t("Board.GameNavigation.ReportRunning.Confirm")}
+              irreversible={false}
+              opened={reportConfirmation !== null}
+              onClose={() => setReportConfirmation(null)}
+              onConfirm={continueReportConfirmation}
+            />
             <ConfirmChangesModal
               pendingClose={
                 switchConfirmation

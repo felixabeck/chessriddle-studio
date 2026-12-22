@@ -15,6 +15,7 @@ Under {{label:Coach.Status.Title}}, background review is on by default and runs 
 - Background review pauses automatically whenever you run a manual game report. You can also use {{label:Coach.Status.Pause}} and {{label:Coach.Status.Resume}} at any time.
 - Turn automatic review off with [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), here or under [[settings-category:analysis]].
 - By default, Studio reviews games from the last 12 months, newest first. Turn on [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) to include older games too.
+- [[setting:background-review-strength]] sets how long the engine searches each position: {{label:Settings.BackgroundReview.Strength.Quick}} or {{label:Settings.BackgroundReview.Strength.Own}}, which uses the limit you last chose for a report. It applies to games reviewed from then on; a stronger review takes longer.
 
 Under {{label:Coach.Insights.Title}}, filter by window (last 30 games, last 100 games, or last 12 months), time control, and color to see:
 - Overall accuracy and accuracy by game phase (opening, middlegame, endgame).

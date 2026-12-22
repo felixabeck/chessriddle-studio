@@ -100,6 +100,7 @@ import { shortGameId } from "./gamesDigest";
 import { reviewGameFacts } from "./reviewGameFacts";
 
 export const BACKGROUND_REVIEW_TAB = "background-review";
+/** The limit of a quick automatic review (`BackgroundReviewSettings.strength`). */
 export const BACKGROUND_ANALYSIS_GO_MODE: ReportGoMode = { t: "Time", c: 500 };
 export const BACKGROUND_MAX_HASH_MIB = 128;
 export const AFTER_ENGINE_GAME_DELAY_MS = 2_000;
@@ -1425,6 +1426,10 @@ export class BackgroundReviewer {
             this.activeOperationId = operationId;
             usedEngine = true;
             const uciOptions = buildBackgroundEngineOptions(engine.settings);
+            const goMode =
+                this.store.getSettings().strength === "own"
+                    ? this.store.getReportSettings().goMode
+                    : BACKGROUND_ANALYSIS_GO_MODE;
             let analysisResult: GameAnalysis;
             try {
                 analysisResult = await this.native.analyzeGame(
@@ -1432,7 +1437,7 @@ export class BackgroundReviewer {
                     BACKGROUND_REVIEW_TAB,
                     engine.handle,
                     engine.id,
-                    BACKGROUND_ANALYSIS_GO_MODE,
+                    goMode,
                     {
                         fen: parsed.root.fen,
                         moves: getMainLine(parsed.root),
@@ -1479,7 +1484,7 @@ export class BackgroundReviewer {
             const derived = deriveReport(analysisResult.positions, mainlineNodes);
             const analysisSource: SheetAnalysisSource = {
                 engine: engine.name,
-                goMode: BACKGROUND_ANALYSIS_GO_MODE,
+                goMode,
                 analyzedAt: this.timers.now().getTime(),
             };
             let analysisJson: string;

@@ -2,7 +2,7 @@
 id: game-report
 title: Przegląd partii i raport
 summary: Przeanalizuj partię lokalnym silnikiem, aby zobaczyć dokładność, wykresy oceny i czasu, informacje o debiucie i repertuarze oraz kluczowe momenty na szachownicy.
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 Raport partii analizuje każdy ruch wariantu głównego lokalnym silnikiem szachowym i zamienia wyniki w przejrzysty przegląd partii.
@@ -30,6 +30,6 @@ Po zakończeniu karta {{label:Board.Analysis.Report}} wyświetla:
 - Przy twoich momentach `?!`, `?` i `??` oraz wyłącznie przy momentach `?` lub `??` przeciwnika kliknij {{label:Board.Analysis.Report.Explain}}, aby ustawić tę pozycję i otworzyć {{label:Board.Tabs.Coach}} z pytaniem o dany moment. Przycisk ten jest ukryty, gdy nie skonfigurowano żadnego połączenia AI.
 - Dopóki istnieje połączenie AI i analiza jest aktualna, {{label:Board.Analysis.Report.Debrief}} pojawia się obok {{label:Board.Analysis.Report.Regenerate}}. Omówienie przechodzi z tobą przez partię: Coach czyta twoje komentarze jako twoje własne myśli sprzed silnika, sprawdza swoje twierdzenia silnikiem, wybiera od dwóch do czterech najważniejszych momentów i zapisuje je w notatce do partii, dopóki {{label:Coach.WriteAccess.GameNotes}} jest włączone w {{label:Coach.WriteAccess.Title}} na stronie Coacha. Uzupełnia notatkę napisaną przez ciebie, a twój własny tekst zastępuje tylko za twoją zgodą. Zmiana pojawia się pod odpowiedzią, gdzie {{label:Coach.Notebook.Changes.Action.Undo}} ją cofa; w samej partii nic się nie zmienia. Jeśli rozmowa ma już wiadomości, Studio najpierw pyta, czy rozpocząć nową rozmowę, kontynuować tę, czy nie teraz.
 
-Studio przechowuje najnowszy raport każdej partii na tym komputerze. Gdy ponownie otworzysz partię, ten raport otworzy się sam albo ten, który Studio przygotowało w tle dla twoich własnych partii. Jest tylko wyświetlany: nic nie jest zapisywane w partii, a twoje własne znaki pozostają. Aby zapisać jego oceny i znaki w partii, użyj {{label:Board.Analysis.Report.Regenerate}}. Pliki repertuaru nie otwierają raportu same.
+Studio przechowuje najnowszy raport każdej partii na tym komputerze. Gdy ponownie otworzysz partię, ten raport otworzy się sam albo ten, który Studio przygotowało w tle dla twoich własnych partii. Jest tylko wyświetlany: nic nie jest zapisywane w partii, a twoje własne znaki pozostają. Jego lepsze warianty mają małą ikonę silnika; [[setting:review-lines]] je wyłącza. Gdy dodasz do takiego wariantu ruch lub komentarz, staje się on twoim własnym wariantem i jest zapisywany z partią. Aby zapisać w partii cały raport, kliknij {{label:Board.Analysis.Report.SaveToGame}}. W opcjach widoku notacji {{label:Notation.ShowEngineLines}} i {{label:Notation.ShowEngineMarks}} ukrywają to, co dodał raport, a twoje warianty i znaki pozostają. Pliki repertuaru nie otwierają raportu same.
 
 Jeśli później zmodyfikujesz partię, wygeneruj raport ponownie za pomocą {{label:Board.Analysis.GenerateReport}} lub {{label:Board.Analysis.Report.Regenerate}}, aby zaktualizować przegląd.

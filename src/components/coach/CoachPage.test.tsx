@@ -279,7 +279,11 @@ function createTestStore() {
   const store = createStore();
   store.set(sessionsAtom, []);
   store.set(ownGamesIdentityAtom, { excluded: [], names: [], sources: [] });
-  store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+  store.set(backgroundReviewSettingsAtom, {
+    enabled: true,
+    includeOlderGames: false,
+    strength: "quick",
+  });
   store.set(backgroundReviewPausedAtom, false);
   store.set(activeUserReportsAtom, 0);
   store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
@@ -496,7 +500,11 @@ describe("CoachPage states (O9)", () => {
 
   test("renders off and startFailed phases without Pause button", async () => {
     const store = createTestStore();
-    store.set(backgroundReviewSettingsAtom, { enabled: false, includeOlderGames: false });
+    store.set(backgroundReviewSettingsAtom, {
+      enabled: false,
+      includeOlderGames: false,
+      strength: "quick",
+    });
     store.set(backgroundReviewStateAtom, { ...INITIAL_BACKGROUND_REVIEW_STATE, phase: "off" });
 
     await renderCoach(store);
@@ -510,7 +518,11 @@ describe("CoachPage states (O9)", () => {
     ).toBeUndefined();
 
     await act(async () => {
-      store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+      store.set(backgroundReviewSettingsAtom, {
+        enabled: true,
+        includeOlderGames: false,
+        strength: "quick",
+      });
       store.set(backgroundReviewStateAtom, {
         ...INITIAL_BACKGROUND_REVIEW_STATE,
         phase: "startFailed",
@@ -544,7 +556,11 @@ describe("CoachPage states (O9)", () => {
 
   test("offers Pause while a requested review runs with automatic review off", async () => {
     const store = createTestStore();
-    store.set(backgroundReviewSettingsAtom, { enabled: false, includeOlderGames: false });
+    store.set(backgroundReviewSettingsAtom, {
+      enabled: false,
+      includeOlderGames: false,
+      strength: "quick",
+    });
     store.set(backgroundReviewStateAtom, {
       ...INITIAL_BACKGROUND_REVIEW_STATE,
       phase: "reviewing",

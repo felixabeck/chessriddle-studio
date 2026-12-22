@@ -2,7 +2,7 @@
 id: game-report
 title: Tinjauan dan laporan partai
 summary: Analisis partai dengan mesin lokal untuk meninjau akurasi, grafik evaluasi dan waktu, catatan pembukaan dan repertoar, serta momen kunci di papan.
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 Laporan partai menganalisis setiap langkah varian utama dengan mesin catur lokal dan mengubah hasilnya menjadi tinjauan partai yang terpandu.
@@ -30,6 +30,6 @@ Setelah selesai, {{label:Board.Analysis.Report}} menampilkan:
 - Pada momen `?!`, `?`, dan `??` Anda, dan pada momen lawan hanya untuk `?` atau `??`, klik {{label:Board.Analysis.Report.Explain}} untuk menampilkan posisi itu dan membuka {{label:Board.Tabs.Coach}} dengan pertanyaan tentang momen itu. Tombol ini tersembunyi jika tidak ada koneksi AI.
 - Selama ada koneksi AI dan tinjauan masih berlaku, {{label:Board.Analysis.Report.Debrief}} muncul di samping {{label:Board.Analysis.Report.Regenerate}}. Pembahasan ini menelusuri partai bersama Anda: Pelatih membaca komentar Anda sebagai pikiran Anda sendiri sebelum memakai mesin, memeriksa pernyataannya dengan mesin, memilih dua sampai empat momen yang paling penting, dan menulisnya ke catatan partai selama {{label:Coach.WriteAccess.GameNotes}} aktif di {{label:Coach.WriteAccess.Title}} pada halaman Pelatih. Ia menambahkan pada catatan yang Anda tulis dan mengganti teks Anda sendiri hanya setelah Anda setuju. Perubahannya tampil di bawah jawaban, tempat {{label:Coach.Notebook.Changes.Action.Undo}} membatalkannya; tidak ada yang ditulis ke dalam partai itu sendiri. Jika percakapan sudah berisi pesan, Studio bertanya lebih dahulu apakah akan memulai percakapan baru, melanjutkan percakapan ini, atau tidak sekarang.
 
-Studio menyimpan laporan terbaru setiap partai di komputer ini. Ketika Anda membuka partai itu lagi, laporannya terbuka dengan sendirinya, atau laporan yang dibuat Studio di latar belakang untuk partai Anda sendiri. Laporan itu hanya ditampilkan: tidak ada yang ditulis ke dalam partai, dan tanda Anda sendiri tetap ada. Untuk menyimpan evaluasi dan tandanya di dalam partai, gunakan {{label:Board.Analysis.Report.Regenerate}}. Berkas repertoar tidak membuka laporan dengan sendirinya.
+Studio menyimpan laporan terbaru setiap partai di komputer ini. Ketika Anda membuka partai itu lagi, laporannya terbuka dengan sendirinya, atau laporan yang dibuat Studio di latar belakang untuk partai Anda sendiri. Laporan itu hanya ditampilkan: tidak ada yang ditulis ke dalam partai, dan tanda Anda sendiri tetap ada. Varian yang lebih baik di dalamnya memiliki ikon mesin kecil; [[setting:review-lines]] mematikannya. Jika Anda menambahkan langkah atau komentar pada varian seperti itu, varian itu menjadi milik Anda dan disimpan bersama partai. Untuk menyimpan seluruh laporan di partai, klik {{label:Board.Analysis.Report.SaveToGame}}. Di opsi tampilan notasi, {{label:Notation.ShowEngineLines}} dan {{label:Notation.ShowEngineMarks}} menyembunyikan apa yang ditambahkan laporan, sedangkan varian dan tanda Anda sendiri tetap ada. Berkas repertoar tidak membuka laporan dengan sendirinya.
 
 Jika Anda mengedit partai setelahnya, buat ulang laporan dengan {{label:Board.Analysis.GenerateReport}} atau {{label:Board.Analysis.Report.Regenerate}} untuk memperbarui tinjauan.

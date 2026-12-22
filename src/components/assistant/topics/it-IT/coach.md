@@ -2,7 +2,7 @@
 id: coach
 title: Coach: le tue partite e statistiche
 summary: Analizza automaticamente le tue partite in background con il tuo motore locale, consulta le statistiche aggregate e apri le analisi salvate senza ricalcolarle.
-source: ab7591eb41d0ae5c
+source: eb195d47a5dd6171
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) dal link fissato nell’intestazione o dal menu dell’applicazione per analizzare le tue partite e seguire gli schemi che si ripetono. L’analisi gira in locale con il tuo motore scacchistico, e le tue partite e analisi restano su questo computer. Dalla pagina del Coach qualcosa va a un fornitore di IA solo quando lo usi con una connessione IA: le domande al tuo Coach personale e un’immagine della scacchiera da cui leggi la posizione di una lezione nel quaderno. Anche gli appunti che importi nel taccuino vengono inviati, parte per parte, quando avvii la lettura. Vengono inviate anche le partite che leggi come note di partita, ciascuna con i tuoi commenti, una partita alla volta. Un’immagine di un documento importato viene inviata quando chiedi di leggerne la posizione. Quando una domanda ha bisogno di un file che hai allegato a un materiale di allenamento, il Coach personale ne legge alcune parti, e queste parti vanno al fornitore con il nome del file. Quando chiedi lezioni dai suoi diagrammi, vanno lì anche le immagini che il Coach legge. Quando importi note, insieme a esse vengono inviati i titoli e gli inizi dei principi, delle lezioni e delle note già presenti nel tuo quaderno, per trovare i doppioni.
@@ -16,6 +16,7 @@ In {{label:Coach.Status.Title}}, l'analisi in background è attiva per impostazi
 - L'analisi in background si mette automaticamente in pausa mentre esegui un report manuale della partita. Puoi anche usare {{label:Coach.Status.Pause}} e {{label:Coach.Status.Resume}} in qualsiasi momento.
 - Disattiva la revisione automatica con [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), qui oppure in [[settings-category:analysis]].
 - Per impostazione predefinita Studio esamina le partite degli ultimi 12 mesi, partendo dalle più recenti. Attiva [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) per includere anche le partite più vecchie.
+- [[setting:background-review-strength]] stabilisce quanto a lungo il motore analizza ogni posizione: {{label:Settings.BackgroundReview.Strength.Quick}} o {{label:Settings.BackgroundReview.Strength.Own}}, cioè con il limite scelto per ultimo per un report. Vale per le partite analizzate da quel momento; una revisione più forte richiede più tempo.
 
 In {{label:Coach.Insights.Title}}, filtra per finestra (ultime 30 partite, ultime 100 partite o ultimi 12 mesi), cadenza di tempo e colore per vedere:
 - Precisione complessiva e precisione per fase di gioco (apertura, mediogioco, finale).

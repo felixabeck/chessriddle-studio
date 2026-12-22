@@ -1694,6 +1694,7 @@ test.each(["applyReport", "showStoredReview"] as const)(
         engine: "Stockfish 17",
         goMode: { t: "Time", c: 500 },
         marks: "none",
+        lines: false,
         createdAt: Date.UTC(2026, 10, 20),
       });
     }
@@ -2428,6 +2429,7 @@ function applyReviewMarks(
       engine: "Stockfish 17",
       goMode: { t: "Time", c: 500 },
       marks: mode,
+      lines: false,
       createdAt: Date.UTC(2026, 10, 29),
     },
   );

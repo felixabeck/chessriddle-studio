@@ -2,7 +2,7 @@
 id: coach
 title: Trener: Twoje partie i wnioski
 summary: Automatycznie analizuj własne partie w tle za pomocą lokalnego silnika, śledź przekrojowe wnioski i otwieraj zapisane analizy bez ponownego liczenia.
-source: ab7591eb41d0ae5c
+source: eb195d47a5dd6171
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) z przypiętego łącza w nagłówku lub z menu aplikacji, aby przeglądać własne partie i śledzić powtarzające się wzorce. Przegląd działa lokalnie z Twoim własnym silnikiem szachowym, a Twoje partie i przeglądy zostają na tym komputerze. Ze strony Coacha coś trafia do dostawcy AI tylko wtedy, gdy używasz tego z połączeniem AI: pytania do Twojego osobistego Coacha oraz obraz szachownicy, z którego odczytujesz pozycję lekcji w notatniku. Notatki importowane do notatnika też są wysyłane, część po części, gdy rozpoczniesz czytanie. Wysyłane są też partie, które wczytujesz jako notatki do partii, każda z twoimi komentarzami, jedna partia naraz. Obraz z zaimportowanego dokumentu jest wysyłany, gdy poprosisz o odczytanie jego pozycji. Gdy pytanie wymaga pliku, który załączyłeś do materiału treningowego, osobisty Coach czyta jego części, a te części trafiają do dostawcy razem z nazwą pliku. Gdy prosisz o lekcje z jego diagramów, trafiają tam także obrazy, które czyta Coach. Przy imporcie notatek razem z nimi wysyłane są tytuły i początki zasad, lekcji i notatek, które są już w Twoim notatniku, aby znaleźć duplikaty.
@@ -16,6 +16,7 @@ W sekcji {{label:Coach.Status.Title}} analiza w tle jest domyślnie włączona i
 - Analiza w tle zatrzymuje się automatycznie na czas tworzenia ręcznego raportu partii. Możesz też w każdej chwili użyć przycisków {{label:Coach.Status.Pause}} i {{label:Coach.Status.Resume}}.
 - Automatyczne sprawdzanie możesz wyłączyć przełącznikiem [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}) tutaj lub w [[settings-category:analysis]].
 - Domyślnie Studio analizuje partie z ostatnich 12 miesięcy, zaczynając od najnowszych. Włącz [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}), aby uwzględnić także starsze partie.
+- [[setting:background-review-strength]] określa, jak długo silnik liczy każdą pozycję: {{label:Settings.BackgroundReview.Strength.Quick}} lub {{label:Settings.BackgroundReview.Strength.Own}}, czyli z limitem wybranym ostatnio dla raportu. Dotyczy partii analizowanych od tej chwili; silniejsza analiza trwa dłużej.
 
 W sekcji {{label:Coach.Insights.Title}} możesz filtrować według zakresu (ostatnie 30 partii, ostatnie 100 partii lub ostatnie 12 miesięcy), tempa gry i koloru, aby zobaczyć:
 - Ogólną dokładność oraz dokładność według fazy partii (debiut, gra środkowa, końcówka).

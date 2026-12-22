@@ -31,6 +31,8 @@ const atoms = vi.hoisted(() => ({
   table: Symbol("table"),
   clockTimes: Symbol("clock-times"),
   evaluations: Symbol("evaluations"),
+  engineLines: Symbol("engine-lines"),
+  engineMarks: Symbol("engine-marks"),
   currentCommentOnly: Symbol("current-comment-only"),
   keyMap: Symbol("key-map"),
   focus: Symbol("notation-focus"),
@@ -155,6 +157,8 @@ vi.mock("@/state/atoms", () => ({
   tableViewAtom: atoms.table,
   showClockTimesAtom: atoms.clockTimes,
   showEvaluationsAtom: atoms.evaluations,
+  showEngineLinesAtom: atoms.engineLines,
+  showEngineMarksAtom: atoms.engineMarks,
   readCurrentCommentOnlyAtom: atoms.currentCommentOnly,
   notationFocusFamily: () => atoms.focus,
 }));
@@ -224,6 +228,7 @@ vi.mock("jotai", async () => {
       if (atom === atoms.invisible)
         return [notationSettings.invisible, notationSettings.setInvisible];
       if (atom === atoms.preparationView) return [prepView, prepState.setView];
+      if (atom === atoms.engineLines || atom === atoms.engineMarks) return [true, vi.fn()];
       return [false, vi.fn()];
     },
     useAtomValue: (atom: symbol) => {
@@ -245,6 +250,7 @@ vi.mock("jotai", async () => {
       if (atom === atoms.keyMap) {
         return { TOGGLE_BLUR: { keys: "ctrl+b" }, COPY_PGN: { keys: "ctrl+k" } };
       }
+      if (atom === atoms.engineLines || atom === atoms.engineMarks) return true;
       return false;
     },
   };
@@ -4091,7 +4097,7 @@ describe("notation header frame and View menu", () => {
       await vi.waitFor(() => expect(findItem("Notation.ShowComments")).toBeDefined());
       // Every entry is a toggle, so none is a plain menu item without a checked state.
       expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(0);
-      expect(document.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(6);
+      expect(document.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(8);
       expect(findItem("Notation.TableView")!.getAttribute("aria-checked")).toBe("false");
       expect(findItem("Notation.ShowComments")!.getAttribute("aria-checked")).toBe("false");
       expect(findItem("Notation.ShowVariations")!.getAttribute("aria-checked")).toBe("true");

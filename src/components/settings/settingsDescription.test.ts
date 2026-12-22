@@ -142,8 +142,10 @@ test("board and analysis rows keep the specified group membership and order", ()
     ]);
     expect(idsFor("analysis", "gameReview")).toEqual([
         "review-marks",
+        "review-lines",
         "background-review-enabled",
         "background-review-include-older",
+        "background-review-strength",
     ]);
     expect(
         settings.filter((setting) => setting.category === "general").map((setting) => setting.id),

@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Group, Paper, Stack, Text, Title } from "@mantine/core";
+import { Alert, Button, Card, Group, Paper, Select, Stack, Text, Title } from "@mantine/core";
 import { AlertCircle, Pause, Play, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SwitchRow } from "@/components/common/SwitchRow";
@@ -6,7 +6,11 @@ import type {
   BackgroundReviewPhase,
   BackgroundReviewState,
 } from "@/state/atoms/backgroundReviewState";
-import type { BackgroundReviewSettings } from "@/state/backgroundReviewSettings";
+import type {
+  BackgroundReviewSettings,
+  BackgroundReviewStrength,
+} from "@/state/backgroundReviewSettings";
+import { reviewStrengthOptions } from "@/components/settings/reviewStrengthOptions";
 import classes from "./CoachPage.module.css";
 
 interface ReviewStatusCardProps {
@@ -165,6 +169,17 @@ export function ReviewStatusCard({
             description={t("Settings.BackgroundReview.IncludeOlder.Desc")}
             checked={settings.includeOlderGames}
             onChange={(includeOlderGames) => onChangeSettings({ ...settings, includeOlderGames })}
+          />
+          <Select
+            label={t("Settings.BackgroundReview.Strength")}
+            description={t("Settings.BackgroundReview.Strength.Desc")}
+            allowDeselect={false}
+            data={reviewStrengthOptions(t)}
+            value={settings.strength}
+            onChange={(strength) =>
+              strength &&
+              onChangeSettings({ ...settings, strength: strength as BackgroundReviewStrength })
+            }
           />
         </Stack>
       </Stack>

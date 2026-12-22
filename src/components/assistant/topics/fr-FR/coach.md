@@ -2,7 +2,7 @@
 id: coach
 title: Coach : vos parties et tendances
 summary: Analysez automatiquement vos propres parties en arrière-plan avec votre moteur local, suivez vos tendances transversales et affichez les bilans enregistrés sans relancer d'analyse.
-source: ab7591eb41d0ae5c
+source: eb195d47a5dd6171
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) depuis le lien épinglé dans l’en-tête ou depuis le menu de l’application pour analyser vos propres parties et suivre des tendances sur l’ensemble. L’analyse s’exécute localement avec votre propre moteur d’échecs, et vos parties et analyses restent sur cet ordinateur. Depuis la page Coach, quelque chose part vers un fournisseur d’IA uniquement quand vous l’utilisez avec une connexion d’IA : les questions à votre Coach personnel, et une image d’échiquier dont vous lisez la position d’une leçon dans le carnet. Les notes que vous importez dans le carnet sont aussi envoyées, partie par partie, dès que vous lancez la lecture. Les parties que vous lisez en notes de partie sont envoyées aussi, chacune avec vos commentaires, une partie à la fois. Une image d’un document importé est envoyée lorsque vous demandez la lecture de sa position. Lorsqu’une question a besoin d’un fichier que vous avez joint à un support d’entraînement, le Coach personnel en lit des parties, et ces parties vont au fournisseur avec le nom du fichier. Lorsque vous demandez des leçons à partir de ses diagrammes, les images que lit le Coach y vont aussi. Lors d'un import de notes, les titres et les débuts des principes, leçons et notes déjà présents dans votre carnet sont envoyés avec elles, pour repérer les doublons.
@@ -16,6 +16,7 @@ Sous {{label:Coach.Status.Title}}, l'analyse en arrière-plan est activée par d
 - L'analyse en arrière-plan se met automatiquement en pause pendant que vous lancez un rapport manuel. Vous pouvez aussi utiliser {{label:Coach.Status.Pause}} et {{label:Coach.Status.Resume}} à tout moment.
 - Désactivez l'analyse automatique avec [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), ici ou dans [[settings-category:analysis]].
 - Par défaut, Studio analyse les parties des 12 derniers mois, de la plus récente à la plus ancienne. Activez [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) pour inclure également les parties plus anciennes.
+- [[setting:background-review-strength]] fixe la durée de calcul du moteur pour chaque position : {{label:Settings.BackgroundReview.Strength.Quick}} ou {{label:Settings.BackgroundReview.Strength.Own}}, avec la limite choisie en dernier pour un rapport. Le réglage vaut pour les parties analysées ensuite ; une analyse plus forte prend plus de temps.
 
 Sous {{label:Coach.Insights.Title}}, filtrez par fenêtre (30 dernières parties, 100 dernières parties ou 12 derniers mois), cadence et couleur pour consulter :
 - La précision globale et la précision par phase de jeu (ouverture, milieu de jeu, finale).

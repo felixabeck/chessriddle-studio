@@ -537,6 +537,15 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             shown: true,
         },
         {
+            id: "review-lines",
+            category: "analysis",
+            group: "gameReview",
+            title: t("Settings.ReviewLines"),
+            description: t("Settings.ReviewLines.Desc"),
+            keywords: ["review", "report", "lines", "variations", "engine", "better", "automatic"],
+            shown: true,
+        },
+        {
             id: "background-review-enabled",
             category: "analysis",
             group: "gameReview",
@@ -552,6 +561,15 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             title: t("Settings.BackgroundReview.IncludeOlder"),
             description: t("Settings.BackgroundReview.IncludeOlder.Desc"),
             keywords: ["review", "background", "older", "months", "history", "games"],
+            shown: true,
+        },
+        {
+            id: "background-review-strength",
+            category: "analysis",
+            group: "gameReview",
+            title: t("Settings.BackgroundReview.Strength"),
+            description: t("Settings.BackgroundReview.Strength.Desc"),
+            keywords: ["review", "background", "automatic", "strength", "depth", "time", "engine"],
             shown: true,
         },
         // Repertoire

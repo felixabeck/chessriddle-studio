@@ -12,6 +12,9 @@ import {
   type MaterialDisplay,
   moveHighlightAtom,
   moveInputAtom,
+  showCommentsFamily,
+  showEngineLinesAtom,
+  showEngineMarksAtom,
   showVariationArrowsAtom,
 } from "@/state/atoms";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -59,6 +62,8 @@ vi.mock("@/state/atoms", async () => {
     showCoordinatesAtom: atom("no"),
     showDestsAtom: atom(true),
     showVariationArrowsAtom: atom(false),
+    showEngineLinesAtom: atom(true),
+    showEngineMarksAtom: atom(true),
     snapArrowsAtom: atom(false),
     BOARD_ANIMATION_DURATION_MS: { normal: 250 },
     boardAnimationSpeedAtom: atom("normal"),
@@ -214,7 +219,7 @@ async function render(
   const board = host.querySelector<HTMLDivElement>(BOARD_FOCUS_TARGET_SELECTOR)!;
   board.focus();
   expect(document.activeElement).toBe(board);
-  return { onMove, storeMove, board, rerender };
+  return { atoms, onMove, storeMove, board, rerender };
 }
 
 test("changing only whiteTime does not set native Chessground config", async () => {
@@ -645,6 +650,35 @@ test("a text move in practice submits SAN without advancing the tree", async () 
   expect(onMove).not.toHaveBeenCalled();
   expect(storeMove).not.toHaveBeenCalled();
   expect(input.value).toBe("");
+});
+
+test("hidden engine lines and marks leave the board, the player's own stay", async () => {
+  tree.getState().makeMoves({ payload: ["e4", "e5"] });
+  tree.getState().goToStart();
+  tree.getState().makeMove({ payload: "d4" });
+  tree.getState().goToStart();
+  tree.getState().makeMove({ payload: "c4" });
+  tree.getState().goToStart();
+  tree.setState((state) => {
+    const [e4, d4, c4] = state.root.children;
+    const marked = { ...e4, nags: [2], reportMark: 2 };
+    return { root: { ...state.root, children: [marked, { ...d4, reportLine: true }, c4] } };
+  });
+  const { atoms } = await render();
+  const arrows = () =>
+    boardConfig.current.drawable.autoShapes.map((shape: { orig: string }) => shape.orig);
+  expect(arrows()).toEqual(["e2", "d2", "c2"]);
+  await act(async () => atoms.set(showEngineLinesAtom, false));
+  expect(arrows()).toEqual(["e2", "c2"]);
+
+  await act(async () => atoms.set(showCommentsFamily("board-test"), true));
+  const hint = () => boardConfig.current.overlay && boardConfig.current.overlay.props.annotation;
+  await act(async () => tree.getState().goToMove([0]));
+  expect(hint()).toBe("?");
+  await act(async () => atoms.set(showEngineMarksAtom, false));
+  expect(hint()).toBe(false);
+  await act(async () => tree.getState().setAnnotation("!"));
+  expect(hint()).toBe("!");
 });
 
 test("practice hides variation arrows and draws only a legal hint arrow", async () => {

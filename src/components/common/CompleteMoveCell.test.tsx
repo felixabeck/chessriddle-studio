@@ -61,6 +61,7 @@ vi.mock("@/state/atoms", async () => {
     gameNoteRequestFamily: Object.assign((id: string) => `gameNote:${id}`, { remove: () => {} }),
     moveNotationTypeAtom: "type",
     showClockTimesAtom: "clock-times",
+    showEngineMarksAtom: "engine-marks",
   };
 });
 vi.mock("jotai", async (importOriginal) => ({

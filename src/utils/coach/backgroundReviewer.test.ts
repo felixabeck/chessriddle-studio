@@ -244,7 +244,11 @@ interface FakeSummaryRow {
 }
 
 class FakeHarness {
-    settings: BackgroundReviewSettings = { enabled: true, includeOlderGames: false };
+    settings: BackgroundReviewSettings = {
+        enabled: true,
+        includeOlderGames: false,
+        strength: "quick",
+    };
     paused = false;
     requests: ReviewRequest[] = [];
     readonly requestListeners = new Set<() => void>();
@@ -589,6 +593,19 @@ class FakeHarness {
 }
 
 describe("BackgroundReviewer (O7)", () => {
+    test("strength own searches with the report dialog's limit and stores that limit", async () => {
+        const goMode = { t: "Depth", c: 24 } as const;
+        const h = new FakeHarness();
+        h.settings = { ...h.settings, strength: "own" };
+        h.reportSettings = { ...h.reportSettings, goMode };
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.analyzeGameMock.mock.calls[0][4]).toEqual(goMode);
+        expect(JSON.parse(h.putAnalysisMock.mock.calls[0][2]).goMode).toEqual(goMode);
+    });
+
     test("sends the exact analysis request (tab name, 500 ms, 1 thread, capped hash, no novelty)", async () => {
         expect(
             buildBackgroundEngineOptions([
@@ -1756,7 +1773,7 @@ describe("BackgroundReviewer (O7)", () => {
             await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
             expect(h.state.currentGame).toMatchObject({ totalInPass: 1 });
 
-            h.settings = { ...h.settings, includeOlderGames: true };
+            h.settings = { ...h.settings, includeOlderGames: true, strength: "quick" };
             h.notifyStore();
 
             expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
@@ -1926,7 +1943,11 @@ describe("BackgroundReviewer (O7)", () => {
         const atomStore = createStore();
         atomStore.set(ownGamesIdentityAtom, { excluded: [], names: [], sources: [MINE_SOURCE] });
         atomStore.set(sessionsAtom, []);
-        atomStore.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+        atomStore.set(backgroundReviewSettingsAtom, {
+            enabled: true,
+            includeOlderGames: false,
+            strength: "quick",
+        });
         const store = createJotaiBackgroundReviewerStore(atomStore);
         const listener = vi.fn();
         const unsubscribe = store.subscribe(listener);
@@ -1947,7 +1968,11 @@ describe("BackgroundReviewer (O7)", () => {
         expect(store.getSessions()).toHaveLength(1);
 
         listener.mockClear();
-        atomStore.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: true });
+        atomStore.set(backgroundReviewSettingsAtom, {
+            enabled: true,
+            includeOlderGames: true,
+            strength: "quick",
+        });
         expect(listener).toHaveBeenCalled();
         expect(store.getSettings().includeOlderGames).toBe(true);
 
@@ -2290,7 +2315,7 @@ describe("BackgroundReviewer game sheets (step 4b L3)", () => {
 
     test("a reviewed game older than the window gets its due sheet without the engine", async () => {
         const h = new FakeHarness();
-        h.settings = { enabled: true, includeOlderGames: true };
+        h.settings = { enabled: true, includeOlderGames: true, strength: "quick" };
         h.gamesByDb.set("db-mine", [makeGame(1, { date: "2024.05.01" })]);
         const first = h.createDriver();
         first.start();
@@ -2300,7 +2325,7 @@ describe("BackgroundReviewer game sheets (step 4b L3)", () => {
         const [row] = h.summaries.values();
         row.sheet = { version: GAME_SHEET_VERSION - 1, attempts: 0, present: true };
 
-        h.settings = { enabled: true, includeOlderGames: false };
+        h.settings = { enabled: true, includeOlderGames: false, strength: "quick" };
         const second = h.createDriver();
         second.start();
         await second.waitForIdle();
@@ -2466,7 +2491,7 @@ describe("requested reviews", () => {
 
     test("an old game is reviewed with automatic review off, and nothing else is", async () => {
         const h = new FakeHarness();
-        h.settings = { enabled: false, includeOlderGames: false };
+        h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         h.gamesByDb.set("db-mine", [makeGame(1), OLD]);
         const driver = h.createDriver();
         driver.start();
@@ -2512,7 +2537,7 @@ describe("requested reviews", () => {
 
     test("a request that arrives while one is served is taken in without a restart", async () => {
         const h = new FakeHarness();
-        h.settings = { enabled: false, includeOlderGames: false };
+        h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         const other = makeGame(3, { date: "2020.01.01", black: "Third" });
         h.gamesByDb.set("db-mine", [OLD, other]);
         const driver = h.createDriver();
@@ -2546,7 +2571,7 @@ describe("requested reviews", () => {
         const driver = h.createDriver();
         driver.start();
         await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
-        h.settings = { enabled: false, includeOlderGames: false };
+        h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         h.notifyStore();
         expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
         cancelled(CANCELLED_ANALYSIS);
@@ -2561,7 +2586,7 @@ describe("requested reviews", () => {
 
     test("pause and a missing engine keep the request until they end", async () => {
         const h = new FakeHarness();
-        h.settings = { enabled: false, includeOlderGames: false };
+        h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         h.paused = true;
         const engines = h.engines;
         h.gamesByDb.set("db-mine", [OLD]);
@@ -2584,7 +2609,7 @@ describe("requested reviews", () => {
 
     test("a game given up after failed tries is tried again; a reviewed or skipped one is not", async () => {
         const h = new FakeHarness();
-        h.settings = { enabled: false, includeOlderGames: false };
+        h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         const reviewed = makeGame(3, { black: "Third" });
         const short = makeGame(4, { black: "Fourth", moves: SHORT_4_PLY_MOVES });
         h.gamesByDb.set("db-mine", [OLD, reviewed, short]);
@@ -2615,7 +2640,7 @@ describe("requested reviews", () => {
 
     test("a game a complete listing no longer holds ends its request; a listing with gaps keeps it", async () => {
         const h = new FakeHarness();
-        h.settings = { enabled: false, includeOlderGames: false };
+        h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         h.gamesByDb.set("db-mine", [makeGame(1)]);
         const driver = h.createDriver({ maxListingGames: 1, listingPageSize: 1 });
         driver.start();
@@ -2651,7 +2676,7 @@ describe("requested reviews", () => {
     test("a row that changed after the listing, a failed source and a failed engine keep the request", async () => {
         for (const failure of ["changed", "source", "engine"] as const) {
             const h = new FakeHarness();
-            h.settings = { enabled: false, includeOlderGames: false };
+            h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
             h.gamesByDb.set("db-mine", [OLD]);
             if (failure === "changed") h.getDbGameMock.mockResolvedValueOnce(null);
             if (failure === "source") h.getDbGameMock.mockRejectedValueOnce(new Error("read"));
@@ -2680,7 +2705,7 @@ describe("requested reviews", () => {
 
     test("a request whose source is not chosen any more, or that waited 30 days, is dropped", async () => {
         const h = new FakeHarness();
-        h.settings = { enabled: false, includeOlderGames: false };
+        h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         h.gamesByDb.set("db-mine", [OLD]);
         await h.request(OLD, "database:other.db3");
         await h.request(OLD, MINE_SOURCE_ID, h.nowDate.getTime() - 31 * 24 * 60 * 60 * 1000);
@@ -2695,7 +2720,7 @@ describe("requested reviews", () => {
 
     test("without automatic work the states of the other sources stay shown", async () => {
         const h = new FakeHarness();
-        h.settings = { enabled: false, includeOlderGames: false };
+        h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         h.gamesByDb.set("db-mine", [OLD]);
         const other = { kind: "failed", code: "io", unreadableRows: 0 } as const;
         h.state = { ...h.state, sources: { [OTHER_SOURCE_ID]: other } };

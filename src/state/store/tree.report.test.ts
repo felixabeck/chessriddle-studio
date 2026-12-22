@@ -1,6 +1,5 @@
 import { produce } from "immer";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { ReportPosition } from "@/bindings";
 import type { ReportMarksMode } from "@/state/reportSettings";
 import { ANNOTATION_INFO, type BasicAnnotation } from "@/utils/annotation";
 import { getMainLine, reportRootFingerprint } from "@/utils/chess";
@@ -36,24 +35,6 @@ function makeDerived(length: number): DerivedReport {
         marks: Array.from({ length }, (_, index) => (index === 1 ? "??" : null)),
         facts: length > 1 ? [{ mainlineIndex: 1, kind: "decisive", betterLine: ["d4"] }] : [],
         missingEvaluations: 0,
-    };
-}
-
-function makeReportPosition(uciMoves: string[]): ReportPosition {
-    return {
-        best: [
-            {
-                nodes: 1n,
-                depth: 12,
-                score: { value: { type: "cp", value: 30 }, wdl: null },
-                uciMoves,
-                sanMoves: uciMoves,
-                multipv: 1,
-                nps: 1n,
-            },
-        ],
-        terminal: null,
-        isSacrifice: false,
     };
 }
 
@@ -130,29 +111,6 @@ describe("applyDerivedReport", () => {
         });
     });
 
-    test("refuses when request.positions length differs from mainline length", () => {
-        const store = makeStore("derived-positions-len", ["e4"]);
-        const state = store.getState();
-        const fingerprint = reportRootFingerprint(state.root.fen, getMainLine(state.root));
-        const derived = makeDerived(2);
-
-        produce(state, (draft) => {
-            expect(
-                applyDerivedReport(draft, derived, {
-                    fingerprint,
-                    engine: "Stockfish",
-                    goMode: { t: "Time", c: 500 },
-                    marks: "all",
-                    lines: true,
-                    createdAt: 100,
-                    positions: [makeReportPosition(["d2d4"])],
-                }),
-            ).toBe(false);
-            expect(draft.root.score).toBeNull();
-            expect(draft.report.summary).toBeUndefined();
-        });
-    });
-
     test("defaults absent request.novelty to notRequested without stripping an existing novelty mark", () => {
         const store = makeStore("derived-novelty-default", ["e4"]);
         const fingerprint = reportRootFingerprint(
@@ -185,30 +143,6 @@ describe("applyDerivedReport", () => {
             createdAt: 200,
         });
     });
-
-    test("inserts no engine lines when lines is true but positions are omitted", () => {
-        const store = makeStore("derived-lines-without-positions", ["e4"]);
-        const state = store.getState();
-        const fingerprint = reportRootFingerprint(state.root.fen, getMainLine(state.root));
-        const derived = makeDerived(2);
-
-        const next = produce(state, (draft) => {
-            const applied = applyDerivedReport(draft, derived, {
-                fingerprint,
-                engine: "Stockfish",
-                goMode: { t: "Time", c: 500 },
-                marks: "all",
-                lines: true,
-                createdAt: 300,
-            });
-            expect(applied).toBe(true);
-        });
-
-        expect(next.root.children).toHaveLength(1);
-        expect(next.root.score).toEqual(derived.evaluations[0].score);
-        expect(next.root.children[0].nags).toContain(ANNOTATION_INFO["??"].nag);
-        expect(next.report.summary?.facts).toEqual(derived.facts);
-    });
 });
 
 describe("showStoredReview", () => {
@@ -226,6 +160,7 @@ describe("showStoredReview", () => {
                 engine: "Stockfish 17",
                 goMode: { t: "Time", c: 500 },
                 marks: "unmarked",
+                lines: false,
                 createdAt: 1_700_000_000_000,
             }),
         ).toBe(true);
@@ -245,6 +180,7 @@ describe("showStoredReview", () => {
             judgement: [{ mainlineIndex: 1, mark: "??" }],
             facts: derived.facts,
             shownOnly: true,
+            lines: false,
         });
     });
 
@@ -264,6 +200,7 @@ describe("showStoredReview", () => {
                 engine: "Stockfish 17",
                 goMode: { t: "Time", c: 500 },
                 marks: "unmarked",
+                lines: false,
                 createdAt: 200,
             }),
         ).toBe(true);
@@ -286,6 +223,7 @@ describe("showStoredReview", () => {
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
             marks: "all",
+            lines: false,
             createdAt: 300,
         });
 
@@ -311,6 +249,7 @@ describe("showStoredReview", () => {
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
             marks: "all",
+            lines: false,
             createdAt: 400,
         });
 
@@ -456,6 +395,7 @@ describe("stored judgement in report summary (F1)", () => {
                     engine: "Stockfish 17",
                     goMode: { t: "Time", c: 500 },
                     marks: mode,
+                    lines: false,
                     createdAt: 42,
                 }),
             ).toBe(true);
@@ -480,6 +420,7 @@ describe("stored judgement in report summary (F1)", () => {
                 engine: "Stockfish 17",
                 goMode: { t: "Time", c: 500 },
                 marks: "none",
+                lines: false,
                 createdAt: 42,
             }),
         ).toBe(true);
@@ -503,6 +444,7 @@ describe("stored judgement in report summary (F1)", () => {
                 engine: "Stockfish 17",
                 goMode: { t: "Time", c: 500 },
                 marks: "none",
+                lines: false,
                 createdAt: 42,
             }),
         ).toBe(true);

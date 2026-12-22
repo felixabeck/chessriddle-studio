@@ -3,7 +3,12 @@ import { splitPgnComment } from "@/utils/pgnComment";
 import { subtreeCountsFor, type SubtreeCount } from "@/utils/repertoireCounts";
 import type { OpenVariationCheck } from "@/state/openVariations";
 import type { LineComment } from "@/state/repertoireDocument";
-import { getEffectiveGameEnd, isOneMoveSideLine, type TreeNode } from "@/utils/treeReducer";
+import {
+    getEffectiveGameEnd,
+    isOneMoveSideLine,
+    isVisibleContinuation,
+    type TreeNode,
+} from "@/utils/treeReducer";
 
 /** The largest run mounted as one notation row. */
 export const NOTATION_ROW_MAX_MOVES = 32;
@@ -170,6 +175,8 @@ export type NotationRows = {
 
 export type NotationRowOptions = {
     showVariations: boolean;
+    /** False leaves out the better lines a game report added (`TreeNode.reportLine`). */
+    showEngineLines?: boolean;
     showComments: boolean;
     showDiagrams: boolean;
     tableView: boolean;
@@ -647,6 +654,15 @@ function addInlineVariationRows(
     appendInlineTasks(rows, rowForNode, stack, options);
 }
 
+/** Whether side lines beside `parent`'s main continuation show, or stand behind a hidden count. */
+function hasSideLines(parent: TreeNode, options: NotationRowOptions): boolean {
+    if (!options.showVariations) return false;
+    for (let index = 1; index < parent.children.length; index += 1)
+        if (isVisibleContinuation(parent.children[index], index, options.showEngineLines !== false))
+            return true;
+    return false;
+}
+
 function queueVariationTasks(
     rows: NotationRow[],
     rowForNode: Map<TreeNode, number>,
@@ -659,7 +675,9 @@ function queueVariationTasks(
     let hiddenCount = 0;
     const visibleChildren: number[] = [];
     for (let childIndex = 1; childIndex < parent.children.length; childIndex += 1) {
-        if (hiddenVariations?.has(parent.children[childIndex])) {
+        const child = parent.children[childIndex];
+        if (!isVisibleContinuation(child, childIndex, options.showEngineLines !== false)) continue;
+        if (hiddenVariations?.has(child)) {
             hiddenCount += 1;
         } else {
             visibleChildren.push(childIndex);
@@ -830,8 +848,7 @@ function appendInlineTasks(
             first = false;
 
             const variationParent = parent;
-            const hasVariations =
-                options.showVariations && childIndex === 0 && variationParent.children.length > 1;
+            const hasVariations = childIndex === 0 && hasSideLines(variationParent, options);
             const reachedLimit = moves.length >= NOTATION_ROW_MAX_MOVES;
 
             const isGameEnd = node === options.gameEnd;
@@ -975,14 +992,13 @@ function appendTableRows(
         const child = current.children[0];
         const isWhite = child.halfMoves % 2 === 1;
         const moveNumber = Math.ceil(child.halfMoves / 2);
-        const variations = current.children.slice(1);
         const childFold = foldState(child, options);
 
         const childStarting = startingCommentText(child, options);
         if (childStarting) addComment(rows, rowForNode, childStarting, current);
 
         if (!isWhite) {
-            const hasVariations = options.showVariations && variations.length > 0;
+            const hasVariations = hasSideLines(current, options);
             addTableRow(rows, rowForNode, moveNumber, null, child, false, options, {
                 black: childFold,
             });
@@ -998,10 +1014,9 @@ function appendTableRows(
 
         const black = child.children[0]?.halfMoves % 2 === 0 ? child.children[0] : null;
         const blackFold = black ? foldState(black, options) : undefined;
-        const blackVariations = black ? child.children.slice(1) : [];
         const whiteHasNote = hasMoveComment(child, options) || showsDiagram(child, options);
-        const whiteHasVariations = options.showVariations && variations.length > 0;
-        const blackHasVariations = options.showVariations && blackVariations.length > 0;
+        const whiteHasVariations = hasSideLines(current, options);
+        const blackHasVariations = black !== null && hasSideLines(child, options);
         const blackStarting = black ? startingCommentText(black, options) : "";
         const whiteBoundary =
             whiteHasNote ||

@@ -15,6 +15,7 @@ import {
     coachReadAloudAtom,
     coachVoiceSpeedAtom,
     autoSaveAtom,
+    backgroundReviewStrengthAtom,
     boardAnimationSpeedAtom,
     boardBorderAtom,
     boardImageAtom,
@@ -42,6 +43,7 @@ import {
     practiceTrainMinutesAtom,
     previewBoardOnHoverAtom,
     progressivePuzzlesAtom,
+    reportLinesAtom,
     showArrowsAtom,
     showConsecutiveArrowsAtom,
     showCoordinatesAtom,
@@ -54,6 +56,7 @@ import {
     trackPuzzleTimeAtom,
 } from "@/state/atoms";
 import { BOARD_IMAGES, PIECE_SET_VALUES } from "@/state/artworkCatalog";
+import { BACKGROUND_REVIEW_STRENGTHS } from "@/state/backgroundReviewSettings";
 import { COORDINATE_MODES } from "@/state/boardSurround";
 import { FONT_SCALE_MAX, FONT_SCALE_MIN, FONT_SCALE_STEP } from "@/state/fontScale";
 import { PIECE_SCALE_MAX, PIECE_SCALE_MIN, PIECE_SCALE_STEP } from "@/state/pieceScale";
@@ -171,4 +174,6 @@ export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
         COACH_VOICE_SPEED.max,
         COACH_VOICE_SPEED.step,
     ),
+    automaticReviewStrength: choice(backgroundReviewStrengthAtom, BACKGROUND_REVIEW_STRENGTHS),
+    betterLines: flag(reportLinesAtom),
 };

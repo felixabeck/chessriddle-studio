@@ -25,16 +25,22 @@ import { useFollowTransposition } from "@/components/boards/gameSwitchContext";
 import { usePlayFromHere } from "@/components/boards/usePlayFromHere";
 import Comment, { MoveComments } from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
-import { AiChatIcon } from "@/components/common/iconCatalog";
+import { AiChatIcon, EngineIcon } from "@/components/common/iconCatalog";
 import { formatClock } from "@/components/boards/Clock";
-import { canAddTakeawayForMove, gameNoteRequestFamily, showClockTimesAtom } from "@/state/atoms";
+import {
+  canAddTakeawayForMove,
+  gameNoteRequestFamily,
+  showClockTimesAtom,
+  showEngineMarksAtom,
+} from "@/state/atoms";
 import {
   getTranspositionTarget,
   transpositionInputs,
   type TranspositionTarget,
 } from "@/state/transpositionTarget";
 
-import type { Annotation } from "@/utils/annotation";
+import { type Annotation, nagGlyphs } from "@/utils/annotation";
+import { shownNags } from "@/utils/gameReview";
 import { inlineMoveNumber } from "@/utils/format";
 import { type SolutionMarks, solutionMarkKey } from "@/utils/solutionMarks";
 import { isRepertoireTab, isTreeTab } from "@/utils/tabs";
@@ -114,7 +120,7 @@ function CompleteMoveCell({
   comment,
   coachComment,
   startingComment,
-  annotations,
+  annotations: allAnnotations,
   showComments,
   move,
   fen,
@@ -158,6 +164,11 @@ function CompleteMoveCell({
   const [open, setOpen] = useState(false);
   const { t } = useTranslation();
   const showClockTimes = useAtomValue(showClockTimesAtom);
+  const showEngineMarks = useAtomValue(showEngineMarksAtom);
+  const annotations = showEngineMarks ? allAnnotations : nagGlyphs(shownNags(node, false));
+  const reportLineHint = node.shownLine
+    ? t("Notation.ReportLineShownHint")
+    : t("Notation.ReportLineHint");
 
   const moveNumber = tableLayout ? undefined : inlineMoveNumber(halfMoves, first);
   const hasNumber = moveNumber !== undefined;
@@ -244,6 +255,18 @@ function CompleteMoveCell({
             aria-label={t("Notation.CoachLineHint")}
           >
             <AiChatIcon aria-hidden />
+          </span>
+        )}
+        {lineStart && node.reportLine && (
+          // A better line of the game report: a small engine icon before its first move.
+          <span
+            className={classes.reportLine}
+            data-notation-report-line={node.shownLine ? "shown" : "saved"}
+            role="img"
+            data-tooltip={reportLineHint}
+            aria-label={reportLineHint}
+          >
+            <EngineIcon aria-hidden />
           </span>
         )}
         {hasNumber && <span className={classes.moveNumber}>{moveNumber}</span>}

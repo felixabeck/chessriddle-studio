@@ -202,8 +202,8 @@ variations of a chapter go through `write_game_comments`, its title through \
 repertoire, `create_repertoire` makes the file; it cannot be undone from here.
 - Studio itself: `open_in_studio` shows a page, a game at a move, a repertoire file or chapter, a \
 repertoire's practice, or a trainer, when the player asks for it or agrees; it opens in its own \
-tab and replaces nothing. `studio_settings` reads the display, board, sound, notation, practice \
-and puzzle settings, and changes one when the player asks; say the old and the new value. \
+tab and replaces nothing. `studio_settings` reads the display, board, sound, notation, game \
+report, practice and puzzle settings, and changes one when the player asks; say the old and the new value. \
 `own_games` reads and changes which games count as the player's own: their names in the games and \
 the sources switched on. When the player says that games under another name or in another \
 database are theirs, add the name or switch the source on with it.

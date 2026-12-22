@@ -46,6 +46,7 @@ import {
     sanitizeGameEndTermination,
     savedAnalysis,
     type FideNames,
+    treeIterator,
     type GameHeaders,
     type TreeNode,
     type TreeState,
@@ -362,6 +363,22 @@ export function formatPgnEval(
         .exhaustive();
 }
 
+/**
+ * Whether the game saves less than a review that is only shown on it (`TreeNode.shownReview`,
+ * `shownLine`): an evaluation as PGN carries it, a mark, or a better line.
+ */
+export function hasUnsavedReview(root: TreeNode): boolean {
+    for (const { node } of treeIterator(root)) {
+        if (node.shownLine || node.shownReview?.mark) return true;
+        if (
+            node.shownReview &&
+            formatPgnEval(node) !== formatPgnEval({ ...node, shownReview: undefined })
+        )
+            return true;
+    }
+    return false;
+}
+
 /** The PGN a tree is saved as: headers, comments, markup, glyphs and variations. */
 export function serializeTree(state: Pick<TreeState, "root" | "headers">): string {
     return `${getPGN(state.root, {
@@ -498,6 +515,11 @@ function wrapPgnMovetext(movetext: string): string {
     return parts.join("");
 }
 
+/** The side lines beside `node`'s main continuation that belong to the game. */
+function savedSideLines(node: TreeNode): TreeNode[] {
+    return node.children.slice(1).filter((child) => child.shownLine !== true);
+}
+
 function writePGN(
     tree: TreeNode,
     {
@@ -550,7 +572,7 @@ function writePGN(
         })}`;
     }
     const variationsPGN = variations
-        ? tree.children.slice(1).map(
+        ? savedSideLines(tree).map(
               (variation) =>
                   `${getMoveText(variation, {
                       glyphs,

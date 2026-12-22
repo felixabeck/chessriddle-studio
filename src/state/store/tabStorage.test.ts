@@ -3244,12 +3244,14 @@ test("a report summary and a report-line marker survive a seed/read round trip",
             halfMoves: 1,
         });
         line.reportLine = true;
+        line.shownLine = true;
         state.root.children.push(line);
     });
     storage.seed("report-summary", tree);
     const read = storage.read("report-summary")?.state;
     expect(read).toMatchObject({ report: { summary: storedSummary } });
     expect((read as typeof tree).root.children[0].reportLine).toBe(true);
+    expect((read as typeof tree).root.children[0].shownLine).toBe(true);
 });
 
 test.each(["notRequested", "found", "notFound", "unavailable"] as const)(
@@ -3292,12 +3294,14 @@ test("a wrong-typed report-line marker is dropped without losing the node or the
         halfMoves: 1,
     }) as unknown as Record<string, unknown>;
     line.reportLine = "yes";
+    line.shownLine = "yes";
     tree.root.children.push(line);
     sessionStorage.setItem("wrong-marker", JSON.stringify(tree));
     const read = storage.read("wrong-marker")?.state as ReturnType<typeof defaultTree>;
     expect(read.root.children).toHaveLength(1);
     expect(read.root.children[0].san).toBe("d4");
     expect(read.root.children[0].reportLine).toBeUndefined();
+    expect(read.root.children[0].shownLine).toBeUndefined();
 });
 
 test("the marker of a mark a report wrote survives a seed/read round trip", () => {
@@ -3534,15 +3538,18 @@ test("report summary judgement survives a seed/read round trip", () => {
     expect(read.report.summary).toEqual(summaryWithJudgement);
 });
 
-test("a summary of a review that is only shown keeps saying so through a seed/read round trip", () => {
-    const summary = { ...storedSummary, shownOnly: true as const };
-    const tree = treeWith((state) => {
-        state.report = { inProgress: false, operationId: null, summary };
-    });
-    storage.seed("report-shown-only", tree);
-    const read = storage.read("report-shown-only")?.state as ReturnType<typeof defaultTree>;
-    expect(read.report.summary).toEqual(summary);
-});
+test.each([true, false])(
+    "a summary of a review that is only shown keeps saying so, and with which lines (%s)",
+    (lines) => {
+        const summary = { ...storedSummary, shownOnly: true as const, lines };
+        const tree = treeWith((state) => {
+            state.report = { inProgress: false, operationId: null, summary };
+        });
+        storage.seed("report-shown-only", tree);
+        const read = storage.read("report-shown-only")?.state as ReturnType<typeof defaultTree>;
+        expect(read.report.summary).toEqual(summary);
+    },
+);
 
 test("an empty report summary judgement [] round-trips distinct from an absent judgement", () => {
     const summaryEmptyJudgement = {

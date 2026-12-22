@@ -2,7 +2,7 @@
 id: game-report
 title: Bilan de partie et rapports
 summary: Analysez une partie avec un moteur local pour examiner la précision, les graphiques d'évaluation et de temps, les notes d'ouverture et de répertoire ainsi que les moments clés sur l'échiquier.
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 Le rapport de partie analyse chaque coup de la ligne principale avec un moteur d'échecs local et transforme les résultats en un bilan guidé de la partie.
@@ -30,6 +30,6 @@ Une fois terminé, {{label:Board.Analysis.Report}} affiche :
 - Sur vos propres moments `?!`, `?` et `??`, et uniquement sur les moments `?` ou `??` de l’adversaire, cliquez sur {{label:Board.Analysis.Report.Explain}} pour focaliser cette position et ouvrir {{label:Board.Tabs.Coach}} avec une question sur ce moment. Ce bouton est masqué lorsqu’aucune connexion IA n’est configurée.
 - Tant qu'une connexion IA existe et que l'analyse est à jour, {{label:Board.Analysis.Report.Debrief}} apparaît à côté de {{label:Board.Analysis.Report.Regenerate}}. Le bilan parcourt la partie avec toi : le Coach lit tes commentaires comme tes propres idées d'avant le moteur, vérifie ses affirmations avec le moteur, choisit les deux à quatre moments qui ont compté et les écrit dans la note de la partie tant que {{label:Coach.WriteAccess.GameNotes}} est activé sous {{label:Coach.WriteAccess.Title}} sur la page Coach. Il complète une note que tu as écrite et ne remplace ton propre texte qu'avec ton accord. La modification apparaît sous la réponse, où {{label:Coach.Notebook.Changes.Action.Undo}} l'annule ; rien n'est écrit dans la partie elle-même. Si la conversation contient déjà des messages, Studio demande d'abord si tu veux commencer une nouvelle conversation, continuer dans celle-ci ou pas maintenant.
 
-Studio conserve le dernier rapport de chaque partie sur cet ordinateur. Lorsque vous rouvrez la partie, ce rapport s'ouvre de lui-même, ou celui que Studio a établi en arrière-plan pour vos propres parties. Il est seulement affiché : rien n'est écrit dans la partie et vos propres signes restent. Pour enregistrer ses évaluations et ses signes dans la partie, utilisez {{label:Board.Analysis.Report.Regenerate}}. Les fichiers de répertoire n'ouvrent pas de rapport d'eux-mêmes.
+Studio conserve le dernier rapport de chaque partie sur cet ordinateur. Lorsque vous rouvrez la partie, ce rapport s'ouvre de lui-même, ou celui que Studio a établi en arrière-plan pour vos propres parties. Il est seulement affiché : rien n'est écrit dans la partie et vos propres signes restent. Ses meilleures lignes portent une petite icône de moteur ; [[setting:review-lines]] les désactive. Ajoutez un coup ou un commentaire à une telle ligne et elle devient votre propre variante, enregistrée avec la partie. Pour enregistrer tout le rapport dans la partie, cliquez sur {{label:Board.Analysis.Report.SaveToGame}}. Dans les options d’affichage de la notation, {{label:Notation.ShowEngineLines}} et {{label:Notation.ShowEngineMarks}} masquent ce qu’un rapport a ajouté et laissent vos propres lignes et signes. Les fichiers de répertoire n'ouvrent pas de rapport d'eux-mêmes.
 
 Si vous modifiez la partie par la suite, régénérez le rapport avec {{label:Board.Analysis.GenerateReport}} ou {{label:Board.Analysis.Report.Regenerate}} pour mettre le bilan à jour.

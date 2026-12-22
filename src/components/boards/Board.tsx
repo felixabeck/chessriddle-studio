@@ -48,6 +48,8 @@ import {
   moveHighlightAtom,
   moveInputAtom,
   showArrowsAtom,
+  showEngineLinesAtom,
+  showEngineMarksAtom,
   showConsecutiveArrowsAtom,
   showCoordinatesAtom,
   showDestsAtom,
@@ -61,9 +63,10 @@ import { coordinatesOnBoard } from "@/state/boardSurround";
 import { keyMapAtom } from "@/state/keybinds";
 import classes from "@/styles/Chessboard.module.css";
 import { nagGlyphs } from "@/utils/annotation";
+import { shownNags } from "@/utils/gameReview";
 import { shownLine } from "@/state/store/shownTree";
 import { hasTreeClock } from "@/utils/clock";
-import { displayedScore } from "@/utils/treeReducer";
+import { displayedScore, isVisibleContinuation } from "@/utils/treeReducer";
 import {
   lastMoveSquares,
   lastMoveTarget,
@@ -257,6 +260,8 @@ function Board({
   const moveHighlight = useAtomValue(moveHighlightAtom);
   const showArrows = useAtomValue(showArrowsAtom);
   const showVariationArrows = useAtomValue(showVariationArrowsAtom);
+  const showEngineMarks = useAtomValue(showEngineMarksAtom);
+  const showEngineLines = useAtomValue(showEngineLinesAtom);
   const notationHidden = useAtomValue(useTabAtom(invisibleFamily));
   const showConsecutiveArrows = useAtomValue(showConsecutiveArrowsAtom);
   const autoPromote = useAtomValue(autoPromoteAtom);
@@ -422,14 +427,11 @@ function Board({
     }
 
     // Variation arrows: show all children moves when there are alternatives
-    if (
-      !isPractice &&
-      !choice &&
-      showVariationArrows &&
-      currentNode.children.length > 1 &&
-      !notationHidden
-    ) {
-      for (const child of currentNode.children) {
+    if (!isPractice && !choice && showVariationArrows && !notationHidden) {
+      const shown = currentNode.children.filter((child, index) =>
+        isVisibleContinuation(child, index, showEngineLines),
+      );
+      for (const child of shown.length > 1 ? shown : []) {
         const arrow = childMoveArrow(child, "variation", MEDIUM_BRUSH);
         if (arrow && !shapes.find((s) => s.orig === arrow.orig && s.dest === arrow.dest)) {
           shapes.push(arrow);
@@ -448,6 +450,7 @@ function Board({
     engineBrushes,
     showConsecutiveArrows,
     showVariationArrows,
+    showEngineLines,
     currentNode.children,
     notationHidden,
     reviewFocusMatches,
@@ -495,7 +498,7 @@ function Board({
     );
   }
 
-  const annotations = nagGlyphs(currentNode.nags);
+  const annotations = nagGlyphs(shownNags(currentNode, showEngineMarks));
 
   const [enableBoardScroll] = useAtom(enableBoardScrollAtom);
   const [snapArrows] = useAtom(snapArrowsAtom);

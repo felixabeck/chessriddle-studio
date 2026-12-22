@@ -2,7 +2,7 @@
 id: game-report
 title: Revisione della partita e report
 summary: Analizza una partita con un motore locale per vedere precisione, grafici di valutazione e tempo, note su apertura e repertorio e momenti chiave sulla scacchiera.
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 Il report della partita analizza ogni mossa della linea principale con un motore scacchistico locale e trasforma i risultati in una revisione guidata della partita.
@@ -30,6 +30,6 @@ Al termine, {{label:Board.Analysis.Report}} mostra:
 - Sui tuoi momenti `?!`, `?` e `??`, e solo sui momenti `?` o `??` dell’avversario, fai clic su {{label:Board.Analysis.Report.Explain}} per mettere a fuoco quella posizione e aprire {{label:Board.Tabs.Coach}} con una domanda su quel momento. Questo pulsante è nascosto quando non è configurata alcuna connessione IA.
 - Finché esiste una connessione IA e la revisione è aggiornata, {{label:Board.Analysis.Report.Debrief}} compare accanto a {{label:Board.Analysis.Report.Regenerate}}. L'analisi con il Coach ripercorre la partita con te: il Coach legge i tuoi commenti come pensieri tuoi di prima del motore, verifica le sue affermazioni con il motore, sceglie i due-quattro momenti che contavano di più e li scrive nella nota della partita finché {{label:Coach.WriteAccess.GameNotes}} è attivo in {{label:Coach.WriteAccess.Title}} nella pagina del Coach. Integra una nota scritta da te e sostituisce il tuo testo solo con il tuo consenso. La modifica compare sotto la risposta, dove {{label:Coach.Notebook.Changes.Action.Undo}} la annulla; nella partita stessa non viene scritto nulla. Se la conversazione ha già dei messaggi, Studio chiede prima se iniziare una nuova conversazione, continuare in questa o non ora.
 
-Studio conserva l'ultimo report di ogni partita su questo computer. Quando riapri la partita, quel report si apre da solo, oppure quello che Studio ha creato in background per le tue partite. Viene solo mostrato: nella partita non viene scritto nulla e i tuoi segni restano. Per salvare le sue valutazioni e i suoi segni nella partita, usa {{label:Board.Analysis.Report.Regenerate}}. I file di repertorio non aprono un report da soli.
+Studio conserva l'ultimo report di ogni partita su questo computer. Quando riapri la partita, quel report si apre da solo, oppure quello che Studio ha creato in background per le tue partite. Viene solo mostrato: nella partita non viene scritto nulla e i tuoi segni restano. Le sue linee migliori hanno una piccola icona del motore; [[setting:review-lines]] le disattiva. Se aggiungi una mossa o un commento a una di queste linee, diventa una tua variante e viene salvata con la partita. Per salvare l'intero report nella partita, fai clic su {{label:Board.Analysis.Report.SaveToGame}}. Nelle opzioni di visualizzazione della notazione, {{label:Notation.ShowEngineLines}} e {{label:Notation.ShowEngineMarks}} nascondono ciò che un report ha aggiunto e lasciano le tue linee e i tuoi segni. I file di repertorio non aprono un report da soli.
 
 Se modifichi la partita in seguito, rigenera il report con {{label:Board.Analysis.GenerateReport}} o {{label:Board.Analysis.Report.Regenerate}} per aggiornare la revisione.

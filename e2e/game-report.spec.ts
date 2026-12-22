@@ -804,6 +804,74 @@ test("game report: a stored review opens by itself, marks included, without runn
     await assertAccessible();
 });
 
+test("game report: a shown review's better lines carry an engine icon, can be hidden, and Save to game writes them", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const projectName = test.info().project.name;
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+    });
+    const notation = page.locator("[data-notation-rows]");
+    const icons = notation.locator('[data-notation-report-line="shown"]');
+    await expect(icons).toHaveCount(2);
+    await expect(icons.first()).toHaveAttribute(
+        "data-tooltip",
+        "Engine line from the report, not saved in the game",
+    );
+    const save = panel.getByRole("button", { name: "Save to game", exact: true });
+    await expect(save).toBeVisible();
+    await assertAccessible();
+    await assertReportHasNoHorizontalOverflow(panel);
+    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(notation).toHaveScreenshot("report-shown-lines.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+        await expect(panel).toHaveScreenshot("report-save-to-game.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+
+    // The arrow key follows the game past the better line, without a list to choose from.
+    await notation.getByRole("button", { name: /^e5$/ }).click();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("listbox", { name: "Choose a continuation" })).toHaveCount(0);
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("h5");
+
+    const openView = () => page.getByRole("button", { name: "View options", exact: true }).click();
+    await openView();
+    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(page.getByRole("menu")).toHaveScreenshot("notation-view-options.png");
+    }
+    await page.getByRole("menuitemcheckbox", { name: "Show engine lines", exact: true }).click();
+    await expect(icons).toHaveCount(0);
+    await page.getByRole("menuitemcheckbox", { name: "Show engine marks", exact: true }).click();
+    await expect(notation.getByRole("button", { name: /^[N♘]f6$/ })).toBeVisible();
+    await expect(notation.getByRole("button", { name: /^[N♘]f6\?\?$/ })).toHaveCount(0);
+    await page.getByRole("menuitemcheckbox", { name: "Show engine lines", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Show engine marks", exact: true }).click();
+    await expect(icons).toHaveCount(2);
+    await page.keyboard.press("Escape");
+
+    await save.click();
+    await expect(save).toHaveCount(0);
+    await expect(notation.locator('[data-notation-report-line="saved"]')).toHaveCount(2);
+    const written = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "write_game")
+                .map(({ args }) => JSON.stringify(args)),
+        );
+    await expect.poll(async () => (await written()).length).toBe(1);
+    const [saved] = await written();
+    expect(saved).toContain("f6??");
+    expect(saved).toContain("%eval");
+    expect(saved).toMatch(/\( ?2\. Nf3/);
+});
+
 /**
  * The stored review with engine win/draw/loss numbers on 1. e4 only, and 2...Nc6 never evaluated,
  * so the chart has a gap there.

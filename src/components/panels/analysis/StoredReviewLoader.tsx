@@ -1,4 +1,4 @@
-import { useStore as useAtomStore } from "jotai";
+import { useAtomValue, useStore as useAtomStore } from "jotai";
 import { useContext, useEffect } from "react";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -20,15 +20,19 @@ function mainLineKey(state: TreeStoreState): string {
   return key;
 }
 
-/** Whether the game has moves, no report of its moves, none running, and none just undone. */
-function wantsStoredReview(state: TreeStoreState): boolean {
+/**
+ * Whether the game has moves, no report of its moves, none running, and none just undone. A review
+ * that is only shown is shown again when the better-lines choice (`lines`) is not the one it was
+ * shown with.
+ */
+function wantsStoredReview(state: TreeStoreState, lines: boolean): boolean {
   if (state.root.children.length === 0 || state.report.inProgress) return false;
   // A scoresheet import still corrects the moves, and treats marks on them as the player's.
   if (state.scoresheetReview !== undefined) return false;
   // Undoing a report the user ran must not bring it back from the store at once.
   if (nextHistoryEdit(state.history, "redo") === "applyReport") return false;
   const { summary } = state.report;
-  if (!summary) return true;
+  if (!summary || (summary.shownOnly && summary.lines !== lines)) return true;
   return summary.fingerprint !== reportRootFingerprint(state.root.fen, getMainLine(state.root));
 }
 
@@ -39,6 +43,7 @@ function wantsStoredReview(state: TreeStoreState): boolean {
 export function StoredReviewLoader() {
   const store = useContext(TreeStateContext)!;
   const atomStore = useAtomStore();
+  const lines = useAtomValue(reportSettingsAtom).variations;
   const documentId = useStore(store, (s) => s.documentId);
   const mainLine = useStore(store, mainLineKey);
   const summary = useStore(store, (s) => s.report.summary ?? null);
@@ -48,7 +53,7 @@ export function StoredReviewLoader() {
 
   useEffect(() => {
     const initial = store.getState();
-    if (!wantsStoredReview(initial)) return;
+    if (!wantsStoredReview(initial, lines)) return;
     const moves = getMainLine(initial.root);
     const fingerprint = reportRootFingerprint(initial.root.fen, moves);
     let cancelled = false;
@@ -58,7 +63,7 @@ export function StoredReviewLoader() {
       return (
         state.documentId === documentId &&
         mainLineKey(state) === mainLine &&
-        wantsStoredReview(state)
+        wantsStoredReview(state, lines)
       );
     };
 
@@ -88,6 +93,7 @@ export function StoredReviewLoader() {
           engine: document.engine,
           goMode: document.goMode,
           marks: atomStore.get(reportSettingsAtom).marks,
+          lines,
           createdAt: document.analyzedAt,
         });
         return;
@@ -106,7 +112,17 @@ export function StoredReviewLoader() {
     return () => {
       cancelled = true;
     };
-  }, [atomStore, documentId, inProgress, mainLine, reviewingScoresheet, store, summary, undone]);
+  }, [
+    atomStore,
+    documentId,
+    inProgress,
+    lines,
+    mainLine,
+    reviewingScoresheet,
+    store,
+    summary,
+    undone,
+  ]);
 
   return null;
 }

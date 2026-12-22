@@ -2,7 +2,7 @@
 id: game-report
 title: Partijbeoordeling en rapport
 summary: Analyseer een partij met een lokale engine en bekijk nauwkeurigheid, grafieken van evaluatie en tijd, opmerkingen over opening en repertoire en sleutelmomenten op het bord.
-source: d2d3a83d8c7462e8
+source: d2ec57a4ccd58850
 ---
 
 Het partijrapport analyseert elke zet van de hoofdvariant met een lokale schaakengine en maakt van de resultaten een begeleide beoordeling van de partij.
@@ -30,6 +30,6 @@ Als het klaar is, toont {{label:Board.Analysis.Report}}:
 - Klik bij je eigen momenten met `?!`, `?` en `??`, en bij een tegenstander alleen bij `?` of `??`, op {{label:Board.Analysis.Report.Explain}} om naar die stelling te gaan en {{label:Board.Tabs.Coach}} te openen met een vraag over dat moment. Deze knop is verborgen als er geen AI-verbinding is ingesteld.
 - Zolang er een AI-verbinding is en de beoordeling actueel is, staat {{label:Board.Analysis.Report.Debrief}} naast {{label:Board.Analysis.Report.Regenerate}}. Bij het nabespreken loopt de Coach de partij met je door: hij leest je commentaar als je eigen gedachten van vóór de engine, controleert zijn beweringen met de engine, kiest de twee tot vier momenten die het belangrijkst waren en schrijft ze in de notitie bij de partij zolang {{label:Coach.WriteAccess.GameNotes}} aanstaat onder {{label:Coach.WriteAccess.Title}} op de pagina Coach. Hij vult een notitie van jou aan en vervangt je eigen tekst alleen als je akkoord gaat. De wijziging staat onder het antwoord, waar {{label:Coach.Notebook.Changes.Action.Undo}} haar terugdraait; in de partij zelf wordt niets geschreven. Bevat het gesprek al berichten, dan vraagt Studio eerst of je een nieuw gesprek wilt beginnen, in dit gesprek verder wilt gaan, of het nu niet wilt.
 
-Studio bewaart het laatste rapport van elke partij op deze computer. Open je de partij opnieuw, dan opent dat rapport vanzelf, of het rapport dat Studio op de achtergrond voor je eigen partijen heeft gemaakt. Het wordt alleen getoond: er wordt niets in de partij geschreven en je eigen tekens blijven. Gebruik {{label:Board.Analysis.Report.Regenerate}} om de evaluaties en tekens in de partij op te slaan. Bij repertoirebestanden opent een rapport niet vanzelf.
+Studio bewaart het laatste rapport van elke partij op deze computer. Open je de partij opnieuw, dan opent dat rapport vanzelf, of het rapport dat Studio op de achtergrond voor je eigen partijen heeft gemaakt. Het wordt alleen getoond: er wordt niets in de partij geschreven en je eigen tekens blijven. De betere varianten hebben een klein enginepictogram; [[setting:review-lines]] zet ze uit. Voeg je aan zo'n variant een zet of opmerking toe, dan wordt het je eigen variant en wordt die met de partij opgeslagen. Klik op {{label:Board.Analysis.Report.SaveToGame}} om het hele rapport in de partij op te slaan. In de weergaveopties van de notatie verbergen {{label:Notation.ShowEngineLines}} en {{label:Notation.ShowEngineMarks}} wat een rapport heeft toegevoegd; je eigen varianten en tekens blijven staan. Bij repertoirebestanden opent een rapport niet vanzelf.
 
 Bewerk je de partij daarna, maak het rapport dan opnieuw met {{label:Board.Analysis.GenerateReport}} of {{label:Board.Analysis.Report.Regenerate}} om de beoordeling bij te werken.

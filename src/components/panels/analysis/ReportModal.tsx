@@ -225,15 +225,19 @@ function ReportModal({
     // An edit to the root or the mainline cancels the run at once, also while the panel is
     // unmounted: this subscription belongs to the run, not to the component.
     let gameChanged = false;
+    // Another document installed in the tab takes the run's operation away with the old one.
+    let documentReplaced = false;
     const unsubscribe = store.subscribe((state, previous) => {
-      if (gameChanged || state.root === previous.root || gameUnchanged()) return;
-      if (!operationCurrent()) return;
+      if (gameChanged || state.root === previous.root) return;
+      documentReplaced =
+        previous.report.operationId === operationId && state.report.operationId !== operationId;
+      if (!documentReplaced && (gameUnchanged() || !operationCurrent())) return;
       gameChanged = true;
       // Outside the store's own write: a cancel failure cannot break the edit that caused it.
       Promise.resolve()
         .then(() => tauri.cancelAnalysis(operationId))
         .catch((error) => {
-          if (operationCurrent())
+          if (documentReplaced || operationCurrent())
             notifyUnlessCancelled(t("Common.Error"), reportEngineFailure(t, error));
         });
     });
@@ -328,8 +332,9 @@ function ReportModal({
       unregisterTabClose();
       releaseActiveReport();
       unsubscribe();
-      if ((await waitForReportOwner(tab, ownerEpoch)) && operationCurrent()) {
-        setInProgress(false);
+      if ((await waitForReportOwner(tab, ownerEpoch)) && (documentReplaced || operationCurrent())) {
+        // The run flags of a document installed meanwhile are not this run's.
+        if (operationCurrent()) setInProgress(false);
         if (gameChanged)
           notifications.show({
             color: "warning",

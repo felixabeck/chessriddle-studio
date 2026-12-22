@@ -1823,5 +1823,20 @@ test("background review settings rows render in Analysis and toggle backgroundRe
   expect(atoms.get(backgroundReviewSettingsAtom)).toEqual({
     enabled: false,
     includeOlderGames: true,
+    strength: "quick",
   });
+
+  await pickSelectOption(
+    panel.querySelector<HTMLElement>('[data-setting-id="background-review-strength"]')!,
+    "Settings.BackgroundReview.Strength",
+    {
+      initial: "Settings.BackgroundReview.Strength.Quick",
+      options: [
+        "Settings.BackgroundReview.Strength.Quick",
+        "Settings.BackgroundReview.Strength.Own",
+      ],
+      choice: "Settings.BackgroundReview.Strength.Own",
+    },
+  );
+  expect(atoms.get(backgroundReviewSettingsAtom).strength).toBe("own");
 });

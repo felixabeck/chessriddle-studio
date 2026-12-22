@@ -12,6 +12,8 @@ import {
     pieceSizeAtom,
     practiceStartRequestFamily,
     practiceTrainMinutesAtom,
+    backgroundReviewStrengthAtom,
+    reportLinesAtom,
     soundVolumeAtom,
     tabsAtom,
 } from "@/state/atoms";
@@ -510,6 +512,23 @@ describe("studio_settings", () => {
         expect(store.get(moveInputAtom)).toBe(false);
         expect(set("moveInput", "yes")).toEqual(invalid);
         expect(set("apiKey", "x")).toEqual({ kind: "error", code: "settingUnavailable" });
+    });
+
+    test("the strength of automatic reviews and the better lines of reports are read and set", () => {
+        const answer = studioSettings(store, { action: "read" }, signal);
+        expect(answer).toMatchObject({
+            text: expect.stringContaining("automaticReviewStrength: quick (one of quick, own)"),
+        });
+        const set = (key: "automaticReviewStrength" | "betterLines", value: string) =>
+            studioSettings(store, { action: "set", key, value }, signal);
+        expect(set("automaticReviewStrength", "own")).toMatchObject({ kind: "ok" });
+        expect(store.get(backgroundReviewStrengthAtom)).toBe("own");
+        expect(set("automaticReviewStrength", "deep")).toMatchObject({ code: "invalidValue" });
+        expect(set("betterLines", "false")).toEqual({
+            kind: "ok",
+            text: "betterLines: true -> false",
+        });
+        expect(store.get(reportLinesAtom)).toBe(false);
     });
 
     test("the Coach voice's two settings are read and set, apart from the training voice", () => {

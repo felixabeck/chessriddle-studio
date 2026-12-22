@@ -2,7 +2,7 @@
 id: coach
 title: コーチ: 自分の対局と傾向分析
 summary: 自分の対局をローカルエンジンでバックグラウンドで自動的にレビューし、対局全体の傾向を追い、保存したレビューを再分析せずに表示します。
-source: ab7591eb41d0ae5c
+source: eb195d47a5dd6171
 ---
 
 上部の固定リンクまたはアプリケーションメニューから [[page:coach]]（{{label:SideBar.Coach}}）を開くと、自分の対局をレビューし、対局全体の傾向を追えます。レビューは自分のチェスエンジンを使ってローカルで行われ、対局とレビューはこのコンピューターに残ります。コーチのページから AI の提供元に内容が送られるのは、AI 接続を使う機能を利用したときだけです。たとえば、パーソナルコーチへの質問や、ノートのレッスンの局面として読み取る盤の画像です。ノートにインポートするメモも、読み取りを始めると部分ごとに送られます。対局メモに読み込む対局も、コメント付きで 1 局ずつ送られます。インポートした文書の画像は、局面の読み取りを求めたときに送られます。教材に添付したファイルが質問に必要なときは、パーソナルコーチがその一部を読み、その部分がファイル名と一緒に提供元に送られます。ダイアグラムからレッスンを作るよう頼むと、コーチが読み取る画像も送られます。メモをインポートするときは、重複を見つけるために、ノートにすでにある原則、レッスン、メモのタイトルと冒頭も一緒に送られます。
@@ -16,6 +16,7 @@ source: ab7591eb41d0ae5c
 - 自分で対局レポートを実行すると、バックグラウンドのレビューは自動で一時停止します。「{{label:Coach.Status.Pause}}」と「{{label:Coach.Status.Resume}}」はいつでも使えます。
 - 自動レビューは、ここまたは [[settings-category:analysis]] の [[setting:background-review-enabled]]（{{label:Settings.BackgroundReview.Enabled}}）でオフにできます。
 - 既定では、直近 12 か月の対局を新しいものからレビューします。[[setting:background-review-include-older]]（{{label:Settings.BackgroundReview.IncludeOlder}}）をオンにすると、それより古い対局も含まれます。
+- [[setting:background-review-strength]]で、エンジンが各局面を読む長さを決めます。「{{label:Settings.BackgroundReview.Strength.Quick}}」か、レポートで最後に選んだ制限を使う「{{label:Settings.BackgroundReview.Strength.Own}}」です。以後にレビューする対局に適用され、強いレビューほど時間がかかります。
 
 「{{label:Coach.Insights.Title}}」では、期間（直近 30 局、直近 100 局、直近 12 か月）、持ち時間、色で絞り込んで、次のことを確認します。
 - 全体の正確性と、対局の段階（オープニング、ミドルゲーム、エンドゲーム）ごとの正確性。

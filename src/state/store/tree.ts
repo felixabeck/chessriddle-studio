@@ -1,12 +1,12 @@
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import { notifications } from "@mantine/notifications";
-import { type Move, parseUci } from "chessops";
+import type { Move } from "chessops";
 import { makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
 import { type Draft, freeze, produce } from "immer";
 import { createStore, type StateCreator, type StoreApi } from "zustand";
 import { persist, type PersistStorage } from "zustand/middleware";
-import type { GameAnalysis, Outcome, ReportPosition, Score } from "@/bindings";
+import type { GameAnalysis, Outcome, Score } from "@/bindings";
 import i18n from "@/i18n";
 import { writeClipboardText } from "@/utils/clipboard";
 import { persistStorageWriteError } from "../storageWriteError";
@@ -20,13 +20,7 @@ import { boundPuzzleSession } from "@/state/puzzleSession";
 import { reportPersistError } from "@/state/persistError";
 import type { ReportMarksMode } from "@/state/reportSettings";
 import { MAX_CLOCK_SECONDS } from "@/utils/clock";
-import {
-    ANNOTATION_INFO,
-    type Annotation,
-    isBasicAnnotation,
-    isMistakeAnnotation,
-    nagGlyph,
-} from "@/utils/annotation";
+import { ANNOTATION_INFO, type Annotation, isBasicAnnotation, nagGlyph } from "@/utils/annotation";
 import { getMainLine, getPGN, reportRootFingerprint } from "@/utils/chess";
 import { isSameMove, positionFromFen } from "@/utils/chessops";
 import { validateMoveSequence, type MoveSequenceResult } from "@/utils/puzzles";
@@ -38,9 +32,7 @@ import {
     type DerivedReport,
     getReportMarkState,
     isGameAnnotatedByPlayer,
-    MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
     moveQualityNagCodes,
-    playUciLine,
     recordPlayerMarkEdit,
     recordPlayerMarkSet,
     recordReportMarkWrite,
@@ -301,11 +293,17 @@ export interface TreeStoreState extends TreeState {
     /**
      * Shows a stored review on the game without making it part of it (`TreeNode.shownReview`): no
      * undo step, no unsaved change, nothing saved. With the move marks `request.marks` asks for,
-     * beside the player's own, no engine lines, and no novelty (O10).
+     * beside the player's own, with the review's better lines when `request.lines` asks for them
+     * (`TreeNode.shownLine`), and no novelty (O10).
      * Refused (returns false) while a report is running in the tab, or if the mainline no longer
      * matches `request.fingerprint` or `derived`'s lengths.
      */
     showStoredReview: (derived: DerivedReport, request: StoredReviewRequest) => boolean;
+    /**
+     * Makes the stored review that is only shown part of the game: its evaluations, marks and
+     * better lines are saved with it from now on. One undo step; nothing without such a review.
+     */
+    saveShownReview: () => void;
 
     setReportInProgress: (value: boolean) => void;
     setReportOperationId: (value: string | null) => void;
@@ -700,6 +698,16 @@ function installRoot(state: Draft<TreeStoreState>, root: TreeNode): void {
     state.position = [];
 }
 
+/** Whether `path` runs through a report line that is only shown (`TreeNode.shownLine`). */
+function leadsIntoShownLine(root: TreeNode, path: readonly number[]): boolean {
+    let node = root;
+    for (const index of path) {
+        node = node.children[index];
+        if (node.shownLine) return true;
+    }
+    return false;
+}
+
 export function nextContinuation(
     state: Pick<TreeStoreState, "root" | "position" | "headers" | "practicePath">,
 ): { path: number[]; children: TreeNode[] } | null {
@@ -711,7 +719,12 @@ export function nextContinuation(
     const currentFen = getBoardState(node.fen);
     const entries =
         getMemoizedBoardStateMap(state.root, state.headers.start ?? [])[currentFen] || [];
-    const target = entries.find((e) => e.node !== node && e.node.children.length > 0);
+    const target = entries.find(
+        (e) =>
+            e.node !== node &&
+            e.node.children.length > 0 &&
+            !leadsIntoShownLine(state.root, e.path),
+    );
     if (!target) return null;
     return { path: target.path, children: target.node.children };
 }
@@ -918,6 +931,7 @@ type TreeMarkupActions = Pick<
     | "showStoredReview"
     | "setReportInProgress"
     | "setReportOperationId"
+    | "saveShownReview"
     | "clearShapes"
     | "clearUnsureMark"
     | "setScoresheetCopyBlankTimes"
@@ -1305,6 +1319,9 @@ function treeMutationActions(
                             changeHeaders,
                         });
                     }
+                    // Moves that a report line already contains add no node, so `ownEditedReportLines` sees
+                    // no edit. The player still chose this line, so it becomes theirs here.
+                    ownReportLinesOnPath(state, state.position);
                 }),
             );
             return result;
@@ -1751,7 +1768,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         goMode: request.goMode,
                         // A review that opens by itself never takes the player's own marks away.
                         marks: request.marks === "all" ? "unmarked" : request.marks,
-                        lines: false,
+                        lines: request.lines,
                         createdAt: request.createdAt,
                         shownOnly: true,
                     });
@@ -1759,6 +1776,21 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
             );
             return applied;
         },
+
+        saveShownReview: () =>
+            set(
+                produce((state: Draft<TreeStoreState>) => {
+                    const { summary } = state.report;
+                    if (!summary?.shownOnly) return;
+                    for (const { node } of treeIterator(state.root)) {
+                        delete node.shownReview;
+                        delete node.shownLine;
+                    }
+                    delete summary.shownOnly;
+                    delete summary.lines;
+                    state.dirty = true;
+                }),
+            ),
 
         setReportInProgress: (value: boolean) => {
             set(
@@ -1935,6 +1967,7 @@ const UNDOABLE_EDITS = [
     "setResult",
     "setShapes",
     "applyReport",
+    "saveShownReview",
     "clearShapes",
     "setPositionName",
     "setPositionOrder",
@@ -1960,6 +1993,8 @@ const NOT_UNDOABLE = [
 ] as const;
 
 type UndoableEdit = (typeof UNDOABLE_EDITS)[number];
+/** The edits that write a report into the game, its lines included. */
+const REPORT_EDITS: ReadonlySet<UndoableEdit> = new Set(["applyReport", "saveShownReview"]);
 type EditActions = TreeMutationActions & TreeMarkupActions;
 // A new mutation or markup action must be classified, or this assignment stops compiling.
 const _everyEditActionClassified: Exclude<
@@ -2036,8 +2071,12 @@ function recordingEditActions(
                 if (active === null) return update;
                 const next = { ...state, ...update };
                 if (!documentChanged(state, next)) return update;
+                // A report writes its own lines; every other edit of one makes it the player's.
+                if (!REPORT_EDITS.has(active) && state.report.summary)
+                    next.root = ownEditedReportLines(state.root, next.root);
                 return {
                     ...update,
+                    root: next.root,
                     history: recordEdit(
                         state.history,
                         state,
@@ -2140,6 +2179,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     setResult: "edit",
     setShapes: "edit",
     applyReport: "edit",
+    saveShownReview: "edit",
     showStoredReview: "edit",
     clearShapes: "edit",
     clearUnsureMark: "edit",
@@ -2866,12 +2906,76 @@ function deleteMove(state: TreeStoreState, path: number[]) {
     if (index < 0) return;
     parent.children.splice(index, 1);
     // A Coach line mark belongs to a variation's first move; the new main move is none.
-    if (index === 0 && parent.children[0]) delete parent.children[0].coachLine;
     const deletedParentPath = path.slice(0, -1);
     rebaseTrackedPaths(state, (target) => rebasePathAfterDelete(target, path), {
         position: deletedParentPath,
         start: undefined,
         practicePath: deletedParentPath,
+    });
+    // A better line that is only shown goes with the move it corrects: it never continues the game.
+    if (index === 0) removeMarkedLines(state, parent, deletedParentPath, "shownLine", 0);
+    if (index === 0 && parent.children[0]) delete parent.children[0].coachLine;
+}
+
+/**
+ * Removes `parent`'s children from index `from` on that carry `marker`, rebasing the tracked paths
+ * like `deleteMove`.
+ */
+function removeMarkedLines(
+    state: TreeStoreState,
+    parent: TreeNode,
+    parentPath: number[],
+    marker: "reportLine" | "shownLine",
+    from: number,
+) {
+    for (let index = parent.children.length - 1; index >= from; index--) {
+        if (parent.children[index][marker] !== true) continue;
+        parent.children.splice(index, 1);
+        const deleted = [...parentPath, index];
+        rebaseTrackedPaths(state, (target) => rebasePathAfterDelete(target, deleted), {
+            position: parentPath,
+            start: undefined,
+            practicePath: parentPath,
+        });
+    }
+}
+
+/** Makes every report line `path` runs through the player's own variation. */
+function ownReportLinesOnPath(state: TreeStoreState, path: readonly number[]) {
+    let node = state.root;
+    for (const index of path) {
+        node = node.children[index];
+        if (index === 0 || node.reportLine !== true) continue;
+        if (node.shownLine) state.dirty = true;
+        delete node.reportLine;
+        delete node.shownLine;
+    }
+}
+
+/**
+ * `after` with every report line an edit touched turned into the player's own variation, so it is
+ * saved and no later report removes it. Immer shares untouched subtrees, so a line that is not the
+ * identical node of `before` was edited. A shown line promoted to a main continuation belongs to
+ * the game too.
+ */
+function ownEditedReportLines(before: TreeNode, after: TreeNode): TreeNode {
+    if (before === after) return after;
+    const untouched = new Set<TreeNode>();
+    for (const { node } of treeIterator(before)) if (node.reportLine) untouched.add(node);
+    if (untouched.size === 0) return after;
+    const own: number[][] = [];
+    for (const { node, position } of treeIterator(after)) {
+        const promoted = position.at(-1) === 0 && node.shownLine === true;
+        const edited = position.at(-1) !== 0 && node.reportLine === true && !untouched.has(node);
+        if (promoted || edited) own.push(position);
+    }
+    if (own.length === 0) return after;
+    return produce(after, (draft) => {
+        for (const path of own) {
+            const node = getNodeAtPath(draft, path);
+            delete node.shownLine;
+            if (path.at(-1) !== 0) delete node.reportLine;
+        }
     });
 }
 
@@ -2944,43 +3048,42 @@ export type ReportRequest = {
 };
 
 /**
- * Removes every report line hanging off a mainline node: a child with the report-line marker
- * that is not its parent's mainline continuation. Tracked paths are rebased like `deleteMove`.
+ * Removes every report line hanging off a mainline node (with `shownLine`, only those a stored
+ * review shows): a marked child that is not its parent's mainline continuation.
  */
-function removeReportLines(state: TreeStoreState, mainline: ListNode[]) {
-    for (const { node, position: path } of mainline) {
-        for (let index = node.children.length - 1; index > 0; index--) {
-            if (node.children[index].reportLine !== true) continue;
-            node.children.splice(index, 1);
-            const deleted = [...path, index];
-            rebaseTrackedPaths(state, (target) => rebasePathAfterDelete(target, deleted), {
-                position: path,
-                start: undefined,
-                practicePath: path,
-            });
-        }
-    }
+function removeReportLines(
+    state: TreeStoreState,
+    mainline: ListNode[],
+    marker: "reportLine" | "shownLine",
+) {
+    for (const { node, position } of mainline) removeMarkedLines(state, node, position, marker, 1);
 }
 
-/** The engine's line from `parent`, as tree nodes, up to the first move that is not legal. */
+/** A review's better line from `parent`, as tree nodes, up to the first move that is not legal. */
 function reportLineNodes(
     parent: TreeNode,
-    line: GameAnalysis["positions"][number]["best"][number],
-) {
-    const steps = playUciLine(parent.fen, line.uciMoves, MAX_GENERATED_ANALYSIS_VARIATION_PLIES);
+    line: readonly string[],
+    evaluation: DerivedReport["evaluations"][number],
+): TreeNode | null {
+    const [position] = positionFromFen(parent.fen);
+    if (!position) return null;
     let first: TreeNode | null = null;
     let last: TreeNode | null = null;
     let halfMoves = parent.halfMoves;
-    for (const step of steps) {
+    for (const text of line) {
+        const move = parseSan(position, text);
+        if (!move) break;
+        const san = makeSan(position, move);
+        position.play(move);
         halfMoves += 1;
-        const node = createNode({ fen: step.fen, move: step.move, san: step.san, halfMoves });
+        const node = createNode({ fen: makeFen(position.toSetup()), move, san, halfMoves });
         if (last) last.children.push(node);
         else first = node;
         last = node;
     }
     if (!first) return null;
-    first.score = line.score;
-    first.depth = line.depth;
+    first.score = evaluation.score;
+    first.depth = evaluation.depth;
     first.reportLine = true;
     return first;
 }
@@ -3016,6 +3119,8 @@ export type StoredReviewRequest = {
     goMode: BoundedGoMode;
     /** Which main-line moves get the review's move-quality marks: the user's stored choice. */
     marks: ReportMarksMode;
+    /** Show the review's better lines too: the user's stored choice. */
+    lines: boolean;
     createdAt: number;
 };
 
@@ -3027,7 +3132,6 @@ export type ApplyDerivedReportRequest = {
     lines: boolean;
     createdAt: number;
     novelty?: GameAnalysis["novelty"];
-    positions?: readonly ReportPosition[];
     /** Show the report on the game without making it part of it (`TreeNode.shownReview`). */
     shownOnly?: boolean;
 };
@@ -3099,9 +3203,6 @@ export function applyDerivedReport(
     ) {
         return false;
     }
-    if (request.positions && request.positions.length !== mainline.length) {
-        return false;
-    }
 
     // Resolve `unannotated` once before removing report lines or writing any mark.
     const effectiveMarksMode: Exclude<ReportMarksMode, "unannotated"> =
@@ -3113,7 +3214,7 @@ export function applyDerivedReport(
 
     const shownOnly = request.shownOnly === true;
     // Index 0 is never removed, so the main line and its paths stay valid.
-    if (!shownOnly) removeReportLines(state, mainline);
+    removeReportLines(state, mainline, shownOnly ? "shownLine" : "reportLine");
 
     mainline.forEach(({ node }, index) => {
         const evaluation = derived.evaluations[index];
@@ -3142,23 +3243,22 @@ export function applyDerivedReport(
         }
     }
 
-    if (request.lines && request.positions) {
-        const { positions } = request;
-        mainline.forEach((_, index) => {
-            const mark = derived.marks[index];
-            if (index === 0 || !isMistakeAnnotation(mark)) return;
-            const parent = mainline[index - 1].node;
-            const line = positions[index - 1].best[0];
-            const [parentPosition] = positionFromFen(parent.fen);
-            const engineMove = line?.uciMoves[0] ? parseUci(line.uciMoves[0]) : undefined;
-            if (!parentPosition || !engineMove) return;
+    if (request.lines) {
+        for (const { mainlineIndex, betterLine } of derived.facts) {
+            const parent = mainline[mainlineIndex - 1]?.node;
+            if (!parent) continue;
+            const evaluation = derived.evaluations[mainlineIndex - 1];
+            const first = reportLineNodes(parent, betterLine, evaluation);
+            const [position] = positionFromFen(parent.fen);
+            if (!first?.move || !position) continue;
+            const engineMove = first.move;
             const exists = parent.children.some(
-                (child) => child.move && isSameMove(parentPosition, child.move, engineMove),
+                (child) => child.move && isSameMove(position, child.move, engineMove),
             );
-            if (exists) return;
-            const first = reportLineNodes(parent, line);
-            if (first) parent.children.push(first);
-        });
+            if (exists) continue;
+            if (shownOnly) first.shownLine = true;
+            parent.children.push(first);
+        }
     }
 
     const judgement: ReviewJudgementEntry[] = [];
@@ -3178,7 +3278,7 @@ export function applyDerivedReport(
         fingerprint: request.fingerprint,
         judgement,
         ...(derived.facts.length > 0 ? { facts: derived.facts } : {}),
-        ...(shownOnly ? { shownOnly } : {}),
+        ...(shownOnly ? { shownOnly, lines: request.lines } : {}),
     };
     return true;
 }
@@ -3196,6 +3296,5 @@ function applyReport(state: TreeStoreState, result: GameAnalysis, request: Repor
     return applyDerivedReport(state, derived, {
         ...request,
         novelty: result.novelty,
-        positions: result.positions,
     });
 }

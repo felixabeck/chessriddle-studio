@@ -2,7 +2,7 @@
 id: coach
 title: Trener: dine partier og innsikt
 summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
-source: ab7591eb41d0ae5c
+source: eb195d47a5dd6171
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken i toppfeltet eller fra programmenyen for å gå gjennom dine egne partier og følge mønstre på tvers av dem. Gjennomgangen kjører lokalt med din egen sjakkmotor, og partiene og gjennomgangene dine blir på denne datamaskinen. Fra Coach-siden går noe til en KI-leverandør bare når du bruker det med en KI-tilkobling: spørsmål til din personlige Coach, og et brettbilde du leser stillingen til en leksjon fra i notatboken. Notater du importerer til notatboken, sendes også, del for del, når du starter lesingen. Partier du leser inn som partinotater, sendes også, hver med kommentarene dine, ett parti om gangen. Et bilde fra et importert dokument sendes når du ber om å få lest stillingen i det. Når et spørsmål trenger en fil du har lagt ved et treningsmateriell, leser den personlige Coachen deler av den, og de delene går til leverandøren med filnavnet. Når du ber om leksjoner fra diagrammene, går også bildene Coachen leser dit. Når du importerer notater, sendes titlene og begynnelsene på prinsippene, leksjonene og notatene som allerede står i notatboken din, med, slik at dobbelter kan finnes.
@@ -16,6 +16,7 @@ Under {{label:Coach.Status.Title}} er bakgrunnsanalyse på som standard og går 
 - Bakgrunnsanalysen pauser automatisk mens du kjører en manuell partirapport. Du kan også bruke {{label:Coach.Status.Pause}} og {{label:Coach.Status.Resume}} når som helst.
 - Slå av automatisk analyse med [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), her eller under [[settings-category:analysis]].
 - Som standard analyserer Studio partier fra de siste 12 månedene, nyeste først. Slå på [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) for også å ta med eldre partier.
+- [[setting:background-review-strength]] bestemmer hvor lenge motoren regner på hver stilling: {{label:Settings.BackgroundReview.Strength.Quick}} eller {{label:Settings.BackgroundReview.Strength.Own}}, som bruker grensen du sist valgte for en rapport. Det gjelder partier som analyseres etter det; en sterkere analyse tar lengre tid.
 
 Under {{label:Coach.Insights.Title}} kan du filtrere etter vindu (siste 30 partier, siste 100 partier eller siste 12 måneder), betenkningstid og farge for å se:
 - Samlet nøyaktighet og nøyaktighet per partifase (åpning, midtspill, sluttspill).
