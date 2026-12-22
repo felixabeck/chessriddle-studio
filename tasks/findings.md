@@ -36794,3 +36794,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** close the dialog on confirm and run it as a Library conversion row with ticket, `Cleaning` progress and Cancel, and return the removed count. Keep `GameCleanupConfirm` working for linked collections.
 * **Proof:** cancelling through the ticket rolls back and progress arrives; the dialog closes on confirm and the row appears. Control: a small database still refreshes its count.
 * **Prior art:** d-20261124-14 (close the import dialog at submit so that the row shows progress) is the precedent.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### After deleting a game, the next Ctrl- or Shift-click selects the wrong games
+
+* **ID:** f-20261222-59 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/databases/GameTable.tsx:678-699`; `src/components/databases/useGamesReveal.ts:134-142`, `:224-228`; `src/components/databases/useGameSelection.ts:19-53`, `:131-148`
+* **Defect:** the delete highlights the game above, but the multi-selection still holds the deleted game and its anchor.
+* **Failure scenario:** click game A, delete it, Ctrl-click game C: the bar says "2 games selected", Copy or Export takes only C and an export does not say so. Shift-click selects one row. Linked collections are not affected.
+* **Fix direction:** in the delete path: remove the ID from the selection and make the row above the whole selection, with its own marker for this reveal. Not for every programmatic selection: the reveal on returning to a tab would then collapse a five-game selection to one.
+* **Proof:** three games, click row 1, delete, Ctrl-click a third row: expect [row 0, clicked]. Control: a selection survives leaving and returning to the tab.
+* **Prior art:** d-20261206-10 and d-20261206-02 do not cover the interaction.
