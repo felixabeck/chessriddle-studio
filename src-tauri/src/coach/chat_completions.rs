@@ -1131,10 +1131,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unreachable_provider_is_a_network_failure() {
-        let server = test_server::serve(Router::new());
-        let address = server.url("/v1");
-        drop(server);
-        tokio::task::yield_now().await;
+        let address = format!("{}/v1", test_server::UNREACHABLE_ORIGIN);
         let backend = ChatCompletions::new(
             crate::infra::net::local_streaming_http_client(reqwest::Client::builder()).unwrap(),
             Address::parse(&address).unwrap(),

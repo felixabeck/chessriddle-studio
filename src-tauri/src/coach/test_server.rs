@@ -38,6 +38,10 @@ impl CredentialStore for FaultyStore {
     }
 }
 
+/// An address nobody answers. A port that was free a moment ago is no substitute: another test's
+/// server may take it. The system never hands out port 1.
+pub(crate) const UNREACHABLE_ORIGIN: &str = "http://127.0.0.1:1";
+
 pub(crate) struct TestServer {
     origin: String,
     shutdown: Option<oneshot::Sender<()>>,

@@ -857,17 +857,7 @@ mod tests {
 
     #[tokio::test]
     async fn unreachable_port_is_a_network_error_not_an_outcome() {
-        use std::time::Duration;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/api/v1/feedback", listener.local_addr().unwrap());
-        drop(listener);
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(2))
-            .build()
-            .unwrap();
-        let outcome =
-            submit_feedback_request(&client, &client, &url, submission(None), identity()).await;
+        let outcome = submit_without_server(None).await;
         assert!(
             matches!(
                 outcome,

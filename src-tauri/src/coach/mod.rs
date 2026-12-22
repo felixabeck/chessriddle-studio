@@ -2497,10 +2497,7 @@ mod tests {
             assert_eq!(coach.models(handle).await.unwrap_err(), expected, "{path}");
         }
 
-        let closed = {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            format!("http://{}/v1", listener.local_addr().unwrap())
-        };
+        let closed = format!("{}/v1", test_server::UNREACHABLE_ORIGIN);
         let handle = local_connection(&coach, &closed, None).await;
         assert_eq!(coach.models(handle).await.unwrap_err(), CoachError::Network);
 
