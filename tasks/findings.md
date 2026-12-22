@@ -36078,7 +36078,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Permanently deleting a non-empty folder always fails on some network folders opened through FUSE
 
-* **ID:** f-20261222-13 · **Status:** open · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-13 · **Status:** handled · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/fs.rs:2471`, `:2529`, `:2534`
@@ -36086,6 +36086,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** the Library is on an SFTP location opened through GNOME Files; emptying a trash that contains a non-empty folder fails each time with "directory cleanup entry changed concurrently". On sshfs the missing exclusive rename blocks it earlier, so fixing that exposes this; fix both together.
 * **Fix direction:** take the child's identity from a no-follow `statat` in the walk, as d-20260914-01 chose for listings. Keep the device check that refuses mounts.
 * **Proof:** a hook in `walk_directory` that reports 0xffffffff for every entry, then remove a nested folder: fails today. The mount and symlink tests stay green. `src-tauri/src/infra/platform_support/tests.rs:1811` pins the walk's text.
+* **Handled 2026-12-22:** the delete walk takes each child's inode number from a no-follow `statat` (as d-20260914-01 chose for listings) and keeps the parent's device, so a mounted child is still refused.
+* **Proof:** with the directory read reporting 0xffffffff for every entry, a nested folder is removed; before the change the first child was refused. The mount, link and substitution tests stay green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"f6cc9fd2a82abf1cc1dff5d381e11de64c4d985a0c30cc3516d148ceded0f5e4","header_sha256":"55c741797198b3679864f25ff2834c1c2d964d989de2a211f303e632f5006324","header_status":"handled","input_sha256":"9383c9c70d6142c3b9883b3f3a5460fc6dceeec2df47f951d08db30a42da195b","kind":"mutation-receipt","operation":"49d4c253d68be271e9a5ed3ffffca2ff643678b34815ab0e8169256a8b75d630","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-13"],"target":"f-20261222-13","v":1} -->
 
 ---
 
