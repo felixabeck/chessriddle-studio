@@ -2,12 +2,16 @@
 # Builds, hosts and signs the speech data release that src/catalogs/speech.json lists:
 # docs/catalog-databases.md "Speech voices and the speech helper" has the steps.
 #
-#   catalog.sh pack <work-dir> <helper-dir>   repacks the voices and the recognizer from
+#   catalog.sh pack <work-dir> <helper-dir> [id...]
+#                                             repacks the voices and the recognizer from
 #                                             sources.tsv and copies the signed helper archives
 #                                             (the Speech helper workflow's artifacts) into
-#                                             <work-dir>/release
+#                                             <work-dir>/release. With ids it packs only those
+#                                             voices and no helper (<helper-dir> is then -)
 #   catalog.sh publish <work-dir> <tag>       creates the prerelease <tag> with those archives
-#   catalog.sh sign <work-dir> <tag>          writes src/catalogs/speech.json and its .minisig
+#   catalog.sh sign <work-dir> <tag>          writes src/catalogs/speech.json and its .minisig;
+#                                             an entry without an archive in <work-dir>/release
+#                                             keeps the download the catalog has for it
 #   catalog.sh verify <tag>                   downloads every listed archive again and checks its
 #                                             SHA-256 and both signatures
 # Packing needs GNU tar (fixed owner, times and order); run it on Linux, as the release steps do.
@@ -50,8 +54,11 @@ sources() { grep -v '^#' "$here/sources.tsv" | grep -v '^[[:space:]]*$'; }
 
 pack() {
   local work=$1 helpers=$2
+  shift 2
+  local only=" $* "
   mkdir -p "$work/upstream" "$work/stage" "$work/release"
-  while IFS=$'\t' read -r id kind _language archive sha _rest; do
+  while IFS=$'\t' read -r id kind _language _gender archive sha _rest; do
+    if [ $# -gt 0 ] && [[ "$only" != *" $id "* ]]; then continue; fi
     local download="$work/upstream/$archive"
     if [ ! -f "$download" ] || [ "$(sha256 "$download")" != "$sha" ]; then
       local folder=tts-models
@@ -86,6 +93,10 @@ pack() {
     deterministic_tar "$out" "$work/release/speech-$id.tar.gz"
     rm -rf "${unpacked:?}"
   done < <(sources)
+  if [ $# -gt 0 ]; then
+    ls -l "$work/release"
+    return
+  fi
   for line in "${helper_archives[@]}"; do
     read -r os name <<< "$line"
     local unpacked="$work/stage/helper-$os"
@@ -109,7 +120,7 @@ pack() {
 publish() {
   local work=$1 tag=$2
   {
-    echo "Speech voices, recognizer and the speech helper $helper_version for ChessRiddle Studio's Coach."
+    echo "Speech downloads for ChessRiddle Studio's Coach."
     echo
     echo "| File | SHA-256 |"
     echo "| --- | --- |"
@@ -120,7 +131,7 @@ publish() {
     echo "Voices: Piper models as converted by sherpa-onnx (k2-fsa); each archive's MODEL_CARD names its dataset and licence. Recognizer: OpenAI Whisper small (MIT), int8 as converted by sherpa-onnx. Helper: engines/speech, GPL-3.0-only."
   } > "$work/release-notes.md"
   gh release create "$tag" "$work"/release/* -R "$slug" --prerelease --latest=false \
-    --title "Data: speech voices and helper $helper_version (for ChessRiddle Studio)" \
+    --title "Data: speech downloads ${tag#data-speech-} (for ChessRiddle Studio)" \
     --notes-file "$work/release-notes.md"
   gh release view "$tag" -R "$slug" --json tagName,isPrerelease
 }
@@ -143,31 +154,43 @@ sign_payload() { # <text> → the whole Minisign signature text over the text wi
   rm -r "${dir:?}"
 }
 
+# The signed download of an entry: of its archive in <work-dir>/release, else the catalog's own.
+download_of() { # <work-dir> <base-url> <id>
+  local file="$1/release/speech-$3.tar.gz" url="$2/speech-$3.tar.gz" sha
+  if [ ! -f "$file" ]; then
+    jq -e --arg id "$3" '.[] | select(.id == $id) | {size, downloadLink, sha256, signature}' "$catalog" \
+      || { echo "catalog.sh: $3 has neither an archive nor a catalog entry" >&2; return 1; }
+    return
+  fi
+  sha=$(sha256 "$file")
+  jq -n --arg url "$url" --arg sha "$sha" --argjson size "$(wc -c < "$file")" \
+    --arg signature "$(sign_payload "$url"$'\n'"$sha")" \
+    '{size: $size, downloadLink: $url, sha256: $sha, signature: $signature}'
+}
+
 sign() {
   local work=$1 tag=$2 base="https://github.com/$slug/releases/download/$2"
   local entries=()
   for line in "${helper_archives[@]}"; do
     read -r os _name <<< "$line"
-    local file="$work/release/speech-helper-$os.tar.gz" sha url
-    sha=$(sha256 "$file")
-    url="$base/speech-helper-$os.tar.gz"
-    entries+=("$(jq -n --arg os "$os" --arg url "$url" --arg sha "$sha" \
-      --arg version "$helper_version" --argjson protocol "$helper_protocol" \
-      --argjson size "$(wc -c < "$file")" --arg signature "$(sign_payload "$url"$'\n'"$sha")" \
-      '{kind: "helper", id: ("helper-" + $os), os: $os, version: $version, protocol: $protocol,
-        size: $size, downloadLink: $url, sha256: $sha, signature: $signature}')")
+    local download
+    download=$(download_of "$work" "$base" "helper-$os")
+    entries+=("$(jq -n --arg os "$os" --arg version "$helper_version" \
+      --argjson protocol "$helper_protocol" --argjson download "$download" \
+      '{kind: "helper", id: ("helper-" + $os), os: $os, version: $version, protocol: $protocol}
+        + $download')")
   done
-  while IFS=$'\t' read -r id kind language _archive _sha name author website licence licence_url; do
-    local file="$work/release/speech-$id.tar.gz" sha url
-    sha=$(sha256 "$file")
-    url="$base/speech-$id.tar.gz"
-    entries+=("$(jq -n --arg kind "$kind" --arg id "$id" --arg language "$language" --arg name "$name" \
-      --arg author "$author" --arg website "$website" --arg licence "$licence" \
-      --arg licence_url "$licence_url" --arg url "$url" --arg sha "$sha" \
-      --argjson size "$(wc -c < "$file")" --arg signature "$(sign_payload "$url"$'\n'"$sha")" \
-      '{kind: $kind, id: $id} + (if $kind == "voice" then {language: $language} else {} end)
-        + {name: $name, size: $size, downloadLink: $url, sha256: $sha, signature: $signature,
-           credit: {author: $author, website: $website, license: {name: $licence, url: $licence_url}}}')")
+  while IFS=$'\t' read -r id kind language gender _archive _sha name author website licence licence_url; do
+    local download
+    download=$(download_of "$work" "$base" "$id")
+    entries+=("$(jq -n --arg kind "$kind" --arg id "$id" --arg language "$language" --arg gender "$gender" \
+      --arg name "$name" --arg author "$author" --arg website "$website" --arg licence "$licence" \
+      --arg licence_url "$licence_url" --argjson download "$download" \
+      '{kind: $kind, id: $id}
+        + (if $kind == "voice" then {language: $language} else {} end)
+        + (if $gender == "-" then {} else {gender: $gender} end)
+        + {name: $name} + $download
+        + {credit: {author: $author, website: $website, license: {name: $licence, url: $licence_url}}}')")
   done < <(sources)
   # Formatted like the other bundled catalogs, which oxfmt leaves alone.
   printf '%s\n' "${entries[@]}" | jq -s --indent 4 . > "$catalog"
@@ -198,12 +221,12 @@ verify() {
 }
 
 case "${1:-}" in
-  pack) pack "$2" "$3" ;;
+  pack) pack "${@:2}" ;;
   publish) publish "$2" "$3" ;;
   sign) sign "$2" "$3" ;;
   verify) verify ;;
   *)
-    echo "usage: catalog.sh pack <work-dir> <helper-dir> | publish <work-dir> <tag> | sign <work-dir> <tag> | verify" >&2
+    echo "usage: catalog.sh pack <work-dir> <helper-dir> [id...] | publish <work-dir> <tag> | sign <work-dir> <tag> | verify" >&2
     exit 2
     ;;
 esac

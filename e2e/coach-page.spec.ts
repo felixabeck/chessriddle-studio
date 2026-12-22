@@ -7696,3 +7696,94 @@ test("Personal Coach: the speaker under an answer offers the speech program and 
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     await expect(answer).toHaveScreenshot("coach-read-aloud-downloads.png");
 });
+
+test("Personal Coach: while an answer is read its sentence is marked and a bar above the composer holds the controls", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertNoHorizontalOverflow,
+    assertAccessible,
+}) => {
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v27", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    const text =
+        "The warning tells you that a game does not match your names. It does not say **which game**.\n\nA list of those games would help.";
+    const catalog = JSON.parse(readFileSync("src/catalogs/speech.json", "utf8")) as {
+        id: string;
+        sha256: string;
+    }[];
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            verify_signed_bytes: { result: null },
+            speech_detect_language: { result: "en" },
+            speech_installed: { result: catalog.map(({ id, sha256 }) => ({ id, sha256 })) },
+            speech_play: { result: null },
+            speech_playback_control: { result: true },
+            personal_turn: {
+                result: { type: "completed", text, segments: [{ type: "text", text }] },
+            },
+        },
+    });
+    const calls = (command: string) =>
+        page.evaluate(
+            (name) =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter((call) => call.command === name)
+                    .map(({ args }) => args as never),
+            command,
+        );
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("What does the warning mean?");
+    await composer.press("Enter");
+    const answer = panel.getByTestId("personal-coach-answer");
+    await answer.getByRole("button", { name: "Read aloud", exact: true }).click();
+    await expect.poll(async () => (await calls("speech_play")).length).toBe(1);
+    const [{ job }] = (await calls("speech_play")) as {
+        job: { jobId: string; voice: { id: string } };
+    }[];
+    // A man's voice reads by default (Felix, 2026-12-22).
+    expect(job.voice.id).toBe("voice-en-us-norman");
+    await emitTauriEvent({
+        event: "speech-playback",
+        payload: { jobId: job.jobId, kind: { type: "chunkStarted", index: 1 } },
+    });
+    await expect(answer.locator("[data-spoken]")).toHaveText([
+        "It does not say ",
+        "which game",
+        ".",
+    ]);
+    const bar = panel.getByTestId("coach-reading-bar");
+    await expect(bar.getByRole("button", { name: "Pause reading" })).toBeEnabled();
+    await assertNoHorizontalOverflow();
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await assertAccessible();
+    await expect(panel).toHaveScreenshot("coach-reading-bar.png");
+
+    await bar.getByRole("textbox", { name: "Coach voice speed" }).click();
+    await page.getByRole("option", { name: "3×", exact: true }).click();
+    await expect
+        .poll(() => calls("speech_playback_control"))
+        .toEqual([{ jobId: job.jobId, control: { setSpeed: 3 } }]);
+
+    // Another voice reads the answer again, in that voice.
+    await bar.getByRole("textbox", { name: "Coach voice", exact: true }).click();
+    await page.getByRole("option", { name: "Joe, male" }).click();
+    await expect.poll(async () => (await calls("speech_play")).length).toBe(2);
+    expect((await calls("speech_play"))[1]).toMatchObject({
+        job: { voice: { id: "voice-en-us-joe" }, speed: 3 },
+    });
+});

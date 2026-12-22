@@ -36,6 +36,7 @@
         "kind": "voice",
         "id": "voice-de-thorsten",
         "language": "de",
+        "gender": "male",
         "name": "Thorsten",
         "size": 105527223,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-de-thorsten.tar.gz",
@@ -52,8 +53,85 @@
     },
     {
         "kind": "voice",
+        "id": "voice-en-us-norman",
+        "language": "en-US",
+        "gender": "male",
+        "name": "Norman",
+        "size": 58400718,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.1.0/speech-voice-en-us-norman.tar.gz",
+        "sha256": "5c3edf6977a4ca3d8cc3d594caece96e0845d1831e6311d8c9c376d2c514b567",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjsQVokhb5jKWZ2lrszyfm4dkNlLwA1TEvCUwKS/qutK+XDhQqxFC0DQ17d/mIM7oj6N8GrnVHwzkJfcZZFNIAgo=\ntrusted comment: timestamp:1797915447\tfile:payload\nQrZVE1vz/JKl9swXYGtPiT+jGXNMP7FzP4hslHU/YLGkoDLzzmu4gw+vvvKO7J2RUDEiOQ89oSLt5DzbbZ83Bg==",
+        "credit": {
+            "author": "LibriVox, Bryce Beattie",
+            "website": "https://brycebeattie.com/files/tts/",
+            "license": {
+                "name": "Public domain",
+                "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-en-us-joe",
+        "language": "en-US",
+        "gender": "male",
+        "name": "Joe",
+        "size": 58333928,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.1.0/speech-voice-en-us-joe.tar.gz",
+        "sha256": "72a2c0fb13b13de6d3cc4d19f7a5026a2916a4934cbbbb23e862e96cd1a9571a",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjsOk3z32veOZFt6Zm9LL62+kBMhyfytjVyShtK+H6YFLj7kTV6yFJAcbVWxvG3+rmmDM/aT3CjqZMU+44lIrwAA=\ntrusted comment: timestamp:1797915447\tfile:payload\nWWKFinutWz53a/ODoTf1oo3Bvf6f+spY3BLtI0mdQlz4OFN+KtvFd7sM7j5VsSw5hg0Zvsz1wZP5jykTP7uKAA==",
+        "credit": {
+            "author": "Open Home Foundation voice datasets",
+            "website": "https://github.com/OHF-Voice/voice-datasets",
+            "license": {
+                "name": "CC0 1.0",
+                "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-en-us-john",
+        "language": "en-US",
+        "gender": "male",
+        "name": "John",
+        "size": 58421934,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.1.0/speech-voice-en-us-john.tar.gz",
+        "sha256": "2d9fc56fa30985eaba2646b2a6d7dae17fe72ad19e83cb888629e98dcb2e4c24",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjnZ3uB83q/Apkj7623P7RFiueGXsqOHZOoZwULkUKPCF4v172SJVgdgx04jDhgdhd6YRBctpk7mNuyN0+iwMWg8=\ntrusted comment: timestamp:1797915448\tfile:payload\nPqqPqtbF1tf4bPSUyKlkfXfPQJzg7IpEquSLjyNElJKiTc8aie1nDkMwEoa0Wps1h2h8gE3oI8CDgAwIB3VPDQ==",
+        "credit": {
+            "author": "LibriVox, Bryce Beattie",
+            "website": "https://brycebeattie.com/files/tts/",
+            "license": {
+                "name": "Public domain",
+                "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
+        "id": "voice-en-us-bryce",
+        "language": "en-US",
+        "gender": "male",
+        "name": "Bryce",
+        "size": 58413213,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.1.0/speech-voice-en-us-bryce.tar.gz",
+        "sha256": "8bfe519f1691a64c56fcadf0364683a80b53df836f0a04447b68ab5a7bd55693",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjicqB8x5WODBDDJ+ByUspkpiQ2oGYI2uxoKXyZ4B0pdeOCKVgDxErZxyW1THo0u1dUgFLB52RG2blgCe+Yw1GAw=\ntrusted comment: timestamp:1797915448\tfile:payload\nuTpmHiTbR1xPVdhSr6UQ5ezqXrwONIF4Ky2XmGR/46Lphp3UemUCVv5bdlkH3wIlhP6heqNDfBGp4D7dMsqqAw==",
+        "credit": {
+            "author": "Bryce Beattie",
+            "website": "https://brycebeattie.com/files/tts/",
+            "license": {
+                "name": "Public domain",
+                "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+            }
+        }
+    },
+    {
+        "kind": "voice",
         "id": "voice-en-us-ljspeech",
         "language": "en-US",
+        "gender": "female",
         "name": "LJ Speech",
         "size": 105771554,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-en-us-ljspeech.tar.gz",
@@ -72,6 +150,7 @@
         "kind": "voice",
         "id": "voice-en-gb-cori",
         "language": "en-GB",
+        "gender": "female",
         "name": "Cori",
         "size": 105569033,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-en-gb-cori.tar.gz",
@@ -90,6 +169,7 @@
         "kind": "voice",
         "id": "voice-es-davefx",
         "language": "es",
+        "gender": "male",
         "name": "Davefx",
         "size": 58347831,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-es-davefx.tar.gz",
@@ -108,6 +188,7 @@
         "kind": "voice",
         "id": "voice-fr-siwis",
         "language": "fr",
+        "gender": "female",
         "name": "SIWIS",
         "size": 58382599,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-fr-siwis.tar.gz",
@@ -126,6 +207,7 @@
         "kind": "voice",
         "id": "voice-it-paola",
         "language": "it",
+        "gender": "female",
         "name": "Paola",
         "size": 58358073,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-it-paola.tar.gz",
@@ -144,6 +226,7 @@
         "kind": "voice",
         "id": "voice-nl-pim",
         "language": "nl",
+        "gender": "male",
         "name": "Pim",
         "size": 58390483,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-nl-pim.tar.gz",
@@ -162,6 +245,7 @@
         "kind": "voice",
         "id": "voice-nb-talesyntese",
         "language": "nb",
+        "gender": "male",
         "name": "Talesyntese",
         "size": 58362365,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-nb-talesyntese.tar.gz",
@@ -180,6 +264,7 @@
         "kind": "voice",
         "id": "voice-pl-darkman",
         "language": "pl",
+        "gender": "male",
         "name": "Darkman",
         "size": 58347062,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-pl-darkman.tar.gz",
@@ -216,6 +301,7 @@
         "kind": "voice",
         "id": "voice-ru-denis",
         "language": "ru",
+        "gender": "male",
         "name": "Denis",
         "size": 58355496,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-ru-denis.tar.gz",
@@ -252,6 +338,7 @@
         "kind": "voice",
         "id": "voice-uk-lada",
         "language": "uk",
+        "gender": "female",
         "name": "Lada",
         "size": 18713373,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-uk-lada.tar.gz",
@@ -270,6 +357,7 @@
         "kind": "voice",
         "id": "voice-zh-chaowen",
         "language": "zh",
+        "gender": "male",
         "name": "Chaowen",
         "size": 58961988,
         "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-speech-1.0.0/speech-voice-zh-chaowen.tar.gz",

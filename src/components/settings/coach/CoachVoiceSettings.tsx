@@ -4,10 +4,10 @@ import { useTranslation } from "react-i18next";
 import useSWRImmutable from "swr/immutable";
 import { useInstalledSpeech } from "@/components/assistant/SpeechDownloads";
 import { speechCatalog } from "@/components/assistant/coachReading";
-import { SpeechEntryCard } from "@/components/assistant/SpeechEntryCard";
-import { coachReadAloudAtom } from "@/state/atoms";
+import { languageName, SpeechEntryCard, voiceName } from "@/components/assistant/SpeechEntryCard";
+import { coachReadAloudAtom, coachVoicesAtom } from "@/state/atoms";
 import type { CoachReadAloud } from "@/state/preferenceSchemas";
-import { helperFor, isInstalled } from "@/utils/coach/speechCatalog";
+import { helperFor, isInstalled, voiceFor, voicesOf } from "@/utils/coach/speechCatalog";
 import { CatalogVerificationError } from "@/utils/signedCatalog";
 import SettingsSelect from "../SettingsSelect";
 
@@ -26,6 +26,39 @@ export function CoachReadAloudSelect() {
       value={value}
       onChange={(next) => setValue(next as CoachReadAloud)}
     />
+  );
+}
+
+/** Who reads aloud, for each language with more than one voice. */
+export function CoachVoiceSelect() {
+  const { t, i18n } = useTranslation();
+  const { data: catalog } = useSWRImmutable("speech_catalog", speechCatalog);
+  const [chosen, setChosen] = useAtom(coachVoicesAtom);
+  const languages = new Set(
+    (catalog ?? []).flatMap((entry) =>
+      entry.kind === "voice" ? [entry.language.split("-")[0]] : [],
+    ),
+  );
+  return (
+    <Stack gap="xs">
+      {[...languages].flatMap((language) => {
+        const voices = voicesOf(catalog ?? [], language);
+        if (voices.length < 2) return [];
+        return (
+          <SettingsSelect
+            key={language}
+            aria-label={`${t("Settings.Coach.Voice")}: ${languageName(language, i18n.language)}`}
+            data={voices.map((voice) => ({
+              value: voice.id,
+              label: `${languageName(voice.language, i18n.language)}: ${voiceName(t, voice)}`,
+            }))}
+            allowDeselect={false}
+            value={voiceFor(voices, language, i18n.language, chosen[language])?.id ?? null}
+            onChange={(id) => id !== null && setChosen({ ...chosen, [language]: id })}
+          />
+        );
+      })}
+    </Stack>
   );
 }
 

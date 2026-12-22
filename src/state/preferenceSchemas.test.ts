@@ -32,7 +32,8 @@ type PreferenceCase = {
         | "engineStartModeAtom"
         | "lastUsedEnginesAtom"
         | "coachReadAloudAtom"
-        | "coachVoiceSpeedAtom";
+        | "coachVoiceSpeedAtom"
+        | "coachVoicesAtom";
     defaultValue: unknown;
     invalidValues: unknown[];
     validValues: unknown[];
@@ -61,11 +62,18 @@ const preferences: PreferenceCase[] = [
         validValues: ["never", "voice", "always"],
     },
     {
+        key: "coach-voices",
+        atomName: "coachVoicesAtom",
+        defaultValue: {},
+        invalidValues: ["en", ["voice-en-us-joe"], { en: 1 }, { en: "v".repeat(65) }, null],
+        validValues: [{}, { en: "voice-en-us-joe" }],
+    },
+    {
         key: "coach-voice-speed",
         atomName: "coachVoiceSpeedAtom",
         defaultValue: 100,
-        invalidValues: [49, 201, 1.5, 100.5, "100", null],
-        validValues: [50, 100, 130, 200],
+        invalidValues: [49, 301, 1.5, 100.5, "100", null],
+        validValues: [50, 100, 130, 300],
     },
     {
         key: "game-opening-book-max-ply",

@@ -1,4 +1,5 @@
 import { Button, Text } from "@mantine/core";
+import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import CatalogDownloadCard from "@/components/common/CatalogDownloadCard";
@@ -10,6 +11,7 @@ import {
   removeSpeechEntry,
   type SpeechCatalogEntry,
   speechProgressId,
+  type SpeechVoiceEntry,
 } from "@/utils/coach/speechCatalog";
 
 /** A language's name in the app's language: "German" for "de". */
@@ -18,6 +20,18 @@ export function languageName(language: string, uiLanguage: string): string {
     return new Intl.DisplayNames([uiLanguage], { type: "language" }).of(language) ?? language;
   } catch {
     return language;
+  }
+}
+
+/** A voice as the player chooses it: "Norman, male". */
+export function voiceName(t: TFunction, voice: Pick<SpeechVoiceEntry, "name" | "gender">): string {
+  switch (voice.gender) {
+    case "male":
+      return t("CoachVoice.VoiceName.Male", { name: voice.name });
+    case "female":
+      return t("CoachVoice.VoiceName.Female", { name: voice.name });
+    case undefined:
+      return voice.name;
   }
 }
 
@@ -44,7 +58,7 @@ export function SpeechEntryCard({
         ? t("CoachVoice.Download.Recognizer")
         : t("CoachVoice.Download.Voice", {
             language: languageName(entry.language, i18n.language),
-            name: entry.name,
+            name: voiceName(t, entry),
           });
   const description =
     entry.kind === "helper"

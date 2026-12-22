@@ -3,13 +3,14 @@ import type { PersonalSegment, PlaybackControl, SpeechArtefact, SpeechPlayback }
 import { translationFor } from "@/i18n";
 import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
-import { coachVoiceSpeedAtom, soundVolumeAtom } from "@/state/atoms";
+import { coachVoicesAtom, coachVoiceSpeedAtom, soundVolumeAtom } from "@/state/atoms";
 import type { CoachReadAloud } from "@/state/preferenceSchemas";
 import type { PersonalAnswerMessage } from "@/state/personalCoach";
 import { personalGameLinkLabel } from "./PersonalCoachGameLink";
 import { repertoireLinkParts } from "./PersonalCoachRepertoireLink";
 import {
     type AnswerSpeechWords,
+    type SpokenRange,
     answerSpeechChunks,
     differingLetters,
     moveVocabulary,
@@ -20,7 +21,9 @@ import {
     isInstalled,
     type SpeechCatalogEntry,
     type SpeechHelperEntry,
+    type SpeechVoiceEntry,
     voiceFor,
+    voicesOf,
 } from "@/utils/coach/speechCatalog";
 import { localePieceLetters } from "@/utils/moveNotation";
 import { rootHalfMoves } from "@/utils/treeReducer";
@@ -41,7 +44,25 @@ export type CoachReading = {
     status: "preparing" | "playing" | "paused";
     /** The line move being spoken, as `<segment>:<move>`. */
     marker: string | null;
+    /** The chunk being spoken; `null` until the first one plays. */
+    chunk: number | null;
+    /** The places of the answer each chunk says. */
+    sources: readonly (readonly SpokenRange[])[];
+    /** The speed the job was last asked to read at; 1 is the voice's own. */
+    speed: number;
+    /** The voice that reads and the others of its language; `null` until it is known. */
+    voice: { language: string; id: string; all: readonly SpeechVoiceEntry[] } | null;
+    /** Started by "Read answers aloud", not by the player's click. */
+    byItself: boolean;
 };
+
+const NOTHING_SPOKEN: readonly SpokenRange[] = [];
+
+/** The places of the answer being spoken now. */
+export function spokenRanges(reading: CoachReading | null): readonly SpokenRange[] {
+    if (!reading || reading.chunk === null) return NOTHING_SPOKEN;
+    return reading.sources[reading.chunk] ?? NOTHING_SPOKEN;
+}
 
 /** Why an answer could not be read. */
 export type CoachReadingProblem =
@@ -150,6 +171,9 @@ function readingVolume(store: Store): number {
     return volume > 0 ? volume : 1;
 }
 
+/** The speed the player chose; 1 is the voice's own. */
+const chosenSpeed = (store: Store) => store.get(coachVoiceSpeedAtom) / 100;
+
 /** What the helper and one more artefact (a voice, the recognizer) still need before they run. */
 export type SpeechReadiness<E> =
     | { kind: "ready"; helper: SpeechHelperEntry; artefact: E }
@@ -180,6 +204,7 @@ export async function readAnswer(
     message: PersonalAnswerMessage,
     question: string | null,
     uiLanguage: string,
+    byItself = false,
 ): Promise<void> {
     const segments = message.segments;
     if (!segments || segments.length === 0) return;
@@ -190,6 +215,11 @@ export async function readAnswer(
         messageId: message.id,
         status: "preparing",
         marker: null,
+        chunk: null,
+        sources: [],
+        speed: chosenSpeed(store),
+        voice: null,
+        byItself,
     });
     store.set(coachReadingProblemAtom, null);
     const fail = (problem: CoachReadingProblem) => {
@@ -204,7 +234,7 @@ export async function readAnswer(
             answerLanguage(segments, question, uiLanguage),
         ]);
         if (!isCurrent(store, jobId)) return;
-        const voice = voiceFor(entries, language, uiLanguage);
+        const voice = voiceFor(entries, language, uiLanguage, store.get(coachVoicesAtom)[language]);
         const words = voice ? await speechWords(language) : null;
         if (!voice || !words) return fail({ kind: "noVoice", language });
         const readiness = speechReadiness(entries, installed, voice);
@@ -228,13 +258,24 @@ export async function readAnswer(
             if (isCurrent(store, jobId)) store.set(coachReadingAtom, null);
             return;
         }
+        const speed = chosenSpeed(store);
+        store.set(
+            coachReadingAtom,
+            (reading) =>
+                reading && {
+                    ...reading,
+                    speed,
+                    voice: { language, id: voice.id, all: voicesOf(entries, language) },
+                    sources: chunks.map((chunk) => chunk.source),
+                },
+        );
         await tauri.speechPlay({
             jobId,
             helper: { id: helper.id, sha256: helper.sha256 },
             helperVersion: helper.version,
             voice: { id: voice.id, sha256: voice.sha256 },
-            chunks,
-            speed: store.get(coachVoiceSpeedAtom) / 100,
+            chunks: chunks.map(({ source: _, ...chunk }) => chunk),
+            speed,
             volume: readingVolume(store),
         });
     } catch (error) {
@@ -249,7 +290,7 @@ export async function readAnswer(
  */
 function control(jobId: string, action: PlaybackControl): void {
     tauri.speechPlaybackControl(jobId, action).catch((error: unknown) => {
-        warn(`speech control ${action} for ${jobId} failed: ${String(error)}`);
+        warn(`speech control ${JSON.stringify(action)} for ${jobId} failed: ${String(error)}`);
     });
 }
 
@@ -281,6 +322,18 @@ export function skipParagraph(store: Store): void {
     control(reading.jobId, "skipParagraph");
 }
 
+/**
+ * Reads on at the speed the player chose, wherever they chose it: the sentence being spoken starts
+ * again at it. A reading still being prepared takes it once its first chunk plays.
+ */
+export function syncReadingSpeed(store: Store): void {
+    const reading = store.get(coachReadingAtom);
+    const speed = chosenSpeed(store);
+    if (!reading || reading.status === "preparing" || reading.speed === speed) return;
+    store.set(coachReadingAtom, { ...reading, speed });
+    control(reading.jobId, { setSpeed: speed });
+}
+
 /** Applies a playback event to the current reading; events of other jobs are dropped. */
 export function applyPlaybackEvent(store: Store, event: SpeechPlayback): void {
     const reading = store.get(coachReadingAtom);
@@ -291,6 +344,7 @@ export function applyPlaybackEvent(store: Store, event: SpeechPlayback): void {
             ...reading,
             status: reading.status === "paused" ? "paused" : "playing",
             marker: kind.marker ?? null,
+            chunk: kind.index,
         });
         return;
     }

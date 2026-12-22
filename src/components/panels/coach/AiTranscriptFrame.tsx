@@ -78,19 +78,84 @@ function seenScroll(viewport: HTMLElement): SeenScroll {
  * Takes the reader's own scrolling since `seen` into `position`. It alone, the Latest button and
  * asking turn the following on. The browser also moves a transcript that became too short for its
  * scroll position; that clamp is no reader, and used to turn the following on (f-20261215-16).
+ * Returns whether the reader scrolled.
  */
-function readScroll(viewport: HTMLElement, position: ReadingPosition, seen: SeenScroll) {
+function readScroll(viewport: HTMLElement, position: ReadingPosition, seen: SeenScroll): boolean {
   const now = seenScroll(viewport);
   const moved = now.top - seen.top;
-  if (Math.abs(moved) < 1) return;
+  if (Math.abs(moved) < 1) return false;
   const resized = now.height !== seen.height || now.view !== seen.view;
   const furthest = now.height - now.view;
-  if (resized && furthest < seen.top && now.top >= furthest - 1) return;
+  if (resized && furthest < seen.top && now.top >= furthest - 1) return false;
   // Measured against the content the reader scrolled, which may have changed since.
   position.following = seen.height - now.top - seen.view <= AT_END_SLACK_PX;
   if (position.following) position.anchor = null;
   else if (resized && position.anchor) position.anchor.offset -= moved;
   else position.anchor = captureAnchor(viewport);
+  return true;
+}
+
+/** An answer being read aloud: its job, the chunk being spoken and whether it began by itself. */
+export type SpokenReading = { jobId: string; chunk: number | null; byItself: boolean };
+
+/** The room kept above a spoken sentence brought into view. */
+const SPOKEN_ROOM_ABOVE_PX = 8;
+/** The room kept below it, where the buttons to the question and the latest float. */
+const SPOKEN_ROOM_BELOW_PX = 48;
+
+/** How far down the view a spoken sentence brought into view goes, as a share of the view's height. */
+const SPOKEN_TOP_VIEW_SHARE = 1 / 4;
+
+/** Where the sentence or move being spoken is on screen; `null` when nothing is marked. */
+function spokenPlace(viewport: HTMLElement): { top: number; bottom: number } | null {
+  const marks = [...viewport.querySelectorAll("[data-spoken]")].map((mark) =>
+    mark.getBoundingClientRect(),
+  );
+  if (marks.length === 0) return null;
+  return {
+    top: Math.min(...marks.map((mark) => mark.top)),
+    bottom: Math.max(...marks.map((mark) => mark.bottom)),
+  };
+}
+
+/**
+ * The reading a transcript has seen, and whether the transcript goes along with it. `mayFollow` is
+ * off for a reading that began by itself while its reader had scrolled up: the transcript goes along
+ * with that one only once the reader is back at the end (2026-12-09). Both are decided at the first
+ * sentence spoken; before it there is nothing to go along with.
+ */
+type SeenReading = { jobId: string; goesAlong: boolean; mayFollow: boolean };
+
+/** The reader is at the end: a reading that had to leave them alone goes along from now on. */
+function letFollow(reading: SeenReading): boolean {
+  if (reading.mayFollow) return false;
+  reading.mayFollow = true;
+  reading.goesAlong = true;
+  return true;
+}
+
+function showsSpoken(viewport: HTMLElement): boolean {
+  const place = spokenPlace(viewport);
+  const view = viewport.getBoundingClientRect();
+  return place !== null && place.bottom > view.top && place.top < view.bottom;
+}
+
+/**
+ * How far to scroll so that all of what is being spoken is clear of the frame's edges and its
+ * floating buttons: 0 while it is, else to `SPOKEN_TOP_VIEW_SHARE`, so the next sentences follow
+ * without a move each.
+ */
+function spokenShift(viewport: HTMLElement): number {
+  const place = spokenPlace(viewport);
+  if (!place) return 0;
+  const view = viewport.getBoundingClientRect();
+  const top = place.top - view.top;
+  const height = place.bottom - place.top;
+  const lowest = view.height - SPOKEN_ROOM_BELOW_PX - height;
+  if (top >= 0 && top <= lowest) return 0;
+  return (
+    top - Math.max(SPOKEN_ROOM_ABOVE_PX, Math.min(view.height * SPOKEN_TOP_VIEW_SHARE, lowest))
+  );
 }
 
 /**
@@ -133,6 +198,10 @@ class BeforeUpdate extends Component<{ onBeforeUpdate: () => void; children: Rea
  * a short window stayed at the composer and hid the answer or error above it (2026-12-05). Not on
  * every streamed chunk: that would pull the panel away from the composer and its Stop button while
  * a turn runs (f-20261130-01).
+ *
+ * While an answer is read aloud (`reading`) the transcript goes along, so the sentence being spoken
+ * shows. A reader who scrolls it out of view is left alone until it shows again; a reading
+ * that began by itself goes along only for a reader who is at the end or comes back to it.
  */
 export function AiTranscriptFrame({
   conversationId,
@@ -141,6 +210,7 @@ export function AiTranscriptFrame({
   emptyContent,
   asked,
   newestMessageId,
+  reading = null,
   children,
 }: {
   /** The conversation shown: its reading position is kept for the window's lifetime. */
@@ -155,6 +225,8 @@ export function AiTranscriptFrame({
    *  together when it ends; the oldest messages may be dropped then, so the count can stay the
    *  same. */
   newestMessageId: string | undefined;
+  /** The answer of this transcript being read aloud, if any. */
+  reading?: SpokenReading | null;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -164,6 +236,7 @@ export function AiTranscriptFrame({
   const shown = useRef<{ conversationId: string; position: ReadingPosition } | null>(null);
   // `null` until the transcript is first placed, and while it is not laid out (a hidden tab).
   const seen = useRef<SeenScroll | null>(null);
+  const spoken = useRef<SeenReading | null>(null);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
   const [hasQuestionAbove, setHasQuestionAbove] = useState(false);
 
@@ -171,6 +244,15 @@ export function AiTranscriptFrame({
     const atEnd = distanceFromEnd(element) <= AT_END_SLACK_PX;
     setAwayFromEnd(!atEnd);
     setHasQuestionAbove(questionAbove(element, atEnd) !== null);
+  }, []);
+
+  // The reader went elsewhere: the transcript goes along only while what is spoken still shows, and
+  // with a reading that had to leave them alone from when they are at the end.
+  const decideToGoAlong = useCallback((element: HTMLElement) => {
+    if (!spoken.current) return;
+    if (shown.current?.position.following && letFollow(spoken.current)) return;
+    if (!spokenPlace(element)) return;
+    spoken.current.goesAlong = spoken.current.mayFollow && showsSpoken(element);
   }, []);
 
   const toEnd = useCallback(() => {
@@ -185,6 +267,11 @@ export function AiTranscriptFrame({
     offerWays(element);
   }, [offerWays]);
 
+  const toLatest = () => {
+    toEnd();
+    if (viewport.current) decideToGoAlong(viewport.current);
+  };
+
   const toQuestion = () => {
     const element = viewport.current;
     if (!element || !shown.current) return;
@@ -195,16 +282,18 @@ export function AiTranscriptFrame({
     shown.current.position.anchor = captureAnchor(element);
     seen.current = seenScroll(element);
     offerWays(element);
+    decideToGoAlong(element);
   };
 
   // Takes the reader's scrolling in, also when its event has not arrived yet.
   const takeScroll = useCallback(() => {
     const element = viewport.current;
     if (!element || !seen.current || !shown.current || element.clientHeight === 0) return;
-    readScroll(element, shown.current.position, seen.current);
+    const scrolled = readScroll(element, shown.current.position, seen.current);
+    if (scrolled) decideToGoAlong(element);
     // A change of size is still to be settled, against the size seen before it.
     seen.current = { ...seen.current, top: element.scrollTop };
-  }, []);
+  }, [decideToGoAlong]);
 
   const scrollTaken = useRef(false);
   const takeScrollBeforeUpdate = useCallback(() => {
@@ -251,6 +340,36 @@ export function AiTranscriptFrame({
     }
     settle();
   });
+
+  // Goes along with the reading, after `settle` put the transcript where its reader is.
+  const jobId = reading?.jobId ?? null;
+  const chunk = reading?.chunk ?? null;
+  const byItself = reading?.byItself ?? false;
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element || !shown.current) return;
+    const { position } = shown.current;
+    // What the reader does before the first sentence is settled by it, not counted before.
+    if (jobId === null || chunk === null) {
+      spoken.current = null;
+      return;
+    }
+    if (spoken.current?.jobId !== jobId) {
+      const mayFollow = !byItself || position.following;
+      spoken.current = { jobId, goesAlong: mayFollow, mayFollow };
+    }
+    if (element.clientHeight === 0) return;
+    // The voice has come to where the reader is.
+    if (spoken.current.mayFollow && showsSpoken(element)) spoken.current.goesAlong = true;
+    if (!spoken.current.goesAlong) return;
+    const before = element.scrollTop;
+    element.scrollTop += spokenShift(element);
+    if (element.scrollTop === before) return;
+    position.following = distanceFromEnd(element) <= AT_END_SLACK_PX;
+    position.anchor = position.following ? null : captureAnchor(element);
+    seen.current = seenScroll(element);
+    offerWays(element);
+  }, [byItself, chunk, jobId, offerWays]);
 
   useEffect(() => {
     const element = viewport.current;
@@ -331,7 +450,7 @@ export function AiTranscriptFrame({
                   radius="xl"
                   variant="default"
                   leftSection={<ArrowDown size={14} aria-hidden />}
-                  onClick={toEnd}
+                  onClick={toLatest}
                 >
                   {t("Coach.ToLatest")}
                 </Button>

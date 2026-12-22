@@ -95,6 +95,11 @@ describe("starting a recording", () => {
             messageId: "answer-1",
             status: "playing",
             marker: null,
+            chunk: null,
+            sources: [],
+            speed: 1,
+            voice: null,
+            byItself: false,
         });
         await startVoiceInput(store, listening);
         // The microphone is still opening: only its first sound means it records.

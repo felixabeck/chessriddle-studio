@@ -26,6 +26,7 @@ import { LINE_START, useEngineLinePreview } from "../analysis/EngineLinePreview"
 import { onKeyboardFocus } from "../analysis/previewFocus";
 import { CoachLine } from "./CoachLine";
 import { CoachText, segmentStructure } from "./CoachText";
+import type { SpokenRange } from "@/utils/coach/answerSpeech";
 import classes from "./CoachPanel.module.css";
 
 /** A checked move of the board's game or of one it names, as a personal answer carries it. */
@@ -62,10 +63,13 @@ export type CoachAnswerGames = {
 function CoachGameMoveButton({
   move,
   orientation,
+  spoken,
   onGoTo,
   openGame,
 }: {
   move: CoachGameMove;
+  /** The voice is reading the sentence the move is in. */
+  spoken: boolean;
   orientation: "white" | "black";
   onGoTo?: () => void;
   openGame?: { label: string; open: () => void };
@@ -91,6 +95,8 @@ function CoachGameMoveButton({
   return (
     <span
       ref={ref}
+      className={spoken ? classes.spokenText : undefined}
+      data-spoken={spoken || undefined}
       onMouseEnter={show}
       onMouseLeave={preview.close}
       onFocus={onKeyboardFocus(show)}
@@ -124,6 +130,8 @@ function CoachGameMoveButton({
   );
 }
 
+const NOTHING_SPOKEN: readonly SpokenRange[] = [];
+
 /**
  * An answer's prose and checked lines. Each line and each move of the board's game previews. Beside
  * a game a line is offered for insertion where `insertTarget` gives it a target and shown with an
@@ -142,6 +150,7 @@ export function CoachSegments({
   moveTarget,
   games,
   spokenMarker = null,
+  spokenRanges = NOTHING_SPOKEN,
 }: {
   segments: readonly PersonalSegment[];
   /** The position the question was asked about: a line without its own start begins there. */
@@ -163,9 +172,12 @@ export function CoachSegments({
   games?: CoachAnswerGames;
   /** The line move being read aloud, as `<segment>:<move>`; its chip marks it. */
   spokenMarker?: string | null;
+  /** The places of the sentence being read aloud. */
+  spokenRanges?: readonly SpokenRange[];
 }) {
   const { t, i18n } = useTranslation();
   const [spokenSegment, spokenMove] = spokenMarker?.split(":").map(Number) ?? [];
+  const spokenAt = (index: number) => spokenRanges.find((range) => range.segment === index);
   /** How `game` is opened at `fen`. */
   const opening = (game: PersonalAnswerGame, fen: string) =>
     games && {
@@ -182,6 +194,7 @@ export function CoachSegments({
                 key={index}
                 text={segment.text}
                 structure={segmentStructure(segments, index)}
+                spoken={spokenAt(index)?.text}
               />
             );
           case "line": {
@@ -211,7 +224,15 @@ export function CoachSegments({
           case "game":
           case "puzzle":
           case "repertoire":
-            return renderLink(segment, index);
+            return (
+              <span
+                key={index}
+                className={spokenAt(index) ? classes.spokenText : undefined}
+                data-spoken={Boolean(spokenAt(index)) || undefined}
+              >
+                {renderLink(segment, index)}
+              </span>
+            );
           case "gameMove": {
             const game = segment.game ?? games?.asked ?? null;
             const onGoTo = game === null || games?.shows(game) ? moveTarget?.(segment) : undefined;
@@ -219,6 +240,7 @@ export function CoachSegments({
               <CoachGameMoveButton
                 key={index}
                 move={segment}
+                spoken={Boolean(spokenAt(index))}
                 orientation={onGoTo || !game ? orientation : game.orientation}
                 onGoTo={onGoTo}
                 openGame={game ? opening(game, segment.fen) : undefined}

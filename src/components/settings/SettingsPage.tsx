@@ -114,7 +114,11 @@ import BoardSettingsPreview from "./BoardSettingsPreview";
 import { CoachConnections } from "./coach/CoachConnections";
 import { CoachEngineSelect } from "./coach/CoachEngineSelect";
 import { CoachModelSetting } from "./coach/CoachModelSetting";
-import { CoachReadAloudSelect, CoachVoiceDownloads } from "./coach/CoachVoiceSettings";
+import {
+  CoachReadAloudSelect,
+  CoachVoiceDownloads,
+  CoachVoiceSelect,
+} from "./coach/CoachVoiceSettings";
 import KeybindInput from "./KeybindInput";
 import BoardBorderColorInput from "./BoardBorderColorInput";
 import LastMoveHighlightColorInput from "./LastMoveHighlightColorInput";
@@ -667,6 +671,7 @@ export default function Page() {
       "coach-model": () => <CoachModelSetting />,
       "coach-engine": () => <CoachEngineSelect />,
       "coach-read-aloud": () => <CoachReadAloudSelect />,
+      "coach-voice": () => <CoachVoiceSelect />,
       "coach-voice-speed": () => (
         <PercentagePreferenceSlider
           atom={coachVoiceSpeedAtom}

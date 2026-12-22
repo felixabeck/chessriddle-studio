@@ -37,6 +37,8 @@ const helperSchema = z.object({
 const voiceSchema = z.object({
     kind: z.literal("voice"),
     language: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/),
+    /** Left out where the source does not say. */
+    gender: z.enum(["male", "female"]).optional(),
     name: z.string().min(1).max(100),
     credit,
     ...signed,
@@ -81,25 +83,37 @@ export function helperFor(
     );
 }
 
+/** The voices that read a language (ISO 639-1), whatever their region. */
+export function voicesOf(
+    catalog: readonly SpeechCatalogEntry[],
+    language: string,
+): SpeechVoiceEntry[] {
+    const code = language.split("-")[0].toLowerCase();
+    return catalog.filter(
+        (entry): entry is SpeechVoiceEntry =>
+            entry.kind === "voice" && entry.language.split("-")[0] === code,
+    );
+}
+
 /**
- * The voice for a language (ISO 639-1): where the catalog has a voice per region (English), the
- * one of the UI's region, else the first. `null` when the language has no voice: no other
- * language's voice stands in.
+ * The voice for a language (ISO 639-1): the one the player chose, else a man's voice where there
+ * is one (Felix, 2026-12-22), of the UI's region if possible. `null` when the language has no
+ * voice: no other language's voice stands in.
  */
 export function voiceFor(
     catalog: readonly SpeechCatalogEntry[],
     language: string,
     uiLanguage: string,
+    chosen?: string,
 ): SpeechVoiceEntry | null {
-    const code = language.split("-")[0].toLowerCase();
-    const voices = catalog.filter(
-        (entry): entry is SpeechVoiceEntry =>
-            entry.kind === "voice" && entry.language.split("-")[0] === code,
-    );
+    const voices = voicesOf(catalog, language);
     const region = uiLanguage.split("-")[1];
+    const men = voices.filter((voice) => voice.gender === "male");
+    const preferred = men.length > 0 ? men : voices;
     return (
-        voices.find((voice) => region && voice.language === `${code}-${region}`) ??
-        voices[0] ??
+        voices.find((voice) => voice.id === chosen) ??
+        preferred.find((voice) => region && voice.language.endsWith(`-${region}`)) ??
+        preferred[0] ??
         null
     );
 }

@@ -207,6 +207,75 @@ describe("answerSpeechChunks", () => {
         ]);
     });
 
+    describe("the place of each chunk", () => {
+        /** The answer's text each chunk marks; a link or move by its segment. */
+        const places = (segments: PersonalSegment[], language: "en" | "de" = "en") =>
+            answerSpeechChunks(
+                segments,
+                START,
+                words(language),
+                () => "your game. Against Anna",
+                { changes: true, proposal: false },
+                rootHalfMoves,
+            ).map(({ source }) =>
+                source.map(({ segment, text }) => {
+                    const written = segments[segment];
+                    return written.type === "text" && text
+                        ? written.text.slice(text.start, text.end)
+                        : segment;
+                }),
+            );
+
+        it("is the sentence as written, whatever the voice makes of it", () => {
+            const text =
+                "# Your *time*\nAfter 30. Rc2 you had 2:28. **It was −9.18 → −7.19. Bad!** Why?\n\n- See [this](https://a.b/c). 1. e4 is best.";
+            expect(places([{ type: "text", text }])).toEqual([
+                ["Your *time*"],
+                ["After 30. Rc2 you had 2:28."],
+                ["**It was −9.18 → −7.19."],
+                ["Bad!**"],
+                ["Why?"],
+                ["See [this](https://a.b/c)."],
+                ["1. e4 is best."],
+                [],
+            ]);
+        });
+
+        it("runs over links and moves, and leaves a line to its own mark", () => {
+            const segments: PersonalSegment[] = [
+                { type: "text", text: "First. Then " },
+                { type: "gameMove", halfMoves: 59, san: "Rc2", startFen: null, fen: START },
+                { type: "text", text: " won. Or " },
+                {
+                    type: "line",
+                    san: ["Nxf3"],
+                    uci: ["g1f3"],
+                    startFen: MOVE_31,
+                },
+                { type: "text", text: "\nSee " },
+                { type: "game", game: {} as Extract<PersonalSegment, { type: "game" }>["game"] },
+                { type: "text", text: " now." },
+            ];
+            expect(places(segments)).toEqual([
+                ["First."],
+                ["Then ", 1, " won."],
+                ["Or"],
+                [],
+                // The link's own words hold two sentences: both are at the link.
+                ["See ", 5],
+                [5, " now."],
+                [],
+            ]);
+        });
+
+        it("covers every part of a sentence too long for one chunk", () => {
+            const long = Array.from({ length: 120 }, (_, index) => `word${index}`).join(" ");
+            const found = places([{ type: "text", text: long }]).slice(0, -1);
+            expect(found.length).toBeGreaterThan(1);
+            expect(found.flat().join(" ")).toBe(long);
+        });
+    });
+
     it("splits a long sentence so no chunk is long", () => {
         const long = Array.from({ length: 120 }, (_, index) => `word${index}`).join(" ");
         const chunks = answerSpeechChunks(

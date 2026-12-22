@@ -14,6 +14,7 @@ mod session;
 #[allow(dead_code)]
 pub(crate) mod protocol;
 pub(crate) mod store;
+mod tempo;
 
 use crate::error::Error;
 use crate::infra::path_authority::{
@@ -244,7 +245,7 @@ pub struct SpeechPlayJob {
     pub helper_version: String,
     pub voice: SpeechArtefact,
     pub chunks: Vec<playback::SpeechChunk>,
-    /// 1.0 is the voice's own rate, 0.5 to 2.0.
+    /// 1.0 is the voice's own rate, 0.5 to 3.0.
     pub speed: f32,
     /// 0.0 to 1.0.
     pub volume: f32,
@@ -269,14 +270,49 @@ impl playback::Synthesizer for HelperSynthesizer {
                 + '_,
         >,
     > {
-        Box::pin(self.supervisor.synthesize(
-            self.launch.clone(),
-            self.voice.clone(),
-            text,
-            speed,
-            cancelled,
-        ))
+        Box::pin(at_speed(speed, move |voice_speed| {
+            self.supervisor.synthesize(
+                self.launch.clone(),
+                self.voice.clone(),
+                text,
+                voice_speed,
+                cancelled,
+            )
+        }))
     }
+}
+
+/// What `synthesize` says, at `speed`. The voice only slows down by itself: what is faster is said
+/// at the voice's own rate and shortened here (`tempo`).
+async fn at_speed<F>(
+    speed: f32,
+    synthesize: impl FnOnce(f32) -> F,
+) -> Result<helper::Speech, helper::HelperFailure>
+where
+    F: std::future::Future<Output = Result<helper::Speech, helper::HelperFailure>>,
+{
+    let speech = synthesize(speed.min(1.0)).await?;
+    if speed <= 1.0 {
+        return Ok(speech);
+    }
+    let helper::Speech {
+        sample_rate,
+        samples,
+    } = speech;
+    let samples = crate::infra::blocking::BLOCKING_GATEWAY
+        .spawn(move || Ok::<_, Error>(tempo::shorten(samples, sample_rate, speed)))
+        .await
+        .map_err(|error| match error {
+            Error::Cancellation => helper::HelperFailure::ShutDown,
+            error => helper::HelperFailure::Failed {
+                code: protocol::ErrorCode::SynthesisFailed,
+                message: format!("shortening failed: {}", error.diagnostic()),
+            },
+        })?;
+    Ok(helper::Speech {
+        sample_rate,
+        samples,
+    })
 }
 
 /// Starts reading `job` aloud, ending any reading that runs; progress and the end arrive as
@@ -354,15 +390,17 @@ pub async fn speech_play(
     Ok(())
 }
 
-/// Pauses, resumes, stops or skips the reading `job_id`; false when it is not the one running.
+/// Pauses, resumes, stops, skips or changes the speed of the reading `job_id`; false when it is
+/// not the one running.
 #[tauri::command]
 #[specta::specta]
 pub fn speech_playback_control(
     job_id: String,
     control: playback::PlaybackControl,
     state: tauri::State<'_, crate::AppState>,
-) -> bool {
-    state.speech.playback.control(&job_id, control)
+) -> Result<bool, Error> {
+    playback::validate_control(control)?;
+    Ok(state.speech.playback.control(&job_id, control))
 }
 
 /// The recognizer's files inside its installed tree; `None` when it is not installed.
@@ -537,6 +575,25 @@ pub fn speech_detect_language(text: String) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_voice_is_asked_for_its_own_rate_at_most_and_the_rest_is_shortened() {
+        for (speed, asked, samples) in [(0.5, 0.5, 9_000), (1.0, 1.0, 9_000), (3.0, 1.0, 3_000)] {
+            let speech = at_speed(speed, |voice_speed| async move {
+                assert_eq!(voice_speed, asked);
+                Ok(helper::Speech {
+                    sample_rate: 22_050,
+                    samples: vec![0.1; 9_000],
+                })
+            })
+            .await
+            .unwrap();
+            assert_eq!(speech.samples.len(), samples, "{speed}");
+            assert_eq!(speech.sample_rate, 22_050);
+        }
+        let failed = at_speed(3.0, |_| async { Err(helper::HelperFailure::TimedOut) }).await;
+        assert!(matches!(failed, Err(helper::HelperFailure::TimedOut)));
+    }
 
     const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { warn } from "@/platform/native";
 import { tauriSubscriptions } from "@/platform/tauri";
-import { coachReadAloudAtom } from "@/state/atoms";
+import { coachReadAloudAtom, coachVoiceSpeedAtom } from "@/state/atoms";
 import type { PersonalMessage } from "@/state/personalCoach";
 import {
     applyPlaybackEvent,
@@ -11,6 +11,7 @@ import {
     readAnswer,
     shouldReadAloud,
     stopReading,
+    syncReadingSpeed,
     voiceQuestionIdsAtom,
 } from "./coachReading";
 
@@ -27,7 +28,7 @@ export function questionBefore(
 
 /**
  * The Coach's reading while its panel is shown: playback events reach the current job, Esc stops
- * it, closing the Coach or changing the conversation stops it, and an answer that completes while
+ * it, a new voice speed applies to it at once, closing the Coach or changing the conversation stops it, and an answer that completes while
  * the panel is shown is read by itself when "Read answers aloud" says so.
  */
 export function useCoachReading(conversationId: string, messages: readonly PersonalMessage[]) {
@@ -64,6 +65,12 @@ export function useCoachReading(conversationId: string, messages: readonly Perso
         return () => window.removeEventListener("keydown", onKey);
     }, [reading, store]);
 
+    const speed = useAtomValue(coachVoiceSpeedAtom);
+    const status = reading?.status;
+    useEffect(() => {
+        if (status) syncReadingSpeed(store);
+    }, [speed, status, store]);
+
     // Another conversation: what was read belongs to the one left.
     useEffect(() => () => stopReading(store), [conversationId, store]);
 
@@ -91,6 +98,7 @@ export function useCoachReading(conversationId: string, messages: readonly Perso
                 message,
                 question?.role === "user" ? question.text : null,
                 i18n.language,
+                true,
             );
         });
     }, [messages, store, i18n.language]);

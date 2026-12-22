@@ -10,8 +10,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Coach
 
-- The Coach can read its answers aloud. Click the speaker under an answer to hear it; you can pause, skip to the next paragraph or stop. The first time, Studio offers the speech program and a voice for the answer's language to download. Voices are there for German, English, Spanish, French, Italian, Dutch, Norwegian, Polish, Portuguese, Russian, Turkish, Ukrainian and Chinese.
-- Moves, evaluations and clock times are spoken in words, and the move being read is underlined in its line.
+- The Coach can read its answers aloud. Click the speaker under an answer to hear it. While it reads, a bar above the question field lets you pause, skip to the next paragraph, change the speed from 0.5× to 3× and stop. The first time, Studio offers the speech program and a voice for the answer's language to download. Voices are there for German, English, Spanish, French, Italian, Dutch, Norwegian, Polish, Portuguese, Russian, Turkish, Ukrainian and Chinese.
+- The sentence being read is highlighted, and the chat scrolls along until you scroll away yourself. Moves, evaluations and clock times are spoken in words, and the move being read is underlined in its line.
+- For English you can choose between six voices, four male and two female, in the bar or under "Coach voice" in the Coach settings. A male voice reads by default where there is one.
 - You can ask the Coach by voice. Click the microphone beside the question field, speak, and click it again or press Enter. Studio writes your question into the field, where you can still change it before you send it.
 - Both run on your computer: neither the answer nor your voice is sent anywhere to be read or written down, and recordings are not kept.
 - In the settings under Coach you choose when answers are read aloud by themselves: never, when you asked by voice, or always. The Coach's voice has its own speed there.

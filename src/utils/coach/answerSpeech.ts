@@ -6,7 +6,8 @@ import { sanToWords, speechLocale, speechVocabulary, type Vocabulary } from "@/u
  * How a completed Coach answer is spoken (coach voice, O7): its segments become chunks of plain
  * text for the voice, so figurines, chips and marks never reach it as glyphs. A line's every move
  * is a chunk of its own with a marker (`<segment>:<move>`), so the chip can mark the move being
- * read. Numbers stay digits: the voice's own text rules read them in its language.
+ * read. Numbers stay digits: the voice's own text rules read them in its language. Every chunk of
+ * prose knows the places of the answer it says, so the answer can mark the sentence being read.
  */
 
 /** The words a voice needs beyond the numbers, in the answer's language. */
@@ -234,6 +235,82 @@ function sentences(text: string): string[] {
 const HEADING = /^#{1,3} (.*)$/;
 const BULLET = /^\s*[-*•] (.*)$/;
 
+/** A place of an answer: part of a text segment, or a whole link or move (`text` is `null`). */
+export type SpokenRange = { segment: number; text: { start: number; end: number } | null };
+
+/** A chunk and the places of the answer it says; none for a line's move and for the extras. */
+export type AnswerSpeechChunk = SpeechChunk & { source: readonly SpokenRange[] };
+
+/** A stretch of a line as written: from `segment`, at `offset` of its text or a whole link. */
+type LinePiece = { segment: number; text: string; offset: number | null };
+
+/** Spoken text without what differs between a passage and its beginning: spaces and marks. */
+const comparable = (spoken: string) => spoken.replace(/[\s*`]+/g, "");
+
+/**
+ * Where each of a line's spoken `parts` ends in the line as `written`. The spoken text is another
+ * one (moves and numbers become words), so an end is the space up to which the line reads as the
+ * parts so far. `null` where there is none: such a part shares its place with the next.
+ */
+function partEnds(
+    written: string,
+    parts: readonly string[],
+    words: AnswerSpeechWords,
+): (number | null)[] {
+    const ends: (number | null)[] = parts.map(() => null);
+    let spoken = "";
+    const targets = parts.map((part) => (spoken += comparable(part)));
+    let at = 0;
+    for (const { index } of written.matchAll(/\s+/g)) {
+        if (at >= parts.length - 1) break;
+        const beginning = comparable(speakableProse(written.slice(0, index), words));
+        while (at < parts.length - 1 && beginning.length > targets[at].length) at += 1;
+        if (at < parts.length - 1 && beginning === targets[at]) {
+            ends[at] = index;
+            at += 1;
+        }
+    }
+    ends[parts.length - 1] = written.length;
+    return ends;
+}
+
+/** The places of the answer that `written.slice(start, end)` of a line made of `pieces` shows. */
+function rangesOf(pieces: readonly LinePiece[], start: number, end: number): SpokenRange[] {
+    const ranges: SpokenRange[] = [];
+    let at = 0;
+    for (const { segment, text, offset } of pieces) {
+        const from = Math.max(start - at, 0);
+        const to = Math.min(end - at, text.length);
+        if (from < to) {
+            ranges.push({
+                segment,
+                text: offset === null ? null : { start: offset + from, end: offset + to },
+            });
+        }
+        at += text.length;
+    }
+    return ranges;
+}
+
+/** The places each of a line's spoken `parts` stands at. */
+function partSources(
+    pieces: readonly LinePiece[],
+    parts: readonly string[],
+    words: AnswerSpeechWords,
+): SpokenRange[][] {
+    const written = pieces.map((piece) => piece.text).join("");
+    const ends = partEnds(written, parts, words);
+    let start = 0;
+    return ends.map((end, index) => {
+        const until = end ?? ends.slice(index).find((later) => later !== null) ?? written.length;
+        const shown = written.slice(start, until);
+        const from = start + (shown.length - shown.trimStart().length);
+        const ranges = rangesOf(pieces, from, start + shown.trimEnd().length);
+        if (end !== null) start = end;
+        return ranges;
+    });
+}
+
 /** What an answer has besides its segments, read as one sentence each. */
 export type AnswerExtras = { changes: boolean; proposal: boolean };
 
@@ -251,27 +328,35 @@ export function answerSpeechChunks(
     ) => string,
     extras: AnswerExtras,
     halfMovesAt: (fen: string) => number,
-): SpeechChunk[] {
-    const chunks: SpeechChunk[] = [];
+): AnswerSpeechChunk[] {
+    const chunks: AnswerSpeechChunk[] = [];
     let paragraph = 0;
     let paragraphUsed = false;
-    let buffer = "";
+    let line: LinePiece[] = [];
 
-    const push = (text: string, pauseAfterMs: number, marker?: string) => {
+    const push = (
+        text: string,
+        pauseAfterMs: number,
+        { marker = null, source = [] }: { marker?: string | null; source?: SpokenRange[] } = {},
+    ) => {
         if (!text.trim()) return;
-        chunks.push({ text: text.trim(), pauseAfterMs, paragraph, marker: marker ?? null });
+        chunks.push({ text: text.trim(), pauseAfterMs, paragraph, marker, source });
         paragraphUsed = true;
     };
     const newParagraph = () => {
         if (paragraphUsed) paragraph += 1;
         paragraphUsed = false;
     };
-    /** Speaks what the buffer holds; `pause` follows its last sentence. */
+    /** Speaks the line so far; `pause` follows its last sentence. */
     const flush = (pause: number) => {
-        const parts = sentences(speakableProse(buffer, words));
-        buffer = "";
+        const pieces = line;
+        line = [];
+        const parts = sentences(speakableProse(pieces.map((piece) => piece.text).join(""), words));
+        const sources = partSources(pieces, parts, words);
         parts.forEach((part, index) =>
-            push(part, index === parts.length - 1 ? pause : SPEECH_PAUSES.sentence),
+            push(part, index === parts.length - 1 ? pause : SPEECH_PAUSES.sentence, {
+                source: sources[index],
+            }),
         );
     };
 
@@ -284,9 +369,19 @@ export function answerSpeechChunks(
                 const startsLine =
                     segmentIndex === 0 ||
                     (previous?.type === "text" && previous.text.endsWith("\n"));
-                segment.text.split("\n").forEach((line, lineIndex) => {
+                let lineOffset = 0;
+                segment.text.split("\n").forEach((written, lineIndex) => {
+                    const offset = lineOffset;
+                    lineOffset += written.length + 1;
+                    /** The end of the line from `text` on, without the mark before it. */
+                    const take = (text: string) =>
+                        line.push({
+                            segment: segmentIndex,
+                            text,
+                            offset: offset + written.length - text.length,
+                        });
                     if (lineIndex > 0) {
-                        if (line.trim() === "") {
+                        if (written.trim() === "") {
                             flush(SPEECH_PAUSES.paragraph);
                             newParagraph();
                             return;
@@ -294,20 +389,20 @@ export function answerSpeechChunks(
                         flush(SPEECH_PAUSES.sentence);
                     }
                     const lineStart = lineIndex > 0 || startsLine;
-                    const heading = lineStart ? HEADING.exec(line) : null;
+                    const heading = lineStart ? HEADING.exec(written) : null;
                     if (heading) {
                         newParagraph();
-                        buffer = heading[1];
+                        take(heading[1]);
                         flush(SPEECH_PAUSES.heading);
                         return;
                     }
-                    const bullet = lineStart ? BULLET.exec(line) : null;
+                    const bullet = lineStart ? BULLET.exec(written) : null;
                     if (bullet) {
-                        buffer = bullet[1];
+                        take(bullet[1]);
                         flush(SPEECH_PAUSES.bullet);
                         return;
                     }
-                    buffer += line;
+                    take(written);
                 });
                 break;
             }
@@ -328,7 +423,7 @@ export function answerSpeechChunks(
                         index === segment.san.length - 1
                             ? SPEECH_PAUSES.lineEnd
                             : SPEECH_PAUSES.move,
-                        `${segmentIndex}:${index}`,
+                        { marker: `${segmentIndex}:${index}` },
                     );
                 });
                 newParagraph();
@@ -336,13 +431,21 @@ export function answerSpeechChunks(
             }
             case "gameMove": {
                 const white = segment.halfMoves % 2 === 1;
-                buffer += ` ${numberedMove(String(Math.ceil(segment.halfMoves / 2)), white ? "." : "...", segment.san, words)} `;
+                line.push({
+                    segment: segmentIndex,
+                    text: ` ${numberedMove(String(Math.ceil(segment.halfMoves / 2)), white ? "." : "...", segment.san, words)} `,
+                    offset: null,
+                });
                 break;
             }
             case "game":
             case "puzzle":
             case "repertoire":
-                buffer += ` ${linkLabel(segment)} `;
+                line.push({
+                    segment: segmentIndex,
+                    text: ` ${linkLabel(segment)} `,
+                    offset: null,
+                });
                 break;
         }
     });

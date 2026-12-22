@@ -294,7 +294,7 @@ The "Maia" entries in `src/catalogs/engines.json` are our own build of the Maia 
 `src/catalogs/speech.json` lists what the Coach's voice downloads: the speech helper
 (`engines/speech`, GPL-3.0, one archive per system), the Whisper recognizer and one Piper voice per
 language. `engines/speech/catalog/sources.tsv` pins every voice and the recognizer to a sherpa-onnx
-release archive by SHA-256 and names its credit. A voice is listed only when its dataset licence
+release archive by SHA-256 and names its credit and, where the source says so, whether it is a man's or a woman's voice. A voice is listed only when its dataset licence
 allows redistribution (CC0, public domain, CC BY); the voice's `MODEL_CARD` names the licence and
 ships inside its archive. A voice whose `.onnx.json` says `"phoneme_type": "text"` (the
 multi-speaker Ukrainian one) cannot be read by this sherpa-onnx; Ukrainian uses Lada instead.
@@ -323,6 +323,8 @@ to 6.
 4. **Host** as a data release, never an app release: `bash engines/speech/catalog/catalog.sh
    publish "$D" data-speech-<version>` (prerelease, `--latest=false`, every sha256 in the notes).
    Check that the latest release is still the app release.
+   To add voices only, pack just them into an empty `"$D"` (`catalog.sh pack "$D" - <id>…`) and publish
+   them under the next tag; step 5 keeps every other entry's download as it is.
 5. **Catalog**: `bash engines/speech/catalog/catalog.sh sign "$D" data-speech-<version>` writes
    `speech.json`, signs every entry (URL and sha256) and the document with the fork key.
 6. **Check**: `bash engines/speech/catalog/catalog.sh verify` downloads every entry again and

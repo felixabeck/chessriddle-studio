@@ -540,6 +540,11 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
           messageId: "a1",
           status: "playing",
           marker: "1:1",
+          chunk: 0,
+          sources: [],
+          speed: 1,
+          voice: null,
+          byItself: false,
         });
       });
       expect(spoken()).toEqual(["3.d4"]);
@@ -552,6 +557,11 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
           messageId: "other",
           status: "playing",
           marker: "1:1",
+          chunk: 0,
+          sources: [],
+          speed: 1,
+          voice: null,
+          byItself: false,
         });
       });
       expect(spoken()).toEqual([]);

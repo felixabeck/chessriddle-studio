@@ -18530,10 +18530,12 @@ async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDire
       `const answer = document.querySelector('[data-testid="personal-coach-answer"]');
        return answer && {
          start: Boolean(answer.querySelector('[data-testid="coach-read-aloud-start"]')),
-         stop: Boolean(answer.querySelector('[data-testid="coach-read-aloud-stop"]')),
-         spoken: [...answer.querySelectorAll('[data-spoken]')].map((mark) => mark.textContent),
+         // The controls are in the bar above the composer while it reads.
+         stop: Boolean(document.querySelector('[data-testid="coach-reading-bar"] [data-testid="coach-read-aloud-stop"]')),
+         sentence: [...answer.querySelectorAll('[data-spoken]')].filter((mark) => !mark.closest('[data-testid="coach-line"]')).map((mark) => mark.textContent).join(""),
+         spoken: [...answer.querySelectorAll('[data-testid="coach-line"] [data-spoken]')].map((mark) => mark.textContent),
          // The mark is drawn by the wrapper, so it runs under the move's button too.
-         underline: [...answer.querySelectorAll('[data-spoken]')].map((mark) => getComputedStyle(mark).boxShadow),
+         underline: [...answer.querySelectorAll('[data-testid="coach-line"] [data-spoken]')].map((mark) => getComputedStyle(mark).boxShadow),
          problem: answer.querySelector('[data-testid^="coach-read-aloud-"][data-testid$="failed"], [data-testid="coach-read-aloud-no-voice"], [data-testid="coach-read-aloud-no-helper"]')?.textContent ?? null,
          cards: [...answer.querySelectorAll('[data-speech-entry]')].map((card) => card.dataset.speechEntry),
        };`,
@@ -18683,9 +18685,59 @@ async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDire
         },
         { timeoutMs: 120_000, everyMs: 250 },
       );
-      if (ended.spoken.length > 0) throw new Error(`a move stays marked: ${ended.spoken}`);
+      if (ended.spoken.length > 0 || ended.sentence)
+        throw new Error(`the text stays marked: ${ended.spoken} ${ended.sentence}`);
       return true;
     });
+
+    await assertion(
+      "CV4b the sentence being read is marked, and 3x picked in the bar is heard at once",
+      async () => {
+        if (!reading) throw new Error("CV3 failed");
+        const press = async (label, selector) => {
+          const at = await reachableStableCoordinates(session, label, selector);
+          await clickAt(session, at.x, at.y);
+        };
+        /** Reads the whole answer; returns the milliseconds from its first mark to its end. */
+        const readThrough = async (whileReading) => {
+          await press(
+            "the speaker",
+            `document.querySelector('[data-testid="coach-read-aloud-start"]')`,
+          );
+          await waitFor(
+            "the first sentence's mark",
+            async () => (await readAloudState())?.sentence.startsWith("Nach 1.e4 e5"),
+            { timeoutMs: 60_000, everyMs: 50 },
+          );
+          const from = Date.now();
+          await whileReading?.();
+          await waitFor("the end", async () => !(await readAloudState())?.stop, {
+            timeoutMs: 120_000,
+            everyMs: 50,
+          });
+          return Date.now() - from;
+        };
+        const normal = await readThrough(() => screenshot("coach-voice-sentence"));
+        await readThrough(async () => {
+          await press(
+            "the speed",
+            `document.querySelector('[data-testid="coach-reading-bar"] input')`,
+          );
+          await press(
+            "3x",
+            `[...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === "3×")`,
+          );
+          await waitFor("the sentence again at the new speed", async () =>
+            Boolean((await readAloudState())?.stop),
+          );
+          await screenshot("coach-voice-speed");
+        });
+        const fast = await readThrough();
+        console.log(`  .. read in ${normal} ms at 1x and ${fast} ms at 3x`);
+        if (fast > normal / 2) throw new Error(`3x took ${fast} ms, 1x ${normal} ms`);
+        return true;
+      },
+    );
 
     const voiceState = () =>
       session.execute(

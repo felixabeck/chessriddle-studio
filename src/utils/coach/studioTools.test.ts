@@ -521,7 +521,7 @@ describe("studio_settings", () => {
         expect(answer.kind === "ok" && answer.text.split("\n")).toEqual(
             expect.arrayContaining([
                 "coachReadAloud: voice (one of never, voice, always)",
-                "coachVoiceSpeed: 100 (a whole number from 50 to 200 in steps of 10)",
+                "coachVoiceSpeed: 100 (a whole number from 50 to 300 in steps of 5)",
             ]),
         );
         expect(set("coachReadAloud", "always")).toEqual({
@@ -533,7 +533,7 @@ describe("studio_settings", () => {
             expect(set("coachReadAloud", value)).toEqual(invalid);
         expect(set("coachVoiceSpeed", "130")).toMatchObject({ kind: "ok" });
         expect(store.get(coachVoiceSpeedAtom)).toBe(130);
-        for (const value of ["40", "210", "125", "1.3"])
+        for (const value of ["40", "305", "123", "1.3"])
             expect(set("coachVoiceSpeed", value)).toEqual(invalid);
     });
 

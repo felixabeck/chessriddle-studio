@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import { AiTranscriptFrame } from "./AiTranscriptFrame";
+import { AiTranscriptFrame, type SpokenReading } from "./AiTranscriptFrame";
 import { MESSAGE_ATTRIBUTE } from "./transcriptPosition";
 
 vi.mock("react-i18next", () => ({
@@ -92,6 +92,7 @@ function render(
   running: boolean,
   lines: string[],
   asked = running ? 1 : undefined,
+  reading: SpokenReading | null = null,
 ) {
   act(() =>
     root.render(
@@ -103,9 +104,14 @@ function render(
             emptyText="empty"
             newestMessageId={newestMessageId}
             asked={asked}
+            reading={reading}
           >
-            {lines.map((line) => (
-              <p key={line} {...{ [MESSAGE_ATTRIBUTE]: line }}>
+            {lines.map((line, index) => (
+              <p
+                key={line}
+                {...{ [MESSAGE_ATTRIBUTE]: line }}
+                data-spoken={reading?.chunk === index || undefined}
+              >
                 {line}
               </p>
             ))}
@@ -256,6 +262,105 @@ describe("sticking to the end", () => {
       innerScrolls += 1;
       if (measured(this) && typeof options === "object")
         viewTop = Math.min(options.top ?? viewTop, content - viewHeight);
+    });
+  });
+
+  describe("while an answer is read aloud", () => {
+    // Ten sentences of 60 px: the view shows 200 of 600.
+    const sentences = Array.from({ length: 10 }, (_, index) => `sentence ${index}`);
+
+    beforeEach(() => {
+      stub("getBoundingClientRect", function (this: Element) {
+        const index = sentences.indexOf(this.textContent ?? "");
+        if (index < 0 || this.tagName !== "P")
+          return DOMRect.fromRect({ width: 100, height: viewHeight });
+        return DOMRect.fromRect({ y: index * 60 - viewTop, width: 100, height: 60 });
+      });
+    });
+
+    const read = (chunk: number | null, { jobId = "job", byItself = false } = {}) =>
+      render("a1", false, sentences, undefined, { jobId, chunk, byItself });
+
+    test("the sentence being spoken is brought into view and stays while it shows", () => {
+      render("a1", false, sentences);
+      expect(viewTop).toBe(400);
+      read(0);
+      // Its upper edge a quarter below the view's, as far as there is something above it.
+      expect(viewTop).toBeLessThanOrEqual(0);
+      viewTop = 0;
+      read(1);
+      expect(viewTop).toBe(0);
+      // Its lower edge would lie under the floating buttons.
+      read(3);
+      expect(viewTop).toBe(130);
+      // Growing content no longer pulls the transcript to its end.
+      contentGrows(700);
+      expect(viewTop).toBe(130);
+    });
+
+    test("a reader who scrolls it out of view is left alone until the voice is there again", () => {
+      render("a1", false, sentences);
+      read(5);
+      expect(viewTop).toBe(250);
+      readerScrolls(0);
+      read(6);
+      expect(viewTop).toBe(0);
+      act(() => latest()?.click());
+      expect(viewTop).toBe(400);
+      read(7);
+      readerScrolls(380);
+      read(9);
+      expect(viewTop).toBe(490);
+    });
+
+    test("a reading that began by itself goes along for a reader at the end", () => {
+      render("a1", false, sentences);
+      read(5, { byItself: true });
+      expect(viewTop).toBe(250);
+    });
+
+    test("a reader back at the end before the first sentence is taken along", () => {
+      render("a1", false, sentences);
+      readerScrolls(100);
+      read(null, { byItself: true });
+      act(() => latest()?.click());
+      read(0, { byItself: true });
+      expect(viewTop).toBeLessThanOrEqual(0);
+    });
+
+    test("a reader who comes back to the end and leaves again before the first sentence stays put", () => {
+      render("a1", false, sentences);
+      readerScrolls(100);
+      read(null, { byItself: true });
+      act(() => latest()?.click());
+      readerScrolls(150);
+      read(0, { byItself: true });
+      expect(viewTop).toBe(150);
+    });
+
+    test("a reading that began by itself moves nobody who had scrolled up", () => {
+      render("a1", false, sentences);
+      readerScrolls(100);
+      read(8, { byItself: true });
+      expect(viewTop).toBe(100);
+      // Also when the voice comes to where the reader is: sentence 4 shows, half under the buttons.
+      read(4, { byItself: true });
+      readerScrolls(110);
+      read(3, { byItself: true });
+      read(4, { byItself: true });
+      expect(viewTop).toBe(110);
+      // Back at the end the reader follows the answer again, and so the voice.
+      read(1, { byItself: true });
+      act(() => latest()?.click());
+      expect(viewTop).toBe(400);
+      // The browser reports the button's own scrolling a frame later: nobody moved then.
+      readerScrolls(400);
+      read(0, { byItself: true });
+      read(1, { byItself: true });
+      expect(viewTop).toBeLessThanOrEqual(10);
+      // The same answer, read on the player's click, does.
+      read(8, { jobId: "clicked" });
+      expect(viewTop).toBe(400);
     });
   });
 

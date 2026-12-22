@@ -2813,10 +2813,16 @@ async speechPlay(job: SpeechPlayJob) : Promise<Result<null, ErrorPayload>> {
 }
 },
 /**
- * Pauses, resumes, stops or skips the reading `job_id`; false when it is not the one running.
+ * Pauses, resumes, stops, skips or changes the speed of the reading `job_id`; false when it is
+ * not the one running.
  */
-async speechPlaybackControl(jobId: string, control: PlaybackControl) : Promise<boolean> {
-    return await TAURI_INVOKE("speech_playback_control", { jobId, control });
+async speechPlaybackControl(jobId: string, control: PlaybackControl) : Promise<Result<boolean, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("speech_playback_control", { jobId, control }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 },
 /**
  * The language of `text` as a two-letter code, when it can be told reliably.
@@ -6099,7 +6105,11 @@ export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; carriesPictures:
 export type PgnFileDragPosition = { window: DropWindow; x: number; y: number }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
-export type PlaybackControl = "pause" | "resume" | "stop" | "skipParagraph"
+export type PlaybackControl = "pause" | "resume" | "stop" | "skipParagraph" | 
+/**
+ * Reads on at this speed, from the start of the chunk being spoken.
+ */
+{ setSpeed: number }
 export type PlaybackEndReason = "finished" | "stopped" | "replaced" | "failed"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
 export type PlayerConfig = { type: "human"; name: string } | { type: "engine"; name: string; engineId: string; handle: EngineHandle; options?: EngineOption[]; go: GoMode | null }
@@ -7042,7 +7052,7 @@ export type SpeechPlayJob = { jobId: string; helper: SpeechArtefact;
  */
 helperVersion: string; voice: SpeechArtefact; chunks: SpeechChunk[]; 
 /**
- * 1.0 is the voice's own rate, 0.5 to 2.0.
+ * 1.0 is the voice's own rate, 0.5 to 3.0.
  */
 speed: number; 
 /**

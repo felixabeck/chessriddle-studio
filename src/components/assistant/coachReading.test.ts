@@ -31,7 +31,7 @@ vi.mock("@/utils/coach/speechCatalog", async (importOriginal) => ({
     getSpeechCatalog: mocks.getSpeechCatalog,
 }));
 
-const { coachVoiceSpeedAtom, soundVolumeAtom } = await import("@/state/atoms");
+const { coachVoicesAtom, coachVoiceSpeedAtom, soundVolumeAtom } = await import("@/state/atoms");
 const reading = await import("./coachReading");
 const {
     applyPlaybackEvent,
@@ -39,7 +39,9 @@ const {
     coachReadingProblemAtom,
     readAnswer,
     shouldReadAloud,
+    spokenRanges,
     stopReading,
+    syncReadingSpeed,
 } = reading;
 
 const signed = { size: 1, downloadLink: "https://example.com/a.tar.gz", signature: "sig" };
@@ -61,6 +63,7 @@ const GERMAN: SpeechCatalogEntry = {
     kind: "voice",
     id: "voice-de-thorsten",
     language: "de",
+    gender: "male",
     name: "Thorsten",
     credit,
     sha256: "b".repeat(64),
@@ -112,6 +115,23 @@ describe("readAnswer", () => {
             jobId: job.jobId,
             messageId: GERMAN_ANSWER.id,
             status: "preparing",
+        });
+    });
+
+    test("the voice the player chose for the language reads", async () => {
+        const other = { ...GERMAN, id: "voice-de-other", gender: "female" } as SpeechCatalogEntry;
+        mocks.getSpeechCatalog.mockResolvedValue([HELPER, GERMAN, other]);
+        mocks.speechInstalled.mockResolvedValue([HELPER, GERMAN, other]);
+        vi.resetModules();
+        const fresh = await import("./coachReading");
+        store.set(coachVoicesAtom, { en: "voice-en", de: other.id });
+        await fresh.readAnswer(store, GERMAN_ANSWER, null, "en-US");
+        // A module of its own reads its own atoms: the choice is read from the shared storage.
+        expect(mocks.speechPlay.mock.calls[0][0].voice.id).toBe(other.id);
+        expect(store.get(fresh.coachReadingAtom)?.voice).toMatchObject({
+            language: "de",
+            id: other.id,
+            all: [{ id: GERMAN.id }, { id: other.id }],
         });
     });
 
@@ -265,6 +285,40 @@ describe("playback events and controls", () => {
             [jobId, "resume"],
             [jobId, "skipParagraph"],
         ]);
+    });
+
+    test("the chunk being spoken names its place in the answer", async () => {
+        const jobId = await started();
+        // The places stay in the renderer; the native side reads chunks only.
+        expect(mocks.speechPlay.mock.calls[0][0].chunks[0]).not.toHaveProperty("source");
+        const [segment] = GERMAN_ANSWER.segments!;
+        const shown = () =>
+            spokenRanges(store.get(coachReadingAtom)).map(
+                ({ text }) =>
+                    segment.type === "text" && text && segment.text.slice(text.start, text.end),
+            );
+        expect(shown()).toEqual([]);
+        applyPlaybackEvent(store, { jobId, kind: { type: "chunkStarted", index: 0 } });
+        expect(shown()).toEqual(["Nach 30.Tc2 war die Stellung gewonnen."]);
+        applyPlaybackEvent(store, { jobId, kind: { type: "chunkStarted", index: 1 } });
+        expect(shown()).toEqual(["Bewertung: +1.24"]);
+    });
+
+    test("a new speed goes to the running job once, and waits for the first chunk", async () => {
+        const jobId = await started();
+        store.set(coachVoiceSpeedAtom, 300);
+        syncReadingSpeed(store);
+        expect(mocks.speechPlaybackControl).not.toHaveBeenCalled();
+        applyPlaybackEvent(store, { jobId, kind: { type: "chunkStarted", index: 0 } });
+        syncReadingSpeed(store);
+        syncReadingSpeed(store);
+        expect(mocks.speechPlaybackControl.mock.calls).toEqual([[jobId, { setSpeed: 3 }]]);
+        // Paused it is sent too: resuming sends nothing but the resume.
+        reading.pauseReading(store);
+        store.set(coachVoiceSpeedAtom, 150);
+        syncReadingSpeed(store);
+        expect(mocks.speechPlaybackControl).toHaveBeenLastCalledWith(jobId, { setSpeed: 1.5 });
+        expect(store.get(coachReadingAtom)?.status).toBe("paused");
     });
 
     test("stop ends the current job by its id", async () => {

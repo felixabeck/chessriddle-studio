@@ -36,10 +36,11 @@ const helper = (os: "linux" | "windows" | "macos", protocol = SPEECH_PROTOCOL_VE
     sha256: "a".repeat(64),
     ...signed,
 });
-const voice = (id: string, language: string): Entry => ({
+const voice = (id: string, language: string, gender: "male" | "female" = "female"): Entry => ({
     kind: "voice",
     id,
     language,
+    gender,
     name: id,
     credit,
     sha256: "b".repeat(64),
@@ -68,6 +69,16 @@ describe("choosing from the catalog", () => {
         expect(voiceFor(CATALOG, "en", "de-DE")?.id).toBe("voice-en-us");
         expect(voiceFor(CATALOG, "de", "en-GB")?.id).toBe("voice-de");
         expect(voiceFor(CATALOG, "ja", "en-US")).toBeNull();
+    });
+
+    test("a man reads where there is one, unless the player chose another voice", () => {
+        const catalog = [...CATALOG, voice("voice-en-norman", "en-US", "male")];
+        for (const ui of ["en-US", "en-GB", "de-DE"])
+            expect(voiceFor(catalog, "en", ui)?.id).toBe("voice-en-norman");
+        expect(voiceFor(catalog, "en", "en-US", "voice-en-gb")?.id).toBe("voice-en-gb");
+        // A choice the catalog no longer has, or of another language, counts as none.
+        for (const gone of ["voice-gone", "voice-de"])
+            expect(voiceFor(catalog, "en", "en-US", gone)?.id).toBe("voice-en-norman");
     });
 });
 

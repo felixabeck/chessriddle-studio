@@ -161,6 +161,7 @@ import { savedConversationSaveErrorAtom } from "@/state/savedConversations";
 import { CoachIntroCard } from "@/components/coach/CoachIntroCard";
 import { AssistantPanelHost } from "./AssistantPanelHost";
 import PersonalCoachPanel from "./PersonalCoachPanel";
+import { coachVoiceSpeedAtom } from "@/state/atoms";
 import { coachReadingAtom, voiceQuestionIdsAtom } from "./coachReading";
 import { pendingVoiceQuestionsAtom, voiceInputAtom } from "./coachVoiceInput";
 
@@ -431,6 +432,65 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     expect(store.get(pendingVoiceQuestionsAtom)).toEqual(["And after d4?"]);
   });
 
+  test("while an answer is read a bar above the composer holds the controls, the speed among them", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(personalConversationAtom, {
+      id: "c",
+      messages: [
+        { id: "q1", role: "user", text: "Why?" },
+        {
+          id: "a1",
+          role: "assistant",
+          state: "completed",
+          text: "",
+          segments: [{ type: "text", text: "It wins. It is simple." }],
+        },
+      ],
+    });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+    const bar = () => el.querySelector('[data-testid="coach-reading-bar"]');
+    const reading = {
+      jobId: "job-1",
+      messageId: "a1",
+      status: "playing" as const,
+      marker: null,
+      chunk: 1,
+      sources: [
+        [{ segment: 0, text: { start: 0, end: 8 } }],
+        [{ segment: 0, text: { start: 9, end: 22 } }],
+      ],
+      speed: 1,
+      voice: null,
+      byItself: false,
+    };
+    // The reading of an answer that is not shown here has no bar here.
+    await act(async () => store.set(coachReadingAtom, { ...reading, messageId: "elsewhere" }));
+    expect(bar()).toBeNull();
+    await act(async () => store.set(coachReadingAtom, reading));
+    expect(bar()).not.toBeNull();
+    expect([...el.querySelectorAll("[data-spoken]")].map((mark) => mark.textContent)).toEqual([
+      "It is simple.",
+    ]);
+
+    // jsdom has no scrollIntoView; the open list brings its chosen option into view.
+    Element.prototype.scrollIntoView ??= () => {};
+    mocks.speechPlaybackControl.mockClear();
+    await act(async () => bar()!.querySelector<HTMLElement>("input")!.click());
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((option) => option.textContent)).toEqual(
+      ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3"].map((speed) => `${speed}×`),
+    );
+    await act(async () => options.at(-1)!.click());
+    expect(store.get(coachVoiceSpeedAtom)).toBe(300);
+    expect(mocks.speechPlaybackControl.mock.calls).toEqual([["job-1", { setSpeed: 3 }]]);
+
+    await click(bar()!.querySelector('[data-testid="coach-read-aloud-stop"]'));
+    expect(bar()).toBeNull();
+    expect(el.querySelector("[data-spoken]")).toBeNull();
+  });
+
   test("a new question stops the reading of an answer", async () => {
     mocks.personalTurn.mockReturnValue(new Promise<PersonalTurnUpdate>(() => {}));
     const store = createStore();
@@ -444,6 +504,11 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       messageId: "a0",
       status: "playing",
       marker: null,
+      chunk: null,
+      sources: [],
+      speed: 1,
+      voice: null,
+      byItself: false,
     });
 
     await act(async () => typeDraft(el, "And now?"));

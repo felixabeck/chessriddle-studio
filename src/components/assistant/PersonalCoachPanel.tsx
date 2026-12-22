@@ -42,8 +42,10 @@ import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksPropo
 import { repertoireLinkKey } from "@/components/coach/openRepertoireLink";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
+import type { SpokenRange } from "@/utils/coach/answerSpeech";
 import { CoachReadAloud } from "./CoachReadAloud";
-import { coachReadingAtom, stopReading } from "./coachReading";
+import { CoachReadingBar } from "./CoachReadingBar";
+import { coachReadingAtom, readAnswer, spokenRanges, stopReading } from "./coachReading";
 import { markAskedByVoice } from "./coachVoiceInput";
 import { useCoachVoiceInput } from "./CoachVoiceInput";
 import { questionBefore, useCoachReading } from "./useCoachReading";
@@ -175,12 +177,15 @@ function InsertableAnswerSegments({
   store,
   links,
   spokenMarker,
+  spokenRanges,
 }: {
   segments: readonly PersonalSegment[];
   board: BoardAnswer | undefined;
   store: TreeStore;
   links: AnswerLinks;
   spokenMarker?: string | null;
+  /** The places of the sentence being read aloud. */
+  spokenRanges?: readonly SpokenRange[];
 }) {
   const fen = board?.fen ?? INITIAL_FEN;
   const { orientation, insertTarget } = useCoachLineInsert(store, fen, board?.path ?? NO_PATH);
@@ -195,6 +200,7 @@ function InsertableAnswerSegments({
       moveTarget={moveTarget}
       games={gamesBeside(board, links)}
       spokenMarker={spokenMarker}
+      spokenRanges={spokenRanges}
     />
   );
 }
@@ -210,6 +216,7 @@ function AnswerSegments({
   store,
   links,
   spokenMarker,
+  spokenRanges,
 }: {
   segments: readonly PersonalSegment[];
   board: BoardAnswer | undefined;
@@ -217,6 +224,8 @@ function AnswerSegments({
   links: AnswerLinks;
   /** The line move being read aloud (`<segment>:<move>`), if any. */
   spokenMarker?: string | null;
+  /** The places of the sentence being read aloud. */
+  spokenRanges?: readonly SpokenRange[];
 }) {
   if (store) {
     return (
@@ -226,6 +235,7 @@ function AnswerSegments({
         store={store}
         links={links}
         spokenMarker={spokenMarker}
+        spokenRanges={spokenRanges}
       />
     );
   }
@@ -238,6 +248,7 @@ function AnswerSegments({
       renderLink={links.renderLink}
       games={gamesBeside(board, links)}
       spokenMarker={spokenMarker}
+      spokenRanges={spokenRanges}
     />
   );
 }
@@ -289,7 +300,7 @@ const Answer = memo(function Answer({
   const errorText = message.error ? errors[message.error] : undefined;
   const loadedChanges = message.changes?.status === "loaded" ? message.changes.changes : null;
   const reading = useAtomValue(coachReadingAtom);
-  const spokenMarker = reading?.messageId === message.id ? reading.marker : null;
+  const mine = reading?.messageId === message.id ? reading : null;
 
   return (
     <div data-testid="personal-coach-answer" {...{ [MESSAGE_ATTRIBUTE]: message.id }}>
@@ -300,7 +311,8 @@ const Answer = memo(function Answer({
               board={message.board}
               store={boardStore}
               links={links}
-              spokenMarker={spokenMarker}
+              spokenMarker={mine?.marker}
+              spokenRanges={spokenRanges(mine)}
             />
           )
         : message.text.length > 0 && (
@@ -620,7 +632,7 @@ function PersonalTranscript({
  * (`personalDraftAtom`, `personalAttachmentsAtom`).
  */
 function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachPanelProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
   const navigate = useNavigate();
   const { open: openGame, openLinkedRepertoire, openingKey } = useOpenReviewedGame();
@@ -686,6 +698,15 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
 
   const { messages } = conversation;
   useCoachReading(conversation.id, messages);
+  const coachReading = useAtomValue(coachReadingAtom);
+  const readIndex = messages.findIndex((message) => message.id === coachReading?.messageId);
+  const reading = readIndex < 0 ? null : coachReading;
+  const readAgain = () => {
+    const message = messages[readIndex];
+    if (message?.role !== "assistant") return;
+    const asked = questionBefore(messages, readIndex);
+    void readAnswer(atoms, message, asked?.text ?? null, i18n.language);
+  };
   const attachments = useChatAttachments(personalConversationAtom, personalAttachmentsAtom);
   const questionInput = useRef<HTMLTextAreaElement | null>(null);
   const voice = useCoachVoiceInput({
@@ -969,6 +990,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                 emptyContent={emptyContent}
                 newestMessageId={messages.at(-1)?.id}
                 asked={waiting?.request.asked ?? shownTurn?.asked}
+                reading={reading}
               >
                 <PersonalTranscript
                   conversationId={conversation.id}
@@ -986,6 +1008,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   onShowCalendar={handleShowCalendar}
                 />
               </AiTranscriptFrame>
+              {reading && <CoachReadingBar reading={reading} onVoice={readAgain} />}
               {(start.starting || start.notice) && (
                 <Text
                   size="xs"

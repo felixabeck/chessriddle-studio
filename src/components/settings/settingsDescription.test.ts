@@ -43,6 +43,7 @@ test("the coach settings and the coach category follow coachEnabled", () => {
         "coach-model",
         "coach-engine",
         "coach-read-aloud",
+        "coach-voice",
         "coach-voice-speed",
         "coach-voice-downloads",
     ]) {

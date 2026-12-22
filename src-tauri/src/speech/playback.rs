@@ -4,8 +4,9 @@
 //! marker), the voice, the speed and the volume. The job synthesizes at most one chunk ahead,
 //! queues each chunk's speech with its pause on the audio output, and reports through
 //! `SpeechPlayback` when a chunk starts and when the job ends. Starting a job ends the running one
-//! (`replaced`); pause, resume, stop and skip apply only to the job they name. A lookahead that
-//! belongs to a stopped, skipped or replaced part is cancelled at the helper and never played.
+//! (`replaced`); pause, resume, stop, skip and a new speed apply only to the job they name. A new
+//! speed says the chunk being spoken again from its start. A lookahead that belongs to a stopped,
+//! skipped, replaced or restarted part is cancelled at the helper and never played.
 
 use crate::speech::helper::{HelperFailure, Speech};
 use crate::speech::session::CurrentSession;
@@ -21,7 +22,7 @@ const TICK: Duration = Duration::from_millis(30);
 pub(crate) const MAX_PAUSE_MS: u32 = 5_000;
 /// Chunks of one job: a long answer, read sentence by sentence.
 pub(crate) const MAX_CHUNKS: usize = 2_000;
-const SPEEDS: std::ops::RangeInclusive<f32> = 0.5..=2.0;
+const SPEEDS: std::ops::RangeInclusive<f32> = 0.5..=3.0;
 
 /// One piece of an answer to speak.
 #[derive(Clone, Debug, PartialEq, Deserialize, Type)]
@@ -37,13 +38,15 @@ pub struct SpeechChunk {
     pub marker: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum PlaybackControl {
     Pause,
     Resume,
     Stop,
     SkipParagraph,
+    /// Reads on at this speed, from the start of the chunk being spoken.
+    SetSpeed(f32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
@@ -117,6 +120,8 @@ pub(crate) struct JobControls {
     replaced: AtomicBool,
     /// Raised once per skip request.
     skips: AtomicU32,
+    /// The bits of the speed asked for since the job started; 0 while none was.
+    speed: AtomicU32,
 }
 
 impl JobControls {
@@ -128,12 +133,23 @@ impl JobControls {
             PlaybackControl::SkipParagraph => {
                 self.skips.fetch_add(1, Ordering::SeqCst);
             }
+            PlaybackControl::SetSpeed(speed) => {
+                self.speed.store(speed.to_bits(), Ordering::SeqCst);
+            }
         }
     }
 
     pub(crate) fn replace(&self) {
         self.replaced.store(true, Ordering::SeqCst);
         self.ended.store(true, Ordering::SeqCst);
+    }
+
+    /// The speed asked for since the job started, if any.
+    fn speed(&self) -> Option<f32> {
+        match self.speed.load(Ordering::SeqCst) {
+            0 => None,
+            bits => Some(f32::from_bits(bits)),
+        }
     }
 
     fn end_reason(&self) -> Option<PlaybackEndReason> {
@@ -145,6 +161,23 @@ impl JobControls {
             }
         })
     }
+}
+
+/// Checks a control the renderer sent: a speed must be in range.
+pub(crate) fn validate_control(control: PlaybackControl) -> Result<(), crate::error::Error> {
+    match control {
+        PlaybackControl::SetSpeed(speed) => validate_speed(speed),
+        _ => Ok(()),
+    }
+}
+
+fn validate_speed(speed: f32) -> Result<(), crate::error::Error> {
+    if SPEEDS.contains(&speed) {
+        return Ok(());
+    }
+    Err(crate::error::Error::InvalidInput(format!(
+        "{speed} is no speech rate"
+    )))
 }
 
 /// Checks a job the renderer asked for: bounded, with a speed and volume in range.
@@ -160,9 +193,7 @@ pub(crate) fn validate_job(
             chunks.len()
         )));
     }
-    if !SPEEDS.contains(&speed) {
-        return Err(Error::InvalidInput(format!("{speed} is no speech rate")));
-    }
+    validate_speed(speed)?;
     if !(0.0..=1.0).contains(&volume) {
         return Err(Error::InvalidInput(format!("{volume} is no volume")));
     }
@@ -176,9 +207,11 @@ pub(crate) fn validate_job(
 }
 
 /// What one chunk turned into: its speech with the pause appended, or nothing for an empty text.
-fn with_pause(speech: Speech, pause_after_ms: u32) -> (u32, Vec<f32>) {
+/// A faster reading pauses as much shorter as it speaks; a slower one keeps the pauses.
+fn with_pause(speech: Speech, pause_after_ms: u32, speed: f32) -> (u32, Vec<f32>) {
     let mut samples = speech.samples;
-    let silence = (speech.sample_rate as u64 * u64::from(pause_after_ms) / 1000) as usize;
+    let pause = f64::from(pause_after_ms) / f64::from(speed.max(1.0));
+    let silence = (f64::from(speech.sample_rate) * pause / 1000.0) as usize;
     samples.resize(samples.len() + silence, 0.0);
     (speech.sample_rate, samples)
 }
@@ -186,6 +219,7 @@ fn with_pause(speech: Speech, pause_after_ms: u32) -> (u32, Vec<f32>) {
 /// A synthesis started for one chunk, with the flag that cancels it.
 struct Pending {
     index: usize,
+    speed: f32,
     cancelled: Arc<AtomicBool>,
     result: tokio::task::JoinHandle<Result<Speech, HelperFailure>>,
 }
@@ -193,7 +227,7 @@ struct Pending {
 /// Runs one job to its end and returns why it ended. `emit` reports chunk starts.
 pub(crate) async fn run_job<O: AudioOutput>(
     chunks: Vec<SpeechChunk>,
-    speed: f32,
+    mut speed: f32,
     volume: f32,
     output: &mut O,
     synthesizer: Arc<dyn Synthesizer>,
@@ -201,13 +235,14 @@ pub(crate) async fn run_job<O: AudioOutput>(
     emit: &(dyn Fn(SpeechPlaybackKind) + Sync),
 ) -> (PlaybackEndReason, Option<crate::error::Error>) {
     output.set_volume(volume);
-    let start = |index: usize| -> Pending {
+    let start = |index: usize, speed: f32| -> Pending {
         let cancelled = Arc::new(AtomicBool::new(false));
         let text = chunks[index].text.clone();
         let synthesizer = synthesizer.clone();
         let flag = cancelled.clone();
         Pending {
             index,
+            speed,
             cancelled,
             result: tokio::spawn(async move { synthesizer.synthesize(text, speed, flag).await }),
         }
@@ -231,24 +266,38 @@ pub(crate) async fn run_job<O: AudioOutput>(
             output.clear();
             return (reason, None);
         }
+        // Chunks that finished playing leave the queue.
+        while queued.len() > output.queued() {
+            queued.pop_front();
+        }
+        // The chunk being spoken, or about to be.
+        let current = queued
+            .front()
+            .or(pending.as_ref().map(|p| &p.index))
+            .copied()
+            .unwrap_or(next);
+        let mut go_to = None;
         let skips = controls.skips.load(Ordering::SeqCst);
         if skips != skips_seen {
             skips_seen = skips;
-            // The next paragraph after the one being spoken (or about to be).
-            let current = queued
-                .front()
-                .or(pending.as_ref().map(|p| &p.index))
-                .copied()
-                .unwrap_or(next);
             let paragraph = chunks.get(current).map(|chunk| chunk.paragraph);
+            go_to = Some(
+                chunks
+                    .iter()
+                    .position(|chunk| Some(chunk.paragraph) > paragraph)
+                    .unwrap_or(chunks.len()),
+            );
+        }
+        if let Some(wanted) = controls.speed().filter(|wanted| *wanted != speed) {
+            speed = wanted;
+            go_to = go_to.or(Some(current));
+        }
+        if let Some(index) = go_to {
             cancel(&mut pending);
             output.clear();
             queued.clear();
             announced = None;
-            next = chunks
-                .iter()
-                .position(|chunk| Some(chunk.paragraph) > paragraph)
-                .unwrap_or(chunks.len());
+            next = index;
         }
         let wants_pause = controls.paused.load(Ordering::SeqCst);
         if wants_pause != paused {
@@ -258,10 +307,6 @@ pub(crate) async fn run_job<O: AudioOutput>(
             } else {
                 output.resume();
             }
-        }
-        // Chunks that finished playing leave the queue.
-        while queued.len() > output.queued() {
-            queued.pop_front();
         }
         if let Some(&playing) = queued.front() {
             if announced != Some(playing) {
@@ -274,7 +319,7 @@ pub(crate) async fn run_job<O: AudioOutput>(
         }
         // At most one chunk ahead of the one playing.
         if pending.is_none() && next < chunks.len() && queued.len() < 2 {
-            pending = Some(start(next));
+            pending = Some(start(next, speed));
             next += 1;
         }
         if let Some(job) = pending.as_mut() {
@@ -282,7 +327,8 @@ pub(crate) async fn run_job<O: AudioOutput>(
                 let job = pending.take().expect("checked above");
                 match job.result.await {
                     Ok(Ok(speech)) => {
-                        let (rate, samples) = with_pause(speech, chunks[job.index].pause_after_ms);
+                        let pause = chunks[job.index].pause_after_ms;
+                        let (rate, samples) = with_pause(speech, pause, job.speed);
                         output.append(rate, samples);
                         queued.push_back(job.index);
                     }
@@ -403,6 +449,7 @@ mod tests {
     #[derive(Default)]
     struct FakeSynth {
         flags: Mutex<Vec<(String, Arc<AtomicBool>)>>,
+        speeds: Mutex<Vec<(String, f32)>>,
         slow: bool,
     }
 
@@ -410,7 +457,7 @@ mod tests {
         fn synthesize(
             &self,
             text: String,
-            _speed: f32,
+            speed: f32,
             cancelled: Arc<AtomicBool>,
         ) -> std::pin::Pin<
             Box<dyn std::future::Future<Output = Result<Speech, HelperFailure>> + Send + '_>,
@@ -419,6 +466,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((text.clone(), cancelled.clone()));
+            self.speeds.lock().unwrap().push((text.clone(), speed));
             let slow = self.slow;
             Box::pin(async move {
                 if text == "fail" {
@@ -619,6 +667,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_new_speed_says_the_running_chunk_again_and_reads_on_at_it() {
+        let output = FakeOutput::default();
+        let controls = Arc::new(JobControls::default());
+        let synth = Arc::new(FakeSynth::default());
+        let (job, events) = spawn_job(
+            chunks(&[0, 0, 1]),
+            output.clone(),
+            synth.clone(),
+            controls.clone(),
+        );
+        until(|| output.state(|s| s.queue.front() == Some(&0) && s.queue.len() == 2)).await;
+        output.finish_one();
+        until(|| started(&events).len() == 2 && output.state(|s| s.queue.len() == 2)).await;
+        // Paused: the chunk is said again only once the reading goes on.
+        controls.apply(PlaybackControl::Pause);
+        until(|| output.state(|s| s.paused)).await;
+        controls.apply(PlaybackControl::SetSpeed(3.0));
+        until(|| started(&events).len() == 3).await;
+        until(|| output.state(|s| s.queue == [1, 2])).await;
+        assert!(output.state(|s| s.paused && s.cleared == 1));
+        // The renderer learns of the same chunk, with its marker, again.
+        assert_eq!(
+            started(&events),
+            [
+                (0, None),
+                (1, Some("move-1".into())),
+                (1, Some("move-1".into()))
+            ]
+        );
+        assert_eq!(
+            synth.speeds.lock().unwrap().clone(),
+            [
+                ("0".to_owned(), 1.0),
+                ("1".to_owned(), 1.0),
+                ("2".to_owned(), 1.0),
+                ("1".to_owned(), 3.0),
+                ("2".to_owned(), 3.0)
+            ]
+        );
+        // The speed it already has restarts nothing.
+        controls.apply(PlaybackControl::SetSpeed(3.0));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(output.state(|s| s.cleared), 1);
+        job.abort();
+    }
+
+    #[test]
+    fn a_faster_reading_pauses_shorter_and_a_slower_one_as_long() {
+        for (speed, silence) in [(3.0, 200), (1.0, 600), (0.5, 600)] {
+            let speech = Speech {
+                sample_rate: 1000,
+                samples: vec![1.0; 10],
+            };
+            let (_, samples) = with_pause(speech, 600, speed);
+            assert_eq!(samples.len(), 10 + silence, "{speed}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_failed_synthesis_ends_the_job_with_its_error() {
         let output = FakeOutput::default();
         let mut parts = chunks(&[0, 0]);
@@ -651,7 +758,13 @@ mod tests {
         let ok = chunks(&[0]);
         assert!(validate_job(&ok, 1.0, 1.0).is_ok());
         assert!(validate_job(&[], 1.0, 1.0).is_err());
-        assert!(validate_job(&ok, 2.5, 1.0).is_err());
+        assert!(validate_job(&ok, 3.0, 1.0).is_ok());
+        assert!(validate_job(&ok, 3.1, 1.0).is_err());
+        assert!(validate_control(PlaybackControl::SetSpeed(3.0)).is_ok());
+        for speed in [0.0, 0.4, 3.1, f32::NAN] {
+            assert!(validate_control(PlaybackControl::SetSpeed(speed)).is_err());
+        }
+        assert!(validate_control(PlaybackControl::Pause).is_ok());
         assert!(validate_job(&ok, 1.0, 1.5).is_err());
         let mut long_pause = chunks(&[0]);
         long_pause[0].pause_after_ms = MAX_PAUSE_MS + 1;

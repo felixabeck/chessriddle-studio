@@ -704,6 +704,14 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             shown: facts.coachEnabled,
         },
         {
+            id: "coach-voice",
+            category: "coach",
+            title: t("Settings.Coach.Voice"),
+            description: t("Settings.Coach.Voice.Desc"),
+            keywords: ["coach", "voice", "speech", "male", "female", "man", "woman", "speaker"],
+            shown: facts.coachEnabled,
+        },
+        {
             id: "coach-voice-speed",
             category: "coach",
             title: t("Settings.Coach.VoiceSpeed"),

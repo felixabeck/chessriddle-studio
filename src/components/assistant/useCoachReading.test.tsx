@@ -7,6 +7,7 @@ import type { PersonalMessage } from "@/state/personalCoach";
 const mocks = vi.hoisted(() => ({
   readAnswer: vi.fn(),
   stopReading: vi.fn(),
+  syncReadingSpeed: vi.fn(),
   listen: vi.fn(),
 }));
 
@@ -25,10 +26,11 @@ vi.mock("./coachReading", async () => {
       preference === "always" || (preference === "voice" && askedByVoice),
     readAnswer: mocks.readAnswer,
     stopReading: mocks.stopReading,
+    syncReadingSpeed: mocks.syncReadingSpeed,
   };
 });
 
-const { coachReadAloudAtom } = await import("@/state/atoms");
+const { coachReadAloudAtom, coachVoiceSpeedAtom } = await import("@/state/atoms");
 const { coachReadingAtom, voiceQuestionIdsAtom } = await import("./coachReading");
 const { useCoachReading } = await import("./useCoachReading");
 
@@ -94,6 +96,8 @@ describe("useCoachReading", () => {
     expect(mocks.readAnswer).toHaveBeenCalledTimes(1);
     expect(mocks.readAnswer.mock.calls[0][1]).toMatchObject({ id: "a3" });
     expect(mocks.readAnswer.mock.calls[0][2]).toBe("Und jetzt?");
+    // Started by the setting, so the transcript does not pull a reader along.
+    expect(mocks.readAnswer.mock.calls[0][4]).toBe(true);
   });
 
   test("Always reads every new answer and Never none", () => {
@@ -119,6 +123,29 @@ describe("useCoachReading", () => {
     expect(mocks.stopReading).toHaveBeenCalled();
   });
 
+  test("a new voice speed is passed on to the reading that runs, and to one that begins to play", () => {
+    const view = mount("c1", []);
+    act(() => store.set(coachVoiceSpeedAtom, 150));
+    expect(mocks.syncReadingSpeed).not.toHaveBeenCalled();
+    const reading = {
+      jobId: "job",
+      messageId: "a1",
+      marker: null,
+      chunk: null,
+      sources: [],
+      speed: 1,
+      voice: null,
+      byItself: false,
+    };
+    act(() => store.set(coachReadingAtom, { ...reading, status: "preparing" }));
+    mocks.syncReadingSpeed.mockClear();
+    act(() => store.set(coachReadingAtom, { ...reading, status: "playing" }));
+    expect(mocks.syncReadingSpeed).toHaveBeenCalledTimes(1);
+    act(() => store.set(coachVoiceSpeedAtom, 300));
+    expect(mocks.syncReadingSpeed).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
   test("Esc stops a reading, and closing the Coach stops it", () => {
     const view = mount("c1", []);
     act(() => {
@@ -127,6 +154,11 @@ describe("useCoachReading", () => {
         messageId: "a1",
         status: "playing",
         marker: null,
+        chunk: null,
+        sources: [],
+        speed: 1,
+        voice: null,
+        byItself: false,
       });
     });
     mocks.stopReading.mockClear();

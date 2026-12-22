@@ -43,6 +43,27 @@ describe("CoachText structure (step 19, B)", () => {
     );
   });
 
+  test("the part being read is marked at its place, across emphasis and marks", () => {
+    const spoken = "- Tactics *daily*";
+    const start = text.indexOf(spoken) + 2;
+    const html = markup(
+      <CoachText
+        text={text}
+        structure="lineStart"
+        spoken={{ start, end: start + spoken.length - 2 }}
+      />,
+    );
+    const element = document.createElement("div");
+    element.innerHTML = html;
+    expect([...element.querySelectorAll("[data-spoken]")].map((mark) => mark.textContent)).toEqual([
+      "Tactics ",
+      "daily",
+    ]);
+    // The text itself stays as it was.
+    element.querySelectorAll("[data-spoken]").forEach((mark) => mark.replaceWith(mark.textContent));
+    expect(element.innerHTML).toBe(markup(<CoachText text={text} structure="lineStart" />));
+  });
+
   test("in mid-line the first line continues as written, later lines are read", () => {
     expect(markup(<CoachText text={" - after a chip\n- next"} structure="midLine" />)).toBe(
       " - after a chip\n• next",

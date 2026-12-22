@@ -2101,4 +2101,12 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-22):** "stay deleted"
 - **Reason (from the recommendation he accepted):** Whoever deletes a game expects it to be gone, and until now that depended on when it was played.
 - **Ruled out:** The account file as a mirror of the online account.
+
+## 2026-12-22 — The Coach's reading: controls, speed up to 3×, the sentence marked, a male voice by default
+
+- **Question:** Felix, after hearing the first version: "the controls look a bit confusing because there is a lot of empty space left at the bottom. And what I am definitely missing is a speed controller for the playback. And what I would like to see is a mark where it currently is reading. Do you think that this is sensible either to mark the whole paragraph or exactly the word where it's currently reading?" And: "Can I somehow change the voice? Because for English it's downloading a female voice that I don't like. I would like to have a male voice."
+- **Choice (Felix, 2026-12-22, accepting the recommendation):** While an answer is read, one bar above the question field holds pause, next paragraph, speed and stop; only the speaker stays under the answer. The speed applies at once and goes up to 300 % (Felix: "it should go up to 300%"). The sentence being read is marked, neither the paragraph nor the word, and the chat scrolls along until the reader scrolls away. The voice can be chosen, and a male voice is the default.
+- **Felix's reason for the male default (verbatim):** "In general, I think the default should always be a male voice, because most of the chess users, I expect 90% are male, and I think it's more natural to have a male coach. I find it more natural, and I think most users as well."
+- **Ruled out:** Marking single words (the voice reports no word times, so the mark would drift); marking the paragraph (too coarse).
+- **Decided by the implementing session (not Felix's words):** the four male English voices Norman (default), Joe, John and Bryce beside the two female ones; French, Italian and Ukrainian keep their female voice, because no male one with a fitting licence and quality works with the speech program; the voice is also chosen in the bar, which reads the answer again from its start.
 - **Date:** 2026-12-22.

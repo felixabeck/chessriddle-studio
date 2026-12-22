@@ -80,7 +80,15 @@ test("lists this system's helper, then the recognizer, then the voices", async (
     license: { name: "CC0", url: "https://e.com/l" },
   };
   mocks.speechCatalog.mockResolvedValue([
-    { kind: "voice", id: "voice-de", language: "de", name: "Thorsten", credit, ...signed },
+    {
+      kind: "voice",
+      id: "voice-de",
+      language: "de",
+      gender: "male",
+      name: "Thorsten",
+      credit,
+      ...signed,
+    },
     {
       kind: "helper",
       id: "helper-windows",

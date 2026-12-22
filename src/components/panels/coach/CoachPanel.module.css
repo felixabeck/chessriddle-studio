@@ -387,3 +387,36 @@
 .spokenMove {
   box-shadow: inset 0 -2px 0 var(--cf-primary);
 }
+
+/* The sentence being read aloud: a soft fill behind the text. Square, because bold words and links
+   split the sentence into parts whose rounded corners would show as gaps. */
+.spokenText {
+  background: color-mix(in srgb, var(--cf-primary) 18%, transparent);
+}
+
+/* The controls of the answer being read aloud, between the transcript and the composer. */
+.readingBar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-top: 1px solid var(--cf-border);
+}
+
+.readingSpeed {
+  width: 5.5rem;
+}
+
+.readingVoice {
+  flex: 0 1 10rem;
+  min-width: 0;
+}
+
+.readingVoice input {
+  text-overflow: ellipsis;
+}
+
+.readingStop {
+  margin-inline-start: auto;
+}

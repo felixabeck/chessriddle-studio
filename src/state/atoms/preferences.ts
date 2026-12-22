@@ -17,6 +17,7 @@ import {
     COACH_VOICE_SPEED,
     coachReadAloudSchema,
     coachVoiceSpeedSchema,
+    coachVoicesSchema,
     soundCollectionSchema,
     soundVolumeSchema,
     type CoachReadAloud,
@@ -320,6 +321,13 @@ export const coachReadAloudAtom = documentPreferences.atomWithStorage<CoachReadA
     "coach-read-aloud",
     "voice",
     createZodStorage(coachReadAloudSchema, localStorage),
+);
+
+/** Who reads aloud in a language with several voices; a language not named here has its default. */
+export const coachVoicesAtom = documentPreferences.atomWithStorage<Record<string, string>>(
+    "coach-voices",
+    {},
+    createZodStorage(coachVoicesSchema, localStorage),
 );
 
 /**
