@@ -36697,3 +36697,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** fold query and names with the existing `sort_name`, removing apostrophes first, and precompute the folded names. Keep the original for display. Return no rows when the folded query is empty.
 * **Proof:** extend `a_variation_word_finds_the_openings_that_contain_it` with `reti`, `samisch`, `maroczy bind`, `goring gambit`; `kings indian` must start with a King's Indian. Controls: `Najdorf`, `ragon` not matching Dragon, `Sicilain Defense`, a lone apostrophe gives nothing. A Python port of the matcher over the shipped catalogue showed both results.
 * **Prior art:** f-20261130-12 added word matching and does not mention accents.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A quotation mark inside a PGN tag makes the game before it unreadable
+
+* **ID:** f-20261222-53 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two agents found it independently.
+* **Where:** `src-tauri/src/pgn.rs:837-899`, `:939-1015`, `:1192-1215`, `:1705`; `src-tauri/vendor/pgn-reader/src/reader.rs:125-233`; `src-tauri/src/db/mod.rs:1053`; `src-tauri/src/db/export.rs:43`
+* **Defect:** a line like `[Event "Memorial "V. Petrov""]` is not accepted as a tag. It is added to the previous game, which then reads as two games and is refused; the game itself loses the tag. In first place it creates an extra game and shifts all numbers. An import stores an extra game without moves.
+* **Failure scenario:** open a file with games A, B, C where B starts with that line: A is unreadable and has no menu, B has no event. Needs a hand-written file or a simple exporter; no real file was found. Probed with a Python port of the scanner.
+* **Fix direction:** a quote closes the value only when optional blanks and `]` follow; any other quote belongs to the value. Change `tag_value_spans`, `opening_tag_pairs` and the vendored `read_headers` together, including a refill when the quote is the last buffered byte. Event and Site are stored raw, so the importer must escape bare quotes. Note the patch in `vendor/pgn-reader/CHESSFABLE.md`.
+* **Proof:** the three-game file gives three ranges that each read as one game. Controls: the existing tag grammar tests stay green unchanged, plus an inner quote on a buffer edge.
+* **Prior art:** f-20261004-05 (two pairs on a line) and f-20261101-12; neither covers quotes in a value.
