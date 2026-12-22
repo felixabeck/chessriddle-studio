@@ -36065,3 +36065,24 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** the Library is on an SFTP location opened through GNOME Files; emptying a trash that contains a non-empty folder fails each time with "directory cleanup entry changed concurrently". On sshfs the missing exclusive rename blocks it earlier, so fixing that exposes this; fix both together.
 * **Fix direction:** take the child's identity from a no-follow `statat` in the walk, as d-20260914-01 chose for listings. Keep the device check that refuses mounts.
 * **Proof:** a hook in `walk_directory` that reports 0xffffffff for every entry, then remove a nested folder: fails today. The mount and symlink tests stay green. `src-tauri/src/infra/platform_support/tests.rs:1811` pins the walk's text.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Files and folders created in a shared folder can be read only by the user who created them
+
+* **ID:** f-20261222-14 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/fs.rs:2291`, `:3540`, `:5312`, `:5866`; `src-tauri/src/infra/inode_ownership.rs:914`
+* **Defect:** the private mode meant for the temporary file becomes the mode of the finished file. Linux and macOS: every new file is 0600 and every new folder 0700. Windows: files published through the atomic writer (board image, engine logs, new Library PGN) are private, while new PGN exports inherit the folder's permissions. Before audit commit 97c29addc these files had ordinary permissions.
+* **Failure scenario:** a trainer creates a PGN or exports a board image into a folder shared with other accounts: the others get "Access denied". Overwriting keeps a file's existing permissions.
+* **Prior art:** d-20260917-07 decides only the temporary file. `fresh_target_is_private_then_durable` pins the private result on Windows, but no decision gives a reason.
+* **Proof:** under umask 022 an export to a new name is 0644 and a new Library folder 0755, a credential file stays 0600, and on Windows an exported file carries the folder's inheritable entry.
+* **Decision:** Who may read the files a user creates or exports with Studio?
+  * **Option A:** the folder's normal permissions, as other applications do. On a computer with several accounts, others may then be able to read these files.
+  * **Option B:** private to the creator, as on Linux and macOS today. Sharing needs a manual permission change for each file.
+  * **Recommend:** A for files and folders in places the user chose. App data, credentials and temporary files stay private. The strongest case against it: files private today would be created readable for others on shared computers.
+  * **Product impact:** decides whether people sharing a club or family computer, or a server folder, can open each other's Studio files.
+  * **Session:** 9946023b-b659-43ef-ba3c-a5f4cb23a110
