@@ -36086,3 +36086,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
   * **Recommend:** A for files and folders in places the user chose. App data, credentials and temporary files stay private. The strongest case against it: files private today would be created readable for others on shared computers.
   * **Product impact:** decides whether people sharing a club or family computer, or a server folder, can open each other's Studio files.
   * **Session:** 9946023b-b659-43ef-ba3c-a5f4cb23a110
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The code that replaces an installed folder can only run in tests; remove it
+
+* **ID:** f-20261222-15 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two finders reported it independently.
+* **Where:** `src-tauri/src/infra/fs.rs:1006`, `:1047`, `:1120`, `:1179`, `:2622`, `:4794`, `:4878`, `:6838`, `:7157`; `src-tauri/src/fs.rs:3503`; `src-tauri/src/error.rs:18`
+* **Defect:** `DirectoryInstallPolicy::Replace` exists only under `cfg(test)`, so production always installs onto an absent target. The exchange, the Windows backup and rollback, `cleanup_displaced` and two `DurabilityStage` variants cannot run in the app on any platform.
+* **Benefit:** the most intricate code of the installer no longer has to be read and kept passing on three platforms, and tests stop asserting behaviour users never get.
+* **Fix direction:** remove the policy, the replacement branches and the path-based test entry points, and regenerate the bindings. Move the link, depth, flush and source-swap tests to `create_in` plus `install_staging_dir_at`. `remove_tree_at` and `remove_windows_tree_at` stay. Record a decision superseding d-20260918-10 and citing d-20261108-06, which already rejects replacing a non-empty foreign folder.
+* **Proof:** checks pass on Linux, macOS and Windows with and without tests; no hit for `rollback_backup`, `cleanup_displaced`, `INSTALL_BACKUP_PREFIX` or EXCHANGE; installing onto an existing folder still returns `Conflict` and leaves it untouched.
