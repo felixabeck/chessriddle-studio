@@ -36750,7 +36750,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### "Remove Duplicates" can delete a different short online game played on the same day
 
-* **ID:** f-20261222-55 · **Status:** open · **Area:** db-search · **Root:** same-game-lacks-link-site-time · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-55 · **Status:** handled · **Area:** db-search · **Root:** same-game-lacks-link-site-time · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/same_game.rs:434-458`, `:555-579`; `src-tauri/src/db/same_game/pass.rs:236`; `src-tauri/src/db/deletion.rs:610-623`
@@ -36760,6 +36760,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** veto a pair when both rows carry different game ids of the same provider. A veto on start times comes second: broadcast sources may fill it with a round or upload time, check that first. The veto belongs in `are_copies`, and grouping is transitive, so a third row must not bridge two vetoed games.
 * **Proof:** two equal 7-move games with different links and times: 2 rows wanted, 1 today. Controls: equal ids merge; rows without id or time still merge; the test that merges copies with different results and ratings stays green.
 * **Prior art:** extends d-20261218-02, which never weighed link or start time. d-20261219-05 names the same harm for account downloads.
+* **Handled:** 2026-12-22, commit 6afa52e9e, decision d-20261222-04. Two records that name different games of one provider (Lichess or Chess.com id from the Site or from AccountProviderGames, else the start time between two rows with the site `Chess.com`) are never copies, and a row that names no game cannot join two of them. Eight new tests are red without the change, among them two equal 7-move games with different links or times (2 rows wanted). Equal ids, and rows without id or time, still merge. Rejected: a start-time veto for every source, because tournament sources write round or upload times.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3cf204ab6172440ebdf161a27b868f1a8cf8d4e290b68f49b9122e9606511fea","header_sha256":"1dc097487def92efdf6432377c3886cfce091f93eefc8eece9afd90d0c62bbe6","header_status":"handled","input_sha256":"13a140402917ad5faa998bcb6a4fd0d9653783891d225aa0371850992ab3a569","kind":"mutation-receipt","operation":"69e64d77ff5ad52b429421a09c1f55f0bedbe99649aabbe1c8b97b51b0bfdcd3","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-55"],"target":"f-20261222-55","v":1} -->
 
 ---
 
