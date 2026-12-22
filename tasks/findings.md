@@ -36028,7 +36028,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A crash while a version is saved leaves the partial copy on disk for good, not counted and not shown
 
-* **ID:** f-20261222-09 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-09 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/version_history/store.rs` (`capture`, `sweep_staging`, `evict_over_budget`, `summaries`)
@@ -36037,6 +36037,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** in `VersionStore::open`, remove `.tmp-*` leaves in every bucket, including SQLite side files, and unindexed payload and practice leaves only where the index was read successfully.
 * **Proof:** a bucket with one real version, a `.tmp-<id>.db3`, a `.tmp-<id>-practice/` and an unindexed payload: after reopening only the indexed version remains. With a damaged index only `.tmp-*` goes.
 * **Related:** f-20261004-12 fixed the same class for engine images.
+* **Closed (2026-12-22):** d035d3833. `VersionStore::open` sweeps every bucket at startup: `.tmp-*` files and directories always, and payloads, SQLite side files and practice copies the index does not name only where a usable index of this store version was read. A missing, damaged or newer index leaves unindexed data alone. Other files in a bucket are not touched. Failed removals are logged with the bucket and entry name. Proof: two reopen tests; without the sweep both fail, and with the index condition inverted the unusable-index test fails.
+* **Rejected:** treating a missing index as "nothing indexed". That would delete every version of a file whose index was lost; a payload orphaned by a crash before the first index goes at the first start after the next version is saved.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"91dd966f8747598b4486920fbea6c60b66795e206e1aaa5e57cd9f6484eaf165","header_sha256":"ada1a21ea39a93100be906c9282a4c1ea8b5a99d4a2295d525342c95df713cd1","header_status":"handled","input_sha256":"1d19bbef3447aa7147ad310e6c83f855424de90838b031c44c3a2875c4217303","kind":"mutation-receipt","operation":"f3a305fbeb50c0f721cfcbc46f0588dca3046d69b7c7aa5bd0d79b9fedacb5cd","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-09"],"target":"f-20261222-09","v":1} -->
 
 ---
 
