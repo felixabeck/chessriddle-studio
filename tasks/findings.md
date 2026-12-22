@@ -36208,3 +36208,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** preselect the real colour, write only when the user touched the control, and show no selection while the colour is loading or mixed (`repertoireSharedColor`). Ignore an answer that arrives for a closed or reopened dialog.
 * **Proof:** FilesPage test with chapters tagged black: the dialog shows Black, choosing White writes White to all games, an untouched Confirm writes nothing. Two pinned tests change.
 * **Related:** f-20261126-10 chose "Default White" so that an untouched Confirm cannot overwrite Black; writing only after a change keeps that.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Setting a repertoire's colour rewrites the whole file once per chapter and can stop halfway
+
+* **ID:** f-20261222-23 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/fileGameWrite.ts:534` (`writeGamesOrientation`), `src/components/files/useFileWorkspace.ts:499`, `src/components/files/RepertoireColorNotice.tsx:91`; `src-tauri/src/pgn.rs:4923`
+* **Defect:** for every chapter the renderer reads the game and then has the whole file rewritten, also for chapters that already have the colour. Every conversion to Repertoire does this. `set_training_paused` (`src-tauri/src/pgn.rs:4515`) already edits all games in one rewrite.
+* **Failure scenario:** converting a 300-chapter course file makes 300 complete rewrites behind a disabled button. If one fails, some chapters have the new colour and others do not; Confirm again repairs it. How slow it feels was not measured.
+* **Fix direction:** one native command that sets the colour for all games in one rewrite and skips games that already match. It must still skip oversized games, and the caller must still read again after an uncertain-durability error.
+* **Proof:** Rust test with three games, one already black: one new revision, that game byte-identical, and an injected failure leaves the file untouched. Renderer test: one call per conversion. Time a 300-chapter file before and after.
