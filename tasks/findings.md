@@ -35885,7 +35885,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Restoring a replaced default folder detaches the practice progress and version history of every file in it
 
-* **ID:** f-20261222-02 · **Status:** open · **Area:** native-fs · **Root:** storage-key-dies-with-registry-entry · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-02 · **Status:** handled · **Area:** native-fs · **Root:** storage-key-dies-with-registry-entry · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/mod.rs:5516` (recovery branch of `get_or_create_root`), `:5657` (`complete_workspace_prune_candidate`); `src-tauri/src/infra/path_authority/listing.rs:279` (`listing_candidate`)
@@ -35894,6 +35894,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** keep `PgnFile`, `PgnWorkspace`, `DatabaseFile` and `DatabaseFolder` descendants as unavailable and let the next complete listing inherit and retire them. Still filter pending and provisional records. Check that startup reconciliation cannot remove the donors before that listing.
 * **Proof:** practised PGN in the default root, replace the whole directory with a copy, recover, list; expect the old storage key and deck. Control: a file absent from the new directory is retired. `app_owned_database_root_recovery_prunes_stale_descendants` pins today's prune and changes on purpose.
 * **Decision to supersede:** the descendant part of d-20260912-01, an agent decision that predates key inheritance (d-20261115-01, which names backup restore as a case decks must survive).
+* **Closed (2026-12-22):** f444e2fae, d-20261222-03. Recovery keeps descendant PGN and database files as unavailable donors; the next listing hands their keys on and retires them. Folder descendants are still removed, because no key is inherited for them. Proof: `restored_library_folder_keeps_the_storage_keys_of_its_files` (default button and picker, with a restart in between; a file missing from the copy is retired) and `app_owned_database_root_recovery_prunes_folders_and_keeps_file_donors`. A linked account collection does not yet follow a replaced folder: filed separately.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"914d829ce9ca230577633d88aa7f48dffcbdf6461261cb420fe3c5264ae3004c","header_sha256":"7ef05b10235d47e69655b6b11706644b48d2e08a5a857416bcb297d72db9a7f5","header_status":"handled","input_sha256":"b27505912d2d23b81f1781659042d1c4a5a7e1facb6eb0e9ac8d504f8041d4cc","kind":"mutation-receipt","operation":"fc8d9315d98424630495c46bd5085a61328e0036e07a3156d05714ed6b38c854","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-02"],"target":"f-20261222-02","v":1} -->
 
 ---
 
