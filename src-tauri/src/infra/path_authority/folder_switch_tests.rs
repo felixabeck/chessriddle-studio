@@ -4731,6 +4731,26 @@ fn a_registered_database_missing_from_a_moved_folder_follows_it_as_unavailable()
     }
 }
 
+#[test]
+fn a_database_switch_leaves_the_index_of_an_extensionless_database() {
+    for copy in [false, true] {
+        let tree = nested_databases(if copy { "stem-copy" } else { "stem-rename" });
+        // `top` is no `.db3` and stays, so its index `top.ecsi` stays beside it.
+        fs::write(tree.source.join("top"), b"database").unwrap();
+        fs::write(tree.source.join("top.ecsi"), b"index of top").unwrap();
+        let (grant, _) = tree.choose().unwrap();
+        let _fault =
+            copy.then(|| install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode));
+        tree.execute(&grant).unwrap();
+        assert!(tree.target.join("top.db3").is_file());
+        assert!(!tree.target.join("top.ecsi").exists());
+        assert_eq!(
+            fs::read(tree.source.join("top.ecsi")).unwrap(),
+            b"index of top"
+        );
+    }
+}
+
 struct EngineMove {
     tmp: TempDir,
     source: PathBuf,

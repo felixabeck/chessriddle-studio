@@ -886,20 +886,16 @@ fn is_db3_leaf(leaf: &OsStr) -> bool {
 
 /// Every sidecar leaf a `.db3` database may have, in a fixed order.
 pub(crate) fn db3_sidecar_candidates(db_leaf: &OsStr) -> Vec<OsString> {
-    let mut candidates = Vec::with_capacity(6);
+    let mut candidates = Vec::with_capacity(5);
     for suffix in ["-wal", "-shm", "-journal"] {
         let mut name = db_leaf.to_os_string();
         name.push(suffix);
         candidates.push(name);
     }
     let preferred = crate::db::preferred_sidecar_leaf(db_leaf);
-    let legacy = crate::db::legacy_sidecar_leaf(db_leaf);
     let integrity = crate::db::integrity_stamp_leaf(db_leaf);
-    candidates.push(preferred.clone());
+    candidates.push(preferred);
     candidates.push(integrity);
-    if legacy != preferred {
-        candidates.push(legacy);
-    }
     candidates
 }
 
@@ -1525,7 +1521,7 @@ fn rebind_copied_database_folder(
     Ok(())
 }
 
-/// Rebinds the copied `.ecsi` indexes and `.integrity` stamp of the copy of `db_leaf` to the
+/// Rebinds the copied `.ecsi` index and `.integrity` stamp of the copy of `db_leaf` to the
 /// copy, and returns the sidecar leaves it rewrote.
 fn rebind_database_sidecars_at(
     source_dir: &fs::File,
@@ -1559,16 +1555,10 @@ fn rebind_database_sidecars_at(
             modified: new_modified,
         };
 
-        // Rebind preferred `.db3.ecsi` and legacy `.ecsi` if present and valid for source.
+        // Rebind `.db3.ecsi` if present and valid for source.
         let preferred = crate::db::preferred_sidecar_leaf(db_leaf);
         if crate::db::rebind_index_source_at(target_dir, &preferred, src_stamp, dst_stamp)? {
-            rebound.push(preferred.clone());
-        }
-        let legacy = crate::db::legacy_sidecar_leaf(db_leaf);
-        if legacy != preferred
-            && crate::db::rebind_index_source_at(target_dir, &legacy, src_stamp, dst_stamp)?
-        {
-            rebound.push(legacy);
+            rebound.push(preferred);
         }
         // Rebind `.db3.integrity` stamp if present and valid for source.
         if crate::db::rebind_stamp_at(target_dir, db_leaf, src_stamp, dst_stamp)? {
@@ -2369,16 +2359,16 @@ impl PathAuthority {
         }
     }
 
-    /// Commits a completed move: ensures/reuses the target root entry (Step 1), then rebases
-    /// every moved descendant entry in place keeping its `PathRef` id (re-observing live identity
-    /// and parent identity at the destination, or marking it unavailable under its new path when
-    /// its file was already gone before the move), rewrites `catalog_installs` / `catalog_uses` for
-    /// engines, switches the active root in one atomic registry replacement (Step 2), and marks
-    /// the grant committed for replay.
+    /// Commits a completed move: ensures/reuses the target root entry (Step 1), then rebases every
+    /// moved descendant entry in place keeping its `PathRef` id (re-observing live identity and
+    /// parent identity at the destination, or marking it unavailable under its new path when
+    /// nothing of its kind was there before the move), rewrites `catalog_installs` /
+    /// `catalog_uses` for engines, switches the active root in one atomic registry replacement
+    /// (Step 2), and marks the grant committed for replay.
     ///
     /// `copied_from` is the still present source folder of a copied move, and `None` after a
-    /// rename. After a copy, only a difference the source shows too counts as older than the move.
-    /// Any other one is an error.
+    /// rename. After a copy, a file that differs from the registry or an install inventory in the
+    /// target must differ in the source the same way. Otherwise the commit is refused.
     pub(crate) fn commit_folder_move(
         &mut self,
         grant: Option<&FolderSwitchGrant>,
@@ -2471,7 +2461,8 @@ impl PathAuthority {
                             || acquire_target(&old_path, shape)
                                 .is_err_and(|error| is_absent_or_other_kind(&error))) =>
                 {
-                    // Gone before the move: the entry follows its folder and stays unavailable.
+                    // Nothing of its kind was there before the move: the entry follows its folder and
+                    // stays unavailable. The path is not opened, so it builds on the canonical root.
                     log::warn!(
                         "folder switch keeps entry {} unavailable, nothing of its kind was there before the move",
                         entry.stored.id.id

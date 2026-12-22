@@ -20,9 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 #[cfg(test)]
 use crate::db::search_index::get_index_path;
-use crate::db::search_index::{
-    legacy_sidecar_leaf, preferred_sidecar_leaf, promote_legacy_index_sidecar_at,
-};
+use crate::db::search_index::preferred_sidecar_leaf;
 #[cfg(test)]
 use crate::progress::ProgressUpdateHook;
 use crate::{
@@ -383,7 +381,7 @@ fn run_after_fast_identity_probe_hook() {
     });
 }
 
-/// Whether loading a search index may build or promote its sidecar (step 18, F): the Coach's
+/// Whether loading a search index may build its sidecar (step 18, F): the Coach's
 /// look-ups never write next to a database, so they refuse with [`Error::NotIndexed`] instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IndexBuild {
@@ -392,7 +390,7 @@ pub(crate) enum IndexBuild {
 }
 
 /// The index policy of a position-search command: a read-only caller (the Coach's opponent
-/// preparation, step 18 G) never builds or promotes a search index and is refused with
+/// preparation, step 18 G) never builds a search index and is refused with
 /// [`Error::NotIndexed`] instead.
 fn index_build_for(read_only: Option<bool>) -> IndexBuild {
     if read_only == Some(true) {
@@ -463,7 +461,7 @@ fn load_search_index_with_build(
     resolve_collection_for_read(authority, handle, cancellation)?;
     let probe_attempt =
         || probe_database_source(authority, repository, search_cache, handle, cancellation);
-    let (read_target, invalidation_snapshot, _, expected_source) = probe_attempt()?;
+    let (read_target, invalidation_snapshot, expected_source) = probe_attempt()?;
     #[cfg(test)]
     run_after_fast_identity_probe_hook();
     repository.check_target_not_quiesced(&read_target)?;
@@ -483,7 +481,7 @@ fn load_search_index_with_build(
         );
     }
 
-    // A read-only caller stops here: no valid sidecar means no generation and no promotion.
+    // A read-only caller stops here: no valid sidecar means no generation.
     if build == IndexBuild::Refused {
         return Err(Error::NotIndexed);
     }
@@ -495,7 +493,7 @@ fn load_search_index_with_build(
     let generation_lease = search_cache.generation_lock(&read_target);
     let _generation_guard = generation_lease.lock_cancellable(cancellation)?;
 
-    let (read_target, invalidation_snapshot, db_identity, expected_source) = probe_attempt()?;
+    let (read_target, invalidation_snapshot, expected_source) = probe_attempt()?;
     require_generation_object(
         &read_target,
         generation_object,
@@ -538,31 +536,6 @@ fn load_search_index_with_build(
         "database changed before search generation",
     )?;
     repository.check_target_not_quiesced(&mutate_target)?;
-    let preferred_leaf = preferred_sidecar_leaf(mutate_target.leaf());
-    let legacy_leaf = legacy_sidecar_leaf(mutate_target.leaf());
-    search_cache.invalidate_database(&mutate_target);
-    promote_legacy_index_sidecar_at(
-        mutate_target.parent(),
-        &preferred_leaf,
-        &legacy_leaf,
-        &db_identity,
-        cancellation,
-    )?;
-    if let Some((identity, index)) = open_valid_preferred(
-        &mutate_target,
-        &expected_source,
-        cancellation,
-        Some((search_cache, invalidation_snapshot)),
-    )? {
-        return cache_loaded_index(
-            search_cache,
-            identity,
-            index,
-            invalidation_snapshot,
-            cancellation,
-        );
-    }
-
     info!("Search index is absent, corrupt, or stale; generating automatically...");
     let generation_error = match super::generate_search_index(
         handle,
@@ -580,7 +553,7 @@ fn load_search_index_with_build(
         Err(error) => return Err(error),
     };
 
-    let (read_target, invalidation_snapshot, _, expected_source) = probe_attempt()?;
+    let (read_target, invalidation_snapshot, expected_source) = probe_attempt()?;
     let Some((identity, index)) = open_valid_preferred(
         &read_target,
         &expected_source,
@@ -592,9 +565,7 @@ fn load_search_index_with_build(
             .unwrap_or_else(|| Error::Conflict("search index changed while loading".into())));
     };
     // Generation's rename landed; the new sidecar is the only copy. Returning
-    // CommittedDurabilityUncertain here would fail a search whose index is now
-    // valid. Promotion still returns that error because it must not unlink the
-    // last durable (legacy) copy — d-20260831-23.
+    // CommittedDurabilityUncertain here would fail a search whose index is now valid.
     cache_loaded_index(
         search_cache,
         identity,
@@ -620,7 +591,7 @@ fn resolve_collection_for_read(
     Ok(())
 }
 
-/// The database's current identity and the index source a valid sidecar must carry, with the
+/// The database's current target and the index source a valid sidecar must carry, with the
 /// search cache's invalidation snapshot taken before the probe (plan O3 / d-20261005-06).
 fn probe_database_source(
     authority: &crate::infra::path_authority::SharedPathAuthority,
@@ -628,21 +599,13 @@ fn probe_database_source(
     search_cache: &SearchCache,
     handle: &DatabaseHandle,
     cancellation: &CancellationToken,
-) -> Result<
-    (
-        DatabaseFileTarget,
-        u64,
-        super::repository::DatabaseIdentity,
-        IndexSource,
-    ),
-    Error,
-> {
+) -> Result<(DatabaseFileTarget, u64, IndexSource), Error> {
     let target = super::resolve_database(authority, handle, PathOperation::DatabaseRead)?;
     let invalidation_snapshot = search_cache.invalidation_snapshot();
     let db_identity =
         repository.database_identity_expected(&target, target.identity(), Some(cancellation))?;
     let expected_source = IndexSource::from_database_identity(&db_identity)?;
-    Ok((target, invalidation_snapshot, db_identity, expected_source))
+    Ok((target, invalidation_snapshot, expected_source))
 }
 
 /// The front of an index load without mapping the index: the identity the index would have, and
@@ -662,7 +625,7 @@ fn probe_stored_counts_identity(
         }
     }
     resolve_collection_for_read(authority, handle, cancellation)?;
-    let (target, invalidation_snapshot, _, expected_source) =
+    let (target, invalidation_snapshot, expected_source) =
         probe_database_source(authority, repository, search_cache, handle, cancellation)?;
     repository.check_target_not_quiesced(&target)?;
     let Some(file) = open_preferred_sidecar(&target)? else {
@@ -2744,7 +2707,7 @@ fn mount_progress_test_events(app: &impl tauri::Manager<tauri::test::MockRuntime
 #[cfg(test)]
 mod descriptor_identity_tests {
     use super::*;
-    use crate::db::{legacy_index_path, SearchIndexChunk};
+    use crate::db::SearchIndexChunk;
     use crate::infra::path_authority::opened_file_identity;
 
     pub(super) fn preferred_sidecar_test_case(
@@ -2905,25 +2868,9 @@ mod descriptor_identity_tests {
         );
     }
 
-    fn descriptor_failure_fixture() -> (
-        tempfile::TempDir,
-        tauri::AppHandle<tauri::test::MockRuntime>,
-        DatabaseHandle,
-        DatabaseFileTarget,
-        IndexSource,
-    ) {
-        let fixture = descriptor_fixture();
-        let (_, _, _, target, source) = &fixture;
-        SearchIndexChunk::default()
-            .write_to_with_source(legacy_index_path(target.path()), source.clone())
-            .unwrap()
-            .expect_durable();
-        fixture
-    }
-
     #[test]
-    fn descriptor_stamp_failure_propagates_from_open_without_legacy_fallback() {
-        let (_dir, _app, _handle, target, source) = descriptor_failure_fixture();
+    fn descriptor_stamp_failure_propagates_from_open() {
+        let (_dir, _app, _handle, target, source) = descriptor_fixture();
         crate::FAIL_NEXT_SIDECAR_STAMP.with(|fail| fail.set(true));
         let opened = open_valid_preferred(&target, &source, &CancellationToken::new(), None);
         assert!(
@@ -2940,7 +2887,7 @@ mod descriptor_identity_tests {
 
     #[test]
     fn descriptor_stamp_failure_propagates_from_loader_without_cache_publication() {
-        let (_dir, app, handle, _target, _source) = descriptor_failure_fixture();
+        let (_dir, app, handle, _target, _source) = descriptor_fixture();
         crate::FAIL_NEXT_SIDECAR_STAMP.with(|fail| fail.set(true));
         let state = app.state::<AppState>();
         let loaded = load_search_index_cancellable(
@@ -5926,7 +5873,7 @@ mod tests {
     use crate::infra::keyed_locks::KeyedLockLease;
     use crate::{
         db::{
-            get_material_count, legacy_index_path,
+            get_material_count,
             models::NewGame,
             ops::{create_event, create_game, create_player, create_site},
             SearchIndexChunk,
@@ -6208,7 +6155,7 @@ mod tests {
             if point == crate::infra::fs::AtomicFileFaultPoint::TempfileCreate {
                 if self.cache.get_index(&self.identity).is_some() {
                     return Err(std::io::Error::other(
-                        "search index cache was not invalidated before promotion",
+                        "search index cache was not invalidated before replacement",
                     ));
                 }
                 self.observed.store(true, Ordering::SeqCst);
@@ -6439,27 +6386,7 @@ mod tests {
     }
 
     #[test]
-    fn search_index_database_read_only_never_promotes_or_generates() {
-        let (_legacy_dir, legacy_app, legacy_handle, legacy_database) =
-            loader_test_case(vec![PathOperation::DatabaseRead]);
-        let legacy = legacy_index_path(&legacy_database);
-        SearchIndexChunk::default()
-            .write_to_with_source(&legacy, loader_source(&legacy_app, &legacy_database))
-            .unwrap()
-            .expect_durable();
-        let result = {
-            let state = legacy_app.state::<AppState>();
-            load_search_index(
-                &state.pgn_path_authority,
-                &state.database_repository,
-                &state.search_cache,
-                &legacy_handle,
-            )
-        };
-        assert!(matches!(result, Err(Error::InvalidInput(_))));
-        assert!(legacy.exists());
-        assert!(!get_index_path(&legacy_database).exists());
-
+    fn search_index_database_read_only_never_generates() {
         let (_missing_dir, missing_app, missing_handle, missing_database) =
             loader_test_case(vec![PathOperation::DatabaseRead]);
         let result = {
@@ -6473,7 +6400,6 @@ mod tests {
         };
         assert!(matches!(result, Err(Error::InvalidInput(_))));
         assert!(!get_index_path(&missing_database).exists());
-        assert!(!legacy_index_path(&missing_database).exists());
     }
 
     #[test]
@@ -6579,8 +6505,30 @@ mod tests {
         assert_eq!(std::fs::read(&outside).unwrap(), b"outside");
     }
 
+    /// Before 2.0 the index of `games.db3` was `games.ecsi`, in formats this reader refuses.
     #[test]
-    fn search_index_promotion_evicts_cache_before_replacement() {
+    fn a_file_under_the_pre_2_0_index_name_is_ignored_and_a_new_index_is_generated() {
+        let (_dir, app, handle, database) = loader_test_case(vec![
+            PathOperation::DatabaseRead,
+            PathOperation::DatabaseMutate,
+        ]);
+        let old = database.with_extension("ecsi");
+        let old_bytes = [b"ECSI".as_slice(), &4_u32.to_le_bytes(), &[0; 64]].concat();
+        std::fs::write(&old, &old_bytes).unwrap();
+        let state = app.state::<AppState>();
+        load_search_index(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            &handle,
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&old).unwrap(), old_bytes);
+        assert!(MmapSearchIndex::open(get_index_path(&database)).is_ok());
+    }
+
+    #[test]
+    fn search_index_generation_evicts_cache_before_replacement() {
         let (_dir, app, handle, database) = loader_test_case(vec![
             PathOperation::DatabaseRead,
             PathOperation::DatabaseMutate,
@@ -6602,7 +6550,7 @@ mod tests {
             .write_to_with_source(&preferred, source.clone())
             .unwrap()
             .expect_durable();
-        let identity = SearchIndexIdentity::for_test_database(&database, source.clone()).unwrap();
+        let identity = SearchIndexIdentity::for_test_database(&database, source).unwrap();
         let index = MmapSearchIndex::open(&preferred).unwrap();
         state
             .search_cache
@@ -6613,10 +6561,6 @@ mod tests {
             )
             .unwrap();
         std::fs::remove_file(&preferred).unwrap();
-        SearchIndexChunk::default()
-            .write_to_with_source(legacy_index_path(&database), source)
-            .unwrap()
-            .expect_durable();
 
         let probe = Arc::new(CacheEvictionProbe {
             cache: Arc::clone(&state.search_cache),
@@ -6651,7 +6595,6 @@ mod tests {
             .next()
             .unwrap();
         assert!(loader.contains("resolve_database("));
-        assert!(loader.contains("promote_legacy_index_sidecar_at"));
         assert!(!loader.contains("canonicalize("));
         assert!(!loader.contains("database_path("));
         assert!(!loader.contains("workspace_entry_path("));
@@ -6660,10 +6603,6 @@ mod tests {
             .contains("cache_loaded_index(\n            search_cache,\n            identity,"));
         assert!(loader.contains("generation_lock(&read_target)"));
         assert!(loader.contains("let generation_object = read_target.identity()"));
-        assert!(
-            loader.contains("cache_loaded_index(")
-                && loader.contains("invalidate_database(&mutate_target)")
-        );
         assert!(!loader.contains("atomic_replace(&"));
         assert!(!loader.contains("std::fs::remove_file"));
     }

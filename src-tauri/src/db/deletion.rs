@@ -30,14 +30,6 @@ pub async fn delete_database(
     .await
 }
 
-// index_sidecar_removal_identity compares only source.object for preferred sidecars,
-// but requires source == *expected_source for legacy (preferred=false) sidecars.
-// IndexSource::from_database never carries these sentinels, so full equality fails
-// and the legacy file stays. The object field still uses the recovered target identity.
-pub(super) const ABSENT_PRIMARY_INDEX_REVISION: u64 = u64::MAX;
-pub(super) const ABSENT_PRIMARY_INDEX_DATABASE_LENGTH: u64 = u64::MAX;
-pub(super) const ABSENT_PRIMARY_INDEX_DATABASE_MODIFIED_NANOS: u128 = u128::MAX;
-
 pub(crate) fn delete_database_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
@@ -64,22 +56,18 @@ pub(crate) fn delete_database_blocking(
     };
     let _content_deletion =
         content_validation::begin_delete(repository, target.path(), cancellation)?;
-    let expected_source = if absent {
-        IndexSource {
-            object: target.identity(),
-            revision: ABSENT_PRIMARY_INDEX_REVISION,
-            database_length: ABSENT_PRIMARY_INDEX_DATABASE_LENGTH,
-            database_modified_nanos: ABSENT_PRIMARY_INDEX_DATABASE_MODIFIED_NANOS,
-        }
+    let database_object = if absent {
+        target.identity()
     } else {
-        let identity = match repository.identity_from_probe(&target, cancellation, true) {
-            Ok(identity) => identity,
+        match repository.identity_from_probe(&target, cancellation, true) {
+            Ok(identity) => identity.object,
             Err(error) if crate::error::is_sqlite_notadb(&error) => {
-                repository.identity_from_probe(&target, cancellation, false)?
+                repository
+                    .identity_from_probe(&target, cancellation, false)?
+                    .object
             }
             Err(error) => return Err(error),
-        };
-        IndexSource::from_database_identity(&identity)?
+        }
     };
     let mut committed_removal: Option<CommittedRemoval> = None;
     let unlink_result = repository.delete_exclusive_cancellable(&target, cancellation, || {
@@ -97,7 +85,7 @@ pub(crate) fn delete_database_blocking(
             guard_database_mutation(authority, &file, PathOperation::DatabaseMutate)?;
         }
         search_cache.invalidate_database(&target);
-        let result = unlink_database_files(&target, &expected_source);
+        let result = unlink_database_files(&target, database_object);
         search_cache.invalidate_database(&target);
         let result = result?;
         committed_removal = Some(result);
@@ -218,15 +206,14 @@ pub(super) fn inject_unlink_probe_fault<T, E: From<std::io::Error>>(
 /// the `statat` → `unlinkat` instant inside `remove_entry_at`; Windows deletes through the
 /// checked handle and has no such window. A sidecar written under a database object that
 /// has since changed is kept as foreign; loaders reject it and later generation replaces it.
-/// `PermissionDenied` at any probe stage keeps either index name and deletion continues.
-/// A preferred file whose header and source are not a decodable archive is removed;
-/// the same defect on the legacy name keeps that file.
+/// `PermissionDenied` at any probe stage keeps the index and deletion continues.
+/// An index whose header and source are not a decodable archive is removed.
 /// An Ok result means the primary was removed or was already missing at unlink;
 /// any retained error must be reported after cache and registry cleanup, including
 /// a later SQLite sidecar failure.
 pub(super) fn unlink_database_files(
     target: &DatabaseFileTarget,
-    expected_source: &IndexSource,
+    database_object: (u64, u64),
 ) -> Result<CommittedRemoval, Error> {
     fn remember_sidecar_error(
         error: Error,
@@ -294,24 +281,8 @@ pub(super) fn unlink_database_files(
         }
     }
 
-    fn unlink_judged_sidecar(
-        parent: &File,
-        leaf: &OsStr,
-        expected_source: &IndexSource,
-        preferred: bool,
-        unlinked: &mut usize,
-        retained: &mut Option<Error>,
-    ) -> Result<(), Error> {
-        match index_sidecar_removal_identity(parent, leaf, expected_source, preferred) {
-            Ok(Some(identity)) => remove_sidecar(parent, leaf, identity, unlinked, retained),
-            Ok(None) => Ok(()),
-            Err(error) => remember_sidecar_error(error, parent, leaf, retained),
-        }
-    }
-
     let preferred_leaf = search_index::preferred_sidecar_leaf(target.leaf());
     let integrity_leaf = search_index::integrity_stamp_leaf(target.leaf());
-    let legacy_leaf = search_index::legacy_sidecar_leaf(target.leaf());
     let mut unlinked = 0;
     let mut durability = None;
 
@@ -327,14 +298,19 @@ pub(super) fn unlink_database_files(
         }
     }
 
-    unlink_judged_sidecar(
-        target.parent(),
-        &preferred_leaf,
-        expected_source,
-        true,
-        &mut unlinked,
-        &mut durability,
-    )?;
+    match index_sidecar_removal_identity(target.parent(), &preferred_leaf, database_object) {
+        Ok(Some(identity)) => remove_sidecar(
+            target.parent(),
+            &preferred_leaf,
+            identity,
+            &mut unlinked,
+            &mut durability,
+        )?,
+        Ok(None) => {}
+        Err(error) => {
+            remember_sidecar_error(error, target.parent(), &preferred_leaf, &mut durability)?
+        }
+    }
 
     match entry_identity_at(target.parent(), &integrity_leaf, false) {
         Ok(identity) => remove_sidecar(
@@ -347,17 +323,6 @@ pub(super) fn unlink_database_files(
         Err(error) => {
             remember_sidecar_error(error, target.parent(), &integrity_leaf, &mut durability)?
         }
-    }
-
-    if legacy_leaf != preferred_leaf {
-        unlink_judged_sidecar(
-            target.parent(),
-            &legacy_leaf,
-            expected_source,
-            false,
-            &mut unlinked,
-            &mut durability,
-        )?;
     }
 
     #[cfg(test)]
@@ -415,20 +380,10 @@ pub(super) fn unlink_database_files(
     Ok(committed_removal)
 }
 
-#[cfg(all(test, unix))]
-pub(super) fn legacy_sidecar_removal_identity(
-    parent: &File,
-    leaf: &OsStr,
-    expected_source: &IndexSource,
-) -> Result<Option<(u64, u64)>, Error> {
-    index_sidecar_removal_identity(parent, leaf, expected_source, false)
-}
-
 pub(super) fn index_sidecar_removal_identity(
     parent: &File,
     leaf: &OsStr,
-    expected_source: &IndexSource,
-    preferred: bool,
+    database_object: (u64, u64),
 ) -> Result<Option<(u64, u64)>, Error> {
     use crate::infra::path_authority::{
         classify_probe_error, opened_file_identity, ProbeErrorClass,
@@ -467,17 +422,10 @@ pub(super) fn index_sidecar_removal_identity(
     })();
 
     let remove = match probe {
-        Ok(source) => {
-            if preferred {
-                source.object == expected_source.object
-            } else {
-                source == *expected_source
-            }
-        }
+        Ok(source) => source.object == database_object,
         Err(error) => match classify_probe_error(&error, parent, leaf) {
             ProbeErrorClass::NotFound => false,
-            ProbeErrorClass::Malformed => preferred,
-            ProbeErrorClass::Reparse | ProbeErrorClass::WrongKind if !preferred => false,
+            ProbeErrorClass::Malformed => true,
             ProbeErrorClass::Other if matches!(&error, Error::Io(error) if error.kind() == std::io::ErrorKind::PermissionDenied) => {
                 false
             }

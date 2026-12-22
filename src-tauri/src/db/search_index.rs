@@ -1,10 +1,9 @@
 #[cfg(test)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Seek, SeekFrom, Write},
-    path::Path,
     sync::Arc,
 };
 
@@ -18,7 +17,6 @@ use crate::{
     infra::fs::{atomic_replace_at, AtomicFileOutcome},
 };
 
-use crate::db::DatabaseIdentity;
 use crate::error::DurabilityStage;
 use std::io::Read;
 
@@ -1098,6 +1096,7 @@ impl MmapSearchIndex {
         Self::open_file(File::open(path)?)
     }
 
+    #[cfg(test)]
     pub(crate) fn open_file(
         file: impl Into<crate::infra::inode_ownership::OwnedFile>,
     ) -> io::Result<Self> {
@@ -1638,182 +1637,9 @@ pub(crate) fn integrity_stamp_leaf(database_leaf: &OsStr) -> OsString {
     leaf
 }
 
-/// Pre-2.0 builds replaced the database extension (`foo.db3` → `foo.ecsi`).
-/// Keep discovery separate from new writes, which always use `foo.db3.ecsi`
-/// and therefore cannot collide with a database whose base name differs only
-/// by extension.
-#[cfg(test)]
-pub fn legacy_index_path(db_path: &Path) -> PathBuf {
-    let filename = db_path
-        .file_name()
-        .map(legacy_sidecar_leaf)
-        .unwrap_or_else(|| "database.ecsi".into());
-    db_path.with_file_name(filename)
-}
-
-pub(crate) fn legacy_sidecar_leaf(database_leaf: &OsStr) -> OsString {
-    Path::new(database_leaf)
-        .with_extension("ecsi")
-        .into_os_string()
-}
-
-pub(crate) struct LegacySidecarProbe {
-    pub(crate) file: crate::infra::inode_ownership::OwnedFile,
-    pub(crate) identity: (u64, u64),
-    pub(crate) source_matches: bool,
-}
-
-pub(crate) fn probe_legacy_index_sidecar_at(
-    parent: &File,
-    leaf: &OsStr,
-    expected_source: &IndexSource,
-    cancellation: Option<&CancellationToken>,
-) -> Result<LegacySidecarProbe, Error> {
-    let file = crate::infra::fs::open_regular_at(
-        parent,
-        leaf,
-        crate::infra::fs::RegularFileAccess::ReadOnly,
-    )?;
-    let identity = crate::infra::path_authority::opened_file_identity(&file)?;
-    let archive = match cancellation {
-        Some(cancellation) => {
-            MmapSearchIndex::open_file_cancellable(file.try_clone()?, cancellation)?
-        }
-        None => MmapSearchIndex::open_file(file.try_clone()?).map_err(Error::from)?,
-    };
-    let source_matches = archive.source() == expected_source;
-    drop(archive);
-    Ok(LegacySidecarProbe {
-        file,
-        identity,
-        source_matches,
-    })
-}
-
-/// Promotes the pre-2.0 extension-replacing sidecar without ever overwriting
-/// an appended sidecar. Only a validated current-version archive whose complete recorded
-/// database provenance matches `db_path` is eligible. The new file is
-/// atomically published and synced by `atomic_replace_at`; only then is the
-/// legacy name removed. If both names are present, the appended name wins and
-/// the legacy file is deliberately kept: it may belong to another database
-/// with the same stem.
-///
-/// POSIX does not expose a pathname compare-and-unlink primitive. We retain
-/// the opened legacy file and re-check its identity immediately before publish
-/// and removal; an external rename in the final check-to-unlink window can
-/// still replace that pathname. In that case provenance on every later load
-/// forces regeneration, while this bounded filesystem race remains visible
-/// rather than being misrepresented as atomic deletion.
-#[cfg(all(test, unix))]
-pub fn promote_legacy_index_sidecar(db_path: &Path) -> Result<Option<PathBuf>, Error> {
-    let database = db_path.canonicalize()?;
-    let metadata = database.metadata()?;
-    let object = crate::infra::path_authority::opened_file_identity(&File::open(&database)?)?;
-    let identity = DatabaseIdentity {
-        data_revision: 0,
-        object,
-        length: metadata.len(),
-        modified: metadata.modified()?,
-    };
-    let (parent, database_leaf) = crate::infra::fs::open_verified_parent(
-        &database,
-        object,
-        false,
-        crate::infra::fs::ParentAccess::Readable,
-    )?;
-    let preferred_leaf = preferred_sidecar_leaf(&database_leaf);
-    let legacy_leaf = legacy_sidecar_leaf(&database_leaf);
-    Ok(promote_legacy_index_sidecar_at(
-        &parent,
-        &preferred_leaf,
-        &legacy_leaf,
-        &identity,
-        &CancellationToken::new(),
-    )?
-    .then(|| database.with_file_name(preferred_leaf)))
-}
-
-pub(crate) fn promote_legacy_index_sidecar_at(
-    parent: &File,
-    preferred_leaf: &OsStr,
-    legacy_leaf: &OsStr,
-    db_identity: &DatabaseIdentity,
-    cancellation: &CancellationToken,
-) -> Result<bool, Error> {
-    match crate::infra::fs::entry_identity_at(parent, preferred_leaf, false) {
-        Ok(_) => return Ok(false),
-        Err(error) => {
-            match crate::infra::path_authority::classify_probe_error(&error, parent, preferred_leaf)
-            {
-                crate::infra::path_authority::ProbeErrorClass::NotFound => {}
-                crate::infra::path_authority::ProbeErrorClass::Reparse
-                | crate::infra::path_authority::ProbeErrorClass::WrongKind
-                | crate::infra::path_authority::ProbeErrorClass::Malformed => return Ok(false),
-                crate::infra::path_authority::ProbeErrorClass::MappedFile
-                | crate::infra::path_authority::ProbeErrorClass::Other => return Err(error),
-            }
-        }
-    }
-    let expected = IndexSource::from_database_identity(db_identity)?;
-    let probe =
-        match probe_legacy_index_sidecar_at(parent, legacy_leaf, &expected, Some(cancellation)) {
-            Ok(probe) => probe,
-            Err(error) => {
-                match crate::infra::path_authority::classify_probe_error(
-                    &error,
-                    parent,
-                    legacy_leaf,
-                ) {
-                    crate::infra::path_authority::ProbeErrorClass::NotFound
-                    | crate::infra::path_authority::ProbeErrorClass::Reparse
-                    | crate::infra::path_authority::ProbeErrorClass::WrongKind
-                    | crate::infra::path_authority::ProbeErrorClass::Malformed => return Ok(false),
-                    crate::infra::path_authority::ProbeErrorClass::MappedFile
-                    | crate::infra::path_authority::ProbeErrorClass::Other => return Err(error),
-                }
-            }
-        };
-    if !probe.source_matches {
-        return Ok(false);
-    }
-    let mut source = probe.file;
-    let legacy_object = probe.identity;
-    let outcome = atomic_replace_at(parent, preferred_leaf, |destination| {
-        crate::infra::fs::assert_entry_identity(parent, legacy_leaf, legacy_object, false)?;
-        let mut buffer = [0_u8; 64 * 1024];
-        loop {
-            if cancellation.is_cancelled() {
-                return Err(Error::Cancellation);
-            }
-            let read = source.read(&mut buffer).map_err(Error::from)?;
-            if read == 0 {
-                break;
-            }
-            destination
-                .write_all(&buffer[..read])
-                .map_err(Error::from)?;
-        }
-        Ok(())
-    })?;
-    match outcome {
-        AtomicFileOutcome::DurableCommit => {
-            crate::infra::fs::remove_entry_at(parent, legacy_leaf, legacy_object, false)?;
-            Ok(true)
-        }
-        AtomicFileOutcome::CommittedDurabilityUncertain(error) => {
-            log::warn!("search index parent sync failed: {error}");
-            Err(Error::CommittedDurabilityUncertain(
-                DurabilityStage::SearchIndexReplacement,
-            ))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
-    use crate::infra::fs::open_verified_parent;
     use crate::infra::fs::set_test_atomic_file_injector;
     use tempfile::tempdir;
 
@@ -2623,134 +2449,10 @@ mod tests {
             get_index_path(database),
             PathBuf::from("/tmp/opening.db3.ecsi")
         );
-        assert_eq!(
-            legacy_index_path(database),
-            PathBuf::from("/tmp/opening.ecsi")
-        );
         assert_ne!(
             get_index_path(Path::new("/tmp/opening.db")),
             get_index_path(database)
         );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn legacy_sidecar_is_atomically_promoted_without_overwriting_a_collision() {
-        use std::os::unix::fs::symlink;
-
-        let dir = tempdir().unwrap();
-        let database = dir.path().join("games.db3");
-        std::fs::write(&database, b"database").unwrap();
-        let legacy = legacy_index_path(&database);
-        let source = IndexSource::from_database(&database, 0).unwrap();
-        SearchIndexChunk::default()
-            .write_to_with_source(&legacy, source)
-            .unwrap()
-            .expect_durable();
-        let preferred = get_index_path(&database);
-        assert_eq!(
-            promote_legacy_index_sidecar(&database).unwrap(),
-            Some(preferred.clone())
-        );
-        assert!(MmapSearchIndex::open(&preferred).is_ok());
-        assert!(!legacy.exists());
-
-        let collision_database = dir.path().join("other.db3");
-        std::fs::write(&collision_database, b"database").unwrap();
-        let collision_legacy = legacy_index_path(&collision_database);
-        let collision_preferred = get_index_path(&collision_database);
-        SearchIndexChunk::default()
-            .write_to_with_source(
-                &collision_legacy,
-                IndexSource::from_database(&collision_database, 0).unwrap(),
-            )
-            .unwrap()
-            .expect_durable();
-        std::fs::write(&collision_preferred, b"preferred").unwrap();
-        assert_eq!(
-            promote_legacy_index_sidecar(&collision_database).unwrap(),
-            None
-        );
-        assert_eq!(std::fs::read(&collision_preferred).unwrap(), b"preferred");
-        assert!(collision_legacy.exists());
-
-        for preferred_kind in ["directory", "symlink"] {
-            let database = dir.path().join(format!("{preferred_kind}.db3"));
-            std::fs::write(&database, b"database").unwrap();
-            let legacy = legacy_index_path(&database);
-            SearchIndexChunk::default()
-                .write_to_with_source(&legacy, IndexSource::from_database(&database, 0).unwrap())
-                .unwrap()
-                .expect_durable();
-            let preferred = get_index_path(&database);
-            if preferred_kind == "directory" {
-                std::fs::create_dir(&preferred).unwrap();
-            } else {
-                let outside = dir.path().join("preferred-target");
-                std::fs::write(&outside, b"preferred").unwrap();
-                symlink(&outside, &preferred).unwrap();
-            }
-
-            assert_eq!(promote_legacy_index_sidecar(&database).unwrap(), None);
-            assert!(preferred.exists());
-            assert!(legacy.exists());
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn search_index_promotion_parent_sync_keeps_legacy_sidecar() {
-        let dir = tempdir().unwrap();
-        let database = dir.path().join("uncertain.db3");
-        std::fs::write(&database, b"database").unwrap();
-        let metadata = database.metadata().unwrap();
-        let object =
-            crate::infra::path_authority::opened_file_identity(&File::open(&database).unwrap())
-                .unwrap();
-        let identity = DatabaseIdentity {
-            data_revision: 0,
-            object,
-            length: metadata.len(),
-            modified: metadata.modified().unwrap(),
-        };
-        let legacy = legacy_index_path(&database);
-        SearchIndexChunk::default()
-            .write_to_with_source(
-                &legacy,
-                IndexSource::from_database_identity(&identity).unwrap(),
-            )
-            .unwrap()
-            .expect_durable();
-        let (parent, database_leaf) = open_verified_parent(
-            &database,
-            object,
-            false,
-            crate::infra::fs::ParentAccess::Readable,
-        )
-        .unwrap();
-        let preferred_leaf = preferred_sidecar_leaf(&database_leaf);
-        let legacy_leaf = legacy_sidecar_leaf(&database_leaf);
-
-        set_test_atomic_file_injector(Some(Arc::new(crate::infra::fs::ParentSyncFault(
-            "injected parent sync failure",
-        ))));
-        let result = promote_legacy_index_sidecar_at(
-            &parent,
-            &preferred_leaf,
-            &legacy_leaf,
-            &identity,
-            &CancellationToken::new(),
-        );
-        set_test_atomic_file_injector(None);
-
-        assert!(matches!(
-            result,
-            Err(Error::CommittedDurabilityUncertain(
-                DurabilityStage::SearchIndexReplacement
-            ))
-        ));
-        assert!(database.with_file_name(preferred_leaf).exists());
-        assert!(legacy.exists());
     }
 
     #[test]
@@ -2793,55 +2495,6 @@ mod tests {
         );
         assert!(matches!(result, Err(Error::InvalidInput(_))));
         assert_eq!(std::fs::read(&outside).unwrap(), b"outside");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn same_stem_legacy_sidecar_is_not_promoted_for_another_database_object() {
-        let dir = tempdir().unwrap();
-        let db3 = dir.path().join("foo.db3");
-        let sqlite = dir.path().join("foo.sqlite");
-        std::fs::write(&db3, b"db3").unwrap();
-        std::fs::write(&sqlite, b"sqlite").unwrap();
-        let shared_legacy = legacy_index_path(&db3);
-        assert_eq!(shared_legacy, legacy_index_path(&sqlite));
-        SearchIndexChunk::default()
-            .write_to_with_source(&shared_legacy, IndexSource::from_database(&db3, 0).unwrap())
-            .unwrap()
-            .expect_durable();
-
-        assert_eq!(promote_legacy_index_sidecar(&sqlite).unwrap(), None);
-        assert!(shared_legacy.exists());
-        assert!(!get_index_path(&sqlite).exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn promote_skips_a_legacy_directory_and_unreadable_bytes() {
-        let dir = tempdir().unwrap();
-        let database = dir.path().join("games.db3");
-        std::fs::write(&database, b"database").unwrap();
-        let legacy = legacy_index_path(&database);
-        std::fs::create_dir(&legacy).unwrap();
-        assert_eq!(promote_legacy_index_sidecar(&database).unwrap(), None);
-        std::fs::remove_dir(&legacy).unwrap();
-        std::fs::write(&legacy, b"not an archive").unwrap();
-        assert_eq!(promote_legacy_index_sidecar(&database).unwrap(), None);
-        assert!(legacy.exists());
-        assert!(!get_index_path(&database).exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn unprovenanced_legacy_sidecar_is_left_for_regeneration() {
-        let dir = tempdir().unwrap();
-        let database = dir.path().join("old.db3");
-        std::fs::write(&database, b"database").unwrap();
-        let legacy = legacy_index_path(&database);
-        std::fs::write(&legacy, b"pre-v5 archive").unwrap();
-        assert_eq!(promote_legacy_index_sidecar(&database).unwrap(), None);
-        assert!(legacy.exists());
-        assert!(!get_index_path(&database).exists());
     }
 
     #[test]

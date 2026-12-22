@@ -765,9 +765,6 @@ repeating the 35 names six times.
 22. S-phase-d-loader-row — reordered the loader's NotFound/Reparse arm.
     Failing assertion: `loader must swallow NotFound and Reparse`. Exit status:
     101.
-23. S-phase-d-promotion-row — reordered the preferred promotion Reparse and
-    WrongKind arm. Failing assertion: `promotion must map preferred Reparse,
-    WrongKind and Malformed to Ok(false)`. Exit status: 101.
 24. S-phase-d-deletion-row — reordered the deletion Reparse and WrongKind arm.
     Failing assertion: `deletion must map Reparse and WrongKind to InvalidInput`.
     Exit status: 101.
@@ -775,16 +772,6 @@ repeating the 35 names six times.
     name-based `remove_optional_regular_at`. Failing test:
     `unlink_database_files_rechecks_preferred_sidecar_identity_and_ignores_vanishing_sidecars`.
     Message observed: "called `Result::unwrap_err()` on an `Ok` value: (2, None)".
-    Exit status: 101.
-26. S-sidecar-legacy-race — reverted the legacy-sidecar removal to ignore the
-    identity returned by `legacy_sidecar_matches`. Failing test:
-    `legacy_sidecar_removal_uses_the_verified_identity_and_skips_corrupt_archives`.
-    Message observed: "called `Result::unwrap_err()` on an `Ok` value: (2, None)".
-    Exit status: 101.
-27. S-legacy-mapped-removal — removed `drop(archive)` from
-    `promote_legacy_index_sidecar_at`. Failing test:
-    `legacy_index_mapping_is_dropped_before_removal`.
-    Message observed: "Windows refuses a still-mapped legacy index (ERROR_USER_MAPPED_FILE): drop(archive) must precede remove_entry_at".
     Exit status: 101.
 28. S-f15-pin-one — inserted a staged production
     `F15StagedPinOne.replace_pgn_atomic();` above `mod tests` in
@@ -964,55 +951,6 @@ fn probe_error_caller_rows_keep_the_split_explicit() {
     assert!(
         loader.contains("ProbeErrorClass::MappedFile|ProbeErrorClass::Other=>{Err(error)"),
         "loader must propagate MappedFile and Other"
-    );
-
-    let promotion_source = source_for("db/search_index.rs");
-    let promotion = compact(
-        &promotion_source[braced_body(
-            promotion_source,
-            "pub(crate) fn promote_legacy_index_sidecar_at(",
-        )],
-    );
-    assert!(
-        promotion.contains("entry_identity_at"),
-        "promotion preferred probe must ask whether anything exists"
-    );
-    assert!(
-        promotion.contains("ProbeErrorClass::Reparse"),
-        "promotion must classify Reparse"
-    );
-    let preferred_probe = promotion
-        .split("classify_probe_error(&error,parent,preferred_leaf)")
-        .nth(1)
-        .unwrap()
-        .split("letmutsource")
-        .next()
-        .unwrap();
-    assert!(
-        preferred_probe.contains(
-            "crate::infra::path_authority::ProbeErrorClass::Reparse|crate::infra::path_authority::ProbeErrorClass::WrongKind|crate::infra::path_authority::ProbeErrorClass::Malformed=>returnOk(false)"
-        ),
-        "promotion must map preferred Reparse, WrongKind and Malformed to Ok(false)"
-    );
-    assert!(
-        promotion.contains("ProbeErrorClass::WrongKind"),
-        "promotion must classify WrongKind"
-    );
-    assert!(
-        promotion.contains("ProbeErrorClass::Malformed"),
-        "promotion must classify Malformed"
-    );
-    assert!(
-        promotion.contains("ProbeErrorClass::MappedFile"),
-        "promotion must propagate MappedFile"
-    );
-    assert!(
-        promotion.contains("ProbeErrorClass::Other"),
-        "promotion must propagate Other"
-    );
-    assert!(
-        promotion.contains("returnErr(error)"),
-        "promotion must return probe errors"
     );
 
     let deletion_source = source_for("db/deletion.rs");
@@ -2217,9 +2155,6 @@ fn windows_component_gate_covers_namespace_shapes_and_both_gates() {
     let database_251 = OsString::from(format!("{}{}.db3", "a".repeat(247), ""));
     let mut preferred = database_250.clone();
     preferred.push(".ecsi");
-    let legacy = std::path::Path::new(&database_250)
-        .with_extension("ecsi")
-        .into_os_string();
     check(
         crate::infra::path_authority::windows_database_leaf_refusal(&database_250).is_none(),
         "250-unit database leaf",
@@ -2231,10 +2166,6 @@ fn windows_component_gate_covers_namespace_shapes_and_both_gates() {
     check(
         crate::infra::path_authority::windows_component_refusal(&preferred).is_none(),
         "250-unit preferred sidecar",
-    );
-    check(
-        crate::infra::path_authority::windows_component_refusal(&legacy).is_none(),
-        "250-unit legacy sidecar",
     );
 
     let authority = source_for("infra/path_authority/mod.rs");
@@ -2298,7 +2229,6 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
     let authority = source_for("infra/path_authority/mod.rs");
     let authority_production = crate::infra::path_authority::test_source_files::production_source();
     let fs_source = source_for("infra/fs.rs");
-    let search_index = source_for("db/search_index.rs");
     let database = compact(
         &authority_production
             [braced_body(authority_production, "pub(crate) fn database_file_target(")],
@@ -2374,10 +2304,6 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
             "Windows verified directory access",
         ),
         (
-            search_index.matches("ParentAccess::Readable").count() == 2,
-            "search-index access call sites",
-        ),
-        (
             acquire.contains("letparent_access=shape.parent_access(target_is_dir);"),
             "acquire access extraction",
         ),
@@ -2427,8 +2353,7 @@ fn database_leaf_bound_is_checked_at_creation_and_registration() {
             && register.contains("self.prepare_database_listing_child(")
             && prepare.contains("validate_windows_database_leaf(filename)?;"),
         validator.contains("windows_database_leaf_refusal(name)")
-            && validator.contains("preferred.push(\".ecsi\")")
-            && validator.contains("letlegacy=Path::new(name).with_extension(\"ecsi\")")
+            && validator.contains("sidecar.push(\".ecsi\")")
             && validator.contains("windows_component_refusal(&sidecar)"),
         crate::infra::path_authority::windows_database_leaf_refusal(OsStr::new(&format!(
             "{}{}.db3",
@@ -2445,7 +2370,7 @@ fn database_leaf_bound_is_checked_at_creation_and_registration() {
     ];
     assert!(
         conditions.into_iter().all(|condition| condition),
-        "database leaf bound must guard both entry points and both derived sidecars: create={create} register={register} validator={validator}"
+        "database leaf bound must guard both entry points and the derived sidecar: create={create} register={register} validator={validator}"
     );
 }
 
@@ -2467,23 +2392,6 @@ fn unicode_string_length_guard_is_checked_and_called() {
     assert!(
         results.all(|result| result) && opener.contains("unicode_string_lengths(wide.len())"),
         "UNICODE_STRING length guard is missing or not used"
-    );
-}
-
-#[test]
-fn legacy_index_mapping_is_dropped_before_removal() {
-    let source = source_for("db/search_index.rs");
-    let probe =
-        compact(&source[braced_body(source, "pub(crate) fn probe_legacy_index_sidecar_at(")]);
-    let promotion =
-        compact(&source[braced_body(source, "pub(crate) fn promote_legacy_index_sidecar_at(")]);
-    assert!(
-        probe.contains("drop(archive)")
-            && promotion
-                .find("probe_legacy_index_sidecar_at(")
-                .zip(promotion.find("remove_entry_at(parent,legacy_leaf,legacy_object,false)"))
-                .is_some_and(|(probe, remove)| probe < remove),
-        "Dropping the archive before removal keeps promotion from pinning the legacy generation it removes"
     );
 }
 
@@ -3703,7 +3611,7 @@ fn search_index_deletion_unlinks_once_between_invalidations() {
         closure,
         &[
             "search_cache.invalidate_database(&target);",
-            "unlink_database_files(&target,&expected_source);",
+            "unlink_database_files(&target,database_object);",
             "search_cache.invalidate_database(&target);",
             "letresult=result?;",
         ],
@@ -3717,7 +3625,7 @@ fn search_index_deletion_unlinks_once_between_invalidations() {
         ..closure.find("letresult=result?;").unwrap()];
     assert_no_retry_loop(mutation);
     assert!(compact(source).contains(
-        "fnunlink_database_files(target:&DatabaseFileTarget,expected_source:&IndexSource,)->"
+        "fnunlink_database_files(target:&DatabaseFileTarget,database_object:(u64,u64),)->"
     ));
     assert_no_mapping_gate_symbols();
 }
@@ -3779,7 +3687,7 @@ fn search_index_reader_opens_preferred_leaf_before_cancellable_mapping() {
     assert_no_mapping_gate_symbols();
 }
 
-/// All three loader attempts snapshot before probing; promotion reuses the second snapshot.
+/// All three loader attempts snapshot before probing.
 /// The loader's body is `load_search_index_with_build` since the read-only mode (step 18, F);
 /// `load_search_index_cancellable` only passes `IndexBuild::Allowed`.
 #[test]

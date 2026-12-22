@@ -79,8 +79,7 @@ pub(crate) mod game_patterns;
 mod search_index;
 pub(crate) mod version_restore;
 pub(crate) use search_index::{
-    integrity_stamp_leaf, legacy_sidecar_leaf, preferred_sidecar_leaf, rebind_index_source_at,
-    SidecarFileStamp,
+    integrity_stamp_leaf, preferred_sidecar_leaf, rebind_index_source_at, SidecarFileStamp,
 };
 pub(crate) mod sqlite_cancellation;
 pub(crate) mod sync_export;
@@ -161,7 +160,7 @@ use self::encoding::{
 };
 pub use self::repository::{DatabaseIdentity, DatabaseRepository};
 #[cfg(test)]
-pub use self::search_index::{get_index_path, legacy_index_path, SearchIndexChunk};
+pub use self::search_index::{get_index_path, SearchIndexChunk};
 pub use self::search_index::{IndexSource, MmapSearchIndex, SearchGameEntry};
 
 pub use self::models::NormalizedGame;
@@ -4179,35 +4178,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_sidecar_read_permission_failure_keeps_sidecar_and_deletes_database() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = tempfile::tempdir().unwrap();
-        let database = dir.path().join("legacy-permission.db3");
-        std::fs::write(&database, b"database").unwrap();
-        let expected_source = IndexSource::from_database(&database, 0).unwrap();
-        let legacy = legacy_index_path(&database);
-        std::fs::write(&legacy, b"unreadable").unwrap();
-        std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let target = DatabaseFileTarget::for_test_path(&database).unwrap();
-
-        let result = legacy_sidecar_removal_identity(
-            target.parent(),
-            legacy.file_name().unwrap(),
-            &expected_source,
-        );
-        assert!(matches!(result, Ok(None)));
-        let result = unlink_database_files(&target, &expected_source)
-            .unwrap()
-            .into_parts();
-        std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(result.0, 1);
-        assert!(result.1.is_none());
-        assert!(!database.exists());
-        assert_eq!(std::fs::read(&legacy).unwrap(), b"unreadable");
-    }
-
-    #[test]
     fn unlink_database_files_keeps_unreadable_foreign_preferred_sidecar() {
         use std::os::unix::fs::PermissionsExt;
 
@@ -4225,7 +4195,7 @@ mod tests {
         let source = IndexSource::from_database(&database, 0).unwrap();
         let target = DatabaseFileTarget::for_test_path(&database).unwrap();
         std::fs::set_permissions(&preferred, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let result = unlink_database_files(&target, &source)
+        let result = unlink_database_files(&target, source.object)
             .unwrap()
             .into_parts();
         std::fs::set_permissions(&preferred, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -4246,7 +4216,7 @@ mod tests {
         let target = DatabaseFileTarget::for_test_path(&database).unwrap();
         let _faults = scoped_removal_failures([crate::infra::fs::RemovalFaultPoint::ParentSync]);
 
-        let result = unlink_database_files(&target, &expected_source)
+        let result = unlink_database_files(&target, expected_source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 2);
@@ -4266,11 +4236,10 @@ mod tests {
         let state = app.state::<AppState>();
         let cache_key = seed_search_cache_for_database(&app, &database);
         let expected_source = IndexSource::from_database(&database, 0).unwrap();
-        let legacy = legacy_index_path(&database);
-        SearchIndexChunk::default()
-            .write_to_with_source(&legacy, expected_source.clone())
-            .unwrap()
-            .expect_durable();
+        let stamp = database.with_file_name(search_index::integrity_stamp_leaf(
+            database.file_name().unwrap(),
+        ));
+        std::fs::write(&stamp, b"stamp").unwrap();
         let target = DatabaseFileTarget::for_test_path(&database).unwrap();
         let capture = crate::error::LogCaptureScope::start();
         let _faults = scoped_removal_failures([
@@ -4278,11 +4247,11 @@ mod tests {
             crate::infra::fs::RemovalFaultPoint::BeforeTopOpen,
         ]);
 
-        let result = unlink_database_files(&target, &expected_source);
+        let result = unlink_database_files(&target, expected_source.object);
         assert!(matches!(result, Err(Error::Io(_))));
         assert!(database.exists());
         assert!(!get_index_path(&database).exists());
-        assert!(legacy.exists());
+        assert!(stamp.exists());
         assert!(state.search_cache.get_result(&cache_key).is_some());
         assert!(database_is_registered(&app, &handle));
         assert!(
@@ -15881,20 +15850,17 @@ mod deletion_tests {
     }
 
     #[test]
-    fn absent_primary_database_delete_preserves_legacy_sidecar() {
+    fn absent_primary_database_delete_keeps_a_file_under_the_pre_2_0_index_name() {
         let case = AbsentPrimaryCase::new();
-        let legacy = legacy_index_path(&case.database);
+        let old = case.database.with_extension("ecsi");
         SearchIndexChunk::default()
-            .write_to_with_source(
-                &legacy,
-                IndexSource::from_database(&case.database, 0).unwrap(),
-            )
+            .write_to_with_source(&old, IndexSource::from_database(&case.database, 0).unwrap())
             .unwrap()
             .expect_durable();
-        let bytes = std::fs::read(&legacy).unwrap();
+        let bytes = std::fs::read(&old).unwrap();
         std::fs::remove_file(&case.database).unwrap();
         case.delete(&CancellationToken::new()).unwrap();
-        assert_eq!(std::fs::read(&legacy).unwrap(), bytes);
+        assert_eq!(std::fs::read(&old).unwrap(), bytes);
         case.assert_registered(false);
     }
 
@@ -16341,8 +16307,10 @@ mod deletion_tests {
         std::fs::rename(&replacement, &database).unwrap();
         std::fs::rename(&replacement_index, &preferred).unwrap();
 
-        assert!(matches!(unlink_database_files(&target, &expected_source),
-            Err(Error::Conflict(message)) if message == "database changed before deletion"));
+        assert!(
+            matches!(unlink_database_files(&target, expected_source.object),
+            Err(Error::Conflict(message)) if message == "database changed before deletion")
+        );
         assert_eq!(std::fs::read(&database).unwrap(), b"database B");
         assert_eq!(std::fs::read(&preferred).unwrap(), index_bytes);
     }
@@ -16362,7 +16330,7 @@ mod deletion_tests {
             .unwrap()
             .expect_durable();
         let target = DatabaseFileTarget::for_test_deletion(&database).unwrap();
-        let result = unlink_database_files(&target, &expected_source)
+        let result = unlink_database_files(&target, expected_source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 2);
@@ -16389,12 +16357,14 @@ mod deletion_tests {
             preferred.file_name().unwrap().to_os_string(),
         ));
 
-        assert!(matches!(unlink_database_files(&target, &expected_source),
-            Err(Error::Conflict(message)) if message == "index sidecar changed before deletion"));
+        assert!(
+            matches!(unlink_database_files(&target, expected_source.object),
+            Err(Error::Conflict(message)) if message == "index sidecar changed before deletion")
+        );
         assert_eq!(std::fs::read(&database).unwrap(), database_bytes);
         assert_eq!(std::fs::read(&preferred).unwrap(), index_bytes);
 
-        let result = unlink_database_files(&target, &expected_source)
+        let result = unlink_database_files(&target, expected_source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 2);
@@ -16412,7 +16382,7 @@ mod deletion_tests {
         let preferred = get_index_path(&database);
         std::fs::write(&preferred, b"not an archive").unwrap();
         let target = DatabaseFileTarget::for_test_deletion(&database).unwrap();
-        let result = unlink_database_files(&target, &expected_source)
+        let result = unlink_database_files(&target, expected_source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 2);
@@ -16437,7 +16407,7 @@ mod deletion_tests {
         bytes[8..16].copy_from_slice(&16_u64.to_le_bytes());
         std::fs::write(&preferred, bytes).unwrap();
         let target = DatabaseFileTarget::for_test_deletion(&database).unwrap();
-        let result = unlink_database_files(&target, &expected_source)
+        let result = unlink_database_files(&target, expected_source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 2);
@@ -16454,7 +16424,7 @@ mod deletion_tests {
         std::fs::write(&database, b"database").unwrap();
         std::fs::write(&owner, b"backup").unwrap();
         let preferred = get_index_path(&database);
-        assert_eq!(preferred, legacy_index_path(&owner));
+        assert_eq!(preferred, owner.with_extension("ecsi"));
         SearchIndexChunk::default()
             .write_to_with_source(&preferred, IndexSource::from_database(&owner, 0).unwrap())
             .unwrap()
@@ -16462,7 +16432,7 @@ mod deletion_tests {
         let bytes = std::fs::read(&preferred).unwrap();
         let expected_source = IndexSource::from_database(&database, 0).unwrap();
         let target = DatabaseFileTarget::for_test_deletion(&database).unwrap();
-        let result = unlink_database_files(&target, &expected_source)
+        let result = unlink_database_files(&target, expected_source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 1);
@@ -16479,96 +16449,87 @@ mod deletion_tests {
             UnlinkProbeStage::OpenedIdentity,
             UnlinkProbeStage::SourceRead,
         ] {
-            for preferred in [true, false] {
-                let dir = tempfile::tempdir().unwrap();
-                let database = dir.path().join("permission.db3");
-                std::fs::write(&database, b"database").unwrap();
-                let source = IndexSource::from_database(&database, 0).unwrap();
-                let sidecar = if preferred {
-                    get_index_path(&database)
-                } else {
-                    legacy_index_path(&database)
-                };
-                SearchIndexChunk::default()
-                    .write_to_with_source(&sidecar, source.clone())
-                    .unwrap()
-                    .expect_durable();
-                let bytes = std::fs::read(&sidecar).unwrap();
-                let target = DatabaseFileTarget::for_test_deletion(&database).unwrap();
-                let _fault =
-                    UnlinkProbeFaultGuard::permission_denied(stage, sidecar.file_name().unwrap());
-                let result =
-                    unlink_database_files(&target, &source).map(CommittedRemoval::into_parts);
-                assert!(
-                    UNLINK_PROBE_FAULT.with(|slot| slot.borrow().is_none()),
-                    "{stage:?}, preferred={preferred}"
-                );
-                assert!(
-                    matches!(result, Ok((1, None))),
-                    "{stage:?}, preferred={preferred}: {result:?}"
-                );
-                assert!(!database.exists());
-                assert_eq!(std::fs::read(&sidecar).unwrap(), bytes);
-            }
+            let dir = tempfile::tempdir().unwrap();
+            let database = dir.path().join("permission.db3");
+            std::fs::write(&database, b"database").unwrap();
+            let source = IndexSource::from_database(&database, 0).unwrap();
+            let sidecar = get_index_path(&database);
+            SearchIndexChunk::default()
+                .write_to_with_source(&sidecar, source.clone())
+                .unwrap()
+                .expect_durable();
+            let bytes = std::fs::read(&sidecar).unwrap();
+            let target = DatabaseFileTarget::for_test_deletion(&database).unwrap();
+            let _fault =
+                UnlinkProbeFaultGuard::permission_denied(stage, sidecar.file_name().unwrap());
+            let result =
+                unlink_database_files(&target, source.object).map(CommittedRemoval::into_parts);
+            assert!(
+                UNLINK_PROBE_FAULT.with(|slot| slot.borrow().is_none()),
+                "{stage:?}"
+            );
+            assert!(matches!(result, Ok((1, None))), "{stage:?}: {result:?}");
+            assert!(!database.exists());
+            assert_eq!(std::fs::read(&sidecar).unwrap(), bytes);
         }
     }
 
     #[test]
-    fn unlink_database_files_removes_matching_legacy_index_with_corrupt_chunks() {
+    fn unlink_database_files_removes_a_matching_index_with_corrupt_chunks() {
         let dir = tempfile::tempdir().unwrap();
         let database = dir.path().join("corrupt-chunks.db3");
         std::fs::write(&database, b"database").unwrap();
         let source = IndexSource::from_database(&database, 0).unwrap();
-        let legacy = legacy_index_path(&database);
+        let index = get_index_path(&database);
         SearchIndexChunk::default()
-            .write_to_with_source(&legacy, source.clone())
+            .write_to_with_source(&index, source.clone())
             .unwrap()
             .expect_durable();
-        let mut bytes = std::fs::read(&legacy).unwrap();
+        let mut bytes = std::fs::read(&index).unwrap();
         bytes[24..32].copy_from_slice(&1_u64.to_le_bytes());
         bytes.extend_from_slice(&[0; 32]);
-        std::fs::write(&legacy, bytes).unwrap();
-        assert!(MmapSearchIndex::open_file(File::open(&legacy).unwrap()).is_err());
+        std::fs::write(&index, bytes).unwrap();
+        assert!(MmapSearchIndex::open_file(File::open(&index).unwrap()).is_err());
         let target = DatabaseFileTarget::for_test_deletion(&database).unwrap();
-        let result = unlink_database_files(&target, &source)
+        let result = unlink_database_files(&target, source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 2);
         assert!(result.1.is_none());
         assert!(!database.exists());
-        assert!(!legacy.exists());
+        assert!(!index.exists());
     }
 
     #[test]
-    fn unlink_database_files_counts_stamp_without_consuming_index_probe_hook() {
+    fn unlink_database_files_removes_the_index_before_the_stamp() {
         let dir = tempfile::tempdir().unwrap();
         let database = dir.path().join("stamp-hook.db3");
         std::fs::write(&database, b"database").unwrap();
         let source = IndexSource::from_database(&database, 0).unwrap();
-        let legacy = legacy_index_path(&database);
+        let index = get_index_path(&database);
         SearchIndexChunk::default()
-            .write_to_with_source(&legacy, source.clone())
+            .write_to_with_source(&index, source.clone())
             .unwrap()
             .expect_durable();
         let target = DatabaseFileTarget::for_test_deletion(&database).unwrap();
         let stamp = database.with_file_name(search_index::integrity_stamp_leaf(target.leaf()));
         std::fs::write(&stamp, b"stamp").unwrap();
         let stamp_for_hook = stamp.clone();
-        let legacy_for_hook = legacy.clone();
+        let index_for_hook = index.clone();
         set_unlink_sidecar_after_identity_probe_hook(Some(Box::new(move || {
             assert!(
-                !stamp_for_hook.exists(),
-                "stamp removal precedes the legacy probe hook"
+                stamp_for_hook.exists(),
+                "the index probe precedes the stamp removal"
             );
-            assert!(legacy_for_hook.exists());
+            assert!(index_for_hook.exists());
         })));
-        let result = unlink_database_files(&target, &source)
+        let result = unlink_database_files(&target, source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 3);
         assert!(result.1.is_none());
         assert!(!database.exists());
-        assert!(!legacy.exists());
+        assert!(!index.exists());
         assert!(!stamp.exists());
     }
 
@@ -16721,20 +16682,20 @@ mod deletion_tests {
         std::fs::create_dir(get_index_path(&database)).unwrap();
         let target = DatabaseFileTarget::for_test_path(&database).unwrap();
 
-        let error = unlink_database_files(&target, &expected_source).unwrap_err();
+        let error = unlink_database_files(&target, expected_source.object).unwrap_err();
         assert!(matches!(error, Error::InvalidInput(_)));
         assert!(database.exists());
     }
 
     #[test]
-    fn delete_database_leaves_colliding_legacy_sidecar() {
+    fn delete_database_leaves_the_index_of_the_extensionless_database() {
         let dir = tempfile::tempdir().unwrap();
         let collision_owner = dir.path().join("foo");
         let database = dir.path().join("foo.db3");
         std::fs::write(&collision_owner, b"database").unwrap();
         std::fs::write(&database, b"database").unwrap();
         let shared_sidecar = get_index_path(&collision_owner);
-        assert_eq!(shared_sidecar, legacy_index_path(&database));
+        assert_eq!(shared_sidecar, database.with_extension("ecsi"));
         SearchIndexChunk::default()
             .write_to_with_source(
                 &shared_sidecar,
@@ -16746,7 +16707,7 @@ mod deletion_tests {
         let target = DatabaseFileTarget::for_test_path(&database).unwrap();
 
         assert_eq!(
-            unlink_database_files(&target, &expected_source)
+            unlink_database_files(&target, expected_source.object)
                 .unwrap()
                 .into_parts()
                 .0,
@@ -16757,13 +16718,12 @@ mod deletion_tests {
     }
 
     #[test]
-    fn unlink_database_files_skips_duplicate_legacy_leaf_on_extensionless_names() {
+    fn unlink_database_files_removes_the_index_of_an_extensionless_database() {
         let dir = tempfile::tempdir().unwrap();
         let database = dir.path().join("foo");
         std::fs::write(&database, b"database").unwrap();
         let expected_source = IndexSource::from_database(&database, 0).unwrap();
         let preferred = get_index_path(&database);
-        assert_eq!(preferred, legacy_index_path(&database));
         SearchIndexChunk::default()
             .write_to_with_source(&preferred, expected_source.clone())
             .unwrap()
@@ -16771,7 +16731,7 @@ mod deletion_tests {
         let target = DatabaseFileTarget::for_test_path(&database).unwrap();
 
         assert_eq!(
-            unlink_database_files(&target, &expected_source)
+            unlink_database_files(&target, expected_source.object)
                 .unwrap()
                 .into_parts()
                 .0,
@@ -16791,7 +16751,7 @@ mod deletion_tests {
         std::fs::remove_file(&database).unwrap();
         std::fs::create_dir(&database).unwrap();
 
-        let error = unlink_database_files(&target, &expected_source).unwrap_err();
+        let error = unlink_database_files(&target, expected_source.object).unwrap_err();
         assert!(matches!(error, Error::Conflict(_)));
         assert!(database.is_dir());
     }
@@ -16807,32 +16767,12 @@ mod deletion_tests {
         let target = DatabaseFileTarget::for_test_path(&database).unwrap();
         std::fs::rename(&replacement, &database).unwrap();
 
-        let error = unlink_database_files(&target, &expected_source).unwrap_err();
+        let error = unlink_database_files(&target, expected_source.object).unwrap_err();
         assert!(matches!(
             error,
             Error::Conflict(message) if message == "database changed before deletion"
         ));
         assert!(database.exists());
-    }
-
-    #[test]
-    fn unlink_database_files_skips_a_legacy_directory() {
-        let dir = tempfile::tempdir().unwrap();
-        let database = dir.path().join("legacy-dir.db3");
-        std::fs::write(&database, b"database").unwrap();
-        std::fs::create_dir(legacy_index_path(&database)).unwrap();
-        let expected_source = IndexSource::from_database(&database, 0).unwrap();
-        let target = DatabaseFileTarget::for_test_path(&database).unwrap();
-
-        assert_eq!(
-            unlink_database_files(&target, &expected_source)
-                .unwrap()
-                .into_parts()
-                .0,
-            1
-        );
-        assert!(!database.exists());
-        assert!(legacy_index_path(&database).is_dir());
     }
 
     #[test]
@@ -16858,9 +16798,11 @@ mod deletion_tests {
             std::fs::rename(&preferred_replacement_for_hook, &preferred_for_hook).unwrap();
         })));
 
-        let error =
-            unlink_database_files(&target, &IndexSource::from_database(&database, 0).unwrap())
-                .unwrap_err();
+        let error = unlink_database_files(
+            &target,
+            IndexSource::from_database(&database, 0).unwrap().object,
+        )
+        .unwrap_err();
         assert!(matches!(error, Error::Conflict(_)));
         assert_eq!(std::fs::read(&preferred).unwrap(), b"replacement");
         assert!(database.exists());
@@ -16873,52 +16815,11 @@ mod deletion_tests {
         let vanished_target = DatabaseFileTarget::for_test_path(&vanished_database).unwrap();
         std::fs::remove_file(&vanished_preferred).unwrap();
 
-        let result = unlink_database_files(&vanished_target, &vanished_source)
+        let result = unlink_database_files(&vanished_target, vanished_source.object)
             .unwrap()
             .into_parts();
         assert_eq!(result.0, 1);
         assert!(!vanished_database.exists());
-    }
-
-    #[test]
-    fn legacy_sidecar_removal_uses_the_verified_identity_and_skips_corrupt_archives() {
-        let dir = tempfile::tempdir().unwrap();
-        let database = dir.path().join("legacy-swap.db3");
-        std::fs::write(&database, b"database").unwrap();
-        let expected_source = IndexSource::from_database(&database, 0).unwrap();
-        let legacy = legacy_index_path(&database);
-        SearchIndexChunk::default()
-            .write_to_with_source(&legacy, expected_source.clone())
-            .unwrap()
-            .expect_durable();
-        let legacy_replacement = dir.path().join("legacy-replacement");
-        std::fs::write(&legacy_replacement, b"replacement").unwrap();
-        let target = DatabaseFileTarget::for_test_path(&database).unwrap();
-        let legacy_for_hook = legacy.clone();
-        let legacy_replacement_for_hook = legacy_replacement.clone();
-        set_unlink_sidecar_after_identity_probe_hook(Some(Box::new(move || {
-            std::fs::remove_file(&legacy_for_hook).unwrap();
-            std::fs::rename(&legacy_replacement_for_hook, &legacy_for_hook).unwrap();
-        })));
-
-        let error = unlink_database_files(&target, &expected_source).unwrap_err();
-        assert!(matches!(error, Error::Conflict(_)));
-        assert_eq!(std::fs::read(&legacy).unwrap(), b"replacement");
-        assert!(database.exists());
-
-        let corrupt_database = dir.path().join("legacy-corrupt.db3");
-        std::fs::write(&corrupt_database, b"database").unwrap();
-        let corrupt_source = IndexSource::from_database(&corrupt_database, 0).unwrap();
-        let corrupt_legacy = legacy_index_path(&corrupt_database);
-        std::fs::write(&corrupt_legacy, b"corrupt archive").unwrap();
-        let corrupt_target = DatabaseFileTarget::for_test_path(&corrupt_database).unwrap();
-
-        let result = unlink_database_files(&corrupt_target, &corrupt_source)
-            .unwrap()
-            .into_parts();
-        assert_eq!(result.0, 1);
-        assert!(!corrupt_database.exists());
-        assert!(corrupt_legacy.exists());
     }
 
     #[test]
@@ -16983,7 +16884,7 @@ mod deletion_tests {
         std::fs::write(&wal, b"committed replacement WAL").unwrap();
         std::fs::write(&shm, b"replacement shared memory").unwrap();
 
-        let error = unlink_database_files(&target, &expected_source).unwrap_err();
+        let error = unlink_database_files(&target, expected_source.object).unwrap_err();
         assert!(matches!(error, Error::Conflict(_)));
         assert_eq!(std::fs::read(&database).unwrap(), b"replacement");
         assert!(wal.exists());
@@ -17194,7 +17095,7 @@ mod deletion_tests {
     }
 
     #[test]
-    fn delete_database_removes_legacy_sidecar_at_revision_1() {
+    fn delete_database_keeps_a_file_under_the_pre_2_0_index_name() {
         let (_dir, app, handle, database) = blocking_database_case();
         let state = app.state::<AppState>();
         {
@@ -17211,10 +17112,10 @@ mod deletion_tests {
             .database_repository
             .database_identity(&test_target(&database))
             .unwrap();
-        let legacy = legacy_index_path(&database);
+        let old = database.with_extension("ecsi");
         SearchIndexChunk::default()
             .write_to_with_source(
-                &legacy,
+                &old,
                 IndexSource::from_database_identity(&identity).unwrap(),
             )
             .unwrap()
@@ -17228,7 +17129,7 @@ mod deletion_tests {
         )
         .unwrap();
         assert!(!database.exists());
-        assert!(!legacy.exists());
+        assert!(old.exists());
     }
 }
 

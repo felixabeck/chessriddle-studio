@@ -3017,7 +3017,7 @@ mod search_cache_tests {
         let directory = tempdir().unwrap();
         let database = directory.path().join("legacy.db");
         std::fs::write(&database, []).unwrap();
-        let legacy = db::legacy_index_path(&database);
+        let legacy = database.with_extension("ecsi");
         std::fs::write(&legacy, [0_u8; 3]).unwrap();
 
         let absent = SearchIndexIdentity::for_test_database(

@@ -10081,14 +10081,11 @@ mod bound_sqlite_witnesses {
     #[cfg(unix)]
     #[test]
     fn cross_capability_sidecar_consumers_preserve_repository_locks() {
-        use crate::db::search_index::{
-            integrity_stamp_leaf, legacy_sidecar_leaf, preferred_sidecar_leaf, IndexSource,
-        };
+        use crate::db::search_index::{integrity_stamp_leaf, preferred_sidecar_leaf, IndexSource};
         use crate::infra::path_authority::{PathAuthority, PathClass, PathOperation};
         for hard_link in [false, true] {
             for family in [
                 "preferred",
-                "legacy",
                 "integrity",
                 "metadata",
                 "workspace-file",
@@ -10101,7 +10098,6 @@ mod bound_sqlite_witnesses {
                 let owner_target = test_target(&owner);
                 let leaf = match family {
                     "preferred" => preferred_sidecar_leaf(owner_target.leaf()),
-                    "legacy" => legacy_sidecar_leaf(owner_target.leaf()),
                     "integrity" => integrity_stamp_leaf(owner_target.leaf()),
                     "metadata" => crate::infra::path_authority::workspace_sidecar_leaf(OsStr::new(
                         "workspace.pgn",
@@ -10128,13 +10124,6 @@ mod bound_sqlite_witnesses {
                     "preferred" => {
                         crate::db::search::ownership_preferred_probe(&owner_target, &source)
                     }
-                    "legacy" => crate::db::search_index::probe_legacy_index_sidecar_at(
-                        owner_target.parent(),
-                        &leaf,
-                        &source,
-                        None,
-                    )
-                    .map(|_| ()),
                     "integrity" => {
                         crate::db::content_validation::ownership_stamp_probe(&owner_target)
                     }
@@ -10311,9 +10300,7 @@ mod bound_sqlite_witnesses {
     #[cfg(unix)]
     #[test]
     fn cross_capability_independent_index_sidecars_and_exclusive_creation_succeed() {
-        use crate::db::search_index::{
-            legacy_sidecar_leaf, preferred_sidecar_leaf, write_entries_to_at, IndexSource,
-        };
+        use crate::db::search_index::{preferred_sidecar_leaf, write_entries_to_at, IndexSource};
         use crate::infra::fs::{create_regular_at, open_regular_at, RegularFileAccess};
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("locked.db3");
@@ -10322,33 +10309,19 @@ mod bound_sqlite_witnesses {
             IndexSource::from_database_identity(&repository.database_identity(&target).unwrap())
                 .unwrap();
         let token = CancellationToken::new();
-        for leaf in [
-            preferred_sidecar_leaf(target.leaf()),
-            legacy_sidecar_leaf(target.leaf()),
-        ] {
-            crate::infra::fs::require_durable(
-                write_entries_to_at(
-                    target.parent(),
-                    &leaf,
-                    source.clone(),
-                    std::iter::empty(),
-                    &token,
-                )
-                .unwrap(),
-                crate::error::DurabilityStage::SearchIndexReplacement,
+        crate::infra::fs::require_durable(
+            write_entries_to_at(
+                target.parent(),
+                &preferred_sidecar_leaf(target.leaf()),
+                source.clone(),
+                std::iter::empty(),
+                &token,
             )
-            .unwrap();
-        }
-        crate::db::search::ownership_preferred_probe(&target, &source).unwrap();
-        let legacy = crate::db::search_index::probe_legacy_index_sidecar_at(
-            target.parent(),
-            &legacy_sidecar_leaf(target.leaf()),
-            &source,
-            None,
+            .unwrap(),
+            crate::error::DurabilityStage::SearchIndexReplacement,
         )
         .unwrap();
-        assert!(legacy.source_matches);
-        drop(legacy);
+        crate::db::search::ownership_preferred_probe(&target, &source).unwrap();
         assert_sqlite_shared_read_lock_is_held(&probe);
         let leaf = OsStr::new("created.pgn");
         let (mut created, _) = create_regular_at(target.parent(), leaf).unwrap();

@@ -2125,15 +2125,12 @@ fn validate_windows_database_leaf(name: &OsStr) -> Result<(), Error> {
     if let Some(reason) = windows_database_leaf_refusal(name) {
         return Err(Error::InvalidInput(reason.into()));
     }
-    let mut preferred = name.to_os_string();
-    preferred.push(".ecsi");
-    let legacy = Path::new(name).with_extension("ecsi").into_os_string();
-    for sidecar in [preferred, legacy] {
-        if let Some(reason) = windows_component_refusal(&sidecar) {
-            return Err(Error::InvalidInput(format!(
-                "database search-index sidecar is not a valid Windows component: {reason}"
-            )));
-        }
+    let mut sidecar = name.to_os_string();
+    sidecar.push(".ecsi");
+    if let Some(reason) = windows_component_refusal(&sidecar) {
+        return Err(Error::InvalidInput(format!(
+            "database search-index sidecar is not a valid Windows component: {reason}"
+        )));
     }
     Ok(())
 }
