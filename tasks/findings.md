@@ -36117,3 +36117,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** for a copy, try to settle once at startup, then log, drop the journal and serve the active folder. Do not keep the journal as background cleanup: after another switch, recovery could delete the wrong copies. Keep blocking a half-done rename and an unreadable journal. Also check that the old folder is writable before copying, and journal each rebound sidecar directly after its replacement.
 * **Open question:** what does the user see about leftover copies in the unreachable folder, which later cause a name collision if they move there again?
 * **Proof:** in `folder_switch_tests.rs`, a copy journal in stage Transferring with the target deleted: after recovery nothing is unresolved and `active_database_root()` works. Fails today. `post_commit_cleanup_failure_returns_interrupted_move_status` changes with the fix.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### One file that was already missing or edited makes every move of the Engines folder fail
+
+* **ID:** f-20261222-17 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/catalog_install.rs:613` (`rebase_catalog_installs_for_move`), `src-tauri/src/infra/path_authority/folder_switch.rs:2439` (`commit_folder_move`)
+* **Defect:** the commit requires every recorded file to exist and match at the new place, without asking whether it did at the old place. Any difference rolls the whole move back.
+* **Failure scenario:** install a catalog engine, delete its readme or edit a bundled config file, then move the Engines folder: everything is copied, then "Moving files failed", on every attempt and without naming the file. The migration from the legacy folder repeats this on every start. Databases are affected only for a file deleted in a subfolder since the last listing.
+* **Fix direction:** compare with the source state. For an install that already differed, drop only its install record, as the collector does. For a missing registered file, keep the identity, rewrite the path and mark it unavailable. A difference that appears only after the copy must stay an error; the engine move test pins that.
+* **Proof:** in the engine move test, delete one inventory file before the move, once per mode: the move succeeds, the engine still resolves, the install record is gone. Fails today.
