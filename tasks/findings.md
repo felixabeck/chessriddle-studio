@@ -36730,7 +36730,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A quotation mark inside a PGN tag makes the game before it unreadable
 
-* **ID:** f-20261222-53 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-53 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two agents found it independently.
 * **Where:** `src-tauri/src/pgn.rs:837-899`, `:939-1015`, `:1192-1215`, `:1705`; `src-tauri/vendor/pgn-reader/src/reader.rs:125-233`; `src-tauri/src/db/mod.rs:1053`; `src-tauri/src/db/export.rs:43`
@@ -36739,6 +36739,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** a quote closes the value only when optional blanks and `]` follow; any other quote belongs to the value. Change `tag_value_spans`, `opening_tag_pairs` and the vendored `read_headers` together, including a refill when the quote is the last buffered byte. Event and Site are stored raw, so the importer must escape bare quotes. Note the patch in `vendor/pgn-reader/CHESSFABLE.md`.
 * **Proof:** the three-game file gives three ranges that each read as one game. Controls: the existing tag grammar tests stay green unchanged, plus an inner quote on a buffer edge.
 * **Prior art:** f-20261004-05 (two pairs on a line) and f-20261101-12; neither covers quotes in a value.
+* **Fixed (2026-12-22, drain session 3f21a014, joiner of f-20261222-63):** a quote closes a tag value only before optional blanks and `]`; any other belongs to the value. Without such a quote on the line the first one closes it, as before. `closing_quote` in `src-tauri/src/pgn.rs` serves `tag_value_spans` and `opening_tag_pairs`; the vendored `read_headers` follows the same rule, refills at the buffer edge, and `vendor/pgn-reader/CHESSFABLE.md` names it. The importer escapes bare quotes in Event, Site and UTCTime, which are stored in their written spelling. Commit `fix(pgn): keep quotation marks inside a tag value`.
+* **Proof:** the three-game file gives three ranges that each read as one game, in both orders and with LF and CRLF; an inner quote on a buffer edge is read whole; the existing tag grammar tests are unchanged and green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"419b5ea665c98f6ac99db1a28ad9bcf7491c97240411e08d6c261d5b23a0136d","header_sha256":"9b2b4023f8c72b536881753b1c41d7177c5eef9941406f4b80159f9d02d332ef","header_status":"handled","input_sha256":"9fc069d739842beb489f8b202f06332647d516de36c3ccb77fe955c51e9b73e7","kind":"mutation-receipt","operation":"791257d7041489803d238d3b28a294e93799592d26a8633b780b7dcbb771a62e","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-53"],"target":"f-20261222-53","v":1} -->
 
 ---
 
