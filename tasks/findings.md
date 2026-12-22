@@ -36167,7 +36167,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### An interrupted folder move locks out Databases, Engines or Puzzles for good when the other drive is gone
 
-* **ID:** f-20261222-16 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-16 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:1874` (recovery), `:1747`, `:1387`, `:2079`, `:2255`, `:2310`; gates in `src-tauri/src/infra/path_authority/databases.rs:5`, `src-tauri/src/infra/path_authority/engine_attachments.rs:54`
@@ -36177,7 +36177,13 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Open question:** what does the user see about leftover copies in the unreachable folder, which later cause a name collision if they move there again?
 * **Proof:** in `folder_switch_tests.rs`, a copy journal in stage Transferring with the target deleted: after recovery nothing is unresolved and `active_database_root()` works. Fails today. `post_commit_cleanup_failure_returns_interrupted_move_status` changes with the fix.
 * **Entry revalidation 2026-12-22 (Claude Code, Opus 5.6, drain):** build → lens. The open question is settled by shipped behaviour: a move into a folder that still holds leftover copies is refused with "The selected folder already contains N file(s) with the same name". The fix is one recovery rule, one preflight and one ordering change in `folder_switch.rs`.
-<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"acb021ba41803350f967dcd6c5951e01329b127bafa8a0e7b77c69a5e21f5f5a","header_sha256":"49d5367cca5bafa55e63e25db0146382f4c4169000e5b37000ca22e34b8125aa","header_status":"open","input_sha256":"c5da4f63971b47e891f2716fa6b6a0e7eb3bd23d90dea4d87c3fe1ff7f5b97d1","kind":"mutation-receipt","operation":"9555d42a2e008e1cfa0fba58ec48c49e31b8956063c557fae6324c587235f401","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-16"],"target":"f-20261222-16","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"acb021ba41803350f967dcd6c5951e01329b127bafa8a0e7b77c69a5e21f5f5a","header_sha256":"4bab6aef3a8ca2107e197078aebd41704327a6caec8db4ebc0ead62e77231743","header_status":"handled","input_sha256":"c5da4f63971b47e891f2716fa6b6a0e7eb3bd23d90dea4d87c3fe1ff7f5b97d1","kind":"mutation-receipt","operation":"9555d42a2e008e1cfa0fba58ec48c49e31b8956063c557fae6324c587235f401","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-16"],"target":"f-20261222-16","v":1} -->
+
+* **Handled 2026-12-22 (Claude Code, Opus 5.6, drain, commit "fix(native-fs): release a folder whose interrupted move cannot be settled"):** an uncommitted copy whose rollback fails at the next start, and any cleanup that fails after the commit, are logged, lose their journal and leave the active folder in service. Rollback and cleanup go on after a file they cannot delete; a database that stays keeps its sidecars. A source folder that cannot be written to is refused before the copy. Each rebound sidecar is journaled directly after its replacement. A half-done rename, an unreadable journal and an unknown active folder stay blocked.
+* **Leftover copies:** they stay on the other drive, the log and the changelog mention them, and a later move there is refused with the existing name-collision count.
+* **Rejected:** keeping the journal as background cleanup, and new messages for leftovers or for a source that cannot be written to.
+* **Proof:** the new tests in `folder_switch_tests.rs` fail with the matching source hunk removed and pass with it; 661 path-authority tests pass. Not reproduced with a real USB drive.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"0f19b5f06da9ad79150c98cf86f2ed1c7587c9a29751f64f84831cec4b920293","header_sha256":"4bab6aef3a8ca2107e197078aebd41704327a6caec8db4ebc0ead62e77231743","header_status":"handled","input_sha256":"acdf6220cdab1fc4ce619f7392bbfa8758b72c0a70178483613973207d1b7522","kind":"mutation-receipt","operation":"ffc0afa26af7a89346ce348c5df4e8ebb0772d0ac5747d9859a3209a730c91f3","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-16"],"target":"f-20261222-16","v":1} -->
 
 ---
 
