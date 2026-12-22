@@ -984,12 +984,6 @@ trait AtomicReplaceAdapter {
         -> Error;
 }
 
-/// Leaf-name prefix for the one sibling backup a Windows existing-target install takes before it
-/// renames the staged tree onto the destination name. The constant is cfg-free so the creation
-/// site and the failed-rollback log text share one spelling; only Windows ever creates one.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) const INSTALL_BACKUP_PREFIX: &str = ".install-backup-";
-
 fn cleanup_with_adapter<A: AtomicReplaceAdapter>(
     adapter: &A,
     dir: &File,
@@ -1000,19 +994,12 @@ fn cleanup_with_adapter<A: AtomicReplaceAdapter>(
     adapter.cleanup(dir, temp_name, temp, primary)
 }
 
-/// Platform seam for `install_dir_driver`, matching `AtomicReplaceAdapter`. Every method is
-/// descriptor-relative: the driver never reopens a mutable parent pathname after the first
-/// identity check. `Entry` is the platform's directory-entry observation (unix `Stat`, the
+/// Platform seam for `install_dir_at_driver`, matching `AtomicReplaceAdapter`. Every method is
+/// relative to the one parent the driver was given. `Entry` is the platform's directory-entry observation (unix `Stat`, the
 /// Windows retained-handle target).
 trait DirInstallAdapter {
     type Entry;
 
-    /// Open the parent directory of `path` with the access the commit needs.
-    #[cfg(test)]
-    fn open_parent(&self, path: &Path) -> Result<File, Error>;
-    /// The `(volume, index)` / `(dev, ino)` identity of an open parent handle.
-    #[cfg(test)]
-    fn parent_identity(&self, dir: &File) -> Result<(u64, u64), Error>;
     /// Observe one child leaf without following it. `None` means absent.
     fn target_stat(&self, dir: &File, name: &OsStr) -> Result<Option<Self::Entry>, Error>;
     fn is_directory(&self, entry: &Self::Entry) -> bool;
@@ -1021,111 +1008,38 @@ trait DirInstallAdapter {
     fn open_source_directory(&self, parent: &File, name: &OsStr) -> Result<File, Error>;
     /// Durably flush the staged tree rooted at `dir`, bounded and reparse-refusing.
     fn flush_tree(&self, dir: &File) -> Result<(), Error>;
-    /// Commit the swap. `original` is the verified existing target entry, if any. Returns the
-    /// sibling leaf that now holds the displaced tree, if the platform displaced one there.
+    /// Commit: one rename onto a name that must be free.
     fn commit(
         &self,
         parent: &File,
         source_name: &OsStr,
         target_name: &OsStr,
         source: &mut Self::Entry,
-        original: Option<&Self::Entry>,
-    ) -> Result<Option<OsString>, Error>;
-    /// Identity-bound removal of the displaced tree at `name`.
-    fn cleanup_displaced(
-        &self,
-        parent: &File,
-        name: &OsStr,
-        expected: &Self::Entry,
     ) -> Result<(), Error>;
 }
 
-/// The one directory-install body for every OS (d-20260918-10). It owns the parent/source
-/// identity check, the no-follow source/target kind checks, the durable flush, the immediate
-/// pre-commit revalidation, the platform commit, the durable parent syncs, and the old-tree
-/// cleanup. Windows has no directory `EXCHANGE`, so its adapter's commit takes a sibling backup
-/// and rolls it back if the install rename fails; that difference lives entirely in the adapter.
-#[cfg(test)]
-fn install_dir_driver<A: DirInstallAdapter>(
-    adapter: &A,
-    source: &Path,
-    target: &Path,
-) -> Result<(), Error> {
-    #[cfg(test)]
-    inject_atomic_dir(AtomicDirFaultPoint::SyncEntry)?;
-    let parent = adapter.open_parent(target)?;
-    let source_parent = adapter.open_parent(source)?;
-    let parent_identity = adapter.parent_identity(&parent)?;
-    if adapter.parent_identity(&source_parent)? != parent_identity {
-        return Err(Error::InvalidInput(
-            "directory staging source must be in the target's real parent directory".into(),
-        ));
-    }
-    let source_name = install_leaf(source)?;
-    let target_name = install_leaf(target)?;
-    // The pathname entry keeps its reopen of the target parent immediately before commit.
-    let revalidate_parent = || {
-        if adapter.parent_identity(&adapter.open_parent(target)?)? != parent_identity {
-            return Err(Error::Conflict(
-                "directory parent changed concurrently".into(),
-            ));
-        }
-        Ok(())
-    };
-    install_dir_at_driver(
-        adapter,
-        DirectoryInstall {
-            parent: &parent,
-            source_name,
-            expected_source: None,
-            target_name,
-            policy: DirectoryInstallPolicy::Replace,
-        },
-        &revalidate_parent,
-        &mut false,
-    )
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum DirectoryInstallPolicy {
-    #[cfg(test)]
-    Replace,
-    Absent,
-}
-
-struct DirectoryInstall<'a> {
-    parent: &'a File,
-    source_name: &'a OsStr,
-    expected_source: Option<(u64, u64)>,
-    target_name: &'a OsStr,
-    policy: DirectoryInstallPolicy,
-}
-
-/// The held-parent body of [`install_dir_driver`]: both leaves are names under the one open
-/// `parent`, so same-parent is structural. `expected_source` pins the staged leaf to an identity
-/// captured earlier. `revalidate_parent` runs immediately before the commit revalidation.
-/// `committed` records actual physical mutation independently of trusted acceptance. It can
-/// remain true for a hard postcommit `Conflict`, and drives disarming of source-owner cleanup.
+/// The one directory-install body for every OS. Both leaves are names under the one open `parent`,
+/// so same-parent is structural. It owns the no-follow source kind check, the durable flush, the
+/// immediate pre-commit revalidation, the platform commit and the durable parent sync. An existing
+/// target, whatever its kind, is refused: nothing the user already has is replaced.
+/// `expected_source` pins the staged leaf to an identity captured earlier. `committed` records
+/// actual physical mutation independently of trusted acceptance. It can remain true for a hard
+/// postcommit `Conflict`, and drives disarming of source-owner cleanup.
 fn install_dir_at_driver<A: DirInstallAdapter>(
     adapter: &A,
-    install: DirectoryInstall<'_>,
-    revalidate_parent: &dyn Fn() -> Result<(), Error>,
+    parent: &File,
+    source_name: &OsStr,
+    expected_source: (u64, u64),
+    target_name: &OsStr,
     committed: &mut bool,
 ) -> Result<(), Error> {
-    let DirectoryInstall {
-        parent,
-        source_name,
-        expected_source,
-        target_name,
-        policy,
-    } = install;
+    let target_taken = || Error::Conflict("directory target was created concurrently".into());
+    let source_changed = || Error::Conflict("directory staging source changed concurrently".into());
     let mut source_entry = adapter
         .target_stat(parent, source_name)?
         .ok_or_else(|| Error::InvalidInput("directory staging source does not exist".into()))?;
-    if expected_source.is_some_and(|expected| adapter.entry_identity(&source_entry) != expected) {
-        return Err(Error::Conflict(
-            "directory staging source changed concurrently".into(),
-        ));
+    if adapter.entry_identity(&source_entry) != expected_source {
+        return Err(source_changed());
     }
     if !adapter.is_directory(&source_entry) {
         return Err(Error::InvalidInput(
@@ -1134,72 +1048,28 @@ fn install_dir_at_driver<A: DirInstallAdapter>(
     }
     let source_dir = adapter.open_source_directory(parent, source_name)?;
     adapter.flush_tree(&source_dir)?;
-    let original = match adapter.target_stat(parent, target_name)? {
-        Some(_) if matches!(policy, DirectoryInstallPolicy::Absent) => {
-            return Err(Error::Conflict(
-                "directory target was created concurrently".into(),
-            ));
-        }
-        Some(entry) if adapter.is_directory(&entry) => Some(entry),
-        Some(_) => {
-            return Err(Error::InvalidInput(
-                "directory target must be a real directory".into(),
-            ))
-        }
-        None => None,
-    };
     #[cfg(test)]
     inject_atomic_dir(AtomicDirFaultPoint::PreCommit)?;
-    revalidate_parent()?;
     match adapter.target_stat(parent, source_name)? {
-        Some(entry) if adapter.entry_identity(&entry) == adapter.entry_identity(&source_entry) => {}
-        _ => {
-            return Err(Error::Conflict(
-                "directory staging source changed concurrently".into(),
-            ))
-        }
+        Some(entry) if adapter.entry_identity(&entry) == expected_source => {}
+        _ => return Err(source_changed()),
     }
-    match (original.as_ref(), adapter.target_stat(parent, target_name)?) {
-        (None, None) => {}
-        (None, Some(_)) => {
-            return Err(Error::Conflict(
-                "directory target was created concurrently".into(),
-            ))
-        }
-        (Some(_), None) => {
-            return Err(Error::Conflict(
-                "directory target was deleted concurrently".into(),
-            ))
-        }
-        (Some(expected), Some(actual))
-            if adapter.is_directory(&actual)
-                && adapter.entry_identity(expected) == adapter.entry_identity(&actual) => {}
-        _ => {
-            return Err(Error::Conflict(
-                "directory target changed concurrently".into(),
-            ))
-        }
+    if adapter.target_stat(parent, target_name)?.is_some() {
+        return Err(target_taken());
     }
-    let displaced = adapter
-        .commit(
-            parent,
-            source_name,
-            target_name,
-            &mut source_entry,
-            original.as_ref(),
-        )
+    #[cfg(test)]
+    inject_atomic_dir(AtomicDirFaultPoint::InstallRename)?;
+    adapter
+        .commit(parent, source_name, target_name, &mut source_entry)
         .map_err(|error| match error {
-            Error::Io(ref cause)
-                if matches!(policy, DirectoryInstallPolicy::Absent)
-                    && cause.kind() == std::io::ErrorKind::AlreadyExists =>
-            {
-                Error::Conflict("directory target was created concurrently".into())
+            Error::Io(ref cause) if cause.kind() == std::io::ErrorKind::AlreadyExists => {
+                target_taken()
             }
             other => other,
         })?;
     *committed = true;
     if !matches!(entry_identity_at(parent, target_name, true),
-        Ok(actual) if actual == adapter.entry_identity(&source_entry))
+        Ok(actual) if actual == expected_source)
     {
         return Err(Error::Conflict(
             "directory publication could not be confirmed".into(),
@@ -1218,41 +1088,7 @@ fn install_dir_at_driver<A: DirInstallAdapter>(
             crate::error::DurabilityStage::DirectoryInstall,
         ));
     }
-    if let (Some(original), Some(displaced)) = (original.as_ref(), displaced.as_deref()) {
-        #[cfg(test)]
-        if let Err(error) = inject_atomic_dir(AtomicDirFaultPoint::BackupCleanup) {
-            log::error!(
-                "directory installed but old tree cleanup at {} failed: {error}",
-                displaced.to_string_lossy()
-            );
-            return Err(Error::CommittedDurabilityUncertain(
-                crate::error::DurabilityStage::OldDirectoryCleanup,
-            ));
-        }
-        if let Err(error) = adapter.cleanup_displaced(parent, displaced, original) {
-            log::error!(
-                "directory installed but old tree cleanup at {} failed: {error}",
-                displaced.to_string_lossy()
-            );
-            return Err(Error::CommittedDurabilityUncertain(
-                crate::error::DurabilityStage::OldDirectoryCleanup,
-            ));
-        }
-        if let Err(error) = sync_file(parent) {
-            log::warn!("old directory cleanup parent sync failed: {error}");
-            return Err(Error::CommittedDurabilityUncertain(
-                crate::error::DurabilityStage::OldDirectoryCleanupSync,
-            ));
-        }
-    }
     Ok(())
-}
-
-#[cfg(test)]
-fn install_leaf(path: &Path) -> Result<&OsStr, Error> {
-    path.file_name()
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| Error::InvalidInput("directory install needs a leaf name".into()))
 }
 
 fn atomic_create_collision_error(is_regular: bool) -> Error {
@@ -1585,7 +1421,7 @@ fn ensure_remove_tree_depth(depth: usize, maximum: usize) -> Result<(), Error> {
 mod unix {
     use super::*;
     use rustix::{
-        fs::{self, AtFlags, Dir, FileType, Mode, OFlags, RenameFlags},
+        fs::{self, AtFlags, Dir, FileType, Mode, OFlags},
         io::Errno,
     };
     #[cfg(target_os = "linux")]
@@ -2719,16 +2555,6 @@ mod unix {
     impl DirInstallAdapter for UnixDirInstallAdapter {
         type Entry = fs::Stat;
 
-        #[cfg(test)]
-        fn open_parent(&self, path: &Path) -> Result<File, Error> {
-            open_parent(path)
-        }
-
-        #[cfg(test)]
-        fn parent_identity(&self, dir: &File) -> Result<(u64, u64), Error> {
-            Ok(metadata_identity(&dir.metadata().map_err(io)?))
-        }
-
         fn target_stat(&self, dir: &File, name: &OsStr) -> Result<Option<Self::Entry>, Error> {
             target_stat(dir, name)
         }
@@ -2763,52 +2589,9 @@ mod unix {
             source_name: &OsStr,
             target_name: &OsStr,
             _source: &mut Self::Entry,
-            original: Option<&Self::Entry>,
-        ) -> Result<Option<OsString>, Error> {
-            // Unix `BackupRename` names the point immediately before the single `EXCHANGE`; no
-            // backup leaf is created, because `EXCHANGE` swaps both names in one call.
-            #[cfg(test)]
-            inject_atomic_dir(AtomicDirFaultPoint::BackupRename)?;
-            #[cfg(test)]
-            inject_atomic_dir(AtomicDirFaultPoint::InstallRename)?;
-            if original.is_some() {
-                fs::renameat_with(
-                    parent,
-                    source_name,
-                    parent,
-                    target_name,
-                    RenameFlags::EXCHANGE,
-                )
-            } else {
-                rename_noreplace_at(parent, source_name, parent, target_name)
-            }
-            .map_err(|e| io(e.into()))?;
-            // After `EXCHANGE` the displaced old target sits at the source name.
-            Ok(original.map(|_| source_name.to_os_string()))
-        }
-
-        fn cleanup_displaced(
-            &self,
-            parent: &File,
-            name: &OsStr,
-            expected: &Self::Entry,
         ) -> Result<(), Error> {
-            let parent_dev = metadata_identity(&parent.metadata().map_err(io)?).0;
-            let mut removed_entries = 0;
-            remove_tree_at(
-                parent,
-                name,
-                raw_stat_identity(expected),
-                0,
-                parent_dev,
-                &mut removed_entries,
-            )
+            rename_noreplace_at(parent, source_name, parent, target_name).map_err(|e| io(e.into()))
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn install_dir(source: &Path, target: &Path) -> Result<(), Error> {
-        install_dir_driver(&UnixDirInstallAdapter, source, target)
     }
 
     pub(super) fn install_dir_at(
@@ -2816,19 +2599,14 @@ mod unix {
         source_name: &OsStr,
         expected_source: (u64, u64),
         target_name: &OsStr,
-        policy: DirectoryInstallPolicy,
         committed: &mut bool,
     ) -> Result<(), Error> {
         install_dir_at_driver(
             &UnixDirInstallAdapter,
-            DirectoryInstall {
-                parent,
-                source_name,
-                expected_source: Some(expected_source),
-                target_name,
-                policy,
-            },
-            &|| Ok(()),
+            parent,
+            source_name,
+            expected_source,
+            target_name,
             committed,
         )
     }
@@ -4978,49 +4756,10 @@ mod win {
         sync_file(dir).map_err(io)
     }
 
-    /// Rename the parked old tree back onto the destination name after a failed install rename.
-    /// If this itself fails the destination name is still absent — nothing committed — so the
-    /// error is a path-free `Conflict`, not `CommittedDurabilityUncertain` (the renderer maps
-    /// durability to "applied-despite-error"). The backup leaf is named in the log. Nothing
-    /// here reaps `INSTALL_BACKUP_PREFIX` leftovers.
-    fn rollback_backup(
-        parent: &File,
-        backup: &mut File,
-        backup_name: &OsStr,
-        target_name: &OsStr,
-    ) -> Result<(), Error> {
-        let incomplete = |error: &Error| {
-            log::error!(
-                "directory install rollback failed; old tree left at {}: {error}",
-                backup_name.to_string_lossy()
-            );
-            Error::Conflict(
-                "directory installation did not complete; the previous tree was not restored"
-                    .into(),
-            )
-        };
-        #[cfg(test)]
-        if let Err(error) = inject_atomic_dir(AtomicDirFaultPoint::RollbackRename) {
-            return Err(incomplete(&error));
-        }
-        rename_child(parent, backup, backup_name, target_name, false)
-            .map_err(|error| incomplete(&error))
-    }
-
     struct WindowsDirInstallAdapter;
 
     impl DirInstallAdapter for WindowsDirInstallAdapter {
         type Entry = WindowsDirEntry;
-
-        #[cfg(test)]
-        fn open_parent(&self, path: &Path) -> Result<File, Error> {
-            open_directory_path(path.parent().unwrap_or_else(|| Path::new(".")), true)
-        }
-
-        #[cfg(test)]
-        fn parent_identity(&self, dir: &File) -> Result<(u64, u64), Error> {
-            opened_file_identity(dir)
-        }
 
         fn target_stat(&self, dir: &File, name: &OsStr) -> Result<Option<Self::Entry>, Error> {
             directory_entry_at(dir, name)
@@ -5056,79 +4795,9 @@ mod win {
             source_name: &OsStr,
             target_name: &OsStr,
             source: &mut Self::Entry,
-            original: Option<&Self::Entry>,
-        ) -> Result<Option<OsString>, Error> {
-            #[cfg(test)]
-            inject_atomic_dir(AtomicDirFaultPoint::CommitEntry)?;
-            let Some(original) = original else {
-                // No existing target: one no-replace rename suffices, so there is nothing to
-                // roll back and nothing for the caller to clean up.
-                #[cfg(test)]
-                inject_atomic_dir(AtomicDirFaultPoint::InstallRename)?;
-                rename_child(parent, &mut source._pin, source_name, target_name, false)?;
-                return Ok(None);
-            };
-            let backup_name: OsString =
-                format!("{INSTALL_BACKUP_PREFIX}{}", uuid::Uuid::new_v4()).into();
-            let mut target = open_windows_child(
-                parent,
-                target_name,
-                FILE_OPEN,
-                child_delete_access(true),
-                null(),
-                true,
-                true,
-            )?;
-            if opened_file_identity(&target)? != original.identity {
-                return Err(Error::Conflict(
-                    "directory target changed concurrently".into(),
-                ));
-            }
-            // Windows has no directory `EXCHANGE` (d-20260918-10): the live target is parked at a
-            // `{INSTALL_BACKUP_PREFIX}` sibling, the staged tree takes the name with no replace,
-            // and a failed install rename moves the parked tree back.
-            rename_child(parent, &mut target, target_name, &backup_name, false)?;
-            #[cfg(test)]
-            if let Err(error) = inject_atomic_dir(AtomicDirFaultPoint::BackupRename) {
-                rollback_backup(parent, &mut target, &backup_name, target_name)?;
-                return Err(error);
-            }
-            #[cfg(test)]
-            if let Err(error) = inject_atomic_dir(AtomicDirFaultPoint::InstallRename) {
-                rollback_backup(parent, &mut target, &backup_name, target_name)?;
-                return Err(error);
-            }
-            match rename_child(parent, &mut source._pin, source_name, target_name, false) {
-                Ok(()) => Ok(Some(backup_name)),
-                Err(install_error) => {
-                    rollback_backup(parent, &mut target, &backup_name, target_name)?;
-                    Err(install_error)
-                }
-            }
-        }
-
-        fn cleanup_displaced(
-            &self,
-            parent: &File,
-            name: &OsStr,
-            expected: &Self::Entry,
         ) -> Result<(), Error> {
-            let parent_volume = opened_file_identity(parent)?.0;
-            let mut removed_entries = 0;
-            remove_windows_tree_at(
-                parent,
-                name,
-                expected.identity,
-                0,
-                parent_volume,
-                &mut removed_entries,
-            )
+            rename_child(parent, &mut source._pin, source_name, target_name, false)
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn install_dir(source: &Path, target: &Path) -> Result<(), Error> {
-        install_dir_driver(&WindowsDirInstallAdapter, source, target)
     }
 
     pub(super) fn install_dir_at(
@@ -5136,19 +4805,14 @@ mod win {
         source_name: &OsStr,
         expected_source: (u64, u64),
         target_name: &OsStr,
-        policy: DirectoryInstallPolicy,
         committed: &mut bool,
     ) -> Result<(), Error> {
         install_dir_at_driver(
             &WindowsDirInstallAdapter,
-            DirectoryInstall {
-                parent,
-                source_name,
-                expected_source: Some(expected_source),
-                target_name,
-                policy,
-            },
-            &|| Ok(()),
+            parent,
+            source_name,
+            expected_source,
+            target_name,
             committed,
         )
     }
@@ -7136,22 +6800,10 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AtomicDirFaultPoint {
     InstallerEntry,
-    /// Final Windows source consumer after the shared stat. Remove with this boundary's tests
-    /// if a stronger native publication primitive replaces the retained-entry contract.
-    #[cfg(windows)]
-    CommitEntry,
-    SyncEntry,
     PreCommit,
-    /// Unix: immediately before the single `EXCHANGE` (no backup is taken). Windows: after the
-    /// live target has been renamed to the `{INSTALL_BACKUP_PREFIX}` sibling.
-    BackupRename,
+    /// Directly before the rename, after the last checks.
     InstallRename,
     ParentSync,
-    BackupCleanup,
-    /// Windows only: on the rollback arm, immediately before the backup is renamed back onto the
-    /// target name. Never constructed on unix, so its variant is exempt from `dead_code` there.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    RollbackRename,
 }
 #[cfg(test)]
 pub(crate) trait AtomicDirInjector {
@@ -7179,18 +6831,6 @@ fn inject_atomic_dir(point: AtomicDirFaultPoint) -> Result<(), Error> {
             .as_ref()
             .map_or(Ok(()), |injector| injector.inject(point).map_err(io))
     })
-}
-
-#[cfg(test)]
-pub fn atomic_install_dir(temp_path: &Path, target_path: &Path) -> Result<(), Error> {
-    #[cfg(unix)]
-    {
-        unix::install_dir(temp_path, target_path)
-    }
-    #[cfg(windows)]
-    {
-        win::install_dir(temp_path, target_path)
-    }
 }
 
 #[cfg(all(test, unix))]
@@ -7540,31 +7180,14 @@ impl Drop for OwnedStagingDir {
     }
 }
 
-/// Installs `source` onto `dest_leaf`, a sibling name under the source's held parent: absent, or
-/// an existing real directory to replace. Same-parent is structural, so there is no pathname
-/// reopen. Once the commit has returned, `source` no longer owns a leaf and its cleanup is
-/// disarmed, including when the result is `CommittedDurabilityUncertain`.
-#[cfg(test)]
-pub(crate) fn install_owned_staging_dir(
-    mut source: OwnedStagingDir,
-    dest_leaf: &OsStr,
-) -> Result<(), Error> {
-    let parent = source.parent.try_clone()?;
-    install_staging_dir_at(
-        &mut source,
-        &parent,
-        dest_leaf,
-        DirectoryInstallPolicy::Replace,
-    )
-}
-
-/// Consumes the original staged binding only at the actual commit. Callers keep this owner on
-/// their blocking worker, including precommit failures and committed durability uncertainty.
+/// Installs `source` onto `dest_leaf`, a free sibling name under its held parent. An existing entry
+/// there is a `Conflict`. Consumes the original staged binding only at the actual commit. Callers
+/// keep this owner on their blocking worker, including precommit failures and committed durability
+/// uncertainty.
 pub(crate) fn install_staging_dir_at(
     source: &mut OwnedStagingDir,
     destination_parent: &File,
     dest_leaf: &OsStr,
-    policy: DirectoryInstallPolicy,
 ) -> Result<(), Error> {
     #[cfg(test)]
     inject_atomic_dir(AtomicDirFaultPoint::InstallerEntry)?;
@@ -7591,7 +7214,6 @@ pub(crate) fn install_staging_dir_at(
         &source.leaf,
         source.identity,
         dest_leaf,
-        policy,
         &mut committed,
     );
     #[cfg(windows)]
@@ -7600,7 +7222,6 @@ pub(crate) fn install_staging_dir_at(
         &source.leaf,
         source.identity,
         dest_leaf,
-        policy,
         &mut committed,
     );
     if committed {
@@ -10535,31 +10156,28 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_port_union_mount_refusal_happens_before_install_dir_open() {
-        let (temp, source, target) = directory_fixture();
-        let nested = source.join("nested");
+        let mut fixture = DirectoryInstallFixture::new();
+        let nested = fixture.source.join("nested");
         std::fs::create_dir(&nested).expect("nested");
         std::fs::write(nested.join("file"), b"file").expect("file");
         let injector = MacMountInjector::new(Vec::new(), vec![Ok(0), Ok(libc::MNT_UNION as u32)]);
         let _guard = unix::scoped_test_removal_injector(
             Arc::clone(&injector) as Arc<dyn unix::RemovalInjector + Send + Sync>
         );
-        let error =
-            atomic_install_dir(&source, &target).expect_err("union mount must refuse install");
+        let error = fixture
+            .install()
+            .expect_err("union mount must refuse install");
         assert!(matches!(
             error,
             Error::InvalidInput(message) if message == "directory walks refuse union mounts"
         ));
-        assert!(source.join("new").is_file());
+        assert!(fixture.source.join("new").is_file());
         assert!(nested.join("file").is_file());
-        assert_eq!(
-            std::fs::read(target.join("old")).expect("old target"),
-            b"old"
-        );
+        assert!(!fixture.target.exists());
         assert_eq!(
             injector.events(),
             vec!["mount_flags", "before_dir_open", "mount_flags"]
         );
-        drop(temp);
     }
 
     #[cfg(target_os = "macos")]
@@ -11145,13 +10763,7 @@ mod tests {
                 std::fs::write(staged.path().join("engine"), b"engine").unwrap();
                 let mut source = OwnedStagingDir::adopt(&staged).unwrap();
                 let _ = staged.keep();
-                install_staging_dir_at(
-                    &mut source,
-                    &parent,
-                    OsStr::new("installed"),
-                    DirectoryInstallPolicy::Absent,
-                )
-                .unwrap();
+                install_staging_dir_at(&mut source, &parent, OsStr::new("installed")).unwrap();
             });
             assert_eq!(
                 injected_volume_faults(),
@@ -11679,7 +11291,7 @@ mod tests {
         }
     }
 
-    /// A single-point injector shared by the unix fault matrix and the Windows rollback tests.
+    /// Fails at one point.
     struct DirFault {
         point: AtomicDirFaultPoint,
     }
@@ -11693,30 +11305,19 @@ mod tests {
         fn inject(&self, point: AtomicDirFaultPoint) -> std::io::Result<()> {
             if point == AtomicDirFaultPoint::PreCommit {
                 std::fs::remove_dir_all(&self.source)?;
-                #[cfg(unix)]
-                {
-                    std::os::unix::fs::symlink("elsewhere", &self.source)?;
-                }
+                std::os::unix::fs::symlink("elsewhere", &self.source)?;
             }
             Ok(())
         }
     }
-    #[cfg(unix)]
-    struct DirTargetMutation {
+    /// Takes the free name at one point of the install.
+    struct TargetCreation {
+        point: AtomicDirFaultPoint,
         target: PathBuf,
-        existing: bool,
     }
-    #[cfg(unix)]
-    impl AtomicDirInjector for DirTargetMutation {
+    impl AtomicDirInjector for TargetCreation {
         fn inject(&self, point: AtomicDirFaultPoint) -> std::io::Result<()> {
-            if point == AtomicDirFaultPoint::PreCommit {
-                if self.existing {
-                    std::fs::remove_dir_all(&self.target)?;
-                    #[cfg(unix)]
-                    {
-                        return std::os::unix::fs::symlink("replacement", &self.target);
-                    }
-                }
+            if point == self.point {
                 std::fs::create_dir(&self.target)?;
             }
             Ok(())
@@ -11731,113 +11332,174 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
-    fn directory_fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
-        let root = tempfile::tempdir().expect("tempdir");
-        let source = root.path().join("source");
-        let target = root.path().join("target");
-        std::fs::create_dir(&source).expect("source");
-        std::fs::write(source.join("new"), b"new").expect("new");
-        std::fs::create_dir(&target).expect("target");
-        std::fs::write(target.join("old"), b"old").expect("old");
-        (root, source, target)
+    /// A staged tree with the file `new`, and the name it installs to. Fields drop in order: the
+    /// staging owner before the folder it lives in.
+    struct DirectoryInstallFixture {
+        staging: OwnedStagingDir,
+        parent: File,
+        source: PathBuf,
+        target: PathBuf,
+        root: tempfile::TempDir,
+    }
+
+    impl DirectoryInstallFixture {
+        fn new() -> Self {
+            let root = tempfile::tempdir().expect("tempdir");
+            let parent = open_parent_no_follow(&root.path().join("target")).expect("parent");
+            let staging = OwnedStagingDir::create_in(&parent, ".archive", NewEntryAccess::Private)
+                .expect("staging");
+            let source = root.path().join(staging.binding().1);
+            std::fs::write(source.join("new"), b"new").expect("new");
+            Self {
+                target: root.path().join("target"),
+                staging,
+                parent,
+                source,
+                root,
+            }
+        }
+
+        fn install(&mut self) -> Result<(), Error> {
+            install_staging_dir_at(&mut self.staging, &self.parent, OsStr::new("target"))
+        }
+
+        fn install_with(&mut self, injector: Box<dyn AtomicDirInjector>) -> Result<(), Error> {
+            set_test_atomic_dir_injector(Some(injector));
+            let result = self.install();
+            set_test_atomic_dir_injector(None);
+            result
+        }
+    }
+
+    #[test]
+    fn directory_install_leaves_an_existing_target_untouched() {
+        let mut folder = DirectoryInstallFixture::new();
+        std::fs::create_dir(&folder.target).expect("target");
+        std::fs::write(folder.target.join("old"), b"old").expect("old");
+        let mut empty = DirectoryInstallFixture::new();
+        std::fs::create_dir(&empty.target).expect("target");
+        let mut file = DirectoryInstallFixture::new();
+        std::fs::write(&file.target, b"old").expect("old");
+
+        for fixture in [&mut folder, &mut empty, &mut file] {
+            assert_fixed_conflict(
+                fixture.install().expect_err("a taken name must be refused"),
+                "directory target was created concurrently",
+            );
+            assert_eq!(std::fs::read(fixture.source.join("new")).unwrap(), b"new");
+        }
+        assert_eq!(std::fs::read(folder.target.join("old")).unwrap(), b"old");
+        assert!(!folder.target.join("new").exists());
+        assert_eq!(std::fs::read_dir(&empty.target).unwrap().count(), 0);
+        assert_eq!(std::fs::read(&file.target).unwrap(), b"old");
+    }
+
+    #[test]
+    fn directory_install_refuses_a_target_outside_the_staging_parent() {
+        let mut fixture = DirectoryInstallFixture::new();
+        let other = tempfile::tempdir().expect("other");
+        let other_parent = open_parent_no_follow(&other.path().join("target")).expect("parent");
+        let error =
+            install_staging_dir_at(&mut fixture.staging, &other_parent, OsStr::new("target"))
+                .expect_err("another parent must be refused");
+        assert!(matches!(error, Error::InvalidInput(_)), "{error:?}");
+        assert!(!other.path().join("target").exists());
+        assert!(!fixture.target.exists());
     }
 
     #[cfg(unix)]
     #[test]
     fn directory_install_refuses_a_source_removed_after_the_walk() {
-        let (_root, source, target) = directory_fixture();
+        let mut fixture = DirectoryInstallFixture::new();
         let injector = Arc::new(PostWalkMutation::new(
-            source.clone(),
+            fixture.source.clone(),
             PostWalkAction::Remove,
         ));
 
         let result = {
             let _guard = unix::scoped_test_removal_injector(injector);
-            atomic_install_dir(&source, &target)
+            fixture.install()
         };
 
         let error = result.expect_err("source removal must be refused");
         assert_directory_removed_during_enumeration(&error);
-        assert_eq!(std::fs::read(target.join("old")).unwrap(), b"old");
+        assert!(!fixture.target.exists());
     }
 
     #[cfg(unix)]
     #[test]
     fn directory_install_refuses_a_same_name_source_replacement_after_the_walk() {
-        let (_root, source, target) = directory_fixture();
+        let mut fixture = DirectoryInstallFixture::new();
         let injector = Arc::new(PostWalkMutation::new(
-            source.clone(),
+            fixture.source.clone(),
             PostWalkAction::ReplaceWithSentinel,
         ));
 
         let result = {
             let _guard = unix::scoped_test_removal_injector(injector);
-            atomic_install_dir(&source, &target)
+            fixture.install()
         };
 
         let error = result.expect_err("same-name source replacement must be refused");
         assert_directory_removed_during_enumeration(&error);
-        assert_eq!(std::fs::read(target.join("old")).unwrap(), b"old");
-        assert!(!target.join("sentinel").exists());
-        assert_eq!(std::fs::read(source.join("sentinel")).unwrap(), b"sentinel");
+        assert!(!fixture.target.exists());
+        assert_eq!(
+            std::fs::read(fixture.source.join("sentinel")).unwrap(),
+            b"sentinel"
+        );
     }
 
     #[cfg(unix)]
     #[test]
     fn directory_install_refuses_more_than_the_maximum_depth() {
-        let (_root, source, target) = directory_fixture();
-        let mut current = source.clone();
+        let mut fixture = DirectoryInstallFixture::new();
+        let mut current = fixture.source.clone();
         for level in 0..MAX_REMOVE_TREE_DEPTH {
             current = current.join(format!("level-{level}"));
             std::fs::create_dir(&current).expect("nested directory");
         }
         std::fs::write(current.join("boundary"), b"boundary").expect("boundary");
 
-        let error = atomic_install_dir(&source, &target).expect_err("depth must be bounded");
+        let error = fixture.install().expect_err("depth must be bounded");
         assert!(matches!(error, Error::ResourceLimit(_)));
-        assert_eq!(
-            std::fs::read(target.join("old")).expect("old target"),
-            b"old"
-        );
+        assert!(!fixture.target.exists());
         assert!(current.join("boundary").is_file());
     }
 
     #[cfg(unix)]
     #[test]
     fn directory_install_refuses_a_regular_file_beyond_the_maximum_depth() {
-        let (_root, source, target) = directory_fixture();
-        std::fs::remove_file(source.join("new")).expect("fixture file");
-        let mut current = source.clone();
+        let mut fixture = DirectoryInstallFixture::new();
+        std::fs::remove_file(fixture.source.join("new")).expect("fixture file");
+        let mut current = fixture.source.clone();
         for level in 0..(MAX_REMOVE_TREE_DEPTH - 1) {
             current = current.join(format!("level-{level}"));
             std::fs::create_dir(&current).expect("nested directory");
         }
         std::fs::write(current.join("boundary"), b"boundary").expect("boundary");
 
-        let error = atomic_install_dir(&source, &target).expect_err("file depth must be bounded");
+        let error = fixture.install().expect_err("file depth must be bounded");
         assert!(matches!(error, Error::ResourceLimit(_)));
-        assert_eq!(
-            std::fs::read(target.join("old")).expect("old target"),
-            b"old"
-        );
+        assert!(!fixture.target.exists());
 
-        let (_root, source, target) = directory_fixture();
-        std::fs::remove_file(source.join("new")).expect("fixture file");
-        let mut current = source.clone();
+        let mut fixture = DirectoryInstallFixture::new();
+        std::fs::remove_file(fixture.source.join("new")).expect("fixture file");
+        let mut current = fixture.source.clone();
         for level in 0..(MAX_REMOVE_TREE_DEPTH - 2) {
             current = current.join(format!("level-{level}"));
             std::fs::create_dir(&current).expect("nested directory");
         }
         std::fs::write(current.join("boundary"), b"boundary").expect("boundary");
         let boundary = current
-            .strip_prefix(&source)
+            .strip_prefix(&fixture.source)
             .expect("boundary below source")
             .join("boundary");
 
-        atomic_install_dir(&source, &target).expect("shallower file depth must install");
+        fixture
+            .install()
+            .expect("shallower file depth must install");
         assert_eq!(
-            std::fs::read(target.join(boundary)).expect("installed boundary"),
+            std::fs::read(fixture.target.join(boundary)).expect("installed boundary"),
             b"boundary"
         );
     }
@@ -11847,36 +11509,30 @@ mod tests {
     fn directory_install_rejects_links_and_special_files_without_following() {
         use std::os::unix::{fs::symlink, net::UnixListener};
 
-        let (root, source, target) = directory_fixture();
-        let outside = root.path().join("outside");
+        let mut fixture = DirectoryInstallFixture::new();
+        let outside = fixture.root.path().join("outside");
         std::fs::create_dir(&outside).expect("outside");
         std::fs::write(outside.join("sentinel"), b"untouched").expect("sentinel");
-        symlink(&outside, source.join("outside-link")).expect("link");
-        let error = atomic_install_dir(&source, &target).expect_err("link must be rejected");
+        symlink(&outside, fixture.source.join("outside-link")).expect("link");
+        let error = fixture.install().expect_err("link must be rejected");
         assert!(matches!(
             error,
             Error::InvalidInput(message) if message == "directory install rejects links and special files"
         ));
-        assert_eq!(
-            std::fs::read(target.join("old")).expect("old target"),
-            b"old"
-        );
+        assert!(!fixture.target.exists());
         assert_eq!(
             std::fs::read(outside.join("sentinel")).expect("sentinel"),
             b"untouched"
         );
 
-        let (_root, source, target) = directory_fixture();
-        let _socket = UnixListener::bind(source.join("socket")).expect("socket");
-        let error = atomic_install_dir(&source, &target).expect_err("socket must be rejected");
+        let mut fixture = DirectoryInstallFixture::new();
+        let _socket = UnixListener::bind(fixture.source.join("socket")).expect("socket");
+        let error = fixture.install().expect_err("socket must be rejected");
         assert!(matches!(
             error,
             Error::InvalidInput(message) if message == "directory install rejects links and special files"
         ));
-        assert_eq!(
-            std::fs::read(target.join("old")).expect("old target"),
-            b"old"
-        );
+        assert!(!fixture.target.exists());
     }
 
     fn run_atomic_file_fault<F>(
@@ -11890,17 +11546,6 @@ mod tests {
         set_test_atomic_file_injector(Some(injector));
         let result = atomic_replace(target, write_fn);
         set_test_atomic_file_injector(None);
-        result
-    }
-
-    fn run_atomic_dir_fault(
-        source: &Path,
-        target: &Path,
-        injector: Box<dyn AtomicDirInjector>,
-    ) -> Result<(), Error> {
-        set_test_atomic_dir_injector(Some(injector));
-        let result = atomic_install_dir(source, target);
-        set_test_atomic_dir_injector(None);
         result
     }
 
@@ -12059,13 +11704,7 @@ mod tests {
                     .unwrap(),
             );
             assert_eq!(mode_of(&staged), 0o700, "{access:?}");
-            install_staging_dir_at(
-                &mut staging,
-                &parent,
-                OsStr::new("installed"),
-                DirectoryInstallPolicy::Absent,
-            )
-            .unwrap();
+            install_staging_dir_at(&mut staging, &parent, OsStr::new("installed")).unwrap();
             let installed = root.path().join("installed");
             assert_eq!(mode_of(&installed), dir_mode, "{access:?}");
             assert_eq!(mode_of(&installed.join("bin")), dir_mode, "{access:?}");
@@ -12765,83 +12404,55 @@ mod tests {
         assert!(second_observed_own_name);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn directory_fault_matrix_preserves_or_recovers_old_target() {
+    fn directory_install_faults_leave_the_name_free_until_the_commit() {
         for point in [
-            AtomicDirFaultPoint::SyncEntry,
             AtomicDirFaultPoint::PreCommit,
-            AtomicDirFaultPoint::BackupRename,
             AtomicDirFaultPoint::InstallRename,
         ] {
-            let (_root, source, target) = directory_fixture();
-            let injector = DirFault { point };
-            assert!(run_atomic_dir_fault(&source, &target, Box::new(injector)).is_err());
-            assert_eq!(std::fs::read(target.join("old")).expect("old"), b"old");
+            let mut fixture = DirectoryInstallFixture::new();
+            assert!(fixture.install_with(Box::new(DirFault { point })).is_err());
+            assert!(!fixture.target.exists(), "{point:?}");
+            assert_eq!(std::fs::read(fixture.source.join("new")).unwrap(), b"new");
         }
-        let (_root, source, target) = directory_fixture();
-        let injector = DirFault {
-            point: AtomicDirFaultPoint::ParentSync,
-        };
-        assert!(matches!(
-            run_atomic_dir_fault(&source, &target, Box::new(injector)),
-            Err(Error::CommittedDurabilityUncertain(_))
-        ));
-        assert_eq!(std::fs::read(target.join("new")).expect("new"), b"new");
 
-        let root = tempfile::tempdir().expect("root");
-        let source = root.path().join("source");
-        let target = root.path().join("target");
-        std::fs::create_dir(&source).expect("source");
-        std::fs::write(source.join("new"), b"new").expect("new");
-        assert!(matches!(
-            run_atomic_dir_fault(
-                &source,
-                &target,
-                Box::new(DirTargetMutation {
-                    target: target.clone(),
-                    existing: false
-                })
-            ),
-            Err(Error::Conflict(_))
-        ));
-        assert!(target.is_dir());
-        let (_root, source, target) = directory_fixture();
-        assert!(matches!(
-            run_atomic_dir_fault(
-                &source,
-                &target,
-                Box::new(DirTargetMutation {
-                    target: target.clone(),
-                    existing: true
-                })
-            ),
-            Err(Error::Conflict(_))
-        ));
+        // The last check sees the first one, only the rename itself sees the second. There
+        // Windows words its own conflict.
+        for point in [
+            AtomicDirFaultPoint::PreCommit,
+            AtomicDirFaultPoint::InstallRename,
+        ] {
+            let mut fixture = DirectoryInstallFixture::new();
+            let created = Box::new(TargetCreation {
+                point,
+                target: fixture.target.clone(),
+            });
+            let error = fixture
+                .install_with(created)
+                .expect_err("a name taken meanwhile must be refused");
+            assert!(matches!(error, Error::Conflict(_)), "{point:?}: {error:?}");
+            assert_eq!(std::fs::read_dir(&fixture.target).unwrap().count(), 0);
+        }
+    }
 
-        let (_root, source, target) = directory_fixture();
-        assert!(run_atomic_dir_fault(
-            &source,
-            &target,
-            Box::new(SourceSwap {
-                source: source.clone()
-            })
-        )
-        .is_err());
-        #[cfg(unix)]
-        assert!(std::fs::symlink_metadata(source)
+    #[cfg(unix)]
+    #[test]
+    fn directory_install_refuses_a_source_swapped_for_a_link_before_the_commit() {
+        let mut fixture = DirectoryInstallFixture::new();
+        let swap = Box::new(SourceSwap {
+            source: fixture.source.clone(),
+        });
+        assert_fixed_conflict(
+            fixture
+                .install_with(swap)
+                .expect_err("a swapped source must be refused"),
+            "directory staging source changed concurrently",
+        );
+        assert!(!fixture.target.exists());
+        assert!(std::fs::symlink_metadata(&fixture.source)
             .expect("source")
             .file_type()
             .is_symlink());
-        let (_root, source, target) = directory_fixture();
-        let injector = DirFault {
-            point: AtomicDirFaultPoint::BackupCleanup,
-        };
-        assert!(matches!(
-            run_atomic_dir_fault(&source, &target, Box::new(injector)),
-            Err(Error::CommittedDurabilityUncertain(_))
-        ));
-        assert_eq!(std::fs::read(target.join("new")).expect("new"), b"new");
     }
 
     #[cfg(windows)]
@@ -12976,177 +12587,50 @@ mod tests {
         assert!(victim.exists(), "the refusal removes nothing");
     }
 
-    /// A staging tree plus an absent destination, both inside one temp parent.
     #[cfg(windows)]
-    fn windows_install_fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    #[test]
+    fn directory_install_refuses_a_junction_as_the_staged_folder() {
         let root = tempfile::tempdir().expect("tempdir");
-        let source = root.path().join("staging");
-        let target = root.path().join("installed");
-        std::fs::create_dir(&source).expect("staging");
-        std::fs::write(source.join("engine"), b"new").expect("staged file");
-        (root, source, target)
-    }
-
-    /// The Windows materialisation of `BackupRename` is the point *after* the live target has
-    /// been parked at `{INSTALL_BACKUP_PREFIX}<uuid>`, so an injected failure there exercises the
-    /// rollback rename rather than the pre-commit revalidation.
-    #[cfg(windows)]
-    struct FailingInstallAndRollback;
-
-    #[cfg(windows)]
-    impl AtomicDirInjector for FailingInstallAndRollback {
-        fn inject(&self, point: AtomicDirFaultPoint) -> std::io::Result<()> {
-            match point {
-                AtomicDirFaultPoint::InstallRename => {
-                    Err(std::io::Error::other("injected install rename"))
-                }
-                AtomicDirFaultPoint::RollbackRename => {
-                    Err(std::io::Error::other("injected rollback rename"))
-                }
-                _ => Ok(()),
-            }
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn install_dir_windows_replaces_an_existing_target() {
-        let (root, source, target) = windows_install_fixture();
-        std::fs::create_dir(&target).expect("existing target");
-        std::fs::write(target.join("old"), b"old").expect("old tree");
-
-        atomic_install_dir(&source, &target).expect("replace");
-
-        assert_eq!(
-            std::fs::read(target.join("engine")).expect("new tree"),
-            b"new"
-        );
-        assert!(
-            !target.join("old").exists(),
-            "the displaced tree must be removed after a successful replace"
-        );
-        let leftovers = std::fs::read_dir(root.path())
-            .expect("parent listing")
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(INSTALL_BACKUP_PREFIX)
-            })
-            .count();
-        assert_eq!(leftovers, 0, "a successful replace leaves no backup");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn install_dir_windows_absent_target_renames() {
-        let (_root, source, target) = windows_install_fixture();
-
-        atomic_install_dir(&source, &target).expect("install");
-
-        assert_eq!(
-            std::fs::read(target.join("engine")).expect("installed tree"),
-            b"new"
-        );
-        assert!(
-            !source.exists(),
-            "the staging name is consumed by the rename"
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn install_dir_windows_backup_rename_rollbacks() {
-        let (root, source, target) = windows_install_fixture();
-        std::fs::create_dir(&target).expect("existing target");
-        std::fs::write(target.join("old"), b"old").expect("old tree");
-
-        let error = run_atomic_dir_fault(
-            &source,
-            &target,
-            Box::new(DirFault {
-                point: AtomicDirFaultPoint::BackupRename,
-            }),
-        )
-        .expect_err("the injected backup rename must fail the install");
-
-        assert!(matches!(error, Error::Io(_)), "{error:?}");
-        assert_eq!(
-            std::fs::read(target.join("old")).expect("old tree restored"),
-            b"old"
-        );
-        assert!(
-            !target.join("engine").exists(),
-            "the staged tree never lands"
-        );
-        assert!(
-            source.join("engine").is_file(),
-            "the staging tree is untouched"
-        );
-        let leftovers = std::fs::read_dir(root.path())
-            .expect("parent listing")
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(INSTALL_BACKUP_PREFIX)
-            })
-            .count();
-        assert_eq!(
-            leftovers, 0,
-            "a successful rollback leaves no backup behind"
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn install_dir_windows_rollback_failure_is_an_uncommitted_conflict() {
-        let (root, source, target) = windows_install_fixture();
-        std::fs::create_dir(&target).expect("existing target");
-        std::fs::write(target.join("old"), b"old").expect("old tree");
-        let capture = crate::error::LogCaptureScope::start();
-
-        let error = run_atomic_dir_fault(&source, &target, Box::new(FailingInstallAndRollback))
-            .expect_err("a failed rollback did not commit");
-
-        assert!(
-            matches!(error, Error::Conflict(_)),
-            "failed rollback must not claim durability-uncertain/applied: {error:?}"
-        );
-        assert!(!target.exists(), "the install rename never ran");
-        let backup_name = std::fs::read_dir(root.path())
-            .expect("parent listing")
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.file_name())
-            .find(|name| name.to_string_lossy().starts_with(INSTALL_BACKUP_PREFIX))
-            .map(|name| name.to_string_lossy().into_owned())
-            .expect("the parked old tree must remain for the user to see");
-        let messages = capture.messages();
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains(&backup_name)),
-            "the failed-rollback log must name the backup leaf {backup_name}: {messages:?}"
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn install_dir_windows_refuses_a_junction() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let source = root.path().join("staging");
-        let target = root.path().join("installed");
         let outside = root.path().join("outside");
         std::fs::create_dir(&outside).expect("outside");
-        windows_test_junction(&source, &outside);
+        windows_test_junction(&root.path().join("staging"), &outside);
+        let parent = open_parent_no_follow(&root.path().join("target")).expect("parent");
 
-        let error = atomic_install_dir(&source, &target)
-            .expect_err("a junction staging source must be refused");
+        let mut committed = false;
+        let error = win::install_dir_at(
+            &parent,
+            OsStr::new("staging"),
+            // Never compared: the junction is refused when it is opened.
+            (0, 0),
+            OsStr::new("target"),
+            &mut committed,
+        )
+        .expect_err("a junction must be refused");
 
         assert!(matches!(error, Error::InvalidInput(_)), "{error:?}");
-        assert!(!target.exists(), "the refusal installs nothing");
+        assert!(!committed);
+        assert!(!root.path().join("target").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn directory_install_refuses_a_junction_in_the_staged_tree() {
+        let mut fixture = DirectoryInstallFixture::new();
+        let outside = fixture.root.path().join("outside");
+        std::fs::create_dir(&outside).expect("outside");
+        std::fs::write(outside.join("sentinel"), b"untouched").expect("sentinel");
+        windows_test_junction(&fixture.source.join("link"), &outside);
+
+        let error = fixture
+            .install()
+            .expect_err("a junction in the staged tree must be refused");
+
+        assert!(matches!(error, Error::InvalidInput(_)), "{error:?}");
+        assert!(!fixture.target.exists(), "the refusal installs nothing");
+        assert_eq!(
+            std::fs::read(outside.join("sentinel")).unwrap(),
+            b"untouched"
+        );
     }
 
     #[cfg(windows)]
@@ -13695,6 +13179,12 @@ mod tests {
         }
     }
 
+    /// Installs `source` as `extracted` through its held parent and drops it, as a caller does.
+    fn install_owned(mut source: OwnedStagingDir) -> Result<(), Error> {
+        let parent = source.binding().0.try_clone().expect("held parent");
+        install_staging_dir_at(&mut source, &parent, OsStr::new("extracted"))
+    }
+
     fn owned_staging_drop_removals() -> usize {
         OWNED_STAGING_DROP_REMOVALS.with(std::cell::Cell::get)
     }
@@ -13705,34 +13195,13 @@ mod tests {
         let inner = owned_staging_fixture(outer.path());
         let before = owned_staging_drop_removals();
         let source = OwnedStagingDir::adopt(&inner).expect("adopt");
-        install_owned_staging_dir(source, OsStr::new("extracted")).expect("install");
+        install_owned(source).expect("install");
         assert_eq!(owned_staging_drop_removals(), before);
         assert_eq!(
             std::fs::read(outer.path().join("extracted/nested/a.txt")).expect("installed"),
             b"staged"
         );
         assert!(!inner.path().exists());
-    }
-
-    #[test]
-    fn owned_staging_dir_replaces_an_existing_real_directory() {
-        let outer = tempfile::tempdir().expect("outer");
-        let dest = outer.path().join("extracted");
-        std::fs::create_dir(&dest).expect("existing dest");
-        std::fs::write(dest.join("old.txt"), b"old").expect("old member");
-        let inner = owned_staging_fixture(outer.path());
-        let source = OwnedStagingDir::adopt(&inner).expect("adopt");
-        install_owned_staging_dir(source, OsStr::new("extracted")).expect("install");
-        assert_eq!(
-            std::fs::read(dest.join("nested/a.txt")).expect("new"),
-            b"staged"
-        );
-        assert!(!dest.join("old.txt").exists());
-        let names: Vec<_> = std::fs::read_dir(outer.path())
-            .expect("list")
-            .map(|entry| entry.expect("entry").file_name())
-            .collect();
-        assert_eq!(names, vec![OsString::from("extracted")]);
     }
 
     #[test]
@@ -13744,8 +13213,7 @@ mod tests {
         std::fs::create_dir(inner.path()).expect("substitute leaf");
         std::fs::write(inner.path().join("planted.txt"), b"planted").expect("planted");
         let before = owned_staging_drop_removals();
-        let error = install_owned_staging_dir(source, OsStr::new("extracted"))
-            .expect_err("substituted source must be refused");
+        let error = install_owned(source).expect_err("substituted source must be refused");
         assert_fixed_conflict(error, "directory staging source changed concurrently");
         // A pre-commit refusal leaves Drop armed; its identity check spares the substitute.
         assert_eq!(owned_staging_drop_removals(), before + 1);
@@ -13763,37 +13231,6 @@ mod tests {
         assert!(!inner.path().exists());
     }
 
-    #[test]
-    fn owned_staging_dir_drop_is_inert_after_commit_including_uncertain_durability() {
-        for existing in [false, true] {
-            let outer = tempfile::tempdir().expect("outer");
-            let dest = outer.path().join("extracted");
-            if existing {
-                std::fs::create_dir(&dest).expect("existing dest");
-            }
-            let inner = owned_staging_fixture(outer.path());
-            let source = OwnedStagingDir::adopt(&inner).expect("adopt");
-            let before = owned_staging_drop_removals();
-            set_test_atomic_dir_injector(Some(Box::new(DirFault {
-                point: AtomicDirFaultPoint::ParentSync,
-            })));
-            let result = install_owned_staging_dir(source, OsStr::new("extracted"));
-            set_test_atomic_dir_injector(None);
-            assert!(matches!(
-                result,
-                Err(Error::CommittedDurabilityUncertain(
-                    crate::error::DurabilityStage::DirectoryInstall
-                ))
-            ));
-            assert_eq!(owned_staging_drop_removals(), before, "existing={existing}");
-            assert_eq!(
-                std::fs::read(dest.join("nested/a.txt")).expect("committed tree"),
-                b"staged",
-                "existing={existing}"
-            );
-        }
-    }
-
     #[cfg(unix)]
     #[test]
     fn owned_staging_dir_parent_path_swap_cannot_redirect_install() {
@@ -13805,7 +13242,7 @@ mod tests {
         let source = OwnedStagingDir::adopt(&inner).expect("adopt");
         std::fs::rename(&parent, &moved).expect("move parent");
         std::fs::create_dir(&parent).expect("swap in a new parent");
-        install_owned_staging_dir(source, OsStr::new("extracted")).expect("install");
+        install_owned(source).expect("install");
         assert_eq!(
             std::fs::read(moved.join("extracted/nested/a.txt")).expect("held parent"),
             b"staged"
@@ -13827,7 +13264,7 @@ mod tests {
         let refused = std::fs::rename(&parent, root.path().join("moved"))
             .expect_err("a held staging parent cannot be renamed");
         assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
-        install_owned_staging_dir(source, OsStr::new("extracted")).expect("install");
+        install_owned(source).expect("install");
         assert_eq!(
             std::fs::read(parent.join("extracted").join("nested").join("a.txt")).expect("install"),
             b"staged"
@@ -13894,13 +13331,11 @@ mod tests {
         result: Result<(), Error>,
         swaps: usize,
         parent_sync: bool,
-        backup_cleanup: bool,
-        displaced_preserved: bool,
         preserved: bool,
     }
 
     #[cfg(unix)]
-    fn observe_source_substitution(replace: bool, fail_parent_sync: bool) -> SourceSubstitution {
+    fn observe_source_substitution(fail_parent_sync: bool) -> SourceSubstitution {
         use std::os::unix::fs::MetadataExt;
 
         #[derive(Debug, Default)]
@@ -13908,7 +13343,6 @@ mod tests {
             swaps: usize,
             substitute: Option<(u64, u64)>,
             post_commit_parent_sync: bool,
-            backup_cleanup: bool,
         }
         struct Substitute {
             source: PathBuf,
@@ -13935,9 +13369,6 @@ mod tests {
                         ));
                     }
                 }
-                if point == AtomicDirFaultPoint::BackupCleanup {
-                    self.observation.lock().unwrap().backup_cleanup = true;
-                }
                 Ok(())
             }
         }
@@ -13955,13 +13386,6 @@ mod tests {
         let original_pin = owner.directory().unwrap().try_clone().unwrap();
         let moved = root.path().join("moved-original");
         let target = root.path().join("installed");
-        if replace {
-            std::fs::create_dir(&target).unwrap();
-            std::fs::write(target.join("engine"), b"DISPLACED-ORIGINAL").unwrap();
-        }
-        let displaced_identity = std::fs::metadata(&target)
-            .ok()
-            .map(|metadata| (metadata.dev(), metadata.ino()));
         let observation = Arc::new(Mutex::new(Observation::default()));
         let removals_before = OWNED_STAGING_DROP_REMOVALS.with(|count| count.get());
         set_test_atomic_dir_injector(Some(Box::new(Substitute {
@@ -13970,16 +13394,7 @@ mod tests {
             observation: observation.clone(),
             fail_parent_sync,
         })));
-        let result = install_staging_dir_at(
-            &mut owner,
-            &parent,
-            OsStr::new("installed"),
-            if replace {
-                DirectoryInstallPolicy::Replace
-            } else {
-                DirectoryInstallPolicy::Absent
-            },
-        );
+        let result = install_staging_dir_at(&mut owner, &parent, OsStr::new("installed"));
         set_test_atomic_dir_injector(None);
 
         // These fields belong to the real facade. It disarms only when its local committed
@@ -14023,20 +13438,13 @@ mod tests {
         let swaps = observed.swaps;
         let substitute_identity = observed.substitute;
         let parent_sync = observed.post_commit_parent_sync;
-        let backup_cleanup = observed.backup_cleanup;
         drop(observed);
-        let displaced_preserved = source_after_drop == displaced_identity
-            && source_bytes.as_deref() == Some(b"DISPLACED-ORIGINAL".as_slice());
         let refused_without_trusted_publication = matches!(&result, Err(Error::Conflict(_)))
             && target_identity == substitute_identity
             && target_bytes.as_deref() == Some(b"UNVERIFIED-SUBSTITUTE".as_slice())
             && moved_after_drop == Some(accepted_identity)
             && moved_bytes.as_deref() == Some(b"VERIFIED-ORIGINAL".as_slice())
-            && if replace {
-                displaced_preserved
-            } else {
-                source_after_drop.is_none()
-            }
+            && source_after_drop.is_none()
             && committed_from_facade_disarm
             && removals_after == removals_before;
         drop(original_pin);
@@ -14047,8 +13455,6 @@ mod tests {
             result,
             swaps,
             parent_sync,
-            backup_cleanup,
-            displaced_preserved,
             preserved: refused_without_trusted_publication,
         }
     }
@@ -14056,7 +13462,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn catalog_install_publication_confirmation_completed_source_substitution() {
-        let observed = observe_source_substitution(false, false);
+        let observed = observe_source_substitution(false);
         assert!(!observed.parent_sync,
             "SOURCE_MISMATCH_BEFORE_PARENT_SYNC: native mismatch must be refused before parent sync: {:?}", observed.result);
         assert_eq!(
@@ -14073,21 +13479,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn catalog_install_r12_source_mismatch_precedes_sync_failure() {
-        let observed = observe_source_substitution(false, true);
+        let observed = observe_source_substitution(true);
         assert!(matches!(observed.result, Err(Error::Conflict(_))),
             "SOURCE_MISMATCH_SYNC_FAILURE_IS_HARD: native mismatch must precede applied sync uncertainty: {:?}", observed.result);
-        assert!(!observed.parent_sync);
-        assert!(!observed.backup_cleanup);
-        assert_eq!(observed.swaps, 1);
-        assert!(observed.preserved);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn catalog_install_r12_source_mismatch_preserves_displaced_tree() {
-        let observed = observe_source_substitution(true, false);
-        assert!(observed.displaced_preserved && !observed.backup_cleanup,
-            "SOURCE_MISMATCH_PRESERVES_DISPLACED: displaced tree must survive unconfirmed publication: {:?}", observed.result);
         assert!(!observed.parent_sync);
         assert_eq!(observed.swaps, 1);
         assert!(observed.preserved);
@@ -14103,7 +13497,7 @@ mod tests {
         }
         impl AtomicDirInjector for Swap {
             fn inject(&self, point: AtomicDirFaultPoint) -> std::io::Result<()> {
-                if point == AtomicDirFaultPoint::CommitEntry {
+                if point == AtomicDirFaultPoint::InstallRename {
                     match std::fs::rename(&self.source, &self.moved) {
                         Ok(()) => {
                             std::fs::create_dir(&self.source)?;
@@ -14132,12 +13526,7 @@ mod tests {
             moved: moved.clone(),
             refusal: refusal.clone(),
         })));
-        let result = install_staging_dir_at(
-            &mut source,
-            &parent,
-            OsStr::new("installed"),
-            DirectoryInstallPolicy::Absent,
-        );
+        let result = install_staging_dir_at(&mut source, &parent, OsStr::new("installed"));
         set_test_atomic_dir_injector(None);
         let disarmed = !source.armed;
         drop(source);
@@ -14179,12 +13568,7 @@ mod tests {
         set_test_atomic_dir_injector(Some(Box::new(DirFault {
             point: AtomicDirFaultPoint::ParentSync,
         })));
-        let result = install_staging_dir_at(
-            &mut source,
-            &parent,
-            OsStr::new("installed"),
-            DirectoryInstallPolicy::Absent,
-        );
+        let result = install_staging_dir_at(&mut source, &parent, OsStr::new("installed"));
         set_test_atomic_dir_injector(None);
         assert!(matches!(
             result,

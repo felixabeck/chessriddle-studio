@@ -3251,7 +3251,7 @@ fn validate_archive_path(path: &str) -> Result<PathBuf, Error> {
     }
     #[cfg(unix)]
     if normal_components > MAX_ARCHIVE_PATH_COMPONENTS {
-        // Experimentally, reinstall cleanup accepts one fewer archive component than
+        // Experimentally, removing an installed tree accepts one fewer archive component than
         // `MAX_REMOVE_TREE_DEPTH`: the installed staging root occupies removal depth zero.
         return Err(Error::ResourceLimit(
             "Archive path has too many components".into(),
@@ -3604,14 +3604,14 @@ fn validate_prepared_tree(
 /// Installs an adopted tree only after the shared preparation checks.
 #[cfg(test)]
 fn install_extracted_tree(
-    source: crate::infra::fs::OwnedStagingDir,
+    mut source: crate::infra::fs::OwnedStagingDir,
     pin: &std::fs::File,
     _dest_parent: &Path,
     dest_leaf: &OsStr,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
     validate_prepared_tree(&source, pin, _dest_parent, cancellation)?;
-    crate::infra::fs::install_owned_staging_dir(source, dest_leaf)
+    crate::infra::fs::install_staging_dir_at(&mut source, pin, dest_leaf)
 }
 
 /// Recognizes a full ustar header using the POSIX unsigned checksum.
@@ -4880,25 +4880,6 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn install_dir_driver_refuses_parent_mismatch() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let first = root.path().join("first");
-        let second = root.path().join("second");
-        std::fs::create_dir(&first).expect("first");
-        std::fs::create_dir(&second).expect("second");
-        let source = first.join("staging");
-        std::fs::create_dir(&source).expect("staging");
-        std::fs::write(source.join("engine"), b"new").expect("staged file");
-        let target = second.join("installed");
-
-        let error = crate::infra::fs::atomic_install_dir(&source, &target)
-            .expect_err("a staging directory outside the target parent must be refused");
-
-        assert!(matches!(error, Error::InvalidInput(_)), "{error:?}");
-        assert!(!target.exists(), "the refusal installs nothing");
-    }
-
     fn root_failure_engine_fixture() -> (
         tempfile::TempDir,
         AppState,
@@ -5438,65 +5419,6 @@ pub(crate) mod tests {
         assert_eq!(
             std::fs::read(engine_root.join("installed/engine")).expect("installed tree"),
             b"staged"
-        );
-    }
-
-    /// `INSTALL_BACKUP_PREFIX` names a leftover after a failed rollback, so the installer must
-    /// never sweep it (d-20260918-10). This pins the whole install path — the shared driver, both
-    /// entry points, the Windows rollback, and the directory walk — as free of parent enumeration
-    /// and name-prefix filtering, and pins the one creation site to the shared constant rather
-    /// than a glob.
-    #[test]
-    fn install_dir_does_not_reap_install_backup_prefix() {
-        let source = include_str!("infra/fs.rs");
-        // The functions that choose a *name to delete* may neither match it by prefix nor list the
-        // parent: a leftover backup is left where the user can see it, not swept.
-        for signature in [
-            "fn install_dir_driver<A: DirInstallAdapter>(",
-            "pub(super) fn install_dir(source: &Path, target: &Path) -> Result<(), Error> {",
-            "fn rollback_backup(",
-            "fn directory_entry_at(dir: &File, name: &OsStr) -> Result<Option<WindowsDirEntry>, Error> {",
-        ] {
-            let body = body_at_indent(source, signature);
-            for forbidden in [
-                "starts_with",
-                "trim_start_matches",
-                "enumerate_directory",
-                "read_directory_entries",
-                "remove_dir_all",
-            ] {
-                assert!(
-                    !body.contains(forbidden),
-                    "{signature} must not {forbidden}; a failed rollback's backup is not swept"
-                );
-            }
-        }
-        // The flush walk enumerates the staged tree it was handed, never a name filter over the
-        // destination's parent.
-        let flush = body_at_indent(
-            source,
-            "fn sync_windows_tree(dir: &File, depth: usize) -> Result<(), Error> {",
-        );
-        for forbidden in [
-            "starts_with",
-            "trim_start_matches",
-            "filter(",
-            "remove_dir_all",
-        ] {
-            assert!(
-                !flush.contains(forbidden),
-                "sync_windows_tree must not {forbidden}; it flushes its own handle"
-            );
-        }
-        assert!(
-            flush.contains("enumerate_directory(dir, &CancellationToken::new(), None)"),
-            "the flush walks only the handle it was given: {flush}"
-        );
-        // The one backup leaf is built from the shared constant, never from a glob or a listing.
-        let creation = body_at_indent(source, "let backup_name: OsString =");
-        assert!(
-            creation.contains("format!(\"{INSTALL_BACKUP_PREFIX}"),
-            "the backup leaf must be built from the shared constant: {creation}"
         );
     }
 
@@ -8251,7 +8173,7 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn near_cap_zip_installs_and_reinstalls_cleanly() {
+    fn near_cap_zip_installs_and_can_be_removed() {
         let root = tempdir().unwrap();
         let archive_path = root.path().join("near-cap.zip");
         let entry = std::iter::repeat_n("a", MAX_ARCHIVE_PATH_COMPONENTS)
@@ -8270,50 +8192,11 @@ pub(crate) mod tests {
             OpClass::Engine.limits(),
         )
         .unwrap();
-        extract_zip(
-            std::fs::File::open(&archive_path).unwrap(),
-            &target,
-            OpClass::Engine.limits(),
-        )
-        .unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn over_cap_cleanup_failure_serializes_only_its_closed_label() {
-        let root = tempdir().unwrap();
-        let target = root.path().join("installed");
-        let entry =
-            std::iter::repeat_n("a", crate::infra::fs::MAX_REMOVE_TREE_DEPTH).collect::<PathBuf>();
-
-        let first = root.path().join("first");
-        std::fs::create_dir(&first).unwrap();
-        std::fs::write(first.join("content"), b"content").unwrap();
-        crate::infra::fs::atomic_install_dir(&first, &target).unwrap();
-
-        std::fs::remove_dir_all(&target).unwrap();
-        let output = target.join(&entry);
-        std::fs::create_dir_all(output.parent().unwrap()).unwrap();
-        std::fs::write(output, b"content").unwrap();
-
-        let second = root.path().join("second");
-        std::fs::create_dir(&second).unwrap();
-        std::fs::write(second.join("content"), b"content").unwrap();
-        let error = crate::infra::fs::atomic_install_dir(&second, &target).unwrap_err();
-        assert!(matches!(
-            error,
-            Error::CommittedDurabilityUncertain(crate::error::DurabilityStage::OldDirectoryCleanup)
-        ));
-        let serialized = serde_json::to_string(&error).unwrap();
-        let payload: serde_json::Value =
-            serde_json::from_str(&serialized).expect("serialized error is a JSON object");
-        assert_eq!(payload["category"], "durability");
-        assert_eq!(
-            payload["message"],
-            "Committed but durability uncertain: old directory cleanup"
-        );
-        assert!(!serialized.contains(&root.path().display().to_string()));
-        assert!(!serialized.contains("directory cleanup exceeded"));
+        let parent = crate::infra::fs::open_parent_no_follow(&target).unwrap();
+        let leaf = std::ffi::OsStr::new("installed");
+        let identity = crate::infra::fs::entry_identity_at(&parent, leaf, true).unwrap();
+        crate::infra::fs::remove_entry_at(&parent, leaf, identity, true).unwrap();
+        assert!(!target.exists());
     }
 
     #[test]

@@ -289,12 +289,7 @@ impl ResolvedPath {
         let leaf = self.leaf().ok_or_else(|| {
             Error::InvalidInput("archive destination has no retained leaf".into())
         })?;
-        crate::infra::fs::install_staging_dir_at(
-            staging,
-            parent,
-            leaf,
-            crate::infra::fs::DirectoryInstallPolicy::Absent,
-        )
+        crate::infra::fs::install_staging_dir_at(staging, parent, leaf)
     }
 
     /// Transfers the already-opened, identity-checked regular file to a native

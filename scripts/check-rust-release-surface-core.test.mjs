@@ -347,14 +347,11 @@ mod tests {
     ).toBe(true);
     expect(fsHits("fn f() { atomic_replace_at(parent, leaf, |_| Ok(())); }\n")).toEqual([]);
   });
-  test("R4 rejects atomic_replace_with_precommit and atomic_install_dir", () => {
+  test("R4 rejects atomic_replace_with_precommit", () => {
     expect(
       fsHits("fn f() { atomic_replace_with_precommit(&p, || Ok(()), |_| Ok(())); }\n").some(
         (line) => line.includes("R4:"),
       ),
-    ).toBe(true);
-    expect(
-      fsHits("fn f() { atomic_install_dir(&a, &b); }\n").some((line) => line.includes("R4:")),
     ).toBe(true);
   });
   test("R4 rejects pathname imports, globs, FQN, turbofish and module aliases", () => {

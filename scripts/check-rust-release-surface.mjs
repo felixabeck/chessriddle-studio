@@ -150,7 +150,7 @@ const FS_FN_NAMES = [
 ];
 const FS_FN = FS_FN_NAMES.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 const FILE_CTOR = "open|create|create_new";
-const PATHNAME_FNS = ["atomic_replace", "atomic_replace_with_precommit", "atomic_install_dir"];
+const PATHNAME_FNS = ["atomic_replace", "atomic_replace_with_precommit"];
 const TURBOFISH_CALL = "(?:\\s*::\\s*<[^>]*>)?\\s*\\(";
 
 function emptyImportState() {
