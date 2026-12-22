@@ -36345,3 +36345,22 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** a custom engine folder was replaced at the same path and is picked again in Settings: "Conflict: engine root changed; select it again" appears in English in every language, although picking it again is always refused. The other three places show "I/O failure" and are very rare.
 * **Fix direction:** label in the shared code for database, engine and puzzle folders; check endgame tables and voice separately. Fix together with f-20261222-03, which removes the refusal. In the same change, share the source check that exists twice in `src-tauri/src/infra/path_authority/folder_switch.rs` (`:2270`, `:2324`) and the root lookup (`:2164`, `:2390`). Do not build a trait over the three command sets; the per-kind commands and their scans must stay.
 * **Proof:** the tests at `src-tauri/src/infra/path_authority/tests.rs:8830` and `:8851` also require `root_failure() == Some(Changed)`; `root_failure_default_database_non_directory_is_unusable` also runs for engines and puzzles. Both fail today.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Split fs.rs and file_workspace.rs so that each job can be read in one go
+
+* **ID:** f-20261222-32 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/fs.rs`, `src-tauri/src/file_workspace.rs`, `src-tauri/src/infra/fs.rs` (tests only)
+* **Cost today:** the files have 582, 631 and 518 KB, mostly tests, so searches mix test and production hits. The production parts of the first two take almost two reading pages each, and the trash code sits in two places 2,800 lines apart.
+* **Step 1:** move the inline tests of all three files into sibling files. Keep module names and `cfg` attributes. This cleans up searches; it does not shorten the production part.
+* **Step 2:** `fs/archive.rs` (3105-3729), `fs/install.rs` (2230-3063), `file_workspace/trash.rs` (37-525 and 3356-4082), `file_workspace/listing.rs` (1558-1967 and 2149-2249). Both parents then fit in one page. Line numbers are from 1e658387.
+* **Must move along:** the source scans in `src-tauri/src/main.rs`, `src-tauri/src/infra/platform_support/tests.rs` and `src-tauri/src/infra/test_executable.rs`, some of which stay green while no longer reading moved code; `backend-coverage-areas.json` and its baseline (recorded scope change with a decision id); the file and the outdated `DownloadOperation` name in `scripts/run-backend-mutation.mjs`; `fs/**` in `.claude/skills/push/SKILL.md` and `.github/workflows/catalog-engines.yml`, or moved download code loses its mandatory security review.
+* **Rejected:** splitting the production part of `src-tauri/src/infra/fs.rs` (rarely changed, and a Windows-only file fails the coverage gate), `folder_switch.rs` and `catalog_install.rs`.
+* **Order:** after the open bug fixes in these files and after the test-only installer code is removed.
+* **Open question:** do these cuts compile without wider visibility, and is step 2 still worth its coverage and scan changes once step 1 is done?
+* **Proof:** the same number of `#[test]` attributes and passed tests before and after, no changed production line, and each scan proven to read the moved code.
