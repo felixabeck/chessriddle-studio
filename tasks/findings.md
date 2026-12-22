@@ -36365,7 +36365,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A move that fails after its dialog was closed is never reported
 
-* **ID:** f-20261222-27 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-27 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/files/LibraryDialogs.tsx:92` (`MoveDialog`), `src/components/files/useFileWorkspace.ts:327`
@@ -36373,6 +36373,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** press Escape while a move waits, and the move is then refused (name taken, no permission): no message appears and the file is still in the old folder. Rare.
 * **Fix direction:** pass `pending` through; one line for both trees.
 * **Proof:** render `MoveDialog` with `pending` and press Escape: `onClose` is not called and there is no close button.
+* **Closed:** 2026-12-22, commit `4228fbc20`. `MoveDialog` passes `pending` to `AppModal`. Proof: `LibraryDialogs.test.tsx`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b46a92375fc8293c59560b61cf453b4774ccb6ebded4b50798ab6f99b27c16af","header_sha256":"3fff164aceb08d84f1e93190552aa6fbd473ac05af3f6208aaaf3cfe313db1dc","header_status":"handled","input_sha256":"cf9d2032a94f7bcb4fd5dea361f09b0661405cc3fe4a2c0357b0f03d2a1ab3fc","kind":"mutation-receipt","operation":"330182913be3c99ff588f9c8f8259e037fcb0c7a7ae7476a2f112413d9715272","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-27"],"target":"f-20261222-27","v":1} -->
 
 ---
 
