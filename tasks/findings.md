@@ -36432,3 +36432,27 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** a downloaded game whose ID is written in a stored game counts as present: keep the stored bytes, append nothing for it, go on. Drop the second term at `batch.rs:270` for the same reason. For games without a readable ID treat more than one stored match as present. Keep refusing two contents under one ID inside one download, and keep the `Evidence` checks for stored games without an ID.
 * **Proof:** stored ID 123 `1. e4 e5 2. Nf3`, batch of 123 `1. e4 e5` plus new 456: expect one game appended and the stored bytes unchanged; today `Conflict`. Control: one batch with two contents under one ID is refused. The first half of `conflicting_known_id_and_incomplete_download_refuse_append` changes on purpose.
 * **Decision to supersede:** d-20261020-06, d-20261020-10 and d-20261103-19 (agent decisions), only where both copies carry the same ID. New evidence: every Lichess game has a readable ID since f-20261129-02, and the start fetch exists since 2026-12-19. f-20261129-02 names the refusal as a side effect and did not decide it.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A game deleted from an account's games comes back with the next download
+
+* **ID:** f-20261222-37 · **Status:** open · **Area:** pgn-import · **Root:** download-judged-by-current-file · **Entry:** build · **Blocked:** felix-decision
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/linked_collections.rs:3580-3597`; `src-tauri/src/db/linked_collections/batch.rs:180-223`, `:290-327`; `src-tauri/src/chesscom.rs:241` and `first_archive_month`; `src-tauri/src/db/import.rs:178`, `:309`
+* **Defect:** presence is judged only from the games stored now. Studio does not remember that a game was delivered and then deleted. A Chess.com download fetches the whole newest month again, a Lichess download starts at the newest game.
+* **Failure scenario:** delete a Chess.com game of the current month from its list and restart Studio: the start fetch adds it again, without a click or a notice.
+* **Root evidence:** `append_absent` in `batch.rs` judges a downloaded game only against the games stored in the file now and keeps no record of what was already delivered.
+* **Open question:** where is the set of delivered identities stored on both storage paths, and how is it seeded, so that neither a failed publication nor an old account file loses games?
+* **Fix direction:** for Option A remember the identities of all games ever delivered and skip a delivered game that is absent now. Write that set only when a batch is finished (`finish_pending`), never in `append_absent`, or a failed publication would lose games. Seed it from the stored games on the first merge. Windows needs the same set without the cascade. The other finding under this Root changes the same function and comes first.
+* **Proof:** append a batch, delete one game, append a batch with the same month: 0 appended wanted, 1 today. Controls: a game never delivered is added; a batch whose publication failed is added in full on retry.
+* **Prior art:** no decision covers deleted games. Nearest: f-20261004-15 and d-20261020-06 (duplicates).
+* **Decision:** Should a game the user deleted from an account's games stay deleted when Studio downloads that account again?
+  * **Option A:** it stays deleted. Restoring an earlier version of the file brings it back. Costs new stored data on both storage paths.
+  * **Option B:** the account file mirrors the online account, so deleted games of the newest month return, as today. Costs nothing, but a deletion is undone without a notice.
+  * **Recommend:** A. The strongest case against it: somebody who deleted a game by mistake cannot get it back by downloading again.
+  * **Product impact:** decides whether deleting a downloaded game is final for the user or is undone at the next start.
+  * **Session:** d57a712d-661f-444f-af98-3145907bbced
