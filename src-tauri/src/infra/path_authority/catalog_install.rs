@@ -147,6 +147,64 @@ struct ManagedEntry {
     sha256: Option<String>,
 }
 
+/// What a folder move finds at the place of a [`ManagedEntry`].
+enum MovedEntry {
+    /// Nothing there, or a parent that is no folder.
+    Absent,
+    Directory(Identity),
+    File(Identity, String),
+}
+
+impl MovedEntry {
+    fn observe(root: &fs::File, relative: &Path) -> Result<Self, Error> {
+        use crate::infra::fs::{entry_identity_at, open_directory_at};
+        use folder_switch::is_absent_or_other_kind;
+
+        let components = relative_components(relative);
+        let (leaf, parents) = components.split_last().ok_or_else(invalid_record)?;
+        let mut directory = root.try_clone()?;
+        for parent in parents {
+            match entry_identity_at(&directory, parent, true) {
+                Ok(_) => directory = open_directory_at(&directory, parent, false)?,
+                Err(error) if is_absent_or_other_kind(&error) => return Ok(Self::Absent),
+                Err(error) => return Err(error),
+            }
+        }
+        match entry_identity_at(&directory, leaf, true) {
+            Ok((a, b)) => return Ok(Self::Directory(Identity { a, b })),
+            Err(error) if error.is_missing_entry() => return Ok(Self::Absent),
+            // Not a folder, so it is read as a file below.
+            Err(error) if is_absent_or_other_kind(&error) => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = open_regular_at(&directory, leaf, RegularFileAccess::ReadOnly)?;
+        let (a, b) = opened_file_identity(&file)?;
+        let mut buffer = vec![0u8; 64 * 1024];
+        let (_, digest) = sha256_read_core(&mut file, &mut buffer, || Ok(()), |_| Ok(()))?;
+        Ok(Self::File(Identity { a, b }, digest))
+    }
+
+    fn live_identity_if_unchanged(&self, entry: &ManagedEntry) -> Option<Identity> {
+        match (self, &entry.sha256) {
+            (Self::Directory(identity), None) => Some(identity.clone()),
+            (Self::File(identity, digest), Some(expected))
+                if digest.eq_ignore_ascii_case(expected) =>
+            {
+                Some(identity.clone())
+            }
+            _ => None,
+        }
+    }
+
+    fn same_kind_and_file_content(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Absent, Self::Absent) | (Self::Directory(_), Self::Directory(_)) => true,
+            (Self::File(_, left), Self::File(_, right)) => left == right,
+            _ => false,
+        }
+    }
+}
+
 fn invalid_record() -> Error {
     Error::InvalidInput("invalid catalog install provenance".into())
 }
@@ -559,6 +617,13 @@ impl PathAuthority {
             .collect()
     }
 
+    #[cfg(test)]
+    pub(super) fn unconfirm_catalog_installs_for_test(&mut self) {
+        for record in self.catalog_installs.values_mut() {
+            record.publication = Some(Publication::Pending);
+        }
+    }
+
     pub(super) fn catalog_install_leaves_for_root(&self, root_identity: Identity) -> Vec<OsString> {
         let mut leaves: Vec<OsString> = self
             .catalog_installs
@@ -578,14 +643,21 @@ impl PathAuthority {
     }
 
     /// Rewrites `catalog_installs` and `catalog_uses` after a verified engine-folder move.
-    /// Every moved install record updates its `root`, re-observes its live directory identity,
-    /// and re-observes every `ManagedEntry` identity in `inventory`, proving file SHA-256 hashes.
+    /// A moved install whose files all match its inventory (files by SHA-256) keeps its record
+    /// with the new `root` and the live identities.
+    ///
+    /// An install the user had already changed loses only its record, as in collection, so its
+    /// files are never deleted automatically. An unconfirmed publication keeps its record, because
+    /// that record is what refuses adoption of the tree. `copied_from` is the source folder of a
+    /// copy: a difference it does not show arose after the copy and is an error. After a rename
+    /// (`None`) the moved tree is the source tree.
     pub(super) fn rebase_catalog_installs_for_move(
         &mut self,
         source_root_identity: Identity,
         target_root: &StoredEntry,
         moved_leaves_folded: &std::collections::HashSet<Vec<u8>>,
         identity_map: &BTreeMap<(PathBuf, u64, u64), (PathBuf, u64, u64)>,
+        copied_from: Option<&fs::File>,
     ) -> Result<(), Error> {
         let target_root_path = target_root.path.to_path()?;
         let target_dir = open_verified_directory(
@@ -593,7 +665,8 @@ impl PathAuthority {
             (target_root.identity.a, target_root.identity.b),
         )?;
 
-        for record in self.catalog_installs.values_mut() {
+        let mut relinquished = Vec::new();
+        for (id, record) in &mut self.catalog_installs {
             if record.root.identity != source_root_identity || record.cleaning || record.preserved {
                 continue;
             }
@@ -603,55 +676,43 @@ impl PathAuthority {
             )) {
                 continue;
             }
-            let install_dir = crate::infra::fs::open_directory_at(
+            let install_dir_id = crate::infra::fs::entry_identity_at(
                 target_dir.as_file(),
                 leaf_path.as_os_str(),
-                false,
+                true,
             )?;
-            let install_dir_id = opened_file_identity(&install_dir)?;
 
-            let mut updated_inventory = Vec::with_capacity(record.inventory.len());
-            for entry in &record.inventory {
-                let rel = relative_path(&entry.relative)?;
-                let components = relative_components(&rel);
-                let (leaf_comp, parents) = components.split_last().ok_or_else(invalid_record)?;
-                let mut cur_dir = install_dir.try_clone()?;
-                for parent in parents {
-                    cur_dir = crate::infra::fs::open_directory_at(&cur_dir, parent, false)?;
+            let mut changed = false;
+            for entry in &mut record.inventory {
+                let path = leaf_path.join(relative_path(&entry.relative)?);
+                let moved = MovedEntry::observe(target_dir.as_file(), &path)?;
+                if let Some(identity) = moved.live_identity_if_unchanged(entry) {
+                    entry.identity = identity;
+                    continue;
                 }
-                let new_id = if entry.directory {
-                    let id = crate::infra::fs::entry_identity_at(&cur_dir, leaf_comp, true)?;
-                    Identity { a: id.0, b: id.1 }
-                } else {
-                    let mut file = crate::infra::fs::open_regular_at(
-                        &cur_dir,
-                        leaf_comp,
-                        crate::infra::fs::RegularFileAccess::ReadOnly,
-                    )?;
-                    let id = opened_file_identity(&file)?;
-                    if let Some(expected_sha) = &entry.sha256 {
-                        let mut buf = [0u8; 64 * 1024];
-                        let (_, actual_sha) =
-                            sha256_read_core(&mut file, &mut buf, || Ok(()), |_| Ok(()))?;
-                        if !actual_sha.eq_ignore_ascii_case(expected_sha) {
-                            return Err(Error::Conflict(
-                                "catalog inventory content hash mismatch after move".into(),
-                            ));
-                        }
+                if let Some(source) = copied_from {
+                    if !MovedEntry::observe(source, &path)?.same_kind_and_file_content(&moved) {
+                        return Err(Error::Conflict(format!(
+                            "catalog install {id} differs from its source after the copy at {path:?}"
+                        )));
                     }
-                    Identity { a: id.0, b: id.1 }
-                };
-                let mut updated = entry.clone();
-                updated.identity = new_id;
-                updated_inventory.push(updated);
+                }
+                changed = true;
             }
 
+            if changed && record.publication == Some(Publication::Confirmed) {
+                log::info!("catalog install {id} relinquished in a move after user modification");
+                relinquished.push(id.clone());
+                continue;
+            }
             record.root = target_root.clone();
             record.identity = Identity {
                 a: install_dir_id.0,
                 b: install_dir_id.1,
             };
-            record.inventory = updated_inventory;
+        }
+        for id in relinquished {
+            self.catalog_installs.remove(&id);
         }
 
         if !identity_map.is_empty() {

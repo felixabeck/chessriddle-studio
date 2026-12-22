@@ -1686,7 +1686,9 @@ fn descendant_matching_by_identity_works_with_variant_root_spelling() {
     fs::rename(&target, &aside).unwrap();
     fs::create_dir(&target).unwrap();
     let swapped = authority
-        .with_mut(|auth| auth.commit_folder_move(Some(&grant), &prepared, &moved_items, &lookups))
+        .with_mut(|auth| {
+            auth.commit_folder_move(Some(&grant), &prepared, &moved_items, None, &lookups)
+        })
         .unwrap()
         .unwrap_err();
     assert_eq!(
@@ -1696,7 +1698,9 @@ fn descendant_matching_by_identity_works_with_variant_root_spelling() {
     fs::remove_dir(&target).unwrap();
     fs::rename(&aside, &target).unwrap();
     authority
-        .with_mut(|auth| auth.commit_folder_move(Some(&grant), &prepared, &moved_items, &lookups))
+        .with_mut(|auth| {
+            auth.commit_folder_move(Some(&grant), &prepared, &moved_items, None, &lookups)
+        })
         .unwrap()
         .unwrap();
     let resolved = authority
@@ -4681,4 +4685,231 @@ fn a_junction_inside_a_database_folder_refuses_the_switch() {
         Some(FolderSwitchFailure::SymlinkInTree)
     );
     assert!(tree.source.join("Online games/2025/archive.db3").is_file());
+}
+
+#[test]
+fn a_failed_flush_of_the_target_folder_keeps_the_copied_originals() {
+    let tree = nested_databases("target-sync");
+    let (grant, _) = tree.choose().unwrap();
+    let _faults = install_folder_switch_faults(&[
+        FolderSwitchTestFault::ForceCopyMode,
+        FolderSwitchTestFault::FailTargetFolderSync,
+    ]);
+    let error = tree.execute(&grant).unwrap_err();
+    assert_eq!(
+        error.folder_switch_failure(),
+        Some(FolderSwitchFailure::TransferFailedRolledBack)
+    );
+    assert!(tree.source.join("top.db3").is_file());
+    assert!(tree.source.join("Online games/2025/archive.db3").is_file());
+    assert!(fs::read_dir(&tree.target).unwrap().next().is_none());
+}
+
+#[test]
+fn a_registered_database_missing_from_a_moved_folder_follows_it_as_unavailable() {
+    for copy in [false, true] {
+        let tree = nested_databases(if copy { "gone-copy" } else { "gone-rename" });
+        fs::remove_file(tree.source.join("Online games/2025/archive.db3")).unwrap();
+        let (grant, _) = tree.choose().unwrap();
+        let _fault =
+            copy.then(|| install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode));
+        tree.execute(&grant).unwrap();
+
+        assert!(tree.target.join("top.db3").is_file());
+        tree.authority
+            .with_mut(|auth| {
+                let entry = &auth.persistent[&tree.archive.path_ref().id];
+                assert_eq!(entry.availability, PathAvailability::Unavailable);
+                let path = entry.stored.path.to_path().unwrap();
+                assert_eq!(path.file_name().unwrap(), "archive.db3");
+                let folder = dir_identity(&tree.target.join("Online games/2025"));
+                assert_eq!(dir_identity(path.parent().unwrap()), folder);
+                let parent = entry.stored.parent_identity.as_ref().unwrap();
+                assert_eq!((parent.a, parent.b), folder);
+            })
+            .unwrap();
+    }
+}
+
+struct EngineMove {
+    tmp: TempDir,
+    source: PathBuf,
+    target: PathBuf,
+    authority: SharedPathAuthority,
+    engine: EngineHandle,
+}
+
+fn engine_move() -> EngineMove {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("src-eng");
+    let target = tmp.path().join("dst-eng");
+    for path in [
+        &source,
+        &target,
+        &tmp.path().join("home"),
+        &tmp.path().join("app"),
+    ] {
+        fs::create_dir_all(path).unwrap();
+    }
+    let authority = open_test_authority(&tmp);
+    let engine = authority
+        .with_mut(|auth| {
+            let root = auth.get_or_create_engine_root(&source, "src-eng", None)?;
+            auth.set_active_engine_root(&root)?;
+            let stage = tempfile::tempdir_in(auth.engine_root_path(&root)?).unwrap();
+            fs::write(stage.path().join("stockfish"), b"managed-engine-binary").unwrap();
+            fs::write(stage.path().join("readme.txt"), b"readme").unwrap();
+            fs::create_dir(stage.path().join("nnue")).unwrap();
+            fs::write(stage.path().join("nnue/net.nnue"), b"managed-net-bytes").unwrap();
+            let mut owner = OwnedStagingDir::adopt(&stage).unwrap();
+            let _kept = stage.keep();
+            let resolved = auth.resolve(
+                root.path_ref(),
+                PathOperation::DownloadArchive,
+                &[OsString::from("sf-17")],
+            )?;
+            auth.publish_catalog_install(root.path_ref(), &resolved, &mut owner)?;
+            auth.register_installed_engine_for_test(&root, "sf-17/stockfish")
+        })
+        .unwrap()
+        .unwrap();
+    EngineMove {
+        tmp,
+        source,
+        target,
+        authority,
+        engine,
+    }
+}
+
+impl EngineMove {
+    fn execute(&self, faults: &[FolderSwitchTestFault]) -> Result<FolderStatus, Error> {
+        let (home, app_data) = (self.tmp.path().join("home"), self.tmp.path().join("app"));
+        let (h, a) = make_lookups(&home, &app_data);
+        let lookups = DefaultDirLookups::new(&h, &a);
+        let (grant, _, _) = self
+            .authority
+            .with_mut(|auth| {
+                auth.choose_folder_switch(
+                    FolderSwitchKind::Engine,
+                    &self.target,
+                    "dst-eng".into(),
+                    None,
+                )
+            })
+            .unwrap()
+            .unwrap()
+            .expect("Pending");
+        let prepared = self
+            .authority
+            .with_mut(|auth| auth.prepare_folder_move(&grant))
+            .unwrap()
+            .unwrap()
+            .ok()
+            .unwrap();
+        let _faults = install_folder_switch_faults(faults);
+        execute_folder_move_blocking(
+            &self.authority,
+            Some(&grant),
+            &prepared,
+            &lookups,
+            &CancellationToken::new(),
+        )
+    }
+
+    fn installs(&self) -> Vec<((u64, u64), (u64, u64))> {
+        self.authority
+            .with_mut(|auth| auth.active_catalog_install_identities_for_test())
+            .unwrap()
+    }
+}
+
+#[test]
+fn an_engine_install_changed_before_the_move_moves_without_its_record() {
+    type Change = fn(&Path);
+    let changes: [(&str, Change); 4] = [
+        ("deleted file", |install| {
+            fs::remove_file(install.join("readme.txt")).unwrap()
+        }),
+        ("edited file", |install| {
+            fs::write(install.join("readme.txt"), b"my notes").unwrap()
+        }),
+        ("deleted folder", |install| {
+            fs::remove_dir_all(install.join("nnue")).unwrap()
+        }),
+        ("folder replaced by a file", |install| {
+            fs::remove_dir_all(install.join("nnue")).unwrap();
+            fs::write(install.join("nnue"), b"file").unwrap();
+        }),
+    ];
+    for (name, change) in changes {
+        for faults in [&[][..], &[FolderSwitchTestFault::ForceCopyMode]] {
+            let engines = engine_move();
+            change(&engines.source.join("sf-17"));
+            engines
+                .execute(faults)
+                .unwrap_or_else(|error| panic!("{name}, {faults:?}: {}", error.diagnostic()));
+
+            assert!(!engines.source.join("sf-17").exists(), "{name}");
+            engines
+                .authority
+                .with_mut(|auth| assert!(auth.catalog_installs.is_empty(), "{name}, {faults:?}"))
+                .unwrap();
+            let resolved = engines
+                .authority
+                .with_mut(|auth| {
+                    auth.resolve(engines.engine.path_ref(), PathOperation::EngineExecute, &[])
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                dir_identity(resolved.target().unwrap().parent().unwrap()),
+                dir_identity(&engines.target.join("sf-17")),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn damage_after_the_copy_stays_an_error_beside_an_older_change() {
+    // The fault rewrites the copied network file, so the older change is one the source shares
+    // and the newer one is not, once for a different file and once for the same file.
+    for changed in ["readme.txt", "nnue/net.nnue"] {
+        let engines = engine_move();
+        fs::write(engines.source.join("sf-17").join(changed), b"my notes").unwrap();
+        let error = engines
+            .execute(&[
+                FolderSwitchTestFault::ForceCopyMode,
+                FolderSwitchTestFault::CorruptCopiedEngineFileBeforeCommit,
+            ])
+            .unwrap_err();
+        assert_eq!(
+            error.folder_switch_failure(),
+            Some(FolderSwitchFailure::TransferFailedRolledBack),
+            "{changed}"
+        );
+        assert!(fs::read_dir(&engines.target).unwrap().next().is_none());
+        let installs = engines.installs();
+        assert_eq!(installs.len(), 1, "the record survives the rollback");
+        assert_eq!(installs[0].0, dir_identity(&engines.source));
+    }
+}
+
+#[test]
+fn a_changed_install_without_confirmed_publication_keeps_its_record_in_a_move() {
+    let engines = engine_move();
+    engines
+        .authority
+        .with_mut(|auth| auth.unconfirm_catalog_installs_for_test())
+        .unwrap();
+    fs::remove_file(engines.source.join("sf-17/readme.txt")).unwrap();
+    engines.execute(&[]).unwrap();
+    assert_eq!(
+        engines.installs(),
+        [(
+            dir_identity(&engines.target),
+            dir_identity(&engines.target.join("sf-17"))
+        )]
+    );
 }

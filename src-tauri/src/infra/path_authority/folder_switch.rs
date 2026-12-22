@@ -576,6 +576,7 @@ pub(crate) enum FolderSwitchTestFault {
     FailTransferAfterFirst,
     FailCopyMidFile,
     FailCopyMidTree,
+    FailTargetFolderSync,
     FailCommit,
     FailRollback,
     FailCleanup,
@@ -772,6 +773,11 @@ fn relative_from_ancestor_identity(
         current = parent;
     }
     None
+}
+
+/// The path names nothing, or something other than the expected file or folder.
+pub(super) fn is_absent_or_other_kind(error: &Error) -> bool {
+    error.is_missing_entry() || matches!(error.unlabelled(), Error::InvalidInput(_))
 }
 
 fn ancestor_identities(path: &Path) -> Result<Vec<(u64, u64)>, Error> {
@@ -2365,14 +2371,20 @@ impl PathAuthority {
 
     /// Commits a completed move: ensures/reuses the target root entry (Step 1), then rebases
     /// every moved descendant entry in place keeping its `PathRef` id (re-observing live identity
-    /// and parent identity at the destination), rewrites `catalog_installs` / `catalog_uses` for
+    /// and parent identity at the destination, or marking it unavailable under its new path when
+    /// its file was already gone before the move), rewrites `catalog_installs` / `catalog_uses` for
     /// engines, switches the active root in one atomic registry replacement (Step 2), and marks
     /// the grant committed for replay.
+    ///
+    /// `copied_from` is the still present source folder of a copied move, and `None` after a
+    /// rename. After a copy, only a difference the source shows too counts as older than the move.
+    /// Any other one is an error.
     pub(crate) fn commit_folder_move(
         &mut self,
         grant: Option<&FolderSwitchGrant>,
         prepared: &PreparedFolderMove,
         moved_items: &[JournalItem],
+        copied_from: Option<&fs::File>,
         lookups: &DefaultDirLookups<'_>,
     ) -> Result<FolderStatus, Error> {
         #[cfg(test)]
@@ -2407,6 +2419,8 @@ impl PathAuthority {
         if (target_identity.a, target_identity.b) != prepared.target_identity {
             return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
         }
+
+        let target_root_path = target_root_stored.path.to_path()?;
 
         // Build folded set of moved top-level leaves so foreign entries are untouched and
         // case/normalization variants still match on Windows and macOS.
@@ -2449,7 +2463,37 @@ impl PathAuthority {
                 entry.stored.class,
                 parent_access_for_operations(&entry.stored.operations),
             );
-            let acquired = acquire_target(&new_path, shape)?;
+            let acquired = match acquire_target(&new_path, shape) {
+                Ok(acquired) => acquired,
+                Err(error)
+                    if is_absent_or_other_kind(&error)
+                        && (copied_from.is_none()
+                            || acquire_target(&old_path, shape)
+                                .is_err_and(|error| is_absent_or_other_kind(&error))) =>
+                {
+                    // Gone before the move: the entry follows its folder and stays unavailable.
+                    log::warn!(
+                        "folder switch keeps entry {} unavailable, nothing of its kind was there before the move",
+                        entry.stored.id.id
+                    );
+                    let followed_path = target_root_path.join(&rel);
+                    if entry.stored.parent_identity.is_some() {
+                        if let Some(parent) = followed_path.parent().and_then(|parent| {
+                            open_directory_nofollow_readonly(parent)
+                                .and_then(|parent| identity_from_open_file(&parent))
+                                .ok()
+                        }) {
+                            entry.stored.parent_identity = Some(parent);
+                        }
+                    }
+                    let (a, b) = (entry.stored.identity.a, entry.stored.identity.b);
+                    identity_map.insert((old_path, a, b), (followed_path.clone(), a, b));
+                    entry.stored.path = NativePath::from_path(&followed_path);
+                    entry.availability = PathAvailability::Unavailable;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             let old_key = (old_path, entry.stored.identity.a, entry.stored.identity.b);
             let new_val = (
                 acquired.path.clone(),
@@ -2476,6 +2520,7 @@ impl PathAuthority {
                 &target_root_stored,
                 &moved_leaves_folded,
                 &identity_map,
+                copied_from,
             ) {
                 self.catalog_installs = prev_catalog_installs;
                 self.catalog_uses = prev_catalog_uses;
@@ -2795,6 +2840,18 @@ pub(crate) fn execute_folder_move_blocking(
                 &mut journal,
             )?;
         }
+        // Each copied file is flushed, but its name lives in the target folder. The originals are
+        // deleted right after the commit, so the names have to be durable first. A rename flushes
+        // both folders itself.
+        if journal.mode == TransferMode::Copy {
+            #[cfg(test)]
+            if take_test_fault(FolderSwitchTestFault::FailTargetFolderSync) {
+                return Err(Error::Io(Box::new(std::io::Error::other(
+                    "injected target folder sync failure",
+                ))));
+            }
+            target_dir.as_file().sync_all()?;
+        }
         Ok(())
     })();
 
@@ -2844,8 +2901,10 @@ pub(crate) fn execute_folder_move_blocking(
             }
         }
     }
-    let commit_result = authority
-        .with_mut(|auth| auth.commit_folder_move(grant, prepared, &journal.items, lookups))?;
+    let copied_from = (journal.mode == TransferMode::Copy).then(|| source_dir.as_file());
+    let commit_result = authority.with_mut(|auth| {
+        auth.commit_folder_move(grant, prepared, &journal.items, copied_from, lookups)
+    })?;
 
     let mut status = match commit_result {
         Ok(status) => status,
