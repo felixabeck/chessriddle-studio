@@ -1713,6 +1713,13 @@ impl PathAuthority {
             if !is_exec && !is_resource {
                 continue;
             }
+            // An entry on another volume than the source is not below it. While its check has no
+            // result, looking would only risk holding startup.
+            if entry.stored.identity.a != source_identity.0
+                && self.startup_check_is_outstanding(&entry.stored.id.id)
+            {
+                continue;
+            }
             if let Ok(entry_path) = entry.stored.path.to_path() {
                 if relative_from_ancestor_identity(
                     &entry_path,

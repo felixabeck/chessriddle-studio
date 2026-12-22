@@ -6335,20 +6335,24 @@ fn malformed_persistent_path_and_pending_root_do_not_abort_startup() {
     );
 }
 
+/// A registry with one download that is complete on disk and still pending. Its root
+/// `legacy-pending-root` is stored below `spelling`: the folder `real`, or the symlink `link` to
+/// it. Returns the registry and the real root.
 #[cfg(unix)]
-#[test]
-fn pending_artifact_recovery_survives_legacy_root_rebinding() {
+pub(super) fn registry_with_recoverable_artifact(
+    dir: &tempfile::TempDir,
+    spelling: &str,
+) -> (PathBuf, PathBuf) {
     use std::os::unix::fs::symlink;
     use std::os::unix::fs::MetadataExt;
 
-    let dir = tempfile::tempdir().unwrap();
     let real = dir.path().join("real");
     let link = dir.path().join("link");
     let downloads = real.join("downloads");
     fs::create_dir_all(&downloads).unwrap();
     symlink(&real, &link).unwrap();
     let root = stored_entry_for(
-        &link.join("downloads"),
+        &dir.path().join(spelling).join("downloads"),
         "legacy-pending-root",
         Some(EntryPurpose::DownloadDestination),
         canonical_operations(EntryPurpose::DownloadDestination),
@@ -6391,6 +6395,14 @@ fn pending_artifact_recovery_survives_legacy_root_rebinding() {
             catalog_uses: Vec::new(),
         },
     );
+    (registry, downloads)
+}
+
+#[cfg(unix)]
+#[test]
+fn pending_artifact_recovery_survives_legacy_root_rebinding() {
+    let dir = tempfile::tempdir().unwrap();
+    let (registry, downloads) = registry_with_recoverable_artifact(&dir, "link");
     let authority = PathAuthority::open(registry, vec![]).unwrap();
     assert_eq!(
         authority.persistent["legacy-pending-root"]
@@ -11207,7 +11219,7 @@ fn single_id_getter_refreshes_only_the_queried_record() {
     let observed = Arc::new(Mutex::new(Vec::<String>::new()));
     let captured = observed.clone();
     REFRESH_ENTRY_HOOK.with(|slot| {
-        *slot.borrow_mut() = Some(Box::new(move |id| captured.lock().unwrap().push(id.into())))
+        *slot.borrow_mut() = Some(Arc::new(move |id| captured.lock().unwrap().push(id.into())))
     });
     assert_eq!(authority.display_name(first.path_ref()).unwrap(), "first");
     REFRESH_ENTRY_HOOK.with(|slot| *slot.borrow_mut() = None);

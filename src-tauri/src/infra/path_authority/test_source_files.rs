@@ -53,6 +53,10 @@ pub(crate) const PRODUCTION_FILES: &[(&str, &str)] = &[
     ),
     ("infra/path_authority/shared.rs", include_str!("shared.rs")),
     (
+        "infra/path_authority/startup_checks.rs",
+        include_str!("startup_checks.rs"),
+    ),
+    (
         "infra/path_authority/verified.rs",
         include_str!("verified.rs"),
     ),

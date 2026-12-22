@@ -71,6 +71,7 @@ impl PathAuthority {
             Arc::new(SystemClock),
             DEFAULT_DIALOG_CAPACITY,
             launch_root,
+            Some(startup_checks::STARTUP_CHECK_WAIT),
         )
     }
 
@@ -89,6 +90,7 @@ impl PathAuthority {
             Arc::new(SystemClock),
             DEFAULT_DIALOG_CAPACITY,
             Some(launch_root),
+            None,
         )
     }
 
@@ -108,15 +110,18 @@ impl PathAuthority {
             None,
             #[cfg(not(target_os = "macos"))]
             (),
+            None,
         )
     }
 
+    /// `check_wait` is passed to [`Self::check_stored_entries`].
     pub(crate) fn open_with_launch_root_argument(
         registry_path: PathBuf,
         app_roots: Vec<AppOwnedRoot>,
         clock: Arc<dyn Clock>,
         dialog_capacity: usize,
         _launch_root: LaunchRootArgument,
+        check_wait: Option<Duration>,
     ) -> Result<Self, Error> {
         if dialog_capacity == 0 {
             return Err(Error::InvalidInput(
@@ -186,6 +191,7 @@ impl PathAuthority {
             catalog_uses,
             unread,
             registry_set_aside: set_aside,
+            startup_checks: None,
             attachments_sealed: false,
             registry_durability_pending: false,
             active_image_issuances: Arc::new(ActiveImageIssuances::new()),
@@ -199,132 +205,11 @@ impl PathAuthority {
             #[cfg(target_os = "macos")]
             engine_launch_root: _launch_root,
         };
-        // Recovery validates pending roots by their stored spelling; repair legacy spellings
-        // before it runs so a recovered artifact sees the same canonical root as the registry.
-        authority.rebind_legacy_spellings_and_parent_identities();
+        // Recovery validates pending roots by their stored spelling, so legacy spellings are
+        // repaired first. It skips a root whose check has no result yet.
+        authority.check_stored_entries(check_wait);
         authority.recover_pending_artifacts()?;
         Ok(authority)
-    }
-
-    pub(super) fn rebind_legacy_spellings_and_parent_identities(&mut self) {
-        let ids: Vec<_> = self.persistent.keys().cloned().collect();
-        let mut rebound_ids = Vec::new();
-
-        for id in ids {
-            let Some(entry) = self.persistent.get_mut(&id) else {
-                continue;
-            };
-            if entry.stored.class == PathClass::AppOwnedRoot {
-                continue;
-            }
-            let path = match entry.stored.path.to_path() {
-                Ok(path) => path,
-                Err(error) => {
-                    entry.availability = PathAvailability::Unavailable;
-                    log::warn!(
-                        "legacy path rebinding skipped for entry {}: {}",
-                        entry.stored.id.id,
-                        error.category()
-                    );
-                    continue;
-                }
-            };
-            let needs_parent_upgrade = !entry.stored.target_is_dir
-                && has_normal_leaf(&path)
-                && entry.stored.parent_identity.is_none();
-            let spelling_needs_rebinding = match classify_canonical_binding(&path) {
-                CanonicalBindingStatus::Canonical if !needs_parent_upgrade => continue,
-                CanonicalBindingStatus::Leafless => continue,
-                CanonicalBindingStatus::Canonical => false,
-                CanonicalBindingStatus::NeedsRebinding => true,
-                CanonicalBindingStatus::Failed(error) => {
-                    entry.availability = PathAvailability::Unavailable;
-                    log::warn!(
-                        "legacy path rebinding skipped for entry {} at {:?}: {}",
-                        entry.stored.id.id,
-                        path,
-                        error.category()
-                    );
-                    continue;
-                }
-            };
-            let shape = AcquireShape::for_persistent_class(
-                entry.stored.class,
-                parent_access_for_operations(&entry.stored.operations),
-            );
-            let acquired = match acquire_target(&path, shape) {
-                Ok(acquired) => acquired,
-                Err(error) => {
-                    entry.availability = PathAvailability::Unavailable;
-                    log::warn!(
-                        "legacy {} skipped for entry {} at {:?}: {}",
-                        if spelling_needs_rebinding {
-                            "path rebinding"
-                        } else {
-                            "parent identity upgrade"
-                        },
-                        entry.stored.id.id,
-                        path,
-                        error.category()
-                    );
-                    continue;
-                }
-            };
-            if acquired.identity != entry.stored.identity {
-                entry.availability = PathAvailability::Unavailable;
-                log::warn!(
-                    "legacy path rebinding skipped for entry {} at {:?}: identity changed",
-                    entry.stored.id.id,
-                    path
-                );
-                continue;
-            }
-            if let Some(expected_parent) = entry.stored.parent_identity.as_ref() {
-                if acquired.parent_identity.as_ref() != Some(expected_parent) {
-                    entry.availability = PathAvailability::Unavailable;
-                    log::warn!(
-                        "legacy path rebinding skipped for entry {} at {:?}: parent identity changed",
-                        entry.stored.id.id,
-                        path
-                    );
-                    continue;
-                }
-            } else if needs_parent_upgrade {
-                let Some(parent_identity) = acquired.parent_identity.clone() else {
-                    entry.availability = PathAvailability::Unavailable;
-                    log::warn!(
-                        "legacy parent identity upgrade skipped for entry {} at {:?}: parent is unavailable",
-                        entry.stored.id.id,
-                        path
-                    );
-                    continue;
-                };
-                entry.stored.parent_identity = Some(parent_identity);
-            }
-            entry.stored.path = NativePath::from_path(&acquired.path);
-            entry.availability = PathAvailability::Available;
-            rebound_ids.push(id);
-        }
-
-        if rebound_ids.is_empty() {
-            return;
-        }
-        let durability = self.commit_registry(
-            self.persistent.clone(),
-            self.active_database_root.clone(),
-            self.active_puzzle_root.clone(),
-            self.active_engine_root.clone(),
-            self.pending_artifacts.clone(),
-            None,
-            true,
-        );
-        if let Err(error) = durability {
-            log::warn!(
-                "legacy path rebinding could not be persisted for entries {:?}: {}",
-                rebound_ids,
-                error.category()
-            );
-        }
     }
 
     #[cfg(test)]

@@ -87,6 +87,7 @@ impl SharedPathAuthority {
             .lock()
             .map_err(|_| AuthorityUnavailable::Poisoned)?;
         let authority = guard.as_mut().ok_or(AuthorityUnavailable::Uninitialized)?;
+        authority.adopt_late_checks();
         Ok(access(authority))
     }
 
@@ -109,6 +110,7 @@ impl SharedPathAuthority {
         let Some(authority) = guard.as_mut() else {
             return Ok(Err(AuthorityUnavailable::Uninitialized));
         };
+        authority.adopt_late_checks();
         Ok(Ok(access(authority)))
     }
 

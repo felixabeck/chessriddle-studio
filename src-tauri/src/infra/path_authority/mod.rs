@@ -60,6 +60,7 @@ mod listing;
 mod registry;
 mod registry_load;
 mod shared;
+mod startup_checks;
 mod workspace;
 pub(crate) use database_tree::DatabaseTreeDirectory;
 use dialogs::DialogGrant;
@@ -825,7 +826,7 @@ fn refuse_unobserved(
 #[cfg(all(test, unix))]
 type WorkspaceMetadataPostOpenHook = Box<dyn FnOnce(&OwnedFile)>;
 #[cfg(test)]
-type RefreshEntryHook = Box<dyn Fn(&str)>;
+type RefreshEntryHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 #[cfg(all(test, unix))]
 std::thread_local! {
@@ -4656,6 +4657,7 @@ pub struct PathAuthority {
     catalog_uses: catalog_install::CatalogUses,
     unread: registry_load::UnreadRecords,
     registry_set_aside: bool,
+    startup_checks: Option<startup_checks::StartupChecks>,
     attachments_sealed: bool,
     registry_durability_pending: bool,
     active_image_issuances: Arc<ActiveImageIssuances>,
@@ -4960,6 +4962,13 @@ impl PathAuthority {
             let Some(root) = self.persistent.get(&pending.root.id) else {
                 continue;
             };
+            if self.startup_check_is_outstanding(&pending.root.id) {
+                log::warn!(
+                    "pending artifact recovery skipped for root {}: it did not answer yet",
+                    root.stored.id.id
+                );
+                continue;
+            }
             let root_path = match root.stored.path.to_path() {
                 Ok(path) => path,
                 Err(error) => {

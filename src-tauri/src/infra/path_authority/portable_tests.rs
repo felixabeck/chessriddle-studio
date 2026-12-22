@@ -3833,6 +3833,7 @@ pub(super) fn authority_at(
             clock,
             dialog_capacity,
             None,
+            None,
         )
     }
     #[cfg(not(target_os = "macos"))]
@@ -3843,6 +3844,7 @@ pub(super) fn authority_at(
             clock,
             dialog_capacity,
             (),
+            None,
         )
     }
 }

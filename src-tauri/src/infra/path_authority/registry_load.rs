@@ -172,11 +172,11 @@ pub(super) fn decode_registry(bytes: &[u8]) -> Result<LoadedRegistry, Error> {
         });
         match admitted {
             Some(stored) => {
-                let mut entry = Entry {
+                // `check_stored_entries` proves the entry once all of them are loaded.
+                let entry = Entry {
                     stored,
                     availability: PathAvailability::Unavailable,
                 };
-                refresh_entry(&mut entry);
                 loaded.persistent.insert(entry.stored.id.id.clone(), entry);
             }
             None => {

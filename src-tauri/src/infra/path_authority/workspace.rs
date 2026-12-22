@@ -851,9 +851,10 @@ impl PathAuthority {
     }
 
     pub(crate) fn file_workspace_descriptor(
-        &self,
+        &mut self,
         workspace: FileWorkspaceHandle,
     ) -> Result<FileWorkspaceDescriptor, Error> {
+        self.refresh_persistent_id(workspace.path_ref());
         let entry = self
             .persistent
             .get(&workspace.path_ref().id)
