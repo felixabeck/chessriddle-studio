@@ -35905,3 +35905,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** on a live native pick, mint a fresh root when only a same-path entry with another identity exists and leave the old one to reconciliation. Lookups by path must then prefer the matching identity, because `get_or_create_root` takes the first same-path entry.
 * **Proof:** invert `root_failure_file_picker_same_path_refusal_is_changed` and `root_failure_database_picker_same_path_refusal_is_changed`: expect a new handle that resolves, the old one still refused, and a second pick reusing the new one.
 * **Decision to supersede:** d-20261003-23 worded the UI around this refusal and names same-path re-registration as its reversal path; d-20260912-01 states that dialog callers conflict. Both are agent decisions. f-20261115-17 fixed the file half only.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Going back to an older Studio version can stop it from starting, with no window and no message
+
+* **ID:** f-20261222-04 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/registry.rs:117` (whole-file decode, per-entry validation), `src-tauri/src/infra/path_authority/mod.rs:2154` (`EntryPurpose`), `src-tauri/src/main.rs:2554`
+* **Defect:** `path-authority.json` is decoded in one piece with closed enums, and any failure ends setup, which tauri answers with a panic before the main window exists. `SCHEMA_VERSION` stayed 1 while purposes were added in v1.6.0, v1.8.0 and v1.9.0, and the unreleased speech purposes add more.
+* **Failure scenario:** a user of the next release installs the voice files, then goes back to v1.16.0 because of a regression: nothing opens, and reinstalling does not help because the file is in the configuration folder. Going back across v1.6.0, v1.8.0 or v1.9.0 does the same once such an entry is stored. A damaged file has the same effect in every version.
+* **Fix direction:** decode entry by entry, keep an unknown or invalid entry verbatim but unresolvable, and count it for admission. Set an undecodable file aside before starting with an empty registry, because the next save would overwrite it. Released builds stay affected.
+* **Open question:** how is the user told that stored folders were set aside or are unreadable, given that this happens before the window exists?
+* **Proof:** a registry with one valid entry and one with purpose `futurePurpose` opens, the valid entry resolves, the unknown one does not, and it survives a save unchanged. Invalid JSON is set aside intact and startup continues. Both fail today.
+* **Related:** d-20261201-19 and f-20261201-05 (credential store: degrade instead of abort).
