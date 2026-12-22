@@ -36520,3 +36520,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** let `ownerKey` use `opponentLinkIdOfFile(database)` when there is one, and let `resolveOpponent` map an opponent file name to the current database of that link. This also heals entries orphaned today. Where an old and a new entry share an owner, this schema must keep the newest; `parseUniqueEntries` keeps the first. Precedent: `lookupSourceOf` in `src/state/coachLookup.ts:78`.
 * **Proof:** save an entry under `opponentDatabaseFilename(id, "aaaaaaaa")` with the link now on another suffix: `findSavedPreparation` and `resolveOpponent` must both succeed. Controls: two ordinary names and two link ids stay separate owners; a missing link still gives `database-missing`.
 * **Prior art:** d-20261220-09 chose the file name without mentioning that opponent files are replaced; extend it. d-20261203-17 already uses the link id for the Coach.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The Preparation tab keeps listing a gap after the user has closed it in the repertoire
+
+* **ID:** f-20261222-42 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/state/atoms/preparation.ts:21-60`; `src/components/databases/useOpponentPreparation.ts:92-147`, `:226`; `src/utils/opponentPreparation.ts:765`; `src/state/repertoireIndex.ts:130`, `:410`, `:490`; `src/utils/quickPreparation.ts:141-154`; `src/components/common/GameNotation.tsx:646`
+* **Defect:** the kept result is shown again without checking whether the repertoire files or the opponent's database changed since.
+* **Failure scenario:** open an opponent's Preparation, click a gap, add the answer in the repertoire, save and return: the same gap is listed and "Train" does not ask the new answer. Games added to the same database do not appear either. This is the workflow the tab offers. Refresh or a restart corrects it.
+* **Fix direction:** keep the list of (workspace key, native revision) of the unfiltered index with the result and compare it on return; comparing by reference always differs, because the index builds new objects. Add the content revision of both databases to the identity and fill the same fields in `quickPreparation.ts`. Show the old result until the new one is ready. Decide knowingly whether the preparation id stays, since a new id drops the folded view of open repertoire tabs.
+* **Proof:** finish a run, unmount, return the file with a new revision and the gap answered, remount: the gap is gone. Control: `PlayerPreparation.test.tsx:1367` (no change, no new fetch) stays green, also with a partial file and a paused chapter.
+* **Prior art:** plan 2026-11-24-opponent-preparation reuses a result with the same identity and does not discuss edited inputs. f-20261112-39 and f-20261114-22 fixed the same class elsewhere.
