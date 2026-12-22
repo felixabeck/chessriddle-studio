@@ -22460,3 +22460,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the behaviour Felix ordered on 2026-12-22 ("Do everything as you recommend"). Reversal path: restore the former ceilings once a smaller production build fits them.
 * **Decided by:** Claude Code (Opus 5.6), direct run train-openings-scopes, full auto (2026-12-22) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"495637c3e0bf2f7366a9007b03f77bdd96cb82ea1987a67d53dab4ae313eb41c","input_sha256":"b9a24283761250326ea4982583af446008d6ddb40449a1869af4f43fa5ed3031","kind":"mutation-receipt","operation":"9842b139733ac05296475be85d7e99415fccdf39e8e97719e3ce0f0fd3781d7d","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-23"],"target":"decisions-ledger","v":1} -->
+
+### d-20261222-24 — Can the directory installer replace an existing directory?
+
+* **Question:** d-20260918-10 gave the installer a replace path: `EXCHANGE` on Unix, a sibling backup with rollback on Windows. Production never uses it. Does it stay?
+* **Governs:** f-20261222-15
+* **Chosen:** No. `install_staging_dir_at` installs onto a free name only and answers `Conflict` for any existing entry, on every platform. The replace policy, the Windows backup and rollback, the clean-up of a displaced tree, the path-based test entry points and the durability stages `OldDirectoryCleanup` and `OldDirectoryCleanupSync` are removed. The rest of d-20260918-10 stands: identity checks, no-follow and reparse refusal, the flush, the revalidation before the commit, the durable parent sync, and one no-replace rename.
+* **Rejected:** keeping the path for tests or for a possible later use: it could not run in the app on any platform and was the most intricate part of the installer.
+* **Reason:** an install directory carries the archive's digest in its name, so a new version never needs an existing name, and d-20261108-06 already rejects replacing a folder that may hold the user's files. Reversal path: restore the replace branch from the parent of this change's commit, for a product need that d-20261108-06 did not consider.
+* **Decided by:** Claude Code (Opus 5.6), drain session 47e39442 (next-finding, lens), 2026-12-22 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"724f70c1ad58724ebd2981f0be29eec4ff00ab389be588b4d64a4d1e757e936b","input_sha256":"5749127336b0b32e34487a62f93f06d774acd53de4f992db9e486ecc4fa14cd7","kind":"mutation-receipt","operation":"0e6260d2f18b1c72082b482e33da95ec00a081966e632b529fcef4931e6a6928","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-24"],"target":"decisions-ledger","v":1} -->
