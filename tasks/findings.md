@@ -36993,7 +36993,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### "Delete duplicates" on a linked PGN file takes minutes because every game is its own disk write
 
-* **ID:** f-20261222-67 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-67 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/linked_collections.rs:3545-3553`, `:3598-3607`; `src-tauri/src/pgn.rs:2714`
@@ -37001,6 +37001,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** Library, a linked PGN with 10,000 games, Clean up > Delete duplicates: about 3 minutes, extrapolated from 18.4 ms per row in a Python SQLite probe on this machine, against 0.004 ms in one transaction. Not noticeable where `/tmp` is in memory.
 * **Fix direction:** a `HashSet` of the 32-byte digests and no scratch database at all; Delete and Replace player create it too without using it.
 * **Proof:** the first copy stays byte-identical and the function opens no SQLite connection. Control: `linked_bulk_edits_preserve_custom_data_and_stale_duplicate_occurrences` stays green.
+* **Handled:** 2026-12-22, drain session da108548 (worked with f-20261222-36), "perf(databases): find duplicates in a linked PGN without a scratch database". `edit_linked_collection` keeps the seen games as a `HashSet` of 32-byte SHA-256 digests, the same digest `game_stamp` prints; no scratch file or SQLite connection is opened for any of the three edits.
+* **Proof:** `linked_bulk_edits_preserve_custom_data_and_stale_duplicate_occurrences` stays green (first copy byte-identical, second gone). The new running time was not measured; the synced write per game is gone.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"7f4359e623801d83bd0e44f65604017f0285767e23bb06daf66131f4d82d29bd","header_sha256":"8125aeef9a7734986efd0ed57ae1074d8ef0f2d66c6209679be18226442def40","header_status":"handled","input_sha256":"8d9c03b9adca1005e0b6864bc401c64e15a86fe447d049b1ce3dbd77c158df7b","kind":"mutation-receipt","operation":"3f992fd912b9b4afd922a9fa2c5b3bef601aa11a2da3d4561a7600494a88bcc3","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-67"],"target":"f-20261222-67","v":1} -->
 
 ---
 
