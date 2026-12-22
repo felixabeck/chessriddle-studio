@@ -36035,3 +36035,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Check in the same run:** on an SMB share opened through GNOME Files every atomic write probably fails, because a refused `fchmod` is fatal (`src-tauri/src/infra/fs.rs:2292`). Read in gvfs source only.
 * **Proof:** inject EINVAL and ENOTSUP at the flagged rename and drive create, rename, trash and staged install: all fail today. An existing target must still be refused. Then one create, rename and trash on a mounted FAT image on the macOS runner.
 * **Related:** f-20261005-02 and d-20261025-01 (same class, Windows only).
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### On a Mac nothing can be saved to a folder on an SMB network share
+
+* **ID:** f-20261222-12 · **Status:** open · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/fs.rs:1336`, `:1510`, `:2294`, `:5843`, `:5876`, `:6987`; `src-tauri/src/infra/inode_ownership.rs:504`; `src-tauri/src/infra/path_authority/workspace.rs:72`, `:208`; `src-tauri/src/infra/path_authority/databases.rs:618`; `src-tauri/src/infra/path_authority/folder_switch.rs:1121`, `:1242`
+* **Defect:** Rust's `sync_all` on macOS only issues F_FULLFSYNC. Apple's published SMB driver always answers ENOTSUP, and the write then stops before the rename. Go falls back to `fsync` for this reason. Same Root: a volume feature is assumed.
+* **Failure scenario:** a Mac user keeps the PGN folder on a NAS over SMB. Every save fails, also over an existing file. The original stays intact.
+* **Fix direction:** one sync helper, usable by all listed sites, that falls back to `fsync` on ENOTSUP only. Ship with the exclusive-rename entry of this Root; otherwise overwriting works and new names still fail.
+* **Proof:** test the choice function: ENOTSUP leads to `fsync`, EIO stays an error. Check that no direct `sync_all` remains at these sites. The final proof is one save to an SMB share from a Mac; whether `fsync` works on SMB folder handles is not confirmed.
