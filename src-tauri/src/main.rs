@@ -1367,13 +1367,28 @@ pub(crate) async fn reconcile_startup_path_owners_core(
         .wait_for_migration(crate::infra::path_authority::FolderSwitchKind::Engine, None)
         .await?;
     let authority = state.pgn_path_authority.clone();
+    let pgn_repository = state.pgn_repository.clone();
     crate::infra::operations::run_accepted_blocking(
         &state.operations,
         "reconcile_startup_path_owners",
         move || {
+            // Versions and the history switch are keyed by an entry's storage key and no renderer
+            // owner reports them. Without a readable store every candidate entry is kept.
+            let tracked = pgn_repository
+                .version_store()
+                .and_then(|store| store.map(|store| store.tracked_keys()).transpose())
+                .unwrap_or_else(|error| {
+                    log::warn!(
+                        "startup path owners: version history is unreadable, keeping its files: {}",
+                        error.diagnostic()
+                    );
+                    None
+                });
+            let keeps_storage_key =
+                |key: &str| tracked.as_ref().is_none_or(|tracked| tracked.contains(key));
             authority.with_mut(|authority| {
                 crate::infra::path_authority::require_durable(
-                    authority.reconcile_startup_owners(owners)?,
+                    authority.reconcile_startup_owners(owners, &keeps_storage_key)?,
                 )?;
                 // Owner reconciliation already committed. Maintenance failure must retain retry
                 // state without rejecting unrelated startup ownership work.

@@ -766,7 +766,7 @@ pub(crate) fn get_default_database_workspace(
         "Databases",
         Some(authorized_dir.identity()),
     )?;
-    authority.set_active_default_database_root(&root)?;
+    authority.set_active_database_root(&root)?;
     Ok(root)
 }
 
@@ -1491,7 +1491,8 @@ fn get_engine_workspace_blocking(
         let authorized_dir = crate::infra::path_authority::resolve_visible_default_dir(
             lookups,
             crate::infra::path_authority::VisibleDefaultKind::Engines,
-        )?;
+        )
+        .map_err(Error::label_root_failure)?;
         let root = authority.get_or_create_engine_root(
             authorized_dir.path(),
             "Engines",
@@ -2254,46 +2255,19 @@ mod tests {
 
     #[test]
     fn root_failure_default_database_non_directory_is_unusable() {
-        use crate::infra::path_authority::{
-            AppDataDir, DefaultDirLookups, HomeDir, PathAuthority, SystemClock,
-        };
-        let directory = tempfile::tempdir().unwrap();
-        let home_path = directory.path().join("home");
-        let app_path = directory.path().join("app-data");
-        std::fs::create_dir(&home_path).unwrap();
-        std::fs::create_dir(&app_path).unwrap();
-        std::fs::create_dir(home_path.join("ChessRiddle Studio")).unwrap();
-        std::fs::write(
-            home_path.join("ChessRiddle Studio").join("Databases"),
-            b"not a directory",
-        )
-        .unwrap();
-        std::fs::write(app_path.join("db"), b"not a directory").unwrap();
-        let home = || {
-            Ok(HomeDir::for_test(
-                &home_path,
-                crate::file_workspace::RELEASE_APP_IDENTIFIER,
-            ))
-        };
-        let app_data = || Ok(AppDataDir::for_test(&app_path));
-        let lookups = DefaultDirLookups::new(&home, &app_data);
-        let mut authority = PathAuthority::open_with_clock(
-            directory.path().join("registry.json"),
-            vec![],
-            std::sync::Arc::new(SystemClock),
-            2,
-        )
-        .unwrap();
-        let error = get_default_database_workspace(&mut authority, &lookups).unwrap_err();
-        assert_eq!(
-            error.root_failure(),
-            Some(crate::error::RootFailure::Unusable)
+        crate::infra::path_authority::portable_tests::assert_default_non_directory_is_unusable(
+            "Databases",
+            "db",
+            |authority, lookups| get_database_workspace_blocking(authority, lookups).map(|_| ()),
         );
-        assert_eq!(error.category(), crate::error::ErrorCategory::Io);
-        assert_eq!(error.to_string(), "I/O failure");
-        assert_eq!(
-            error.diagnostic(),
-            "I/O failure: app-owned default root is not a directory"
+    }
+
+    #[test]
+    fn root_failure_default_engine_non_directory_is_unusable() {
+        crate::infra::path_authority::portable_tests::assert_default_non_directory_is_unusable(
+            "Engines",
+            "engines",
+            |authority, lookups| get_engine_workspace_blocking(authority, lookups).map(|_| ()),
         );
     }
 

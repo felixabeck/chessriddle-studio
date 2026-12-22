@@ -1681,6 +1681,20 @@ fn descendant_matching_by_identity_works_with_variant_root_spelling() {
         }),
         transferred: true,
     }];
+    // A directory that has replaced the target since the move holds none of the moved files.
+    let aside = tmp.path().join("target-aside");
+    fs::rename(&target, &aside).unwrap();
+    fs::create_dir(&target).unwrap();
+    let swapped = authority
+        .with_mut(|auth| auth.commit_folder_move(Some(&grant), &prepared, &moved_items, &lookups))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        swapped.folder_switch_failure(),
+        Some(FolderSwitchFailure::IdentityChanged)
+    );
+    fs::remove_dir(&target).unwrap();
+    fs::rename(&aside, &target).unwrap();
     authority
         .with_mut(|auth| auth.commit_folder_move(Some(&grant), &prepared, &moved_items, &lookups))
         .unwrap()

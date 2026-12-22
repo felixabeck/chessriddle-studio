@@ -4587,7 +4587,7 @@ fn finalized_read_only_pgn_downloads_reload_and_follow_startup_ownership() {
     )
     .unwrap();
     authority
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![retained.clone()],
             trusted_families: vec![
                 PathOwnerFamily::FileWorkspace,
@@ -8072,7 +8072,7 @@ fn app_owned_puzzle_root_recovers_after_deleted_directory() {
 }
 
 #[test]
-fn app_owned_database_root_recovery_prunes_stale_descendants() {
+fn app_owned_database_root_recovery_prunes_folders_and_keeps_file_donors() {
     let dir = tempfile::tempdir().unwrap();
     let app_data = AppDataDir::for_test(dir.path());
     let databases =
@@ -8102,6 +8102,14 @@ fn app_owned_database_root_recovery_prunes_stale_descendants() {
         &nested_file,
         "stale-nested-file",
         EntryPurpose::PgnFile,
+    );
+    let nested_database = nested.join("child.db3");
+    fs::write(&nested_database, b"child").unwrap();
+    let nested_database_id = persist_test_entry(
+        &mut path_authority,
+        &nested_database,
+        "stale-nested-database",
+        EntryPurpose::DatabaseFile,
     );
     let sibling_root = dir.path().join("surviving");
     let sibling_file = sibling_root.join("sibling");
@@ -8139,7 +8147,13 @@ fn app_owned_database_root_recovery_prunes_stale_descendants() {
     .unwrap();
     assert!(!path_authority.persistent.contains_key(&old_id.id));
     assert!(!path_authority.persistent.contains_key(&nested_id.id));
-    assert!(!path_authority.persistent.contains_key(&nested_file_id.id));
+    // A file stays as the donor of its storage key until the next listing.
+    for donor in [&nested_file_id, &nested_database_id] {
+        assert_eq!(
+            path_authority.persistent[&donor.id].availability,
+            PathAvailability::Unavailable
+        );
+    }
     assert!(path_authority.persistent.contains_key(&new_id.id));
     assert!(path_authority.persistent.contains_key(&sibling_id.id));
     assert!(path_authority.persistent.contains_key(&sibling_file_id.id));
@@ -8147,7 +8161,8 @@ fn app_owned_database_root_recovery_prunes_stale_descendants() {
     let reopened = PathAuthority::open(dir.path().join("registry.json"), vec![]).unwrap();
     assert!(!reopened.persistent.contains_key(&old_id.id));
     assert!(!reopened.persistent.contains_key(&nested_id.id));
-    assert!(!reopened.persistent.contains_key(&nested_file_id.id));
+    assert!(reopened.persistent.contains_key(&nested_file_id.id));
+    assert!(reopened.persistent.contains_key(&nested_database_id.id));
     assert!(reopened.persistent.contains_key(&sibling_id.id));
     assert!(reopened.persistent.contains_key(&sibling_file_id.id));
 }
@@ -8795,79 +8810,6 @@ fn puzzle_root_is_not_backfilled_and_reuses_its_id_after_reload() {
 /// does. The noun in the message is asserted per root type: one shared noun
 /// across the three methods would tell the renderer to re-select the wrong
 /// root.
-fn replace_root_directory(dir: &tempfile::TempDir, root: &Path, replacement_name: &str) {
-    let replacement = dir.path().join(replacement_name);
-    fs::create_dir(&replacement).unwrap();
-    // POSIX atomically replaces an empty directory, whereas Windows
-    // requires its target to be absent.
-    #[cfg(windows)]
-    fs::remove_dir(root).unwrap();
-    fs::rename(&replacement, root).unwrap();
-}
-
-#[test]
-fn database_root_reuse_rejects_a_replaced_directory() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("databases");
-    fs::create_dir(&root).unwrap();
-    let mut path_authority = authority(&dir, Arc::new(TestClock::new(1)));
-    path_authority
-        .get_or_create_database_root(&root, "Databases", None)
-        .unwrap();
-    replace_root_directory(&dir, &root, "replacement-database-root");
-
-    let error = path_authority
-        .get_or_create_database_root(&root, "Databases", None)
-        .unwrap_err();
-    assert!(
-        matches!(error.unlabelled(), Error::Conflict(message)
-                if message == "database root changed; select it again"),
-        "unexpected error: {error:?}"
-    );
-}
-
-#[test]
-fn puzzle_root_reuse_rejects_a_replaced_directory() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("puzzles");
-    fs::create_dir(&root).unwrap();
-    let mut path_authority = authority(&dir, Arc::new(TestClock::new(1)));
-    path_authority
-        .get_or_create_puzzle_root(&root, "Puzzles", None)
-        .unwrap();
-    replace_root_directory(&dir, &root, "replacement-puzzle-root");
-
-    let error = path_authority
-        .get_or_create_puzzle_root(&root, "Puzzles", None)
-        .unwrap_err();
-    assert!(
-        matches!(&error, Error::Conflict(message)
-                if message == "puzzle root changed; select it again"),
-        "unexpected error: {error:?}"
-    );
-}
-
-#[test]
-fn engine_root_reuse_rejects_a_replaced_directory() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("engines");
-    fs::create_dir(&root).unwrap();
-    let mut path_authority = authority(&dir, Arc::new(TestClock::new(1)));
-    path_authority
-        .get_or_create_engine_root(&root, "Engines", None)
-        .unwrap();
-    replace_root_directory(&dir, &root, "replacement-engine-root");
-
-    let error = path_authority
-        .get_or_create_engine_root(&root, "Engines", None)
-        .unwrap_err();
-    assert!(
-        matches!(&error, Error::Conflict(message)
-                if message == "engine root changed; select it again"),
-        "unexpected error: {error:?}"
-    );
-}
-
 #[test]
 fn windows_resource_leaf_sealing_uses_the_shared_operation_policy() {
     assert!(
@@ -9959,13 +9901,13 @@ fn startup_reconciliation_preserves_retained_evidence_across_partial_calls() {
     };
     let mut reloaded = PathAuthority::open(registry, vec![]).unwrap();
     reloaded
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![owned.clone()],
             trusted_families: vec![PathOwnerFamily::FileWorkspace],
         })
         .unwrap();
     reloaded
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![PathRef {
                 id: "unknown-stale-reference".into(),
             }],
@@ -9981,7 +9923,7 @@ fn startup_reconciliation_preserves_retained_evidence_across_partial_calls() {
         .resolve(&owned, PathOperation::ReadPgn, &[])
         .is_ok());
     reloaded
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![],
             trusted_families: vec![PathOwnerFamily::OpeningBook],
         })
@@ -9991,7 +9933,7 @@ fn startup_reconciliation_preserves_retained_evidence_across_partial_calls() {
         .is_err());
     assert_eq!(fs::read(book).unwrap(), b"book");
     reloaded
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![],
             trusted_families: vec![PathOwnerFamily::FileWorkspace],
         })
@@ -11201,7 +11143,7 @@ fn oversized_startup_input_and_unknown_ids_do_not_mutate_or_accumulate() {
         })
         .collect();
     assert!(matches!(
-        authority.reconcile_startup_owners(StartupPathOwners {
+        authority.reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: oversized,
             trusted_families: vec![],
         }),
@@ -11209,7 +11151,7 @@ fn oversized_startup_input_and_unknown_ids_do_not_mutate_or_accumulate() {
     ));
     for index in 0..20 {
         authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 retained_ids: vec![PathRef {
                     id: format!("missing-{index}"),
                 }],
@@ -11390,7 +11332,7 @@ fn startup_sweep_reclaims_each_non_attachment_purpose_but_preserves_native_owner
     .unwrap();
     let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
     authority
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![PathRef {
                 id: "unrecognized-renderer-id".into(),
             }],
@@ -11446,7 +11388,7 @@ fn startup_sweep_protects_database_capabilities_when_recent_files_are_unreadable
     let mut authority = PathAuthority::open(registry, vec![]).unwrap();
     require_durable(
         authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![
                     PathOwnerFamily::ReferenceDatabase,
@@ -11460,7 +11402,7 @@ fn startup_sweep_protects_database_capabilities_when_recent_files_are_unreadable
     assert!(authority.has_persistent_id("recent-db"));
     require_durable(
         authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![PathOwnerFamily::RecentFiles],
             })
@@ -11484,7 +11426,7 @@ fn referenced_offline_record_survives_a_trusted_startup_sweep() {
     fs::remove_file(&path).unwrap();
     let mut authority = PathAuthority::open(registry, vec![]).unwrap();
     authority
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![handle.id.clone()],
             trusted_families: vec![PathOwnerFamily::OpeningBook],
         })
@@ -11697,7 +11639,7 @@ fn delayed_sweep_preserves_fresh_reissued_and_successfully_used_records() {
         .resolve(loaded[1].path_ref(), PathOperation::OpeningBookRead, &[])
         .unwrap();
     authority
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![],
             trusted_families: vec![PathOwnerFamily::OpeningBook],
         })
@@ -11727,7 +11669,7 @@ fn startup_sweep_failure_is_retryable_and_uncertain_replacement_is_adopted_but_i
     let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
     set_test_atomic_file_injector(Some(Arc::new(AlwaysIo)));
     assert!(authority
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![first_id.clone()],
             trusted_families: vec![PathOwnerFamily::OpeningBook],
         })
@@ -11743,7 +11685,7 @@ fn startup_sweep_failure_is_retryable_and_uncertain_replacement_is_adopted_but_i
         "uncertain",
     ))));
     let durability = authority
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![first_id.clone()],
             trusted_families: vec![PathOwnerFamily::OpeningBook],
         })
@@ -11759,7 +11701,7 @@ fn startup_sweep_failure_is_retryable_and_uncertain_replacement_is_adopted_but_i
         .contains(&PathOwnerFamily::OpeningBook));
     assert_eq!(
         authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 // The candidate was already adopted before the uncertain parent sync. This
                 // identical snapshot must retry the durability fence instead of reporting a
                 // no-op as durable without another replacement.
@@ -11855,7 +11797,7 @@ fn legacy_startup_owner_union_can_shrink_from_four_thousand_ninety_eight_ids() {
         .map(|id| PathRef { id: id.clone() })
         .collect::<Vec<_>>();
     reopened
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: retained,
             trusted_families: vec![PathOwnerFamily::Engines],
         })
@@ -12388,7 +12330,7 @@ fn quota_first_prepare_then_empty_owner_reload_reclaims_only_unowned_attachments
         })
         .unwrap();
     reopened
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![owned_executable.id.clone()],
             trusted_families: vec![PathOwnerFamily::Engines],
         })

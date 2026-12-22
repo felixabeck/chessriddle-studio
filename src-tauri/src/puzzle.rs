@@ -424,7 +424,8 @@ fn active_or_default_puzzle_workspace(
         let authorized_dir = crate::infra::path_authority::resolve_visible_default_dir(
             lookups,
             crate::infra::path_authority::VisibleDefaultKind::Puzzles,
-        )?;
+        )
+        .map_err(Error::label_root_failure)?;
         let root = authority.get_or_create_puzzle_root(
             authorized_dir.path(),
             "Puzzles",
@@ -1726,6 +1727,15 @@ mod tests {
     use super::deletion_tests::*;
     use super::*;
     use tauri::Manager;
+
+    #[test]
+    fn root_failure_default_puzzle_non_directory_is_unusable() {
+        crate::infra::path_authority::portable_tests::assert_default_non_directory_is_unusable(
+            "Puzzles",
+            "puzzles",
+            |authority, lookups| active_or_default_puzzle_workspace(lookups, authority).map(|_| ()),
+        );
+    }
 
     fn delete_puzzle_with_parent_sync_fault_and_log_capture(
         fixture: &PuzzleDeletionFixture,

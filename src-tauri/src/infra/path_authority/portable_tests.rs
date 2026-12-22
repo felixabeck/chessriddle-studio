@@ -2202,84 +2202,170 @@ fn root_failure_database_listing_bound_is_too_large_and_keeps_message() {
     );
 }
 
-#[test]
-fn root_failure_database_picker_same_path_refusal_is_changed() {
-    let (directory, registry, _handle, root) = root_failure_database_fixture();
-    fs::rename(&root, directory.path().join("old-root")).unwrap();
-    fs::create_dir(&root).unwrap();
-    let error = registry
-        .raw_for_test()
-        .lock()
-        .unwrap()
-        .as_mut()
-        .unwrap()
-        .get_or_create_database_root(&root, "Databases", None)
-        .unwrap_err();
+/// A default folder of a user-visible kind that is a file in both places it may live is reported
+/// as unusable, so the page shows its translated sentence.
+pub(crate) fn assert_default_non_directory_is_unusable(
+    visible_leaf: &str,
+    legacy_leaf: &str,
+    open: impl Fn(
+        &crate::infra::path_authority::SharedPathAuthority,
+        &DefaultDirLookups<'_>,
+    ) -> Result<(), Error>,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let home_path = directory.path().join("home");
+    let app_path = directory.path().join("app-data");
+    fs::create_dir_all(home_path.join("ChessRiddle Studio")).unwrap();
+    fs::create_dir(&app_path).unwrap();
+    fs::write(
+        home_path.join("ChessRiddle Studio").join(visible_leaf),
+        b"not a directory",
+    )
+    .unwrap();
+    fs::write(app_path.join(legacy_leaf), b"not a directory").unwrap();
+    let home = || Ok(HomeDir::for_test(&home_path, RELEASE_APP_IDENTIFIER));
+    let app_data = || Ok(AppDataDir::for_test(&app_path));
+    let lookups = DefaultDirLookups::new(&home, &app_data);
+    let authority = PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
+    let authority = crate::infra::path_authority::SharedPathAuthority::installed(authority);
+    let error = open(&authority, &lookups).unwrap_err();
     assert_eq!(
         error.root_failure(),
-        Some(crate::error::RootFailure::Changed)
+        Some(crate::error::RootFailure::Unusable)
     );
-    assert_eq!(error.category(), crate::error::ErrorCategory::Conflict);
+    assert_eq!(error.category(), crate::error::ErrorCategory::Io);
+    assert_eq!(error.to_string(), "I/O failure");
     assert_eq!(
-        error.to_string(),
-        "Conflict: database root changed; select it again"
+        error.diagnostic(),
+        "I/O failure: app-owned default root is not a directory"
     );
 }
 
 #[test]
+fn picking_a_replaced_root_again_registers_the_new_directory() {
+    type Pick = fn(&mut PathAuthority, &Path) -> Result<PathRef, Error>;
+    let picks: [(Pick, PathOperation); 4] = [
+        (
+            |authority, root| {
+                authority
+                    .get_or_create_database_root(root, "Databases", None)
+                    .map(|root| root.path_ref().clone())
+            },
+            PathOperation::DatabaseRead,
+        ),
+        (
+            |authority, root| {
+                authority
+                    .get_or_create_puzzle_root(root, "Puzzles", None)
+                    .map(|root| root.path_ref().clone())
+            },
+            PathOperation::PuzzleRead,
+        ),
+        (
+            |authority, root| {
+                authority
+                    .get_or_create_engine_root(root, "Engines", None)
+                    .map(|root| root.path_ref().clone())
+            },
+            PathOperation::EngineInstall,
+        ),
+        (
+            |authority, root| {
+                authority
+                    .get_or_create_file_workspace_root(root, "Files", None)
+                    .map(|root| root.path_ref().clone())
+            },
+            PathOperation::ReadPgn,
+        ),
+    ];
+    for (pick, operation) in picks {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir(&root).unwrap();
+        let mut path_authority =
+            PathAuthority::open(dir.path().join("registry.json"), vec![]).unwrap();
+        let old = pick(&mut path_authority, &root).unwrap();
+        // Ids are random and the registry is ordered by id: several replacements make a lookup
+        // that ignores the identity pick a stale entry.
+        for round in 0..8 {
+            // Keeping the old directory stops the file system from handing its identity on.
+            fs::rename(&root, dir.path().join(format!("replaced-{round}"))).unwrap();
+            fs::create_dir(&root).unwrap();
+            let fresh = pick(&mut path_authority, &root).unwrap();
+            assert_ne!(fresh, old);
+            assert!(path_authority.root_path(&fresh, operation).is_ok());
+            assert!(matches!(
+                path_authority.root_path(&old, operation),
+                Err(Error::Conflict(_))
+            ));
+            assert_eq!(pick(&mut path_authority, &root).unwrap(), fresh);
+        }
+    }
+}
+
+#[test]
 fn root_failure_default_registration_and_activation_label_only_root_validation() {
-    for activate in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
-        let app_data = AppDataDir::for_test(directory.path());
-        let authorized =
-            ensure_app_owned_default_dir(&app_data, AppOwnedDefaultRoot::Databases).unwrap();
-        let mut registry = PathAuthority::open_with_clock(
-            directory.path().join("registry.json"),
-            vec![],
-            Arc::new(SystemClock),
-            2,
-        )
-        .unwrap();
-        let root = if activate {
-            Some(
-                registry
-                    .get_or_create_database_root(
-                        authorized.path(),
-                        "Databases",
-                        Some(authorized.identity()),
-                    )
-                    .unwrap(),
-            )
-        } else {
-            None
-        };
-        fs::rename(authorized.path(), directory.path().join("old-root")).unwrap();
-        fs::create_dir(authorized.path()).unwrap();
-        let error = match root {
-            Some(root) => registry
-                .set_active_default_database_root(&root)
-                .unwrap_err(),
-            None => registry
-                .get_or_create_database_root(
-                    authorized.path(),
-                    "Databases",
-                    Some(authorized.identity()),
-                )
-                .unwrap_err(),
-        };
-        assert_eq!(
-            error.root_failure(),
-            Some(crate::error::RootFailure::Changed)
-        );
-        assert_eq!(error.category(), crate::error::ErrorCategory::Conflict);
-        assert_eq!(
-            error.to_string(),
-            if activate {
-                "Conflict: workspace is unavailable because its root changed".to_owned()
-            } else {
-                format!("Conflict: {VERIFIED_REGISTRATION_CONFLICT}")
-            }
-        );
+    type Register =
+        fn(&mut PathAuthority, &Path, Option<VerifiedIdentity>) -> Result<PathRef, Error>;
+    type Activate = fn(&mut PathAuthority, PathRef) -> Result<(), Error>;
+    let kinds: [(AppOwnedDefaultRoot, Register, Activate); 3] = [
+        (
+            AppOwnedDefaultRoot::Databases,
+            |authority, path, expected| {
+                authority
+                    .get_or_create_database_root(path, "Databases", expected)
+                    .map(|root| root.path_ref().clone())
+            },
+            |authority, root| authority.set_active_database_root(&DatabaseRootHandle::new(root)),
+        ),
+        (
+            AppOwnedDefaultRoot::Engines,
+            |authority, path, expected| {
+                authority
+                    .get_or_create_engine_root(path, "Engines", expected)
+                    .map(|root| root.path_ref().clone())
+            },
+            |authority, root| authority.set_active_engine_root(&EngineRootHandle::new(root)),
+        ),
+        (
+            AppOwnedDefaultRoot::Puzzles,
+            |authority, path, expected| {
+                authority
+                    .get_or_create_puzzle_root(path, "Puzzles", expected)
+                    .map(|root| root.path_ref().clone())
+            },
+            |authority, root| authority.set_active_puzzle_root(&PuzzleRootHandle::new(root)),
+        ),
+    ];
+    for (kind, register, activate) in kinds {
+        for registered in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let app_data = AppDataDir::for_test(directory.path());
+            let authorized = ensure_app_owned_default_dir(&app_data, kind).unwrap();
+            let expected = Some(authorized.identity());
+            let mut registry =
+                PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
+            let root =
+                registered.then(|| register(&mut registry, authorized.path(), expected).unwrap());
+            fs::rename(authorized.path(), directory.path().join("old-root")).unwrap();
+            fs::create_dir(authorized.path()).unwrap();
+            let (error, message) = match root {
+                Some(root) => (
+                    activate(&mut registry, root).unwrap_err(),
+                    "workspace is unavailable because its root changed",
+                ),
+                None => (
+                    register(&mut registry, authorized.path(), expected).unwrap_err(),
+                    VERIFIED_REGISTRATION_CONFLICT,
+                ),
+            };
+            assert_eq!(
+                error.root_failure(),
+                Some(crate::error::RootFailure::Changed)
+            );
+            assert_eq!(error.category(), crate::error::ErrorCategory::Conflict);
+            assert_eq!(error.to_string(), format!("Conflict: {message}"));
+        }
     }
 }
 
@@ -2328,7 +2414,7 @@ fn root_failure_default_registry_persistence_and_capacity_are_unlabelled() {
         };
         set_test_atomic_file_injector(Some(Arc::new(PersistenceFailure)));
         let result = match root {
-            Some(root) => registry.set_active_default_database_root(&root),
+            Some(root) => registry.set_active_database_root(&root),
             None => registry
                 .get_or_create_database_root(
                     authorized.path(),
@@ -2957,6 +3043,96 @@ fn database_listing_inherits_stable_key_on_outside_rename() -> Result<(), Error>
     Ok(())
 }
 
+/// Replaces the directory `root` with a copy that holds only `names`, as a restored backup does.
+fn restore_copy(directory: &Path, root: &Path, names: &[&str]) {
+    let copy = directory.join("copy");
+    fs::create_dir(&copy).unwrap();
+    for name in names {
+        fs::copy(root.join(name), copy.join(name)).unwrap();
+    }
+    fs::rename(root, directory.join("replaced")).unwrap();
+    fs::rename(&copy, root).unwrap();
+}
+
+#[test]
+fn restored_library_folder_keeps_the_storage_keys_of_its_files() -> Result<(), Error> {
+    // `Some` is the default-folder button, `None` a folder the user picks.
+    for default_root in [true, false] {
+        let directory = tempfile::tempdir()?;
+        let root = canonical_binding(directory.path())?.join("library");
+        fs::create_dir(&root)?;
+        fs::write(root.join("kept.pgn"), b"kept")?;
+        fs::write(root.join("gone.pgn"), b"gone")?;
+        let mut authority = PathAuthority::open(directory.path().join("registry.json"), vec![])?;
+        let register = |authority: &mut PathAuthority| -> Result<FileWorkspaceHandle, Error> {
+            let expected = if default_root {
+                let found = identity(&root)?;
+                Some(VerifiedIdentity::from_pair((found.a, found.b)))
+            } else {
+                None
+            };
+            authority.get_or_create_file_workspace_root(&root, "Library", expected)
+        };
+        let workspace = register(&mut authority)?;
+        let listed = relist_workspace_files(
+            &mut authority,
+            &workspace,
+            &root,
+            &["kept.pgn", "gone.pgn"],
+            &BTreeSet::new(),
+        )?;
+        let (kept, gone) = (listed[0].id(), listed[1].id());
+        let key = authority.practice_storage_key(&kept)?;
+
+        restore_copy(directory.path(), &root, &["kept.pgn"]);
+        let restored = register(&mut authority)?;
+        assert_ne!(restored, workspace);
+        assert!(authority
+            .resolve(&kept, PathOperation::ReadPgn, &[])
+            .is_err());
+
+        // A restart before the first listing keeps the donors version history holds data for.
+        drop(authority);
+        let mut authority = PathAuthority::open(directory.path().join("registry.json"), vec![])?;
+        authority.reconcile_startup_owners(
+            StartupPathOwners {
+                retained_ids: vec![restored.path_ref().clone()],
+                trusted_families: file_owner_families(),
+            },
+            &|_| true,
+        )?;
+        assert!(
+            authority.persistent.contains_key(&gone.id),
+            "the listing, not the restart, retires a file the copy lacks"
+        );
+        let relisted = relist_workspace_files(
+            &mut authority,
+            &restored,
+            &root,
+            &["kept.pgn"],
+            &BTreeSet::new(),
+        )?;
+        let fresh = relisted[0].id();
+        assert_ne!(fresh, kept);
+        assert_eq!(authority.practice_storage_key(&fresh)?, key);
+        assert!(!authority.persistent.contains_key(&kept.id));
+        assert!(!authority.persistent.contains_key(&gone.id));
+    }
+    Ok(())
+}
+
+fn file_owner_families() -> Vec<PathOwnerFamily> {
+    vec![
+        PathOwnerFamily::FileWorkspace,
+        PathOwnerFamily::RecentFiles,
+        PathOwnerFamily::SessionWorkspace,
+        PathOwnerFamily::ExpandedDirectories,
+        PathOwnerFamily::PracticeDeck,
+        PathOwnerFamily::ReferenceDatabase,
+        PathOwnerFamily::DatabaseView,
+    ]
+}
+
 #[test]
 fn listing_inherits_practice_key_on_same_identity_rename() -> Result<(), Error> {
     let (_directory, mut authority, workspace, root) = directory_listing_bound_fixture()?;
@@ -3358,7 +3534,7 @@ fn stale_startup_owner_ids_allow_durable_sweep_across_trusted_families() {
     let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
     assert_eq!(
         authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 retained_ids,
                 trusted_families: vec![
                     PathOwnerFamily::OpeningBook,
@@ -3420,7 +3596,7 @@ fn startup_owner_raw_input_cap_accepts_boundary_and_preserves_state_above_it() {
     assert_eq!(retained_ids.len(), input_limit);
     assert_eq!(
         authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 retained_ids: retained_ids.clone(),
                 trusted_families: vec![PathOwnerFamily::PuzzleDatabase],
             })
@@ -3442,7 +3618,7 @@ fn startup_owner_raw_input_cap_accepts_boundary_and_preserves_state_above_it() {
     });
     assert_eq!(retained_ids.len(), input_limit + 1);
     assert!(matches!(
-        authority.reconcile_startup_owners(StartupPathOwners {
+        authority.reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids,
             trusted_families: vec![PathOwnerFamily::OpeningBook],
         }),
@@ -3487,7 +3663,7 @@ fn startup_owner_raw_input_cap_scales_with_grandfathered_registry() {
     assert!(retained_ids.len() > MAX_AUTHORITY_IDS + MAX_OWNER_UNKNOWN_IDS);
     assert_eq!(
         authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 retained_ids: retained_ids.clone(),
                 trusted_families: vec![],
             })
@@ -3506,7 +3682,7 @@ fn startup_owner_raw_input_cap_scales_with_grandfathered_registry() {
     });
     assert_eq!(retained_ids.len(), input_limit + 1);
     assert!(matches!(
-        authority.reconcile_startup_owners(StartupPathOwners {
+        authority.reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids,
             trusted_families: vec![],
         }),
@@ -5953,7 +6129,7 @@ fn pdf_books_follow_the_open_tabs_and_the_recent_books_at_startup() {
     ] {
         let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
         authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 retained_ids: vec![open.id.clone()],
                 trusted_families: vec![family],
             })
@@ -5962,7 +6138,7 @@ fn pdf_books_follow_the_open_tabs_and_the_recent_books_at_startup() {
     }
     let mut authority = PathAuthority::open(registry, vec![]).unwrap();
     authority
-        .reconcile_startup_owners(StartupPathOwners {
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
             retained_ids: vec![open.id.clone()],
             trusted_families: vec![
                 PathOwnerFamily::RecentFiles,

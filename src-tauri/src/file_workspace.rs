@@ -14287,17 +14287,22 @@ mod root_failure_tests {
     }
 
     #[test]
-    fn root_failure_file_picker_same_path_refusal_is_changed() {
-        let (directory, registry, _workspace, root) = root_failure_fixture();
+    fn file_picker_registers_a_folder_replaced_at_the_same_path() {
+        let (directory, registry, workspace, root) = root_failure_fixture();
         // The fixture already persisted this picker path.
         fs::rename(&root, directory.path().join("old-root")).unwrap();
         fs::create_dir(&root).unwrap();
-        let error = issue_file_workspace_blocking(&registry, root).unwrap_err();
-        assert_eq!(error.root_failure(), Some(RootFailure::Changed));
-        assert_eq!(error.category(), ErrorCategory::Conflict);
-        assert_eq!(
-            error.to_string(),
-            "Conflict: persistent target changed; acquire a new capability"
+        let picked = issue_file_workspace_blocking(&registry, root.clone()).unwrap();
+        let again = issue_file_workspace_blocking(&registry, root).unwrap();
+        assert_eq!(picked.handle, again.handle);
+        assert_ne!(picked.handle, workspace);
+        collect_tree_entries(&registry, &picked.handle, &CancellationToken::new()).unwrap();
+        let error = collect_tree_entries(&registry, &workspace, &CancellationToken::new())
+            .err()
+            .unwrap();
+        assert!(
+            matches!(error.unlabelled(), Error::Conflict(_)),
+            "{error:?}"
         );
     }
 

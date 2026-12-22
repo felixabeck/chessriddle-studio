@@ -1681,14 +1681,16 @@ mod tests {
         }
 
         fn reconcile(&mut self, retained_ids: Vec<PathRef>, trusted: bool) -> Result<(), Error> {
-            require_durable(self.authority.reconcile_startup_owners(StartupPathOwners {
-                retained_ids,
-                trusted_families: if trusted {
-                    vec![PathOwnerFamily::Engines]
-                } else {
-                    vec![]
+            require_durable(self.authority.reconcile_startup_owners_without_versions(
+                StartupPathOwners {
+                    retained_ids,
+                    trusted_families: if trusted {
+                        vec![PathOwnerFamily::Engines]
+                    } else {
+                        vec![]
+                    },
                 },
-            })?)?;
+            )?)?;
             self.authority.collect_catalog_installs()
         }
 
@@ -4263,7 +4265,6 @@ mod tests {
                 &spelling,
                 "Second binding",
                 vec![PathOperation::EngineResourceRead],
-                "resource",
                 Some(VerifiedIdentity::from_pair((binding.a, binding.b))),
             )
             .unwrap();
@@ -6261,7 +6262,7 @@ mod tests {
         f.reconcile(vec![], false).unwrap();
         require_durable(
             f.authority
-                .reconcile_startup_owners(StartupPathOwners {
+                .reconcile_startup_owners_without_versions(StartupPathOwners {
                     retained_ids: vec![],
                     trusted_families: vec![PathOwnerFamily::Engines],
                 })
@@ -6299,7 +6300,7 @@ mod tests {
             install_test_atomic_file_injector(Arc::new(FileFault(AtomicFileFaultPoint::Write)));
         assert!(f
             .authority
-            .reconcile_startup_owners(StartupPathOwners {
+            .reconcile_startup_owners_without_versions(StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![PathOwnerFamily::Engines, PathOwnerFamily::OpeningBook],
             })
@@ -6309,7 +6310,7 @@ mod tests {
         drop(guard);
         require_durable(
             f.authority
-                .reconcile_startup_owners(StartupPathOwners {
+                .reconcile_startup_owners_without_versions(StartupPathOwners {
                     retained_ids: vec![],
                     trusted_families: vec![PathOwnerFamily::Engines, PathOwnerFamily::OpeningBook],
                 })

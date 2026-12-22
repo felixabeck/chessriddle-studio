@@ -427,6 +427,11 @@ pub(crate) async fn delete_removed_versions(
     .await
 }
 
+/// Whether nothing is left at `path`. A file that exists but cannot be read is not gone.
+fn is_gone(path: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|error| crate::error::is_missing_entry_io(&error))
+}
+
 /// Space used per kind and the files whose versions outlived them.
 pub(crate) fn overview_blocking(
     store: &VersionStore,
@@ -442,11 +447,12 @@ pub(crate) fn overview_blocking(
             VersionKind::Pgn => overview.pgn_bytes += summary.bytes as f64,
             VersionKind::Database => overview.database_bytes += summary.bytes as f64,
         }
-        // An ambiguous key counts as live: only a key no entry carries is "removed".
-        let live = authority
-            .with_mut(|authority| authority.live_handle_for_practice_storage_key(&summary.key))?
-            .map_or(true, |handle| handle.is_some());
-        if live || summary.version_count == 0 {
+        // An entry outlives its file until a listing sees the folder again, so the file itself
+        // decides. A stored path that does not convert counts as live.
+        let removed = authority
+            .with_mut(|authority| authority.storage_key_paths(&summary.key))?
+            .is_ok_and(|paths| paths.iter().all(|path| is_gone(path)));
+        if !removed || summary.version_count == 0 {
             continue;
         }
         overview.removed.push(RemovedFileVersions {
@@ -492,4 +498,30 @@ pub(crate) async fn delete_all_versions(state: tauri::State<'_, AppState>) -> Re
         move || store.delete_all(),
     )
     .await
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::is_gone;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_file_that_cannot_be_reached_is_not_gone() {
+        // Root searches every directory, so the refusal cannot be staged.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("games.pgn");
+        std::fs::write(&file, b"*").unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let blocked = is_gone(&file);
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!blocked);
+        assert!(!is_gone(&file));
+        std::fs::remove_file(&file).unwrap();
+        assert!(is_gone(&file));
+    }
 }

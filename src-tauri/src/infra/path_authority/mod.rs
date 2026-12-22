@@ -4251,6 +4251,17 @@ struct StoredEntry {
     practice_key: Option<String>,
 }
 
+/// The purposes whose storage key can address user data: practice decks, versions and the history
+/// switch. A listing hands the key of such an entry on to its successor, and a recovery keeps the
+/// entry for that listing.
+const STORAGE_KEY_PURPOSES: [EntryPurpose; 2] = [EntryPurpose::PgnFile, EntryPurpose::DatabaseFile];
+
+fn carries_storage_key(stored: &StoredEntry) -> bool {
+    stored
+        .purpose
+        .is_some_and(|purpose| STORAGE_KEY_PURPOSES.contains(&purpose))
+}
+
 fn practice_storage_key(stored: &StoredEntry) -> &str {
     stored
         .practice_key
@@ -4307,7 +4318,7 @@ fn inherit_listing_practice_keys(
     prepared: &[PreparedEntry],
 ) -> BTreeMap<String, String> {
     let mut inherited = BTreeMap::new();
-    for purpose in [EntryPurpose::PgnFile, EntryPurpose::DatabaseFile] {
+    for purpose in STORAGE_KEY_PURPOSES {
         inherit_listing_keys_for_purpose(removed, prepared, purpose, &mut inherited);
     }
     inherited
@@ -4542,7 +4553,7 @@ impl PreparedEntry {
     }
 }
 
-type CompleteWorkspacePruneCandidate = (
+type ReplacedRootCandidate = (
     BTreeMap<String, Entry>,
     Vec<PendingArtifact>,
     BTreeSet<String>,
@@ -4972,7 +4983,8 @@ impl PathAuthority {
         }
         Ok(())
     }
-    /// One-time backend migration escape hatch. New operational code must use dialog promotion.
+    /// Registers any path without a dialog grant. Fixtures only.
+    #[cfg(test)]
     pub fn migrate_legacy_os_path(
         &mut self,
         path: OsString,
@@ -5069,6 +5081,7 @@ impl PathAuthority {
         }
     }
 
+    #[cfg(test)]
     fn migrate_legacy_os_path_inner(
         &mut self,
         path: OsString,
@@ -5099,7 +5112,6 @@ impl PathAuthority {
             expected_identity,
             expected_parent_identity,
         )?;
-        #[cfg(test)]
         PERSISTENT_FILE_POST_TARGET_HOOK.with(|slot| {
             if let Some(hook) = slot.borrow_mut().take() {
                 hook();
@@ -5107,11 +5119,13 @@ impl PathAuthority {
         });
         self.persist_entry(&path, binding, display_name, class, operations)
     }
-    /// Registers a bundled/app-owned or picker-selected persistent file. A call without an
-    /// expected identity acquires through `acquire_target`; Unix paths with normal leaves are
-    /// canonicalised, while leafless paths and non-Unix paths retain their input spelling.
+    /// Registers a persistent file without a verified identity. Fixtures only: production code
+    /// goes through `get_or_create_persistent_file_verified`. The call acquires through
+    /// `acquire_target`; Unix paths with normal leaves are canonicalised, while leafless paths and
+    /// non-Unix paths retain their input spelling.
     /// Existing persistent entries retain their opaque ID across restarts; a replaced object is
     /// rejected rather than silently reusing the old capability.
+    #[cfg(test)]
     pub fn get_or_create_persistent_file(
         &mut self,
         path: &Path,
@@ -5328,7 +5342,6 @@ impl PathAuthority {
             path,
             display_name,
             canonical_operations(EntryPurpose::DatabaseRoot),
-            "database",
             expected_identity,
         )?))
     }
@@ -5346,7 +5359,6 @@ impl PathAuthority {
             path,
             display_name,
             canonical_operations(EntryPurpose::PuzzleRoot),
-            "puzzle",
             expected_identity,
         )?))
     }
@@ -5361,7 +5373,6 @@ impl PathAuthority {
             directory.path(),
             "Endgame tables",
             canonical_operations(EntryPurpose::EndgameTablesRoot),
-            "endgame tables",
             Some(directory.identity()),
         )?;
         let _ = self.resolve(&root, PathOperation::DownloadFile, &[])?;
@@ -5375,7 +5386,6 @@ impl PathAuthority {
             directory.path(),
             "Speech",
             canonical_operations(EntryPurpose::SpeechRoot),
-            "speech",
             Some(directory.identity()),
         )
     }
@@ -5390,7 +5400,6 @@ impl PathAuthority {
             path,
             display_name,
             canonical_operations(EntryPurpose::EngineRoot),
-            "engine",
             expected_identity,
         )?))
     }
@@ -5405,7 +5414,6 @@ impl PathAuthority {
             path,
             display_name,
             canonical_operations(EntryPurpose::PgnWorkspace),
-            "file",
             expected_identity,
         )?))
     }
@@ -5457,12 +5465,11 @@ impl PathAuthority {
     /// `get_or_create_engine_root`, `get_or_create_file_workspace_root`): reuse
     /// the persisted entry for this directory when its operations match, recover
     /// a replaced default root — including visible home defaults — when its
-    /// verified expected identity is current, refuse every other replacement,
-    /// and otherwise register it.
-    /// `changed_noun` names the root in that refusal, so each caller keeps
-    /// telling the renderer which root to select again. A `None` expected
-    /// identity always refuses a replaced directory; recovery is limited to a
-    /// default caller whose expected token matches the live directory.
+    /// verified expected identity is current, and otherwise register it.
+    /// A `None` expected identity is a live native pick: a directory replaced at
+    /// the same path gets a fresh root, and the old entry stays refused until
+    /// startup reconciliation removes it. The files below keep their storage keys
+    /// through the next listing (`inherit_listing_practice_keys`).
     /// Default callers (`expected_identity` is `Some`) reuse by live identity
     /// first when the stored spelling still names that identity, so Windows
     /// `\\?\` / 8.3 of the same live directory keep one `PathRef`. A renamed
@@ -5472,7 +5479,6 @@ impl PathAuthority {
         path: &Path,
         display_name: impl Into<String>,
         operations: Vec<PathOperation>,
-        changed_noun: &str,
         expected_identity: Option<VerifiedIdentity>,
     ) -> Result<PathRef, Error> {
         let display_name = display_name.into();
@@ -5485,7 +5491,15 @@ impl PathAuthority {
             None,
         )
         .map_err(|error| {
-            if purpose == Some(EntryPurpose::DatabaseRoot) && expected_identity.is_some() {
+            let switchable_folder = matches!(
+                purpose,
+                Some(
+                    EntryPurpose::DatabaseRoot
+                        | EntryPurpose::EngineRoot
+                        | EntryPurpose::PuzzleRoot
+                )
+            );
+            if switchable_folder && expected_identity.is_some() {
                 error.label_root_failure()
             } else {
                 error
@@ -5506,74 +5520,65 @@ impl PathAuthority {
                 return self.finish_root_reuse(entry, purpose);
             }
         }
-        if let Some(entry) = self.persistent_root_entry(purpose, &operations, |entry| {
+        let same_path = |entry: &Entry| {
             entry
                 .stored
                 .path
                 .to_path()
                 .is_ok_and(|stored| stored == path)
+        };
+        // A pick after a replacement leaves the old root beside the new one at the same path, so
+        // the live identity decides before the path alone does.
+        if let Some(entry) = self.persistent_root_entry(purpose, &operations, |entry| {
+            same_path(entry) && entry.stored.identity == binding.identity
         }) {
-            if binding.identity != entry.stored.identity {
-                if expected_identity.is_some() {
-                    let stale_root = entry.stored.id.clone();
-                    let new_root = PathRef::fresh();
-                    let (mut candidate, filtered_pending, mut filtered_provisional) =
-                        Self::complete_workspace_prune_candidate(
-                            &self.persistent,
-                            &self.pending_artifacts,
-                            &self.provisional_attachments,
-                            &stale_root.id,
-                        )?;
-                    filtered_provisional
-                        .retain(|id| !self.pending_unpersisted_removals.contains(id));
-                    let stored = StoredEntry {
-                        id: new_root.clone(),
-                        display_name,
-                        class: PathClass::PersistentCustomRoot,
-                        purpose,
-                        operations: purpose.map(canonical_operations).unwrap_or(operations),
-                        path: NativePath::from_path(&path),
-                        identity: binding.identity.clone(),
-                        parent_identity: None,
-                        target_is_dir: true,
-                        practice_key: None,
-                    };
-                    candidate.insert(
-                        new_root.id.clone(),
-                        Entry {
-                            stored,
-                            availability: PathAvailability::Available,
-                        },
-                    );
-
-                    let old_provisional = self.provisional_attachments.clone();
-                    self.provisional_attachments = filtered_provisional;
-                    return match self.commit_candidate_with_pending(
-                        candidate,
-                        filtered_pending,
-                        None,
-                    ) {
-                        Ok(_) => {
-                            self.session_protected_ids.insert(new_root.id.clone());
-                            Ok(new_root)
-                        }
-                        Err(error) => {
-                            self.provisional_attachments = old_provisional;
-                            Err(error)
-                        }
-                    };
-                }
-                let error =
-                    Error::Conflict(format!("{changed_noun} root changed; select it again"));
-                return Err(if purpose == Some(EntryPurpose::DatabaseRoot) {
-                    error.with_root_failure(crate::error::RootFailure::Changed)
-                } else {
-                    error
-                });
-            }
             return self.finish_root_reuse(entry, purpose);
         }
         if expected_identity.is_some() {
+            if let Some(entry) = self.persistent_root_entry(purpose, &operations, same_path) {
+                let stale_root = entry.stored.id.clone();
+                let new_root = PathRef::fresh();
+                let (mut candidate, filtered_pending, mut filtered_provisional) =
+                    Self::replaced_root_candidate(
+                        &self.persistent,
+                        &self.pending_artifacts,
+                        &self.provisional_attachments,
+                        &stale_root.id,
+                    )?;
+                filtered_provisional.retain(|id| !self.pending_unpersisted_removals.contains(id));
+                let stored = StoredEntry {
+                    id: new_root.clone(),
+                    display_name,
+                    class: PathClass::PersistentCustomRoot,
+                    purpose,
+                    operations: purpose.map(canonical_operations).unwrap_or(operations),
+                    path: NativePath::from_path(&path),
+                    identity: binding.identity.clone(),
+                    parent_identity: None,
+                    target_is_dir: true,
+                    practice_key: None,
+                };
+                candidate.insert(
+                    new_root.id.clone(),
+                    Entry {
+                        stored,
+                        availability: PathAvailability::Available,
+                    },
+                );
+
+                let old_provisional = self.provisional_attachments.clone();
+                self.provisional_attachments = filtered_provisional;
+                return match self.commit_candidate_with_pending(candidate, filtered_pending, None) {
+                    Ok(_) => {
+                        self.session_protected_ids.insert(new_root.id.clone());
+                        Ok(new_root)
+                    }
+                    Err(error) => {
+                        self.provisional_attachments = old_provisional;
+                        Err(error)
+                    }
+                };
+            }
             if let Some(id) =
                 self.adopt_unavailable_root(&path, &binding.identity, purpose, &operations)?
             {
@@ -5652,14 +5657,17 @@ impl PathAuthority {
         Ok(Some(root_id))
     }
 
-    /// Builds the recovery-only Complete prune candidate for a replaced root. Explicit workspace
-    /// removal keeps its own Complete/Partial semantics and pending-removal bookkeeping.
-    fn complete_workspace_prune_candidate(
+    /// Builds the recovery-only prune candidate for a replaced root. Descendant files that carry a
+    /// storage key stay as `Unavailable` donors: the next complete listing hands their key to the
+    /// file now at that path and retires them. Everything else below the root goes, including the
+    /// file of an unfinished download. Explicit workspace removal keeps its own Complete/Partial
+    /// semantics and pending-removal bookkeeping.
+    fn replaced_root_candidate(
         persistent: &BTreeMap<String, Entry>,
         pending_artifacts: &[PendingArtifact],
         provisional_attachments: &BTreeSet<String>,
         root_id: &str,
-    ) -> Result<CompleteWorkspacePruneCandidate, Error> {
+    ) -> Result<ReplacedRootCandidate, Error> {
         let removed = persistent
             .get(root_id)
             .ok_or_else(|| Error::InvalidInput("workspace entry is not persistent".into()))?;
@@ -5667,16 +5675,22 @@ impl PathAuthority {
         let mut candidate = persistent.clone();
         candidate.remove(root_id);
         if removed.stored.target_is_dir {
+            let unfinished: BTreeSet<_> = pending_artifacts
+                .iter()
+                .map(|pending| pending.id.id.as_str())
+                .collect();
             candidate.retain(|id, entry| {
-                if id == root_id {
-                    return false;
-                }
                 let Ok(path) = entry.stored.path.to_path() else {
                     return true;
                 };
-                let is_descendant =
-                    path != removed_path && path.strip_prefix(&removed_path).is_ok();
-                !is_descendant
+                if path == removed_path || !path.starts_with(&removed_path) {
+                    return true;
+                }
+                if !carries_storage_key(&entry.stored) || unfinished.contains(id.as_str()) {
+                    return false;
+                }
+                entry.availability = PathAvailability::Unavailable;
+                true
             });
         }
 
@@ -5792,9 +5806,22 @@ impl PathAuthority {
             })
     }
 
+    /// Startup reconciliation for fixtures in which version history holds nothing.
+    #[cfg(test)]
+    pub(crate) fn reconcile_startup_owners_without_versions(
+        &mut self,
+        owners: StartupPathOwners,
+    ) -> Result<CommitDurability, Error> {
+        self.reconcile_startup_owners(owners, &|_| false)
+    }
+
+    /// Drops the loaded entries no trusted renderer owner names. `keeps_storage_key` is version
+    /// history's claim on a storage key: a file entry whose key it holds data for stays, because
+    /// the key would die with the entry.
     pub(crate) fn reconcile_startup_owners(
         &mut self,
         owners: StartupPathOwners,
+        keeps_storage_key: &dyn Fn(&str) -> bool,
     ) -> Result<CommitDurability, Error> {
         if owners.retained_ids.len()
             > self
@@ -5854,6 +5881,11 @@ impl PathAuthority {
                 return true;
             };
             if families.is_empty() && self.startup_unowned_roots_reconciled {
+                return true;
+            }
+            if carries_storage_key(&entry.stored)
+                && keeps_storage_key(practice_storage_key(&entry.stored))
+            {
                 return true;
             }
             !families

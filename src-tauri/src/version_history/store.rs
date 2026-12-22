@@ -134,6 +134,19 @@ pub(crate) struct BucketSummary {
     pub bytes: u64,
 }
 
+/// The stable keys whose data the store holds: a bucket of versions or an enabled history switch.
+/// Buckets are matched by directory name, so one with an unreadable index still counts.
+pub(crate) struct TrackedKeys {
+    buckets: BTreeSet<OsString>,
+    enabled_databases: BTreeSet<String>,
+}
+
+impl TrackedKeys {
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        self.enabled_databases.contains(key) || self.buckets.contains(OsStr::new(&bucket_leaf(key)))
+    }
+}
+
 /// What a payload writer produced.
 pub(crate) struct CapturedPayload {
     pub game_count: u64,
@@ -769,6 +782,16 @@ impl VersionStore {
             });
         }
         Ok(summaries)
+    }
+
+    /// Every key with data in the store. Bounded like the store itself: at most `MAX_BUCKETS`
+    /// buckets and as many enabled databases.
+    pub(crate) fn tracked_keys(&self) -> Result<TrackedKeys, Error> {
+        let _global = self.global.lock();
+        Ok(TrackedKeys {
+            buckets: self.bucket_leaves()?.into_iter().collect(),
+            enabled_databases: self.settings()?.enabled_databases,
+        })
     }
 
     /// The persisted settings. A missing file is the default (no database has history on); an

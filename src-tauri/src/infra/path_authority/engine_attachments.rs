@@ -66,7 +66,9 @@ impl PathAuthority {
     }
 
     pub(crate) fn set_active_engine_root(&mut self, root: &EngineRootHandle) -> Result<(), Error> {
-        let _ = self.engine_root_path(root)?;
+        let _ = self
+            .engine_root_path(root)
+            .map_err(Error::label_root_failure)?;
         let durability = self.commit_state(
             self.persistent.clone(),
             self.active_database_root.clone(),

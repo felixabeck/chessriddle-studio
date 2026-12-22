@@ -381,6 +381,149 @@ fn the_overview_lists_only_versions_whose_file_is_gone() {
     assert_eq!(overview.removed[0].versions.len(), 1);
 }
 
+/// Reopens the path registry from disk and runs the real startup reconciliation with every file
+/// owner trusted and nothing retained, as after a restart with no tab or recent file naming it.
+async fn restart_without_owners(state: &AppState, registry: &std::path::Path) {
+    use crate::infra::path_authority::{PathAuthority, PathOwnerFamily, StartupPathOwners};
+    {
+        let mut authority = state.pgn_path_authority.raw_for_test().lock().unwrap();
+        *authority = None;
+        *authority = Some(PathAuthority::open(registry.to_owned(), vec![]).unwrap());
+    }
+    crate::reconcile_startup_path_owners_core(
+        StartupPathOwners {
+            retained_ids: vec![],
+            trusted_families: vec![
+                PathOwnerFamily::RecentFiles,
+                PathOwnerFamily::ReferenceDatabase,
+                PathOwnerFamily::SessionWorkspace,
+                PathOwnerFamily::DatabaseView,
+            ],
+        },
+        state,
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn versions_and_the_switch_survive_a_restart_without_owners() {
+    let (dir, app, _handle, database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    state
+        .pgn_repository
+        .initialize_version_history(Arc::clone(&store))
+        .unwrap();
+    let list = || {
+        state
+            .pgn_path_authority
+            .with_mut(|authority| {
+                let root = authority.get_or_create_database_root(dir.path(), "Databases", None)?;
+                authority.list_database_children_cancellable(&root, &CancellationToken::new())
+            })
+            .unwrap()
+            .unwrap()
+            .entries
+            .iter()
+            .map(|entry| entry.handle.clone())
+            .next()
+            .unwrap()
+    };
+    let removed = || {
+        crate::version_history::commands::overview_blocking(&store, &state.pgn_path_authority)
+            .unwrap()
+            .removed
+            .len()
+    };
+    let registry = dir.path().join("registry.json");
+    let handle = list();
+    let key = key_of(&state, &handle);
+
+    // The switch alone keeps the file's key: no version exists yet.
+    store.set_database_enabled(&key, true).unwrap();
+    restart_without_owners(&state, &registry).await;
+    let handle = {
+        let relisted = list();
+        assert_eq!(key_of(&state, &relisted), key);
+        relisted
+    };
+    insert_game(&state, &handle, "First");
+    assert_eq!(store.list(&key).unwrap().len(), 1);
+
+    // Renamed outside Studio, the file has a new id and inherits the key: the key decides.
+    let move_file = |from: &std::path::Path, to: &std::path::Path| {
+        // Windows cannot rename a file held open by an SQLite connection.
+        state
+            .database_repository
+            .close_and_invalidate(&test_target(from))
+            .unwrap();
+        std::fs::rename(from, to).unwrap();
+    };
+    let renamed = dir.path().join("renamed.db3");
+    move_file(&database, &renamed);
+    let handle = list();
+    assert_ne!(handle.path_ref().id, key);
+    assert_eq!(key_of(&state, &handle), key);
+
+    // Versions alone keep it too.
+    store.set_database_enabled(&key, false).unwrap();
+    restart_without_owners(&state, &registry).await;
+    assert_eq!(removed(), 0, "the file still exists");
+    assert_eq!(key_of(&state, &list()), key);
+
+    // Deleted outside Studio: the retained entry does not hide its versions, and the file coming
+    // back takes them back.
+    restart_without_owners(&state, &registry).await;
+    let aside = dir.path().join("aside");
+    std::fs::rename(&renamed, &aside).unwrap();
+    assert_eq!(removed(), 1);
+    std::fs::rename(&aside, &renamed).unwrap();
+    assert_eq!(removed(), 0);
+
+    // An unreadable store keeps the entry even though no data is left under its key.
+    store.delete_all().unwrap();
+    let settings = ensure_app_owned_default_dir(
+        &AppDataDir::for_test(dir.path()),
+        AppOwnedDefaultRoot::VersionHistory,
+    )
+    .unwrap()
+    .path()
+    .join("settings.json");
+    std::fs::write(&settings, b"{ damaged").unwrap();
+    restart_without_owners(&state, &registry).await;
+    assert_eq!(key_of(&state, &list()), key);
+
+    // Without any data the entry goes as before.
+    std::fs::remove_file(&settings).unwrap();
+    restart_without_owners(&state, &registry).await;
+    assert_ne!(key_of(&state, &list()), key);
+}
+
+#[test]
+fn an_unreadable_index_or_settings_never_loses_a_tracked_key() {
+    let (dir, app, _handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    store.set_database_enabled("switched-on", true).unwrap();
+    let root = ensure_app_owned_default_dir(
+        &AppDataDir::for_test(dir.path()),
+        AppOwnedDefaultRoot::VersionHistory,
+    )
+    .unwrap();
+    let bucket = root
+        .path()
+        .join(crate::version_history::store::bucket_leaf("versioned"));
+    std::fs::create_dir(&bucket).unwrap();
+    std::fs::write(bucket.join("index.json"), b"{ damaged").unwrap();
+    let tracked = store.tracked_keys().unwrap();
+    assert!(tracked.contains("versioned"));
+    assert!(tracked.contains("switched-on"));
+    assert!(!tracked.contains("untouched"));
+    std::fs::write(root.path().join("settings.json"), b"{ damaged").unwrap();
+    assert!(store.tracked_keys().is_err());
+}
+
 #[test]
 fn an_import_saves_the_database_before_it() {
     let (dir, app, handle, database) = blocking_database_case();

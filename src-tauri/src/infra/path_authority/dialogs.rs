@@ -214,10 +214,10 @@ impl PathAuthority {
                     && entry.stored.path.to_path().ok().as_ref() == Some(&path)
             };
             // Reuse is identity-first so a Library listing that already minted the current
-            // object at this path is reused. A same-path PersistentFile whose identity no
-            // longer matches is left in place for startup reconciliation (d-20261113-02);
-            // the picker mints a fresh entry with no practice key (d-20261115-01). Custom
-            // workspace roots still refuse with Changed.
+            // object at this path is reused. A same-path entry whose identity no longer matches
+            // is left in place for startup reconciliation (d-20261113-02); the picker mints a
+            // fresh entry with no practice key (d-20261115-01). Below a replaced folder the next
+            // listing hands the old files' keys on.
             if let Some(existing) = self
                 .persistent
                 .values()
@@ -232,13 +232,6 @@ impl PathAuthority {
                 let durability = self.commit_candidate(candidate, Some(dialog))?;
                 self.session_protected_ids.insert(id.id.clone());
                 return Ok(PathCommit { id, durability });
-            } else if persistent_class == PathClass::PersistentCustomRoot
-                && self.persistent.values().any(same_path)
-            {
-                return Err(Error::Conflict(
-                    "persistent target changed; acquire a new capability".into(),
-                )
-                .with_root_failure(crate::error::RootFailure::Changed));
             }
         }
         let id = PathRef::fresh();

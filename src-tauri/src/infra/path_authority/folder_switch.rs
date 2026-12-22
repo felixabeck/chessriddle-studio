@@ -2161,35 +2161,66 @@ impl PathAuthority {
         target_display_name: String,
         target_expected_identity: Option<VerifiedIdentity>,
     ) -> Result<PathRef, Error> {
+        let root = self.get_or_create_root_for_kind(
+            kind,
+            target_path,
+            target_display_name,
+            target_expected_identity,
+        )?;
         match kind {
             FolderSwitchKind::Database => {
-                let root = self.get_or_create_database_root(
-                    target_path,
-                    target_display_name,
-                    target_expected_identity,
-                )?;
-                self.set_active_database_root(&root)?;
-                Ok(root.path_ref().clone())
+                self.set_active_database_root(&DatabaseRootHandle::new(root.clone()))?;
             }
             FolderSwitchKind::Engine => {
-                let root = self.get_or_create_engine_root(
-                    target_path,
-                    target_display_name,
-                    target_expected_identity,
-                )?;
-                self.set_active_engine_root(&root)?;
-                Ok(root.path_ref().clone())
+                self.set_active_engine_root(&EngineRootHandle::new(root.clone()))?;
             }
             FolderSwitchKind::Puzzle => {
-                let root = self.get_or_create_puzzle_root(
-                    target_path,
-                    target_display_name,
-                    target_expected_identity,
-                )?;
-                self.set_active_puzzle_root(&root)?;
-                Ok(root.path_ref().clone())
+                self.set_active_puzzle_root(&PuzzleRootHandle::new(root.clone()))?;
             }
         }
+        Ok(root)
+    }
+
+    fn get_or_create_root_for_kind(
+        &mut self,
+        kind: FolderSwitchKind,
+        path: &Path,
+        display_name: String,
+        expected_identity: Option<VerifiedIdentity>,
+    ) -> Result<PathRef, Error> {
+        Ok(match kind {
+            FolderSwitchKind::Database => self
+                .get_or_create_database_root(path, display_name, expected_identity)?
+                .path_ref()
+                .clone(),
+            FolderSwitchKind::Engine => self
+                .get_or_create_engine_root(path, display_name, expected_identity)?
+                .path_ref()
+                .clone(),
+            FolderSwitchKind::Puzzle => self
+                .get_or_create_puzzle_root(path, display_name, expected_identity)?
+                .path_ref()
+                .clone(),
+        })
+    }
+
+    /// The source folder's stored path, provided `source_root` is still the active root and its
+    /// entry still names the directory the grant captured.
+    fn granted_source_path(
+        &self,
+        kind: FolderSwitchKind,
+        source_root: &PathRef,
+        source_identity: &Identity,
+    ) -> Result<PathBuf, Error> {
+        let changed = || Error::FolderSwitch(FolderSwitchFailure::IdentityChanged);
+        if self.active_root_id_for_kind(kind).as_ref() != Some(source_root) {
+            return Err(changed());
+        }
+        let source = self.persistent.get(&source_root.id).ok_or_else(changed)?;
+        if source.stored.identity != *source_identity {
+            return Err(changed());
+        }
+        source.stored.path.to_path().map_err(|_| changed())
     }
 
     pub(crate) fn enumerate_movable_for_kind(
@@ -2268,22 +2299,7 @@ impl PathAuthority {
                 target_expected_identity,
             } => {
                 // Re-prove source root is still the active root and matches identity.
-                if self.active_root_id_for_kind(kind).as_ref() != Some(&source_root) {
-                    return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
-                }
-                let source_entry = self
-                    .persistent
-                    .get(&source_root.id)
-                    .cloned()
-                    .ok_or(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged))?;
-                if source_entry.stored.identity != source_identity {
-                    return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
-                }
-                let source_path = source_entry
-                    .stored
-                    .path
-                    .to_path()
-                    .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::IdentityChanged))?;
+                let source_path = self.granted_source_path(kind, &source_root, &source_identity)?;
 
                 Ok(Ok(PreparedFolderMove {
                     kind,
@@ -2322,22 +2338,7 @@ impl PathAuthority {
                 target_expected_identity,
             } => {
                 // Re-prove source root is still active and its live directory identity matches.
-                if self.active_root_id_for_kind(kind).as_ref() != Some(&source_root) {
-                    return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
-                }
-                let source_entry = self
-                    .persistent
-                    .get(&source_root.id)
-                    .cloned()
-                    .ok_or(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged))?;
-                if source_entry.stored.identity != source_identity {
-                    return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
-                }
-                let source_path = source_entry
-                    .stored
-                    .path
-                    .to_path()
-                    .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::IdentityChanged))?;
+                let source_path = self.granted_source_path(kind, &source_root, &source_identity)?;
                 let _source_dir =
                     open_verified_directory(&source_path, (source_identity.a, source_identity.b))
                         .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::IdentityChanged))?;
@@ -2387,32 +2388,12 @@ impl PathAuthority {
             .map(|id| VerifiedIdentity::from_pair((id.a, id.b)));
 
         // Step 1: ensure or reuse the target root entry in the registry by live identity.
-        let target_root_id = match kind {
-            FolderSwitchKind::Database => self
-                .get_or_create_database_root(
-                    &prepared.target_path,
-                    prepared.target_display_name.clone(),
-                    expected_target,
-                )?
-                .path_ref()
-                .clone(),
-            FolderSwitchKind::Engine => self
-                .get_or_create_engine_root(
-                    &prepared.target_path,
-                    prepared.target_display_name.clone(),
-                    expected_target,
-                )?
-                .path_ref()
-                .clone(),
-            FolderSwitchKind::Puzzle => self
-                .get_or_create_puzzle_root(
-                    &prepared.target_path,
-                    prepared.target_display_name.clone(),
-                    expected_target,
-                )?
-                .path_ref()
-                .clone(),
-        };
+        let target_root_id = self.get_or_create_root_for_kind(
+            kind,
+            &prepared.target_path,
+            prepared.target_display_name.clone(),
+            expected_target,
+        )?;
 
         let target_root_stored = self
             .persistent
@@ -2420,6 +2401,12 @@ impl PathAuthority {
             .ok_or_else(|| Error::Conflict("target root disappeared before commit".into()))?
             .stored
             .clone();
+        // The items were moved into the directory the grant captured, not into one that has
+        // replaced it at the same path since.
+        let target_identity = &target_root_stored.identity;
+        if (target_identity.a, target_identity.b) != prepared.target_identity {
+            return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
+        }
 
         // Build folded set of moved top-level leaves so foreign entries are untouched and
         // case/normalization variants still match on Windows and macOS.

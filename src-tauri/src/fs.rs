@@ -8926,12 +8926,14 @@ pub(crate) mod tests {
             if attempt == 1 {
                 let mut reopened = test_path_authority(&dir);
                 reopened
-                    .reconcile_startup_owners(crate::infra::path_authority::StartupPathOwners {
-                        retained_ids: vec![root.id.clone()],
-                        trusted_families: vec![
-                            crate::infra::path_authority::PathOwnerFamily::Engines,
-                        ],
-                    })
+                    .reconcile_startup_owners_without_versions(
+                        crate::infra::path_authority::StartupPathOwners {
+                            retained_ids: vec![root.id.clone()],
+                            trusted_families: vec![
+                                crate::infra::path_authority::PathOwnerFamily::Engines,
+                            ],
+                        },
+                    )
                     .unwrap();
                 reopened.collect_catalog_installs().unwrap();
                 *state.pgn_path_authority.raw_for_test().lock().unwrap() = Some(reopened);
@@ -14429,7 +14431,7 @@ pub(crate) mod tests {
                 .spawn(move || {
                     authority.with_mut(|authority| {
                         crate::infra::path_authority::require_durable(
-                            authority.reconcile_startup_owners(
+                            authority.reconcile_startup_owners_without_versions(
                                 crate::infra::path_authority::StartupPathOwners {
                                     retained_ids: vec![],
                                     trusted_families: vec![

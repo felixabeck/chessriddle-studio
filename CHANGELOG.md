@@ -20,6 +20,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Library
 
 - A double-click on a file with your online games, or on another file with "Search games", now opens the search view with all its games. Before, it opened the first game of the file. Double-click a game there to open it. Enter on the file does the same.
+- The version history of a game file or database now stays with its file. Before, a file you had not opened for a while could lose its history when Studio restarted: the versions were listed under "Versions of removed files" although the file still existed, and "Keep version history" of a database switched itself off without a message.
+- After you restore the default Library folder from a backup or copy it to a new computer, the files in it keep their practice progress and version history.
+- You can choose a folder again after it was deleted and created anew in the same place, for example a Library folder restored from a backup. Studio used to refuse it every time.
+- Problems with the engine or puzzle folder are now explained in your language.
 
 ## 1.16.0
 

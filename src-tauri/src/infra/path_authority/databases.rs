@@ -123,26 +123,36 @@ impl PathAuthority {
         })
     }
 
+    fn live_entries_for_storage_key<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> impl Iterator<Item = &'a StoredEntry> {
+        self.persistent
+            .values()
+            .map(|entry| &entry.stored)
+            .filter(move |stored| {
+                !self.pending_unpersisted_removals.contains(&stored.id.id)
+                    && practice_storage_key(stored) == key
+            })
+    }
+
     pub(crate) fn live_handle_for_practice_storage_key(
         &self,
         key: &str,
     ) -> Result<Option<PathRef>, Error> {
-        let mut found = None;
-        for entry in self.persistent.values() {
-            if self
-                .pending_unpersisted_removals
-                .contains(&entry.stored.id.id)
-            {
-                continue;
-            }
-            if practice_storage_key(&entry.stored) == key {
-                if found.is_some() {
-                    return Err(Error::Conflict("practice storage key is ambiguous".into()));
-                }
-                found = Some(entry.stored.id.clone());
-            }
+        let mut entries = self.live_entries_for_storage_key(key);
+        let found = entries.next().map(|stored| stored.id.clone());
+        if entries.next().is_some() {
+            return Err(Error::Conflict("practice storage key is ambiguous".into()));
         }
         Ok(found)
+    }
+
+    /// The stored paths of every live entry carrying `key`.
+    pub(crate) fn storage_key_paths(&self, key: &str) -> Result<Vec<PathBuf>, Error> {
+        self.live_entries_for_storage_key(key)
+            .map(|stored| stored.path.to_path())
+            .collect()
     }
 
     #[cfg(test)]
@@ -158,28 +168,9 @@ impl PathAuthority {
         &mut self,
         root: &DatabaseRootHandle,
     ) -> Result<(), Error> {
-        self.set_active_database_root_core(root, false)
-    }
-
-    pub(crate) fn set_active_default_database_root(
-        &mut self,
-        root: &DatabaseRootHandle,
-    ) -> Result<(), Error> {
-        self.set_active_database_root_core(root, true)
-    }
-
-    pub(super) fn set_active_database_root_core(
-        &mut self,
-        root: &DatabaseRootHandle,
-        label_root_failure: bool,
-    ) -> Result<(), Error> {
-        let _ = self.database_root_path(root).map_err(|error| {
-            if label_root_failure {
-                error.label_root_failure()
-            } else {
-                error
-            }
-        })?;
+        let _ = self
+            .database_root_path(root)
+            .map_err(Error::label_root_failure)?;
         let active = Some(root.path_ref().clone());
         let durability = self.commit_state(
             self.persistent.clone(),
@@ -196,7 +187,9 @@ impl PathAuthority {
     }
 
     pub(crate) fn set_active_puzzle_root(&mut self, root: &PuzzleRootHandle) -> Result<(), Error> {
-        let _ = self.puzzle_root_path(root)?;
+        let _ = self
+            .puzzle_root_path(root)
+            .map_err(Error::label_root_failure)?;
         let durability = self.commit_state(
             self.persistent.clone(),
             self.active_database_root.clone(),
@@ -800,7 +793,6 @@ impl PathAuthority {
             directory.path(),
             "Account download staging",
             canonical_operations(EntryPurpose::DownloadDestination),
-            "download",
             Some(VerifiedIdentity::from_pair(directory.identity)),
         )
     }
