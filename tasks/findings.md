@@ -36858,3 +36858,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** one shared "this database was written" refresh (database list, then the lists of that database), taken out of `addGamesToDatabase` and called from all three places. After a sync download also clear the selected row and multi-selection in every tab of that database. "Renumber games" (`src/components/databases/gameSelectionActions.ts`) needs the same walk over the tabs; build that helper once. A write revision in the list key is no drop-in: a key change scrolls to the top.
 * **Proof:** a mounted `["games", database, query]` key with a real SWR cache is read again after each of the two writes; not today. A selection in a tab of that database is gone after a sync download. Controls: the key and selection of another database stay; "a change without writes refreshes nothing" stays green.
 * **Prior art:** f-20261222-21 concerns file cards. f-20261114-22 gave cards and the explorer the write revision, not the lists.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Deleting a database game checks only its number and can delete another game than the dialog names
+
+* **ID:** f-20261222-63 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Found by a checking agent and confirmed in the code by the orchestrator.
+* **Where:** `src-tauri/src/db/mod.rs:2550-2613` (`delete_db_game`); `src/components/databases/useDeleteDatabaseGame.ts:41-64`; the guard other writes use `src-tauri/src/db/mod.rs:2823`
+* **Defect:** the row carries a stamp of its content, but the delete sends only the ID and removes whatever game has that ID now. Saves and header edits compare the stamp and refuse with `StaleGame`; so does deleting from a PGN file.
+* **Failure scenario:** a Library sync download renumbers the games while the list is old or the dialog is open. The dialog names A - B, another game is deleted, and sync passes the loss on. Rare. A saved version may still hold the game.
+* **Fix direction:** `delete_db_game` takes the expected stamp and compares it inside the write transaction. On `StaleGame` nothing is deleted, the lists reload and the user is told. Regenerate the bindings.
+* **Proof:** read a game, replace the row at that ID, delete with the old stamp: `StaleGame` and the row is still there. Control: the current stamp deletes.
+* **Prior art:** f-20260924-05 fixed the same for PGN files, f-20261101-15 for saves.
