@@ -37052,7 +37052,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The Coach voice settings row is empty without a voice list, and the reading bar's snapshot depends on a fading scrollbar
 
-* **ID:** f-20261222-74 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-74 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, CI wait after pushing 0612a596f
 * **CI run:** 50982818396 (head 0612a596f, jobs `e2e (1/3)` 157394732505 and `e2e (3/3)` 157394732529)
@@ -37061,3 +37061,5 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** when the voice list cannot be loaded or verified, Settings → AI shows the "Coach voice" row with nothing in it. The accessibility check then reports `aria-prohibited-attr` on the row's empty labelled `div` in three tests of `e2e/coach.spec.ts`. In `coach-page-scaled` the reading bar's snapshot differs only by the transcript's scrollbar, which hides itself about a second after the last scroll.
 * **Fix direction:** say in the row that the list could not be loaded. Take the snapshot with `scrollbarFreeScreenshot`, as the other specs do.
 * **Proof:** a unit test of the row with a failed voice list, `e2e/coach.spec.ts` green in the container, the reading-bar test green in all five `coach-page` projects, then a green `Test` run.
+* **Closed:** 2026-12-22, repaired in the commit "fix(coach): say why the voice row is empty". The row names the problem when the voice list cannot be loaded or verified, and the snapshot uses `scrollbarFreeScreenshot`. Proof before the push: both unit cases pass, `e2e/coach.spec.ts` 4/4 and the reading-bar test 15/15 (five projects, three runs each) in the pinned container; Grok lenses correctness, root-cause and tests approved. The `Test` run of the pushed commit decides the CI part.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ec942e9e41b47357d2cefae2cc91f59efdacd7d5c7107f3db9733092a0b7fe40","header_sha256":"14e831e3c0ad3255029c1d0f2f4a9ba8456b65f100707b1acec5ad428edf3ce1","header_status":"handled","input_sha256":"28af7cda2582483d0e8ce935a77b2a6d5dde6e65344e75bdf85f2f933747a721","kind":"mutation-receipt","operation":"09ebd649788d89a328e0597736b3bc707a2c7f3826ec67ca49a0cc03842ab5a5","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-74"],"target":"f-20261222-74","v":1} -->
