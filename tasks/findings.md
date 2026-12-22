@@ -36478,7 +36478,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A game deleted from an account's games comes back with the next download
 
-* **ID:** f-20261222-37 · **Status:** open · **Area:** pgn-import · **Root:** download-judged-by-current-file · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-37 · **Status:** open · **Area:** pgn-import · **Root:** download-judged-by-current-file · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/linked_collections.rs:3580-3597`; `src-tauri/src/db/linked_collections/batch.rs:180-223`, `:290-327`; `src-tauri/src/chesscom.rs:241` and `first_archive_month`; `src-tauri/src/db/import.rs:178`, `:309`
@@ -36496,6 +36496,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
   * **Product impact:** decides whether deleting a downloaded game is final for the user or is undone at the next start.
   * **Session:** d57a712d-661f-444f-af98-3145907bbced
 * **Decision made:** Option A: a game the user deleted from an account's games stays deleted in later downloads. Fresh start: when the account's whole game file is removed and the account is downloaded again, everything is fetched again, so the set of delivered games must not outlive its file. — Felix: Felix, 2026-12-22: "stay deleted", accepting the recommendation and the fresh-start rule explained in chat: a deletion should be final whatever the age of the game, today it depends on the month, and removing the file leaves a way back.
+* **Entry revalidated:** build → lens, 2026-12-22, drain session 0dc11cd6. The open question is answered by the code: (1) the linked path already owns a durable private database per account file, `<record>-identity.db3` (`linked_collections/legacy.rs`), which `retained_files` removes together with the file's record, so a set kept there cannot outlive its file; (2) a batch's identities can be stored there as unconfirmed in the merge transaction and confirmed in `finish_pending`, so a failed publication never counts as delivered; (3) the database import on Windows is one transaction, so a table without the cascade is enough; (4) both are seeded from the games stored at a merge, which are in the file whatever happens to the publication. One area, behaviour decided by Felix. Proof: the append/delete/append test with its controls on both paths.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"633a85d92d84f2e69df7d342e5fd4569eb797a567cde67b515c2c0ad20d28461","header_sha256":"5c86274e145cfefadc567985abff74cadfe26a3da7ec6181a1040ba4ee7c65d0","header_status":"open","input_sha256":"f98021f0386e48301c26b4c7fe66ae66de4429aeec6f6323f85d872830643a2f","kind":"mutation-receipt","operation":"89ba34200672550f607664afc116955fb16ca5dcf815d547aaaf1dd215196582","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-37"],"target":"f-20261222-37","v":1} -->
 
 ---
 
