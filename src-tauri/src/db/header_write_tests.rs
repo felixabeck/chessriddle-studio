@@ -644,3 +644,41 @@ fn a_side_keeps_its_fide_id_only_while_it_names_the_same_player() {
     .unwrap();
     assert_eq!(ids(), (Some(33), None));
 }
+
+#[test]
+fn a_read_game_carries_the_fide_ids_of_its_players() {
+    let (_dir, app, handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let token = CancellationToken::new();
+    for ids in [
+        "[WhiteFideId \"11\"]\n[BlackFideId \"22\"]\n",
+        "[BlackFideId \"22\"]\n",
+    ] {
+        let inserted = insert_db_game_from_reader(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            handle.clone(),
+            format!("[White \"Kim, Lee\"]\n[Black \"Park, Su\"]\n{ids}\n1. e4 *\n").as_bytes(),
+            &token,
+        )
+        .unwrap();
+        let DbGameLookup::Found { game } = get_db_game_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            handle.clone(),
+            inserted.id,
+            None,
+            &token,
+        )
+        .unwrap() else {
+            panic!("the inserted game is there");
+        };
+        assert_eq!(
+            game.white_fide_id,
+            ids.contains("White").then_some(11),
+            "{ids}"
+        );
+        assert_eq!(game.black_fide_id, Some(22), "{ids}");
+    }
+}

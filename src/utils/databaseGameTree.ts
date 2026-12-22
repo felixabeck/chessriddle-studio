@@ -1,10 +1,10 @@
 import type { DatabaseHandle, NormalizedGame } from "@/bindings";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { tauri, type NativeReadOptions } from "@/platform/tauri";
-import { decodePgnTagValue, parsePGN } from "./chess";
+import { decodePgnTagValue, fideNamesOf, parsePGN } from "./chess";
 import { databaseHandleKey } from "./db";
 import { parseScoresheetPhotosTag, SCORESHEET_PHOTOS_TAG } from "./scoresheet";
-import { applyGameEndLoadDefault, type TreeState } from "./treeReducer";
+import { applyGameEndLoadDefault, type FideNames, type TreeState } from "./treeReducer";
 
 /** Seed only the initial view. A remembered choice always wins and no edit is made. */
 export async function seedDatabaseOrientation(
@@ -31,16 +31,18 @@ export async function seedDatabaseOrientation(
 
 export function databaseGameHeaders(game: NormalizedGame) {
     // Event and Site retain PGN escapes in the database. Tree headers contain decoded text.
-    const { scoresheet_photos, annotator, ...rest } = game;
-    const headers: Omit<NormalizedGame, "scoresheet_photos" | "annotator"> & {
-        other?: Record<string, string>;
-    } = {
+    const { scoresheet_photos, annotator, white_fide_id, black_fide_id, ...rest } = game;
+    const headers: typeof rest & { other?: Record<string, string>; fide_names?: FideNames } = {
         ...rest,
         event: decodePgnTagValue(game.event),
         site: decodePgnTagValue(game.site),
     };
     // The tree keeps tags it does not model in `other`, which a save writes back.
     if (annotator) headers.other = { Annotator: annotator };
+    if (white_fide_id) headers.other = { ...headers.other, WhiteFideId: String(white_fide_id) };
+    if (black_fide_id) headers.other = { ...headers.other, BlackFideId: String(black_fide_id) };
+    const fideNames = fideNamesOf(rest, headers.other ?? {});
+    if (fideNames) headers.fide_names = fideNames;
     if (
         typeof scoresheet_photos === "string" &&
         parseScoresheetPhotosTag(scoresheet_photos) !== null

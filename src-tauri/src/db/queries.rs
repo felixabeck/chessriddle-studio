@@ -2059,6 +2059,8 @@ fn normalize_games(
                     .and_then(BoardOrientation::from_pgn),
                 scoresheet_photos: valid_photos,
                 annotator: game.annotator,
+                white_fide_id: game.white_fide_id,
+                black_fide_id: game.black_fide_id,
                 stamp: Some(stamp),
                 linked: None,
                 id: game.id,

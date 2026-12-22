@@ -438,6 +438,8 @@ export function createNode({
     };
 }
 
+export type FideNames = { white?: string; black?: string };
+
 export type GameHeaders = {
     id: number;
     fen: string;
@@ -457,6 +459,8 @@ export type GameHeaders = {
     eco?: string | null;
     variant?: string | null;
     other?: Record<string, string>;
+    /** The names the FIDE IDs in `other` were read with; a side's ID is written only beside it. */
+    fide_names?: FideNames;
     // Repertoire headers
     start?: number[];
     orientation?: "white" | "black";

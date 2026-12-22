@@ -174,6 +174,38 @@ test("the annotator becomes a tag that saving writes back, beside the photos", (
     });
 });
 
+test("a side's FIDE ID is written back only while the side keeps the name it was read with", () => {
+    const row: NormalizedGame = {
+        id: 15,
+        white_fide_id: 11,
+        black_fide_id: 22,
+        fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        event: "Club",
+        event_id: 1,
+        site: "Berlin",
+        site_id: 1,
+        white: "Kim, Lee",
+        white_id: 1,
+        black: "Park, Su",
+        black_id: 2,
+        result: "*",
+        moves: "*",
+    };
+    const headers = databaseGameHeaders(row);
+    expect("white_fide_id" in headers || "black_fide_id" in headers).toBe(false);
+    const both = headersToPGN(headers);
+    expect(both).toContain('[WhiteFideId "11"]');
+    expect(both).toContain('[BlackFideId "22"]');
+    const renamed = headersToPGN({ ...headers, white: "Smith, John", event: "Open" });
+    expect(renamed).not.toContain("WhiteFideId");
+    expect(renamed).toContain('[BlackFideId "22"]');
+    // A blank typed after the name is no other name.
+    expect(headersToPGN({ ...headers, white: "Kim, Lee " })).toContain('[WhiteFideId "11"]');
+    expect(
+        databaseGameHeaders({ ...row, white_fide_id: null, black_fide_id: null }),
+    ).not.toHaveProperty("fide_names");
+});
+
 test.each([undefined, null, "", "not-a-hash", "A".repeat(64), `${"a".repeat(64)},`])(
     "absent or malformed scoresheet_photos (%s) is omitted from headers.other",
     (scoresheet_photos) => {

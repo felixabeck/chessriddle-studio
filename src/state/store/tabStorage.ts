@@ -328,6 +328,9 @@ function createPersistedTreeSchema() {
         eco: boundedText.nullable().optional(),
         variant: boundedText.nullable().optional(),
         other: z.record(boundedText).optional(),
+        fide_names: z
+            .object({ white: boundedText.optional(), black: boundedText.optional() })
+            .optional(),
         start: pathSchema.optional(),
         orientation: z
             .string()

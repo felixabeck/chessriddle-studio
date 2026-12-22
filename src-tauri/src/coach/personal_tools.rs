@@ -4041,6 +4041,8 @@ mod tests {
         let mut stored = crate::db::NormalizedGame {
             orientation: None,
             annotator: None,
+            white_fide_id: None,
+            black_fide_id: None,
             scoresheet_photos: None,
             stamp: None,
             linked: None,
@@ -4342,6 +4344,8 @@ mod tests {
         let stored = crate::db::NormalizedGame {
             orientation: None,
             annotator: None,
+            white_fide_id: None,
+            black_fide_id: None,
             scoresheet_photos: None,
             stamp: None,
             linked: None,

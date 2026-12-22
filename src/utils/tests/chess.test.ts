@@ -1669,6 +1669,24 @@ test.each(
     expect(reparsed.root).toEqual(parsed.root);
 });
 
+test("a game read from PGN drops a side's FIDE ID once the side is renamed", async () => {
+    mocks.lexPgn.mockResolvedValueOnce([
+        { type: "Header", value: { tag: "White", value: "Kim, Lee" } },
+        { type: "Header", value: { tag: "Black", value: "Park, Su" } },
+        { type: "Header", value: { tag: "WhiteFideId", value: "11" } },
+        { type: "Header", value: { tag: "BlackFideId", value: "22" } },
+        { type: "Outcome", value: "*" },
+    ] satisfies Token[]);
+    const { headers } = await parsePGN("");
+    expect(headersToPGN(headers)).toContain('[WhiteFideId "11"]');
+    const renamed = headersToPGN({ ...headers, white: "Smith, John" });
+    expect(renamed).not.toContain("WhiteFideId");
+    expect(renamed).toContain('[BlackFideId "22"]');
+    // A tab saved before the names were recorded keeps writing its IDs.
+    const older = { ...headers, fide_names: undefined, white: "Smith, John" };
+    expect(headersToPGN(older)).toContain('[WhiteFideId "11"]');
+});
+
 test.each([
     ["1-0", "1-0"],
     ["0-1", "0-1"],

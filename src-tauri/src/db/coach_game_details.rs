@@ -487,7 +487,15 @@ fn prepare_text_details(
             .find(|(name, _)| name == tag.as_bytes())
             .and_then(|(_, value)| std::str::from_utf8(value).ok())
     };
-    let tags = changed_tags(change, stored("Date"))?;
+    let mut tags = changed_tags(change, stored("Date"))?;
+    let former_id_tags: Vec<_> = tags
+        .iter()
+        .filter_map(|(tag, value)| {
+            let id_tag = pgn::fide_id_tag_name(tag)?;
+            pgn::names_another_player(stored(tag), value.as_deref()?).then_some((id_tag, None))
+        })
+        .collect();
+    tags.extend(former_id_tags);
     let mut headers = original.header_section.clone().into_bytes();
     let mut expected = original.frame.clone();
     for (tag, value) in &tags {

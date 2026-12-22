@@ -30,6 +30,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - When you move your databases, puzzles or engines to another drive, Studio now makes sure the new folder is safely on that drive before it deletes the originals.
 - "Remove Duplicates" and "Merge Databases" keep two different Lichess or Chess.com games between the same players apart, even when both have the same few moves on the same day. Before, one of them could be removed as a copy.
 - When copies of a game are merged, the game that stays now takes over the site, start time and annotator if only the removed copy had them.
+- "Delete game" in a database now deletes only the game the question names. If the database changed in the meantime, for example through a Library sync, nothing is deleted, Studio says so and reloads the list.
+- A quotation mark inside a PGN tag, as in `[Event "Memorial "V. Petrov""]`, no longer makes the game before it unreadable. The name keeps its quotation marks.
+- If the drive fills up during an import, a merge or an index build, Studio now names the full drive as the reason.
+- FIDE IDs stay with their players. A game you save from a database to another database or a file keeps them, and a side you rename in a PGN file no longer carries the former player's ID.
 
 ## 1.16.0
 

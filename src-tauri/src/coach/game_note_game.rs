@@ -653,6 +653,8 @@ mod tests {
         NormalizedGame {
             orientation: None,
             annotator: None,
+            white_fide_id: None,
+            black_fide_id: None,
             scoresheet_photos: None,
             stamp: None,
             linked: None,

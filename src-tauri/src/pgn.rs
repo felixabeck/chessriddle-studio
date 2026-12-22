@@ -1117,6 +1117,22 @@ pub(crate) fn set_tag_value(pgn: &[u8], name: &str, value: &str) -> Result<Vec<u
     Ok(edited.into_bytes())
 }
 
+/// The tag that holds a side's FIDE ID, by the side's name tag.
+pub(crate) fn fide_id_tag_name(name_tag: &str) -> Option<&'static str> {
+    match name_tag {
+        "White" => Some("WhiteFideId"),
+        "Black" => Some("BlackFideId"),
+        _ => None,
+    }
+}
+
+/// Whether writing `name` (escaped) over the `stored` spelling of a side's name names another
+/// player. The side's FIDE ID belongs to the player, so it goes with the former name.
+pub(crate) fn names_another_player(stored: Option<&str>, name: &str) -> bool {
+    stored.map(|stored| unescape_tag_value(stored).trim().to_owned())
+        != Some(unescape_tag_value(name).trim().to_owned())
+}
+
 fn escaped_section(value: &str) -> Result<String, Error> {
     escaped_tag_value(value, MAX_SECTION_UTF16_UNITS)
 }
@@ -5054,9 +5070,21 @@ impl TagEdit {
                     ("Black", &names.black),
                     ("Event", &names.event),
                 ] {
-                    if let Some(name) = name {
-                        edited = set_tag_value(&edited, tag, &escaped_game_name(name)?)?;
+                    let Some(name) = name else {
+                        continue;
+                    };
+                    let name = escaped_game_name(name)?;
+                    if let Some(id_tag) = fide_id_tag_name(tag) {
+                        let text = crate::db::decode_pgn_lines(&edited);
+                        let stored = opening_tag_pairs(&text)
+                            .into_iter()
+                            .rfind(|pair| &text[pair.name.clone()] == tag)
+                            .map(|pair| text[pair.value].to_owned());
+                        if names_another_player(stored.as_deref(), &name) {
+                            edited = edit_tag_pair(&edited, id_tag, None)?;
+                        }
                     }
+                    edited = set_tag_value(&edited, tag, &name)?;
                 }
                 Ok(edited)
             }
@@ -6177,6 +6205,30 @@ mod tests {
         assert_eq!(
             escaped_game_name(&"n".repeat(300)).unwrap(),
             "n".repeat(MAX_GAME_NAME_UTF16_UNITS)
+        );
+    }
+
+    #[test]
+    fn renaming_a_side_drops_its_fide_id_only_for_another_player() {
+        let game = "[Event \"E\"]\n[White \"Kim \\\"K\\\" Lee\"]\n[Black \"Park, Su\"]\n[WhiteFideId \"11\"]\n[BlackFideId \"22\"]\n\n1. e4 *\n";
+        let names = |white: Option<&str>, black: Option<&str>, event: Option<&str>| GameNamesEdit {
+            white: white.map(str::to_owned),
+            black: black.map(str::to_owned),
+            event: event.map(str::to_owned),
+        };
+        assert_eq!(
+            renamed(game, names(Some("Smith, John"), Some("Park, Su"), None)),
+            game.replace("Kim \\\"K\\\" Lee", "Smith, John")
+                .replace("[WhiteFideId \"11\"]\n", "")
+        );
+        assert_eq!(
+            renamed(game, names(None, Some(""), None)),
+            game.replace("Park, Su", "?")
+                .replace("[BlackFideId \"22\"]\n", "")
+        );
+        assert_eq!(
+            renamed(game, names(Some(" Kim \"K\" Lee "), None, Some("New"))),
+            game.replace("\"E\"", "\"New\"")
         );
     }
 

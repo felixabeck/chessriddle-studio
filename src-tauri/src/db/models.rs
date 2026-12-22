@@ -197,6 +197,12 @@ pub struct NormalizedGame {
     pub annotator: Option<String>,
     #[specta(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub white_fide_id: Option<i32>,
+    #[specta(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub black_fide_id: Option<i32>,
+    #[specta(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub stamp: Option<String>,
     #[specta(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]

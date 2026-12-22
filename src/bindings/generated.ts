@@ -5349,7 +5349,7 @@ export type NativeDatabaseSelected =
  * The importable file could not be granted (it vanished, it is a folder, the app is closing).
  */
 { kind: "failed" }
-export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; annotator?: string | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
+export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; annotator?: string | null; white_fide_id?: number | null; black_fide_id?: number | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
 /**
  * Recovery options inspected when the notebook store is in the `Damaged` state (N5).
  */

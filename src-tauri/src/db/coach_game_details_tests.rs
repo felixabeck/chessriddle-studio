@@ -594,6 +594,46 @@ async fn a_created_game_is_deleted_only_while_it_is_as_the_coach_left_it() {
     assert_eq!(left, 1);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_renamed_side_of_a_file_game_loses_the_former_players_fide_id() {
+    let ids = "[WhiteFideId \"11\"]\n[BlackFideId \"22\"]\n";
+    let body = game(None, "e4 e5", "first").replacen("[Result", &format!("{ids}[Result"), 1);
+    let fixture = Fixture::new();
+    let file = fixture.create("ids", &body, WorkspaceFileType::Repertoire);
+    let state = &fixture.state;
+    let original = std::fs::read_to_string(fixture.path("ids")).unwrap();
+    assert!(original.contains(ids));
+    let before = found(state, CoachGameRef::File { file, ordinal: 0 }).await;
+    for (change, white_id_stays) in [
+        (
+            DetailsChange {
+                white: Some("Smith, John".into()),
+                ..DetailsChange::default()
+            },
+            false,
+        ),
+        (
+            DetailsChange {
+                event: Some("Open".into()),
+                ..DetailsChange::default()
+            },
+            true,
+        ),
+    ] {
+        let WriteContent::Text(text) = prepared(state, &before, &change).await.write.content else {
+            panic!("a file game is written as text");
+        };
+        let text = String::from_utf8(text).unwrap();
+        assert_eq!(
+            text.contains("[WhiteFideId \"11\"]"),
+            white_id_stays,
+            "{text}"
+        );
+        assert!(text.contains("[BlackFideId \"22\"]"), "{text}");
+    }
+}
+
 /// A repertoire file is no linked collection: its games are read and written by their place.
 #[cfg(unix)]
 #[tokio::test]

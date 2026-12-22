@@ -593,6 +593,7 @@ test("preserves every supported tree schema field and enum boundary", () => {
             eco: "A00",
             variant: "standard",
             other: { custom: "value" },
+            fide_names: { white: "White" },
             start: [0, 1],
             orientation: "black",
         };
@@ -615,7 +616,12 @@ test("preserves every supported tree schema field and enum boundary", () => {
                 },
             ],
         },
-        headers: { result: "1/2-1/2", orientation: "black", other: { custom: "value" } },
+        headers: {
+            result: "1/2-1/2",
+            orientation: "black",
+            other: { custom: "value" },
+            fide_names: { white: "White" },
+        },
         practicePath: [0],
     });
 });

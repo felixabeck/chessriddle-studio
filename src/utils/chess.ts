@@ -45,6 +45,7 @@ import {
     normalizeFen,
     sanitizeGameEndTermination,
     savedAnalysis,
+    type FideNames,
     type GameHeaders,
     type TreeNode,
     type TreeState,
@@ -248,6 +249,29 @@ export function getVariationLine(root: TreeNode, position: number[]): string[] {
     return moves;
 }
 
+const FIDE_ID_TAGS = { white: "WhiteFideId", black: "BlackFideId" } as const;
+
+/** Binds the FIDE IDs in `other` to the names they stand beside; `undefined` without an ID. */
+export function fideNamesOf(
+    { white, black }: Pick<GameHeaders, "white" | "black">,
+    other: Record<string, string>,
+): FideNames | undefined {
+    const names: FideNames = {};
+    if (FIDE_ID_TAGS.white in other) names.white = white;
+    if (FIDE_ID_TAGS.black in other) names.black = black;
+    return names.white === undefined && names.black === undefined ? undefined : names;
+}
+
+/** Whether `tag` is the FIDE ID of a side that has been given another player's name since. */
+function isFormerPlayersFideId(tag: string, game: GameHeaders): boolean {
+    return (["white", "black"] as const).some((side) => {
+        const name = game.fide_names?.[side];
+        return (
+            tag === FIDE_ID_TAGS[side] && name !== undefined && name.trim() !== game[side].trim()
+        );
+    });
+}
+
 function pgnTag(name: string, value: string | number): string {
     return `[${name} "${String(value).replace(/[\\"]/g, "\\$&")}"]\n`;
 }
@@ -301,11 +325,13 @@ export function headersToPGN(game: GameHeaders): string {
     }
     for (const [key, value] of Object.entries(game.other ?? {})) {
         // writePGN owns root-position tags; skip copies persisted in `other` before they were modeled.
+        // A renamed side's FIDE ID belongs to the former player.
         if (
             (key === "WhiteElo" && emitWhiteElo) ||
             (key === "BlackElo" && emitBlackElo) ||
             key === "SetUp" ||
-            key === "FEN"
+            key === "FEN" ||
+            isFormerPlayersFideId(key, game)
         ) {
             continue;
         }
@@ -1094,6 +1120,8 @@ function getPgnHeaders(tokens: Token[]): GameHeaders {
         variant: Variant,
         other: other,
     };
+    const fideNames = fideNamesOf(headers, other);
+    if (fideNames) headers.fide_names = fideNames;
     return headers;
 }
 
