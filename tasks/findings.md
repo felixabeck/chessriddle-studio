@@ -36681,3 +36681,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** native: remove the side's ID when its name changes to another one. Renderer: keep the ID together with the name it was read with and write it only while the side still has that name; not per key press or on blur, because Ctrl+S saves without one. Then add both IDs to `NormalizedGame`. This order matters: carrying IDs first would let an old ID win over `kept_fide_id` after a rename.
 * **Proof:** a details change on a file game with `[WhiteFideId]` and another White name still contains the tag today. `databaseGameToTree` of a row with IDs lacks them today. Controls: `a_side_keeps_its_fide_id_only_while_it_names_the_same_player`; changing only the event keeps the tag; rename and save to the own row clears the ID.
 * **Prior art:** d-20261218-05, d-20261218-21, d-20261208-17; none covers renaming or tabs.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Opening search finds nothing for "Reti", "Samisch" or "Maroczy" typed without accents
+
+* **ID:** f-20261222-52 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/opening.rs:141-197`; `src/components/panels/info/FenSearch.tsx:60`; existing folding `src-tauri/src/db/same_game.rs:212-257`
+* **Defect:** the search compares lower-cased text only.
+* **Failure scenario:** type `reti` in the opening field of the Info panel: no opening. `réti` gives 15 rows. `goring` and `maroczy` give none, `grunfeld` 1 of 100, and `kings indian` puts a Benoni line first.
+* **Fix direction:** fold query and names with the existing `sort_name`, removing apostrophes first, and precompute the folded names. Keep the original for display. Return no rows when the folded query is empty.
+* **Proof:** extend `a_variation_word_finds_the_openings_that_contain_it` with `reti`, `samisch`, `maroczy bind`, `goring gambit`; `kings indian` must start with a King's Indian. Controls: `Najdorf`, `ragon` not matching Dragon, `Sicilain Defense`, a lone apostrophe gives nothing. A Python port of the matcher over the shipped catalogue showed both results.
+* **Prior art:** f-20261130-12 added word matching and does not mention accents.
