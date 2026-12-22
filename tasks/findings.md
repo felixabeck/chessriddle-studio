@@ -36661,7 +36661,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Code that adopts search indexes from before version 2.0 can no longer succeed; remove it
 
-* **ID:** f-20261222-49 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-49 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/search_index.rs:31`, `:88`, `:1654-1810`; `src-tauri/src/db/search.rs:541-567`; `src-tauri/src/db/deletion.rs:33-39`, `:314-360`; `src-tauri/src/infra/path_authority/folder_switch.rs:890`, `:1561`
@@ -36670,6 +36670,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** remove promotion, its probe and the third open, and drop the old name from deletion and rebinding. Leave old files alone: an extensionless database `foo` uses `foo.ecsi` as its current name. Follow the source pins in `infra/platform_support/tests.rs` and `db/search.rs`.
 * **Proof:** old-format files under the old name are ignored and a new index is generated, before and after. Controls: load, delete and folder move with the current name; deleting `foo.db3` leaves `foo.ecsi` of database `foo`.
 * **Decision to supersede:** only the old-name parts of d-20260831-23 and d-20260831-24.
+* **Handled 2026-12-22 (Claude Code, Opus 5.6, drain, commit "refactor(db): stop looking for search indexes under the pre-2.0 name"):** promotion, its probe and the third index open are gone. Deletion, folder moves, moves between database folders and the Windows name check know only `<name>.ecsi`. Files under the old name are left alone. Decision: d-20261222-05.
+* **Confirmed in history:** formats 3 and 4 used the old name, format 6 came with the appended one, the reader accepts 11 only.
+* **Also fixed by it:** a folder move used to take `foo.ecsi`, the index of an extensionless database `foo`, along with `foo.db3`.
+* **Proof:** `a_file_under_the_pre_2_0_index_name_is_ignored_and_a_new_index_is_generated`, `delete_database_leaves_the_index_of_the_extensionless_database`, `delete_database_keeps_a_file_under_the_pre_2_0_index_name`, `a_database_switch_leaves_the_index_of_an_extensionless_database`, beside the existing load, delete and move tests with the current name.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"5517196eb0855f60dc1a40d56f136c808204a956bc93d5951ab1c56c7176a6ef","header_sha256":"51b7ec4070fa5d3dd2082cace0de559989898479178dd4defaf63a0022b2a770","header_status":"handled","input_sha256":"947a413a9f1a2b0f2d54fe27ff62ca8d60dae31b5d22558083a3015bff677619","kind":"mutation-receipt","operation":"f6d48957700d1849c030f7ec98351c69ddea05c1a43237f3ad95ea64dd1237c0","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-49"],"target":"f-20261222-49","v":1} -->
 
 ---
 
