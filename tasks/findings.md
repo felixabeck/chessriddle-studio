@@ -37063,3 +37063,35 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Proof:** a unit test of the row with a failed voice list, `e2e/coach.spec.ts` green in the container, the reading-bar test green in all five `coach-page` projects, then a green `Test` run.
 * **Closed:** 2026-12-22, repaired in the commit "fix(coach): say why the voice row is empty". The row names the problem when the voice list cannot be loaded or verified, and the snapshot uses `scrollbarFreeScreenshot`. Proof before the push: both unit cases pass, `e2e/coach.spec.ts` 4/4 and the reading-bar test 15/15 (five projects, three runs each) in the pinned container; Grok lenses correctness, root-cause and tests approved. The `Test` run of the pushed commit decides the CI part.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ec942e9e41b47357d2cefae2cc91f59efdacd7d5c7107f3db9733092a0b7fe40","header_sha256":"14e831e3c0ad3255029c1d0f2f4a9ba8456b65f100707b1acec5ad428edf3ce1","header_status":"handled","input_sha256":"28af7cda2582483d0e8ce935a77b2a6d5dde6e65344e75bdf85f2f933747a721","kind":"mutation-receipt","operation":"09ebd649788d89a328e0597736b3bc707a2c7f3826ec67ca49a0cc03842ab5a5","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-74"],"target":"f-20261222-74","v":1} -->
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A linked account collection keeps pointing at the old Library folder after that folder is replaced and registered again
+
+* **ID:** f-20261222-75 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** 8705dbdd-cffc-4beb-abfd-8db089b46d0b
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, while fixing f-20261222-02 and f-20261222-03. Source trace only, not reproduced in the running app.
+* **Spotted outside diff:** yes
+* **Where:** `src-tauri/src/db/linked_collections.rs` (`plan_listed_records`: every match requires `record.workspace == *workspace`; `list_linked_collections_core`), `src-tauri/src/infra/path_authority/mod.rs` (`get_or_create_root`), `src-tauri/src/infra/path_authority/dialogs.rs` (`promote_dialog`)
+* **Defect:** a collection record stores the handle of the Library folder it was made in. A folder restored from a backup gets a new handle, through the default-folder button since d-20260912-01 and through the folder picker since f-20261222-03. The files inherit their storage keys, but no record is matched in the new workspace because the workspace handle is compared first.
+* **Failure scenario:** a Library with a synced Lichess account file, the folder is replaced by a backup copy and chosen again: the account file is listed as an ordinary file, and the next sync does not recognise it as the account's collection.
+* **Fix direction:** carry the records over in the first complete listing of the new root when a listed file carries a record's storage key and the record's own workspace no longer resolves.
+* **Open question:** which proof is enough to move a record to another workspace handle, so that a copied Library folder opened beside the original does not take the original's collections?
+* **Proof:** a native test: linked record, replace the folder with a copy, register it again, list; expect the same collection id on the file. Control: the original folder still resolves and keeps its record.
+* **Related:** f-20261204-03 (the same loss for one renamed file), f-20261222-02, f-20261222-03.
+
+### The message for a replaced folder says "Choose another" although choosing the same folder again now works
+
+* **ID:** f-20261222-76 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 8705dbdd-cffc-4beb-abfd-8db089b46d0b
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, while fixing f-20261222-03
+* **Spotted outside diff:** yes
+* **Where:** `src/translation/*.json`: `Files.LoadFailed.Changed`, `Databases.LoadError.Changed`, `Engines.LoadError.Changed`, `Puzzle.LoadError.Changed`
+* **Defect:** d-20261003-23 worded these sentences around a picker that refused the same replaced path. Since f-20261222-03 the picker accepts it, so the sentence sends the player away from the folder that holds their files.
+* **Failure scenario:** the Library folder is restored from a backup; the page says "This collection changed. Choose another." The player picks or creates a different folder although choosing the same one again brings everything back.
+* **Fix direction:** "This collection was replaced. Choose it again or choose another." and the same for the other three keys, in every language. The sentences for a missing, unreadable or too large folder stay.
+* **Proof:** the catalogue checks and the listing-failure component tests.
