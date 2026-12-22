@@ -36334,7 +36334,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Library search does not show a match that lies in a closed folder
 
-* **ID:** f-20261222-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-25 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/files/DirectoryTree.tsx:105`, `:173`; counterpart `src/components/library/databaseTree.ts:98`
@@ -36342,6 +36342,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** `Openings/Najdorf.pgn` exists and Openings is closed. Searching "najdorf" lists only "Openings", with no hint why.
 * **Fix direction:** while a search or type filter is active, show folders with matching content open without changing the stored open folders. Toggling such a folder must not change the stored state or clear a selection. Share one helper with the database tree if it stays simple.
 * **Proof:** DirectoryTree test: closed folder, search "child" shows Folder and Child; clearing the search shows the folder closed and `expandedDirectoriesAtom` unchanged. The test that steps through today's closed start changes.
+* **Closed:** 2026-12-23, commit `b33d6472c` (hash before the push rebase; same commit as f-20261222-24). While a search or type filter is active, a folder with matching content is shown open and `expandedDirectoriesAtom` is not written. Activating such a folder selects it; it stays selected when the search is cleared, also if it is then shown closed. Database folders held open by the filter no longer toggle their stored state unseen. No helper is shared with `databaseTreeRows`: the two flatten different data, and the common part is one condition. Proof: DirectoryTree tests (red without the fix), e2e "mixed Library retains hierarchy".
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"72fb26d75b18edab45dbc8960c140f8aeb1c52ab2b368c6869ba67368f0d9f16","header_sha256":"1d7245e1200a21868234687994ba80eff54473cb557f77affe2575f4a744316c","header_status":"handled","input_sha256":"2bfe1adea66335da60d3440a0044672cbeae4ad539276cc34581bf5001f11d5d","kind":"mutation-receipt","operation":"0374b19fe3efae1780391f38af23ce7838ef42277a559acbd7432ea1657f8114","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-25"],"target":"f-20261222-25","v":1} -->
 
 ---
 
