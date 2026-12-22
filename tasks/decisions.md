@@ -22350,3 +22350,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The source's bytes are checked by the write's own snapshot and stamp, and another source by its handle and `source_epoch`, so the identity guarded nothing else. Test `a_listing_during_the_next_save_does_not_refuse_it` was refused as `StaleGame` with the field and passes without it. Reversal path: put `identity` back into `SourceBinding`; return `GateRecovery` instead of the children in `conflict`.
 * **Decided by:** Felix approved keeping the board visible when a save is refused ("Do everything as you recommend"); Claude Code (Opus 5.6) chose the technical shape, 2026-12-22 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"b36c462ce3a2cc50eeef6c54cad4af6b2502a6d66e0abf4442b7f00e13c9b390","input_sha256":"d0c0857317177bcf300bc6a4237e78ed3f47cb345cd9d313968a0fcb00c465aa","kind":"mutation-receipt","operation":"569e5fa202b4aa50ccd6fc1d85b36350fa1eb100e1a8871830610327ea5de684","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-12"],"target":"decisions-ledger","v":1} -->
+
+### d-20261222-13 — Does the recovery bar above a conflicted board get a higher largest-lazy ceiling?
+
+* **Question:** Keeping the board in a conflict (d-20261222-12) builds to 812,470 B largest lazy against the ceiling of 812,000 B of d-20261222-09. Is the growth the feature's own, and what is the new ceiling?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Largest lazy 813,000 B. Entry stays 767,000 B and the total 5,250,000 B. Base `4f807c76a`, built in a detached worktree: 766,913 B Entry, 811,764 B largest lazy, 5,247,807 B total; candidate: 766,927 B, 812,470 B, 5,248,490 B (gzip, `pnpm build-vite`, production `buildBundleReport`, same installed dependencies). Deltas: +14 B, +706 B, +683 B.
+* **Rejected:** Trimming 470 B out of unrelated board code to stay below the old ceiling: the base already stood 236 B under it, so the next change would meet it again.
+* **Reason:** No library and no string was added; the database gate's own panel went into the shared one. Reversal path: restore the ceiling together with the full-tab recovery panel.
+* **Decided by:** Claude Code (Opus 5.6), technical decision, 2026-12-22 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4d64fbdaa0211b6a3ce60cd2d9d1d24079d7b301eb626588fc99ed4bd5c643ae","input_sha256":"872804a52d97cb2ec554270244f9393f59d9ed2d5dc4371eca0919150c83f502","kind":"mutation-receipt","operation":"02ea9cd80b6e8296728037c43244b27dfd7843b6c1c591b0d21be42da42435e7","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-13"],"target":"decisions-ledger","v":1} -->
