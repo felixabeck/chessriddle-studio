@@ -36016,3 +36016,22 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Benefit:** a later feature cannot register a path without a dialog or a verified identity by accident.
 * **Fix direction:** gate all three with `#[cfg(test)]`; the roughly 90 test calls stay as they are. `get_or_create_persistent_file_inner` is live and stays. This supersedes the part of d-20260905-08 that kept them public for callers that no longer exist.
 * **Proof:** a release-configuration check on Linux, Windows and macOS builds after gating.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Creating, renaming or trashing files fails on volumes without exclusive rename (Linux NFS, sshfs, ntfs-3g; macOS SMB, FAT, NFS)
+
+* **ID:** f-20261222-11 · **Status:** open · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/fs.rs:2311`, `:2627`, `:6234`, `:6319`
+* **Root cause shared by this Root:** the file layer treats a feature some volumes do not have (exclusive rename, full sync, real entry inode numbers) as guaranteed and reports its absence as an ordinary failure.
+* **Defect:** publishing onto a free name and every move use a no-replace rename without a fallback. The drivers named in the title reject the flag with EINVAL or ENOTSUP (read in kernel v6.12, sshfs, ntfs-3g and Apple's published sources).
+* **Failure scenario:** the Library or an export folder is on an NFS or sshfs mount, or on a NAS over SMB on a Mac: New file, export to a new name, rename and Move to trash fail. On the Linux volumes, saving over an existing file still works. No data is lost.
+* **Fix direction:** one shared helper for all four sites: flagged rename first, fallback only on EINVAL, ENOTSUP/EOPNOTSUPP and ENOSYS. Hard link plus unlink cannot be the only fallback because FAT has no hard links; otherwise a no-follow absence check and a plain rename.
+* **Open question:** is the small overwrite race of the last fallback acceptable on these volumes, as d-20261025-01 accepted for Windows, or must some operations refuse?
+* **Check in the same run:** on an SMB share opened through GNOME Files every atomic write probably fails, because a refused `fchmod` is fatal (`src-tauri/src/infra/fs.rs:2292`). Read in gvfs source only.
+* **Proof:** inject EINVAL and ENOTSUP at the flagged rename and drive create, rename, trash and staged install: all fail today. An existing target must still be refused. Then one create, rename and trash on a mounted FAT image on the macOS runner.
+* **Related:** f-20261005-02 and d-20261025-01 (same class, Windows only).
