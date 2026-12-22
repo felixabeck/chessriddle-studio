@@ -18,7 +18,7 @@ builds run in release.yml. ChessRiddle Studio does not use a push lock.
 (§4) on the unchanged verified tree (code push, any single build-tier `tasks/build-ledger.md`
 records follow-up push; then, on interactive and build `$push`, skip CI wait and install when the
 published range is records-only, otherwise CI wait on every `Test` job of the pushed HEAD, and
-install on `master` after green; drain `$push` always waits). Review (§3), repairs and relevant
+install on `master` after green; drain `$push` always waits, unless `DRAIN_CI_OVERLAP=1`, §4). Review (§3), repairs and relevant
 `verify-ui` browser verification run on the staged diff before each commit, through
 `.claude/skills/git/SKILL.md`, never at push. A gate repair is
 staged, reviewed under §3, committed, and followed by the required push-gate rerun before push.
@@ -413,7 +413,16 @@ pnpm ci:remote:check
   cancel the GitHub `Test` run, end `push` with `install not applicable — records-only range, CI wait skipped`,
   and in a `build` run then release the run lock (`bash ~/.claude/scripts/build-run-lock.sh release`)
   and remove the owned worktree (`kit worktree remove <path>`). Drain `$push` (`drain-status` 0)
-  keeps the wait below. Any other path in the range keeps wait and install.
+  keeps the wait below. Any other path in the range keeps wait and install. The next rule overrides both.
+- **Drain that overlaps CI** (agent-kit d-20261222-03): when `[ "${DRAIN_CI_OVERLAP:-}" = 1 ]`, the drain
+  judges `Test` and installs once before it ends. This `$push` is complete when `HEAD` equals `@{u}`:
+  do not wait for `Test`, do not run the installer, end `push` with `install deferred to the drain`,
+  and report the pushed SHA. This holds for every range, also in a repair of a red `Test` run. Without
+  the variable, continue below.
+  A session that **repairs a red `Test` run** checks the two rerun exceptions below first. When the
+  cited run meets one, rerun it as described and wait for that run with
+  `timeout 7500 gh run watch <run-id> --exit-status --interval 60`, because `HEAD` may be a later
+  commit. Close the finding without a code change once the run is green.
 - Wait on **every `Test` job** of the pushed HEAD (`<new>`, which is the records SHA
   when the build-ledger row was pushed; its `Test` run tests the code commit too) and gate on each
   job's `conclusion`, never on the run having started (the `rust-macos-test` job takes up to about
