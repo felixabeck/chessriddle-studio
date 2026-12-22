@@ -36330,3 +36330,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** remove the five from both lists. `img-src` is a separate question and was not fully checked.
 * **Proof:** `src/platform/http.test.ts`: `remoteHttp` refuses lichess.org, plus an assertion on the configuration. Then `pnpm verify:app` for ChessDB, explorer, tablebase and accounts; the e2e suite applies no such policy.
 * **Related:** f-20260919-01 removed another address for the same reason.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Problems with the engine or puzzle folder show raw English text instead of the translated explanation
+
+* **ID:** f-20261222-31 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/mod.rs:5487`, `:5566`; `src-tauri/src/workspace_commands.rs:763`, `:1491`; `src-tauri/src/puzzle.rs:424`; `src-tauri/src/infra/path_authority/databases.rs:164`
+* **Defect:** only databases label folder failures in four places, so the translated sentences that exist for engines and puzzles since d-20261004-40 are not shown there.
+* **Failure scenario:** a custom engine folder was replaced at the same path and is picked again in Settings: "Conflict: engine root changed; select it again" appears in English in every language, although picking it again is always refused. The other three places show "I/O failure" and are very rare.
+* **Fix direction:** label in the shared code for database, engine and puzzle folders; check endgame tables and voice separately. Fix together with f-20261222-03, which removes the refusal. In the same change, share the source check that exists twice in `src-tauri/src/infra/path_authority/folder_switch.rs` (`:2270`, `:2324`) and the root lookup (`:2164`, `:2390`). Do not build a trait over the three command sets; the per-kind commands and their scans must stay.
+* **Proof:** the tests at `src-tauri/src/infra/path_authority/tests.rs:8830` and `:8851` also require `root_failure() == Some(Changed)`; `root_failure_default_database_non_directory_is_unusable` also runs for engines and puzzles. Both fail today.
