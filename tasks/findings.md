@@ -36698,7 +36698,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### FIDE IDs go wrong when a player is renamed in a PGN file and get lost when a database game is saved elsewhere
 
-* **ID:** f-20261222-51 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-51 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** renaming: `src-tauri/src/db/coach_game_details.rs:447-530`, `src-tauri/src/pgn.rs:5038-5050`, `src/components/common/GameInfo.tsx`, `src/components/boards/gameNames.ts:83`, `src/components/panels/scoresheet/ScoresheetPhotoPanel.tsx:243`, `src/utils/chess.ts:302`, `:1048`; saving: `src-tauri/src/db/models.rs:188-240`, `src/utils/databaseGameTree.ts:32-52`, `src/utils/tabs.ts:1285-1460`; the rule for rows: `src-tauri/src/db/mod.rs:2842-2869`
@@ -36707,6 +36707,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** native: remove the side's ID when its name changes to another one. Renderer: keep the ID together with the name it was read with and write it only while the side still has that name; not per key press or on blur, because Ctrl+S saves without one. Then add both IDs to `NormalizedGame`. This order matters: carrying IDs first would let an old ID win over `kept_fide_id` after a rename.
 * **Proof:** a details change on a file game with `[WhiteFideId]` and another White name still contains the tag today. `databaseGameToTree` of a row with IDs lacks them today. Controls: `a_side_keeps_its_fide_id_only_while_it_names_the_same_player`; changing only the event keeps the tag; rename and save to the own row clears the ID.
 * **Prior art:** d-20261218-05, d-20261218-21, d-20261208-17; none covers renaming or tabs.
+* **Fixed (2026-12-22, drain session 3f21a014, joiner of f-20261222-63):** native: renaming a side of a file game (`set_game_names` and the Coach's details change) removes that side's FIDE ID tag when the new name differs. Renderer: `headers.fide_names` records the name each ID was read with, and `headersToPGN` writes an ID only while the side has that name, so key presses in between do no harm. `NormalizedGame` carries both IDs, and a game opened from a database writes them wherever it is saved. Commit `fix(games): keep a FIDE ID with the player it belongs to`.
+* **Proof:** `a_renamed_side_of_a_file_game_loses_the_former_players_fide_id`, `renaming_a_side_drops_its_fide_id_only_for_another_player`, and the renderer tests in `databaseGameTree.test.ts` and `chess.test.ts`. Changing only the event keeps the tags.
+* **Known limit:** a tab saved by an older version has no `fide_names` and writes its IDs as before until it is opened again.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"aa4222ff6fce88ef97ed3b10ac1f3e361eaee7df300f3a1adc9a96ed76901461","header_sha256":"a638618e21b41aca0d23d9d757a615470e1abccbf5789baef758c7b45cf134cf","header_status":"handled","input_sha256":"99f28f737247524425cf2fe5532252245ac000abde07dbac84af7bc2539e4bd9","kind":"mutation-receipt","operation":"dc567ef4cebcbd91f20f666de2898508f53ea0793964cb4e76a1846b923d094c","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-51"],"target":"f-20261222-51","v":1} -->
 
 ---
 
