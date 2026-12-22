@@ -8805,11 +8805,6 @@ fn puzzle_root_is_not_backfilled_and_reuses_its_id_after_reload() {
     );
 }
 
-/// Replaces a registered root with a different directory of the same name,
-/// so the reuse lookup still matches while the stored identity no longer
-/// does. The noun in the message is asserted per root type: one shared noun
-/// across the three methods would tell the renderer to re-select the wrong
-/// root.
 #[test]
 fn windows_resource_leaf_sealing_uses_the_shared_operation_policy() {
     assert!(
