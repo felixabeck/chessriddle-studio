@@ -22224,3 +22224,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Supersedes the Entry and total ceilings of the decision before it. The growth is the voice input Felix approved on 2026-12-21, most of it text in lazily loaded catalogues and Guide chunks. Reversal path: restore the earlier ceilings once a smaller production build fits them.
 * **Decided by:** Claude Code (Opus 5.6), build run coach-voice, full auto (2026-12-21) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f58ab371ae36a8f57908867769f8896e6920269b01265e93c54625600c916765","input_sha256":"c25c460afdf718e42b22ea55991ada9510d947de8f816301a6bc3688f3dbda0d","kind":"mutation-receipt","operation":"902942edae23741b4102a375be76835cff3384f09981860290db19980eb8806e","options":{"section":null},"request_id_sha256":null,"results":["d-20261221-30"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-22 — recorded through the decisions lock
+
+### d-20261222-01 — How does the Coach's voice reach 300 % speed when the speech program refuses more than 200 %?
+
+* **Question:** Felix wants the Coach's voice up to 300 %. The released speech helper 1.0.0 refuses a speed over 2.0, and the voices follow their speed only loosely: asked for 2.0, a sentence came out 1.56 times as fast (LJ Speech, 9.38 s to 6.00 s, 2026-12-22). Where does the speed come from?
+* **Governs:** src-tauri/src/speech/tempo.rs, src-tauri/src/speech/mod.rs
+* **Chosen:** Above 1.0 the voice speaks at its own rate and Studio shortens the samples at the same pitch (WSOLA, 30 ms windows, 12 ms search, no new dependency), so every speed is what it says; about 15 ms per sentence. At 1.0 and below the helper's own speed stays. A new speed restarts the sentence being spoken.
+* **Rejected:** A helper release that accepts 3.0: every user would download it again, and the voices would still miss the speed. Playing the audio faster (rodio's speed): the pitch rises. A time-stretching crate: one more dependency for 60 lines.
+* **Reason:** Exact speeds on every system without a new download. Reversal path: send the chosen speed to the helper again in `HelperSynthesizer` and delete `tempo.rs`.
+* **Decided by:** Claude Code (Opus 5.6), direct route coach-reading-bar, full auto (2026-12-22) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"da2aa1b1405fff708132b3f724a1f8fcbb91c9259d007a4c376dc668da3a828f","input_sha256":"c4a1322c13a2c7816afce1a0db18ed7f48f72f1ee947542ce5311ccc5893def8","kind":"mutation-receipt","operation":"e86b1a2ae4b8cfe992cdd7b5a7f7474e25daf9a5a2f2dc7edbe7d330e9256f4d","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-01"],"target":"decisions-ledger","v":1} -->
