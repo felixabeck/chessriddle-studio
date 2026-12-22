@@ -35873,3 +35873,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Open question:** how does "Versions of removed files" recognise a file deleted outside Studio once its entry is retained, given that `overview_blocking` treats any entry with the key as live?
 * **Proof:** a native test: list, capture a version, reopen the authority, reconcile with all families trusted and no retained id, list again; expect the same storage key and nothing reported as removed. The same for a database with `database_enabled` still true. Fails today.
 * **Related:** d-20261201-07, d-20261201-08 (stable key, renames; neither covers the startup purge). Histories already cut off need a path or identity in the bucket index and are a separate step.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Restoring a replaced default folder detaches the practice progress and version history of every file in it
+
+* **ID:** f-20261222-02 · **Status:** open · **Area:** native-fs · **Root:** storage-key-dies-with-registry-entry · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/mod.rs:5516` (recovery branch of `get_or_create_root`), `:5657` (`complete_workspace_prune_candidate`); `src-tauri/src/infra/path_authority/listing.rs:279` (`listing_candidate`)
+* **Defect:** when the default root exists under a new identity, recovery removes every descendant entry in the same commit. The next listing hands an old practice key to a fresh entry only while the old entry is still registered, so after the prune there is no donor. Same cause as the startup purge under this Root: the storage key dies with its registry entry.
+* **Failure scenario:** restore the default Library folder from a backup, or copy home and app data to a new computer, then use the default-folder button in Settings. The files are listed, but practice progress below the folder is unreachable with no way in the app to reattach it, and versions appear under "Versions of removed files". The data stays on disk.
+* **Fix direction:** keep `PgnFile`, `PgnWorkspace`, `DatabaseFile` and `DatabaseFolder` descendants as unavailable and let the next complete listing inherit and retire them. Still filter pending and provisional records. Check that startup reconciliation cannot remove the donors before that listing.
+* **Proof:** practised PGN in the default root, replace the whole directory with a copy, recover, list; expect the old storage key and deck. Control: a file absent from the new directory is retired. `app_owned_database_root_recovery_prunes_stale_descendants` pins today's prune and changes on purpose.
+* **Decision to supersede:** the descendant part of d-20260912-01, an agent decision that predates key inheritance (d-20261115-01, which names backup restore as a case decks must survive).
