@@ -43,6 +43,7 @@ pub(crate) const MAX_DATABASE_VERSIONS: usize = 5;
 pub(crate) const PGN_BUDGET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub(crate) const DATABASE_BUDGET_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const PRACTICE_DIR_SUFFIX: &str = "-practice";
+const SQLITE_SIDECAR_SUFFIXES: [&str; 3] = ["-wal", "-shm", "-journal"];
 const TEMP_PREFIX: &str = ".tmp-";
 const STAGING_PREFIX: &str = ".restore-";
 const STAGED_PAYLOAD: &str = "payload";
@@ -182,6 +183,9 @@ fn is_bucket_leaf(name: &OsStr) -> bool {
         .is_some_and(|name| name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// 16 hex digits of time, a dash and 8 random hex digits.
+const VERSION_ID_LEN: usize = 25;
+
 /// Version ids are generated here and validated on every renderer-supplied use, so an id can
 /// never name anything but a payload leaf of this store.
 pub(crate) fn is_valid_version_id(id: &str) -> bool {
@@ -205,6 +209,25 @@ fn payload_leaf(id: &str, kind: VersionKind) -> OsString {
 
 fn practice_leaf(id: &str) -> OsString {
     OsString::from(format!("{id}{PRACTICE_DIR_SUFFIX}"))
+}
+
+/// The version id a payload, SQLite side file or practice copy in a bucket belongs to; `None` for
+/// every other name.
+fn version_id_of_leaf(name: &OsStr) -> Option<&str> {
+    let name = name.to_str()?;
+    let (id, rest) = name.split_at_checked(VERSION_ID_LEN)?;
+    if !is_valid_version_id(id) {
+        return None;
+    }
+    let is_payload = |kind: VersionKind| {
+        rest.strip_prefix('.')
+            .and_then(|rest| rest.strip_prefix(kind.extension()))
+            .is_some_and(|suffix| suffix.is_empty() || SQLITE_SIDECAR_SUFFIXES.contains(&suffix))
+    };
+    let is_version_data = rest == PRACTICE_DIR_SUFFIX
+        || is_payload(VersionKind::Pgn)
+        || is_payload(VersionKind::Database);
+    is_version_data.then_some(id)
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(
@@ -288,30 +311,106 @@ fn payload_size(directory: &AuthorizedDir, leaf: &OsStr) -> Result<u64, Error> {
 }
 
 impl VersionStore {
+    /// Opens the store and removes what a crash left behind: restore staging directories,
+    /// temporary copies in the buckets, and version data a usable index does not name. Runs once
+    /// at startup, before any capture or restore can start, so none of it is still in use.
     pub(crate) fn open(root: AuthorizedDir) -> Self {
         let store = Self::with_clock(root, Arc::new(system_clock));
         store.sweep_staging();
+        store.sweep_buckets();
         store
     }
 
-    /// Removes restore staging directories a crash left behind. Runs once at startup, before
-    /// any restore can stage.
+    /// Removes restore staging directories a crash left behind.
     fn sweep_staging(&self) {
-        let entries = match self.root.entries(&mut |name| {
+        Self::sweep_entries(&self.root, &mut |name| {
             name.to_str()
                 .is_some_and(|name| name.starts_with(STAGING_PREFIX))
-        }) {
+        });
+    }
+
+    /// Removes what a crash during a capture, a retention or an eviction left in the buckets:
+    /// temporary copies, and version data the index does not name. Without a readable index of
+    /// this store version nothing says which data is still wanted, so only temporary copies go.
+    fn sweep_buckets(&self) {
+        let leaves = match self.bucket_leaves() {
+            Ok(leaves) => leaves,
+            Err(error) => {
+                log::warn!("version history buckets could not be listed: {error}");
+                return;
+            }
+        };
+        for leaf in leaves {
+            let bucket = match self.root.ensure_child(&leaf) {
+                Ok(bucket) => bucket,
+                Err(error) => {
+                    log::warn!(
+                        "version history bucket {} could not be opened: {}",
+                        leaf.to_string_lossy(),
+                        error.diagnostic()
+                    );
+                    continue;
+                }
+            };
+            let ids_in_usable_index: Option<BTreeSet<String>> = match self.read_index_at(&leaf) {
+                Ok(index) => index.map(|(_, index)| {
+                    index
+                        .versions
+                        .into_iter()
+                        .map(|version| version.id)
+                        .collect()
+                }),
+                Err(error) => {
+                    log::warn!(
+                        "version history sweep skipped the unreadable index of {}: {}",
+                        leaf.to_string_lossy(),
+                        error.diagnostic()
+                    );
+                    None
+                }
+            };
+            Self::sweep_entries(&bucket, &mut |name| {
+                name.to_str()
+                    .is_some_and(|name| name.starts_with(TEMP_PREFIX))
+                    || ids_in_usable_index.as_ref().is_some_and(|indexed| {
+                        version_id_of_leaf(name).is_some_and(|id| !indexed.contains(id))
+                    })
+            });
+        }
+    }
+
+    /// Removes the files and directories of `directory` whose name `is_leftover` accepts. A
+    /// failure is logged and the rest still goes.
+    fn sweep_entries(directory: &AuthorizedDir, is_leftover: &mut dyn FnMut(&OsStr) -> bool) {
+        let place = directory
+            .path()
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let entries = match directory.entries(is_leftover) {
             Ok(entries) => entries,
             Err(error) => {
-                log::warn!("version history staging could not be listed: {error}");
+                log::warn!(
+                    "version history leftovers could not be listed in {}: {}",
+                    place,
+                    error.diagnostic()
+                );
                 return;
             }
         };
         for entry in entries {
-            if entry.kind == DirectoryEntryKind::Directory {
-                if let Err(error) = remove_dir_if_present(&self.root, &entry.name) {
-                    log::warn!("version history staging could not be removed: {error}");
-                }
+            let is_dir = match entry.kind {
+                DirectoryEntryKind::Directory => true,
+                DirectoryEntryKind::RegularFile => false,
+                DirectoryEntryKind::Other => continue,
+            };
+            if let Err(error) = remove_entry_if_present(directory, &entry.name, is_dir) {
+                log::warn!(
+                    "version history leftover {} could not be removed from {}: {}",
+                    entry.name.to_string_lossy(),
+                    place,
+                    error.diagnostic()
+                );
             }
         }
     }
@@ -565,7 +664,7 @@ impl VersionStore {
             log::warn!("version payload could not be removed: {error}");
         }
         if kind == VersionKind::Database {
-            for suffix in ["-wal", "-shm", "-journal"] {
+            for suffix in SQLITE_SIDECAR_SUFFIXES {
                 let mut sidecar = payload.clone();
                 sidecar.push(suffix);
                 let _ = remove_entry_if_present(bucket, &sidecar, false);
@@ -1419,6 +1518,132 @@ mod tests {
         assert!(store.list("f").unwrap().is_empty());
         let bucket = store.existing_bucket("f").unwrap().unwrap();
         assert!(bucket.entries(&mut |_| true).unwrap().is_empty());
+    }
+
+    /// Every entry of the bucket for `key`, sorted.
+    fn bucket_entries(store: &VersionStore, key: &str) -> Vec<String> {
+        let bucket = store.existing_bucket(key).unwrap().unwrap();
+        let mut names: Vec<String> = bucket
+            .entries(&mut |_| true)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name.to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// One indexed version of `key` with a practice copy and a SQLite side file, beside the
+    /// temporary and unindexed data an interrupted capture leaves. Returns the entries that
+    /// belong to the indexed version, then the unindexed ones.
+    fn bucket_with_crash_leftovers(store: &VersionStore, key: &str) -> (Vec<String>, Vec<String>) {
+        let version = store
+            .capture(
+                key,
+                VersionKind::Database,
+                "x.db3",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                bytes_writer(b"kept", 1),
+            )
+            .unwrap()
+            .unwrap();
+        let bucket = store.root.path().join(bucket_leaf(key));
+        let orphan = new_version_id(5);
+        let version_data = |id: &str| {
+            vec![
+                format!("{id}{PRACTICE_DIR_SUFFIX}"),
+                format!("{id}.db3"),
+                format!("{id}.db3-wal"),
+            ]
+        };
+        let kept = version_data(&version.id);
+        let mut unindexed = version_data(&orphan);
+        unindexed.push(format!("{orphan}.pgn"));
+        let temporary: Vec<String> = version_data(&orphan)
+            .into_iter()
+            .map(|name| format!("{TEMP_PREFIX}{name}"))
+            .collect();
+        for name in kept.iter().chain(&unindexed).chain(&temporary) {
+            let path = bucket.join(name);
+            if name.ends_with(PRACTICE_DIR_SUFFIX) {
+                std::fs::create_dir(&path).unwrap();
+                std::fs::write(path.join("deck.json"), b"{}").unwrap();
+            } else if !path.exists() {
+                std::fs::write(&path, b"partial").unwrap();
+            }
+        }
+        std::fs::write(bucket.join("notes.txt"), b"not ours").unwrap();
+        (kept, unindexed)
+    }
+
+    fn sorted(names: impl IntoIterator<Item = String>) -> Vec<String> {
+        let mut names: Vec<String> = names.into_iter().collect();
+        names.sort();
+        names
+    }
+
+    fn reopen(temp: &tempfile::TempDir) -> VersionStore {
+        VersionStore::open(
+            ensure_app_owned_default_dir(
+                &AppDataDir::for_test(temp.path()),
+                AppOwnedDefaultRoot::VersionHistory,
+            )
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn reopening_removes_what_an_interrupted_capture_left() {
+        let (temp, store, _clock) = store_with_clock();
+        let (kept, _) = bucket_with_crash_leftovers(&store, "db");
+        let id = store.list("db").unwrap()[0].id.clone();
+        drop(store);
+
+        let store = reopen(&temp);
+
+        let others = [INDEX_FILE_NAME.to_owned(), "notes.txt".to_owned()];
+        assert_eq!(
+            bucket_entries(&store, "db"),
+            sorted(kept.into_iter().chain(others))
+        );
+        assert_eq!(read_payload(&store, "db", &id), b"kept");
+    }
+
+    #[test]
+    fn reopening_without_a_usable_index_removes_only_temporary_copies() {
+        for index in [
+            Some(&b"{broken"[..]),
+            Some(
+                &br#"{"version":2,"key":"db","kind":"database","displayName":"x","versions":[]}"#[..],
+            ),
+            None,
+        ] {
+            let (temp, store, _clock) = store_with_clock();
+            let (kept, unindexed) = bucket_with_crash_leftovers(&store, "db");
+            let index_path = store
+                .root
+                .path()
+                .join(bucket_leaf("db"))
+                .join(INDEX_FILE_NAME);
+            match index {
+                Some(bytes) => std::fs::write(&index_path, bytes).unwrap(),
+                None => std::fs::remove_file(&index_path).unwrap(),
+            }
+            drop(store);
+
+            let store = reopen(&temp);
+
+            let others = index
+                .map(|_| INDEX_FILE_NAME.to_owned())
+                .into_iter()
+                .chain(["notes.txt".to_owned()]);
+            assert_eq!(
+                bucket_entries(&store, "db"),
+                sorted(kept.into_iter().chain(unindexed).chain(others))
+            );
+        }
     }
 
     #[test]
