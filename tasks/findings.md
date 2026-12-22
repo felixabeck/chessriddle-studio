@@ -36101,3 +36101,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Benefit:** the most intricate code of the installer no longer has to be read and kept passing on three platforms, and tests stop asserting behaviour users never get.
 * **Fix direction:** remove the policy, the replacement branches and the path-based test entry points, and regenerate the bindings. Move the link, depth, flush and source-swap tests to `create_in` plus `install_staging_dir_at`. `remove_tree_at` and `remove_windows_tree_at` stay. Record a decision superseding d-20260918-10 and citing d-20261108-06, which already rejects replacing a non-empty foreign folder.
 * **Proof:** checks pass on Linux, macOS and Windows with and without tests; no hit for `rollback_backup`, `cleanup_displaced`, `INSTALL_BACKUP_PREFIX` or EXCHANGE; installing onto an existing folder still returns `Conflict` and leaves it untouched.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### An interrupted folder move locks out Databases, Engines or Puzzles for good when the other drive is gone
+
+* **ID:** f-20261222-16 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:1874` (recovery), `:1747`, `:1387`, `:2079`, `:2255`, `:2310`; gates in `src-tauri/src/infra/path_authority/databases.rs:5`, `src-tauri/src/infra/path_authority/engine_attachments.rs:54`
+* **Defect:** while the move journal exists, the kind is blocked and choosing or restoring a folder is refused. Only startup recovery removes the journal, and before the commit it needs both folders. When copying to another drive the originals are untouched until the commit, so the active folder is complete, yet it stays blocked.
+* **Failure scenario:** move the Databases folder to a USB stick, quit during the copy, unplug the stick: the Databases page lists nothing on every start, offers no action and promises that the next start will finish the move. It ends only when the same folder with the same identity is back, or the journal is deleted by hand. Also blocked after the commit: an old folder whose files cannot be deleted (Unix). Engines already registered keep working.
+* **Fix direction:** for a copy, try to settle once at startup, then log, drop the journal and serve the active folder. Do not keep the journal as background cleanup: after another switch, recovery could delete the wrong copies. Keep blocking a half-done rename and an unreadable journal. Also check that the old folder is writable before copying, and journal each rebound sidecar directly after its replacement.
+* **Open question:** what does the user see about leftover copies in the unreachable folder, which later cause a name collision if they move there again?
+* **Proof:** in `folder_switch_tests.rs`, a copy journal in stage Transferring with the target deleted: after recovery nothing is unresolved and `active_database_root()` works. Fails today. `post_commit_cleanup_failure_returns_interrupted_move_status` changes with the fix.
