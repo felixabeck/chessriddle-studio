@@ -36001,3 +36001,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** in `VersionStore::open`, remove `.tmp-*` leaves in every bucket, including SQLite side files, and unindexed payload and practice leaves only where the index was read successfully.
 * **Proof:** a bucket with one real version, a `.tmp-<id>.db3`, a `.tmp-<id>-practice/` and an unindexed payload: after reopening only the indexed version remains. With a damaged index only `.tmp-*` goes.
 * **Related:** f-20261004-12 fixed the same class for engine images.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Two ways to register a file path without a dialog are compiled into the app although only tests call them
+
+* **ID:** f-20261222-10 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/mod.rs:4975` (`migrate_legacy_os_path`), `:5072` (`migrate_legacy_os_path_inner`), `:5110` (`get_or_create_persistent_file`)
+* **Defect:** they register any path with operations chosen by the caller. No production code calls them on any platform, but only a comment says not to use them, and the compiler does not report unused public methods here. No safety effect today.
+* **Benefit:** a later feature cannot register a path without a dialog or a verified identity by accident.
+* **Fix direction:** gate all three with `#[cfg(test)]`; the roughly 90 test calls stay as they are. `get_or_create_persistent_file_inner` is live and stays. This supersedes the part of d-20260905-08 that kept them public for callers that no longer exist.
+* **Proof:** a release-configuration check on Linux, Windows and macOS builds after gating.
