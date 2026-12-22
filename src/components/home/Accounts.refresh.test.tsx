@@ -49,7 +49,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/platform/tauri", async (original) => ({
   ...(await original<typeof import("@/platform/tauri")>()),
   tauri: mocks,
-  tauriSubscriptions: { progress: mocks.progress, completionChanged: mocks.completionChanged },
+  tauriSubscriptions: {
+    progress: mocks.progress,
+    completionChanged: mocks.completionChanged,
+    // The add-account modal listens for browser sign-in links; these tests never send one.
+    signInLink: async () => () => {},
+  },
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 vi.mock("react-i18next", () => ({
