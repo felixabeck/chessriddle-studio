@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import type { ConnectionSummary, ModelList } from "../src/bindings/generated";
 import {
@@ -270,4 +271,60 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
     await assertButtonGlyphsUnclipped(modelButton);
     await waitForTransitionsSettled(page);
     await expect(modelButton).toHaveScreenshot("coach-model-button-narrow.png");
+});
+
+test("Settings → AI offers the download of a picked Coach voice and keeps the present one until then", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const catalog = JSON.parse(readFileSync("src/catalogs/speech.json", "utf8")) as {
+        id: string;
+        sha256: string;
+    }[];
+    await mockScenario({
+        commands: {
+            ...commands,
+            verify_signed_bytes: { result: null },
+            get_progress: { result: null },
+            speech_installed: {
+                result: catalog
+                    .filter(({ id }) => id === "voice-en-us-norman")
+                    .map(({ id, sha256 }) => ({ id, sha256 })),
+            },
+        },
+    });
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: "AI", exact: true }).click();
+
+    const row = page.locator('[data-setting-id="coach-voice"]');
+    const voice = row.getByRole("textbox", { name: "Coach voice: English" });
+    await expect(voice).toHaveValue("Norman, male");
+    await voice.click();
+    await page.getByRole("option", { name: /^Joe, male · \d+ MB$/ }).click();
+    const offer = row.getByTestId("coach-voice-offer");
+    await expect(offer).toContainText("Joe, male: this voice needs a download first");
+    await expect(voice).toHaveValue("Norman, male");
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(row).toHaveScreenshot("settings-coach-voice-offer.png");
+
+    await offer.getByRole("button", { name: "Keep Norman" }).click();
+    await expect(offer).toHaveCount(0);
+    await expect(voice).toHaveValue("Norman, male");
+    expect(await page.evaluate(() => localStorage.getItem("coach-voices"))).toBeNull();
+
+    // One line per download; the voices that are not installed show on request.
+    const downloads = page.locator('[data-setting-id="coach-voice-downloads"]');
+    await expect(downloads.getByTestId("speech-entry-row")).toHaveCount(3);
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await expect(downloads).toHaveScreenshot("settings-coach-voice-downloads.png");
+    await downloads.getByRole("button", { name: /^More voices/ }).click();
+    await expect(
+        downloads.locator('[data-speech-entry="voice-en-us-joe"]').getByRole("button"),
+    ).toHaveText("Install");
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
 });

@@ -7,7 +7,7 @@ import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import type { PersonalAnswerMessage } from "@/state/personalCoach";
 import { coachReadingAtom, coachReadingProblemAtom, readAnswer, stopReading } from "./coachReading";
 import { SpeechDownloads } from "./SpeechDownloads";
-import { languageName } from "./SpeechEntryCard";
+import { languageName } from "./SpeechEntryRow";
 
 /**
  * Reading one completed answer aloud (O8): the speaker button starts it, and stops it while it

@@ -2,7 +2,7 @@ import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { PersonalSegment } from "@/bindings";
 import type { PersonalAnswerMessage } from "@/state/personalCoach";
-import type { SpeechCatalogEntry } from "@/utils/coach/speechCatalog";
+import type { SpeechCatalogEntry, SpeechVoiceEntry } from "@/utils/coach/speechCatalog";
 
 const mocks = vi.hoisted(() => ({
     speechInstalled: vi.fn(),
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     speechPlay: vi.fn(),
     speechPlaybackControl: vi.fn(),
     getSpeechCatalog: vi.fn(),
+    installSpeechEntry: vi.fn(),
 }));
 
 vi.mock("@/platform/tauri", () => ({
@@ -29,6 +30,7 @@ vi.mock("@/i18n", async (importOriginal) => ({
 vi.mock("@/utils/coach/speechCatalog", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/utils/coach/speechCatalog")>()),
     getSpeechCatalog: mocks.getSpeechCatalog,
+    installSpeechEntry: mocks.installSpeechEntry,
 }));
 
 const { coachVoicesAtom, coachVoiceSpeedAtom, soundVolumeAtom } = await import("@/state/atoms");
@@ -37,11 +39,15 @@ const {
     applyPlaybackEvent,
     coachReadingAtom,
     coachReadingProblemAtom,
+    installOfferedVoice,
+    offerVoice,
     readAnswer,
     shouldReadAloud,
     spokenRanges,
     stopReading,
     syncReadingSpeed,
+    takeOfferedVoice,
+    voiceOfferAtom,
 } = reading;
 
 const signed = { size: 1, downloadLink: "https://example.com/a.tar.gz", signature: "sig" };
@@ -59,7 +65,7 @@ const HELPER: SpeechCatalogEntry = {
     sha256: "a".repeat(64),
     ...signed,
 };
-const GERMAN: SpeechCatalogEntry = {
+const GERMAN: SpeechVoiceEntry = {
     kind: "voice",
     id: "voice-de-thorsten",
     language: "de",
@@ -68,6 +74,12 @@ const GERMAN: SpeechCatalogEntry = {
     credit,
     sha256: "b".repeat(64),
     ...signed,
+};
+const OTHER: SpeechVoiceEntry = {
+    ...GERMAN,
+    id: "voice-de-other",
+    gender: "female",
+    sha256: "c".repeat(64),
 };
 
 function answer(segments: PersonalSegment[], id = "answer-1"): PersonalAnswerMessage {
@@ -119,20 +131,28 @@ describe("readAnswer", () => {
     });
 
     test("the voice the player chose for the language reads", async () => {
-        const other = { ...GERMAN, id: "voice-de-other", gender: "female" } as SpeechCatalogEntry;
-        mocks.getSpeechCatalog.mockResolvedValue([HELPER, GERMAN, other]);
-        mocks.speechInstalled.mockResolvedValue([HELPER, GERMAN, other]);
+        mocks.getSpeechCatalog.mockResolvedValue([HELPER, GERMAN, OTHER]);
+        mocks.speechInstalled.mockResolvedValue([HELPER, GERMAN, OTHER]);
         vi.resetModules();
         const fresh = await import("./coachReading");
-        store.set(coachVoicesAtom, { en: "voice-en", de: other.id });
+        store.set(coachVoicesAtom, { en: "voice-en", de: OTHER.id });
         await fresh.readAnswer(store, GERMAN_ANSWER, null, "en-US");
         // A module of its own reads its own atoms: the choice is read from the shared storage.
-        expect(mocks.speechPlay.mock.calls[0][0].voice.id).toBe(other.id);
+        expect(mocks.speechPlay.mock.calls[0][0].voice.id).toBe(OTHER.id);
         expect(store.get(fresh.coachReadingAtom)?.voice).toMatchObject({
             language: "de",
-            id: other.id,
-            all: [{ id: GERMAN.id }, { id: other.id }],
+            id: OTHER.id,
+            all: [{ id: GERMAN.id }, { id: OTHER.id }],
         });
+    });
+
+    test("a chosen voice that is not installed does not block the reading", async () => {
+        store.set(coachVoicesAtom, { de: OTHER.id });
+        mocks.getSpeechCatalog.mockResolvedValue([HELPER, GERMAN, OTHER]);
+        vi.resetModules();
+        const fresh = await import("./coachReading");
+        await fresh.readAnswer(store, GERMAN_ANSWER, null, "en-US");
+        expect(mocks.speechPlay.mock.calls[0][0].voice.id).toBe(GERMAN.id);
     });
 
     test("silent move sounds still read at full volume", async () => {
@@ -329,6 +349,99 @@ describe("playback events and controls", () => {
         // Nothing to stop: nothing is sent.
         stopReading(store);
         expect(mocks.speechPlaybackControl).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("a picked voice", () => {
+    const pick = (voice = OTHER) => offerVoice(store, { language: "de", voice, current: GERMAN });
+    const reads = () => mocks.speechPlay.mock.calls.map(([job]) => job.jobId);
+
+    async function reading() {
+        await readAnswer(store, GERMAN_ANSWER, null, "en-US");
+        const jobId = store.get(coachReadingAtom)!.jobId;
+        applyPlaybackEvent(store, { jobId, kind: { type: "chunkStarted", index: 0 } });
+        return jobId;
+    }
+
+    test("changes neither the voice nor the reading until it is taken, then reads the answer again", async () => {
+        const jobId = await reading();
+        pick();
+        expect(store.get(coachReadingAtom)).toMatchObject({ jobId, status: "playing" });
+        expect(store.get(coachVoicesAtom)).toEqual({});
+        expect(mocks.speechPlaybackControl).not.toHaveBeenCalled();
+
+        takeOfferedVoice(store);
+        expect(store.get(coachVoicesAtom)).toEqual({ de: OTHER.id });
+        expect(store.get(voiceOfferAtom)).toBeNull();
+        await vi.waitFor(() => expect(reads()).toHaveLength(2));
+        // Taken once only.
+        takeOfferedVoice(store);
+        expect(reads()).toHaveLength(2);
+    });
+
+    test("reads the answer again also when the old voice has finished meanwhile", async () => {
+        const jobId = await reading();
+        pick();
+        applyPlaybackEvent(store, { jobId, kind: { type: "ended", reason: "finished" } });
+        takeOfferedVoice(store);
+        await vi.waitFor(() => expect(reads()).toHaveLength(2));
+    });
+
+    test("stays silent after the player stopped the reading, and still becomes the voice", async () => {
+        await reading();
+        pick();
+        stopReading(store);
+        takeOfferedVoice(store);
+        expect(store.get(coachReadingAtom)).toBeNull();
+        expect(store.get(coachVoicesAtom)).toEqual({ de: OTHER.id });
+    });
+
+    test("reads the answer read last again, and none of another language", async () => {
+        await reading();
+        pick();
+        const next = { ...GERMAN_ANSWER, id: "answer-2" };
+        await readAnswer(store, next, null, "en-US");
+        expect(store.get(voiceOfferAtom)?.again?.message.id).toBe("answer-2");
+        offerVoice(store, { language: "en", voice: OTHER, current: GERMAN });
+        expect(store.get(voiceOfferAtom)?.again).toBeNull();
+        await readAnswer(store, next, null, "en-US");
+        expect(store.get(voiceOfferAtom)?.again).toBeNull();
+    });
+
+    test("picking the present voice drops the offer", () => {
+        pick();
+        pick(GERMAN);
+        expect(store.get(voiceOfferAtom)).toBeNull();
+    });
+
+    test("one being installed takes over once it is there, also when it is picked again meanwhile", async () => {
+        let done = () => {};
+        mocks.installSpeechEntry.mockReturnValue(new Promise<void>((resolve) => (done = resolve)));
+        pick();
+        const installed = installOfferedVoice(store);
+        expect(mocks.installSpeechEntry).toHaveBeenCalledWith(OTHER);
+        pick();
+        expect(store.get(voiceOfferAtom)).toMatchObject({ installing: true });
+        expect(store.get(coachVoicesAtom)).toEqual({});
+        done();
+        await installed;
+        expect(store.get(coachVoicesAtom)).toEqual({ de: OTHER.id });
+        expect(store.get(voiceOfferAtom)).toBeNull();
+    });
+
+    test("a failed install leaves the offer to answer; a voice picked meanwhile wins", async () => {
+        mocks.installSpeechEntry.mockRejectedValueOnce(new Error("offline"));
+        pick();
+        await expect(installOfferedVoice(store)).rejects.toThrow("offline");
+        expect(store.get(voiceOfferAtom)).toMatchObject({ installing: false });
+
+        mocks.installSpeechEntry.mockResolvedValueOnce(undefined);
+        const installed = installOfferedVoice(store);
+        const third = { ...OTHER, id: "voice-de-third" };
+        pick(third);
+        await installed;
+        expect(store.get(coachVoicesAtom)).toEqual({});
+        expect(store.get(voiceOfferAtom)?.voice.id).toBe(third.id);
     });
 });
 

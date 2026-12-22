@@ -404,6 +404,13 @@
   border-top: 1px solid var(--cf-border);
 }
 
+/* A picked voice that still needs its download, above the controls. */
+.readingOffer {
+  flex: 0 0 auto;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-top: 1px solid var(--cf-border);
+}
+
 .readingSpeed {
   width: 5.5rem;
 }

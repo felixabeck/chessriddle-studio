@@ -96,8 +96,8 @@ export function voicesOf(
 }
 
 /**
- * The voice for a language (ISO 639-1): the one the player chose, else a man's voice where there
- * is one (Felix, 2026-12-22), of the UI's region if possible. `null` when the language has no
+ * The voice for a language (ISO 639-1): the one the player chose while it is installed (in any
+ * release), so a removed one never blocks the reading; else a man's voice where there is one (Felix, 2026-12-22), of the UI's region if possible. `null` when the language has no
  * voice: no other language's voice stands in.
  */
 export function voiceFor(
@@ -105,13 +105,16 @@ export function voiceFor(
     language: string,
     uiLanguage: string,
     chosen?: string,
+    installed: readonly SpeechArtefact[] = [],
 ): SpeechVoiceEntry | null {
     const voices = voicesOf(catalog, language);
     const region = uiLanguage.split("-")[1];
     const men = voices.filter((voice) => voice.gender === "male");
     const preferred = men.length > 0 ? men : voices;
     return (
-        voices.find((voice) => voice.id === chosen) ??
+        voices.find(
+            (voice) => voice.id === chosen && installed.some(({ id }) => id === voice.id),
+        ) ??
         preferred.find((voice) => region && voice.language.endsWith(`-${region}`)) ??
         preferred[0] ??
         null

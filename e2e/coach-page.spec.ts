@@ -7660,6 +7660,7 @@ test("Personal Coach: the speaker under an answer offers the speech program and 
             // The bundled speech catalog's signature is checked natively.
             verify_signed_bytes: { result: null },
             speech_detect_language: { result: "de" },
+            get_progress: { result: null },
             personal_turn: {
                 result: {
                     type: "completed",
@@ -7684,7 +7685,7 @@ test("Personal Coach: the speaker under an answer offers the speech program and 
     const downloads = answer.getByTestId("coach-read-aloud-downloads");
     await expect(downloads).toBeVisible();
     // Nothing is installed: this system's speech program and the German voice, nothing else.
-    await expect(downloads.getByTestId("speech-entry-card")).toHaveCount(2);
+    await expect(downloads.getByTestId("speech-entry-row")).toHaveCount(2);
     expect(
         await downloads
             .locator("[data-speech-entry]")
@@ -7717,19 +7718,21 @@ test("Personal Coach: while an answer is read its sentence is marked and a bar a
         id: string;
         sha256: string;
     }[];
-    await mockScenario({
-        commands: {
-            ...personalCoachMockCommands(),
-            verify_signed_bytes: { result: null },
-            speech_detect_language: { result: "en" },
-            speech_installed: { result: catalog.map(({ id, sha256 }) => ({ id, sha256 })) },
-            speech_play: { result: null },
-            speech_playback_control: { result: true },
-            personal_turn: {
-                result: { type: "completed", text, segments: [{ type: "text", text }] },
-            },
+    const everything = catalog.map(({ id, sha256 }) => ({ id, sha256 }));
+    const installed = everything.filter(({ id }) => id !== "voice-en-us-joe");
+    const commands: NonNullable<MockScenario["commands"]> = {
+        ...personalCoachMockCommands(),
+        verify_signed_bytes: { result: null },
+        speech_detect_language: { result: "en" },
+        speech_installed: { result: installed },
+        get_progress: { result: null },
+        speech_play: { result: null },
+        speech_playback_control: { result: true },
+        personal_turn: {
+            result: { type: "completed", text, segments: [{ type: "text", text }] },
         },
-    });
+    };
+    await mockScenario({ commands });
     const calls = (command: string) =>
         page.evaluate(
             (name) =>
@@ -7781,11 +7784,68 @@ test("Personal Coach: while an answer is read its sentence is marked and a bar a
         .poll(() => calls("speech_playback_control"))
         .toEqual([{ jobId: job.jobId, control: { setSpeed: 3 } }]);
 
-    // Another voice reads the answer again, in that voice.
-    await bar.getByRole("textbox", { name: "Coach voice", exact: true }).click();
-    await page.getByRole("option", { name: "Joe, male" }).click();
+    // Another installed voice reads the answer again at once.
+    const voice = bar.getByRole("textbox", { name: "Coach voice", exact: true });
+    await voice.click();
+    await page.getByRole("option", { name: "John, male" }).click();
     await expect.poll(async () => (await calls("speech_play")).length).toBe(2);
-    expect((await calls("speech_play"))[1]).toMatchObject({
+    const again = (await calls("speech_play"))[1] as { job: { jobId: string } };
+    expect(again).toMatchObject({ job: { voice: { id: "voice-en-us-john" }, speed: 3 } });
+    await emitTauriEvent({
+        event: "speech-playback",
+        payload: { jobId: again.job.jobId, kind: { type: "chunkStarted", index: 1 } },
+    });
+
+    // One that is not installed is offered; the present one stays and reads on.
+    await voice.click();
+    const joe = page.getByRole("option", { name: /^Joe, male · \d+ MB$/ });
+    await expect(joe).toBeVisible();
+    await joe.click();
+    const offer = panel.getByTestId("coach-voice-offer");
+    await expect(offer).toContainText("Joe, male: this voice needs a download first");
+    await expect(voice).toHaveValue("John, male");
+    await expect(bar.getByRole("button", { name: "Pause reading" })).toBeEnabled();
+    expect(await calls("speech_play")).toHaveLength(2);
+    await assertNoHorizontalOverflow();
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(panel).toHaveScreenshot("coach-voice-offer.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    // Closing the Coach ends the reading, not the choice still to be made.
+    await panel.getByRole("button", { name: "Close Coach" }).click();
+    await expect(panel).toHaveCount(0);
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    await offer.getByRole("button", { name: "Keep John" }).click();
+    await expect(offer).toHaveCount(0);
+    expect(await calls("speech_play")).toHaveLength(2);
+    expect(await page.evaluate(() => localStorage.getItem("coach-voices"))).not.toContain("joe");
+
+    // After its download it reads the answer again.
+    await answer.getByRole("button", { name: "Read aloud", exact: true }).click();
+    await expect.poll(async () => (await calls("speech_play")).length).toBe(3);
+    await voice.click();
+    await joe.click();
+    await page.evaluate(
+        ([scenario, installed, everything]) =>
+            window.__E2E_TAURI__.configure({
+                commands: {
+                    ...scenario,
+                    speech_installed: { results: [installed], result: everything },
+                    prepare_download: { result: "voice-ticket" },
+                    release_download: { result: null },
+                    speech_install: { result: null },
+                },
+            }),
+        [commands, installed, everything] as const,
+    );
+    await offer.getByRole("button", { name: "Install" }).click();
+    await expect.poll(async () => (await calls("speech_play")).length).toBe(4);
+    expect((await calls("speech_play"))[3]).toMatchObject({
         job: { voice: { id: "voice-en-us-joe" }, speed: 3 },
     });
+    expect(await calls("speech_install")).toHaveLength(1);
+    await expect(offer).toHaveCount(0);
+    await expect(voice).toHaveValue("Joe, male");
 });

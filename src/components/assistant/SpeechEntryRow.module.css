@@ -1,0 +1,29 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  padding-block: 4px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--cf-border);
+}
+
+/* The size and credit follow the name on its line and move below it where that is too narrow. */
+.name {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--mantine-spacing-sm);
+  min-width: 0;
+}
+
+.action {
+  flex: none;
+}
+
+/* Room for the progress label and its cancel. */
+.action:has([data-running]) {
+  width: 9rem;
+}

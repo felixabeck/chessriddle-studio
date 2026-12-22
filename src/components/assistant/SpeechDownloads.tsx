@@ -2,9 +2,9 @@ import { Stack, Text } from "@mantine/core";
 import useSWR from "swr";
 import { tauri } from "@/platform/tauri";
 import { isInstalled, type SpeechCatalogEntry } from "@/utils/coach/speechCatalog";
-import { SpeechEntryCard } from "./SpeechEntryCard";
+import { SpeechEntryRow } from "./SpeechEntryRow";
 
-/** The installed speech downloads, shared by every card and answer. */
+/** The installed speech downloads: one list for the settings, the answers and the reading bar. */
 export function useInstalledSpeech() {
   return useSWR("speech_installed", () => tauri.speechInstalled());
 }
@@ -23,10 +23,10 @@ export function SpeechDownloads({
 }) {
   const installed = useInstalledSpeech();
   return (
-    <Stack gap="xs" data-testid={testId}>
+    <Stack gap={0} data-testid={testId}>
       <Text size="xs">{label}</Text>
       {entries.map((entry) => (
-        <SpeechEntryCard
+        <SpeechEntryRow
           key={entry.id}
           entry={entry}
           installed={isInstalled(entry, installed.data ?? [])}

@@ -18,6 +18,7 @@ import {
 import {
     getSpeechCatalog,
     helperFor,
+    installSpeechEntry,
     isInstalled,
     type SpeechCatalogEntry,
     type SpeechHelperEntry,
@@ -36,6 +37,13 @@ import { rootHalfMoves } from "@/utils/treeReducer";
 
 type Store = ReturnType<typeof createStore>;
 
+/** What was asked to be read, to read it again in another voice. */
+type ReadingRequest = {
+    message: PersonalAnswerMessage;
+    question: string | null;
+    uiLanguage: string;
+};
+
 /** The answer being read, if any. */
 export type CoachReading = {
     jobId: string;
@@ -50,8 +58,13 @@ export type CoachReading = {
     sources: readonly (readonly SpokenRange[])[];
     /** The speed the job was last asked to read at; 1 is the voice's own. */
     speed: number;
-    /** The voice that reads and the others of its language; `null` until it is known. */
-    voice: { language: string; id: string; all: readonly SpeechVoiceEntry[] } | null;
+    /** The voice that reads, the others of its language and what it reads; `null` until known. */
+    voice: {
+        language: string;
+        id: string;
+        all: readonly SpeechVoiceEntry[];
+        request: ReadingRequest;
+    } | null;
     /** Started by "Read answers aloud", not by the player's click. */
     byItself: boolean;
 };
@@ -78,6 +91,69 @@ export const coachReadingProblemAtom = atom<{
     messageId: string;
     problem: CoachReadingProblem;
 } | null>(null);
+
+/**
+ * A voice the player picked, shown by `CoachVoiceOffer`: it takes over once it is installed, and
+ * `current` reads until then. `again` is the answer to read again in it: the last one read in its
+ * language since it was picked, unless the player stopped the reading.
+ */
+export type VoiceOffer = {
+    language: string;
+    voice: SpeechVoiceEntry;
+    current: SpeechVoiceEntry;
+    again: ReadingRequest | null;
+    installing: boolean;
+};
+export const voiceOfferAtom = atom<VoiceOffer | null>(null);
+
+/**
+ * The player picked `voice` for `language`, where `current` reads now. The offer stays until it is
+ * answered or another voice is picked; picking the one being installed again changes nothing.
+ */
+export function offerVoice(
+    store: Store,
+    { language, voice, current }: Pick<VoiceOffer, "language" | "voice" | "current">,
+): void {
+    const offer = store.get(voiceOfferAtom);
+    if (offer?.installing && offer.voice.id === voice.id) return;
+    const reading = store.get(coachReadingAtom);
+    const again = reading?.voice?.language === language ? reading.voice.request : null;
+    store.set(
+        voiceOfferAtom,
+        voice.id === current.id ? null : { language, voice, current, again, installing: false },
+    );
+}
+
+/** The offered voice becomes its language's voice; the answer in `again` is read again in it. */
+export function takeOfferedVoice(store: Store): void {
+    const offer = store.get(voiceOfferAtom);
+    if (!offer) return;
+    const { language, voice, again } = offer;
+    store.set(voiceOfferAtom, null);
+    store.set(coachVoicesAtom, { ...store.get(coachVoicesAtom), [language]: voice.id });
+    if (again) void readAnswer(store, again.message, again.question, again.uiLanguage);
+}
+
+/**
+ * Installs the offered voice and lets it take over, whatever is still shown by then. A failure
+ * leaves the offer; a voice picked meanwhile wins.
+ */
+export async function installOfferedVoice(store: Store): Promise<void> {
+    const voice = store.get(voiceOfferAtom)?.voice;
+    if (!voice) return;
+    const update = (installing: boolean) =>
+        store.set(voiceOfferAtom, (offer) =>
+            offer?.voice.id === voice.id ? { ...offer, installing } : offer,
+        );
+    update(true);
+    try {
+        await installSpeechEntry(voice);
+    } catch (error) {
+        update(false);
+        throw error;
+    }
+    if (store.get(voiceOfferAtom)?.voice.id === voice.id) takeOfferedVoice(store);
+}
 
 let catalog: Promise<SpeechCatalogEntry[]> | null = null;
 
@@ -234,7 +310,13 @@ export async function readAnswer(
             answerLanguage(segments, question, uiLanguage),
         ]);
         if (!isCurrent(store, jobId)) return;
-        const voice = voiceFor(entries, language, uiLanguage, store.get(coachVoicesAtom)[language]);
+        const voice = voiceFor(
+            entries,
+            language,
+            uiLanguage,
+            store.get(coachVoicesAtom)[language],
+            installed,
+        );
         const words = voice ? await speechWords(language) : null;
         if (!voice || !words) return fail({ kind: "noVoice", language });
         const readiness = speechReadiness(entries, installed, voice);
@@ -259,15 +341,20 @@ export async function readAnswer(
             return;
         }
         const speed = chosenSpeed(store);
+        const request = { message, question, uiLanguage };
         store.set(
             coachReadingAtom,
             (reading) =>
                 reading && {
                     ...reading,
                     speed,
-                    voice: { language, id: voice.id, all: voicesOf(entries, language) },
+                    voice: { language, id: voice.id, all: voicesOf(entries, language), request },
                     sources: chunks.map((chunk) => chunk.source),
                 },
+        );
+        store.set(
+            voiceOfferAtom,
+            (offer) => offer && { ...offer, again: offer.language === language ? request : null },
         );
         await tauri.speechPlay({
             jobId,
@@ -296,6 +383,7 @@ function control(jobId: string, action: PlaybackControl): void {
 
 /** Ends the reading that runs, if any. */
 export function stopReading(store: Store): void {
+    store.set(voiceOfferAtom, (offer) => offer && { ...offer, again: null });
     const reading = store.get(coachReadingAtom);
     if (!reading) return;
     store.set(coachReadingAtom, null);

@@ -16,9 +16,13 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@/platform/tauri", () => ({ tauri: { speechInstalled: mocks.speechInstalled } }));
 vi.mock("@/platform/native", () => ({ platform: () => "linux", warn: vi.fn() }));
-vi.mock("@/components/assistant/coachReading", () => ({ speechCatalog: mocks.speechCatalog }));
-vi.mock("@/components/assistant/SpeechEntryCard", () => ({
-  SpeechEntryCard: ({ entry }: { entry: { id: string } }) => (
+vi.mock("@/components/assistant/coachReading", () => ({
+  speechCatalog: mocks.speechCatalog,
+  offerVoice: vi.fn(),
+}));
+vi.mock("@/components/assistant/CoachVoiceOffer", () => ({ CoachVoiceOffer: () => null }));
+vi.mock("@/components/assistant/SpeechEntryRow", () => ({
+  SpeechEntryRow: ({ entry }: { entry: { id: string } }) => (
     <div data-testid="entry">{entry.id}</div>
   ),
 }));
@@ -75,7 +79,16 @@ test.each([
   await vi.waitFor(() => expect(host.querySelector("p")?.textContent).toBe(text));
 });
 
-test("lists this system's helper, then the recognizer, then the voices", async () => {
+test("the voice row says so when the installed voices cannot be read", async () => {
+  mocks.speechCatalog.mockResolvedValue([]);
+  mocks.speechInstalled.mockRejectedValue(new Error("unreadable"));
+  await render(<CoachVoiceSelect />);
+  await vi.waitFor(() =>
+    expect(host.querySelector("p")?.textContent).toBe("CoachVoice.InstalledUnavailable"),
+  );
+});
+
+test("lists this system's helper, the recognizer and the installed voices; the others on request", async () => {
   const signed = {
     size: 1,
     downloadLink: "https://example.com/a",
@@ -97,6 +110,7 @@ test("lists this system's helper, then the recognizer, then the voices", async (
       credit,
       ...signed,
     },
+    { kind: "voice", id: "voice-fr", language: "fr", name: "SIWIS", credit, ...signed },
     {
       kind: "helper",
       id: "helper-windows",
@@ -108,13 +122,12 @@ test("lists this system's helper, then the recognizer, then the voices", async (
     { kind: "helper", id: "helper-linux", os: "linux", version: "1.0.0", protocol: 1, ...signed },
     { kind: "recognizer", id: "recognizer", name: "Whisper", credit, ...signed },
   ]);
-  mocks.speechInstalled.mockResolvedValue([]);
+  mocks.speechInstalled.mockResolvedValue([{ id: "voice-de", sha256: signed.sha256 }]);
   await render();
-  await vi.waitFor(() =>
-    expect([...host.querySelectorAll('[data-testid="entry"]')].map((e) => e.textContent)).toEqual([
-      "helper-linux",
-      "recognizer",
-      "voice-de",
-    ]),
-  );
+  const listed = () =>
+    [...host.querySelectorAll('[data-testid="entry"]')].map((entry) => entry.textContent);
+  await vi.waitFor(() => expect(listed()).toEqual(["helper-linux", "recognizer", "voice-de"]));
+  await act(async () => host.querySelector("button")!.click());
+  expect(listed()).toEqual(["helper-linux", "recognizer", "voice-de", "voice-fr"]);
+  expect(host.querySelector("button")).toBeNull();
 });

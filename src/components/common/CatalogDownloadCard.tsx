@@ -93,7 +93,6 @@ type DownloadProps = {
   leaf: string;
   onInstalled: () => Promise<unknown>;
   install?: never;
-  archive?: never;
 };
 
 type InstallProps = {
@@ -103,22 +102,6 @@ type InstallProps = {
   resolveDestination?: never;
   leaf?: never;
   onInstalled?: never;
-  archive?: never;
-};
-
-/**
- * A signed archive the native side downloads, checks and unpacks into an app-owned directory
- * (the Coach voice's downloads): `run` starts it as the download job of `progressId`, so the card
- * shows its progress and can cancel it.
- */
-type ArchiveProps = {
-  item: Pick<CatalogDownloadItem, "title" | "description">;
-  archive: { run: () => Promise<void> };
-  update?: never;
-  resolveDestination?: never;
-  leaf?: never;
-  onInstalled?: never;
-  install?: never;
 };
 
 /**
@@ -129,9 +112,7 @@ type ArchiveProps = {
  * the copy is removed first, then the normal download runs. With `install`, the
  * button confirms and runs that install instead of a download.
  */
-export default function CatalogDownloadCard(
-  props: CardProps & (DownloadProps | InstallProps | ArchiveProps),
-) {
+export default function CatalogDownloadCard(props: CardProps & (DownloadProps | InstallProps)) {
   const { item, kindLabel, stats, credit, extra, update, progressId, initInstalled, errorDomain } =
     props;
   const install = props.install;
@@ -155,15 +136,13 @@ export default function CatalogDownloadCard(
         () =>
           props.install
             ? runLocalJob(progressId, props.install.run)
-            : props.archive
-              ? props.archive.run()
-              : downloadCatalogItem(
-                  progressId,
-                  props.item,
-                  props.leaf,
-                  props.resolveDestination,
-                  props.onInstalled,
-                ),
+            : downloadCatalogItem(
+                progressId,
+                props.item,
+                props.leaf,
+                props.resolveDestination,
+                props.onInstalled,
+              ),
         errorDomain,
       );
     } finally {

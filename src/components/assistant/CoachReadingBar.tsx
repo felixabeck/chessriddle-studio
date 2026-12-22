@@ -5,16 +5,19 @@ import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
-import { coachVoicesAtom, coachVoiceSpeedAtom } from "@/state/atoms";
+import { coachVoiceSpeedAtom } from "@/state/atoms";
 import { COACH_VOICE_SPEED } from "@/state/preferenceSchemas";
 import {
   type CoachReading,
+  offerVoice,
   pauseReading,
   resumeReading,
   skipParagraph,
   stopReading,
 } from "./coachReading";
-import { voiceName } from "./SpeechEntryCard";
+import { isInstalled } from "@/utils/coach/speechCatalog";
+import { useInstalledSpeech } from "./SpeechDownloads";
+import { voiceChoice } from "./SpeechEntryRow";
 
 /** Esc closes an open list; only the next one stops the reading. */
 function keepEscapeInList(event: KeyboardEvent<HTMLInputElement>) {
@@ -26,19 +29,13 @@ function keepEscapeInList(event: KeyboardEvent<HTMLInputElement>) {
  * The controls of the answer being read aloud, above the composer: they stay in reach wherever the
  * transcript is scrolled to. The speed is the Coach voice's setting and applies at once.
  */
-export function CoachReadingBar({
-  reading,
-  onVoice,
-}: {
-  reading: CoachReading;
-  /** Another voice was chosen: reads the answer again in it, or offers its download. */
-  onVoice: () => void;
-}) {
+export function CoachReadingBar({ reading }: { reading: CoachReading }) {
   const { t, i18n } = useTranslation();
   const store = useAtomStore();
   const [speed, setSpeed] = useAtom(coachVoiceSpeedAtom);
-  const [voices, setVoices] = useAtom(coachVoicesAtom);
+  const installed = useInstalledSpeech();
   const { voice } = reading;
+  const current = voice?.all.find((entry) => entry.id === voice.id);
   const factor = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
   // A speed set in the settings may lie between the offered ones.
   const speeds = [...new Set<number>([...COACH_VOICE_SPEED.offered, speed])].sort((a, b) => a - b);
@@ -86,18 +83,22 @@ export function CoachReadingBar({
         onChange={(value) => value !== null && setSpeed(Number(value))}
         onKeyDown={keepEscapeInList}
       />
-      {voice && voice.all.length > 1 && (
+      {voice && current && voice.all.length > 1 && (
         <Select
           size="xs"
           className={coachClasses.readingVoice}
           aria-label={t("Settings.Coach.Voice")}
           allowDeselect={false}
           value={voice.id}
-          data={voice.all.map((entry) => ({ value: entry.id, label: voiceName(t, entry) }))}
+          comboboxProps={{ width: "max-content", position: "top-start" }}
+          data={voice.all.map((entry) => ({
+            value: entry.id,
+            // Without the list of installed voices no voice claims to need a download.
+            label: voiceChoice(t, entry, !installed.data || isInstalled(entry, installed.data)),
+          }))}
           onChange={(id) => {
-            if (id === null || id === voice.id) return;
-            setVoices({ ...voices, [voice.language]: id });
-            onVoice();
+            const picked = voice.all.find((entry) => entry.id === id);
+            if (picked) offerVoice(store, { language: voice.language, voice: picked, current });
           }}
           onKeyDown={keepEscapeInList}
         />

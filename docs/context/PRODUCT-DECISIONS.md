@@ -2111,3 +2111,12 @@ finding ids and date.
 - **Ruled out:** Marking single words (the voice reports no word times, so the mark would drift); marking the paragraph (too coarse).
 - **Decided by the implementing session (not Felix's words):** the four male English voices Norman (default), Joe, John and Bryce beside the two female ones; French, Italian and Ukrainian keep their female voice, because no male one with a fitting licence and quality works with the speech program; the voice is also chosen in the bar, which reads the answer again from its start.
 - **Date:** 2026-12-22.
+
+## 2026-12-22 — A Coach voice that is not installed takes over only after its download
+
+- **Question:** Felix, after picking Joe while Norman was reading: "now it gives me this option to install Joe, but I can't return somehow. If I just want not to download another package but go back to Norman, there is no way to do so. What do you recommend here?"
+- **Choice (Felix, 2026-12-22, accepting the recommendation):** The list shows the download size of voices that are not installed. Picking one leaves the present voice and its reading as they are and offers the download above the bar, with "Install" and "Keep <present voice>". Once installed, the new voice reads the answer again from its start. The settings row works the same way.
+- **Felix's words (verbatim, 2026-12-22):** "Do everything as you recommend."
+- **Settings list:** Felix on the cards of all voices in the settings, 2026-12-22: "the way you structured it here in the settings is unbelievably ugly" and "make this better and more compact." Built: one line per download across the row's width, only the speech program, speech recognition and the installed voices at first, the rest under "More voices"; the same lines in the chat (layout decided by the implementing session).
+- **Ruled out:** Only a Cancel button on the download card: the reading would still stop with the click on another name.
+- **Date:** 2026-12-22.

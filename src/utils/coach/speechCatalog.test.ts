@@ -75,10 +75,14 @@ describe("choosing from the catalog", () => {
         const catalog = [...CATALOG, voice("voice-en-norman", "en-US", "male")];
         for (const ui of ["en-US", "en-GB", "de-DE"])
             expect(voiceFor(catalog, "en", ui)?.id).toBe("voice-en-norman");
-        expect(voiceFor(catalog, "en", "en-US", "voice-en-gb")?.id).toBe("voice-en-gb");
-        // A choice the catalog no longer has, or of another language, counts as none.
-        for (const gone of ["voice-gone", "voice-de"])
-            expect(voiceFor(catalog, "en", "en-US", gone)?.id).toBe("voice-en-norman");
+        const installed = ["voice-en-gb", "voice-gone", "voice-de"].map((id) => ({
+            id,
+            sha256: "an older release",
+        }));
+        expect(voiceFor(catalog, "en", "en-US", "voice-en-gb", installed)?.id).toBe("voice-en-gb");
+        // A choice the catalog no longer has, of another language or not installed counts as none.
+        for (const gone of ["voice-gone", "voice-de", "voice-en-us"])
+            expect(voiceFor(catalog, "en", "en-US", gone, installed)?.id).toBe("voice-en-norman");
     });
 });
 

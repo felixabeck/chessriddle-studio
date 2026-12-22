@@ -45,7 +45,8 @@ import { AiComposer } from "@/components/panels/coach/AiComposer";
 import type { SpokenRange } from "@/utils/coach/answerSpeech";
 import { CoachReadAloud } from "./CoachReadAloud";
 import { CoachReadingBar } from "./CoachReadingBar";
-import { coachReadingAtom, readAnswer, spokenRanges, stopReading } from "./coachReading";
+import { CoachVoiceOffer } from "./CoachVoiceOffer";
+import { coachReadingAtom, spokenRanges, stopReading } from "./coachReading";
 import { markAskedByVoice } from "./coachVoiceInput";
 import { useCoachVoiceInput } from "./useCoachVoiceInput";
 import { questionBefore, useCoachReading } from "./useCoachReading";
@@ -632,7 +633,7 @@ function PersonalTranscript({
  * (`personalDraftAtom`, `personalAttachmentsAtom`).
  */
 function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachPanelProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
   const navigate = useNavigate();
   const { open: openGame, openLinkedRepertoire, openingKey } = useOpenReviewedGame();
@@ -699,14 +700,9 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const { messages } = conversation;
   useCoachReading(conversation.id, messages);
   const coachReading = useAtomValue(coachReadingAtom);
-  const readIndex = messages.findIndex((message) => message.id === coachReading?.messageId);
-  const reading = readIndex < 0 ? null : coachReading;
-  const readAgain = () => {
-    const message = messages[readIndex];
-    if (message?.role !== "assistant") return;
-    const asked = questionBefore(messages, readIndex);
-    void readAnswer(atoms, message, asked?.text ?? null, i18n.language);
-  };
+  const reading = messages.some((message) => message.id === coachReading?.messageId)
+    ? coachReading
+    : null;
   const attachments = useChatAttachments(personalConversationAtom, personalAttachmentsAtom);
   const questionInput = useRef<HTMLTextAreaElement | null>(null);
   const voice = useCoachVoiceInput({
@@ -1008,7 +1004,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   onShowCalendar={handleShowCalendar}
                 />
               </AiTranscriptFrame>
-              {reading && <CoachReadingBar reading={reading} onVoice={readAgain} />}
+              <CoachVoiceOffer className={coachClasses.readingOffer} />
+              {reading && <CoachReadingBar reading={reading} />}
               {(start.starting || start.notice) && (
                 <Text
                   size="xs"

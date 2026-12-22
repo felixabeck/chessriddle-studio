@@ -61,6 +61,21 @@
   );
 }
 
+/* A list needs the row's whole width: it stands under the title. */
+.item:has([data-full-width]) {
+  align-items: stretch;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+}
+
+.item:has([data-full-width]) .settingCopy {
+  flex: none;
+}
+
+.item:has([data-full-width]) .settingControl {
+  padding-inline: 0;
+}
+
 .settingTitle {
   font-weight: 500;
 }
