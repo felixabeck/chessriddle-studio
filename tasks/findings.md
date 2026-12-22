@@ -36472,3 +36472,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** remove `averageRating` from the schema and from `PositionData`. Keep the typed text in the field and store the trimmed name after `NAME_SEARCH_DEBOUNCE_MS`, on Enter and on blur, with a functional update so that a rating click made meanwhile survives. Do both together: the first alone exposes the second.
 * **Proof:** `getLichessGames` with a player and a body whose moves carry `averageOpponentRating` and `performance` only: rejects today. Typing letter by letter changes the stored player once. Controls: a `/lichess` body still resolves, a move without `san` is still rejected, a rating click is stored at once.
 * **Prior art:** f-20261112-25 (handled) fixed the body format of the same feature and records no live call; this is an independent cause.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Updating the starred reference database removes the star and its explorer filters
+
+* **ID:** f-20261222-39 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/databases/forgetDeletedDatabase.ts:20-51`; `src/components/databases/referenceDatabase.ts:184-198`; `src/components/databases/ReferenceDatabaseCard.tsx:102-134`, `:225-254`; `src/components/databases/AddDatabase.tsx:262-287`; `src/components/databases/useDatabaseLibrary.ts:120-161`; `src/state/atoms/database.ts:234-287`
+* **Defect:** an update is a permanent delete followed by a normal install. The delete clears the star, the saved explorer filters, the comparison choice and the list sort, and nothing gives them to the new copy.
+* **Failure scenario:** star "Lumbra + Lichess" or Lumbra's Gigabase, then click Update and confirm. The explorer reports that no reference database is selected; game report, opponent preparation and the Coach lose theirs too, until the user stars the new copy. Happens on every update of a starred catalog database.
+* **Fix direction:** treat both update routes as a replacement: take a snapshot of the choices that name the old handle before the delete and apply it to the new handle after success, with the rules of `replaceExplorerDatabaseAtom`. Calling that atom after the install does not work, the delete has already removed everything. Work through the store, because the dialog can close during the install. A star set on another database meanwhile wins; after a failure the choices stay cleared.
+* **Proof:** real store, star and filters on the old handle, update with a mocked native side: both end on the new handle; null and empty today. Controls: a plain delete still leaves null.
+* **Prior art:** d-20261202-84 and d-20261205-03 chose delete plus install and do not mention the selection. Nothing to supersede.
