@@ -36147,3 +36147,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** move the Puzzles folder to an NTFS drive on Linux and pull the drive right after success: with the `ntfs3` driver the new names may not be on disk yet while the originals are gone. Very rare; read from the driver source, not reproduced. ext4, exFAT and FAT are not expected to lose the file.
 * **Fix direction:** one `target_dir.sync_all()` after the copy loop and the sidecar rebind, before the commit, with a failure treated as a transfer failure.
 * **Proof:** inject a failure at that sync in copy mode: `TransferFailedRolledBack` with the originals still present. No such sync exists today.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### An engine or voice install that is killed leaves its hidden unpacked folder behind for good
+
+* **ID:** f-20261222-19 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/resolved.rs:270` (`create_archive_staging`), `src-tauri/src/infra/path_authority/catalog_install.rs:1205`, `:1379`; `src-tauri/src/fs.rs:2997`
+* **Defect:** archives are unpacked into `.archive-<uuid>` in the Engines folder. Only a destructor removes it, which does not run when the process is killed. No startup sweep covers this name, and the collector forgets its record.
+* **Failure scenario:** Studio crashes or power fails while an engine is unpacked: up to the full unpacked size stays in the user's Engines folder under a hidden name, once per interruption. Rare.
+* **Fix direction:** sweep at startup as `src-tauri/src/native_databases/staging.rs` does for imports, for the engine and the voice folder. Match exactly `.archive-` plus a valid UUID, because the folder can be the user's own, and register running installs under the same lock.
+* **Proof:** leak a staging folder, run the sweep: it is gone, while a running install, `.archive`, `.archive-notes` and a normal engine folder stay.
+* **Related:** f-20261004-12, f-20261125-17 (same class elsewhere). d-20261016-05 keeps installed trees because an engine may still run; a tree that was never published has no such reason.
