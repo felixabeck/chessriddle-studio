@@ -36299,3 +36299,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** deleting any file or folder in the Library shows "This action cannot be undone." The same sentence is true for Delete permanently and Empty trash, so the warning that matters loses its weight.
 * **Fix direction:** `irreversible={false}` at these two places, and name the trash in the comment on the prop.
 * **Proof:** FilesPage test: the sentence is absent from trash and restore, present for permanent delete and Empty trash. The four `files-trash-durability-*` snapshots change.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Trashing one Library row closes the details of another selected file
+
+* **ID:** f-20261222-29 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/files/useFileWorkspace.ts:591`, `src/components/library/LibraryPage.tsx:113`
+* **Defect:** after a successful trash the selection is cleared without checking which entry was trashed. This contradicts d-20261013-03: the selection "clears only when the item is authoritatively removed or its owning file workspace changes".
+* **Failure scenario:** file A is open in the details; use the trash icon on row B and confirm: B is gone and A's details close too.
+* **Fix direction:** clear only when the trashed entry is the selection or a folder above it. Do not drop the clear entirely: after a failed refresh a trashed file would stay selected.
+* **Proof:** FilesPage test: select A, trash B, A stays selected. Trash A, or a folder containing A, with a failing refresh: the selection clears.
