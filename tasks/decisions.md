@@ -22236,3 +22236,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Exact speeds on every system without a new download. Reversal path: send the chosen speed to the helper again in `HelperSynthesizer` and delete `tempo.rs`.
 * **Decided by:** Claude Code (Opus 5.6), direct route coach-reading-bar, full auto (2026-12-22) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"da2aa1b1405fff708132b3f724a1f8fcbb91c9259d007a4c376dc668da3a828f","input_sha256":"c4a1322c13a2c7816afce1a0db18ed7f48f72f1ee947542ce5311ccc5893def8","kind":"mutation-receipt","operation":"e86b1a2ae4b8cfe992cdd7b5a7f7474e25daf9a5a2f2dc7edbe7d330e9256f4d","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-01"],"target":"decisions-ledger","v":1} -->
+
+### d-20261222-02 — Which bundle ceilings do the Coach's reading bar, sentence mark and voice choice ship with?
+
+* **Question:** The bar shown while the Coach reads (pause, next paragraph, speed, voice, stop), the mark of the sentence being read, the transcript going along with it, the "Coach voice" setting (4 new strings in each of the 20 catalogues) and four more entries in the signed speech catalog take the total bundle over the 5,220,000 B ceiling of `d-20261221-30`. Which ceilings does it ship with?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Total 5,227,000 B; Entry 766,000 B and largest lazy 809,000 B stay. Base `7e58658c8`, built in a detached worktree: 765,273 B Entry, 807,848 B largest lazy (`src/routes/index.lazy.tsx`), 5,217,225 B total; candidate: 765,497 B Entry, 808,015 B largest lazy, 5,224,320 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). No library was added to the renderer.
+* **Rejected:** Leaving the voice choice out of the bar or its strings untranslated: Felix asked for the choice on 2026-12-22, and every shipped language ships complete (`docs/localization.md`).
+* **Reason:** The growth is the feature Felix approved on 2026-12-22, most of it text in lazily loaded catalogues and signed catalog entries. Reversal path: restore 5,220,000 B once a smaller production build fits it.
+* **Decided by:** Claude Code (Opus 5.6), direct route coach-reading-bar, full auto (2026-12-22) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"321153e92a618c91def27a2f5cc7f7e1c7710cb345c8e240c00b6de409a406b4","input_sha256":"8e4fbfbff99729c40fd5b6737adfde556a096c9db2221e0bc1b48062683a2fe9","kind":"mutation-receipt","operation":"f13e4f993266671e0aaf844908de58f7b9ad602c47bf72e1d80d7c68d7f848d3","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-02"],"target":"decisions-ledger","v":1} -->
