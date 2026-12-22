@@ -35970,3 +35970,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** change both limits. Let the caller own the deadline and scale it from the declared size at a low minimum rate, with today's hour as the floor and for responses without a size, so a trickling server still ends.
 * **Proof:** paused-clock test with a transport that sends a chunk every 20 s and declares a size needing 70 minutes: `NetworkTimeout` today, success after. A trickle below the minimum rate still ends. The fake transport bypasses reqwest, so the client limit needs its own check.
 * **Related:** f-20261112-29 changed only the error kind.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Large Libraries are read again in full on every listing, including each time the window gets focus
+
+* **ID:** f-20261222-08 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/file_workspace.rs` (`list_file_workspace_core`, the count loop), `src-tauri/src/pgn.rs:251` (128 entries, 4 MiB), `retain_if_within_budget`
+* **Defect:** the listing counts games in every PGN through the shared range cache. With more than 128 files, or more than 262,144 games in total, same-order reads evict each entry just before it is needed. A single larger file is never cached. The listing also evicts the ranges of open files.
+* **Failure scenario:** with 150 large PGN files, returning to the Studio window (at most every 5 s), creating, renaming or moving a file reads all PGN bytes again. The old list stays visible meanwhile, but the first load and the dialogs wait. Many small files stay cheap.
+* **Fix direction:** a separate count cache keyed by `CacheKey`, bounded by `MAX_DIRECTORY_LISTING_ENTRIES`, cleared by the same invalidation; the listing no longer writes to the range cache.
+* **Proof:** list 129 small PGNs twice and count scans in the second pass: 129 today, 0 after. The ranges of an open file survive a listing. First measure two consecutive listings of about 500 MB; the felt delay is not proven.
