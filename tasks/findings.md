@@ -36238,3 +36238,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** on Linux or Windows, click a file or database in the Library and press Ctrl+T, Ctrl+W, Ctrl+O, Ctrl+Tab, Ctrl+Shift+F or F11: nothing happens until the focus leaves the tree. On macOS the native menu keeps its own shortcuts.
 * **Fix direction:** use `KEY_HANDLING_WIDGETS` for the tree as elsewhere and drop `stopPropagation` if nothing needs it; otherwise stop only keys the row handled. Ignore Ctrl, Alt and Meta for "m".
 * **Proof:** DirectoryTree test: Ctrl+T on a focused row reaches a `document` listener, ArrowDown still moves the focus, Ctrl+M does not open Move. One e2e: click a row, press Ctrl+T, a new tab opens.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Library search does not show a match that lies in a closed folder
+
+* **ID:** f-20261222-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/files/DirectoryTree.tsx:105`, `:173`; counterpart `src/components/library/databaseTree.ts:98`
+* **Defect:** the filter keeps a folder because something inside matches, but shows its content only if the user had opened it. The Databases half of the same tree opens matching folders by design.
+* **Failure scenario:** `Openings/Najdorf.pgn` exists and Openings is closed. Searching "najdorf" lists only "Openings", with no hint why.
+* **Fix direction:** while a search or type filter is active, show folders with matching content open without changing the stored open folders. Toggling such a folder must not change the stored state or clear a selection. Share one helper with the database tree if it stays simple.
+* **Proof:** DirectoryTree test: closed folder, search "child" shows Folder and Child; clearing the search shows the folder closed and `expandedDirectoriesAtom` unchanged. The test that steps through today's closed start changes.
