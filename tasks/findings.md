@@ -36269,3 +36269,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** build the destinations like the database dialog, with one shared helper: path labels, no current folder, no folder into itself, no preselection. Use the path in the relink picker too.
 * **Proof:** FilesPage test with two equal folder names: different labels, neither current folder nor descendants offered, Move disabled until a choice.
 * **Related:** d-20261026-12 decided the control, not the labels.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A move that fails after its dialog was closed is never reported
+
+* **ID:** f-20261222-27 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/files/LibraryDialogs.tsx:92` (`MoveDialog`), `src/components/files/useFileWorkspace.ts:327`
+* **Defect:** `MoveDialog` does not pass `pending` to `AppModal`, so it can be closed while the move runs. Afterwards the error branch does nothing. `NameDialog` in the same file passes it. The Databases tree uses the same dialog.
+* **Failure scenario:** press Escape while a move waits, and the move is then refused (name taken, no permission): no message appears and the file is still in the old folder. Rare.
+* **Fix direction:** pass `pending` through; one line for both trees.
+* **Proof:** render `MoveDialog` with `pending` and press Escape: `onClose` is not called and there is no close button.
