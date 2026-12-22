@@ -35939,3 +35939,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** keep `st_dev` for comparisons within one run and add a durable volume identity for later runs. `f_fsid` is durable on ext4 and btrfs but is computed from the device number on XFS, F2FS, FAT and exFAT, so those need another rule. A btrfs subvolume root always has inode 256, so path plus inode is too weak on its own.
 * **Open question:** which evidence is enough to accept a stored entry whose device number changed, without accepting a replaced folder? This is a security decision and needs an entry in `tasks/decisions.md`.
 * **Proof:** persist a root, a PGN and an engine, change only the stored device values, reopen; expect all to resolve. Controls: a changed inode or volume identity is still refused.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A stored path on a hanging network mount delays the window at startup without a limit
+
+* **ID:** f-20261222-06 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/registry.rs:133` (`refresh_entry` per entry), `:309` (rebinding pass), called from `src-tauri/src/main.rs:2554` before the window is built; `src-tauri/src/infra/path_authority/shared.rs:81` (`with_mut`)
+* **Defect:** opening the path authority checks every stored path on the setup thread, although `resolve` proves each one again at use. While Studio runs, `resolve` does its filesystem work under the one process-wide lock.
+* **Failure scenario:** the Library or a recent PGN is on a hard NFS mount or a stalled SMB/FUSE mount whose server is gone: no window appears until the call returns. A mount that fails cleanly is not affected. While running, one hanging check blocks every operation that must newly resolve a stored path.
+* **Fix direction:** load entries as unchecked, check them on first use, and run the rebinding pass after the window exists. Leave moving the check in `resolve` out of the lock until the delay is measured; it would need a recheck of removals and engine moves.
+* **Proof:** with `REFRESH_ENTRY_HOOK` blocking one entry, `open_for_app` returns within a bound and a local entry resolves. Fails today. The delay with a real hanging mount was not measured.
