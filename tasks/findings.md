@@ -36778,3 +36778,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** import `Kasparov.pgn`, reopen the dialog, pick `Carlsen.pgn`, Convert: the database is called "Kasparov". The same after picking a wrong file first. Common when importing several files in a row; the name can be edited afterwards.
 * **Fix direction:** remember the suggested title and replace it on a pick when the field is empty or still holds that suggestion. Reset the form after a successful conversion unless it was refilled meanwhile; keep it after a failure.
 * **Proof:** pick `First.pgn`, then `Second.pgn`: "Second" wanted, "First" today. Pick, submit, reopen: empty form. Control: a typed title survives a pick.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### "Remove Duplicates" on a large database locks the window without progress, cancel or a result
+
+* **ID:** f-20261222-58 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/deletion.rs:610-623`; `src-tauri/src/db/same_game/pass.rs` (`clean_database`); `src/components/databases/DatabaseLibraryDetail.tsx` (`cleanUp`); `src/components/library/gameCleanup.tsx`
+* **Defect:** the command passes an empty progress callback, drops the cleanup report and takes no ticket. The dialog cannot be closed while it runs.
+* **Failure scenario:** a database with millions of games, ⋯ > Remove Duplicates: a spinner over the window until the pass ends, and no word on how many games were removed. The duration of this pass alone was not measured. Unnoticeable on small databases.
+* **Fix direction:** close the dialog on confirm and run it as a Library conversion row with ticket, `Cleaning` progress and Cancel, and return the removed count. Keep `GameCleanupConfirm` working for linked collections.
+* **Proof:** cancelling through the ticket rolls back and progress arrives; the dialog closes on confirm and the row appears. Control: a small database still refreshes its count.
+* **Prior art:** d-20261124-14 (close the import dialog at submit so that the row shows progress) is the precedent.
