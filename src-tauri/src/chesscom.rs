@@ -639,6 +639,19 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
                         "Chess.com PGN export is too large".into(),
                     ))
                 }
+                Ok(Err(error))
+                    if scope == ExportScope::Resumable
+                        && !months.is_empty()
+                        && is_temporary_failure(&error) =>
+                {
+                    log::warn!(
+                        "Chess.com export keeps {} finished month(s); {year}-{month:02} failed: {}",
+                        months.len(),
+                        error.diagnostic()
+                    );
+                    stopped = true;
+                    break;
+                }
                 Ok(Err(error)) => return Err(error),
                 Err(_) if scope == ExportScope::Resumable && !months.is_empty() => {
                     stopped = true;
@@ -753,6 +766,17 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
         };
         report_terminal_progress(&state, &app, &progress, terminal)
     })
+}
+
+/// A failed request that may succeed on the next try, so the finished months are worth keeping.
+fn is_temporary_failure(error: &Error) -> bool {
+    match error {
+        Error::NetworkTimeout(_) | Error::Reqwest(_) => true,
+        Error::RemoteHttpRejection(rejection) => {
+            rejection.status == 429 || (500..600).contains(&rejection.status)
+        }
+        _ => false,
+    }
 }
 
 fn export_deadline_error() -> Error {
@@ -1330,6 +1354,93 @@ mod tests {
                         b"1. e4 e5\n"
                     );
                 }
+            }
+        }
+    }
+
+    /// Serves `finished` months, then answers with what `next_answer` returns.
+    struct FailingMonth {
+        finished: usize,
+        next_answer: fn() -> Result<DownloadResponse, Error>,
+        requests: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl DownloadTransport for FailingMonth {
+        async fn request(&self, url: &str, _: HeaderMap) -> Result<DownloadResponse, Error> {
+            if url.ends_with("archives") {
+                return Ok(response(TWO_MONTHS));
+            }
+            if self.requests.fetch_add(1, Ordering::SeqCst) < self.finished {
+                return Ok(response(ARCHIVE));
+            }
+            (self.next_answer)()
+        }
+    }
+
+    fn rejection<const STATUS: u16>() -> Result<DownloadResponse, Error> {
+        Err(Error::RemoteHttpRejection(
+            crate::error::RemoteHttpRejection {
+                status: STATUS,
+                authorization_sent: false,
+            },
+        ))
+    }
+
+    #[tokio::test]
+    async fn temporary_failure_keeps_finished_months_of_a_resumable_export() {
+        type Failure = fn() -> Result<DownloadResponse, Error>;
+        let timeout: Failure = || Err(Error::NetworkTimeout("test".into()));
+        let connection: Failure = || {
+            let error = reqwest::Client::new().get("no url").build().unwrap_err();
+            Err(Error::Reqwest(Box::new(error)))
+        };
+        let cancelled: Failure = || Err(Error::Cancellation);
+        let unreadable: Failure = || Ok(response(b"not JSON"));
+        for (failure, scope, finished, kept) in [
+            (timeout, ExportScope::Resumable, 1, true),
+            (connection, ExportScope::Resumable, 1, true),
+            (rejection::<429>, ExportScope::Resumable, 1, true),
+            (rejection::<503>, ExportScope::Resumable, 1, true),
+            (rejection::<503>, ExportScope::Resumable, 0, false),
+            (rejection::<503>, ExportScope::Complete, 1, false),
+            (rejection::<404>, ExportScope::Resumable, 1, false),
+            (cancelled, ExportScope::Resumable, 1, false),
+            (unreadable, ExportScope::Resumable, 1, false),
+        ] {
+            let transport = Arc::new(FailingMonth {
+                finished,
+                next_answer: failure,
+                requests: AtomicUsize::new(0),
+            });
+            let (_dir, state, destination, root, app) = export_fixture(transport);
+            let job = state.operations.prepare_download("test").unwrap();
+            let result = run_export_with_limits(
+                destination,
+                "months.pgn".into(),
+                job,
+                app.handle().clone(),
+                state,
+                None,
+                scope,
+                ExportLimits::default(),
+            )
+            .await;
+            if kept {
+                assert_eq!(
+                    result.unwrap().coverage_floor_ms,
+                    Some(next_month_floor((2026, 9)).unwrap())
+                );
+                assert_eq!(
+                    std::fs::read(root.join("months.pgn")).unwrap(),
+                    b"1. e4 e5\n"
+                );
+            } else {
+                let expected = failure().err().unwrap_or_else(|| {
+                    Error::InvalidInput("Chess.com returned an invalid game archive".into())
+                });
+                assert_eq!(result.unwrap_err().to_string(), expected.to_string());
+                assert!(!root.join("months.pgn").exists());
             }
         }
     }
