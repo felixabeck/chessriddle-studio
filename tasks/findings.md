@@ -36969,3 +36969,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** with at least one finished month in a resumable export, treat timeout, connection error, 429 and 5xx as a stop, so the job stores the months and continues or reports from there. Cancellation, other 4xx and unreadable archives stay errors.
 * **Proof:** months 1 and 2 succeed, month 3 gives 503: months 1 and 2 are published with the floor at month 3. Controls: a complete export and a cancel publish nothing; a failure in the first month stays an error.
 * **Prior art:** f-20261101-29 with d-20261104-02 to -07 cover the limits only.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Six PGN writers repeat the locking sequence by hand, and the copies differ
+
+* **ID:** f-20261222-70 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two agents found it independently.
+* **Where:** `src-tauri/src/pgn.rs:2660-2688`, `:2842-2875`, `:3712-3727`, `:4349-4370`, `:4703-4738`, `:5090-5130`; `commit_pgn_mutation` at `:3345`
+* **Defect:** `delete_game_core` and `mutate_game_core` do not check the binding after taking the lock, and `mutate_game_core` takes a version before any revision check. No wrong result follows today, because the commit checks the binding again.
+* **Benefit:** a change to the lock order of the code that rewrites users' PGN files is made once instead of six times.
+* **Fix direction:** one shared start of a locked write inside `pgn.rs`: capture binding, practice lock, edit lock, validate, practice recovery, scan, revision check, with an optional rebind, returning both guards. `with_pgn_overwrite_versioned` stays separate, and `mutate_game_core` keeps its own expectation check. Practice recovery before a refusal is intended (`:2432`). Do not cut `pgn/tags.rs` or `pgn/boundary.rs`: that was examined, saves little reading and moves five scan names, the mutation package and the coverage area.
+* **Proof:** existing tests pass; a write or delete whose binding changed while waiting for the lock is refused with no version taken. Control: an unchanged binding still writes and takes a version.
