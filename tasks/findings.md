@@ -36633,3 +36633,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** large reference database, a position with many rated games: 2620-2860 is listed after every sample with White above 2620, often pages down. No game is missing.
 * **Fix direction:** order by the greater rating, then the other, then the ID, unrated as 0, from one definition shared by selection and list. Mention the changed order in the release notes.
 * **Proof:** 2500-2400 and 2300-2800 at one position: the first leads today, the second afterwards. Controls: date order unchanged, unrated games last.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Code that adopts search indexes from before version 2.0 can no longer succeed; remove it
+
+* **ID:** f-20261222-49 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/search_index.rs:31`, `:88`, `:1654-1810`; `src-tauri/src/db/search.rs:541-567`; `src-tauri/src/db/deletion.rs:33-39`, `:314-360`; `src-tauri/src/infra/path_authority/folder_switch.rs:890`, `:1561`
+* **Defect:** no build in this repository's history wrote an index under the old name `<stem>.ecsi` in a format the current reader accepts (format 4 used it, format 6 changed the name, the reader takes only 11). Promotion never succeeds.
+* **Benefit:** a path that replaces and deletes files, a third index open and a special deletion rule no longer have to be read on every change to index loading, deletion or folder moves.
+* **Fix direction:** remove promotion, its probe and the third open, and drop the old name from deletion and rebinding. Leave old files alone: an extensionless database `foo` uses `foo.ecsi` as its current name. Follow the source pins in `infra/platform_support/tests.rs` and `db/search.rs`.
+* **Proof:** old-format files under the old name are ignored and a new index is generated, before and after. Controls: load, delete and folder move with the current name; deleting `foo.db3` leaves `foo.ecsi` of database `foo`.
+* **Decision to supersede:** only the old-name parts of d-20260831-23 and d-20260831-24.
