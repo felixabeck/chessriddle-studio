@@ -1435,6 +1435,18 @@ test("node switches keep one editor, whose tokenizer registrations do not grow",
   expect(writeComment).not.toHaveBeenCalled();
 });
 
+test("Escape right after a step from the editor leaves it for good", async () => {
+  await mount("");
+  await addLine();
+  await focusEditor();
+  await press("Tab", "Tab");
+  expect(store.getState().position).toEqual([0, 0]);
+  await press("Escape", "Escape");
+  // A focus request still waiting for its frame would bring the caret back.
+  await flushFocusFrames();
+  expect(document.activeElement).not.toBe(editorElement());
+});
+
 test("stepping by another way than the editor's own keys leaves the comment", async () => {
   await mount("");
   await addLine();

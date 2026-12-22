@@ -4,7 +4,7 @@ import { Grid2x2 } from "lucide-react";
 import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
 import { Markdown } from "@tiptap/markdown";
-import { EditorState } from "@tiptap/pm/state";
+import { EditorState, Selection } from "@tiptap/pm/state";
 import {
   createDocument,
   type Editor,
@@ -92,10 +92,14 @@ function isBlank({ doc, storedMarks }: EditorState): boolean {
  * WebKitGTK. Emits no update, so nothing is written. Returns whether the toolbar's
  * active marks may have changed.
  */
-function loadComment(editor: Editor, comment: string): boolean {
+function loadComment(editor: Editor, comment: string, caretAtEnd: boolean): boolean {
   const before = editor.state;
   const doc = createDocument(comment ? editor.markdown!.parse(comment) : null, editor.schema);
-  const after = EditorState.create({ doc, plugins: before.plugins });
+  const after = EditorState.create({
+    doc,
+    selection: caretAtEnd ? Selection.atEnd(doc) : undefined,
+    plugins: before.plugins,
+  });
   editor.view.updateState(after);
   return !isBlank(before) || !isBlank(after);
 }
@@ -217,8 +221,7 @@ function AnnotationEditor() {
       focusDestination.current = null;
       // Leaving the move any other way also leaves its comment, so typing never lands in the next.
       if (!keepsFocus) editor.view.dom.blur();
-      if (loadComment(editor, comment)) refreshToolbar();
-      if (keepsFocus) editor.commands.focus("end", { scrollIntoView: false });
+      if (loadComment(editor, comment, keepsFocus)) refreshToolbar();
       setSaveFailed(false);
       return;
     }
