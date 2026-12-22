@@ -37140,3 +37140,21 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** the Library folder is restored from a backup; the page says "This collection changed. Choose another." The player picks or creates a different folder although choosing the same one again brings everything back.
 * **Fix direction:** "This collection was replaced. Choose it again or choose another." and the same for the other three keys, in every language. The sentences for a missing, unreadable or too large folder stay.
 * **Proof:** the catalogue checks and the listing-failure component tests.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The 1,200-game export test takes minutes on Windows and times out the CI job
+
+* **ID:** f-20261222-77 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** df60f2d5-0e02-420d-a62a-0a9d3796ca85
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, drain session df60f2d5 before its push
+* **CI run:** 51050960572 (head 6985625a1, job `rust-windows-test`, first red; the previous run 51039838019 on a26031b8c was green)
+* **Where:** `src-tauri/src/db/renumber_tests.rs:160` (`a_selection_is_exported_in_list_order_across_batches`), fixture `Case::new`
+* **Failure scenario:** the test is terminated at 300 s on the Windows runner, the job is red and every later push on master is refused.
+* **Defect:** the fixture stores 1,200 games through 1,200 separate inserts, each with its own commit. The same test took 105.6 s in the green run before, so it depends on runner speed; it is slow, not hung. 6985625a1 changes only renderer files.
+* **Fix direction:** seed the fixture in one transaction through the PGN importer, as `same_game_pass_tests.rs` does. The game count stays above the export batch size of 500.
+* **Proof:** the renumber tests pass, and `rust-windows-test` of the repair push is green.
+* **Repair owner:** df60f2d5-0e02-420d-a62a-0a9d3796ca85 on tuxedo-atlas, 2026-12-22T12:39:29Z
