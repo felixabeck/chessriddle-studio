@@ -36999,3 +36999,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** a token-identical move into `db/repository/` and `pgn/tests.rs`, declared out of line, plus the repository test hooks into a `cfg(test)` child module. Must follow: `include_str!("repository.rs")` at `repository.rs:9239`; `include_str!` at `pgn.rs:11105`; the marker scan at `infra/platform_support/tests.rs:3561`, which goes silently empty when the pgn tests move; and `pgn/**` in the rule, push-skill and lens globs. Do not split the production part of either file, that was examined and does not pay.
 * **Proof:** same test names and counts, no changed production line, coverage report unchanged; plant one marker in the new pgn test file and `Pool::builder` in `identity_from_probe`, both scans must go red.
 * **Prior art:** same kind as f-20261222-32; use one method. f-20261111-83 did this for `path_authority`.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### `linked_collections.rs` holds six jobs in 5,167 lines of production code; split it by job
+
+* **ID:** f-20261222-72 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/linked_collections.rs`; pins `src-tauri/src/infra/platform_support/tests.rs:2620-2631`, `:2778`; `src-tauri/src/main.rs:2078-2092`
+* **Benefit:** the largest production file of the area, more than two reading pages, 19 commits since 2026-11-20 that touched 1.9 parts on average. Read in full, a change would cost about 93,000 instead of 207,500 characters. This is an upper bound and not a measured cost; no defect was traced to the size.
+* **Fix direction:** move only, by job: `accounts.rs`, `migration.rs`, `edits.rs`, `reads.rs`, `index_rows.rs`, `provider_identity.rs`, with the registry core, `source_storage_key` and `internal_file` in the parent. `recent_game_id`, `qualify_games`, `linked_metadata` and `read_snapshot` need `pub(in crate::db)` plus a re-export. The three scan rows and `source_for` must follow and fail loudly; coverage lists and globs need no change. After f-20261222-05, which changes this file.
+* **Proof:** same tests, a sorted-line comparison shows only visibility, module headers and imports, bindings unchanged; renaming one moved scan function turns the scan red.
+* **Prior art:** same kind as f-20261111-84 and f-20261219-13. f-20261119-18 and f-20261219-12 were rejected as pure moves; those files had about 1,600 lines.
