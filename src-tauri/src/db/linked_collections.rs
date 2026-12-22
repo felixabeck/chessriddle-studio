@@ -3542,15 +3542,8 @@ pub(crate) async fn edit_linked_collection(
                 cancellation.clone(),
                 pgn::WholeFileVersion::Edit,
                 move |source, ranges, target, token| {
-                    let scratch = tempfile::NamedTempFile::new()?;
-                    let projection = rusqlite::Connection::open(scratch.path()).map_err(|_| {
-                        Error::Conflict("collection cleanup could not be prepared".into())
-                    })?;
-                    projection
-                        .execute_batch("CREATE TABLE Seen(Stamp TEXT PRIMARY KEY)")
-                        .map_err(|_| {
-                            Error::Conflict("collection cleanup could not be prepared".into())
-                        })?;
+                    // 32 bytes per distinct game, for the length of this edit.
+                    let mut seen = HashSet::<[u8; 32]>::new();
                     if let CollectionEdit::Delete { games } = &edit {
                         if games.len() > MAX_SELECTED_GAMES {
                             return Err(Error::ResourceLimit("too many selected games".into()));
@@ -3596,15 +3589,7 @@ pub(crate) async fn edit_linked_collection(
                                 {
                                     true
                                 } else if *duplicates {
-                                    projection
-                                        .execute(
-                                            "INSERT OR IGNORE INTO Seen VALUES(?)",
-                                            [pgn::game_stamp(&bytes)],
-                                        )
-                                        .map_err(|_| {
-                                            Error::Conflict("collection cleanup failed".into())
-                                        })?
-                                        == 0
+                                    !seen.insert(Sha256::digest(&bytes).into())
                                 } else {
                                     false
                                 }
