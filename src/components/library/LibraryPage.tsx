@@ -30,8 +30,14 @@ import {
   isCollectionConsumer,
 } from "./LinkedCollection";
 import { useTranslation } from "react-i18next";
+import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
 import DirectoryTree, { type LibraryPeer } from "@/components/files/DirectoryTree";
-import { FILE_TYPE_EMOJI, FILE_TYPES, type FileType } from "@/components/files/file";
+import {
+  FILE_TYPE_EMOJI,
+  FILE_TYPES,
+  type FileMetadata,
+  type FileType,
+} from "@/components/files/file";
 import { EmojiLabel } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
 import { useFileWorkspace } from "@/components/files/useFileWorkspace";
@@ -162,6 +168,15 @@ export default function LibraryPage() {
   } = joinLibraryCollections(files.data ?? [], databases.collections);
   const linked =
     fileSelection?.type === "file" ? byFile.get(fileWorkspaceKey(fileSelection.handle)) : undefined;
+  // Opening a file with a search index is its "Search games". While the index is not ready the file
+  // only stays selected, because its details show what is wrong and the way out.
+  const openCollection = (file: FileMetadata) => {
+    const collection = byFile.get(fileWorkspaceKey(file.handle));
+    if (!collection || collection.status === "preservedOriginal") return false;
+    if (collection.status === "ready" && collection.database)
+      openDatabaseTab({ database: collection.database, navigate });
+    return true;
+  };
   const selectedMissing =
     selection?.kind === "missingCollection"
       ? missing.find((collection) => collection.id === selection.id)
@@ -476,6 +491,7 @@ export default function LibraryPage() {
                 filter={filter}
                 peers={peers}
                 isCollectionSource={(file) => byFile.has(fileWorkspaceKey(file.handle))}
+                onOpenCollection={openCollection}
                 onCopyFile={(file, target) =>
                   databases.addGames({ file: target.database, title: target.title }, async () => ({
                     handle: file.handle,

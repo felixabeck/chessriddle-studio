@@ -2,7 +2,7 @@
 id: library-and-files
 title: Berkas dan Pustaka
 summary: Siapkan folder ruang kerja, buat dan atur berkas PGN, buka dan simpan partai, serta kelola tempat sampah.
-source: df8ae26e8697c34c
+source: d4aeb8952ef146fa
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) menyatukan berkas PGN di ruang kerja Anda (partai, repertoar, turnamen, teka-teki, dan berkas lain) dan basis data partai Anda.
@@ -14,7 +14,7 @@ Di [[page:library]]:
 - Gunakan kolom {{label:Common.Search}} dan menu pilihan {{label:Files.FileType}} untuk memfilter menurut jenis berkas atau {{label:Library.GamesDatabase}}.
 - Pilih sebuah berkas untuk mempratinjau partainya (pratinjau dapat menyembunyikan langkahnya dengan tombol mata, [[setting:hide-preview-moves]]), buka di papan analisis, atau gunakan {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}}, dan {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} di pratinjau berkas menyimpan salinan yang persis sama, misalnya repertoar dengan semua variannya, ke tempat yang Anda pilih.
-- Untuk partai yang diunduh dari akun Anda, dan berkas PGN lain dengan indeks pencarian, {{label:Collections.SearchGames}} menampilkan partai yang sama di tampilan basis data, dengan filter serta statistik pemain dan pembukaan. Berkas PGN tetap menjadi aslinya: perubahan yang Anda buat di sana disimpan ke dalamnya.
+- Untuk partai yang diunduh dari akun Anda, dan berkas PGN lain dengan indeks pencarian, {{label:Collections.SearchGames}} menampilkan partai yang sama di tampilan basis data, dengan filter serta statistik pemain dan pembukaan. Klik dua kali pada berkas seperti itu di daftar membuka tampilan yang sama. Berkas PGN tetap menjadi aslinya: perubahan yang Anda buat di sana disimpan ke dalamnya.
 - Seret berkas PGN atau satu partai ke sebuah basis data untuk menyalinnya. Jatuhkan berkas PGN dari pengelola berkas Anda ke sebuah basis data untuk mengimpornya, atau ke tempat lain untuk membukanya sebagai tab papan.
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} membuat folder untuk basis data Anda. Seret basis data dan folder ke dalamnya, atau gunakan {{label:Files.Move}}. Folder itu adalah folder sungguhan di folder Basis data Anda. Unduhan baru partai daring Anda sendiri masuk ke {{label:Library.Folders.OnlineGames}}, partai lawan ke {{label:Library.Folders.Opponents}}; Anda dapat memindahkannya ke mana saja.
 

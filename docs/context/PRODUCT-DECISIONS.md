@@ -2086,3 +2086,10 @@ finding ids and date.
 - **Ruled out:** A cloud voice or cloud recognition; sending a spoken question without a check; an English voice for a language without one.
 - **Decided by the implementing session (not Felix's words):** Piper voices and Whisper small through a separate helper program; no voice for Belarusian, Hindi, Indonesian, Japanese and Korean, because none has a licence that allows passing it on; a recording ends after 2 minutes; the microphone is in the Coach's composer, not in the Assistant's. Technical records: `d-20261221-12`, `d-20261221-28`.
 - **Date:** 2026-12-21.
+
+## 2026-12-22 — A double-click on a file with a search view opens that view
+
+- **Question:** A double-click (or Enter) on a PGN file in the Library always opened its first game. What should it open for a file with many games, such as the online games?
+- **Choice (Felix, 2026-12-22, accepting the recommendation):** A file with a "Search games" button opens that search view, as a database does, and always in a new tab. A repertoire without the button still opens its tree, any other PGN file without it still opens its first game, and a folder still opens and closes. While the search index is not ready, the double-click only selects the file, whose details show the warning and the repair.
+- **Felix's words (verbatim, 2026-12-22):** "When I double click I expect to enter this search games view. I think this would make more sense because I didn't click on a specific game so I would expect to enter the search games view and only then when I double click a specific game then enter into this game." On the recommendation: "Do everything as you recommend."
+- **Date:** 2026-12-22.

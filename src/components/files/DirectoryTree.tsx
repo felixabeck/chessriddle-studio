@@ -134,6 +134,7 @@ export default function DirectoryTree({
   onRequestMove,
   onCopyFile,
   isCollectionSource,
+  onOpenCollection,
   search,
   filter,
   peers = [],
@@ -152,6 +153,11 @@ export default function DirectoryTree({
   onCopyFile?: (file: FileMetadata, database: DatabaseDropTarget) => void;
   /** Whether the file is a linked collection source, which cannot be imported into a database. */
   isCollectionSource?: (file: FileMetadata) => boolean;
+  /**
+   * Takes over opening a file whose games have a search view, also while that view is not ready
+   * and nothing opens. False: the file has none, and this tree opens it on the board.
+   */
+  onOpenCollection?: (file: FileMetadata) => boolean;
   search: string;
   filter: string;
   peers?: LibraryPeer[];
@@ -307,6 +313,7 @@ export default function DirectoryTree({
     refs.current.get(handle)?.focus();
   };
   const openEntry = (entry: FileMetadata) => {
+    if (onOpenCollection?.(entry)) return;
     void runTabCreation({
       create: () => openFile(entry, setTabs),
       onSuccess: () => navigate({ to: "/" }),

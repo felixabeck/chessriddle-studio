@@ -2318,7 +2318,8 @@ for (const surface of [
         };
         await mockScenario({
             commands: {
-                ...filesWorkspaceCommands([[file]], gameOpeningCommands),
+                // The Library lists its folder again when the test comes back to it.
+                ...filesWorkspaceCommands([[file], [file]], gameOpeningCommands),
                 list_workspace_databases: { result: { entries: [], unread: [] } },
                 linked_collections_supported: { result: true },
                 list_linked_collections: { result: [collection] },
@@ -2374,6 +2375,13 @@ for (const surface of [
         });
         await detail.getByRole("button", { name: "Search games", exact: true }).click();
         await expect(page).toHaveURL(DATABASE_TAB_URL);
+        const searchTab = page.url();
+        // A double-click on the file's row opens the same view, in a tab of its own.
+        await page.getByRole("button", { name: "Back", exact: true }).click();
+        await expect(page).toHaveURL(/\/library$/);
+        await row.getByText(file.name, { exact: true }).dblclick();
+        await expect(page).toHaveURL(DATABASE_TAB_URL);
+        expect(page.url()).not.toBe(searchTab);
         await page.getByRole("row").filter({ hasText: first.white }).dblclick();
         await expect(page).toHaveURL("/");
         await expect(page.locator("[data-file-freshness]")).toHaveAttribute(

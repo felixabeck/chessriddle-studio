@@ -2,7 +2,7 @@
 id: library-and-files
 title: Ficheiros e Biblioteca
 summary: Configure uma pasta de trabalho, crie e organize ficheiros PGN, abra e guarde partidas e faça a gestão do lixo.
-source: df8ae26e8697c34c
+source: d4aeb8952ef146fa
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) reúne os ficheiros PGN da sua área de trabalho (partidas, repertórios, torneios, problemas e outros ficheiros) e as suas bases de dados de partidas.
@@ -14,7 +14,7 @@ Em [[page:library]]:
 - Utilize o campo {{label:Common.Search}} e a lista {{label:Files.FileType}} para filtrar por tipo de ficheiro ou {{label:Library.GamesDatabase}}.
 - Selecione um ficheiro para pré-visualizar as respetivas partidas (a pré-visualização pode ocultar os lances com o botão do olho, [[setting:hide-preview-moves]]), abri-lo no tabuleiro de análise ou usar {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} e {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} na pré-visualização de um ficheiro guarda uma cópia idêntica do ficheiro, por exemplo um repertório com todas as variantes, no local que escolher.
-- Nas partidas descarregadas das suas contas e noutros ficheiros PGN com índice de pesquisa, {{label:Collections.SearchGames}} mostra as mesmas partidas na vista de base de dados, com filtros e estatísticas de jogadores e aberturas. O ficheiro PGN continua a ser o original: as alterações que aí fizer são guardadas nele.
+- Nas partidas descarregadas das suas contas e noutros ficheiros PGN com índice de pesquisa, {{label:Collections.SearchGames}} mostra as mesmas partidas na vista de base de dados, com filtros e estatísticas de jogadores e aberturas. Um duplo clique num destes ficheiros na lista abre a mesma vista. O ficheiro PGN continua a ser o original: as alterações que aí fizer são guardadas nele.
 - Arraste um ficheiro PGN ou uma única partida para uma base de dados para os copiar. Largue ficheiros PGN do gestor de ficheiros numa base de dados para os importar, ou em qualquer outro local para os abrir como separadores de tabuleiro.
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} cria uma pasta para as suas bases de dados. Arraste bases de dados e pastas para ela ou use {{label:Files.Move}}. As pastas são pastas reais dentro da sua pasta de bases de dados. As novas transferências das suas próprias partidas em linha vão para {{label:Library.Folders.OnlineGames}} e as partidas de um adversário para {{label:Library.Folders.Opponents}}; pode movê-las para onde quiser.
 

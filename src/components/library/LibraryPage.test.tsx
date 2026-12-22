@@ -670,6 +670,58 @@ test("a linked collection composes one Library row and opens the existing explor
   expect(store.get(referenceDbAtom)).toBeNull();
 });
 
+test.each(["double-click", "Enter"] as const)(
+  "%s opens a file with a search index in its search view, and only selects it while that is not ready",
+  async (gesture) => {
+    const linked: import("@/bindings").CollectionDescriptor = {
+      ...missingCollection,
+      name: file.name,
+      file: file.handle,
+      database: database.file,
+      status: "ready",
+    };
+    const open = async () => {
+      const row = rows()[0];
+      if (gesture === "Enter") {
+        await act(async () =>
+          row.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" })),
+        );
+        return;
+      }
+      for (const [type, detail] of [
+        ["click", 1],
+        ["click", 2],
+        ["dblclick", 2],
+      ] as const)
+        await act(async () => row.dispatchEvent(new MouseEvent(type, { bubbles: true, detail })));
+    };
+    mocks.openFile.mockResolvedValue("file-tab");
+
+    mocks.collections = [{ ...linked, status: "unavailable" }];
+    mocks.databases = [];
+    await render();
+    await open();
+    expect(rows()[0].getAttribute("aria-selected")).toBe("true");
+    expect(host.textContent).toContain("The search index is unavailable");
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(mocks.openFile).not.toHaveBeenCalled();
+
+    mocks.collections = [linked];
+    mocks.databases = [{ ...database, collection: linked }];
+    await render();
+    await open();
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(latestTabRoute("same-id"));
+    expect(mocks.openFile).not.toHaveBeenCalled();
+
+    // The kept original of a chosen database has no search view of its own.
+    mocks.collections = [{ ...linked, database: null, status: "preservedOriginal" }];
+    mocks.databases = [];
+    await render();
+    await open();
+    expect(mocks.openFile).toHaveBeenCalledExactlyOnceWith(file, expect.anything());
+  },
+);
+
 test("a linked file exports the file itself and shows its repair above its games", async () => {
   const linked: import("@/bindings").CollectionDescriptor = {
     ...missingCollection,

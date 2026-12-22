@@ -2,7 +2,7 @@
 id: library-and-files
 title: Bestanden en de Bibliotheek
 summary: Stel een werkmap in, maak en orden PGN-bestanden, open en bewaar partijen en beheer de prullenbak.
-source: df8ae26e8697c34c
+source: d4aeb8952ef146fa
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) brengt de PGN-bestanden uit je werkmap (partijen, repertoires, toernooien, puzzels en andere bestanden) en je partijdatabases samen.
@@ -14,7 +14,7 @@ Op [[page:library]]:
 - Gebruik het veld {{label:Common.Search}} en de keuzelijst {{label:Files.FileType}} om te filteren op bestandstype of {{label:Library.GamesDatabase}}.
 - Selecteer een bestand om een voorvertoning van de partijen te zien (met de knop met het oog verberg je daarin de zetten, [[setting:hide-preview-moves]]), open het op het analysebord, of gebruik {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} en {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} in de voorvertoning van een bestand slaat een identieke kopie van het bestand op, bijvoorbeeld een repertoire met alle varianten, op een plaats die je kiest.
-- Bij partijen die van je accounts zijn gedownload, en bij andere PGN-bestanden met een zoekindex, toont {{label:Collections.SearchGames}} dezelfde partijen in de databaseweergave, met filters en statistieken over spelers en openingen. Het PGN-bestand blijft het origineel: wijzigingen die je daar maakt, worden erin opgeslagen.
+- Bij partijen die van je accounts zijn gedownload, en bij andere PGN-bestanden met een zoekindex, toont {{label:Collections.SearchGames}} dezelfde partijen in de databaseweergave, met filters en statistieken over spelers en openingen. Een dubbelklik op zo'n bestand in de lijst opent dezelfde weergave. Het PGN-bestand blijft het origineel: wijzigingen die je daar maakt, worden erin opgeslagen.
 - Sleep een PGN-bestand of één partij naar een database om die te kopiëren. Laat PGN-bestanden uit je bestandsbeheer op een database los om ze te importeren, of ergens anders om ze als bordtabbladen te openen.
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} maakt een map voor je databases. Sleep databases en mappen erin, of gebruik {{label:Files.Move}}. Het zijn echte mappen in je databasemap. Nieuwe downloads van je eigen onlinepartijen gaan naar {{label:Library.Folders.OnlineGames}}, de partijen van een tegenstander naar {{label:Library.Folders.Opponents}}; je kunt ze overal heen verplaatsen.
 

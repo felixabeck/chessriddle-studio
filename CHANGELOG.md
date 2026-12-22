@@ -16,6 +16,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Both run on your computer: neither the answer nor your voice is sent anywhere to be read or written down, and recordings are not kept.
 - In the settings under Coach you choose when answers are read aloud by themselves: never, when you asked by voice, or always. The Coach's voice has its own speed there.
 
+### Library
+
+- A double-click on a file with your online games, or on another file with "Search games", now opens the search view with all its games. Before, it opened the first game of the file. Double-click a game there to open it. Enter on the file does the same.
+
 ## 1.16.0
 
 ### Analysis board
