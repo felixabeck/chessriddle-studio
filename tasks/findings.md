@@ -35921,7 +35921,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Going back to an older Studio version can stop it from starting, with no window and no message
 
-* **ID:** f-20261222-04 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-04 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/registry.rs:117` (whole-file decode, per-entry validation), `src-tauri/src/infra/path_authority/mod.rs:2154` (`EntryPurpose`), `src-tauri/src/main.rs:2554`
@@ -35931,6 +35931,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Open question:** how is the user told that stored folders were set aside or are unreadable, given that this happens before the window exists?
 * **Proof:** a registry with one valid entry and one with purpose `futurePurpose` opens, the valid entry resolves, the unknown one does not, and it survives a save unchanged. Invalid JSON is set aside intact and startup continues. Both fail today.
 * **Related:** d-20261201-19 and f-20261201-05 (credential store: degrade instead of abort).
+* **Entry revalidation (2026-12-22, drain):** `build` → `lens`. The open question is settled by d-20261201-19: an unreadable store at startup degrades and is logged with its cause, and gets no new startup notice. The remaining change is bounded to the registry loader and writer in `src-tauri/src/infra/path_authority/` plus the consumers that read the registry as complete evidence (scoresheet photo sweep, engine image orphan sweep, catalog collection, folder-switch journal recovery), which must fail closed while records are unread. Proof: the finding's own proof as unit tests, plus one test per fail-closed consumer.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"98292e8992d0a0f4c04d709297ea7babfe41c2ce60188f68c41e06ecd32236b8","header_sha256":"9a1c97c6bed100209e392f8d53c00029599413a31ccd26d6f4ac8cee7039d70f","header_status":"open","input_sha256":"485e5265ce0e40589a2c1ff15de39f097cd53284056ae8f37aef94ee62d2cc7f","kind":"mutation-receipt","operation":"678e9be8d7ab24e228b7934701ffb63ae84c40daa4d5463b994d2b06151ae40f","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-04"],"target":"f-20261222-04","v":1} -->
 
 ---
 
