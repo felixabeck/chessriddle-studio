@@ -37212,3 +37212,35 @@ Fixed in `e0b167de6` (`src/components/common/IconAction.tsx`, `src/components/li
 
 Proof: `IconAction.tooltip.test.tsx` fails for both components without the key and passes with it; `pnpm test:e2e:container --project coach-page-dim --grep "principle card keeps its box" --repeat-each 20`: 20 passed, no snapshot update. The CI failure itself was not reproduced locally before the change; the diagnosis rests on its screenshot (the hint still open over the card) and the code. Lenses (Grok) correctness, root-cause, tests, code-quality, minimalism: APPROVED.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c320fb796bda5d160714e3d88609403a9726e98730f91ce65213e5fdedfd8402","header_sha256":"7165212bc4b64cfa64dd18d97294227354071b8459c0ab485b2bb2a547eb9b59","header_status":"handled","input_sha256":"7df66895cdfa3f360b2fe32ea9f7829cec0fbac27b6f36d93474c01350e95b5b","kind":"mutation-receipt","operation":"e5d3fb6662f329b5dec54daa1fbdecb53d6fe859447d4082db936d1100ea1ad0","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-78"],"target":"f-20261222-78","v":1} -->
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The registry test with an oversized use record fails on Windows, because the whole file is set aside there
+
+* **ID:** f-20261222-79 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 015c770c-e5e0-4fa9-9a77-7bb8fedab25b
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, drain session for f-20261222-05 before its push
+* **CI run:** 51104903985 (head 743945416, job `rust-windows-test`; the test was changed by 31acea28f, which that push published)
+* **Where:** `src-tauri/src/infra/path_authority/catalog_install.rs`, `catalog_install_phase4_registry_rejects_malformed_and_oversized_use_evidence`, case "excess encoded bytes"
+* **Failure scenario:** `rust-windows-test` is red on every run and every later push on master is refused.
+* **Defect:** the case stores a path of 16 Mi characters. Windows paths are stored as UTF-16 numbers, about four bytes per character, so the document exceeds the limit for the whole file and is set aside. The test expects one unread record and finds none. The product behaves as designed.
+* **Fix direction:** choose the length per platform, so that only the record limit is exceeded.
+* **Proof:** the test passes on Linux and `rust-windows-test` of the repair push is green.
+* **Repair owner:** 015c770c-e5e0-4fa9-9a77-7bb8fedab25b on tuxedo-atlas, 2026-12-22T17:17:20Z
+
+### On Linux, stored files and folders on a FAT or exFAT drive are refused after every reconnect
+
+* **ID:** f-20261222-80 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** 015c770c-e5e0-4fa9-9a77-7bb8fedab25b
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, while working on f-20261222-05
+* **Where:** `src-tauri/src/infra/path_authority/mod.rs` (`refresh_entry`, `resolve`, `acquire_stored_target`), `src-tauri/src/infra/volume_numbers/linux.rs`
+* **Defect:** a stored entry must match in its inode number. Linux makes up inode numbers for FAT and exFAT while the drive is mounted. Only the root folder keeps its number.
+* **Failure scenario:** a Library, a database folder or an engine in a folder on a USB stick formatted as FAT32 or exFAT: after the stick is plugged in again or the computer restarts, Studio reports a changed object, and the user chooses the folder again each time.
+* **Measured:** 2026-12-22, kernel 7.0, two images mounted twice through udisks. vfat: folder 262 then 265, files 263/264 then 266/267. exFAT: folder 268 then 271, files 269/270 then 272/273. Root 1 both times.
+* **Related:** f-20261222-05 and d-20261222-17 solve the device number for these drives (by-uuid serial), not the inode number.
+* **Open question:** which evidence can stand for the inode on a filesystem without lasting inode numbers, without accepting a replaced file? Path plus volume alone accepts any file put at that path; creation time and size may narrow it. This is a security decision and needs an entry in `tasks/decisions.md`.
+* **Proof:** a folder, a PGN and an engine on vfat and exFAT resolve after a remount; a replaced file is still refused.
