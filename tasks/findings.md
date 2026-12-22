@@ -36072,7 +36072,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Files and folders created in a shared folder can be read only by the user who created them
 
-* **ID:** f-20261222-14 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261222-14 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/fs.rs:2291`, `:3540`, `:5312`, `:5866`; `src-tauri/src/infra/inode_ownership.rs:914`
@@ -36086,6 +36086,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
   * **Recommend:** A for files and folders in places the user chose. App data, credentials and temporary files stay private. The strongest case against it: files private today would be created readable for others on shared computers.
   * **Product impact:** decides whether people sharing a club or family computer, or a server folder, can open each other's Studio files.
   * **Session:** 9946023b-b659-43ef-ba3c-a5f4cb23a110
+* **Decision made:** Option A: files and folders created in places the user chose get the folder's normal permissions; app data, credentials and temporary files stay private — Felix: Felix, 2026-12-22, in chat: "yes, using the folder's normal permissions is good."
 
 ---
 
