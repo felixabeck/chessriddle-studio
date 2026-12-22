@@ -22450,3 +22450,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** In the released cases the active folder holds every file, so the lock protected nothing. Reversal path: drop the `active_is_target || Copy` arm of `recover_folder_switch_journals`.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20261222-16 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e243aa8d0c3b8afa54f96ef57ed9d0091be11725478f2e1ccfae106f88facbac","input_sha256":"6f59100310d248cc1346f9eea15b701cc113aef244a11e991e9c7102dbaff838","kind":"mutation-receipt","operation":"70941250f2d0cb7f0ebfb6b7c54ff2e0030c119093bcc7db7cf15b2b894ad0e8","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-22"],"target":"decisions-ledger","v":1} -->
+
+### d-20261222-23 — Which bundle ceilings does the one training run for every scope ship with?
+
+* **Question:** Train openings for a folder or one repertoire, "Train folder", "Train" on a repertoire's page, "Train whole repertoire" and the compact start buttons, with their texts in 20 languages, exceed the ceilings of `d-20261222-13`. Which ceilings do they ship with?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 768,000 B, largest lazy 816,000 B and total 5,260,000 B. Base `9dd317444`, built in a detached worktree: 766,926 B Entry, 812,336 B largest lazy (`src/routes/index.lazy.tsx`), 5,249,225 B total; candidate: 767,067 B Entry, 814,758 B largest lazy (`src/routes/index.lazy.tsx`), 5,256,445 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, same lockfile). Deltas: +141 B Entry, +2,422 B largest lazy, +7,220 B total. No library was added; 8 new strings in each of the 20 catalogues and three Guide sentences in 19 languages.
+* **Rejected:** Leaving the texts untranslated (`docs/localization.md`); a second start routine for the Library instead of the shared one (more code and a second behaviour).
+* **Reason:** The growth is the behaviour Felix ordered on 2026-12-22 ("Do everything as you recommend"). Reversal path: restore the former ceilings once a smaller production build fits them.
+* **Decided by:** Claude Code (Opus 5.6), direct run train-openings-scopes, full auto (2026-12-22) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"495637c3e0bf2f7366a9007b03f77bdd96cb82ea1987a67d53dab4ae313eb41c","input_sha256":"b9a24283761250326ea4982583af446008d6ddb40449a1869af4f43fa5ed3031","kind":"mutation-receipt","operation":"9842b139733ac05296475be85d7e99415fccdf39e8e97719e3ce0f0fd3781d7d","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-23"],"target":"decisions-ledger","v":1} -->
