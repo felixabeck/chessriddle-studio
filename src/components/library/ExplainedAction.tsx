@@ -20,7 +20,12 @@ export default function ExplainedAction({
   children: ReactElement;
 }) {
   return (
-    <Tooltip label={explanation} {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}>
+    // The key closes the tooltip when the span comes or goes, as in IconAction.
+    <Tooltip
+      key={disabled ? "disabled" : "enabled"}
+      label={explanation}
+      {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}
+    >
       {disabled ? (
         <span style={fullWidth ? { display: "block", width: "100%" } : undefined}>{children}</span>
       ) : (

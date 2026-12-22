@@ -45,6 +45,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - A quotation mark inside a PGN tag, as in `[Event "Memorial "V. Petrov""]`, no longer makes the game before it unreadable. The name keeps its quotation marks.
 - If the drive fills up during an import, a merge or an index build, Studio now names the full drive as the reason.
 - FIDE IDs stay with their players. A game you save from a database to another database or a file keeps them, and a side you rename in a PGN file no longer carries the former player's ID.
+- The hint of an icon button no longer stays open after you click the button and move the mouse away at once.
 
 ## 1.16.0
 

@@ -66,7 +66,11 @@ export const IconAction = forwardRef<HTMLButtonElement, IconActionProps>(functio
     );
 
   return (
+    // Becoming unavailable or available replaces the element the tooltip listens on. A pointer that
+    // leaves in that moment sends the new element no leave event, which would keep an open tooltip
+    // open for good. The key mounts a new, closed tooltip together with the new element.
     <Tooltip
+      key={unavailable ? "unavailable" : "available"}
       label={detail ? `${label}\n${detail}` : label}
       {...(detail && LONG_TOOLTIP)}
       withinPortal
