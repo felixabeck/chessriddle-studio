@@ -36034,7 +36034,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Creating, renaming or trashing files fails on volumes without exclusive rename (Linux NFS, sshfs, ntfs-3g; macOS SMB, FAT, NFS)
 
-* **ID:** f-20261222-11 · **Status:** open · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-11 · **Status:** open · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/fs.rs:2311`, `:2627`, `:6234`, `:6319`
@@ -36046,6 +36046,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Check in the same run:** on an SMB share opened through GNOME Files every atomic write probably fails, because a refused `fchmod` is fatal (`src-tauri/src/infra/fs.rs:2292`). Read in gvfs source only.
 * **Proof:** inject EINVAL and ENOTSUP at the flagged rename and drive create, rename, trash and staged install: all fail today. An existing target must still be refused. Then one create, rename and trash on a mounted FAT image on the macOS runner.
 * **Related:** f-20261005-02 and d-20261025-01 (same class, Windows only).
+* **Entry revalidated (build → lens), 2026-12-22:** the open question is settled. d-20261025-01 already chose "flagged call first, plain call only on an unsupported status" over a volume refusal for Windows, and the same user-facing argument holds here: a refusal leaves a user-chosen folder unusable. The remaining window (another program creating the same name between the no-follow absence check and the plain rename) is accepted on these volumes only. Hard link plus unlink is rejected as a middle step: FAT has no links, and FUSE volumes give the link a new inode number, which breaks the identity checks after a move. Confirmed in the gvfs source (`client/gvfsfusedaemon.c`): `chmod` answers `ENOTSUP` when the backend has no mode, so the fatal `fchmod` is part of this fix. Proof: injected refusals at the real rename, mode and directory-read sites, plus a FAT image on the macOS runner.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"9a97d79b4ed4772746411f8b3198e73d8b0c0f8d4142704c7edc4e0026f4f362","header_sha256":"656bd829ddd47f629b10505f22c8b6512bb5177b3cab62622134a1d4ba033ad3","header_status":"open","input_sha256":"3c7e43631dfbd9ec24205e15b36f1cbbe6baa18d4e664247207e27d2b441851e","kind":"mutation-receipt","operation":"3e7b4fbb8732cdec0dab5c69356fe749fee627a2bb44a5fcd480de9053a3d97e","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-11"],"target":"f-20261222-11","v":1} -->
 
 ---
 
