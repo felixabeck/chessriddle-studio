@@ -36905,3 +36905,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** only heavy browsing: a rough Node probe measured about 41 KB per game, so 200 previews are about 8 MB and 5,000 about 200 MB.
 * **Fix direction:** a bounded cache of the last 20 or so parsed games for the preview. Keep the shared request with its cancellation, and the warm switch between recent games that the tests pin (d-20261014-01).
 * **Proof:** preview 50 games: at most the bound is kept, 50 today. Control: A-B-A does not parse again.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Removing a linked online account leaves its games in the opponent's preparation without a hint
+
+* **ID:** f-20261222-66 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/databases/OpponentAccounts.tsx:202-250`, `:406`; `src/state/opponentLinks.ts:98-106`, `:188-222`; `src/components/databases/opponentLookup.ts:127-156`; `src/components/databases/useOnlineGames.ts:28-57`; `src/components/databases/openOpponentCard.ts:106`; `src/utils/opponentSource.ts:59-63`; `src/components/databases/onlineOpponent.ts:126`
+* **Defect:** the link changes at once, the downloaded database only with "Update games", and the card does not say so.
+* **Failure scenario:** an opponent linked to two accounts, both downloaded. Remove the second because it belongs to someone else: its games stay in every count and in Preparation. Remove the one whose name the merged player carries: "The online games could not be read", and a quick start trains without them. "Update games" repairs both. Rare.
+* **Fix direction:** store the accounts of the download with the database in the link, resolve the player by those, and say that a change applies with "Update games" when they differ. The field must be optional: the schema is strict, and old links count as unchanged. No automatic download.
+* **Proof:** file for [alice, alice_x]: remove alice, the lookup stays found; remove alice_x, the notice appears. Controls: an unchanged list shows no notice; an old link resolves as today.
+* **Prior art:** extends d-20261122-22.
