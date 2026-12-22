@@ -37174,7 +37174,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A busy icon action can leave its tooltip open after the pointer has left
 
-* **ID:** f-20261222-78 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-78 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code, session 6893b18f, 2026-12-22, from the red Test job e2e (3/3) of run 51075931674 (head 4f807c76a; the job was green on c523cfe1d and 270fc0db7).
 * **CI run:** 51075931674
@@ -37184,3 +37184,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Defect:** Becoming busy or ready replaces the element the tooltip listens on. A pointer that leaves before the browser has registered it on the new element sends no leave event there, and the tooltip keeps its open state.
 * **Fix:** Reset the tooltip when its element is replaced (a key on `Tooltip` that follows `unavailable`).
 * **Proof:** a unit test that hovers an `IconAction`, makes it busy without a leave event and finds no tooltip; the Coach test repeated in the container.
+
+Fixed in `e0b167de6` (`src/components/common/IconAction.tsx`, `src/components/library/ExplainedAction.tsx`). Becoming unavailable or available swaps the element the tooltip listens on; a key on `Tooltip` now mounts a new, closed tooltip with it. `ExplainedAction` had the same swap and got the same key (found by the review-root-cause lens); no other copy exists in `src/`.
+
+Proof: `IconAction.tooltip.test.tsx` fails for both components without the key and passes with it; `pnpm test:e2e:container --project coach-page-dim --grep "principle card keeps its box" --repeat-each 20`: 20 passed, no snapshot update. The CI failure itself was not reproduced locally before the change; the diagnosis rests on its screenshot (the hint still open over the card) and the code. Lenses (Grok) correctness, root-cause, tests, code-quality, minimalism: APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c320fb796bda5d160714e3d88609403a9726e98730f91ce65213e5fdedfd8402","header_sha256":"7165212bc4b64cfa64dd18d97294227354071b8459c0ab485b2bb2a547eb9b59","header_status":"handled","input_sha256":"7df66895cdfa3f360b2fe32ea9f7829cec0fbac27b6f36d93474c01350e95b5b","kind":"mutation-receipt","operation":"e5d3fb6662f329b5dec54daa1fbdecb53d6fe859447d4082db936d1100ea1ad0","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-78"],"target":"f-20261222-78","v":1} -->
