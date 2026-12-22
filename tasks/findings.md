@@ -35921,7 +35921,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Going back to an older Studio version can stop it from starting, with no window and no message
 
-* **ID:** f-20261222-04 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-04 · **Status:** handled · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/registry.rs:117` (whole-file decode, per-entry validation), `src-tauri/src/infra/path_authority/mod.rs:2154` (`EntryPurpose`), `src-tauri/src/main.rs:2554`
@@ -35932,7 +35932,15 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Proof:** a registry with one valid entry and one with purpose `futurePurpose` opens, the valid entry resolves, the unknown one does not, and it survives a save unchanged. Invalid JSON is set aside intact and startup continues. Both fail today.
 * **Related:** d-20261201-19 and f-20261201-05 (credential store: degrade instead of abort).
 * **Entry revalidation (2026-12-22, drain):** `build` → `lens`. The open question is settled by d-20261201-19: an unreadable store at startup degrades and is logged with its cause, and gets no new startup notice. The remaining change is bounded to the registry loader and writer in `src-tauri/src/infra/path_authority/` plus the consumers that read the registry as complete evidence (scoresheet photo sweep, engine image orphan sweep, catalog collection, folder-switch journal recovery), which must fail closed while records are unread. Proof: the finding's own proof as unit tests, plus one test per fail-closed consumer.
-<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"98292e8992d0a0f4c04d709297ea7babfe41c2ce60188f68c41e06ecd32236b8","header_sha256":"9a1c97c6bed100209e392f8d53c00029599413a31ccd26d6f4ac8cee7039d70f","header_status":"open","input_sha256":"485e5265ce0e40589a2c1ff15de39f097cd53284056ae8f37aef94ee62d2cc7f","kind":"mutation-receipt","operation":"678e9be8d7ab24e228b7934701ffb63ae84c40daa4d5463b994d2b06151ae40f","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-04"],"target":"f-20261222-04","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"98292e8992d0a0f4c04d709297ea7babfe41c2ce60188f68c41e06ecd32236b8","header_sha256":"d0b43453c379c87883e19ca674ddcb5cbf356103028fbf01ad262bef7e31bd99","header_status":"handled","input_sha256":"485e5265ce0e40589a2c1ff15de39f097cd53284056ae8f37aef94ee62d2cc7f","kind":"mutation-receipt","operation":"678e9be8d7ab24e228b7934701ffb63ae84c40daa4d5463b994d2b06151ae40f","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-04"],"target":"f-20261222-04","v":1} -->
+
+* **Handled (2026-12-22, drain):** ca8169955. `registry_load.rs` decodes the registry record by record. An unusable record keeps its raw JSON, grants nothing, counts for admission and is written back by every save; an undecodable document is renamed to `path-authority.json.unreadable-<uuid>` and Studio starts with an empty registry. An I/O error still ends the start.
+  * **Beyond the filed direction:** the scoresheet photo sweep, the engine image orphan sweep, the catalog install collection and the folder-switch rollback used the registry as proof that nothing references a file. They now fail closed while it is incomplete; otherwise the fix would have let the next start delete photos referenced only by a PGN file outside the Library.
+  * **Open question:** answered by d-20261201-19 (logged, no startup notice), recorded in d-20261222-16.
+  * **Proof:** the finding's proof as `portable_tests` (they run on Windows and macOS too). With each guard switched off one at a time, at least one test failed per guard.
+  * **Rejected:** aborting on a registry over the size limit (locks the user out on every start); dropping unknown records; raising the schema version per purpose.
+  * **Known limit:** released versions up to 1.16.0 still fail on records they do not know.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"7cb19830d1c2bb09a32b8349c1aefae1aff30a058bff02c60e1f4aac2e4c2c75","header_sha256":"d0b43453c379c87883e19ca674ddcb5cbf356103028fbf01ad262bef7e31bd99","header_status":"handled","input_sha256":"3b31e6bfc7c8d26577d6c1f6690169dfdbe384e38b52623b4bac0b8a7f6edc22","kind":"mutation-receipt","operation":"19f4fd6a792d76b9f1fa1a83a53276b8f34cb88a96ab95f50340905ee677096a","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-04"],"target":"f-20261222-04","v":1} -->
 
 ---
 
