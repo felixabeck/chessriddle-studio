@@ -36649,3 +36649,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** remove promotion, its probe and the third open, and drop the old name from deletion and rebinding. Leave old files alone: an extensionless database `foo` uses `foo.ecsi` as its current name. Follow the source pins in `infra/platform_support/tests.rs` and `db/search.rs`.
 * **Proof:** old-format files under the old name are ignored and a new index is generated, before and after. Controls: load, delete and folder move with the current name; deleting `foo.db3` leaves `foo.ecsi` of database `foo`.
 * **Decision to supersede:** only the old-name parts of d-20260831-23 and d-20260831-24.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### With only an Opponent chosen and colour "Any", the second Elo slider can match the wrong player
+
+* **ID:** f-20261222-50 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/queries.rs:1101-1150` (`sides_any_elo_band_predicate`), `:1545-1560`; `src/components/databases/GameTable.tsx:319-342`
+* **Defect:** the predicate ties the bands to the first player only. Without one, either side of the game may satisfy the opponent's band.
+* **Failure scenario:** Games tab, Player empty, Opponent X, colour Any, second slider 2600-3000: games where X had 2000 and the other side 2650 are listed and counted. Rare combination.
+* **Fix direction:** pass the second player too: the half with White as player also requires `black_id = player2`, the mirror half `white_id = player2`.
+* **Proof:** in `sides_any_elo_ranges_follow_player_orientation` add `player2` with a band he does not meet: 1 today, 0 wanted. Control: his real band gives 1 before and after.
+* **Prior art:** remainder of f-20261101-08, whose fix names only the first player.
