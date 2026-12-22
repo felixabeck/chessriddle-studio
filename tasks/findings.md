@@ -36713,3 +36713,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** a quote closes the value only when optional blanks and `]` follow; any other quote belongs to the value. Change `tag_value_spans`, `opening_tag_pairs` and the vendored `read_headers` together, including a refill when the quote is the last buffered byte. Event and Site are stored raw, so the importer must escape bare quotes. Note the patch in `vendor/pgn-reader/CHESSFABLE.md`.
 * **Proof:** the three-game file gives three ranges that each read as one game. Controls: the existing tag grammar tests stay green unchanged, plus an inner quote on a buffer edge.
 * **Prior art:** f-20261004-05 (two pairs on a line) and f-20261101-12; neither covers quotes in a value.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A full disk during an import, merge or index build is reported as an unknown failure
+
+* **ID:** f-20261222-54 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/error.rs:656-665`, `:1442`; `src-tauri/src/db/import.rs:752`; `src-tauri/src/db/mod.rs:511-524`, `:2151`; `src-tauri/src/db/repository.rs:1341`; `src-tauri/src/db/migrations.rs:237`, `:282`, `:456`, `:477`, `:677`; `src-tauri/src/db/sqlite_cancellation.rs:243-265`
+* **Defect:** SQLite ends the transaction itself when the disk is full in the middle of a statement. Diesel's ROLLBACK then fails, and that error replaces "database or disk is full", so the translated message for a full disk does not appear.
+* **Failure scenario:** build the combined reference database with too little space: it stops with the generic failure text. In a probe with the app's schema at 16 disk sizes every import ended this way. No data is lost.
+* **Fix direction:** one transaction helper that keeps the body's error when the rollback fails because the transaction had already ended. Nested transactions must use it too. Any other rollback failure is returned as itself (d-20261004-14). Move the cancellation case onto the helper. While there, call `settle_wal` after a commit in the shared edit function (`mod.rs:511`), as import does: without it one edit can cause a second background integrity scan.
+* **Proof:** a real SQLITE_FULL in mid-statement, once flat and once nested, answers `is_database_disk_full()`. Controls: an ordinary error with a working rollback stays itself; a cancelled build still returns `Cancellation`.
+* **Prior art:** d-20261205-05 rejected a space check because it expected this message to work.
