@@ -36618,3 +36618,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** pattern values are derived data and should not invalidate the index. Skipping the revision alone is not enough, because the index source also holds file length and time. Design needed, for example one revision at the end plus rebinding the sidecar, with the same last step after a cancel or crash. One transaction for the whole run is not an option.
 * **Proof:** more than two batches, a search between them: one generation per search or an error today. Control: a real game edit at the same point still invalidates.
 * **Decision to supersede:** the part of d-20261215-06 that says the sidecar is rebuilt once. Its storage design stays.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The explorer picks its sample games by the stronger player but lists them by White's rating
+
+* **ID:** f-20261222-48 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/search.rs:2505` against `:2582`; `src/components/panels/database/GamesTable.tsx:29-66`
+* **Defect:** the 500 samples are the games with the highest rating of either player, the list is ordered by White's rating.
+* **Failure scenario:** large reference database, a position with many rated games: 2620-2860 is listed after every sample with White above 2620, often pages down. No game is missing.
+* **Fix direction:** order by the greater rating, then the other, then the ID, unrated as 0, from one definition shared by selection and list. Mention the changed order in the release notes.
+* **Proof:** 2500-2400 and 2300-2800 at one position: the first leads today, the second afterwards. Controls: date order unchanged, unrated games last.
