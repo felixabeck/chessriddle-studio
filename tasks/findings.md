@@ -36399,3 +36399,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** open the original read-only through the bound SQLite open, following the direct open in `content_validation.rs:730-742`. Not through the repository pool: its setup switches the file to WAL and would rewrite it. The puzzle capability holds an ordinary descriptor, which `Registry::check_sqlite` refuses beside a SQLite binding, so puzzle reads need a resolution without descriptor like `database_file_target`. Check puzzle deletion and re-download against a live read. Merely not awaiting the themes hides the pause and keeps the writes.
 * **Proof:** call `load_themes_for_puzzle` twice and count snapshots: 2 today, 0 wanted. Controls: a file swapped between resolution and open is refused; deletion during a read ends in a defined result; bytes and journal mode of the file are unchanged. The four "cancels during snapshot copy" tests pin the copy and must be replaced.
 * **Prior art:** the copy was the portable protection against a swapped file before the bound open existed (d-20260929-04, which itself rejects snapshots for large game databases). Respect the admission rule d-20261012-01.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Player search finds nobody for "Magnus Carlsen" without the comma, or for a name typed without its accent
+
+* **ID:** f-20261222-35 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/queries.rs:2219-2262` (phrase match at `:2239`), `:100-126` (`name_words`, `player_name_patterns`), `:1462`; `src-tauri/src/db/same_game.rs:239` (`sort_name`); `src/components/databases/PlayerTable.tsx:88`, `src/components/databases/PlayerSearchInput.tsx:10`; `src-tauri/src/coach/personal_databases.rs:905`
+* **Defect:** `get_players` matches the typed text as one phrase against "Last, First". The game list's own player filter in the same file already matches word by word. Two callers carry their own workaround (`useOwnTournamentSources.ts`, `gameReferences.ts:446`).
+* **Failure scenario:** type "Magnus Carlsen", "Carlsen Magnus" or "Muller" in the Players tab, the Player and Opponent fields, Merge players, the explorer filter, Find Player or Prepare opponent, or let the Coach look the player up: no player is found although "Carlsen, Magnus" and "Müller" are in the database. Everyday input.
+* **Fix direction:** require every word, in one helper used by `get_players` and the game list filter. A word of letters, digits and combining marks matches `SortName` through `sort_name(word)`; a word with any other character keeps today's escaped match on the name. Matching on `SortName` alone is wrong: it drops punctuation, so "%" would match everyone and "a_b" would match "axb". Keep the length caps, `Exact`, and the "every named player" answer for text without a word.
+* **Proof:** `get_players_blocking` with "Carlsen, Magnus" and "Müller, Karsten": "Magnus Carlsen", "Carlsen Magnus" and "Muller" give 0 today and 1 afterwards. Controls: "%", "_", "a_b" stay literal (`player_name_search_treats_like_wildcards_literally`). Fixtures inserted by raw SQL need `SortName`; the test at `db/mod.rs:15063` then changes on purpose.
+* **Prior art:** f-20261111-81 (escaping), f-20261112-06 (case only), d-20261218-05 (`SortName`, for sorting).
