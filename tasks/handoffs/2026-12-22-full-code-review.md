@@ -1,6 +1,17 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. The pilot (files and workspace) is finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot) and Database and PGN are finished. Continue with the next open area.
+
+## One area per session
+
+Set with the start prompt Felix sent for the database area, 2026-12-22.
+
+Each session reviews exactly one area, files, pushes, updates the table below and ends with the report plus the prompt for the next open area. It never starts the next area itself.
+
+Between two areas Felix runs a drain. Felix, 2026-12-22: "I just want to start a drain, let it finish everything and then continue the review." So:
+
+- Before freezing HEAD, run `./scripts/findings.py drain-status`. If a drain is running, stop and say so: its fixes would make the frozen copy outdated.
+- The findings must sort themselves out for the drain, see "Filing for the drain".
 
 ## Mandate
 
@@ -13,8 +24,8 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Area | State |
 | --- | --- |
 | Files and workspace | Done at 1e658387: f-20261222-01 to f-20261222-33 |
-| Database and PGN | Next: `src-tauri/src/db/`, `native_databases/`, `pgn.rs`, `lexer.rs`, `opening.rs`, `chesscom.rs`; `src/components/databases/`, `src/components/panels/database/`, `src/utils/db.ts`, PGN import |
-| Engines and analysis | Open |
+| Database and PGN | Done at 829f4852c: f-20261222-34 to f-20261222-72 |
+| Engines and analysis | Next: `src-tauri/src/engine/`, `chess.rs`, `book/`, `ctg/`; `src/components/engines/`, `src/components/panels/analysis/`, `src/components/boards/EvalListener.tsx`, `src/utils/engines.ts`, `src/utils/chessdb/`, the game report |
 | Game tree and notation | Open |
 | Coach backend | Open |
 | Coach UI | Open |
@@ -25,7 +36,7 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Scripts | Open; mind rule 4d, tooling hygiene is not a finding |
 | Pass across all areas | Last: duplicated logic, wrong-way dependencies and inconsistent patterns between areas |
 
-Not read in the pilot although it touches them: `src-tauri/src/db/version_restore.rs`, `useDatabaseLibrary.ts`, `DatabaseLibraryDetail.tsx`, `CombineRepertoireModal.tsx`. Take them with the database area.
+The database area did not open the CSS modules, most test files, or the parts of `src-tauri/src/infra/` that its files call (`inode_ownership.rs`, the registry side of `path_authority/`); the latter belong to the app state area. The Coach's use of databases (`src-tauri/src/coach/personal_databases.rs`, `src/utils/coach/`) was read only where a candidate led there.
 
 ## Method that worked
 
@@ -36,6 +47,14 @@ Not read in the pilot although it touches them: `src-tauri/src/db/version_restor
 5. Run `./scripts/findings.py check`, push through the push skill (records-only range), and update the table above in the same push.
 
 Reviewers and verifiers change no project code, run no builds or tests, start no further agents and never read `.env*`.
+
+## Filing for the drain
+
+- A drain groups findings only by `Root`. Text such as "do this together with" does not group anything. When the code shows one shared cause, give the entries the same `Root` and a `Root evidence` bullet that names the code. Never set a Root only because of a shared area or file.
+- Small findings (`inline`, `lens`) also join a cluster when both entries name the same file by its full path. Write full paths in `Where`, never bare file names.
+- Two candidates that must be fixed together in one order become one entry.
+- An entry with `Entry: build` needs an `Open question` bullet, otherwise `findings.py file` refuses it.
+- A product question for Felix is parked with `felix-decision`; the drain goes on without it.
 
 ## Bar
 
@@ -53,6 +72,14 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - Source scans can stay green while no longer reading moved code. Every split proposal must name the scans, coverage lists and push-skill globs that pin the path.
 - Use: about 4.1 million subagent tokens, 2.35 for finding and 1.75 for checking.
 
+## Lessons from the database area
+
+- Ten reviewers for about 65,000 production lines: 51 candidates, plus 3 that the checkers found. 39 findings, 9 merged as duplicates or parts of another entry, 6 dropped (rare, already decided, or a cut that does not pay).
+- A new defect found by a checker needs its own second check before it is filed.
+- Checkers often corrected the proposed fix. Take the fix from the verdict, not from the candidate.
+- Splitting files rarely pays here: of five structure proposals on `db/mod.rs`, `repository.rs`, `pgn.rs` and `linked_collections.rs`, only a move by job, moves of tests and one shared locking sequence survived.
+- Use: about 6.25 million subagent tokens, 3.7 for finding and 2.55 for checking.
+
 ## Report to Felix after each area
 
-In plain language: what matters most to users, what they notice most often, how many candidates became findings and why the others did not, open product questions with a recommendation, token use.
+In plain language: what matters most to users, what they notice most often, how many candidates became findings and why the others did not, open product questions with a recommendation, token use. End with the copy-paste prompt for the next open area.
