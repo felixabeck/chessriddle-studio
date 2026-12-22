@@ -36050,3 +36050,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** a Mac user keeps the PGN folder on a NAS over SMB. Every save fails, also over an existing file. The original stays intact.
 * **Fix direction:** one sync helper, usable by all listed sites, that falls back to `fsync` on ENOTSUP only. Ship with the exclusive-rename entry of this Root; otherwise overwriting works and new names still fail.
 * **Proof:** test the choice function: ENOTSUP leads to `fsync`, EIO stays an error. Check that no direct `sync_all` remains at these sites. The final proof is one save to an SMB share from a Mac; whether `fsync` works on SMB folder handles is not confirmed.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Permanently deleting a non-empty folder always fails on some network folders opened through FUSE
+
+* **ID:** f-20261222-13 · **Status:** open · **Area:** native-fs · **Root:** volume-capability-assumed · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/fs.rs:2471`, `:2529`, `:2534`
+* **Defect:** the delete walk compares the inode number from the directory entry with the one from `stat`. sshfs and gvfs report a constant in the directory entry, so the first child never matches. Same Root: a volume feature is assumed.
+* **Failure scenario:** the Library is on an SFTP location opened through GNOME Files; emptying a trash that contains a non-empty folder fails each time with "directory cleanup entry changed concurrently". On sshfs the missing exclusive rename blocks it earlier, so fixing that exposes this; fix both together.
+* **Fix direction:** take the child's identity from a no-follow `statat` in the walk, as d-20260914-01 chose for listings. Keep the device check that refuses mounts.
+* **Proof:** a hook in `walk_directory` that reports 0xffffffff for every entry, then remove a nested folder: fails today. The mount and symlink tests stay green. `src-tauri/src/infra/platform_support/tests.rs:1811` pins the walk's text.
