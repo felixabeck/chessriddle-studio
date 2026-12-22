@@ -36126,7 +36126,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Files and folders created in a shared folder can be read only by the user who created them
 
-* **ID:** f-20261222-14 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-14 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/fs.rs:2291`, `:3540`, `:5312`, `:5866`; `src-tauri/src/infra/inode_ownership.rs:914`
@@ -36141,6 +36141,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
   * **Product impact:** decides whether people sharing a club or family computer, or a server folder, can open each other's Studio files.
   * **Session:** 9946023b-b659-43ef-ba3c-a5f4cb23a110
 * **Decision made:** Option A: files and folders created in places the user chose get the folder's normal permissions; app data, credentials and temporary files stay private — Felix: Felix, 2026-12-22, in chat: "yes, using the folder's normal permissions is good."
+* **Handled:** 2026-12-22, commit "fix(files): give new user files the folder's normal permissions" (Claude Code, Opus 5.6, drain session c103b959). New files and folders in places the user chose get the folder's own permissions, through `NewEntryAccess` in `src-tauri/src/infra/fs.rs`. The temporary stays private until it is published. Search indexes, integrity stamps and `.info` files take the access of their source file. Application data, credentials and staging leftovers stay private. Files created earlier keep their permissions.
+* **Proof:** under umask 022 an export and a new Library PGN are 0644, a new Library folder 0755, application-data folders 0700, an installed engine tree 0755/0644; setting the mode back to 0600 fails four of the new tests. All Linux Rust tests pass, and the Windows target type-checks. `windows_exported_file_carries_the_folders_inheritable_entries` and `windows_derived_file_takes_its_siblings_dacl` first run in CI.
+* **Rejected:** reading the umask (racy, ignores default ACLs); the folder's permissions for derived files (a private database would get a readable index). The decision that governs this finding has the details.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"308b30be9858afed727ed83624d4b7f4c12e4fded770a55c53a245fbf3809a67","header_sha256":"56de9959cdc79e5e0090bd77d7e63aab17e70086e83a4d3af69f6e6003979802","header_status":"handled","input_sha256":"f1dd6f2cefc2c69de90b1b87dcc9f22bf4b8007f92004511b949b6496d69df85","kind":"mutation-receipt","operation":"946be21c8890955a0011af723b1fb785566c8c406e21763b60d705c156af09dd","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-14"],"target":"f-20261222-14","v":1} -->
 
 ---
 
