@@ -36415,3 +36415,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** require every word, in one helper used by `get_players` and the game list filter. A word of letters, digits and combining marks matches `SortName` through `sort_name(word)`; a word with any other character keeps today's escaped match on the name. Matching on `SortName` alone is wrong: it drops punctuation, so "%" would match everyone and "a_b" would match "axb". Keep the length caps, `Exact`, and the "every named player" answer for text without a word.
 * **Proof:** `get_players_blocking` with "Carlsen, Magnus" and "Müller, Karsten": "Magnus Carlsen", "Carlsen Magnus" and "Muller" give 0 today and 1 afterwards. Controls: "%", "_", "a_b" stay literal (`player_name_search_treats_like_wildcards_literally`). Fixtures inserted by raw SQL need `SortName`; the test at `db/mod.rs:15063` then changes on purpose.
 * **Prior art:** f-20261111-81 (escaping), f-20261112-06 (case only), d-20261218-05 (`SortName`, for sorting).
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### One move added to the newest Lichess game stops that account from downloading new games
+
+* **ID:** f-20261222-36 · **Status:** open · **Area:** pgn-import · **Root:** download-judged-by-current-file · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/linked_collections/batch.rs:270`, `:290-303`, `:324`; `src-tauri/src/db/linked_collections.rs:4200-4275`; `src/state/accountDownload.ts:169`, `:313-320`; `src/state/atoms/preferences.ts:233` (autosave default)
+* **Defect:** a downloaded game whose ID is already stored but whose main line, names or date differ from the stored copy refuses the whole batch. The newest game is part of every following download, so nothing is added any more. The start fetch only logs the failure; the visible conflict names no game. Windows already treats a known ID as present (`src-tauri/src/db/import.rs:284`).
+* **Failure scenario:** Linux or macOS: open the newest game of a Lichess account from its file and play one move past the final position. Autosave writes it. Every later download of the account fails until the move is removed. Replace player on the account file has the same effect. For Chess.com an extended game is stored a second time, and taking the moves back then causes the same refusal.
+* **Root evidence:** `append_absent` in `batch.rs` judges a downloaded game only against the games stored in the file now and keeps no record of what was already delivered.
+* **Fix direction:** a downloaded game whose ID is written in a stored game counts as present: keep the stored bytes, append nothing for it, go on. Drop the second term at `batch.rs:270` for the same reason. For games without a readable ID treat more than one stored match as present. Keep refusing two contents under one ID inside one download, and keep the `Evidence` checks for stored games without an ID.
+* **Proof:** stored ID 123 `1. e4 e5 2. Nf3`, batch of 123 `1. e4 e5` plus new 456: expect one game appended and the stored bytes unchanged; today `Conflict`. Control: one batch with two contents under one ID is refused. The first half of `conflicting_known_id_and_incomplete_download_refuse_append` changes on purpose.
+* **Decision to supersede:** d-20261020-06, d-20261020-10 and d-20261103-19 (agent decisions), only where both copies carry the same ID. New evidence: every Lichess game has a readable ID since f-20261129-02, and the start fetch exists since 2026-12-19. f-20261129-02 names the refusal as a side effect and did not decide it.
