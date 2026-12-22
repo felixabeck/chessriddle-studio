@@ -35903,7 +35903,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Picking a folder again after it was replaced at the same path is refused on every attempt
 
-* **ID:** f-20261222-03 · **Status:** open · **Area:** native-fs · **Root:** storage-key-dies-with-registry-entry · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-03 · **Status:** handled · **Area:** native-fs · **Root:** storage-key-dies-with-registry-entry · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/dialogs.rs:235` (`promote_dialog`), `src-tauri/src/infra/path_authority/mod.rs:5566` (`get_or_create_root` without an expected identity), `src-tauri/src/infra/path_authority/folder_switch.rs:2095`
@@ -35912,6 +35912,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** on a live native pick, mint a fresh root when only a same-path entry with another identity exists and leave the old one to reconciliation. Lookups by path must then prefer the matching identity, because `get_or_create_root` takes the first same-path entry.
 * **Proof:** invert `root_failure_file_picker_same_path_refusal_is_changed` and `root_failure_database_picker_same_path_refusal_is_changed`: expect a new handle that resolves, the old one still refused, and a second pick reusing the new one.
 * **Decision to supersede:** d-20261003-23 worded the UI around this refusal and names same-path re-registration as its reversal path; d-20260912-01 states that dialog callers conflict. Both are agent decisions. f-20261115-17 fixed the file half only.
+* **Closed (2026-12-22):** f444e2fae, d-20261222-03. A folder replaced at the same path and picked again gets a fresh root; lookups prefer the live identity; the old handle stays refused. A folder move now refuses a target replaced between move and commit, which the old refusal covered in part. Proof: `picking_a_replaced_root_again_registers_the_new_directory` (four folder kinds, eight replacements each) and `file_picker_registers_a_folder_replaced_at_the_same_path`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"fb88ebfc8d93bdeff688139b2996f9679f2d9a18bdab838fa333331ff8504a90","header_sha256":"53ccaf814cdb1b771350df16e0237ff0fd3328fc30b7d41af4c632c1fdfe5413","header_status":"handled","input_sha256":"cc8ba6849481432de8a5df11a65ca4efd85e1c9645374556e5a4b84ce44f7227","kind":"mutation-receipt","operation":"46d663c2f4ad7b427ee1bf11a7ddfcf483d70b7837ec2b675974274811e42069","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-03"],"target":"f-20261222-03","v":1} -->
 
 ---
 
