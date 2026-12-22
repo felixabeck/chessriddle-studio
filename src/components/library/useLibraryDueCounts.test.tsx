@@ -1,4 +1,5 @@
 import { act } from "react";
+import { recordFileWrite } from "@/platform/fileWrites";
 import { createRoot, type Root } from "react-dom/client";
 import { atom, createStore, Provider, type PrimitiveAtom } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -24,17 +25,14 @@ const mocks = vi.hoisted(() => ({
   dueTrainingTargetOf: vi.fn(),
   family: vi.fn(),
   workspace: null as unknown as PrimitiveAtom<FileWorkspaceHandle | null>,
-  pauseRevision: null as unknown as PrimitiveAtom<number>,
   readDocument: vi.fn(),
 }));
 vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
   mocks.workspace = atom<FileWorkspaceHandle | null>(null);
-  mocks.pauseRevision = atom(0);
   return {
     deckAtomFamily: mocks.family,
     fileWorkspaceAtom: mocks.workspace,
-    trainingPauseRevisionAtom: mocks.pauseRevision,
   };
 });
 vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
@@ -386,7 +384,7 @@ test("a file's count waits for its document; one that cannot be read counts ever
   expect(latest.discoveryPending).toBe(false);
 });
 
-test("a pause written in this session reads the documents again and counts anew", async () => {
+test("a write of a listed file reads the documents again and counts anew; another file's does not", async () => {
   const { document, active, paused } = await partlyPaused();
   const row = repertoire(0);
   await render([row]);
@@ -396,7 +394,9 @@ test("a pause written in this session reads the documents again and counts anew"
     pauseState: "none",
   });
   mocks.readDocument.mockResolvedValue(document);
-  await act(async () => store.set(mocks.pauseRevision, 1));
+  await act(async () => recordFileWrite(repertoire(1).file.handle));
+  expect(mocks.readDocument).toHaveBeenCalledTimes(1);
+  await act(async () => recordFileWrite(row.file.handle));
   expect(mocks.readDocument).toHaveBeenCalledTimes(2);
   expect(latest.rows[0]).toMatchObject({ count: active.length, pauseState: "partly" });
 });

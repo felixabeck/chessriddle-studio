@@ -6,8 +6,9 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { useSWRConfig } from "swr";
 import type { AccountIdentity, CollectionDescriptor, FileWorkspaceHandle } from "@/bindings";
-import type { FileMetadata } from "@/components/files/file";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { normalizeError } from "@/platform/errors";
+import { recordFileWrite } from "@/platform/fileWrites";
 import { tauri } from "@/platform/tauri";
 import { coachLookupAtom, referenceDbAtom, replaceExplorerDatabaseAtom } from "@/state/atoms";
 import { carryLookupToCollection } from "@/state/coachLookup";
@@ -18,6 +19,7 @@ import { pickPgnFile } from "@/utils/files";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import AppModal from "@/components/common/AppModal";
 import { wrappingButton } from "@/components/common/wrappingButton";
+import type { LibraryFile } from "./libraryData";
 import { libraryButtonProps } from "./presentation";
 import { GameCleanupConfirm, gameCleanupActions } from "./gameCleanup";
 import { LibraryDetailHeader, MENU_ICON_SIZE, type LibraryMenuGroup } from "./LibraryDetailHeader";
@@ -46,15 +48,33 @@ export function useLinkedCollection(collection: CollectionDescriptor) {
       mounted.current = false;
     };
   }, []);
-  /** Whether the action went through; a failure is reported here. */
-  async function run(action: () => Promise<unknown>): Promise<boolean> {
+  /**
+   * Whether the action went through; a failure is reported here. `writesFile` names an action that
+   * changes the games of the collection's file.
+   */
+  async function run(action: () => Promise<unknown>, writesFile = false): Promise<boolean> {
     if (flight.current) return false;
     flight.current = true;
     setPending(true);
     setMessage(null);
+    const refresh = async () => {
+      try {
+        await mutate(isCollectionConsumer);
+      } finally {
+        // After the listing: a clean-up leaves fewer games than the file's views still count.
+        if (writesFile) recordFileWrite(current.file);
+      }
+    };
     try {
-      await action();
-      await mutate(isCollectionConsumer);
+      try {
+        await action();
+      } catch (error) {
+        // The write may have gone through; a refresh failure must not replace its warning.
+        if (normalizeError(error).category === "applied-despite-error")
+          await refresh().catch(() => undefined);
+        throw error;
+      }
+      await refresh();
       return true;
     } catch (error) {
       if (mounted.current) notifyUnlessCancelled(t("Common.Error"), error);
@@ -73,7 +93,7 @@ export function useLinkedCollection(collection: CollectionDescriptor) {
   const ready =
     !currency.error && !currency.pending && current.status === "ready" && database !== null;
   const edit = (edit: Parameters<typeof tauri.editLinkedCollection>[2]) =>
-    run(() => tauri.editLinkedCollection(current.id, current.generation, edit));
+    run(() => tauri.editLinkedCollection(current.id, current.generation, edit), true);
   return {
     current,
     ready,
@@ -96,8 +116,8 @@ export function useLinkedCollection(collection: CollectionDescriptor) {
       run(async () => {
         const input = await pickPgnFile();
         if (input) await append(input.handle);
-      }),
-    retryAppend: (batch: FileWorkspaceHandle) => run(() => append(batch)),
+      }, true),
+    retryAppend: (batch: FileWorkspaceHandle) => run(() => append(batch), true),
     rebuild: () => run(() => tauri.rebuildLinkedCollection(current.id, true)),
     relink: (workspace: FileWorkspaceHandle, file: FileWorkspaceHandle) =>
       run(() => tauri.reselectLinkedCollection(current.id, workspace, file)),
@@ -127,7 +147,7 @@ export function LinkedCollectionNotices({
 }: {
   linked: LinkedCollectionController;
   workspace: FileWorkspaceHandle;
-  files: FileMetadata[];
+  files: LibraryFile[];
 }) {
   const { t } = useTranslation();
   const { current, pending } = linked;
@@ -167,9 +187,9 @@ export function LinkedCollectionNotices({
               label={t("Collections.Source")}
               value={source}
               onChange={setSource}
-              data={files.map((file) => ({
+              data={files.map(({ file, path }) => ({
                 value: fileWorkspaceKey(file.handle),
-                label: file.name,
+                label: path,
               }))}
             />
             <Button
@@ -177,7 +197,9 @@ export function LinkedCollectionNotices({
               variant="default"
               disabled={!source || pending}
               onClick={() => {
-                const file = files.find((file) => fileWorkspaceKey(file.handle) === source);
+                const file = files.find(
+                  ({ file }) => fileWorkspaceKey(file.handle) === source,
+                )?.file;
                 if (file) void linked.relink(workspace, file.handle);
               }}
             >
@@ -407,7 +429,7 @@ export function MissingCollectionDetail({
 }: {
   collection: CollectionDescriptor;
   workspace: FileWorkspaceHandle;
-  files: FileMetadata[];
+  files: LibraryFile[];
 }) {
   const { t } = useTranslation();
   const linked = useLinkedCollection(collection);
@@ -452,7 +474,7 @@ export function ArchivedDatabaseRestore({ linked }: { linked: LinkedCollectionCo
 type CollectionMigrationProps = {
   database: SuccessDatabaseInfo;
   workspace: FileWorkspaceHandle;
-  files: FileMetadata[];
+  files: LibraryFile[];
   account?: AccountIdentity;
   opened: boolean;
   onClose: () => void;
@@ -491,7 +513,7 @@ function CollectionMigrationForm({
       mounted.current = false;
     };
   }, []);
-  const file = files.find((file) => fileWorkspaceKey(file.handle) === source);
+  const file = files.find(({ file }) => fileWorkspaceKey(file.handle) === source)?.file;
   async function migrate(decline = false) {
     if (flight.current) return;
     flight.current = true;
@@ -537,9 +559,9 @@ function CollectionMigrationForm({
           label={t("Collections.Source")}
           value={source}
           onChange={setSource}
-          data={files.map((file) => ({
+          data={files.map(({ file, path }) => ({
             value: fileWorkspaceKey(file.handle),
-            label: `${file.name} (${file.numGames})`,
+            label: `${path} (${file.numGames})`,
           }))}
         />
         <Select

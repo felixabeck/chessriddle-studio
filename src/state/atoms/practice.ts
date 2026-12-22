@@ -16,9 +16,9 @@ import type { MoveOrder } from "@/utils/opponentPreparation";
 export type { PracticeData } from "../practiceStorage";
 
 /**
- * Counts this session's training pause and resume writes (`set_training_paused`). Due counts,
- * pause labels and opponent preparations depend on it, so a write recomputes them; a pause
- * written elsewhere (another device, a text editor) shows at their next read.
+ * Counts this session's training pause and resume writes (`set_training_paused`). Opponent
+ * preparations depend on it, so a write recomputes them; a pause written elsewhere (another
+ * device, a text editor) shows at their next read. A file's own views follow `recordFileWrite`.
  */
 export const trainingPauseRevisionAtom = atom(0);
 

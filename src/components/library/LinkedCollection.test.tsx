@@ -10,7 +10,8 @@ import {
 } from "@/state/atoms";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { SWRConfig } from "swr";
+import useSWR, { SWRConfig } from "swr";
+import { fileWriteRevision } from "@/platform/fileWrites";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 import type { CollectionDescriptor } from "@/bindings";
 import { chooseLibraryMenuItem, libraryMenuButton } from "@/tests/libraryMenu";
@@ -63,6 +64,7 @@ const source = {
   metadata: { type: "game" as const, tags: [] },
   lastModified: 0,
 };
+const sourceFile = { file: source, path: "Openings / Source" };
 const workspace = { id: { id: "workspace" }, kind: "fileWorkspace" as const };
 const collection: CollectionDescriptor = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -168,7 +170,7 @@ test("linked controls dispatch file-domain append, confirmed bulk edits, rebuild
     <MissingCollectionDetail
       collection={{ ...collection, omitted: 1 }}
       workspace={workspace}
-      files={[source]}
+      files={[sourceFile]}
     />,
   );
   await act(async () => button("Collections.SearchGames").click());
@@ -224,9 +226,57 @@ test("linked controls dispatch file-domain append, confirmed bulk edits, rebuild
   });
 });
 
+test("an action that changes the file tells its views after the listing refresh, others do not", async () => {
+  const refreshed: number[] = [];
+  function Listing() {
+    useSWR(["file-workspace", "root"], async () => {
+      refreshed.push(fileWriteRevision(collection.file));
+      return null;
+    });
+    return null;
+  }
+  await render(
+    <>
+      <Listing />
+      <MissingCollectionDetail collection={collection} workspace={workspace} files={[sourceFile]} />
+    </>,
+  );
+  const removeEmpty = async () => {
+    await choose("Databases.Settings.RemoveEmpty");
+    await vi.waitFor(() => expect(dialogButton("Databases.Settings.RemoveEmpty")).toBeDefined());
+    await act(async () => dialogButton("Databases.Settings.RemoveEmpty").click());
+  };
+  const before = fileWriteRevision(collection.file);
+  refreshed.length = 0;
+  await removeEmpty();
+  expect(fileWriteRevision(collection.file)).toBe(before + 1);
+  expect(refreshed).toEqual([before]);
+
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await choose("Collections.Rebuild");
+  expect(fileWriteRevision(collection.file)).toBe(before + 1);
+
+  // Refused: nothing was written. Applied without confirmation: the file changed.
+  mocks.editLinkedCollection.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "conflict",
+    message: "changed",
+  });
+  await removeEmpty();
+  expect(fileWriteRevision(collection.file)).toBe(before + 1);
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  mocks.editLinkedCollection.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "durability",
+    message: "Committed but durability uncertain: file",
+  });
+  await removeEmpty();
+  expect(fileWriteRevision(collection.file)).toBe(before + 2);
+});
+
 test("New game in ready linked detail creates the same database draft and does not append", async () => {
   await render(
-    <MissingCollectionDetail collection={collection} workspace={workspace} files={[source]} />,
+    <MissingCollectionDetail collection={collection} workspace={workspace} files={[sourceFile]} />,
   );
   expect(button("Databases.NewGame").disabled).toBe(false);
   await act(async () => button("Databases.NewGame").click());
@@ -252,7 +302,7 @@ test.each(["unavailable", "retired"] as const)(
       <MissingCollectionDetail
         collection={{ ...collection, status }}
         workspace={workspace}
-        files={[source]}
+        files={[sourceFile]}
       />,
     );
     for (const key of [
@@ -279,7 +329,7 @@ const tooltips = () =>
 
 test("linked detail explains New game, Search games and Add Games on hover", async () => {
   await render(
-    <MissingCollectionDetail collection={collection} workspace={workspace} files={[source]} />,
+    <MissingCollectionDetail collection={collection} workspace={workspace} files={[sourceFile]} />,
   );
   for (const key of [
     "Databases.NewGame",
@@ -313,7 +363,7 @@ test("Library recovery resumes the preserved native batch without selecting or s
   const pending = { ...collection, pendingBatch: owned };
   mocks.collectionForDatabase.mockResolvedValue(pending);
   await render(
-    <MissingCollectionDetail collection={pending} workspace={workspace} files={[source]} />,
+    <MissingCollectionDetail collection={pending} workspace={workspace} files={[sourceFile]} />,
   );
   expect(host.textContent).toContain(label("Collections.PendingAppend"));
   await act(async () => button("Common.Retry").click());
@@ -325,9 +375,9 @@ test("unavailable linked collection requires explicit source selection and keeps
   const unavailable = { ...collection, status: "unavailable" as const };
   mocks.collectionForDatabase.mockResolvedValue(unavailable);
   await render(
-    <MissingCollectionDetail collection={unavailable} workspace={workspace} files={[source]} />,
+    <MissingCollectionDetail collection={unavailable} workspace={workspace} files={[sourceFile]} />,
   );
-  await select("Collections.Source", source.name);
+  await select("Collections.Source", sourceFile.path);
   await act(async () => button("Collections.Relink").click());
   expect(mocks.reselectLinkedCollection).toHaveBeenCalledWith(
     collection.id,
@@ -420,13 +470,13 @@ test("pair migration explicitly selects the PGN version and passes its native ca
     <CollectionMigration
       database={database}
       workspace={workspace}
-      files={[source]}
+      files={[sourceFile]}
       opened
       onClose={vi.fn()}
       onComplete={vi.fn()}
     />,
   );
-  await select("Collections.Source", `${source.name} (${source.numGames})`);
+  await select("Collections.Source", `${sourceFile.path} (${source.numGames})`);
   await select("Collections.FutureSource", label("Collections.PgnVersion"));
   expect(document.body.textContent).toContain("Original versions are preserved before linking");
   expect(document.body.textContent).not.toContain("Originals are archived");
@@ -463,7 +513,7 @@ test("migration database replacement resets its form and request while obsolete 
     <CollectionMigration
       database={value}
       workspace={workspace}
-      files={[source]}
+      files={[sourceFile]}
       opened
       onClose={close}
       onComplete={complete}
@@ -477,7 +527,7 @@ test("migration database replacement resets its form and request while obsolete 
   );
   await render(pane(database));
   await fill("Common.Name", "First custom name");
-  await select("Collections.Source", `${source.name} (${source.numGames})`);
+  await select("Collections.Source", `${sourceFile.path} (${source.numGames})`);
   await select("Collections.FutureSource", label("Collections.PgnVersion"));
   await act(async () => button("Collections.Migrate").click());
   const requestA = mocks.migrateLinkedCollection.mock.calls[0][0];

@@ -66,7 +66,7 @@ import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { useCollectionCurrencies } from "@/state/linkedCollections";
 import { databaseGameCopiesAtom } from "@/components/databases/copyGameToDatabase";
 import { registerDatabaseDropTargets, type DatabaseDropTarget } from "./dropTargets";
-import { joinLibraryCollections } from "./libraryData";
+import { joinLibraryCollections, libraryFiles } from "./libraryData";
 import { databaseFolderDisplayName, databaseFolderKey, databaseTreeRows } from "./databaseTree";
 import {
   folderAndDescendantKeys,
@@ -161,11 +161,8 @@ export default function LibraryPage() {
   ]);
   const normalizedSearch = search.trim().toLowerCase();
   useCollectionCurrencies(databases.collections);
-  const {
-    files: sourceFiles,
-    byFile,
-    missing,
-  } = joinLibraryCollections(files.data ?? [], databases.collections);
+  const { byFile, missing } = joinLibraryCollections(files.data ?? [], databases.collections);
+  const sourceFiles = libraryFiles(files.data ?? []);
   const linked =
     fileSelection?.type === "file" ? byFile.get(fileWorkspaceKey(fileSelection.handle)) : undefined;
   // Opening a file with a search index is its "Search games". While the index is not ready the file

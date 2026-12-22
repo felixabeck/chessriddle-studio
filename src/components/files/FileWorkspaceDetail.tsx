@@ -26,6 +26,7 @@ import {
   useLinkedCollection,
   useLinkedCollectionMenu,
 } from "@/components/library/LinkedCollection";
+import type { LibraryFile } from "@/components/library/libraryData";
 import { versionNameStamp } from "@/components/library/versionTime";
 import VersionHistoryModal from "@/components/library/VersionHistoryModal";
 import { useFilePauseState } from "@/components/library/TrainingPauseLabel";
@@ -59,7 +60,7 @@ export function FileWorkspaceDetail({
   /** The linked collection whose source the selected file is. */
   collection?: CollectionDescriptor;
   /** The Library's files, offered as the collection's source when its own cannot be read. */
-  sourceFiles?: FileMetadata[];
+  sourceFiles?: LibraryFile[];
 }) {
   const { t } = useTranslation();
   const { selected, workspace } = files;
@@ -100,7 +101,7 @@ function LinkedFileDetail({
   file: FileMetadata;
   collection: CollectionDescriptor;
   workspace: FileWorkspaceHandle;
-  sourceFiles: FileMetadata[];
+  sourceFiles: LibraryFile[];
 }) {
   const linked = useLinkedCollection(collection);
   const { groups, dialogs } = useLinkedCollectionMenu(linked, file.name);

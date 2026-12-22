@@ -1,10 +1,9 @@
 import { MantineProvider } from "@mantine/core";
-import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle } from "@/bindings";
-import { trainingPauseRevisionAtom } from "@/state/atoms";
+import { recordFileWrite } from "@/platform/fileWrites";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 
 const mocks = vi.hoisted(() => ({ useRepertoireDocument: vi.fn() }));
@@ -35,28 +34,29 @@ afterEach(async () => {
   container?.remove();
 });
 
-test("a pause written anywhere reads the file's document again and updates its label", async () => {
+test("a write of the file, and of no other file, reads the file's document again and updates its label", async () => {
   // The document read at a revision: paused from revision 1 on.
   mocks.useRepertoireDocument.mockImplementation((_handle: unknown, revision: number) =>
     documentOf(revision > 0, revision > 0),
   );
-  const store = createStore();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () =>
     root!.render(
       <MantineProvider>
-        <Provider store={store}>
-          <TrainingPauseLabel handle={handle} />
-        </Provider>
+        <TrainingPauseLabel handle={handle} />
       </MantineProvider>,
     ),
   );
   expect(container.querySelector("[data-training-paused]")).toBeNull();
   expect(mocks.useRepertoireDocument).toHaveBeenLastCalledWith(handle, 0);
 
-  await act(async () => store.set(trainingPauseRevisionAtom, (value) => value + 1));
+  await act(async () =>
+    recordFileWrite({ id: { id: "caro-kann" }, kind: "fileWorkspace" } as FileWorkspaceHandle),
+  );
+  expect(mocks.useRepertoireDocument).toHaveBeenLastCalledWith(handle, 0);
+  await act(async () => recordFileWrite(handle));
   expect(mocks.useRepertoireDocument).toHaveBeenLastCalledWith(handle, 1);
   expect(
     container.querySelector("[data-training-paused]")?.getAttribute("data-training-paused"),

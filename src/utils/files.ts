@@ -1,6 +1,7 @@
 import { tauri } from "@/platform/tauri";
 import { chessBaseGuideAtom } from "@/components/library/chessBaseGuideState";
 import { Result } from "@badrap/result";
+import { recordFileWrite } from "@/platform/fileWrites";
 import { platform } from "@/platform/native";
 import { errorUnlessCancelled, normalizeError, runWithAppliedRecovery } from "@/platform/errors";
 import { defaultGame, makePgn } from "chessops/pgn";
@@ -215,7 +216,8 @@ export async function setFileGameSection(
 /**
  * Pauses or resumes the training of the named chapters, or of every chapter when `games` is
  * null, in one write of the file at `revision`. A `null` revision or stamps in the result means
- * written but not read back: the caller refreshes. Every call moves `trainingPauseRevisionAtom`.
+ * written but not read back: the caller refreshes. Every call moves `trainingPauseRevisionAtom` and
+ * has the file's open views read it again.
  */
 export async function setFileTrainingPaused(
     handle: FileWorkspaceHandle,
@@ -228,9 +230,10 @@ export async function setFileTrainingPaused(
             tauri.setTrainingPaused(handle, revision, games, paused),
         );
     } finally {
-        // Due counts, pause labels and preparations read the pause again, also after a refusal,
-        // which can follow a change made elsewhere.
+        // Preparations and the file's own views read the pause again, also after a refusal, which
+        // can follow a change made elsewhere.
         getDefaultStore().set(trainingPauseRevisionAtom, (count) => count + 1);
+        recordFileWrite(handle);
     }
 }
 

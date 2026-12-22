@@ -1,5 +1,4 @@
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
-import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { Box, Select } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../common/ConfirmModal";
@@ -55,21 +54,18 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
           <Box miw={0}>
             <RepertoireColorControl
               value={files.repertoireColor}
-              onChange={files.setRepertoireColor}
+              onChange={files.chooseRepertoireColor}
               disabled={files.submitting}
             />
           </Box>
         )}
       </NameDialog>
       <MoveDialog
-        opened={files.moveTarget !== null}
+        opened={files.moveItem !== null}
         fullScreen={compactDialog}
         onClose={files.closePresentation}
         title={t("Files.MoveFile", { defaultValue: "Move file" })}
-        destinations={files.moveDestinations.map((entry) => ({
-          key: fileWorkspaceKey(entry.handle),
-          label: entry.label,
-        }))}
+        destinations={files.moveDestinations}
         value={files.moveTarget}
         onChange={files.selectMoveDestination}
         pending={files.moving}

@@ -89,7 +89,13 @@ export function MoveDialog({
 }) {
   const { t } = useTranslation();
   return (
-    <AppModal opened={opened} fullScreen={fullScreen} onClose={onClose} title={title}>
+    <AppModal
+      opened={opened}
+      fullScreen={fullScreen}
+      onClose={onClose}
+      pending={pending}
+      title={title}
+    >
       <Stack miw={0}>
         <Radio.Group
           miw={0}

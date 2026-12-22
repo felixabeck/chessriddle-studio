@@ -1,6 +1,7 @@
 import type { FileWorkspaceHandle, PgnBatchRefusal, WriteStamp } from "@/bindings";
 import { type BlockingTab, scanBlockingTabs } from "@/state/quitGate";
 import { normalizeError, type AppError } from "@/platform/errors";
+import { recordFileWrite } from "@/platform/fileWrites";
 import { tauri } from "@/platform/tauri";
 import { MAX_PGN_SCANNER_LINE_BYTES, utf8ByteLength } from "@/utils/chess";
 import { PGN_TEXT_MAX } from "@/state/store/tabStorage";
@@ -524,23 +525,30 @@ export function firstBlockedFileGame(
 /**
  * Writes `color` as the `Orientation` tag of each of `games` in `handle`, in order. A game that is
  * no longer present, is omitted as too large, or exceeds the read limit is skipped; any other
- * failure stops the run and is thrown.
+ * failure stops the run and is thrown. Open views of the file read it again once the run ended.
  */
 export async function writeGamesOrientation(
     handle: FileWorkspaceHandle,
     games: Iterable<number>,
     color: "white" | "black",
 ): Promise<void> {
-    for (const index of games) {
-        let game: Awaited<ReturnType<typeof readFileGame>>;
-        try {
-            game = await readFileGame(handle, index);
-        } catch (cause) {
-            if (normalizeError(cause).backendCategory === "resource-limit") continue;
-            throw cause;
+    let attempted = false;
+    try {
+        for (const index of games) {
+            let game: Awaited<ReturnType<typeof readFileGame>>;
+            try {
+                game = await readFileGame(handle, index);
+            } catch (cause) {
+                if (normalizeError(cause).backendCategory === "resource-limit") continue;
+                throw cause;
+            }
+            if (!game.present || game.omission) continue;
+            attempted = true;
+            await setFileGameOrientation(handle, index, color, game.stamp, game.revision);
         }
-        if (!game.present || game.omission) continue;
-        await setFileGameOrientation(handle, index, color, game.stamp, game.revision);
+    } finally {
+        // A failed run may have written some games already.
+        if (attempted) recordFileWrite(handle);
     }
 }
 

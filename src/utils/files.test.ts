@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
     storeSet: vi.fn(),
 }));
 
+import { fileWriteRevision } from "@/platform/fileWrites";
+
 vi.mock("@/platform/tauri", async () => {
     const actual = await vi.importActual<typeof import("@/platform/tauri")>("@/platform/tauri");
     return { ...actual, tauri: mocks };
@@ -707,6 +709,7 @@ test("setFileTrainingPaused names the chapters and moves the pause counter, also
     });
     expect(mocks.setTrainingPaused).toHaveBeenLastCalledWith(handle, "r1", games, true);
     expect(bumps()).toHaveLength(1);
+    expect(fileWriteRevision(handle)).toBe(1);
     expect(bumps()[0][1](4)).toBe(5);
 
     const refusal = new Error("stale");
@@ -714,6 +717,7 @@ test("setFileTrainingPaused names the chapters and moves the pause counter, also
     await expect(setFileTrainingPaused(handle, "r1", null, false)).rejects.toBe(refusal);
     expect(mocks.setTrainingPaused).toHaveBeenLastCalledWith(handle, "r1", null, false);
     expect(bumps()).toHaveLength(2);
+    expect(fileWriteRevision(handle)).toBe(2);
 });
 
 describe("ensureFileWorkspace", () => {

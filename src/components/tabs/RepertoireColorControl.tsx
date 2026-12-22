@@ -6,13 +6,14 @@ import classes from "./RepertoireColorControl.module.css";
 
 const COLOR_CONTROL_MIN_WIDTH_REM = 14;
 
-/** Shared White/Black colour selector for repertoire creation and import dialogs. */
+/** Shared White/Black colour selector for the repertoire creation, import and Edit metadata dialogs. */
 export function RepertoireColorControl({
   value,
   onChange,
   disabled = false,
 }: {
-  value: "white" | "black";
+  /** `null` selects neither colour. */
+  value: "white" | "black" | null;
   onChange: (value: "white" | "black") => void;
   disabled?: boolean;
 }) {
@@ -29,7 +30,7 @@ export function RepertoireColorControl({
         fullWidth
         orientation={width >= COLOR_CONTROL_MIN_WIDTH_REM * rootFont ? "horizontal" : "vertical"}
         className={classes.control}
-        value={value}
+        value={value ?? ""}
         disabled={disabled}
         onChange={(v) => onChange(v as "white" | "black")}
         data={[

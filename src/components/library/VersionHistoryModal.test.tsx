@@ -10,6 +10,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parentFolderOf } from "@/components/files/file";
 import type { Entry } from "@/components/files/file";
+import { fileWriteRevision } from "@/platform/fileWrites";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { VersionHistoryModal } from "./VersionHistoryModal";
 import { versionNameStamp } from "./versionTime";
@@ -103,7 +104,9 @@ describe("VersionHistoryModal", () => {
     };
     tauriMock.listVersions.mockResolvedValue(list);
     tauriMock.restoreFileVersion.mockResolvedValue(null);
-    const onChanged = vi.fn();
+    const before = fileWriteRevision(file);
+    // The file's views read again only once the listing has its new game count.
+    const onChanged = vi.fn(async () => expect(fileWriteRevision(file)).toBe(before));
     await render(
       <VersionHistoryModal
         opened
@@ -129,6 +132,7 @@ describe("VersionHistoryModal", () => {
     await click(button("Restore"));
     expect(tauriMock.restoreFileVersion).toHaveBeenCalledWith(file, "v1");
     expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(fileWriteRevision(file)).toBe(before + 1);
     expect(tauriMock.listVersions).toHaveBeenCalledTimes(2);
   });
 
@@ -243,6 +247,7 @@ describe("VersionHistoryModal", () => {
       category: "durability",
       message: "Committed but durability uncertain: practice state",
     });
+    const before = fileWriteRevision(file);
     // A failing Library refresh must not hide the restore's own outcome.
     const onChanged = vi.fn().mockRejectedValue(new Error("refresh failed"));
     await render(
@@ -260,6 +265,7 @@ describe("VersionHistoryModal", () => {
     await click(button("Restore"));
     await click(button("Restore"));
     expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(fileWriteRevision(file)).toBe(before + 1);
     expect(tauriMock.listVersions).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("so you can undo this");
     expect(container.textContent).toContain("Do not retry");

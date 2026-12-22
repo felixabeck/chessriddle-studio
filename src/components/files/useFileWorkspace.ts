@@ -24,8 +24,11 @@ import { firstBlockedFileGame, writeGamesOrientation } from "@/utils/fileGameWri
 import { patchFileTabsSidecar } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { durabilityUncertainMessage } from "../common/ConfirmModal";
-import type { Entry, UsableEntry, FileType } from "./file";
-import { findEntry } from "./file";
+import type { Entry, FileMetadata, UsableEntry, FileType } from "./file";
+import { findEntry, parentFolderOf } from "./file";
+import { isRepertoireFile, repertoireSharedColor, type RepertoireColor } from "./repertoireColor";
+import { libraryFolders } from "@/components/library/libraryData";
+import { moveDestinations } from "@/components/library/moveDestinations";
 import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { filesMutationErrorMessage, runFilesMutationWithRefresh } from "./workspaceError";
 import {
@@ -47,8 +50,9 @@ type Presentation = {
     cache: WorkspaceListingCache;
     target: ActionTarget;
     pending: boolean;
-    destination?: { handle: FileWorkspaceHandle; label: string };
+    destination?: MoveDestination;
 };
+type MoveDestination = { key: string; handle: FileWorkspaceHandle; label: string };
 
 async function runTrashMutationWithRefresh(
     run: () => Promise<unknown>,
@@ -87,7 +91,9 @@ export function useFileWorkspace(
     const [action, setAction] = useState<FileAction | null>(null);
     const [name, setName] = useState("");
     const [fileType, setFileType] = useState<FileType>("other");
-    const [repertoireColor, setRepertoireColor] = useState<"white" | "black">("white");
+    // Edit metadata's colour: `null` while a repertoire's own is read, or when its chapters differ.
+    const [repertoireColor, setRepertoireColor] = useState<RepertoireColor | null>("white");
+    const [colorPicked, setColorPicked] = useState(false);
     const [actionError, setActionError] = useState("");
     const [trashed, setTrashed] = useState<TrashTarget | null>(null);
     const [uncertainTrashName, setUncertainTrashName] = useState<string | null>(null);
@@ -102,6 +108,7 @@ export function useFileWorkspace(
     const [olderTrashError, setOlderTrashError] = useState<unknown>();
     const [loadingOlderTrash, setLoadingOlderTrash] = useState(false);
     const olderRequest = useRef<object | null>(null);
+    const [moveItem, setMoveItem] = useState<UsableEntry | null>(null);
     const [moveTarget, setMoveTarget] = useState<string | null>(null);
     const [moving, setMoving] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -109,6 +116,8 @@ export function useFileWorkspace(
         defaultValue: "The file operation could not be completed. Please try again.",
     });
     const presentation = useRef<Presentation | null>(null);
+    const selection = useRef(selectedEntry);
+    selection.current = selectedEntry;
     const moveInFlight = useRef<Presentation | null>(null);
     const actionInputRef = useRef<HTMLInputElement>(null);
     useEffect(() => {
@@ -131,8 +140,8 @@ export function useFileWorkspace(
     environment.current = { workspaceIdentity, cache: listingCache.cache };
     useEffect(() => {
         setAction(null);
+        setMoveItem(null);
         setMoveTarget(null);
-        setRepertoireColor("white");
         setActionError("");
         setSubmitting(false);
         setMoving(false);
@@ -232,10 +241,35 @@ export function useFileWorkspace(
         moveInFlight.current = null;
         presentation.current = null;
         setAction(null);
+        setMoveItem(null);
         setMoveTarget(null);
         setActionError("");
         setSubmitting(false);
         setMoving(false);
+    }
+    /**
+     * Edit metadata starts on the colour a repertoire's chapters agree on (none when they differ),
+     * or on White for a file that is not a repertoire yet.
+     */
+    function startColor(owner: Presentation, file: FileMetadata) {
+        setColorPicked(false);
+        if (!isRepertoireFile(file)) {
+            setRepertoireColor("white");
+            return;
+        }
+        setRepertoireColor(null);
+        void repertoireSharedColor(file).then(
+            (color) => {
+                // A choice made while the colour was read stands.
+                if (owns(owner)) setRepertoireColor((current) => current ?? color);
+            },
+            // An unread colour stays unselected, which writes nothing.
+            () => undefined,
+        );
+    }
+    function chooseRepertoireColor(color: RepertoireColor) {
+        setColorPicked(true);
+        setRepertoireColor(color);
     }
     function openPresentation(target: ActionTarget) {
         if (!workspace) return;
@@ -254,11 +288,13 @@ export function useFileWorkspace(
             editing || selected?.type === "directory"
                 ? { kind: "entry", entry: selected! }
                 : { kind: "root", handle: workspace! };
-        if (!openPresentation(target)) return;
+        const owner = openPresentation(target);
+        if (!owner) return;
+        setMoveItem(null);
         setMoveTarget(null);
         setName(editing ? selected!.name : "");
         if (selected?.type === "file") setFileType(selected.metadata.type);
-        if (next === fileAction.edit) setRepertoireColor("white");
+        if (next === fileAction.edit && selected?.type === "file") startColor(owner, selected);
         setAction(next);
     }
     function createFile() {
@@ -274,15 +310,11 @@ export function useFileWorkspace(
         openAction(fileAction.edit);
     }
     function openMove(entry: UsableEntry) {
-        const owner = openPresentation({ kind: "entry", entry });
-        if (!owner) return;
-        owner.destination = {
-            handle: owner.workspace,
-            label: t("Files.CollectionRoot", { defaultValue: "Collection root" }),
-        };
+        if (!openPresentation({ kind: "entry", entry })) return;
         setAction(null);
         setSelectedEntry(entry);
-        setMoveTarget(fileWorkspaceKey(workspace!));
+        setMoveItem(entry);
+        setMoveTarget(null);
     }
     function currentTarget(owner: Presentation, target: ActionTarget) {
         if (!owns(owner) || !data || failure !== "silent" || error) return null;
@@ -337,45 +369,42 @@ export function useFileWorkspace(
         if (durabilityUncertain)
             notifications.show({ color: "warning", message: durabilityUncertainMessage(t) });
     }
-    const directories = (
-        entries: Entry[],
-    ): { handle: NonNullable<typeof workspace>; label: string }[] =>
-        entries.flatMap((entry) =>
-            entry.type === "directory"
-                ? [{ handle: entry.handle, label: entry.name }, ...directories(entry.children)]
-                : [],
-        );
-    const destinationDirectories = data ? directories(data) : [];
-    const moveDestinations = [
-        ...(workspace
-            ? [
+    const destination = (handle: FileWorkspaceHandle, label: string): MoveDestination => ({
+        key: fileWorkspaceKey(handle),
+        handle,
+        label,
+    });
+    const destinations =
+        workspace && moveItem
+            ? moveDestinations(
+                  destination(
+                      workspace,
+                      t("Files.CollectionRoot", { defaultValue: "Collection root" }),
+                  ),
+                  libraryFolders(data ?? []).map(({ folder, path }) =>
+                      destination(folder.handle, path),
+                  ),
                   {
-                      handle: workspace,
-                      label: t("Files.CollectionRoot", { defaultValue: "Collection root" }),
+                      current: fileWorkspaceKey(
+                          parentFolderOf(data ?? [], fileWorkspaceKey(moveItem.handle), workspace),
+                      ),
+                      blocked: new Set(
+                          (moveItem.type === "directory" ? libraryFolders([moveItem]) : []).map(
+                              ({ folder }) => fileWorkspaceKey(folder.handle),
+                          ),
+                      ),
                   },
-              ]
-            : []),
-        ...destinationDirectories,
-    ];
+              )
+            : [];
     // Keep the chosen destination visible after it disappears, without making it writable.
     const retainedDestination = presentation.current?.destination;
-    if (
-        retainedDestination &&
-        !moveDestinations.some(
-            (entry) =>
-                fileWorkspaceKey(entry.handle) === fileWorkspaceKey(retainedDestination.handle),
-        )
-    )
-        moveDestinations.push(retainedDestination);
-    const moveTargetHandle = moveDestinations.find(
-        (entry) => fileWorkspaceKey(entry.handle) === moveTarget,
-    )?.handle;
+    if (retainedDestination && !destinations.some((entry) => entry.key === retainedDestination.key))
+        destinations.push(retainedDestination);
+    const moveTargetHandle = destinations.find((entry) => entry.key === moveTarget)?.handle;
     function selectMoveDestination(value: string) {
         const owner = presentation.current;
         if (!owner || !owns(owner)) return;
-        owner.destination = moveDestinations.find(
-            (entry) => fileWorkspaceKey(entry.handle) === value,
-        );
+        owner.destination = destinations.find((entry) => entry.key === value);
         setMoveTarget(value);
     }
     async function confirmMove() {
@@ -462,18 +491,19 @@ export function useFileWorkspace(
             !!source &&
             chosenType === "repertoire" &&
             source.metadata.type !== "repertoire";
-        const nonDefaultColor =
-            action === fileAction.edit &&
-            chosenType === "repertoire" &&
-            repertoireColor !== "white";
-        const needsOrientationWrite = convertingToRepertoire || nonDefaultColor;
-        if (editing && source && nameUnchanged && typeUnchanged && !nonDefaultColor) {
+        // A repertoire's games are rewritten only for a colour picked in this dialog.
+        const colorToWrite =
+            convertingToRepertoire ||
+            (action === fileAction.edit && chosenType === "repertoire" && colorPicked)
+                ? repertoireColor
+                : null;
+        if (editing && source && nameUnchanged && typeUnchanged && !colorToWrite) {
             closePresentation();
             setName("");
             return;
         }
         const allGames = source ? Array.from({ length: source.numGames }, (_, index) => index) : [];
-        if (needsOrientationWrite && source) {
+        if (colorToWrite && source) {
             if (firstBlockedFileGame(tabs, source.handle, allGames) !== null) {
                 setActionError(t("Files.LineSection.UnsavedTab"));
                 return;
@@ -496,8 +526,8 @@ export function useFileWorkspace(
                 if (action === fileAction.folder)
                     await tauri.createWorkspaceDirectory(owner.workspace, parent, name);
                 if (editing && source) {
-                    if (needsOrientationWrite) {
-                        await writeGamesOrientation(source.handle, allGames, repertoireColor);
+                    if (colorToWrite) {
+                        await writeGamesOrientation(source.handle, allGames, colorToWrite);
                     }
                     if (!nameUnchanged || !typeUnchanged) {
                         const metadata = {
@@ -588,7 +618,15 @@ export function useFileWorkspace(
             },
             async () => {
                 if (environment.current.workspaceIdentity !== workspaceIdentity) return;
-                setSelectedEntry(null);
+                // Cleared only for the trashed entry itself or an entry inside the trashed folder;
+                // any other selected item keeps its details (d-20261013-03).
+                const shown = selection.current;
+                if (
+                    shown &&
+                    shown.type !== "unreadable" &&
+                    findEntry([target], fileWorkspaceKey(shown.handle), shown.type)
+                )
+                    setSelectedEntry(null);
                 // A durably successful trash still closes when the listing fails.
                 // ConfirmModal calls onClose only after this refresh resolves.
                 // A durability rejection throws after this refresh, so the confirm stays open.
@@ -645,13 +683,14 @@ export function useFileWorkspace(
         fileType,
         setFileType,
         repertoireColor,
-        setRepertoireColor,
+        chooseRepertoireColor,
         actionError,
         submitting,
         submitAction,
         moving,
+        moveItem,
         moveTarget,
-        moveDestinations,
+        moveDestinations: destinations,
         selectMoveDestination,
         confirmMove,
         closePresentation,

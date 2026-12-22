@@ -1,37 +1,54 @@
 import type { CollectionDescriptor, DatabaseHandle } from "@/bindings";
-import type { Entry, FileMetadata, UnreadableEntry } from "@/components/files/file";
+import type { Directory, Entry, FileMetadata, UnreadableEntry } from "@/components/files/file";
 import type { LastOpened } from "@/state/lastOpened";
 import type { RecentFile } from "@/state/recentFiles";
 import { databaseHandleKey, sameDatabaseHandle, type ManagedDatabaseInfo } from "@/utils/db";
 import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 
+/** "Openings / White": the path of the entry `name` in the folder at path `parent` ("" for the root). */
+function childPath(parent: string, name: string): string {
+    return parent ? `${parent} / ${name}` : name;
+}
+
+/** A Library file and its path from the root, which tells files of the same name apart. */
+export type LibraryFile = { file: FileMetadata; path: string };
+
+export function libraryFiles(entries: readonly Entry[], parent = ""): LibraryFile[] {
+    return entries.flatMap((entry) => {
+        if (entry.type === "unreadable") return [];
+        const path = childPath(parent, entry.name);
+        return entry.type === "file" ? [{ file: entry, path }] : libraryFiles(entry.children, path);
+    });
+}
+
 export function collectionFiles(entries: readonly Entry[]): FileMetadata[] {
-    return entries.flatMap((entry) =>
-        entry.type === "file"
-            ? [entry]
-            : entry.type === "directory"
-              ? collectionFiles(entry.children)
-              : [],
-    );
+    return libraryFiles(entries).map(({ file }) => file);
+}
+
+/** Every Library folder below `entries` with its path from the root. */
+export function libraryFolders(
+    entries: readonly Entry[],
+    parent = "",
+): { folder: Directory; path: string }[] {
+    return entries.flatMap((entry) => {
+        if (entry.type !== "directory") return [];
+        const path = childPath(parent, entry.name);
+        return [{ folder: entry, path }, ...libraryFolders(entry.children, path)];
+    });
 }
 
 /** A Library folder that holds repertoire files directly: its path and those files' keys. */
 export type RepertoireFolder = { key: string; path: string; files: string[] };
 
-export function repertoireFolders(entries: readonly Entry[], parent = ""): RepertoireFolder[] {
-    return entries.flatMap((entry) => {
-        if (entry.type !== "directory") return [];
-        const path = parent ? `${parent} / ${entry.name}` : entry.name;
-        const files = entry.children.flatMap((child) =>
+export function repertoireFolders(entries: readonly Entry[]): RepertoireFolder[] {
+    return libraryFolders(entries).flatMap(({ folder, path }) => {
+        const files = folder.children.flatMap((child) =>
             child.type === "file" && child.metadata.type === "repertoire" && !child.readError
                 ? [fileWorkspaceKey(child.handle)]
                 : [],
         );
-        return [
-            ...(files.length > 0 ? [{ key: fileWorkspaceKey(entry.handle), path, files }] : []),
-            ...repertoireFolders(entry.children, path),
-        ];
+        return files.length > 0 ? [{ key: fileWorkspaceKey(folder.handle), path, files }] : [];
     });
 }
 

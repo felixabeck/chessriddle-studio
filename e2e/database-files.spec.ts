@@ -3772,8 +3772,10 @@ test("database-files: Move destination wraps at 320px and 200% and submits the s
         .getByRole("button", { name: "Move", exact: true })
         .click();
     const dialog = page.getByRole("dialog", { name: "Move file", exact: true });
-    await expect(dialog.getByRole("radio", { name: "Collection root", exact: true })).toBeChecked();
-    await expect(dialog.getByText("Collection root", { exact: true })).toBeVisible();
+    // The file is already in the root, so only the folder is offered, and nothing is preselected.
+    await expect(dialog.getByRole("radio")).toHaveCount(1);
+    await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Move", exact: true })).toBeDisabled();
     await assertNothingClipped(dialog);
     const radio = dialog.getByRole("radio", { name: destination.name, exact: true });
     await radio.check();

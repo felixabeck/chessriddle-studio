@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   renameWorkspaceFile: vi.fn(),
   writeWorkspaceFileMetadata: vi.fn(),
   readGame: vi.fn(),
+  sharedColor: vi.fn(),
   setGameOrientation: vi.fn(),
   issueFileWorkspace: vi.fn(),
   setWorkspace: vi.fn(),
@@ -373,6 +374,11 @@ vi.mock("./DirectoryTree", async (importOriginal) => ({
   ),
 }));
 
+vi.mock("./repertoireColor", async (original) => ({
+  ...(await original<typeof import("./repertoireColor")>()),
+  repertoireSharedColor: mocks.sharedColor,
+}));
+
 vi.mock("./FileCard", async () => {
   const { useEffect, useRef } = await vi.importActual<typeof import("react")>("react");
   return {
@@ -534,8 +540,8 @@ test.each(["file", "folder", "rename", "metadata", "move"] as const)(
       click("Select sample file");
       click(action === "rename" ? "Rename" : action === "metadata" ? "Files.EditMetadata" : "Move");
     }
-    if (action !== "move")
-      await setDialogName(action === "metadata" ? entry.name : "Keep this name");
+    if (action === "move") chooseDestination(destination.name);
+    else await setDialogName(action === "metadata" ? entry.name : "Keep this name");
     if (action === "metadata") {
       const select = container.querySelector('[role="dialog"] select') as HTMLSelectElement;
       await act(async () => {
@@ -784,6 +790,21 @@ async function openMutation(action: MutationAction) {
   }
   if (action !== "move") await setDialogName(action === "metadata" ? entry.name : "Retained draft");
   if (action === "metadata") setDialogType("repertoire");
+  if (action === "move") chooseDestination(destination.name);
+}
+
+function destinationLabels() {
+  return [...container.querySelectorAll('[role="dialog"] input[type="radio"]')].map(
+    (input) => input.closest("label")!.textContent,
+  );
+}
+
+function chooseDestination(label: string) {
+  act(() =>
+    [...container.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="radio"]')]
+      .find((input) => input.closest("label")!.textContent === label)!
+      .click(),
+  );
 }
 
 describe.each(Object.keys(mutationCommands) as MutationAction[])("%s durability", (action) => {
@@ -925,7 +946,9 @@ describe.each(Object.keys(mutationCommands) as MutationAction[])("%s typed refus
         action === "move"
           ? (dialog.querySelector('input[type="radio"]:checked') as HTMLInputElement).value
           : undefined;
-      expect(checkedDestination).toBe(action === "move" ? fileWorkspaceKey(workspace) : undefined);
+      expect(checkedDestination).toBe(
+        action === "move" ? fileWorkspaceKey(destination.handle) : undefined,
+      );
       expect(dialogButton(action === "move" ? "Move" : "Confirm").disabled).toBe(false);
     },
   );
@@ -1232,6 +1255,7 @@ test.each(["reject", "resolve", "relist"] as const)(
     click("Close dialog");
     // Reopen from the original entry while reconciliation has temporarily cleared the listing.
     act(() => controller.listProps.onRequestMove(entry as Entry));
+    if (outcome !== "relist") chooseDestination(destination.name);
     if (outcome !== "relist") await act(async () => dialogButton("Move").click());
     await act(async () => {
       if (outcome === "reject") old.reject(commandError("permission", "old diagnostic"));
@@ -1239,6 +1263,7 @@ test.each(["reject", "resolve", "relist"] as const)(
       else listing.resolve([nativeFile, nativeDestination]);
     });
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    if (outcome === "relist") chooseDestination(destination.name);
     expect(dialogButton("Move").disabled).toBe(outcome !== "relist");
     expect(container.querySelectorAll('[role="alert"]')).toHaveLength(0);
     if (outcome === "relist") await act(async () => dialogButton("Move").click());
@@ -1340,6 +1365,7 @@ beforeEach(async () => {
   mocks.createWorkspaceDirectory.mockResolvedValue(undefined);
   mocks.renameWorkspaceFile.mockResolvedValue(undefined);
   mocks.writeWorkspaceFileMetadata.mockResolvedValue(undefined);
+  mocks.sharedColor.mockResolvedValue("white");
   mocks.readGame.mockResolvedValue({ pgn: "*", stamp: "stamp", revision: "rev", present: true });
   mocks.setGameOrientation.mockResolvedValue({ stamp: "stamp2", revision: "rev2" });
   sessionStorage.clear();
@@ -1595,6 +1621,30 @@ describe("native trash view", () => {
 });
 
 describe("trash confirmations", () => {
+  test("trashing another entry keeps the selection", async () => {
+    click("Select sample file");
+    act(() => controller.listProps.onRequestDelete(destination as Entry));
+    await act(async () => dialogButton("Common.Delete").click());
+    expect(mocks.trashWorkspaceEntry).toHaveBeenCalledWith(workspace, destination.handle);
+    expect(container.querySelector("output")?.textContent).toBe(entry.name);
+  });
+
+  test.each(["itself", "its folder"])(
+    "trashing the selected file by %s clears the selection when relisting fails",
+    async (target) => {
+      const folder = { ...destination, children: [entry] };
+      mocks.data = [entry, folder];
+      await rerender();
+      click("Select sample file");
+      mocks.mutate.mockRejectedValueOnce(new Error("relist unavailable"));
+      act(() =>
+        controller.listProps.onRequestDelete((target === "itself" ? entry : folder) as Entry),
+      );
+      await act(async () => dialogButton("Common.Delete").click());
+      expect(container.querySelector("output")?.textContent).toBe("No selection");
+    },
+  );
+
   test("duplicate permanent-delete submits invoke native once", async () => {
     await completeTrash();
     mocks.mutate.mockClear();
@@ -2069,16 +2119,22 @@ test("collection selection can be retried after a rejection", async () => {
 
 describe("move controller", () => {
   test.each(["Context Move", "Keyboard M"])(
-    "%s moves the exact selected handle to the collection root",
+    "%s moves the exact selected handle to the chosen folder",
     async (trigger) => {
       mocks.mutate.mockClear();
       click(trigger);
       expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
         "Move file",
       );
+      expect(dialogButton("Move").disabled).toBe(true);
+      chooseDestination(destination.name);
       await act(async () => dialogButton("Move").click());
       expect(mocks.moveWorkspaceEntry).toHaveBeenCalledTimes(1);
-      expect(mocks.moveWorkspaceEntry).toHaveBeenCalledWith(workspace, entry.handle, workspace);
+      expect(mocks.moveWorkspaceEntry).toHaveBeenCalledWith(
+        workspace,
+        entry.handle,
+        destination.handle,
+      );
       expect(mocks.mutate).toHaveBeenCalledTimes(1);
       expect(container.querySelector('[role="dialog"]')).toBeNull();
       expect(container.querySelector("output")?.textContent).toBe("sample.pgn");
@@ -2088,19 +2144,58 @@ describe("move controller", () => {
   test("native move rejection keeps the dialog error and focused source", async () => {
     mocks.moveWorkspaceEntry.mockRejectedValueOnce(new Error("native move denied"));
     click("Context Move");
+    chooseDestination(destination.name);
     const move = dialogButton("Move");
     act(() => {
       move.focus();
       move.click();
     });
     await act(async () => undefined);
-    expect(mocks.moveWorkspaceEntry).toHaveBeenCalledWith(workspace, entry.handle, workspace);
+    expect(mocks.moveWorkspaceEntry).toHaveBeenCalledWith(
+      workspace,
+      entry.handle,
+      destination.handle,
+    );
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
       refusalCopy["Files.Refusal.Permission"],
     );
     expect(container.querySelector("output")?.textContent).toBe("sample.pgn");
     expect(document.activeElement).toBe(move);
     expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  test("destinations are named by their path, without the current folder or anything inside the moved one", async () => {
+    const folder = (id: string, name: string, children: unknown[] = []) => ({
+      ...destination,
+      handle: { id: { id }, kind: "fileWorkspace" as const },
+      name,
+      children,
+    });
+    const white = folder("white", "White", [
+      folder("white-sidelines", "Sidelines", [entry, folder("deep", "Deep")]),
+    ]);
+    mocks.data = [white, folder("black", "Black", [folder("black-sidelines", "Sidelines")])];
+    await rerender();
+
+    act(() => controller.listProps.onRequestMove(entry as Entry));
+    expect(destinationLabels()).toEqual([
+      "Collection root",
+      "Black",
+      "Black / Sidelines",
+      "White",
+      "White / Sidelines / Deep",
+    ]);
+    expect(dialogButton("Move").disabled).toBe(true);
+
+    click("Close dialog");
+    act(() => controller.listProps.onRequestMove(white as Entry));
+    expect(destinationLabels()).toEqual(["Black", "Black / Sidelines"]);
+    chooseDestination("Black / Sidelines");
+    await act(async () => dialogButton("Move").click());
+    expect(mocks.moveWorkspaceEntry).toHaveBeenCalledExactlyOnceWith(workspace, white.handle, {
+      id: { id: "black-sidelines" },
+      kind: "fileWorkspace",
+    });
   });
 
   test("drag move shares the guarded controller and relists once", async () => {
@@ -2293,7 +2388,7 @@ describe("metadata and rename submissions", () => {
     },
   );
 
-  test("repertoire colour control is hidden for game, visible for repertoire, and resets to white on reopen", async () => {
+  test("repertoire colour control is hidden for game, visible when converting, and starts on white again on reopen", async () => {
     click("Select sample file");
     click("Files.EditMetadata");
     expect(colorButton("white")).toBeNull();
@@ -2372,12 +2467,69 @@ describe("metadata and rename submissions", () => {
     });
   });
 
-  test("already-repertoire file with unchanged name, type, and default white no-ops without IPC", async () => {
+  test("a Black repertoire shows Black, and choosing White writes White to every game", async () => {
+    mocks.sharedColor.mockResolvedValue("black");
     mocks.data = [{ ...entry, metadata: { type: "repertoire", tags: ["keep"] } }, destination];
     await rerender();
     click("Select sample file");
     click("Files.EditMetadata");
+    await settle();
+    expect(colorButton("black")?.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => colorButton("white")!.click());
+    await act(async () => dialogButton("Confirm").click());
+    expect(mocks.setGameOrientation.mock.calls.map((call) => call.slice(1, 3))).toEqual([
+      [0, "white"],
+      [1, "white"],
+    ]);
+    expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  test.each([
+    ["mixed or missing", () => Promise.resolve(null)],
+    ["unreadable", () => Promise.reject(new Error("index unavailable"))],
+  ])(
+    "%s chapter colours select nothing and an untouched Confirm writes nothing",
+    async (_, read) => {
+      mocks.sharedColor.mockImplementation(read);
+      mocks.data = [{ ...entry, metadata: { type: "repertoire", tags: ["keep"] } }, destination];
+      await rerender();
+      click("Select sample file");
+      click("Files.EditMetadata");
+      await settle();
+      expect(colorButton("white")?.getAttribute("aria-pressed")).toBe("false");
+      expect(colorButton("black")?.getAttribute("aria-pressed")).toBe("false");
+      await act(async () => dialogButton("Confirm").click());
+      expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+    },
+  );
+
+  test("a late colour answer changes neither a choice nor a reopened dialog", async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    mocks.sharedColor.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    mocks.data = [{ ...entry, metadata: { type: "repertoire", tags: ["keep"] } }, destination];
+    await rerender();
+    click("Select sample file");
+    click("Files.EditMetadata");
+    click("Close dialog");
+    click("Files.EditMetadata");
+    await act(async () => first.resolve("black"));
+    expect(colorButton("black")?.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => colorButton("white")!.click());
+    await act(async () => second.resolve("black"));
     expect(colorButton("white")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("already-repertoire file with unchanged name, type, and colour no-ops without IPC", async () => {
+    mocks.sharedColor.mockResolvedValue("black");
+    mocks.data = [{ ...entry, metadata: { type: "repertoire", tags: ["keep"] } }, destination];
+    await rerender();
+    click("Select sample file");
+    click("Files.EditMetadata");
+    await settle();
+    expect(colorButton("black")?.getAttribute("aria-pressed")).toBe("true");
     await act(async () => dialogButton("Confirm").click());
     expect(mocks.readGame).not.toHaveBeenCalled();
     expect(mocks.setGameOrientation).not.toHaveBeenCalled();

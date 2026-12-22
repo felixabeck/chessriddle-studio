@@ -10,6 +10,7 @@ import {
     databaseFolderDisplayName,
     databaseFolderKey,
 } from "@/components/library/databaseTree";
+import { moveDestinations } from "@/components/library/moveDestinations";
 import { durabilityUncertainMessage } from "@/components/common/ConfirmModal";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
 
@@ -142,30 +143,26 @@ export function useDatabaseFolders(library: DatabaseLibrary) {
             target,
         );
 
-    // Destinations exclude the item's current place, and for a folder the folder itself and
-    // everything below it.
     const blocked =
         moveItem?.kind === "folder"
             ? folderAndDescendantKeys(folders, moveItem.folder.handle)
-            : null;
+            : new Set<string>();
     const currentParent = moveItem ? itemParent(moveItem) : null;
     const currentKey = currentParent ? databaseFolderKey(currentParent) : DATABASE_ROOT_KEY;
     const destinations = moveItem
-        ? [
+        ? moveDestinations(
               {
                   key: DATABASE_ROOT_KEY,
                   label: t("Databases.Title", { defaultValue: "Databases" }),
               },
-              ...folders
-                  .filter((folder) => !blocked?.has(databaseFolderKey(folder.handle)))
-                  .map((folder) => ({
-                      key: databaseFolderKey(folder.handle),
-                      label: databaseFolderPath(folders, folder, (entry) =>
-                          databaseFolderDisplayName(entry, t),
-                      ),
-                  }))
-                  .sort((left, right) => left.label.localeCompare(right.label)),
-          ].filter((entry) => entry.key !== currentKey)
+              folders.map((folder) => ({
+                  key: databaseFolderKey(folder.handle),
+                  label: databaseFolderPath(folders, folder, (entry) =>
+                      databaseFolderDisplayName(entry, t),
+                  ),
+              })),
+              { current: currentKey, blocked },
+          )
         : [];
 
     return {

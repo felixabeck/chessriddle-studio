@@ -6,7 +6,8 @@ import { tabStorage } from "@/state/store/tabStorage";
 import type { GameMoveResult, StampedGame } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { createStore, getDefaultStore, Provider } from "jotai";
-import { moveNotationTypeAtom, tabsAtom, trainingPauseRevisionAtom } from "@/state/atoms";
+import { recordFileWrite } from "@/platform/fileWrites";
+import { moveNotationTypeAtom, tabsAtom } from "@/state/atoms";
 import { createTreeStore } from "@/state/store/tree";
 import { libraryGamePositionAtom } from "@/components/library/memory";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -291,13 +292,26 @@ describe("FileCard", () => {
     );
   });
 
-  test("a pause or resume elsewhere reads the list again, and a mount alone does not", async () => {
-    mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
-    const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
-    await renderWithMantine(<FileCard selected={repertoire} />, root);
-    expect(mocks.readGames).toHaveBeenCalledTimes(1);
-    await act(async () => getDefaultStore().set(trainingPauseRevisionAtom, (value) => value + 1));
-    await vi.waitFor(() => expect(mocks.readGames).toHaveBeenCalledTimes(2));
+  test("a write of this file reads its preview and rows again; a write of another reads nothing", async () => {
+    const preview = () => container.querySelector('[data-testid="game-preview"]')?.textContent;
+    mocks.actualSelector = true;
+    mocks.readGames.mockImplementation(async (_handle, start: number, end: number) =>
+      Array.from({ length: end - start + 1 }, () => stampedGame("Preview", "old")),
+    );
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
+    await vi.waitFor(() => expect(mocks.games?.get(0)?.identity?.revision).toBe("old"));
+    expect(preview()).toBe("Preview");
+    const reads = mocks.readGames.mock.calls.length;
+
+    await act(async () => recordFileWrite(sampleFileB.handle));
+    expect(mocks.readGames).toHaveBeenCalledTimes(reads);
+
+    mocks.readGames.mockImplementation(async (_handle, start: number, end: number) =>
+      Array.from({ length: end - start + 1 }, () => stampedGame("Fresh from disk", "new")),
+    );
+    await act(async () => recordFileWrite(sampleFileA.handle));
+    await vi.waitFor(() => expect(mocks.games?.get(0)?.identity?.revision).toBe("new"));
+    expect(preview()).toBe("Fresh from disk");
   });
 
   test("Train stands right after the open button", async () => {

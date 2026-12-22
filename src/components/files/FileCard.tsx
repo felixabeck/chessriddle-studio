@@ -3,7 +3,7 @@ import { Box, Divider, Group, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { libraryGamePositionAtom } from "@/components/library/memory";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useAtomValue, useStore } from "jotai";
+import { useAtom, useStore } from "jotai";
 import {
   useCallback,
   useEffect,
@@ -16,7 +16,8 @@ import { useElementSize } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { tabsAtom, trainingPauseRevisionAtom } from "@/state/atoms";
+import { useFileWriteRevision } from "@/platform/fileWrites";
+import { tabsAtom } from "@/state/atoms";
 import { StaleFileGameError } from "@/state/fileStructureChange";
 import { rootFontPx } from "@/hooks/useRootFontPx";
 import { OpenGameButton, useGameOpen } from "@/components/common/gameOpen";
@@ -179,14 +180,15 @@ function FileCard({
     if (reset) setGames(new Map());
     setReloadGeneration((previous) => previous + 1);
   }, []);
-  // A file's pause or resume rewrites every chapter: the list reads its rows and stamps again.
-  const pauseRevision = useAtomValue(trainingPauseRevisionAtom);
-  const shownPauseRevision = useRef(pauseRevision);
+  // A pause, a colour change, a restored version or a clean-up can change every game: the list
+  // reads its rows and stamps again.
+  const writeRevision = useFileWriteRevision(selected.handle);
+  const shownWriteRevision = useRef(writeRevision);
   useEffect(() => {
-    if (shownPauseRevision.current === pauseRevision) return;
-    shownPauseRevision.current = pauseRevision;
+    if (shownWriteRevision.current === writeRevision) return;
+    shownWriteRevision.current = writeRevision;
     reloadGames(true);
-  }, [pauseRevision, reloadGames]);
+  }, [writeRevision, reloadGames]);
   const persistPreviewOrientation = useCallback(
     async (side: "white" | "black") => {
       const identity = previewIdentity;

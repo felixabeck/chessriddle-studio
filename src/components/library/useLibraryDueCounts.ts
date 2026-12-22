@@ -1,7 +1,8 @@
 import type { TFunction } from "i18next";
 import { useAtomValue, useStore } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { deckAtomFamily, fileWorkspaceAtom, trainingPauseRevisionAtom } from "@/state/atoms";
+import { useFileWritesRevision } from "@/platform/fileWrites";
+import { deckAtomFamily, fileWorkspaceAtom } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { currentRepertoireDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { capabilityKey } from "@/utils/pathCapabilities";
@@ -132,12 +133,12 @@ export function dueTotalLabel(t: TFunction, positions: number, repertoires: numb
 export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
     const store = useStore();
     const workspace = useAtomValue(fileWorkspaceAtom);
-    const pauseRevision = useAtomValue(trainingPauseRevisionAtom);
     const repertoires = libraryRepertoires(libraryRows);
+    const writeRevision = useFileWritesRevision(repertoires.map((row) => row.file.handle));
     const identity = JSON.stringify([
         workspace ? capabilityKey(workspace) : "",
         repertoires.map((row) => row.key).sort(),
-        pauseRevision,
+        writeRevision,
     ]);
     const inputs = useRef(repertoires);
     inputs.current = repertoires;

@@ -2,6 +2,7 @@ import AppModal from "@/components/common/AppModal";
 import { confirmationErrorMessage } from "@/components/common/ConfirmModal";
 import { libraryButtonProps } from "@/components/library/presentation";
 import { normalizeError } from "@/platform/errors";
+import { recordFileWrite } from "@/platform/fileWrites";
 import { tauri } from "@/platform/tauri";
 import { formatBytes, formatNumber } from "@/utils/format";
 import { Badge, Button, Group, Loader, Stack, Switch, Text } from "@mantine/core";
@@ -86,6 +87,15 @@ export function VersionHistoryModal({
     }
   }
 
+  // The listing first: the restored file can hold fewer games than its views still count.
+  const refreshRestored = async () => {
+    try {
+      await onChanged();
+    } finally {
+      if (source.kind === "file") recordFileWrite(source.file);
+    }
+  };
+
   const restore = (version: FileVersion, skipSafetyVersion: boolean) =>
     run(async () => {
       try {
@@ -108,7 +118,7 @@ export function VersionHistoryModal({
         if (normalizeError(error).category === "applied-despite-error") {
           setPending(null);
           try {
-            await onChanged();
+            await refreshRestored();
           } catch {
             // A refresh failure must not replace the restore's outcome.
           }
@@ -126,7 +136,7 @@ export function VersionHistoryModal({
           date: formatVersionTime(version.createdAt, i18n.language),
         }),
       });
-      await onChanged();
+      await refreshRestored();
       await load();
     });
 
