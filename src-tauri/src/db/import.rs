@@ -168,6 +168,12 @@ pub(super) struct AccountGameId {
     game_id: i32,
 }
 
+#[derive(QueryableByName)]
+struct DeliveredKey {
+    #[diesel(sql_type = Text, column_name = "Key")]
+    _key: String,
+}
+
 impl AccountImporter {
     pub(super) fn new(
         db: &mut SqliteConnection,
@@ -181,6 +187,14 @@ impl AccountImporter {
                 GameID INTEGER NOT NULL UNIQUE REFERENCES Games(ID) ON DELETE CASCADE,
                 PRIMARY KEY (Provider, ProviderGameID)
             );
+            -- No reference to Games: a game the user deletes stays delivered, so that a later
+            -- download leaves it out.
+            CREATE TABLE IF NOT EXISTS AccountDeliveredGames (
+                Provider TEXT NOT NULL,
+                Kind TEXT NOT NULL,
+                Key TEXT NOT NULL,
+                PRIMARY KEY (Provider, Kind, Key)
+            ) WITHOUT ROWID;
             CREATE TEMP TABLE IF NOT EXISTS AccountFingerprints (
                 GameID INTEGER PRIMARY KEY, Fingerprint TEXT NOT NULL
             );
@@ -231,6 +245,15 @@ impl AccountImporter {
                 )?;
             }
         }
+        // Seeds a database whose downloads are older than the table.
+        sql_query(
+            "INSERT OR IGNORE INTO AccountDeliveredGames
+             SELECT Provider, 'id', ProviderGameID FROM AccountProviderGames
+             UNION SELECT ?, 'content', f.Fingerprint FROM temp.AccountFingerprints f
+             WHERE NOT EXISTS (SELECT 1 FROM AccountProviderGames p WHERE p.GameID = f.GameID)",
+        )
+        .bind::<Text, _>(&context.identity.provider)
+        .execute(db)?;
         Ok(Self {
             context,
             newest_start_ms: None,
@@ -247,6 +270,41 @@ impl AccountImporter {
             .bind::<diesel::sql_types::Integer, _>(game_id)
             .bind::<Text, _>(fingerprint)
             .execute(db)?;
+        Ok(())
+    }
+
+    /// Whether an earlier download delivered the game. One the database no longer holds was
+    /// deleted by the user and stays deleted.
+    fn delivered(
+        db: &mut SqliteConnection,
+        provider: &str,
+        kind: &str,
+        key: &str,
+    ) -> Result<bool, Error> {
+        Ok(sql_query(
+            "SELECT Key FROM AccountDeliveredGames WHERE Provider = ? AND Kind = ? AND Key = ?",
+        )
+        .bind::<Text, _>(provider)
+        .bind::<Text, _>(kind)
+        .bind::<Text, _>(key)
+        .get_result::<DeliveredKey>(db)
+        .optional()?
+        .is_some())
+    }
+
+    fn deliver(
+        db: &mut SqliteConnection,
+        provider: &str,
+        kind: &str,
+        key: &str,
+    ) -> Result<(), Error> {
+        sql_query(
+            "INSERT OR IGNORE INTO AccountDeliveredGames (Provider, Kind, Key) VALUES (?, ?, ?)",
+        )
+        .bind::<Text, _>(provider)
+        .bind::<Text, _>(kind)
+        .bind::<Text, _>(key)
+        .execute(db)?;
         Ok(())
     }
 
@@ -285,14 +343,24 @@ impl AccountImporter {
                 .bind::<Text, _>(&identity.provider)
                 .bind::<Text, _>(&id)
                 .get_result::<AccountGameId>(db).optional()?;
-            if known.is_some() {
+            if known.is_some() || Self::delivered(db, &identity.provider, "id", &id)? {
                 return Ok(false);
             }
             let legacy = sql_query("SELECT f.GameID AS game_id FROM temp.AccountFingerprints f WHERE f.Fingerprint = ? AND NOT EXISTS (SELECT 1 FROM AccountProviderGames p WHERE p.GameID = f.GameID) ORDER BY f.GameID LIMIT 1")
                 .bind::<Text, _>(&fingerprint)
                 .get_result::<AccountGameId>(db).optional()?;
             let game_id = match legacy {
-                Some(row) => row.game_id,
+                Some(row) => {
+                    // The stored game has its ID now. Its content must not hide another game.
+                    sql_query("DELETE FROM AccountDeliveredGames WHERE Provider = ? AND Kind = 'content' AND Key = ?")
+                        .bind::<Text, _>(&identity.provider)
+                        .bind::<Text, _>(&fingerprint)
+                        .execute(db)?;
+                    row.game_id
+                }
+                None if Self::delivered(db, &identity.provider, "content", &fingerprint)? => {
+                    return Ok(false);
+                }
                 None => {
                     let game_id = game.insert_to_db(db)?;
                     Self::remember(db, game_id, &fingerprint)?;
@@ -302,16 +370,19 @@ impl AccountImporter {
             };
             sql_query("INSERT INTO AccountProviderGames (Provider, ProviderGameID, GameID) VALUES (?, ?, ?)")
                 .bind::<Text, _>(&identity.provider)
-                .bind::<Text, _>(id)
+                .bind::<Text, _>(&id)
                 .bind::<diesel::sql_types::Integer, _>(game_id)
                 .execute(db)?;
+            Self::deliver(db, &identity.provider, "id", &id)?;
         } else {
             let known = sql_query("SELECT GameID AS game_id FROM temp.AccountFingerprints WHERE Fingerprint = ? LIMIT 1")
                 .bind::<Text, _>(&fingerprint)
                 .get_result::<AccountGameId>(db).optional()?;
-            if known.is_none() {
+            if known.is_none() && !Self::delivered(db, &identity.provider, "content", &fingerprint)?
+            {
                 let game_id = game.insert_to_db(db)?;
                 Self::remember(db, game_id, &fingerprint)?;
+                Self::deliver(db, &identity.provider, "content", &fingerprint)?;
                 inserted = true;
             }
         }

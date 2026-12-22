@@ -15446,6 +15446,44 @@ mod unlinked_account_tests {
     }
 
     #[test]
+    fn unlinked_deleted_game_stays_deleted_in_later_downloads() {
+        let fixture = Fixture::new();
+        let cancellation = CancellationToken::new();
+        let download = |pgn: &str| {
+            let context = fixture.context("chesscom", None);
+            fixture.convert(pgn, Some(context), &cancellation).unwrap();
+        };
+        let delete = |predicate: &str| {
+            let mut db = SqliteConnection::establish(fixture.path.to_str().unwrap()).unwrap();
+            db.batch_execute("PRAGMA foreign_keys = ON").unwrap();
+            db.batch_execute(&format!("DELETE FROM Games WHERE {predicate}"))
+                .unwrap();
+            remove_orphans_and_refresh_derived_data(&mut db).unwrap();
+        };
+        let kept = game("chesscom", "1", "2026.09.01", Some("12:00:00"));
+        let deleted = game("chesscom", "2", "2026.09.02", Some("12:00:00"));
+        let idless = game("", "", "2026.09.03", Some("12:00:00"));
+        let new = game("chesscom", "4", "2026.09.04", Some("12:00:00"));
+        let month = format!("{kept}{deleted}{idless}");
+        download(&month);
+        assert_eq!(fixture.count("Games"), 3);
+        delete("Date IN ('2026.09.02', '2026.09.03')");
+        assert_eq!(fixture.count("Games"), 1);
+        download(&format!("{month}{new}"));
+        assert_eq!(fixture.count("Games"), 2);
+
+        // Stored by a version without the table: the next download records them.
+        let db = rusqlite::Connection::open(&fixture.path).unwrap();
+        db.execute_batch("DROP TABLE AccountDeliveredGames")
+            .unwrap();
+        drop(db);
+        download(&kept);
+        delete("Date = '2026.09.04'");
+        download(&new);
+        assert_eq!(fixture.count("Games"), 1);
+    }
+
+    #[test]
     fn unlinked_month_floor_survives_import_and_duplicate_replay() {
         let fixture = Fixture::new();
         let pgn = game("chesscom", "1", "2026.09.01", Some("12:00:00"));

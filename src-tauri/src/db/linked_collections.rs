@@ -24,6 +24,7 @@ use std::{
 };
 use uuid::Uuid;
 pub(crate) mod batch;
+mod delivered;
 mod legacy;
 use batch::digest_file;
 

@@ -40,7 +40,7 @@ pub(super) fn open(
             "unsupported collection identity evidence".into(),
         ));
     }
-    connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS Evidence(Provider TEXT NOT NULL,Account TEXT NOT NULL,ID TEXT NOT NULL,Binding TEXT NOT NULL,Generation TEXT NOT NULL,Ordinal INTEGER NOT NULL,Stamp TEXT NOT NULL,Fingerprint TEXT NOT NULL,PRIMARY KEY(Provider,Account,ID)); CREATE INDEX IF NOT EXISTS EvidenceFingerprint ON Evidence(Provider,Account,Fingerprint); CREATE TABLE IF NOT EXISTS FingerprintAliases(Provider TEXT NOT NULL,Account TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,Fingerprint TEXT NOT NULL,PRIMARY KEY(Provider,Account,LegacyFingerprint,Fingerprint)); PRAGMA user_version=1; COMMIT;").map_err(batch::batch_error)?;
+    connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS Evidence(Provider TEXT NOT NULL,Account TEXT NOT NULL,ID TEXT NOT NULL,Binding TEXT NOT NULL,Generation TEXT NOT NULL,Ordinal INTEGER NOT NULL,Stamp TEXT NOT NULL,Fingerprint TEXT NOT NULL,PRIMARY KEY(Provider,Account,ID)); CREATE INDEX IF NOT EXISTS EvidenceFingerprint ON Evidence(Provider,Account,Fingerprint); CREATE TABLE IF NOT EXISTS FingerprintAliases(Provider TEXT NOT NULL,Account TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,Fingerprint TEXT NOT NULL,PRIMARY KEY(Provider,Account,LegacyFingerprint,Fingerprint)); CREATE TABLE IF NOT EXISTS Delivered(Provider TEXT NOT NULL,Account TEXT NOT NULL,Kind TEXT NOT NULL,Key TEXT NOT NULL,Binding TEXT NOT NULL,Batch TEXT,PRIMARY KEY(Provider,Account,Kind,Key)) WITHOUT ROWID; PRAGMA user_version=1; COMMIT;").map_err(batch::batch_error)?;
     // SQLite synced the transaction. The verified directory also owns creation of this leaf.
     crate::infra::fs::sync_file(service.root.descriptor())?;
     Ok(connection)
@@ -76,13 +76,13 @@ pub(super) fn revalidate_source(
     Ok(())
 }
 
-/// Invalid evidence only blocks incoming identities it affects. A game whose ID is written in a
-/// stored game needs no evidence.
+/// Invalid evidence only blocks incoming identities it affects. A game settled by its ID needs no
+/// evidence.
 pub(super) fn check_affected_evidence(
     db: &rusqlite::Transaction<'_>,
     account: &AccountIdentity,
 ) -> Result<(), Error> {
-    let affected: i64 = db.query_row("SELECT count(*) FROM Evidence e JOIN Batch b ON (b.ID=e.ID OR b.Fingerprint=e.Fingerprint OR b.LegacyFingerprint=e.Fingerprint OR EXISTS(SELECT 1 FROM FingerprintAliases a WHERE a.Provider=e.Provider AND a.Account=e.Account AND a.LegacyFingerprint=e.Fingerprint AND a.Fingerprint=b.Fingerprint)) WHERE b.Written=0 AND e.Provider=? AND e.Account=? AND NOT EXISTS(SELECT 1 FROM Valid v WHERE v.ID=e.ID)", rusqlite::params![account.provider, account.account], |row| row.get(0)).map_err(batch::batch_error)?;
+    let affected: i64 = db.query_row("SELECT count(*) FROM Evidence e JOIN Batch b ON (b.ID=e.ID OR b.Fingerprint=e.Fingerprint OR b.LegacyFingerprint=e.Fingerprint OR EXISTS(SELECT 1 FROM FingerprintAliases a WHERE a.Provider=e.Provider AND a.Account=e.Account AND a.LegacyFingerprint=e.Fingerprint AND a.Fingerprint=b.Fingerprint)) WHERE b.Settled=0 AND e.Provider=? AND e.Account=? AND NOT EXISTS(SELECT 1 FROM Valid v WHERE v.ID=e.ID)", rusqlite::params![account.provider, account.account], |row| row.get(0)).map_err(batch::batch_error)?;
     if affected != 0 {
         return Err(batch::conflict());
     }

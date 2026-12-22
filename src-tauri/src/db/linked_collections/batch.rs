@@ -148,14 +148,14 @@ pub(super) fn conflict() -> Error {
     Error::Conflict("game identities require reconciliation, the collection and downloaded batch have been preserved".into())
 }
 
-/// One downloaded game in the temporary `Batch` table; `written` says that a stored game carries
-/// its ID.
+/// One downloaded game in the temporary `Batch` table; `settled` says that its ID alone decides:
+/// a stored game carries it, or an earlier download delivered the game and the user deleted it.
 struct BatchGame {
     id: Option<String>,
     fingerprint: String,
     clock_free: Option<String>,
     clocked: bool,
-    written: bool,
+    settled: bool,
 }
 
 /// Membership is derived again under the PGN edit owner. The temporary SQLite projection and
@@ -164,6 +164,9 @@ struct BatchGame {
 /// A downloaded game whose provider ID is written in a stored game is present, whatever the user
 /// changed in that copy: the edit stays and nothing is appended (d-20261222-10). Only a stored
 /// game without an ID of its own is matched by its content and by the identity evidence.
+///
+/// A provider download leaves out a game the account's downloads delivered before and the user
+/// deleted since (`delivered`).
 ///
 /// A downloaded game already present replaces its stored copy in place when the stored copy has
 /// no clock comments, the download has them, and the two differ in nothing else (d-20261129-25).
@@ -193,9 +196,14 @@ fn append_absent(
     }
     let mut membership = legacy::open(service, record)?;
     let binding = legacy::binding(record)?;
-    membership.execute_batch("CREATE TEMP TABLE Source(Ordinal INTEGER PRIMARY KEY,ID TEXT,Fingerprint TEXT NOT NULL,Stamp TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,ClockFree TEXT,Clocked INTEGER NOT NULL); CREATE INDEX SourceID ON Source(ID); CREATE INDEX SourceFingerprint ON Source(Fingerprint); CREATE INDEX SourceLegacyFingerprint ON Source(LegacyFingerprint); CREATE INDEX SourceClockFree ON Source(ClockFree); CREATE TEMP TABLE Batch(Ordinal INTEGER PRIMARY KEY,ID TEXT,Fingerprint TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,ClockFree TEXT,Clocked INTEGER NOT NULL,Written INTEGER NOT NULL); CREATE INDEX BatchID ON Batch(ID); CREATE INDEX BatchFingerprint ON Batch(Fingerprint); CREATE INDEX BatchLegacyFingerprint ON Batch(LegacyFingerprint); CREATE TEMP TABLE Seen(ID TEXT PRIMARY KEY,Fingerprint TEXT NOT NULL);").map_err(batch_error)?;
+    let pending = record.pending.as_ref().ok_or_else(conflict)?;
+    // Only a provider download leaves deleted games out. A file the user picks to append is their
+    // own choice and may bring one back.
+    let provider_download = pending.coverage.is_some();
+    membership.execute_batch("CREATE TEMP TABLE Source(Ordinal INTEGER PRIMARY KEY,ID TEXT,Fingerprint TEXT NOT NULL,Stamp TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,ClockFree TEXT,Clocked INTEGER NOT NULL); CREATE INDEX SourceID ON Source(ID); CREATE INDEX SourceFingerprint ON Source(Fingerprint); CREATE INDEX SourceLegacyFingerprint ON Source(LegacyFingerprint); CREATE INDEX SourceClockFree ON Source(ClockFree); CREATE TEMP TABLE Batch(Ordinal INTEGER PRIMARY KEY,ID TEXT,Fingerprint TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,ClockFree TEXT,Clocked INTEGER NOT NULL,Settled INTEGER NOT NULL); CREATE INDEX BatchID ON Batch(ID); CREATE INDEX BatchFingerprint ON Batch(Fingerprint); CREATE INDEX BatchLegacyFingerprint ON Batch(LegacyFingerprint); CREATE TEMP TABLE Seen(ID TEXT PRIMARY KEY,Fingerprint TEXT NOT NULL);").map_err(batch_error)?;
     let transaction = membership.transaction().map_err(batch_error)?;
     if let Some(account) = account {
+        delivered::begin_merge(&transaction, &binding)?;
         transaction
             .execute_batch("CREATE TEMP TABLE Written(ID TEXT PRIMARY KEY);")
             .map_err(batch_error)?;
@@ -245,17 +253,20 @@ fn append_absent(
                 continue;
             };
             let id = provider_game_id(&bytes, account)?;
-            let written: bool = transaction
+            let mut settled: bool = transaction
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM Written WHERE ID=?1)",
                     [&id],
                     |row| row.get(0),
                 )
                 .map_err(batch_error)?;
+            if let Some(id) = id.as_ref().filter(|_| !settled && provider_download) {
+                settled = delivered::contains_id(&transaction, account, id)?;
+            }
             let fingerprint = match linked_semantic_fingerprint(&game, account) {
                 Ok(fingerprint) => fingerprint,
-                // Present by its ID; without a fingerprint it has no clocks to hand over either.
-                Err(_) if written => continue,
+                // Settled by its ID; without a fingerprint it has no clocks to hand over either.
+                Err(_) if settled => continue,
                 Err(error) => return Err(error),
             };
             let (clock_free, clocked) = clock_columns(&bytes);
@@ -269,20 +280,16 @@ fn append_absent(
                         legacy_semantic_fingerprint(&game, account),
                         clock_free,
                         clocked,
-                        written
+                        settled
                     ],
                 )
                 .map_err(batch_error)?;
         }
         if skipped != 0 {
-            let pending = record
-                .pending
-                .as_ref()
-                .map_or_else(|| "none".to_owned(), |pending| pending.id.to_string());
             log::info!(
                 "collection {} pending batch {} skipped {} unindexable batch games",
                 record.id,
-                pending,
+                pending.id,
                 skipped
             );
         }
@@ -290,7 +297,7 @@ fn append_absent(
         // assigned between distinct known IDs, and conflicting evidence for a known ID that no
         // stored game carries is never resolved by arrival order or timestamp.
         legacy::check_affected_evidence(&transaction, account)?;
-        let ambiguous: i64 = transaction.query_row("SELECT (SELECT count(*) FROM (SELECT ID FROM Batch WHERE ID IS NOT NULL GROUP BY ID HAVING count(DISTINCT Fingerprint)>1)) + (SELECT count(*) FROM (SELECT Fingerprint FROM Source WHERE ID IS NULL AND EXISTS (SELECT 1 FROM Batch WHERE Batch.Fingerprint=Source.Fingerprint AND Batch.ID IS NOT NULL AND Batch.Written=0) GROUP BY Fingerprint HAVING count(*)>1)) + (SELECT count(*) FROM (SELECT Batch.Fingerprint FROM Batch JOIN Source ON Batch.Fingerprint=Source.Fingerprint WHERE Source.ID IS NULL AND Batch.Written=0 GROUP BY Batch.Fingerprint HAVING count(DISTINCT Batch.ID)>1)) + (SELECT count(*) FROM Batch WHERE ID IS NOT NULL AND Written=0 AND NOT EXISTS (SELECT 1 FROM Source WHERE Source.ID=Batch.ID) AND EXISTS (SELECT 1 FROM Source WHERE Source.Fingerprint=Batch.Fingerprint AND Source.ID IS NULL) AND EXISTS (SELECT 1 FROM Source WHERE Source.Fingerprint=Batch.Fingerprint AND Source.ID IS NOT NULL))", [], |row| row.get(0)).map_err(batch_error)?;
+        let ambiguous: i64 = transaction.query_row("SELECT (SELECT count(*) FROM (SELECT ID FROM Batch WHERE ID IS NOT NULL GROUP BY ID HAVING count(DISTINCT Fingerprint)>1)) + (SELECT count(*) FROM (SELECT Fingerprint FROM Source WHERE ID IS NULL AND EXISTS (SELECT 1 FROM Batch WHERE Batch.Fingerprint=Source.Fingerprint AND Batch.ID IS NOT NULL AND Batch.Settled=0) GROUP BY Fingerprint HAVING count(*)>1)) + (SELECT count(*) FROM (SELECT Batch.Fingerprint FROM Batch JOIN Source ON Batch.Fingerprint=Source.Fingerprint WHERE Source.ID IS NULL AND Batch.Settled=0 GROUP BY Batch.Fingerprint HAVING count(DISTINCT Batch.ID)>1)) + (SELECT count(*) FROM Batch WHERE ID IS NOT NULL AND Settled=0 AND NOT EXISTS (SELECT 1 FROM Source WHERE Source.ID=Batch.ID) AND EXISTS (SELECT 1 FROM Source WHERE Source.Fingerprint=Batch.Fingerprint AND Source.ID IS NULL) AND EXISTS (SELECT 1 FROM Source WHERE Source.Fingerprint=Batch.Fingerprint AND Source.ID IS NOT NULL))", [], |row| row.get(0)).map_err(batch_error)?;
         if ambiguous != 0 {
             return Err(conflict());
         }
@@ -304,7 +311,7 @@ fn append_absent(
         if account.is_some() {
             let game = transaction
                 .query_row(
-                    "SELECT ID,Fingerprint,ClockFree,Clocked,Written FROM Batch WHERE Ordinal=?",
+                    "SELECT ID,Fingerprint,ClockFree,Clocked,Settled FROM Batch WHERE Ordinal=?",
                     [ordinal as i64],
                     |row| {
                         Ok(BatchGame {
@@ -312,7 +319,7 @@ fn append_absent(
                             fingerprint: row.get(1)?,
                             clock_free: row.get(2)?,
                             clocked: row.get(3)?,
-                            written: row.get(4)?,
+                            settled: row.get(4)?,
                         })
                     },
                 )
@@ -323,12 +330,12 @@ fn append_absent(
                 fingerprint,
                 clock_free,
                 clocked,
-                written,
+                settled,
             }) = game
             else {
                 continue;
             };
-            if written {
+            if settled {
                 absent = false;
             } else if let Some(id) = &id {
                 // Only an ID restored from the evidence can be in Source here.
@@ -366,6 +373,13 @@ fn append_absent(
                     return Err(conflict());
                 }
                 absent = present == 0;
+            }
+            if absent && provider_download {
+                absent = !delivered::contains_content(
+                    &transaction,
+                    account.ok_or_else(conflict)?,
+                    &fingerprint,
+                )?;
             }
             if !absent && clocked {
                 if let Some(clock_free) = &clock_free {
@@ -423,6 +437,7 @@ fn append_absent(
     }
     if let Some(account) = account {
         legacy::remember_source_fingerprints(&transaction, account)?;
+        delivered::record_merge(&transaction, account, &binding, pending.id)?;
     }
     transaction.commit().map_err(batch_error)?;
     crate::infra::fs::sync_file(service.root.descriptor())?;
@@ -651,6 +666,7 @@ impl CollectionService {
                     authority.with_mut(|authority| {
                         authority.confirm_collection_source_durability(&record.file)
                     })??;
+                    delivered::confirm(&service, collection, pending.id, token)?;
                     Ok(service
                         .refresh(&authority, collection, token)
                         .and_then(|_| {
@@ -715,17 +731,31 @@ impl CollectionService {
         let (appended, durability_confirmed) = match result {
             Ok(appended) => (appended, true),
             Err(Error::CommittedDurabilityUncertain(
-                crate::error::DurabilityStage::PgnEdit
+                stage @ (crate::error::DurabilityStage::PgnEdit
                 | crate::error::DurabilityStage::PgnCapabilityRebind
                 | crate::error::DurabilityStage::PgnCacheInvalidation
-                | crate::error::DurabilityStage::CollectionIndexRefresh,
+                | crate::error::DurabilityStage::CollectionIndexRefresh),
             )) => {
+                // The later stages are reported only for a file that is durably replaced. After
+                // `PgnEdit` a crash may bring the old file back, without the batch's games.
+                if !matches!(stage, crate::error::DurabilityStage::PgnEdit) {
+                    let service = Arc::clone(&self);
+                    let batch_id = pending.id;
+                    let confirmed = BLOCKING_GATEWAY
+                        .spawn_cancellable(CancellationToken::new(), move |token| {
+                            delivered::confirm(&service, collection, batch_id, token)
+                        })
+                        .await;
+                    if let Err(error) = confirmed {
+                        log::warn!("collection {collection} batch {batch_id} delivery record remains unconfirmed: {}", error.diagnostic());
+                    }
+                }
                 return Ok(AppendOutcome {
                     appended: 0,
                     committed: true,
                     index_ready: false,
                     durability_confirmed: false,
-                })
+                });
             }
             Err(error) => return Err(error),
         };
@@ -735,6 +765,7 @@ impl CollectionService {
         let batch_id = pending.id;
         let completion = BLOCKING_GATEWAY
             .spawn_cancellable(CancellationToken::new(), move |token| {
+                delivered::confirm(&service, collection, pending.id, token)?;
                 service.refresh(&authority, collection, token)?;
                 service.finish_pending(&authority, collection, pending, token)
             })
@@ -956,13 +987,24 @@ mod tests {
         fixture.create("source", source, WorkspaceFileType::Game);
         let collection = fixture.list().pop().unwrap();
         fixture.account(&collection.id, "chesscom");
-        let record = fixture
+        let mut record = fixture
             .service
             .record(
                 Uuid::parse_str(&collection.id).unwrap(),
                 &CancellationToken::new(),
             )
             .unwrap();
+        record.pending = Some(PendingBatch {
+            id: Uuid::new_v4(),
+            source: record.file.clone(),
+            owned_source: None,
+            source_revision: String::new(),
+            identity: None,
+            prepared_generation: None,
+            result_digest: None,
+            completed: false,
+            coverage: None,
+        });
         let result = append_absent(
             &mut source_file,
             &source_ranges,

@@ -10563,6 +10563,188 @@ mod native_tests {
         assert_batch_complete(&fixture, id);
     }
 
+    async fn append_download(fixture: &Fixture, id: Uuid, name: &str, body: &str) -> i32 {
+        let input = received_provider_batch(fixture, name, body, "chesscom", None, None);
+        let outcome = append_fixture_batch(fixture, id, input).await.unwrap();
+        assert_batch_complete(fixture, id);
+        outcome.appended
+    }
+
+    fn overwrite_source(fixture: &Fixture, body: &str) {
+        std::fs::write(fixture.path("source"), body).unwrap();
+        fixture.list();
+    }
+
+    #[tokio::test]
+    async fn a_deleted_game_stays_deleted_in_later_downloads() {
+        let stored = game(Some("100"), "e4 e5", "stored before the first download");
+        let kept = game(Some("101"), "d4 d5", "kept");
+        let deleted = game(Some("102"), "c4 c5", "deleted");
+        let idless = game(None, "g3 g6", "deleted, without an ID");
+        let new = game(Some("103"), "Nf3 Nf6", "new");
+        let (mut fixture, id) = account_fixture(&stored);
+        let month = format!("{kept}{deleted}{idless}");
+        assert_eq!(append_download(&fixture, id, "1.pgn", &month).await, 3);
+
+        // The first game was only ever stored, the others came with the download.
+        overwrite_source(&fixture, &kept);
+        fixture.restart();
+        let month = format!("{stored}{month}{new}");
+        assert_eq!(append_download(&fixture, id, "2.pgn", &month).await, 1);
+        let source = std::fs::read_to_string(fixture.path("source")).unwrap();
+        assert!(source.contains("[Link \"https://www.chess.com/game/live/103\"]"));
+        assert_eq!(source.matches("[Event ").count(), 2);
+        assert_eq!(append_download(&fixture, id, "3.pgn", &month).await, 0);
+
+        // A file the user picks brings the game back, and it is an ordinary game again.
+        let picked = fixture.create("picked", &deleted, WorkspaceFileType::Other);
+        let outcome = append_fixture_batch(&fixture, id, picked).await.unwrap();
+        assert_eq!(outcome.appended, 1);
+        assert_eq!(append_download(&fixture, id, "4.pgn", &month).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_deleted_legacy_game_with_restored_id_does_not_stop_downloads() {
+        let legacy = game(None, "e4 e5", "legacy copy without an ID");
+        let download = game(Some("100"), "e4 e5", "download");
+        let (fixture, id) = account_fixture(&legacy);
+        assert_eq!(append_download(&fixture, id, "1.pgn", &download).await, 0);
+        let other = game(Some("101"), "d4 d5", "other");
+        overwrite_source(&fixture, &other);
+        assert_eq!(append_download(&fixture, id, "2.pgn", &download).await, 0);
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("source")).unwrap(),
+            other
+        );
+    }
+
+    #[tokio::test]
+    async fn a_batch_that_was_never_published_does_not_count_as_delivered() {
+        let stored = game(Some("100"), "e4 e5", "stored");
+        let (fixture, id) = account_fixture(&stored);
+        let month = format!("{stored}{}", game(Some("101"), "d4 d5", "new"));
+        let input = received_provider_batch(&fixture, "1.pgn", &month, "chesscom", None, None);
+        // The merge transaction is committed, but the file is not replaced.
+        fixture.set_batch_preparation_fault(true);
+        assert!(append_fixture_batch(&fixture, id, input.clone())
+            .await
+            .is_err());
+        fixture.set_batch_preparation_fault(false);
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("source")).unwrap(),
+            stored
+        );
+        let record = fixture
+            .service
+            .record(id, &CancellationToken::new())
+            .unwrap();
+        let unconfirmed: i64 = legacy::open(&fixture.service, &record)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM Delivered WHERE Key='101' AND Batch IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(unconfirmed, 1);
+        let outcome = append_fixture_batch(&fixture, id, input).await.unwrap();
+        assert_eq!(outcome.appended, 1);
+        assert_batch_complete(&fixture, id);
+        overwrite_source(&fixture, &stored);
+        assert_eq!(append_download(&fixture, id, "2.pgn", &month).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_legacy_game_with_restored_id_does_not_hide_another_game_with_its_content() {
+        let legacy = game(None, "e4 e5", "legacy copy without an ID");
+        let (fixture, id) = account_fixture(&legacy);
+        let other = game(Some("101"), "d4 d5", "other");
+        assert_eq!(append_download(&fixture, id, "1.pgn", &other).await, 1);
+        let first = game(Some("100"), "e4 e5", "download");
+        assert_eq!(append_download(&fixture, id, "2.pgn", &first).await, 0);
+        let both = format!("{first}{}", game(Some("200"), "e4 e5", "same content"));
+        assert_eq!(append_download(&fixture, id, "3.pgn", &both).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_deletion_survives_the_retry_after_a_failed_index_refresh() {
+        let stored = game(Some("100"), "e4 e5", "stored");
+        let (fixture, id) = account_fixture(&stored);
+        let month = format!("{stored}{}", game(Some("101"), "d4 d5", "new"));
+        let input = received_provider_batch(&fixture, "1.pgn", &month, "chesscom", None, None);
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+            Err(Error::ResourceLimit("index storage".into()))
+        }));
+        let outcome = append_fixture_batch(&fixture, id, input.clone())
+            .await
+            .unwrap();
+        assert!(outcome.committed && !outcome.index_ready);
+        assert!(std::fs::read_to_string(fixture.path("source"))
+            .unwrap()
+            .contains("/101\""));
+        std::fs::write(fixture.path("source"), &stored).unwrap();
+        *fixture.service.rebuild_hook.lock().unwrap() = None;
+        let outcome = append_fixture_batch(&fixture, id, input).await.unwrap();
+        assert_eq!(outcome.appended, 0);
+        assert_batch_complete(&fixture, id);
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("source")).unwrap(),
+            stored
+        );
+    }
+
+    #[tokio::test]
+    async fn recovery_of_a_published_batch_records_its_games_as_delivered() {
+        let stored = game(Some("100"), "e4 e5", "stored");
+        let (fixture, id) = account_fixture(&stored);
+        let month = format!("{stored}{}", game(Some("101"), "d4 d5", "new"));
+        let input = received_provider_batch(&fixture, "1.pgn", &month, "chesscom", None, None);
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+            Err(Error::ResourceLimit("index storage".into()))
+        }));
+        let outcome = append_fixture_batch(&fixture, id, input.clone())
+            .await
+            .unwrap();
+        assert!(outcome.committed && !outcome.index_ready);
+        *fixture.service.rebuild_hook.lock().unwrap() = None;
+        // Studio ended after the file was published and before the games were recorded.
+        {
+            let record = fixture
+                .service
+                .record(id, &CancellationToken::new())
+                .unwrap();
+            let batch = record.pending.as_ref().unwrap().id.to_string();
+            let changed = legacy::open(&fixture.service, &record)
+                .unwrap()
+                .execute("UPDATE Delivered SET Batch=? WHERE Key='101'", [batch])
+                .unwrap();
+            assert_eq!(changed, 1);
+        }
+        let outcome = append_fixture_batch(&fixture, id, input).await.unwrap();
+        assert_eq!(outcome.appended, 0);
+        assert_batch_complete(&fixture, id);
+        overwrite_source(&fixture, &stored);
+        assert_eq!(append_download(&fixture, id, "2.pgn", &month).await, 0);
+    }
+
+    #[tokio::test]
+    async fn another_source_file_starts_without_the_deletions_of_the_first() {
+        let stored = game(Some("100"), "e4 e5", "stored");
+        let deleted = game(Some("101"), "d4 d5", "deleted");
+        let (fixture, id) = account_fixture(&format!("{stored}{deleted}"));
+        let month = format!("{stored}{deleted}");
+        assert_eq!(append_download(&fixture, id, "1.pgn", &month).await, 0);
+        overwrite_source(&fixture, &stored);
+        {
+            let mut guard = fixture.service.lock(&CancellationToken::new()).unwrap();
+            let mut registry = CollectionService::state(&mut guard).unwrap().clone();
+            let record = registry.records.iter_mut().find(|record| record.id == id);
+            record.unwrap().source_epoch += 1;
+            fixture.service.save(&mut guard, registry).unwrap();
+        }
+        assert_eq!(append_download(&fixture, id, "2.pgn", &month).await, 1);
+    }
+
     #[tokio::test]
     async fn account_empty_receipt_batch_completes_and_advances_coverage() {
         let (fixture, id) = account_fixture(&game(Some("100"), "e4 e5", "source"));
