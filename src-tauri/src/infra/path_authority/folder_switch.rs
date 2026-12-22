@@ -23,8 +23,8 @@ use crate::error::{Error, FolderSwitchFailure, RootFailure};
 use crate::infra::fs::{
     atomic_replace, create_dir_at, create_regular_at, entry_identity_at, open_directory_at,
     open_regular_at, open_verified_directory, read_directory_entries_at, remove_empty_directory_at,
-    remove_entry_at, rename_entry_at, require_durable, DirectoryEntryKind, RegularFileAccess,
-    VerifiedDir,
+    remove_entry_at, rename_entry_at, require_durable, DirectoryEntryKind, NewEntryAccess,
+    RegularFileAccess, VerifiedDir,
 };
 
 pub(super) const JOURNAL_VERSION: u32 = 1;
@@ -865,7 +865,7 @@ fn open_directory_nofollow_writable(path: &Path) -> Result<fs::File, Error> {
 fn probe_target_writable(target_dir: &fs::File) -> Result<(), Error> {
     let probe_name = format!(".chessriddle-probe-{}", Uuid::new_v4());
     let leaf = OsStr::new(&probe_name);
-    let (file, identity) = create_regular_at(target_dir, leaf)
+    let (file, identity) = create_regular_at(target_dir, leaf, NewEntryAccess::Private)
         .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::TargetUnwritable))?;
     drop(file);
     if let Err(error) = remove_entry_at(target_dir, leaf, identity, false) {
@@ -1091,7 +1091,8 @@ fn copy_and_verify_file_at(
         use std::os::unix::fs::PermissionsExt;
         source_file.metadata()?.permissions().mode() & 0o777
     };
-    let (mut dest_file, dest_identity) = create_regular_at(target_parent, leaf)?;
+    let (mut dest_file, dest_identity) =
+        create_regular_at(target_parent, leaf, NewEntryAccess::Private)?;
     let write_and_verify = (|| -> Result<(), Error> {
         on_created(dest_identity)?;
         let mut hasher = Sha256::new();
@@ -1168,7 +1169,7 @@ fn copy_and_verify_file_at(
     Ok(dest_identity)
 }
 
-fn copy_and_verify_tree_at(
+pub(super) fn copy_and_verify_tree_at(
     source_parent: &fs::File,
     target_parent: &fs::File,
     leaf: &OsStr,
@@ -1197,7 +1198,7 @@ fn copy_and_verify_tree_at(
             ));
         }
     }
-    create_dir_at(target_parent, leaf)?;
+    create_dir_at(target_parent, leaf, NewEntryAccess::Private)?;
     let target_dir = open_directory_at(target_parent, leaf, true)?;
     let target_id = opened_file_identity(&target_dir)?;
 
@@ -1240,6 +1241,14 @@ fn copy_and_verify_tree_at(
                     return Err(Error::FolderSwitch(FolderSwitchFailure::SymlinkInTree));
                 }
             }
+        }
+        // Like a rename, the copy keeps the folder's own permissions.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let source_mode = source_dir.metadata()?.permissions().mode() & 0o777;
+            let mode = crate::infra::fs::raw_mode_from(source_mode)?;
+            crate::infra::fs::set_mode_where_supported(&target_dir, mode)?;
         }
         crate::infra::fs::sync_file(&target_dir)?;
         Ok(())

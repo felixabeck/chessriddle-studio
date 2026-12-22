@@ -45,7 +45,7 @@ mod linux {
     use crate::infra::fs::{
         assert_entry_identity, atomic_create_at_identified, atomic_replace_at_with_precommit,
         ensure_directory_at, open_directory_at, open_regular_at, read_bounded_bytes,
-        remove_entry_at, AtomicFileOutcome, RegularFileAccess,
+        remove_entry_at, AtomicFileOutcome, NewEntryAccess, RegularFileAccess,
     };
     use crate::infra::game_link::SCHEME;
 
@@ -907,7 +907,11 @@ mod linux {
                 };
                 let apps_fd = match existing_apps_fd {
                     Some(fd) => fd,
-                    None => match ensure_directory_at(home_fd, OsStr::new(APPLICATIONS_DIR_NAME)) {
+                    None => match ensure_directory_at(
+                        home_fd,
+                        OsStr::new(APPLICATIONS_DIR_NAME),
+                        NewEntryAccess::Private,
+                    ) {
                         Ok(fd) => fd,
                         Err(error) => {
                             return Outcome::Skipped(SkipReason::WriteFailed(format!(
@@ -917,9 +921,12 @@ mod linux {
                     },
                 };
                 let content = render_desktop_entry(&appimage);
-                match atomic_create_at_identified(&apps_fd, OsStr::new(ENTRY_BASENAME), |file| {
-                    file.write_all(content.as_bytes()).map_err(Error::from)
-                }) {
+                match atomic_create_at_identified(
+                    &apps_fd,
+                    OsStr::new(ENTRY_BASENAME),
+                    NewEntryAccess::Private,
+                    |file| file.write_all(content.as_bytes()).map_err(Error::from),
+                ) {
                     Ok(installed) => {
                         let durable = record_atomic_outcome(installed.outcome, "created");
                         let refresh_outcome = refresh.refresh(&user_apps_path);
@@ -950,6 +957,7 @@ mod linux {
                 match atomic_replace_at_with_precommit(
                     apps_fd,
                     OsStr::new(ENTRY_BASENAME),
+                    NewEntryAccess::Private,
                     || assert_entry_identity(apps_fd, OsStr::new(ENTRY_BASENAME), identity, false),
                     |file| file.write_all(content.as_bytes()).map_err(Error::from),
                 ) {

@@ -17,6 +17,37 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
+/// Sets the process umask for one test and restores it on drop. The umask is process-wide, so the
+/// guard also holds the lock that serialises every test depending on its value.
+#[cfg(unix)]
+pub(crate) struct UmaskGuard {
+    previous: libc::mode_t,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(unix)]
+impl UmaskGuard {
+    pub(crate) fn set(mask: libc::mode_t) -> Self {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let lock = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self {
+            // SAFETY: `umask` cannot fail, and the lock keeps other guards out until the drop.
+            previous: unsafe { libc::umask(mask) },
+            _lock: lock,
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for UmaskGuard {
+    fn drop(&mut self) {
+        // SAFETY: restores the value `umask` returned while the lock is still held.
+        unsafe {
+            libc::umask(self.previous);
+        }
+    }
+}
+
 pub(crate) type TestHook = Box<dyn FnOnce() + Send>;
 
 /// A test value — a hook, an injected failure, a flag — held against the identity of the

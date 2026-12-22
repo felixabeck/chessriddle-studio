@@ -845,9 +845,12 @@ fn picked_folder_whose_parent_the_user_may_not_write_is_a_writable_root() {
     let root = authority
         .workspace_directory_target(&workspace)
         .expect("the workspace root opens as a directory target");
-    let created =
-        crate::infra::fs::create_dir_at_committed(root.directory().unwrap(), OsStr::new("games"))
-            .expect("a folder is created inside the root");
+    let created = crate::infra::fs::create_dir_at_committed(
+        root.directory().unwrap(),
+        OsStr::new("games"),
+        crate::infra::fs::NewEntryAccess::Private,
+    )
+    .expect("a folder is created inside the root");
     assert!(matches!(
         created,
         crate::infra::fs::AtomicFileOutcome::DurableCommit

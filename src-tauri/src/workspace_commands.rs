@@ -3121,6 +3121,7 @@ mod tests {
             let outcome = crate::infra::fs::atomic_replace_at(
                 &parent,
                 OsStr::new("live.db3.ecsi"),
+                crate::infra::fs::NewEntryAccess::Private,
                 move |temp| {
                     temp.write_all(b"live index payload")?;
                     let old = std::time::SystemTime::now()

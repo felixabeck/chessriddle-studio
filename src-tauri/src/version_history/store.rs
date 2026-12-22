@@ -11,7 +11,10 @@
 use crate::{
     error::Error,
     infra::{
-        fs::{create_regular_at, entry_identity_at, AtomicFileOutcome, DirectoryEntryKind},
+        fs::{
+            create_regular_at, entry_identity_at, AtomicFileOutcome, DirectoryEntryKind,
+            NewEntryAccess,
+        },
         inode_ownership::OwnedFile,
         path_authority::{AuthorizedDir, DatabaseFileTarget},
     },
@@ -1011,7 +1014,7 @@ pub(crate) fn write_stream_payload(
     size: u64,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
-    let (mut file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+    let (mut file, _) = create_regular_at(bucket.descriptor(), leaf, NewEntryAccess::Private)?;
     crate::pgn::copy_range(source, &mut file, 0, size, cancellation)?;
     file.sync_all()?;
     Ok(())
@@ -1024,7 +1027,7 @@ pub(crate) fn write_database_payload(
     source: &DatabaseFileTarget,
     cancellation: &CancellationToken,
 ) -> Result<(u64, Option<String>), Error> {
-    let (file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+    let (file, _) = create_regular_at(bucket.descriptor(), leaf, NewEntryAccess::Private)?;
     file.sync_all()?;
     drop(file);
     let destination = bucket.database_target(leaf)?;
@@ -1067,7 +1070,8 @@ mod tests {
 
     fn bytes_writer(bytes: &'static [u8], games: u64) -> PayloadWriter<'static> {
         Box::new(move |bucket, leaf, _| {
-            let (mut file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+            let (mut file, _) =
+                create_regular_at(bucket.descriptor(), leaf, NewEntryAccess::Private)?;
             file.write_all(bytes)?;
             Ok(CapturedPayload {
                 game_count: games,
@@ -1100,11 +1104,15 @@ mod tests {
                 VersionReason::Edit,
                 None,
                 Box::new(|bucket, leaf, practice| {
-                    let (mut file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+                    let (mut file, _) =
+                        create_regular_at(bucket.descriptor(), leaf, NewEntryAccess::Private)?;
                     file.write_all(b"[Event \"x\"]")?;
                     let practice = practice.expect("a PGN version has a practice directory");
-                    let (mut deck, _) =
-                        create_regular_at(practice.descriptor(), OsStr::new("deck.json"))?;
+                    let (mut deck, _) = create_regular_at(
+                        practice.descriptor(),
+                        OsStr::new("deck.json"),
+                        NewEntryAccess::Private,
+                    )?;
                     deck.write_all(b"{}")?;
                     Ok(CapturedPayload {
                         game_count: 1,
@@ -1508,7 +1516,8 @@ mod tests {
                 VersionReason::Edit,
                 None,
                 Box::new(|bucket, leaf, _| {
-                    let (mut file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+                    let (mut file, _) =
+                        create_regular_at(bucket.descriptor(), leaf, NewEntryAccess::Private)?;
                     file.write_all(b"partial")?;
                     Err(Error::Cancellation)
                 }),

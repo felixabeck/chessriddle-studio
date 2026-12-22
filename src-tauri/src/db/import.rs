@@ -1211,7 +1211,14 @@ pub(super) fn generate_search_index_locked(
                 )
             });
         search_cache.invalidate_database(target);
-        search_index::write_entries_to_at(target.parent(), &index_leaf, source, rows, cancellation)
+        search_index::write_entries_to_at(
+            target.parent(),
+            &index_leaf,
+            crate::infra::fs::NewEntryAccess::LikeSibling(target.leaf()),
+            source,
+            rows,
+            cancellation,
+        )
     })?;
     // Publication has committed once `write_entries_to_at` returns. From here on the durability
     // and cache-invalidation tail must finish even if cancellation arrives concurrently.

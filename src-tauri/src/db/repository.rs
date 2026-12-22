@@ -10314,6 +10314,7 @@ mod bound_sqlite_witnesses {
             write_entries_to_at(
                 target.parent(),
                 &preferred_sidecar_leaf(target.leaf()),
+                crate::infra::fs::NewEntryAccess::Private,
                 source.clone(),
                 std::iter::empty(),
                 &token,
@@ -10325,7 +10326,12 @@ mod bound_sqlite_witnesses {
         crate::db::search::ownership_preferred_probe(&target, &source).unwrap();
         assert_sqlite_shared_read_lock_is_held(&probe);
         let leaf = OsStr::new("created.pgn");
-        let (mut created, _) = create_regular_at(target.parent(), leaf).unwrap();
+        let (mut created, _) = create_regular_at(
+            target.parent(),
+            leaf,
+            crate::infra::fs::NewEntryAccess::Private,
+        )
+        .unwrap();
         created.write_all(b"newly reachable").unwrap();
         created.sync_all().unwrap();
         let created_target = test_target(&root.path().join(leaf));

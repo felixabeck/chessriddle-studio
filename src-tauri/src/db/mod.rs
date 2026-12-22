@@ -4901,6 +4901,46 @@ mod tests {
         assert_eq!(std::fs::read(index_path).unwrap(), previous);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn files_derived_from_a_database_are_as_readable_as_the_database() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_dir, app, handle, database) = blocking_database_case();
+        let state = app.state::<AppState>();
+        let target = test_target(&database);
+        let index = get_index_path(&database);
+        let stamp = database.with_file_name(integrity_stamp_leaf(target.leaf()));
+        for mode in [0o600, 0o644] {
+            std::fs::set_permissions(&database, std::fs::Permissions::from_mode(mode)).unwrap();
+            for derived in [&index, &stamp] {
+                let _ = std::fs::remove_file(derived);
+            }
+            generate_search_index(
+                &handle,
+                &state.pgn_path_authority,
+                &state.database_repository,
+                &state.search_cache,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            let identity = state
+                .database_repository
+                .database_identity_expected(&target, target.identity(), None)
+                .unwrap();
+            content_validation::write_stamp_for_test(
+                &state.database_repository,
+                &target,
+                &identity,
+            )
+            .unwrap();
+            for derived in [&index, &stamp] {
+                let derived_mode = derived.metadata().unwrap().permissions().mode() & 0o777;
+                assert_eq!(derived_mode, mode, "{}", derived.display());
+            }
+        }
+    }
+
     #[test]
     fn search_index_generation_saturates_out_of_range_elo() {
         let (_dir, app, handle, database) = blocking_database_case();

@@ -944,8 +944,11 @@ fn engine_image_cleanup_sweep_preserves_live_atomic_writer_temp() {
     let target = OsStr::new("live-target");
     let mut live_temp_name = None;
 
-    let outcome =
-        crate::infra::fs::atomic_replace_at(f.image_dir.directory.as_file(), target, |temp| {
+    let outcome = crate::infra::fs::atomic_replace_at(
+        f.image_dir.directory.as_file(),
+        target,
+        crate::infra::fs::NewEntryAccess::Private,
+        |temp| {
             let temps = read_directory_entries_at(
                 f.image_dir.directory.as_file(),
                 &CancellationToken::new(),
@@ -968,8 +971,9 @@ fn engine_image_cleanup_sweep_preserves_live_atomic_writer_temp() {
             );
             live_temp_name = Some(temp_name);
             Ok(())
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
 
     assert!(matches!(
         outcome,

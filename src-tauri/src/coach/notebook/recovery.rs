@@ -243,13 +243,16 @@ impl NotebookStore {
             move |coach_dir, (), _cancel| {
                 #[cfg(test)]
                 if fail_after_partial_create {
-                    let (file, _) =
-                        create_regular_at(coach_dir.descriptor(), OsStr::new(NOTEBOOK_FILE_NAME))
-                            .map_err(|error| {
-                            RecoveryInstallError::Storage(format!(
-                                "partial file creation failed: {error}"
-                            ))
-                        })?;
+                    let (file, _) = create_regular_at(
+                        coach_dir.descriptor(),
+                        OsStr::new(NOTEBOOK_FILE_NAME),
+                        NewEntryAccess::Private,
+                    )
+                    .map_err(|error| {
+                        RecoveryInstallError::Storage(format!(
+                            "partial file creation failed: {error}"
+                        ))
+                    })?;
                     drop(file);
                     return Err(RecoveryInstallError::Storage(
                         "injected failure after partial notebook creation".into(),
@@ -466,7 +469,7 @@ pub(super) fn find_newest_valid_backup(
 }
 
 pub(super) fn create_and_sync_regular_file(dir: &AuthorizedDir, name: &OsStr) -> Result<(), Error> {
-    let (file, _) = create_regular_at(dir.descriptor(), name)?;
+    let (file, _) = create_regular_at(dir.descriptor(), name, NewEntryAccess::Private)?;
     file.sync_all().map_err(Error::from)?;
     drop(file);
     crate::infra::fs::sync_file(dir.descriptor()).map_err(Error::from)

@@ -17,7 +17,7 @@ use cbvault_format::archive::{Archive, Member, Scratch};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{DatabaseImportFailure, Error};
-use crate::infra::fs::{OwnedStagingDir, SameStemSiblings};
+use crate::infra::fs::{NewEntryAccess, OwnedStagingDir, SameStemSiblings};
 use crate::infra::path_authority::FileSetSource;
 
 /// Prefix of every staging folder in the database root; the root sweep removes leftovers.
@@ -187,7 +187,8 @@ pub(crate) struct StagingRoot {
 /// folder is removed before its name leaves the registry.
 fn create_folder(root: &StagingRoot) -> Result<(LiveEntry, OwnedStagingDir, PathBuf), Error> {
     let mut live = live_set();
-    let folder = OwnedStagingDir::create_in(&root.directory, STAGING_PREFIX)?;
+    let folder =
+        OwnedStagingDir::create_in(&root.directory, STAGING_PREFIX, NewEntryAccess::Private)?;
     let leaf = folder.binding().1.to_os_string();
     live.insert(leaf.clone());
     drop(live);

@@ -863,6 +863,44 @@ struct TempMetadata {
     modified_seconds: i64,
 }
 
+/// Who may open an entry this process creates. An entry that already exists keeps its access.
+///
+/// Files and folders in places the user chose get the folder's normal permissions, as other
+/// applications give them. Application data, credentials and temporaries stay private
+/// (f-20261222-14). On Windows this governs atomically published files: an entry created in
+/// place there inherits the folder's entries whatever the value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NewEntryAccess<'a> {
+    /// Only the current user.
+    Private,
+    /// Whatever the folder gives a new entry: its default ACL or the umask on Unix, its
+    /// inheritable entries on Windows.
+    FolderDefault,
+    /// The access of the file with this name in the same folder, for an atomically published file
+    /// derived from it (a search index, a metadata file): a private file must not get a readable
+    /// copy of its content. Private when that file is missing. Entries created in place have no
+    /// such source; on Unix this value makes them private.
+    LikeSibling(&'a OsStr),
+}
+
+#[cfg(unix)]
+impl NewEntryAccess<'_> {
+    /// The mode passed to an exclusive create, before the umask or a default ACL narrows it.
+    fn file_mode(self) -> rustix::fs::RawMode {
+        match self {
+            Self::Private | Self::LikeSibling(_) => 0o600,
+            Self::FolderDefault => 0o666,
+        }
+    }
+
+    fn directory_mode(self) -> rustix::fs::RawMode {
+        match self {
+            Self::Private | Self::LikeSibling(_) => 0o700,
+            Self::FolderDefault => 0o777,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AtomicFileMode {
     Replace,
@@ -893,6 +931,8 @@ fn windows_ex_fallback_dos_predicate() {
 
 trait AtomicReplaceAdapter {
     type Target;
+    /// The access a newly published file gets, in the platform's own form.
+    type Access;
 
     fn target_stat(
         &self,
@@ -902,11 +942,14 @@ trait AtomicReplaceAdapter {
     ) -> Result<Option<Self::Target>, Error>;
     fn is_regular(&self, target: &Self::Target) -> bool;
     fn target_identity(&self, target: &Self::Target) -> (u64, u64);
+    /// Creates the private temporary. The third value is the access `finalize_metadata` gives
+    /// the finished file; `None` when it stays private or takes the replaced file's access.
     fn create_temp(
         &self,
         dir: &File,
         original: Option<&Self::Target>,
-    ) -> Result<(OsString, OwnedFile), Error>;
+        access: NewEntryAccess,
+    ) -> Result<(OsString, OwnedFile, Option<Self::Access>), Error>;
     fn before_write(
         &self,
         dir: &File,
@@ -917,6 +960,7 @@ trait AtomicReplaceAdapter {
         &self,
         temp: &mut OwnedFile,
         original: Option<&Self::Target>,
+        access: Option<&Self::Access>,
     ) -> Result<(), Error>;
     fn rename(
         &self,
@@ -1233,7 +1277,8 @@ pub(crate) fn create_workspace_directory_at(
     parent: &File,
     name: &OsStr,
 ) -> Result<AtomicFileOutcome, Error> {
-    create_dir_at_committed(parent, name).map_err(workspace_collision)
+    create_dir_at_committed(parent, name, NewEntryAccess::FolderDefault)
+        .map_err(workspace_collision)
 }
 
 fn initial_atomic_target<A: AtomicReplaceAdapter>(
@@ -1275,6 +1320,7 @@ fn replace_at_driver<A, F, P>(
     dir: File,
     target_name: OsString,
     mode: AtomicFileMode,
+    access: NewEntryAccess,
     precommit: P,
     write_fn: F,
 ) -> Result<AtomicInstalledFile, Error>
@@ -1288,7 +1334,8 @@ where
 
     #[cfg(test)]
     inject_atomic_file(AtomicFileFaultPoint::TempfileCreate)?;
-    let (temp_name, mut temp) = adapter.create_temp(&dir, original.as_ref())?;
+    let (temp_name, mut temp, final_access) =
+        adapter.create_temp(&dir, original.as_ref(), access)?;
 
     if let Err(error) = adapter.before_write(&dir, &temp, original.as_ref()) {
         return Err(cleanup_with_adapter(
@@ -1344,7 +1391,9 @@ where
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    if let Err(error) = adapter.finalize_metadata(&mut temp, original.as_ref()) {
+    if let Err(error) =
+        adapter.finalize_metadata(&mut temp, original.as_ref(), final_access.as_ref())
+    {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
@@ -2258,10 +2307,21 @@ mod unix {
         }
     }
 
+    /// Returns the mode a new entry was created with, after taking its group and other
+    /// permissions away until it is published. The kernel derives that mode from the umask, or from the
+    /// folder's default ACL, whose entries a later `fchmod` to the same mode restores. The entry
+    /// is still empty here, so a reader that opened it before the change has seen nothing.
+    pub(super) fn take_created_mode(entry: impl std::os::fd::AsFd) -> Result<fs::RawMode, Error> {
+        let created = fs::fstat(&entry).map_err(|error| io(error.into()))?.st_mode & 0o7777;
+        super::set_mode_where_supported(entry, created & !0o077)?;
+        Ok(created)
+    }
+
     pub(super) struct UnixAdapter;
 
     impl AtomicReplaceAdapter for UnixAdapter {
         type Target = fs::Stat;
+        type Access = fs::RawMode;
 
         fn target_stat(
             &self,
@@ -2283,13 +2343,29 @@ mod unix {
         fn create_temp(
             &self,
             dir: &File,
-            _original: Option<&Self::Target>,
-        ) -> Result<(OsString, OwnedFile), Error> {
+            original: Option<&Self::Target>,
+            access: NewEntryAccess,
+        ) -> Result<(OsString, OwnedFile, Option<Self::Access>), Error> {
+            // Only a new file takes `access`; a replacement takes the original's mode.
+            let access = if original.is_some() {
+                NewEntryAccess::Private
+            } else {
+                access
+            };
+            let sibling_mode = match access {
+                NewEntryAccess::LikeSibling(sibling) => target_stat(dir, sibling)?
+                    .map(|stat| (stat.st_mode & 0o666) | NewEntryAccess::Private.file_mode()),
+                NewEntryAccess::Private | NewEntryAccess::FolderDefault => None,
+            };
             let (candidate, file) = (0..16)
                 .find_map(|_| {
                     let candidate = temp_name();
-                    match crate::infra::inode_ownership::create_at(dir, &candidate, OFlags::WRONLY)
-                    {
+                    match crate::infra::inode_ownership::create_at_mode(
+                        dir,
+                        &candidate,
+                        OFlags::WRONLY,
+                        Mode::from_raw_mode(access.file_mode()),
+                    ) {
                         Ok(file) => Some(Ok((candidate, file))),
                         Err(Error::Io(error)) if error.raw_os_error() == Some(libc::EEXIST) => None,
                         Err(error) => Some(Err(error)),
@@ -2302,6 +2378,13 @@ mod unix {
                             .into(),
                     )
                 })?;
+            let final_access = match access {
+                NewEntryAccess::Private | NewEntryAccess::LikeSibling(_) => sibling_mode,
+                NewEntryAccess::FolderDefault => match take_created_mode(&file) {
+                    Ok(folder_mode) => Some(folder_mode),
+                    Err(error) => return Err(cleanup(dir, &candidate, error)),
+                },
+            };
             // Hold a non-blocking exclusive advisory lock on the writer's descriptor so a
             // concurrent crash-orphan sweep recognises live writers across processes. Any lock
             // failure proceeds unlocked because the sweep never removes a temp it cannot lock.
@@ -2321,7 +2404,7 @@ mod unix {
                     error.into_io_error()
                 );
             }
-            Ok((candidate, file))
+            Ok((candidate, file, final_access))
         }
 
         fn before_write(
@@ -2337,9 +2420,17 @@ mod unix {
             &self,
             temp: &mut OwnedFile,
             original: Option<&Self::Target>,
+            access: Option<&Self::Access>,
         ) -> Result<(), Error> {
-            let final_mode = original.map_or(0o600, |stat| stat.st_mode & 0o7777);
-            set_mode_where_supported(temp, final_mode)?;
+            let final_mode = original.map_or_else(
+                || {
+                    access
+                        .copied()
+                        .unwrap_or(NewEntryAccess::Private.file_mode())
+                },
+                |stat| stat.st_mode & 0o7777,
+            );
+            set_mode_where_supported(&*temp, final_mode)?;
             let result = temp.sync_all().map_err(io);
             record_durability("temp.sync_all:metadata");
             result
@@ -2432,6 +2523,7 @@ mod unix {
             dir,
             target_name,
             AtomicFileMode::Replace,
+            NewEntryAccess::Private,
             move || {
                 let current = open_dir_no_follow(&logical_parent)?;
                 let metadata = current.metadata().map_err(io)?;
@@ -2450,6 +2542,7 @@ mod unix {
         dir: File,
         target_name: OsString,
         mode: AtomicFileMode,
+        access: NewEntryAccess,
         precommit: P,
         write_fn: F,
     ) -> Result<AtomicInstalledFile, Error>
@@ -2457,7 +2550,15 @@ mod unix {
         F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
         P: FnOnce() -> Result<(), Error>,
     {
-        replace_at_driver(UnixAdapter, dir, target_name, mode, precommit, write_fn)
+        replace_at_driver(
+            UnixAdapter,
+            dir,
+            target_name,
+            mode,
+            access,
+            precommit,
+            write_fn,
+        )
     }
 
     fn sync_tree(dir: &File, depth: usize) -> Result<(), Error> {
@@ -2879,9 +2980,12 @@ mod win {
         }
 
         fn replace(parent: &File) -> Result<AtomicFileOutcome, Error> {
-            super::super::atomic_replace_at(parent, OsStr::new("target"), |temp| {
-                temp.write_all(NEW).map_err(io)
-            })
+            super::super::atomic_replace_at(
+                parent,
+                OsStr::new("target"),
+                NewEntryAccess::FolderDefault,
+                |temp| temp.write_all(NEW).map_err(io),
+            )
         }
 
         fn identity(dir: &Path) -> (u64, u64) {
@@ -3079,9 +3183,12 @@ mod win {
             mapped: Option<&memmap2::Mmap>,
         ) -> (i32, &'static str) {
             let before = test_ex_generation();
-            let result = super::atomic_replace_at(parent, path.file_name().unwrap(), |temp| {
-                temp.write_all(NEW).map_err(io)
-            });
+            let result = super::atomic_replace_at(
+                parent,
+                path.file_name().unwrap(),
+                NewEntryAccess::Private,
+                |temp| temp.write_all(NEW).map_err(io),
+            );
             let status = measured_status(before);
             let outcome = match result {
                 Ok(_) => {
@@ -3208,7 +3315,9 @@ mod win {
         _acl: AlignedBuffer,
     }
 
-    struct AlignedBuffer {
+    // Exposed through `type Access = AlignedBuffer` like `Target` above.
+    #[derive(Debug)]
+    pub(super) struct AlignedBuffer {
         storage: Vec<u64>,
         length: usize,
     }
@@ -3574,7 +3683,7 @@ mod win {
     fn open_temp_child(
         dir: &File,
         name: &OsStr,
-        security_descriptor: &PrivateSecurityDescriptor,
+        security_descriptor: Option<&PrivateSecurityDescriptor>,
     ) -> Result<File, Error> {
         nt_create_windows_child(
             dir,
@@ -3582,7 +3691,8 @@ mod win {
             WindowsChildRequest {
                 disposition: FILE_CREATE,
                 access: TEMP_ACCESS,
-                security_descriptor: security_descriptor.as_ptr(),
+                security_descriptor: security_descriptor
+                    .map_or(null(), PrivateSecurityDescriptor::as_ptr),
                 kind: WindowsChildKind::NonDirectory,
                 share_access: FILE_SHARE_PRIVATE_TEMP,
             },
@@ -3591,13 +3701,28 @@ mod win {
 
     pub(super) fn create_temp(
         dir: &File,
-        _original: Option<&Target>,
-    ) -> Result<(OsString, OwnedFile), Error> {
-        let security_descriptor = PrivateSecurityDescriptor::new(FILE_ALL_ACCESS)?;
-        (0..PRIVATE_TEMP_RETRIES)
+        original: Option<&Target>,
+        access: NewEntryAccess,
+    ) -> Result<(OsString, OwnedFile, Option<AlignedBuffer>), Error> {
+        let private = PrivateSecurityDescriptor::new(FILE_ALL_ACCESS)?;
+        // Without a descriptor, NTFS derives the file's DACL from the folder's inheritable
+        // entries. It is recorded and replaced by the private one before any content is written;
+        // the temporary's share mask refuses every other reader for as long as it is open.
+        let inherits_first = original.is_none() && access == NewEntryAccess::FolderDefault;
+        let at_creation = (!inherits_first).then_some(&private);
+        // Only a new file takes `access`; a replacement takes the original's DACL.
+        let sibling_dacl = match access {
+            NewEntryAccess::LikeSibling(sibling) if original.is_none() => {
+                target_stat(dir, sibling, AtomicFileMode::Create)?
+                    .map(|sibling| capture_security_descriptor(&sibling.handle))
+                    .transpose()?
+            }
+            _ => None,
+        };
+        let (name, mut file) = (0..PRIVATE_TEMP_RETRIES)
             .find_map(|_| {
                 let candidate = temp_name();
-                match open_temp_child(dir, &candidate, &security_descriptor) {
+                match open_temp_child(dir, &candidate, at_creation) {
                     Ok(file) => Some(
                         admit_created(file, &candidate, CreatedFileMode::PrivateTemp)
                             .map(|file| (candidate, file)),
@@ -3615,7 +3740,18 @@ mod win {
                         "could not allocate a unique private temporary file after {PRIVATE_TEMP_RETRIES} attempts"
                     ),
                 )
-            })
+            })?;
+        if !inherits_first {
+            return Ok((name, file, sibling_dacl));
+        }
+        let restricted = capture_security_descriptor(&file).and_then(|folder| {
+            set_kernel_object_security(&file, &private.descriptor)?;
+            Ok(folder)
+        });
+        match restricted {
+            Ok(folder) => Ok((name, file, Some(folder))),
+            Err(error) => Err(cleanup(&mut file, &name, error)),
+        }
     }
 
     pub(super) fn rename_child(
@@ -5339,6 +5475,7 @@ mod win {
 
     impl AtomicReplaceAdapter for WindowsAdapter {
         type Target = Target;
+        type Access = AlignedBuffer;
 
         fn target_stat(
             &self,
@@ -5361,8 +5498,9 @@ mod win {
             &self,
             dir: &File,
             original: Option<&Self::Target>,
-        ) -> Result<(OsString, OwnedFile), Error> {
-            create_temp(dir, original)
+            access: NewEntryAccess,
+        ) -> Result<(OsString, OwnedFile, Option<Self::Access>), Error> {
+            create_temp(dir, original, access)
         }
 
         fn before_write(
@@ -5384,10 +5522,12 @@ mod win {
 
         fn finalize_metadata(
             &self,
-            _temp: &mut OwnedFile,
+            temp: &mut OwnedFile,
             _original: Option<&Self::Target>,
+            access: Option<&Self::Access>,
         ) -> Result<(), Error> {
-            Ok(())
+            // A replaced file's DACL was already applied in `before_write`.
+            access.map_or(Ok(()), |dacl| set_kernel_object_security(temp, dacl))
         }
 
         fn rename(
@@ -5516,6 +5656,7 @@ mod win {
             dir,
             target_name,
             AtomicFileMode::Replace,
+            NewEntryAccess::Private,
             move || {
                 let current = open_directory_path(logical_parent, false)?;
                 let current_identity = opened_file_identity(&current)?;
@@ -5538,6 +5679,7 @@ mod win {
         dir: File,
         target_name: OsString,
         mode: AtomicFileMode,
+        access: NewEntryAccess,
         precommit: P,
         write_fn: F,
     ) -> Result<AtomicInstalledFile, Error>
@@ -5545,7 +5687,15 @@ mod win {
         F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
         P: FnOnce() -> Result<(), Error>,
     {
-        replace_at_driver(WindowsAdapter, dir, target_name, mode, precommit, write_fn)
+        replace_at_driver(
+            WindowsAdapter,
+            dir,
+            target_name,
+            mode,
+            access,
+            precommit,
+            write_fn,
+        )
     }
 }
 
@@ -5669,7 +5819,12 @@ impl NativeExportDest {
     where
         F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
     {
-        atomic_replace_at(&self.parent, &self.leaf, write_fn)
+        atomic_replace_at(
+            &self.parent,
+            &self.leaf,
+            NewEntryAccess::FolderDefault,
+            write_fn,
+        )
     }
 }
 
@@ -5679,12 +5834,13 @@ impl NativeExportDest {
 pub fn atomic_replace_at<F>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     write_fn: F,
 ) -> Result<AtomicFileOutcome, Error>
 where
     F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
 {
-    atomic_replace_at_with_precommit(parent, leaf, || Ok(()), write_fn)
+    atomic_replace_at_with_precommit(parent, leaf, access, || Ok(()), write_fn)
 }
 
 /// Mutating workspace primitives.  Each one accepts an already-opened parent directory and
@@ -5926,7 +6082,7 @@ fn volume_lacks_operation(error: rustix::io::Errno) -> bool {
 /// (an SMB share opened through gvfs). Every other failure is reported.
 #[cfg(unix)]
 pub(crate) fn set_mode_where_supported(
-    file: &OwnedFile,
+    file: impl std::os::fd::AsFd,
     mode: rustix::fs::RawMode,
 ) -> Result<(), Error> {
     let result = rustix::fs::fchmod(file, rustix::fs::Mode::from_raw_mode(mode));
@@ -6032,23 +6188,30 @@ fn parent_sync_as_atomic_outcome(parent: &File) -> AtomicFileOutcome {
 pub(crate) fn create_dir_at_committed(
     parent: &File,
     name: &OsStr,
+    access: NewEntryAccess,
 ) -> Result<AtomicFileOutcome, Error> {
     single_leaf(name)?;
     #[cfg(unix)]
     {
         use rustix::fs::{self as rfs, Mode};
-        rfs::mkdirat(parent, name, Mode::from_raw_mode(0o700))
+        rfs::mkdirat(parent, name, Mode::from_raw_mode(access.directory_mode()))
             .map_err(|error| Error::Io(Box::new(error.into())))?;
         Ok(parent_sync_as_atomic_outcome(parent))
     }
     #[cfg(windows)]
     {
+        // A Windows folder always inherits its parent's entries.
+        let _ = access;
         win::create_dir_at_committed(parent, name)
     }
 }
 
-pub(crate) fn create_dir_at(parent: &File, name: &OsStr) -> Result<(), Error> {
-    match create_dir_at_committed(parent, name) {
+pub(crate) fn create_dir_at(
+    parent: &File,
+    name: &OsStr,
+    access: NewEntryAccess,
+) -> Result<(), Error> {
+    match create_dir_at_committed(parent, name, access) {
         Ok(AtomicFileOutcome::DurableCommit) => Ok(()),
         Ok(AtomicFileOutcome::CommittedDurabilityUncertain(error)) => {
             Err(Error::Io(Box::new(error)))
@@ -6082,14 +6245,18 @@ pub(crate) fn set_ensure_directory_post_collision_hook(hook: Option<Box<dyn FnOn
 /// `AlreadyExists` is the success path, followed by a no-follow [`open_directory_at`] of `name`
 /// under the same held `parent`. A symlink or reparse point at `name` — including one planted
 /// after the create collided — fails the open rather than being followed. A freshly created
-/// directory gets `create_dir_at`'s mode.
-pub(crate) fn ensure_directory_at(parent: &File, name: &OsStr) -> Result<File, Error> {
+/// directory gets the mode `access` names; an existing one keeps its own.
+pub(crate) fn ensure_directory_at(
+    parent: &File,
+    name: &OsStr,
+    access: NewEntryAccess,
+) -> Result<File, Error> {
     single_leaf(name)?;
     #[cfg(all(test, unix))]
     if let Some(hook) = ENSURE_DIRECTORY_PRE_CREATE_HOOK.with(|slot| slot.borrow_mut().take()) {
         hook();
     }
-    match create_dir_at(parent, name) {
+    match create_dir_at(parent, name, access) {
         Ok(()) => {}
         Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             #[cfg(all(test, unix))]
@@ -6316,10 +6483,15 @@ pub(crate) fn open_or_create_regular_at(
 pub(crate) fn create_regular_at(
     parent: &File,
     name: &OsStr,
+    access: NewEntryAccess,
 ) -> Result<(crate::infra::inode_ownership::OwnedFile, (u64, u64)), Error> {
     single_leaf(name)?;
-    let created =
-        crate::infra::inode_ownership::create_at(parent, name, rustix::fs::OFlags::WRONLY)?;
+    let created = crate::infra::inode_ownership::create_at_mode(
+        parent,
+        name,
+        rustix::fs::OFlags::WRONLY,
+        rustix::fs::Mode::from_raw_mode(access.file_mode()),
+    )?;
     let identity = created.identity();
     Ok((created, identity))
 }
@@ -6328,7 +6500,10 @@ pub(crate) fn create_regular_at(
 pub(crate) fn create_regular_at(
     parent: &File,
     name: &OsStr,
+    access: NewEntryAccess,
 ) -> Result<(crate::infra::inode_ownership::OwnedFile, (u64, u64)), Error> {
+    // A file created in place always inherits its folder's entries on Windows.
+    let _ = access;
     win::create_regular_at(parent, name)
 }
 
@@ -6811,6 +6986,7 @@ pub(crate) fn remove_atomic_temp_orphan_at(
 pub fn atomic_replace_at_with_precommit<F, P>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     precommit: P,
     write_fn: F,
 ) -> Result<AtomicFileOutcome, Error>
@@ -6818,7 +6994,7 @@ where
     F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
     P: FnOnce() -> Result<(), Error>,
 {
-    atomic_replace_at_identified_with_precommit(parent, leaf, precommit, write_fn)
+    atomic_replace_at_identified_with_precommit(parent, leaf, access, precommit, write_fn)
         .map(|installed| installed.outcome)
 }
 
@@ -6827,17 +7003,19 @@ where
 pub fn atomic_replace_at_identified<F>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     write_fn: F,
 ) -> Result<AtomicInstalledFile, Error>
 where
     F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
 {
-    atomic_replace_at_identified_with_precommit(parent, leaf, || Ok(()), write_fn)
+    atomic_replace_at_identified_with_precommit(parent, leaf, access, || Ok(()), write_fn)
 }
 
 pub fn atomic_replace_at_identified_with_precommit<F, P>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     precommit: P,
     write_fn: F,
 ) -> Result<AtomicInstalledFile, Error>
@@ -6848,6 +7026,7 @@ where
     atomic_publish_at_identified_with_precommit(
         parent,
         leaf,
+        access,
         AtomicFileMode::Replace,
         precommit,
         write_fn,
@@ -6857,17 +7036,19 @@ where
 pub(crate) fn atomic_create_at_identified<F>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     write_fn: F,
 ) -> Result<AtomicInstalledFile, Error>
 where
     F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
 {
-    atomic_create_at_identified_with_precommit(parent, leaf, || Ok(()), write_fn)
+    atomic_create_at_identified_with_precommit(parent, leaf, access, || Ok(()), write_fn)
 }
 
 pub(crate) fn atomic_create_at_identified_with_precommit<F, P>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     precommit: P,
     write_fn: F,
 ) -> Result<AtomicInstalledFile, Error>
@@ -6878,6 +7059,7 @@ where
     atomic_publish_at_identified_with_precommit(
         parent,
         leaf,
+        access,
         AtomicFileMode::Create,
         precommit,
         write_fn,
@@ -6889,6 +7071,7 @@ where
 pub(crate) fn atomic_create_workspace_sidecar_at<F, P>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     precommit: P,
     write_fn: F,
 ) -> Result<AtomicInstalledFile, Error>
@@ -6899,6 +7082,7 @@ where
     atomic_publish_at_identified_with_precommit(
         parent,
         leaf,
+        access,
         AtomicFileMode::CreateWorkspaceSidecar,
         precommit,
         write_fn,
@@ -6908,6 +7092,7 @@ where
 fn atomic_publish_at_identified_with_precommit<F, P>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     mode: AtomicFileMode,
     precommit: P,
     write_fn: F,
@@ -6923,6 +7108,7 @@ where
             parent.try_clone()?,
             leaf.to_os_string(),
             mode,
+            access,
             precommit,
             write_fn,
         )
@@ -6939,6 +7125,7 @@ where
             parent.try_clone()?,
             leaf.to_os_string(),
             mode,
+            access,
             precommit,
             write_fn,
         )
@@ -7096,6 +7283,10 @@ pub(crate) struct OwnedStagingDir {
     child: Option<File>,
     identity: (u64, u64),
     armed: bool,
+    access: NewEntryAccess<'static>,
+    /// The mode the installed directory gets; `None` keeps the private staging mode.
+    #[cfg(unix)]
+    installed_mode: Option<rustix::fs::RawMode>,
 }
 
 const STAGING_DIRECTORY_CREATE_ATTEMPTS: usize = 32;
@@ -7105,15 +7296,25 @@ impl OwnedStagingDir {
     /// Unix mkdir/open is not atomic against substitution between the individual syscalls.
     /// Cleanup is armed once the no-follow child's identity is known. The following parent-entry
     /// assertion guards that binding, and identity-checked cleanup preserves a substituted entry.
-    pub(crate) fn create_in(parent: &File, prefix: &str) -> Result<Self, Error> {
+    /// `access` applies to the installed directory and to every entry created below it. On Unix
+    /// the staging directory itself stays private until the install, which keeps other users
+    /// from everything below it; on Windows it inherits the folder's entries from the start.
+    pub(crate) fn create_in(
+        parent: &File,
+        prefix: &str,
+        access: NewEntryAccess<'static>,
+    ) -> Result<Self, Error> {
         let parent = parent.try_clone()?;
         for _ in 0..STAGING_DIRECTORY_CREATE_ATTEMPTS {
             let leaf = staging_directory_name(prefix);
             single_leaf(&leaf)?;
             #[cfg(unix)]
-            let created =
-                rustix::fs::mkdirat(&parent, &leaf, rustix::fs::Mode::from_raw_mode(0o700))
-                    .map_err(|error| io(error.into()));
+            let created = rustix::fs::mkdirat(
+                &parent,
+                &leaf,
+                rustix::fs::Mode::from_raw_mode(access.directory_mode()),
+            )
+            .map_err(|error| io(error.into()));
             #[cfg(windows)]
             let created = win::create_directory_child(&parent, &leaf);
             let child = match created {
@@ -7127,14 +7328,23 @@ impl OwnedStagingDir {
                 Err(error) => return Err(error),
             };
             let identity = opened_identity(&child)?;
-            let staging = Self {
+            #[cfg_attr(windows, allow(unused_mut))]
+            let mut staging = Self {
                 parent,
                 leaf,
                 child: Some(child),
                 identity,
                 armed: true,
+                access,
+                #[cfg(unix)]
+                installed_mode: None,
             };
             assert_entry_identity(&staging.parent, &staging.leaf, identity, true)?;
+            #[cfg(unix)]
+            if access != NewEntryAccess::Private {
+                staging.installed_mode =
+                    Some(unix::take_created_mode(owned_staging_child(&staging)?)?);
+            }
             #[cfg(test)]
             if let Some(hook) =
                 STAGING_DIRECTORY_INITIALIZED_HOOK.with(|slot| slot.borrow_mut().take())
@@ -7197,6 +7407,9 @@ impl OwnedStagingDir {
             child: Some(child),
             identity,
             armed: true,
+            access: NewEntryAccess::Private,
+            #[cfg(unix)]
+            installed_mode: None,
         })
     }
 
@@ -7218,11 +7431,11 @@ impl OwnedStagingDir {
     /// [`ensure_directory_at`] per component. An empty `relative` is the staging root itself.
     pub(crate) fn ensure_relative_directory(&self, relative: &Path) -> Result<(), Error> {
         let components = owned_staging_components(relative)?;
-        ensure_owned_staging_walk(owned_staging_child(self)?, &components)?;
+        ensure_owned_staging_walk(owned_staging_child(self)?, &components, self.access)?;
         Ok(())
     }
 
-    /// Exclusively creates the regular-file leaf of `relative` (mode 0o600 on unix) after
+    /// Exclusively creates the regular-file leaf of `relative` after
     /// creating-if-missing its parent components below the held child.
     pub(crate) fn create_relative_regular(
         &self,
@@ -7233,8 +7446,8 @@ impl OwnedStagingDir {
             .split_last()
             .ok_or_else(|| Error::InvalidInput("owned staging file needs a leaf name".into()))?;
         let child = owned_staging_child(self)?;
-        let parent = ensure_owned_staging_walk(child, parents)?;
-        let (created, _) = create_regular_at(parent.as_ref().unwrap_or(child), leaf)?;
+        let parent = ensure_owned_staging_walk(child, parents, self.access)?;
+        let (created, _) = create_regular_at(parent.as_ref().unwrap_or(child), leaf, self.access)?;
         Ok(created)
     }
 }
@@ -7291,10 +7504,18 @@ fn owned_staging_components(relative: &Path) -> Result<Vec<&OsStr>, Error> {
 
 /// Walks `components` from `root` with [`ensure_directory_at`]. `None` means no component, so the
 /// directory reached is `root` itself.
-fn ensure_owned_staging_walk(root: &File, components: &[&OsStr]) -> Result<Option<File>, Error> {
+fn ensure_owned_staging_walk(
+    root: &File,
+    components: &[&OsStr],
+    access: NewEntryAccess,
+) -> Result<Option<File>, Error> {
     let mut current: Option<File> = None;
     for name in components {
-        current = Some(ensure_directory_at(current.as_ref().unwrap_or(root), name)?);
+        current = Some(ensure_directory_at(
+            current.as_ref().unwrap_or(root),
+            name,
+            access,
+        )?);
     }
     Ok(current)
 }
@@ -7351,6 +7572,10 @@ pub(crate) fn install_staging_dir_at(
         return Err(Error::InvalidInput(
             "owned staging directory cannot install onto itself".into(),
         ));
+    }
+    #[cfg(unix)]
+    if let Some(mode) = source.installed_mode {
+        set_mode_where_supported(owned_staging_child(source)?, mode)?;
     }
     drop(source.child.take());
     let mut committed = false;
@@ -7430,7 +7655,8 @@ mod tests {
                 let result = if open_or_create {
                     open_or_create_regular_at(&parent, OsStr::new("retry"))
                 } else {
-                    create_regular_at(&parent, OsStr::new("retry")).map(|(file, _)| file)
+                    create_regular_at(&parent, OsStr::new("retry"), NewEntryAccess::Private)
+                        .map(|(file, _)| file)
                 };
                 let expected = format!("injected created-file {failure} failure");
                 assert!(result.unwrap_err().diagnostic().contains(&expected));
@@ -7443,7 +7669,8 @@ mod tests {
                     let identity = file.identity();
                     (file, identity)
                 } else {
-                    create_regular_at(&parent, OsStr::new("retry")).unwrap()
+                    create_regular_at(&parent, OsStr::new("retry"), NewEntryAccess::Private)
+                        .unwrap()
                 };
                 assert_eq!(file.identity(), identity);
                 assert_eq!(
@@ -7469,7 +7696,7 @@ mod tests {
                 let identity = owner.identity();
                 (owner, identity)
             } else {
-                create_regular_at(&parent, OsStr::new("ordinary")).unwrap()
+                create_regular_at(&parent, OsStr::new("ordinary"), NewEntryAccess::Private).unwrap()
             };
             // The owner stays live through this strict open and both directions of I/O.
             // Returning the DELETE-capable creator makes this open fail with sharing violation.
@@ -7520,7 +7747,7 @@ mod tests {
                 let identity = owner.identity();
                 (owner, identity)
             } else {
-                create_regular_at(&parent, OsStr::new("leaf")).unwrap()
+                create_regular_at(&parent, OsStr::new("leaf"), NewEntryAccess::Private).unwrap()
             };
             let moved = File::open(root.path().join("moved")).unwrap();
             assert_eq!(
@@ -7560,7 +7787,7 @@ mod tests {
                 ..Default::default()
             }
         });
-        assert!(create_regular_at(&parent, OsStr::new("leaf")).is_err());
+        assert!(create_regular_at(&parent, OsStr::new("leaf"), NewEntryAccess::Private).is_err());
         assert!(!root.path().join("moved").exists());
         assert_eq!(
             std::fs::read(root.path().join("leaf")).unwrap(),
@@ -7620,12 +7847,12 @@ mod tests {
             } else {
                 "injected created-file identity failure"
             };
-            assert!(win::create_temp(&parent, None)
+            assert!(win::create_temp(&parent, None, NewEntryAccess::Private)
                 .unwrap_err()
                 .diagnostic()
                 .contains(expected));
             assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
-            let (_, file) = win::create_temp(&parent, None).unwrap();
+            let (_, file, _) = win::create_temp(&parent, None, NewEntryAccess::Private).unwrap();
             drop(file);
         }
     }
@@ -7644,7 +7871,8 @@ mod tests {
                 ..Default::default()
             }
         });
-        let error = create_regular_at(&parent, OsStr::new("sentinel")).unwrap_err();
+        let error = create_regular_at(&parent, OsStr::new("sentinel"), NewEntryAccess::Private)
+            .unwrap_err();
         let Error::OperationAndCleanup { primary, cleanup } = &error else {
             panic!("{error:?}")
         };
@@ -7956,12 +8184,13 @@ mod tests {
         let directory = tempfile::tempdir().expect("directory");
         let parent = test_parent(directory.path());
         let leaf = OsStr::new("old.pgn");
-        let installed = atomic_replace_at_identified(&parent, leaf, |file| {
-            file.write_all(b"*").map_err(io)?;
-            file.set_modified(SystemTime::UNIX_EPOCH - std::time::Duration::from_secs(1))
-                .map_err(io)
-        })
-        .expect("install");
+        let installed =
+            atomic_replace_at_identified(&parent, leaf, NewEntryAccess::Private, |file| {
+                file.write_all(b"*").map_err(io)?;
+                file.set_modified(SystemTime::UNIX_EPOCH - std::time::Duration::from_secs(1))
+                    .map_err(io)
+            })
+            .expect("install");
         installed.outcome.expect_durable();
         let listed = enumerated_entry(&parent, leaf);
         assert!(installed.modified_seconds < 0);
@@ -7984,12 +8213,13 @@ mod tests {
                 None,
                 Arc::new(Mutex::new(Vec::new())),
             ))));
-            let result = atomic_replace_at_identified(&parent, leaf, |file| {
-                file.write_all(b"new").map_err(io)?;
-                file.set_modified(modified).map_err(io)?;
-                fallback_seconds = Some(opened_modified_seconds(file));
-                Ok(())
-            });
+            let result =
+                atomic_replace_at_identified(&parent, leaf, NewEntryAccess::Private, |file| {
+                    file.write_all(b"new").map_err(io)?;
+                    file.set_modified(modified).map_err(io)?;
+                    fallback_seconds = Some(opened_modified_seconds(file));
+                    Ok(())
+                });
             set_test_atomic_file_injector(None);
             let installed = result.expect("committed install retains fallback metadata");
             assert!(matches!(
@@ -8023,7 +8253,7 @@ mod tests {
         set_test_atomic_file_injector(Some(Arc::new(SwapInstalledFile(
             directory.path().join(leaf),
         ))));
-        let result = atomic_replace_at_identified(&parent, leaf, |file| {
+        let result = atomic_replace_at_identified(&parent, leaf, NewEntryAccess::Private, |file| {
             file.write_all(b"installed").map_err(io)?;
             file.set_modified(SystemTime::UNIX_EPOCH - std::time::Duration::from_secs(1))
                 .map_err(io)
@@ -8861,13 +9091,14 @@ mod tests {
         #[cfg(windows)]
         let parent = windows_test_parent(temp.path());
         let (created, identity) =
-            create_regular_at(&parent, OsStr::new("database.db3")).expect("create regular leaf");
+            create_regular_at(&parent, OsStr::new("database.db3"), NewEntryAccess::Private)
+                .expect("create regular leaf");
         assert_eq!(created.metadata().expect("created metadata").len(), 0);
         assert_eq!(
             entry_identity_at(&parent, OsStr::new("database.db3"), false).unwrap(),
             identity
         );
-        match create_regular_at(&parent, OsStr::new("database.db3")) {
+        match create_regular_at(&parent, OsStr::new("database.db3"), NewEntryAccess::Private) {
             Err(Error::Io(error)) => {
                 assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists)
             }
@@ -8882,8 +9113,9 @@ mod tests {
         let parent = File::open(temp.path()).expect("open parent");
         #[cfg(windows)]
         let parent = windows_test_parent(temp.path());
-        create_dir_at(&parent, OsStr::new("folder")).expect("create directory");
-        match create_dir_at(&parent, OsStr::new("folder")) {
+        create_dir_at(&parent, OsStr::new("folder"), NewEntryAccess::Private)
+            .expect("create directory");
+        match create_dir_at(&parent, OsStr::new("folder"), NewEntryAccess::Private) {
             Err(Error::Io(error)) => {
                 assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists)
             }
@@ -8899,7 +9131,8 @@ mod tests {
         std::fs::write(root.path().join("collision/foreign"), b"keep").unwrap();
         STAGING_DIRECTORY_NAMES
             .with(|slot| *slot.borrow_mut() = vec!["owned".into(), "collision".into()]);
-        let staging = OwnedStagingDir::create_in(&parent, ".archive").unwrap();
+        let staging =
+            OwnedStagingDir::create_in(&parent, ".archive", NewEntryAccess::Private).unwrap();
         assert_eq!(staging.binding().1, OsStr::new("owned"));
         assert_eq!(
             std::fs::read(root.path().join("collision/foreign")).unwrap(),
@@ -8924,7 +9157,7 @@ mod tests {
         STAGING_DIRECTORY_NAMES.with(|slot| {
             *slot.borrow_mut() = vec!["collision".into(); STAGING_DIRECTORY_CREATE_ATTEMPTS]
         });
-        let error = OwnedStagingDir::create_in(&parent, ".archive")
+        let error = OwnedStagingDir::create_in(&parent, ".archive", NewEntryAccess::Private)
             .err()
             .unwrap();
         assert!(
@@ -8946,7 +9179,7 @@ mod tests {
         let _reset = install_test_atomic_file_injector(Arc::new(ParentSyncFault(
             "archive initialization failure",
         )));
-        let error = OwnedStagingDir::create_in(&parent, ".archive")
+        let error = OwnedStagingDir::create_in(&parent, ".archive", NewEntryAccess::Private)
             .err()
             .unwrap();
         assert!(
@@ -8975,7 +9208,7 @@ mod tests {
         let _reset = install_test_atomic_file_injector(Arc::new(ParentSyncFault(
             "archive initialization failure",
         )));
-        let error = OwnedStagingDir::create_in(&parent, ".archive")
+        let error = OwnedStagingDir::create_in(&parent, ".archive", NewEntryAccess::Private)
             .err()
             .unwrap();
         assert!(
@@ -8995,8 +9228,9 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let parent = test_parent(temp.path());
         set_test_atomic_file_injector(Some(Arc::new(ParentSyncFault("uncertain"))));
-        let adapter = create_dir_at(&parent, OsStr::new("folder"));
-        let committed = create_dir_at_committed(&parent, OsStr::new("other"));
+        let adapter = create_dir_at(&parent, OsStr::new("folder"), NewEntryAccess::Private);
+        let committed =
+            create_dir_at_committed(&parent, OsStr::new("other"), NewEntryAccess::Private);
         set_test_atomic_file_injector(None);
         assert!(
             matches!(adapter, Err(Error::Io(_))),
@@ -9017,12 +9251,13 @@ mod tests {
     fn remove_empty_directory_at_removes_only_the_observed_empty_directory() {
         let temp = tempfile::tempdir().expect("tempdir");
         let parent = test_parent(temp.path());
-        create_dir_at(&parent, OsStr::new("empty")).expect("create empty");
+        create_dir_at(&parent, OsStr::new("empty"), NewEntryAccess::Private).expect("create empty");
         let identity = entry_identity_at(&parent, OsStr::new("empty"), true).expect("identity");
         remove_empty_directory_at(&parent, OsStr::new("empty"), identity).expect("remove empty");
         assert!(!temp.path().join("empty").exists());
 
-        create_dir_at(&parent, OsStr::new("filled")).expect("create filled");
+        create_dir_at(&parent, OsStr::new("filled"), NewEntryAccess::Private)
+            .expect("create filled");
         std::fs::write(temp.path().join("filled/child.txt"), b"keep").expect("child");
         let filled = entry_identity_at(&parent, OsStr::new("filled"), true).expect("filled");
         let filled_error = remove_empty_directory_at(&parent, OsStr::new("filled"), filled)
@@ -9054,8 +9289,10 @@ mod tests {
         let parent = File::open(temp.path()).expect("open parent");
         #[cfg(windows)]
         let parent = windows_test_parent(temp.path());
-        let created = ensure_directory_at(&parent, OsStr::new("folder")).expect("create");
-        let reopened = ensure_directory_at(&parent, OsStr::new("folder")).expect("reopen");
+        let created = ensure_directory_at(&parent, OsStr::new("folder"), NewEntryAccess::Private)
+            .expect("create");
+        let reopened = ensure_directory_at(&parent, OsStr::new("folder"), NewEntryAccess::Private)
+            .expect("reopen");
         assert!(temp.path().join("folder").is_dir());
         assert_eq!(
             crate::infra::path_authority::opened_file_identity(&created).unwrap(),
@@ -9080,7 +9317,7 @@ mod tests {
             std::fs::remove_dir(&child).unwrap();
             std::os::unix::fs::symlink(&target, &child).unwrap();
         })));
-        let result = ensure_directory_at(&parent, OsStr::new("child"));
+        let result = ensure_directory_at(&parent, OsStr::new("child"), NewEntryAccess::Private);
         set_ensure_directory_post_collision_hook(None);
         assert!(
             matches!(result, Err(Error::Io(_))),
@@ -9107,7 +9344,7 @@ mod tests {
         set_ensure_directory_pre_create_hook(Some(Box::new(move || {
             std::os::unix::fs::symlink(&target, &child).unwrap();
         })));
-        let result = ensure_directory_at(&parent, OsStr::new("child"));
+        let result = ensure_directory_at(&parent, OsStr::new("child"), NewEntryAccess::Private);
         set_ensure_directory_pre_create_hook(None);
         assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
@@ -9121,14 +9358,14 @@ mod tests {
         for leaf in ["..", ".", "", "a/b"] {
             assert!(
                 matches!(
-                    ensure_directory_at(&parent, OsStr::new(leaf)),
+                    ensure_directory_at(&parent, OsStr::new(leaf), NewEntryAccess::Private),
                     Err(Error::InvalidInput(_))
                 ),
                 "{leaf:?}"
             );
             assert!(
                 matches!(
-                    create_dir_at(&parent, OsStr::new(leaf)),
+                    create_dir_at(&parent, OsStr::new(leaf), NewEntryAccess::Private),
                     Err(Error::InvalidInput(_))
                 ),
                 "{leaf:?}"
@@ -9432,6 +9669,7 @@ mod tests {
             let error = atomic_create_workspace_sidecar_at(
                 &parent,
                 OsStr::new("destination.info"),
+                NewEntryAccess::Private,
                 || Ok(()),
                 |file| file.write_all(b"new metadata").map_err(io),
             )
@@ -9465,12 +9703,12 @@ mod tests {
         let parent = File::open(temp.path()).expect("open parent");
         symlink(&outside, temp.path().join("link.db3")).expect("link");
         assert!(matches!(
-            create_regular_at(&parent, OsStr::new("link.db3")),
+            create_regular_at(&parent, OsStr::new("link.db3"), NewEntryAccess::Private),
             Err(Error::Io(_))
         ));
         for leaf in [OsStr::new(""), OsStr::new("nested/database.db3")] {
             assert!(matches!(
-                create_regular_at(&parent, leaf),
+                create_regular_at(&parent, leaf, NewEntryAccess::Private),
                 Err(Error::InvalidInput(_))
             ));
         }
@@ -9494,7 +9732,8 @@ mod tests {
         symlink(&outside, &root).expect("install pathname substitute");
 
         let (_created, _) =
-            create_regular_at(&parent, OsStr::new("created.db3")).expect("retained parent create");
+            create_regular_at(&parent, OsStr::new("created.db3"), NewEntryAccess::Private)
+                .expect("retained parent create");
         assert!(moved.join("created.db3").is_file());
         assert!(!outside.join("created.db3").exists());
         assert_eq!(
@@ -10853,9 +11092,12 @@ mod tests {
 
     #[cfg(unix)]
     fn publish(parent: &File, name: &str, content: &'static [u8]) -> Result<(), Error> {
-        atomic_create_at_identified(parent, OsStr::new(name), move |file| {
-            file.write_all(content).map_err(io)
-        })
+        atomic_create_at_identified(
+            parent,
+            OsStr::new(name),
+            NewEntryAccess::Private,
+            move |file| file.write_all(content).map_err(io),
+        )
         .map(|_| ())
     }
 
@@ -11015,9 +11257,12 @@ mod tests {
                     ..VolumeFaults::default()
                 },
                 || {
-                    atomic_create_at_identified(&parent, OsStr::new(name), |file| {
-                        file.write_all(b"game").map_err(io)
-                    })
+                    atomic_create_at_identified(
+                        &parent,
+                        OsStr::new(name),
+                        NewEntryAccess::Private,
+                        |file| file.write_all(b"game").map_err(io),
+                    )
                 },
             )
         };
@@ -11681,6 +11926,202 @@ mod tests {
             "installed target DACL must grant access only to its creator"
         );
     }
+
+    #[cfg(unix)]
+    fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::symlink_metadata(path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_entries_get_the_folders_permissions_only_where_asked() {
+        for (umask, shared_file, shared_dir) in [
+            (0o022, 0o644, 0o755),
+            (0o002, 0o664, 0o775),
+            (0o077, 0o600, 0o700),
+        ] {
+            let _umask = crate::infra::test_hooks::UmaskGuard::set(umask);
+            for (access, file_mode, dir_mode) in [
+                (NewEntryAccess::Private, 0o600, 0o700),
+                (NewEntryAccess::FolderDefault, shared_file, shared_dir),
+            ] {
+                let root = tempfile::tempdir().unwrap();
+                let parent = File::open(root.path()).unwrap();
+                let private_while_written = |file: &mut OwnedFile| {
+                    use std::os::unix::fs::PermissionsExt;
+                    assert_eq!(file.metadata()?.permissions().mode() & 0o777, 0o600);
+                    file.write_all(b"new").map_err(io)
+                };
+                atomic_replace_at(
+                    &parent,
+                    OsStr::new("replaced"),
+                    access,
+                    private_while_written,
+                )
+                .unwrap()
+                .expect_durable();
+                atomic_create_at_identified(
+                    &parent,
+                    OsStr::new("created"),
+                    access,
+                    private_while_written,
+                )
+                .unwrap();
+                drop(create_regular_at(&parent, OsStr::new("in-place"), access).unwrap());
+                drop(ensure_directory_at(&parent, OsStr::new("folder"), access).unwrap());
+                for file in ["replaced", "created", "in-place"] {
+                    assert_eq!(
+                        mode_of(&root.path().join(file)),
+                        file_mode,
+                        "{file} {access:?}"
+                    );
+                }
+                assert_eq!(mode_of(&root.path().join("folder")), dir_mode, "{access:?}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_derived_file_is_never_more_readable_than_its_sibling() {
+        use std::os::unix::fs::PermissionsExt;
+        let _umask = crate::infra::test_hooks::UmaskGuard::set(0o022);
+        let root = tempfile::tempdir().unwrap();
+        let parent = File::open(root.path()).unwrap();
+        for (sibling_mode, expected) in [
+            (0o600, 0o600),
+            (0o640, 0o640),
+            (0o664, 0o664),
+            (0o444, 0o644),
+        ] {
+            let sibling = format!("games-{sibling_mode:o}.db3");
+            let path = root.path().join(&sibling);
+            std::fs::write(&path, b"games").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(sibling_mode)).unwrap();
+            let derived = format!("{sibling}.index");
+            atomic_replace_at(
+                &parent,
+                OsStr::new(&derived),
+                NewEntryAccess::LikeSibling(OsStr::new(&sibling)),
+                |file| file.write_all(b"index").map_err(io),
+            )
+            .unwrap()
+            .expect_durable();
+            assert_eq!(mode_of(&root.path().join(derived)), expected);
+        }
+        atomic_replace_at(
+            &parent,
+            OsStr::new("orphan.index"),
+            NewEntryAccess::LikeSibling(OsStr::new("absent")),
+            |_| Ok(()),
+        )
+        .unwrap()
+        .expect_durable();
+        assert_eq!(mode_of(&root.path().join("orphan.index")), 0o600);
+        // Only a missing sibling means private; a failed lookup is reported.
+        let overlong_name = "x".repeat(300);
+        let result = atomic_replace_at(
+            &parent,
+            OsStr::new("failed.index"),
+            NewEntryAccess::LikeSibling(OsStr::new(&overlong_name)),
+            |_| Ok(()),
+        );
+        assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
+        assert!(!root.path().join("failed.index").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_staged_tree_is_private_until_it_is_installed() {
+        let _umask = crate::infra::test_hooks::UmaskGuard::set(0o022);
+        for (access, file_mode, dir_mode) in [
+            (NewEntryAccess::Private, 0o600, 0o700),
+            (NewEntryAccess::FolderDefault, 0o644, 0o755),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let parent = File::open(root.path()).unwrap();
+            let mut staging = OwnedStagingDir::create_in(&parent, ".archive", access).unwrap();
+            let staged = root.path().join(staging.binding().1);
+            drop(
+                staging
+                    .create_relative_regular(Path::new("bin/engine"))
+                    .unwrap(),
+            );
+            assert_eq!(mode_of(&staged), 0o700, "{access:?}");
+            install_staging_dir_at(
+                &mut staging,
+                &parent,
+                OsStr::new("installed"),
+                DirectoryInstallPolicy::Absent,
+            )
+            .unwrap();
+            let installed = root.path().join("installed");
+            assert_eq!(mode_of(&installed), dir_mode, "{access:?}");
+            assert_eq!(mode_of(&installed.join("bin")), dir_mode, "{access:?}");
+            assert_eq!(
+                mode_of(&installed.join("bin/engine")),
+                file_mode,
+                "{access:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_temporary_that_cannot_be_made_private_is_removed() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = File::open(root.path()).unwrap();
+        let result = with_volume_faults(
+            VolumeFaults {
+                set_mode: Some(rustix::io::Errno::PERM),
+                ..VolumeFaults::default()
+            },
+            || {
+                atomic_replace_at(
+                    &parent,
+                    OsStr::new("export.pgn"),
+                    NewEntryAccess::FolderDefault,
+                    |_| panic!("content must not reach a file others may read"),
+                )
+            },
+        );
+        assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_exported_file_carries_the_folders_inheritable_entries() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = windows_test_parent(root.path());
+        win::set_test_parent_inheritable_dacl(&parent).unwrap();
+        // What any other application's new file gets in this folder.
+        let ordinary = root.path().join("ordinary");
+        std::fs::write(&ordinary, b"").unwrap();
+        atomic_replace_at(
+            &parent,
+            OsStr::new("export.pgn"),
+            NewEntryAccess::FolderDefault,
+            |file| {
+                assert!(win::test_security_descriptor_is_creator_only(file)?);
+                file.write_all(b"new").map_err(io)
+            },
+        )
+        .unwrap()
+        .expect_durable();
+        let exported = File::open(root.path().join("export.pgn")).unwrap();
+        assert!(!win::test_security_descriptor_is_creator_only(&exported).unwrap());
+        assert_eq!(
+            win::test_security_descriptor(&exported).unwrap(),
+            win::test_security_descriptor(&File::open(&ordinary).unwrap()).unwrap()
+        );
+    }
+
     #[test]
     fn retained_parent_descriptor_installs_without_reopening_a_target_path() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -11690,18 +12131,25 @@ mod tests {
         let parent = windows_test_parent(dir.path());
         let moved = dir.path().with_extension("moved");
         std::fs::rename(dir.path(), &moved).expect("rename parent");
-        atomic_replace_at(&parent, std::ffi::OsStr::new("artifact.pgn"), |file| {
-            file.write_all(b"exact").map_err(io)
-        })
+        atomic_replace_at(
+            &parent,
+            std::ffi::OsStr::new("artifact.pgn"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"exact").map_err(io),
+        )
         .expect("fd-relative replace")
         .expect_durable();
         assert_eq!(
             std::fs::read(moved.join("artifact.pgn")).expect("read"),
             b"exact"
         );
-        assert!(
-            atomic_replace_at(&parent, std::ffi::OsStr::new("nested/name"), |_| Ok(())).is_err()
-        );
+        assert!(atomic_replace_at(
+            &parent,
+            std::ffi::OsStr::new("nested/name"),
+            NewEntryAccess::Private,
+            |_| Ok(())
+        )
+        .is_err());
     }
 
     fn assert_atomic_entry_point_refuses_an_empty_or_multicomponent_leaf<T>(
@@ -11722,28 +12170,40 @@ mod tests {
     #[test]
     fn atomic_replace_at_refuses_an_empty_or_multicomponent_leaf() {
         assert_atomic_entry_point_refuses_an_empty_or_multicomponent_leaf(|parent, leaf| {
-            atomic_replace_at(parent, leaf, |_| Ok(()))
+            atomic_replace_at(parent, leaf, NewEntryAccess::Private, |_| Ok(()))
         });
     }
 
     #[test]
     fn atomic_replace_at_with_precommit_refuses_an_empty_or_multicomponent_leaf() {
         assert_atomic_entry_point_refuses_an_empty_or_multicomponent_leaf(|parent, leaf| {
-            atomic_replace_at_with_precommit(parent, leaf, || Ok(()), |_| Ok(()))
+            atomic_replace_at_with_precommit(
+                parent,
+                leaf,
+                NewEntryAccess::Private,
+                || Ok(()),
+                |_| Ok(()),
+            )
         });
     }
 
     #[test]
     fn atomic_replace_at_identified_refuses_an_empty_or_multicomponent_leaf() {
         assert_atomic_entry_point_refuses_an_empty_or_multicomponent_leaf(|parent, leaf| {
-            atomic_replace_at_identified(parent, leaf, |_| Ok(()))
+            atomic_replace_at_identified(parent, leaf, NewEntryAccess::Private, |_| Ok(()))
         });
     }
 
     #[test]
     fn atomic_replace_at_identified_with_precommit_refuses_an_empty_or_multicomponent_leaf() {
         assert_atomic_entry_point_refuses_an_empty_or_multicomponent_leaf(|parent, leaf| {
-            atomic_replace_at_identified_with_precommit(parent, leaf, || Ok(()), |_| Ok(()))
+            atomic_replace_at_identified_with_precommit(
+                parent,
+                leaf,
+                NewEntryAccess::Private,
+                || Ok(()),
+                |_| Ok(()),
+            )
         });
     }
     #[cfg(unix)]
@@ -11776,6 +12236,7 @@ mod tests {
         let result = atomic_replace_at_with_precommit(
             &parent,
             std::ffi::OsStr::new("artifact"),
+            NewEntryAccess::Private,
             || assert_logical_parent_unchanged(&parent, &logical),
             |file| file.write_all(b"new").map_err(io),
         );
@@ -11800,6 +12261,7 @@ mod tests {
         let result = atomic_replace_at_with_precommit(
             &parent,
             std::ffi::OsStr::new("artifact"),
+            NewEntryAccess::Private,
             || assert_logical_parent_unchanged(&parent, &logical),
             |file| file.write_all(b"new").map_err(io),
         );
@@ -11970,9 +12432,12 @@ mod tests {
                 action: "create",
             }));
             clear_durability_log();
-            let error = atomic_create_at_identified(&parent, OsStr::new("target"), |file| {
-                file.write_all(b"new").map_err(io)
-            })
+            let error = atomic_create_at_identified(
+                &parent,
+                OsStr::new("target"),
+                NewEntryAccess::Private,
+                |file| file.write_all(b"new").map_err(io),
+            )
             .expect_err("competing creator wins");
             let payload = serde_json::to_value(&error).expect("error payload");
             assert_eq!(payload["category"], "conflict");
@@ -11995,9 +12460,12 @@ mod tests {
             None,
             calls.clone(),
         )));
-        let error = atomic_create_at_identified(&parent, OsStr::new("target"), |_| {
-            panic!("existing target must be refused before writing")
-        })
+        let error = atomic_create_at_identified(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |_| panic!("existing target must be refused before writing"),
+        )
         .expect_err("name taken");
         assert_eq!(serde_json::to_value(error).unwrap()["nameTaken"], true);
         assert!(calls.lock().expect("calls").is_empty());
@@ -12015,9 +12483,12 @@ mod tests {
             parent: root.path().to_path_buf(),
             action,
         }));
-        let error = atomic_create_at_identified(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        })
+        let error = atomic_create_at_identified(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"new").map_err(io),
+        )
         .expect_err("non-regular competing node must be rejected");
         assert!(
             matches!(&error, Error::InvalidInput(message)
@@ -12075,9 +12546,12 @@ mod tests {
             None,
             Arc::new(std::sync::Mutex::new(Vec::new())),
         )));
-        let error = atomic_create_at_identified(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        })
+        let error = atomic_create_at_identified(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"new").map_err(io),
+        )
         .expect_err("injected I/O error");
         assert!(matches!(error, Error::Io(_)), "{error:?}");
         assert_eq!(std::fs::read_dir(root.path()).expect("entries").count(), 0);
@@ -12375,7 +12849,7 @@ mod tests {
         F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
     {
         set_test_atomic_file_injector(Some(injector));
-        let result = atomic_replace_at_identified(parent, leaf, write_fn);
+        let result = atomic_replace_at_identified(parent, leaf, NewEntryAccess::Private, write_fn);
         set_test_atomic_file_injector(None);
         result
     }
@@ -12674,9 +13148,12 @@ mod tests {
     fn windows_replace_at_installs_durably() {
         let dir = tempfile::tempdir().expect("tempdir");
         let parent = windows_test_parent(dir.path());
-        atomic_replace_at(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        })
+        atomic_replace_at(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"new").map_err(io),
+        )
         .expect("replace")
         .expect_durable();
         assert_eq!(
@@ -12691,9 +13168,12 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let parent = windows_test_parent(dir.path());
         clear_durability_log();
-        atomic_replace_at(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        })
+        atomic_replace_at(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"new").map_err(io),
+        )
         .expect("replace")
         .expect_durable();
         let log = durability_log();
@@ -12720,6 +13200,7 @@ mod tests {
         atomic_replace_at_with_precommit(
             &parent,
             OsStr::new("target"),
+            NewEntryAccess::Private,
             move || {
                 observed_by_precommit
                     .lock()
@@ -12808,24 +13289,58 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_dacl_is_preserved_across_replacement() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let target_path = dir.path().join("target");
-        std::fs::write(&target_path, b"old").expect("old");
-        win::set_test_target_security_descriptor(&target_path, win::TARGET_ACCESS)
-            .expect("distinct target DACL");
-        let parent = windows_test_parent(dir.path());
-        let parent_dacl = win::test_security_descriptor(&parent).expect("parent DACL");
-        let before = win::test_security_descriptor(&File::open(&target_path).expect("target"))
-            .expect("target DACL");
-        assert_ne!(before, parent_dacl);
-        atomic_replace_at(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        })
-        .expect("replace")
-        .expect_durable();
-        let after = win::test_security_descriptor(&File::open(&target_path).expect("target"))
-            .expect("installed DACL");
-        assert_eq!(before, after);
+        for access in [
+            NewEntryAccess::Private,
+            NewEntryAccess::FolderDefault,
+            NewEntryAccess::LikeSibling(OsStr::new("sibling")),
+        ] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let target_path = dir.path().join("target");
+            std::fs::write(&target_path, b"old").expect("old");
+            std::fs::write(dir.path().join("sibling"), b"sibling").expect("sibling");
+            win::set_test_target_security_descriptor(&target_path, win::TARGET_ACCESS)
+                .expect("distinct target DACL");
+            let parent = windows_test_parent(dir.path());
+            let parent_dacl = win::test_security_descriptor(&parent).expect("parent DACL");
+            let before = win::test_security_descriptor(&File::open(&target_path).expect("target"))
+                .expect("target DACL");
+            assert_ne!(before, parent_dacl);
+            atomic_replace_at(&parent, OsStr::new("target"), access, |file| {
+                file.write_all(b"new").map_err(io)
+            })
+            .expect("replace")
+            .expect_durable();
+            let after = win::test_security_descriptor(&File::open(&target_path).expect("target"))
+                .expect("installed DACL");
+            assert_eq!(before, after, "{access:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_derived_file_takes_its_siblings_dacl() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = windows_test_parent(root.path());
+        win::set_test_parent_inheritable_dacl(&parent).unwrap();
+        let publish = |leaf: &str, access: NewEntryAccess<'_>| {
+            atomic_replace_at(&parent, OsStr::new(leaf), access, |file| {
+                file.write_all(b"new").map_err(io)
+            })
+            .unwrap()
+            .expect_durable();
+            win::test_security_descriptor(&File::open(root.path().join(leaf)).unwrap()).unwrap()
+        };
+        let private = publish("private.db3", NewEntryAccess::Private);
+        let shared = publish("shared.db3", NewEntryAccess::FolderDefault);
+        assert_ne!(private, shared);
+        for (derived, sibling, expected) in [
+            ("private.index", "private.db3", &private),
+            ("shared.index", "shared.db3", &shared),
+            ("orphan.index", "absent.db3", &private),
+        ] {
+            let access = NewEntryAccess::LikeSibling(OsStr::new(sibling));
+            assert_eq!(&publish(derived, access), expected, "{derived}");
+        }
     }
 
     #[cfg(windows)]
@@ -13006,9 +13521,12 @@ mod tests {
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
         let _holder = options.open(&target).expect("sharing holder");
         let parent = windows_test_parent(dir.path());
-        let result = atomic_replace_at(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        });
+        let result = atomic_replace_at(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"new").map_err(io),
+        );
         assert!(matches!(result, Err(Error::Conflict(_))));
         assert_eq!(std::fs::read(&target).expect("target"), b"old");
     }
@@ -13021,7 +13539,8 @@ mod tests {
 
         let dir = tempfile::tempdir().expect("tempdir");
         let parent = windows_test_parent(dir.path());
-        let (name, mut file) = win::create_temp(&parent, None).expect("private temporary");
+        let (name, mut file, _) =
+            win::create_temp(&parent, None, NewEntryAccess::Private).expect("private temporary");
         let path = dir.path().join(&name);
         assert_eq!(
             File::open(&path)
@@ -13051,7 +13570,8 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let _names = win::scoped_test_temp_names(vec!["a\\b".into()]);
         let parent = windows_test_parent(dir.path());
-        let error = win::create_temp(&parent, None).expect_err("non-leaf temporary name");
+        let error = win::create_temp(&parent, None, NewEntryAccess::Private)
+            .expect_err("non-leaf temporary name");
         assert!(matches!(error, Error::InvalidInput(_)), "{error:?}");
         assert_eq!(std::fs::read_dir(dir.path()).expect("directory").count(), 0);
     }
@@ -13063,9 +13583,12 @@ mod tests {
         std::fs::write(dir.path().join("collision"), b"existing").expect("collision");
         let _names = win::scoped_test_temp_names(vec!["available".into(), "collision".into()]);
         let parent = windows_test_parent(dir.path());
-        atomic_replace_at(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        })
+        atomic_replace_at(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"new").map_err(io),
+        )
         .expect("retry")
         .expect_durable();
         assert_eq!(
@@ -13088,9 +13611,12 @@ mod tests {
         permissions.set_readonly(true);
         std::fs::set_permissions(&target, permissions).expect("readonly");
         let parent = windows_test_parent(dir.path());
-        atomic_replace_at(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        })
+        atomic_replace_at(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"new").map_err(io),
+        )
         .expect("replace readonly target")
         .expect_durable();
         assert_eq!(std::fs::read(&target).expect("target"), b"new");
@@ -13105,9 +13631,12 @@ mod tests {
         win::set_test_target_security_descriptor(&target, win::TARGET_ACCESS)
             .expect("target DACL without generic write");
         let parent = windows_test_parent(dir.path());
-        atomic_replace_at(&parent, OsStr::new("target"), |file| {
-            file.write_all(b"new").map_err(io)
-        })
+        atomic_replace_at(
+            &parent,
+            OsStr::new("target"),
+            NewEntryAccess::Private,
+            |file| file.write_all(b"new").map_err(io),
+        )
         .expect("replacement only needs delete/read-control access to target")
         .expect_durable();
         assert_eq!(std::fs::read(&target).expect("target"), b"new");
@@ -13918,7 +14447,7 @@ mod tests {
         let target = OsStr::new("published.ecsi");
         let mut saw_live_temp = false;
 
-        let outcome = atomic_replace_at(&parent, target, |temp| {
+        let outcome = atomic_replace_at(&parent, target, NewEntryAccess::Private, |temp| {
             let temps = read_directory_entries_at(
                 &parent,
                 &CancellationToken::new(),
@@ -14020,7 +14549,7 @@ mod tests {
         let target = OsStr::new("published.ecsi");
         let _guard = scoped_test_writer_temp_lock_failure();
 
-        let outcome = atomic_replace_at(&parent, target, |temp| {
+        let outcome = atomic_replace_at(&parent, target, NewEntryAccess::Private, |temp| {
             temp.write_all(b"unlocked publish").map_err(Error::from)
         })
         .expect("atomic_replace_at must succeed when writer lock fails");

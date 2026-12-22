@@ -906,15 +906,6 @@ fn open_at_mode_class(
 }
 
 #[cfg(unix)]
-pub(crate) fn create_at(
-    parent: &File,
-    name: &std::ffi::OsStr,
-    flags: rustix::fs::OFlags,
-) -> Result<OwnedFile, Error> {
-    create_at_mode(parent, name, flags, rustix::fs::Mode::from_raw_mode(0o600))
-}
-
-#[cfg(unix)]
 pub(crate) fn create_at_mode(
     parent: &File,
     name: &std::ffi::OsStr,
@@ -1131,7 +1122,7 @@ thread_local! {
 #[cfg(all(test, unix))]
 mod created_tests {
     use super::*;
-    use crate::infra::fs::{create_regular_at, open_or_create_regular_at};
+    use crate::infra::fs::{create_regular_at, open_or_create_regular_at, NewEntryAccess};
     use std::ffi::OsStr;
 
     fn controls(value: CreateTestControls) {
@@ -1150,7 +1141,8 @@ mod created_tests {
             let result = if open_or_create {
                 open_or_create_regular_at(&parent, OsStr::new("retry"))
             } else {
-                create_regular_at(&parent, OsStr::new("retry")).map(|(file, _)| file)
+                create_regular_at(&parent, OsStr::new("retry"), NewEntryAccess::Private)
+                    .map(|(file, _)| file)
             };
             let error = result.unwrap_err();
             assert!(error
@@ -1160,7 +1152,8 @@ mod created_tests {
                 !root.path().join("retry").exists(),
                 "failed exclusive create left its leaf behind"
             );
-            let (file, identity) = create_regular_at(&parent, OsStr::new("retry")).unwrap();
+            let (file, identity) =
+                create_regular_at(&parent, OsStr::new("retry"), NewEntryAccess::Private).unwrap();
             assert_eq!(file.identity(), identity);
             assert_eq!(
                 identity,
@@ -1187,7 +1180,7 @@ mod created_tests {
                     identity_failures: 2,
                     ..Default::default()
                 });
-                let error = create_regular_at(&parent, OsStr::new("unknown")).unwrap_err();
+                let error = create_regular_at(&parent, OsStr::new("unknown"), NewEntryAccess::Private).unwrap_err();
                 assert!(root.path().join("unknown").exists());
                 assert!(matches!(error, Error::OperationAndCleanup { .. }));
                 let retained_fd = {
@@ -1225,7 +1218,7 @@ mod created_tests {
                     })),
                     ..Default::default()
                 });
-                let error = create_regular_at(&parent, OsStr::new("admission")).unwrap_err();
+                let error = create_regular_at(&parent, OsStr::new("admission"), NewEntryAccess::Private).unwrap_err();
                 assert!(error.diagnostic().contains("admission failure"));
                 assert!(!root.path().join("admission").exists());
                 let identity = identity_slot.lock().unwrap().unwrap();
@@ -1249,7 +1242,8 @@ mod created_tests {
             })),
             ..Default::default()
         });
-        let error = create_regular_at(&parent, OsStr::new("replacement")).unwrap_err();
+        let error = create_regular_at(&parent, OsStr::new("replacement"), NewEntryAccess::Private)
+            .unwrap_err();
         let Error::OperationAndCleanup { primary, cleanup } = &error else {
             panic!("{error:?}")
         };
@@ -1289,7 +1283,8 @@ mod created_tests {
                 })),
                 ..Default::default()
             });
-            let error = create_regular_at(&parent, OsStr::new("leaf")).unwrap_err();
+            let error = create_regular_at(&parent, OsStr::new("leaf"), NewEntryAccess::Private)
+                .unwrap_err();
             assert!(!matches!(error, Error::OperationAndCleanup { .. }));
             assert!(!root.path().join("moved/leaf").exists());
             assert_eq!(
@@ -1331,7 +1326,8 @@ mod created_tests {
             identity_failures: 1,
             ..Default::default()
         });
-        let error = create_regular_at(&parent, OsStr::new("sync")).unwrap_err();
+        let error =
+            create_regular_at(&parent, OsStr::new("sync"), NewEntryAccess::Private).unwrap_err();
         assert!(!matches!(error, Error::OperationAndCleanup { .. }));
         assert!(!root.path().join("sync").exists());
         assert!(capture

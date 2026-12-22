@@ -11,7 +11,11 @@ pub(super) fn open(
     match entry_identity_at(service.root.descriptor(), OsStr::new(&leaf), false) {
         Ok(_) => {}
         Err(error) if error.is_missing_entry() => {
-            let (file, _) = create_regular_at(service.root.descriptor(), OsStr::new(&leaf))?;
+            let (file, _) = create_regular_at(
+                service.root.descriptor(),
+                OsStr::new(&leaf),
+                NewEntryAccess::Private,
+            )?;
             file.sync_all()?;
             crate::infra::fs::sync_file(service.root.descriptor())?;
         }

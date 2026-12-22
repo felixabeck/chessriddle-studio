@@ -266,12 +266,14 @@ impl ResolvedPath {
             .ok_or_else(|| Error::InvalidInput("archive destination has no retained parent".into()))
     }
 
-    /// Creates a private archive sibling through this operation's retained parent.
+    /// Creates an archive staging sibling through this operation's retained parent. `access` is
+    /// what the installed tree gets.
     pub(crate) fn create_archive_staging(
         &self,
+        access: crate::infra::fs::NewEntryAccess<'static>,
     ) -> Result<crate::infra::fs::OwnedStagingDir, Error> {
         let parent = self.checked_archive_parent()?;
-        crate::infra::fs::OwnedStagingDir::create_in(parent, ".archive")
+        crate::infra::fs::OwnedStagingDir::create_in(parent, ".archive", access)
     }
 
     /// Publishes through the same retained parent that created the staging owner.
@@ -434,7 +436,13 @@ impl ResolvedPath {
     where
         F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
     {
-        self.atomic_publish_download_cancellable_inner(cancellation, None, false, write)
+        self.atomic_publish_download_cancellable_inner(
+            cancellation,
+            None,
+            false,
+            crate::infra::fs::NewEntryAccess::FolderDefault,
+            write,
+        )
     }
 
     fn atomic_publish_download_cancellable_inner<F>(
@@ -442,6 +450,7 @@ impl ResolvedPath {
         cancellation: &CancellationToken,
         commit_gate: Option<&crate::infra::operations::OperationCommitGate>,
         create_new: bool,
+        access: crate::infra::fs::NewEntryAccess,
         write: F,
     ) -> Result<AtomicFileOutcome, Error>
     where
@@ -474,11 +483,13 @@ impl ResolvedPath {
         };
         if create_new {
             crate::infra::fs::atomic_create_at_identified_with_precommit(
-                parent, leaf, precommit, write,
+                parent, leaf, access, precommit, write,
             )
             .map(|installed| installed.outcome)
         } else {
-            crate::infra::fs::atomic_replace_at_with_precommit(parent, leaf, precommit, write)
+            crate::infra::fs::atomic_replace_at_with_precommit(
+                parent, leaf, access, precommit, write,
+            )
         }
     }
 
@@ -486,6 +497,7 @@ impl ResolvedPath {
         &self,
         cancellation: &CancellationToken,
         commit_gate: &crate::infra::operations::OperationCommitGate,
+        access: crate::infra::fs::NewEntryAccess,
         write: F,
     ) -> Result<AtomicFileOutcome, Error>
     where
@@ -495,6 +507,7 @@ impl ResolvedPath {
             cancellation,
             Some(commit_gate),
             false,
+            access,
             write,
         )
     }
@@ -503,12 +516,19 @@ impl ResolvedPath {
         &self,
         cancellation: &CancellationToken,
         commit_gate: &crate::infra::operations::OperationCommitGate,
+        access: crate::infra::fs::NewEntryAccess,
         write: F,
     ) -> Result<AtomicFileOutcome, Error>
     where
         F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
     {
-        self.atomic_publish_download_cancellable_inner(cancellation, Some(commit_gate), true, write)
+        self.atomic_publish_download_cancellable_inner(
+            cancellation,
+            Some(commit_gate),
+            true,
+            access,
+            write,
+        )
     }
 
     /// Streams a previously reserved staging file into the private atomic temporary inode and
@@ -552,6 +572,7 @@ impl ResolvedPath {
         crate::infra::fs::atomic_replace_at_identified_with_precommit(
             parent,
             leaf,
+            crate::infra::fs::NewEntryAccess::FolderDefault,
             || {
                 self.revalidate_logical_parent()?;
                 if precommit_cancellation.is_cancelled() {
@@ -852,6 +873,7 @@ impl ResolvedPath {
         crate::infra::fs::atomic_replace_at_identified_with_precommit(
             parent,
             leaf,
+            crate::infra::fs::NewEntryAccess::FolderDefault,
             || {
                 precommit()?;
                 if cancellation.is_cancelled() {
@@ -1428,7 +1450,7 @@ mod tests {
             target: Some(dir.path().join("installed")),
         };
         assert!(matches!(
-            resolved.create_archive_staging(),
+            resolved.create_archive_staging(crate::infra::fs::NewEntryAccess::FolderDefault),
             Err(Error::InvalidInput(message))
                 if message == "resolved capability is not an archive destination"
         ));
@@ -1442,7 +1464,7 @@ mod tests {
         resolved.operation = PathOperation::DownloadArchive;
         resolved.parent = None;
         assert!(matches!(
-            resolved.create_archive_staging(),
+            resolved.create_archive_staging(crate::infra::fs::NewEntryAccess::FolderDefault),
             Err(Error::InvalidInput(message))
                 if message == "archive destination has no retained parent"
         ));
@@ -1455,7 +1477,7 @@ mod tests {
         assert!(staging_dir.path().is_dir());
         resolved.operation = PathOperation::ReadPgn;
         assert!(matches!(
-            resolved.create_archive_staging(),
+            resolved.create_archive_staging(crate::infra::fs::NewEntryAccess::FolderDefault),
             Err(Error::InvalidInput(message))
                 if message == "resolved capability is not an archive destination"
         ));

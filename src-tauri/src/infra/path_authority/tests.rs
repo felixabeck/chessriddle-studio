@@ -6451,6 +6451,32 @@ fn ensure_app_owned_default_dir_applies_only_declared_private_mode() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn only_folders_the_user_sees_get_ordinary_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _umask = crate::infra::test_hooks::UmaskGuard::set(0o022);
+    let dir = tempfile::tempdir().unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    for &(root, _) in APP_OWNED_DEFAULT_ROOT_LEAVES {
+        let directory =
+            ensure_app_owned_default_dir(&AppDataDir::for_test(dir.path()), root).unwrap();
+        assert_eq!(mode(directory.path()), 0o700, "{root:?}");
+    }
+    let home = HomeDir::for_test(dir.path(), RELEASE_APP_IDENTIFIER);
+    let library = ensure_home_owned_default_dir(&home, VisibleDefaultKind::Pgn).unwrap();
+    assert_eq!(mode(library.path()), 0o755);
+    assert_eq!(mode(library.path().parent().unwrap()), 0o755);
+
+    let mut authority = authority(&dir, Arc::new(TestClock::new(1)));
+    let export = library.path().join("export.pgn");
+    authority
+        .create_pgn_export_destination(&export, "export.pgn")
+        .unwrap();
+    assert_eq!(mode(&export), 0o644);
+}
+
 /// Per variant, not once: the create-if-missing collides with a symlink to an existing
 /// directory, and `EngineImages` and `Credentials` are the variants no `get_or_create_*_root`
 /// — and therefore no `validate_target` — ever follows.
@@ -10244,9 +10270,12 @@ fn legacy_persistent_root_is_rebound_and_supports_descriptor_mutation_after_open
         }))
         .unwrap();
     let directory = target.directory().unwrap();
-    let _ = crate::infra::fs::atomic_replace_at(directory, OsStr::new("created.pgn"), |file| {
-        file.write_all(b"1. e4 *").map_err(Error::from)
-    })
+    let _ = crate::infra::fs::atomic_replace_at(
+        directory,
+        OsStr::new("created.pgn"),
+        crate::infra::fs::NewEntryAccess::Private,
+        |file| file.write_all(b"1. e4 *").map_err(Error::from),
+    )
     .unwrap();
     assert_eq!(
         fs::read(real.join("workspace/created.pgn")).unwrap(),

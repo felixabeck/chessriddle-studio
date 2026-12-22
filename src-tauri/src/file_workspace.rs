@@ -28,7 +28,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::infra::fs::DirectoryEntryKind;
 use crate::infra::fs::{
-    check_directory_listing_bound, DirectoryEntry, RegularFileAccess, MAX_DIRECTORY_LISTING_ENTRIES,
+    check_directory_listing_bound, DirectoryEntry, NewEntryAccess, RegularFileAccess,
+    MAX_DIRECTORY_LISTING_ENTRIES,
 };
 use crate::infra::path_authority::CommitDurability;
 use crate::infra::path_authority::{CapabilityDirectory, PreparedEntry};
@@ -814,6 +815,7 @@ pub(crate) fn create_missing_workspace_file_metadata(
     let installed = crate::infra::fs::atomic_create_at_identified_with_precommit(
         &source.parent,
         &info_leaf,
+        crate::infra::fs::NewEntryAccess::LikeSibling(&source.leaf),
         confirm,
         |file| {
             use std::io::Write;
@@ -885,6 +887,7 @@ fn replace_workspace_file_metadata(
     let outcome = crate::infra::fs::atomic_replace_at_with_precommit(
         parent,
         &info_leaf,
+        crate::infra::fs::NewEntryAccess::LikeSibling(pgn_leaf),
         || {
             crate::infra::fs::assert_entry_identity(parent, pgn_leaf, pgn_identity, false)?;
             if sibling_pgn_shares_sidecar(parent, pgn_leaf, None, cancellation)? {
@@ -2291,6 +2294,7 @@ fn replace_owned_workspace_metadata(
     let installed = crate::infra::fs::atomic_replace_at_identified_with_precommit(
         parent,
         leaf,
+        crate::infra::fs::NewEntryAccess::Private,
         || {
             crate::infra::fs::assert_entry_identity(parent, leaf, *identity, false)?;
             precommit()
@@ -2609,11 +2613,16 @@ fn paired_rename_inner(
             }
             Ok(())
         };
-        let installed =
-            atomic_create_workspace_sidecar_at(target_parent, &target_info, precommit, |file| {
+        let installed = atomic_create_workspace_sidecar_at(
+            target_parent,
+            &target_info,
+            NewEntryAccess::LikeSibling(target_leaf),
+            precommit,
+            |file| {
                 use std::io::Write;
                 file.write_all(bytes).map_err(Error::from)
-            })?;
+            },
+        )?;
         disposition = WorkspaceSidecarDisposition::Created(installed.identity);
         Ok(Some(installed.outcome))
     })();
@@ -2839,6 +2848,7 @@ pub(crate) fn create_owned_workspace_file_blocking(
     let installed = crate::infra::fs::atomic_create_at_identified_with_precommit(
         parent_dir,
         &target_leaf,
+        crate::infra::fs::NewEntryAccess::FolderDefault,
         || {
             let current_root = directory_target(pgn_path_authority, &workspace)?;
             let current_parent = directory_target(pgn_path_authority, &parent)?;
@@ -2909,23 +2919,27 @@ pub(crate) fn create_owned_workspace_file_blocking(
         installed.outcome,
         crate::error::DurabilityStage::WorkspacePgnCreation,
     );
-    let sidecar =
-        match crate::infra::fs::atomic_create_at_identified(parent_dir, &info_leaf, |file| {
+    let sidecar = match crate::infra::fs::atomic_create_at_identified(
+        parent_dir,
+        &info_leaf,
+        crate::infra::fs::NewEntryAccess::LikeSibling(&target_leaf),
+        |file| {
             use std::io::Write;
             file.write_all(&metadata_bytes).map_err(Error::from)
-        }) {
-            Ok(sidecar) => sidecar,
-            Err(error) => {
-                let cleanup = rollback_created_workspace_file(
-                    parent_dir,
-                    &target_leaf,
-                    installed.identity,
-                    None,
-                    None,
-                );
-                return Err(Error::with_cleanup(error, cleanup));
-            }
-        };
+        },
+    ) {
+        Ok(sidecar) => sidecar,
+        Err(error) => {
+            let cleanup = rollback_created_workspace_file(
+                parent_dir,
+                &target_leaf,
+                installed.identity,
+                None,
+                None,
+            );
+            return Err(Error::with_cleanup(error, cleanup));
+        }
+    };
     let sidecar_uncertainty = durability_uncertainty(
         sidecar.outcome,
         crate::error::DurabilityStage::WorkspaceSidecarCreation,
@@ -3407,10 +3421,18 @@ pub(crate) fn trash_entry(
         return Err(Error::Cancellation);
     }
     // Both components are created through retained descriptors; no recursive pathname creation.
-    let trash_dir = crate::infra::fs::ensure_directory_at(root_dir, &trash)?;
+    let trash_dir = crate::infra::fs::ensure_directory_at(
+        root_dir,
+        &trash,
+        crate::infra::fs::NewEntryAccess::FolderDefault,
+    )?;
     let trash_path = root.path().join(TRASH_DIRECTORY);
     let bucket = std::ffi::OsString::from(uuid::Uuid::new_v4().to_string());
-    let created = crate::infra::fs::create_dir_at_committed(&trash_dir, &bucket)?;
+    let created = crate::infra::fs::create_dir_at_committed(
+        &trash_dir,
+        &bucket,
+        crate::infra::fs::NewEntryAccess::FolderDefault,
+    )?;
     let bucket_identity = crate::infra::fs::entry_identity_at(&trash_dir, &bucket, true)?;
     let bucket_path = trash_path.join(&bucket);
     let mut bucket = TrashBucket {
@@ -3464,6 +3486,7 @@ pub(crate) fn trash_entry(
         let installed = crate::infra::fs::atomic_create_at_identified(
             &bucket.parent,
             &bucket.origin_leaf(),
+            crate::infra::fs::NewEntryAccess::FolderDefault,
             |file| {
                 use std::io::Write;
                 file.write_all(&bytes).map_err(Error::from)
@@ -4084,6 +4107,74 @@ fn remove_workspace_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn library_files_and_folders_get_the_folders_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _umask = crate::infra::test_hooks::UmaskGuard::set(0o022);
+        let (directory, state, workspace) = workspace_state();
+        create_named_directory(&state, &workspace, "Openings").unwrap();
+        let entry = create_workspace_file_blocking(
+            workspace.clone(),
+            workspace.clone(),
+            "game".into(),
+            WorkspaceMetadata::default(),
+            WorkspaceFileContent::Text { pgn: "*".into() },
+            &state.pgn_path_authority,
+            &state.workspace_mutation,
+            &state.pgn_repository,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        crate::workspace_commands::save_native_export_blocking(
+            directory.path().join("board.png"),
+            "png".into(),
+            b"image".to_vec(),
+        )
+        .unwrap();
+        let mode = |path: PathBuf| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let root = mutation_target(&state.pgn_path_authority, &workspace).unwrap();
+        for file in ["game.pgn", "game.info"] {
+            assert_eq!(mode(root.path().join(file)), 0o644, "{file}");
+        }
+        assert_eq!(mode(root.path().join("Openings")), 0o755);
+        assert_eq!(mode(directory.path().join("board.png")), 0o644);
+
+        // A PGN the user keeps private does not get a readable metadata file.
+        fs::set_permissions(
+            root.path().join("game.pgn"),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        fs::remove_file(root.path().join("game.info")).unwrap();
+        create_missing_workspace_file_metadata(
+            &state.pgn_path_authority,
+            &workspace,
+            &entry.handle,
+            WorkspaceMetadata::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(mode(root.path().join("game.info")), 0o600);
+
+        trash_entry(
+            &state.pgn_path_authority,
+            &state.workspace_mutation,
+            &workspace,
+            &entry.handle,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let trash = root.path().join(TRASH_DIRECTORY);
+        assert_eq!(mode(trash.clone()), 0o755);
+        for child in fs::read_dir(&trash).unwrap() {
+            let child = child.unwrap().path();
+            let expected = if child.is_dir() { 0o755 } else { 0o644 };
+            assert_eq!(mode(child.clone()), expected, "{}", child.display());
+        }
+    }
 
     #[test]
     fn info_named_directories_can_be_listed_restored_deleted_and_emptied() {

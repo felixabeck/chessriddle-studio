@@ -355,7 +355,12 @@ fn the_overview_lists_only_versions_whose_file_is_gone() {
             None,
             Box::new(|bucket, leaf, _| {
                 std::io::Write::write_all(
-                    &mut crate::infra::fs::create_regular_at(bucket.descriptor(), leaf)?.0,
+                    &mut crate::infra::fs::create_regular_at(
+                        bucket.descriptor(),
+                        leaf,
+                        crate::infra::fs::NewEntryAccess::Private,
+                    )?
+                    .0,
                     b"[Event \"x\"]",
                 )?;
                 Ok(crate::version_history::store::CapturedPayload {
@@ -749,7 +754,12 @@ fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
             None,
             Box::new(move |bucket, leaf, _| {
                 std::io::Write::write_all(
-                    &mut crate::infra::fs::create_regular_at(bucket.descriptor(), leaf)?.0,
+                    &mut crate::infra::fs::create_regular_at(
+                        bucket.descriptor(),
+                        leaf,
+                        crate::infra::fs::NewEntryAccess::Private,
+                    )?
+                    .0,
                     saved.as_bytes(),
                 )?;
                 Ok(crate::version_history::store::CapturedPayload {

@@ -67,7 +67,11 @@ impl PathAuthority {
             let identity = match crate::infra::fs::entry_identity_at(&parent, &leaf, false) {
                 Ok(identity) => identity,
                 Err(error) if error.is_missing_entry() => {
-                    let (file, identity) = crate::infra::fs::create_regular_at(&parent, &leaf)?;
+                    let (file, identity) = crate::infra::fs::create_regular_at(
+                        &parent,
+                        &leaf,
+                        crate::infra::fs::NewEntryAccess::FolderDefault,
+                    )?;
                     created_identity = Some(identity);
                     file.sync_all()?;
                     crate::infra::fs::sync_file(&parent)?;
@@ -203,7 +207,11 @@ impl PathAuthority {
                     crate::infra::fs::raw_stat_identity(&stat)
                 }
                 Err(error) if error == rustix::io::Errno::NOENT => {
-                    let (file, identity) = crate::infra::fs::create_regular_at(&parent, &leaf)?;
+                    let (file, identity) = crate::infra::fs::create_regular_at(
+                        &parent,
+                        &leaf,
+                        crate::infra::fs::NewEntryAccess::FolderDefault,
+                    )?;
                     created_identity = Some(identity);
                     file.sync_all()?;
                     crate::infra::fs::sync_file(&parent)?;

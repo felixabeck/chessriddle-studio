@@ -14,7 +14,7 @@ use super::AppDataDir;
 use crate::error::Error;
 use crate::infra::fs::{
     create_regular_at, created_leaf_error_after_cleanup, open_regular_at, read_bounded_bytes,
-    remove_entry_at, remove_optional_regular_at, RegularFileAccess,
+    remove_entry_at, remove_optional_regular_at, NewEntryAccess, RegularFileAccess,
 };
 
 const ENDPOINT_LEAF: &str = "link-handoff.json";
@@ -65,7 +65,8 @@ impl HandoffDirectory {
     pub(crate) fn publish(&self, endpoint: &HandoffEndpoint) -> Result<PublishedEndpoint, Error> {
         let bytes = serde_json::to_vec(endpoint)
             .map_err(|_| Error::InvalidInput("the handoff endpoint cannot be encoded".into()))?;
-        let (mut file, identity) = create_regular_at(&self.0, Self::leaf())?;
+        let (mut file, identity) =
+            create_regular_at(&self.0, Self::leaf(), NewEntryAccess::Private)?;
         if let Err(error) = file.write_all(&bytes).and_then(|()| file.flush()) {
             drop(file);
             // The half-written file is ours by identity; it has no readable token yet.

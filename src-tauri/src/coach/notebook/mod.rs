@@ -90,7 +90,7 @@ use crate::{
     },
     error::{Error, ErrorCategory},
     infra::{
-        fs::{create_regular_at, entry_identity_at, AtomicFileOutcome},
+        fs::{create_regular_at, entry_identity_at, AtomicFileOutcome, NewEntryAccess},
         path_authority::{
             open_existing_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir,
         },

@@ -178,6 +178,18 @@ enum PayloadFormat {
 }
 
 impl OpClass {
+    /// Speech files and endgame tables go into application data. Every other download goes into
+    /// a folder the user chose or can see.
+    fn new_entry_access(self) -> crate::infra::fs::NewEntryAccess<'static> {
+        use crate::infra::fs::NewEntryAccess;
+        match self {
+            Self::Speech | Self::EndgameTables => NewEntryAccess::Private,
+            Self::Lichess | Self::Engine | Self::Db | Self::PuzzleDb => {
+                NewEntryAccess::FolderDefault
+            }
+        }
+    }
+
     fn from_operations(
         operations: &[crate::infra::path_authority::PathOperation],
     ) -> Result<Self, Error> {
@@ -1013,7 +1025,13 @@ where
             expected_sha256,
         },
         path,
-        move |prefix| crate::infra::fs::OwnedStagingDir::create_in(&creation_parent, prefix),
+        move |prefix| {
+            crate::infra::fs::OwnedStagingDir::create_in(
+                &creation_parent,
+                prefix,
+                crate::infra::fs::NewEntryAccess::Private,
+            )
+        },
         cancellation,
         progress_updater,
         move |source, _pin, cancellation| {
@@ -1841,12 +1859,14 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                             resolved.atomic_create_download_cancellable_with_commit_gate(
                                 worker_cancellation,
                                 &commit_gate,
+                                op.new_entry_access(),
                                 write,
                             )
                         } else {
                             resolved.atomic_replace_download_cancellable_with_commit_gate(
                                 worker_cancellation,
                                 &commit_gate,
+                                op.new_entry_access(),
                                 write,
                             )
                         };
@@ -2351,14 +2371,16 @@ fn create_engine_archive_staging(
     resolved: &crate::infra::path_authority::ResolvedPath,
     cancellation: &CancellationToken,
 ) -> Result<crate::infra::fs::OwnedStagingDir, Error> {
-    resolved.create_archive_staging().map_err(|error| {
-        crate::infra::path_authority::probe_engine_root_failure(
-            authority,
-            destination,
-            error,
-            cancellation,
-        )
-    })
+    resolved
+        .create_archive_staging(OpClass::Engine.new_entry_access())
+        .map_err(|error| {
+            crate::infra::path_authority::probe_engine_root_failure(
+                authority,
+                destination,
+                error,
+                cancellation,
+            )
+        })
 }
 
 /// Downloads and atomically installs an engine archive into an authority-managed directory.
@@ -3070,7 +3092,7 @@ async fn install_speech_archive_core<R: tauri::Runtime>(
             expected_sha256: Some(&integrity.sha256),
         },
         &archive_target,
-        move |_prefix| staging_resolved.create_archive_staging(),
+        move |_prefix| staging_resolved.create_archive_staging(op.new_entry_access()),
         cancellation.clone(),
         |progress| {
             report_running_download_progress(
@@ -3265,7 +3287,11 @@ fn create_test_archive_staging(
             "archive staging parent changed concurrently".into(),
         ));
     }
-    crate::infra::fs::OwnedStagingDir::create_in(pin, prefix)
+    crate::infra::fs::OwnedStagingDir::create_in(
+        pin,
+        prefix,
+        crate::infra::fs::NewEntryAccess::Private,
+    )
 }
 
 #[cfg(test)]
@@ -5019,6 +5045,52 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0);
     }
 
+    #[test]
+    fn only_downloads_into_user_folders_get_the_folders_permissions() {
+        use crate::infra::fs::NewEntryAccess;
+        for (op, access) in [
+            (OpClass::Lichess, NewEntryAccess::FolderDefault),
+            (OpClass::Engine, NewEntryAccess::FolderDefault),
+            (OpClass::Db, NewEntryAccess::FolderDefault),
+            (OpClass::PuzzleDb, NewEntryAccess::FolderDefault),
+            (OpClass::EndgameTables, NewEntryAccess::Private),
+            (OpClass::Speech, NewEntryAccess::Private),
+        ] {
+            assert_eq!(op.new_entry_access(), access, "{op:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_installed_engine_gets_the_engine_folders_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _umask = crate::infra::test_hooks::UmaskGuard::set(0o022);
+        let (_directory, state, destination, path, _root) = root_failure_engine_fixture();
+        let (_, resolved) = resolve_engine_archive_destination(
+            &state,
+            &destination,
+            std::ffi::OsStr::new("installed"),
+        )
+        .unwrap();
+        let mut staging = create_engine_archive_staging(
+            &state.pgn_path_authority,
+            &destination,
+            &resolved,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        drop(
+            staging
+                .create_relative_regular(Path::new("engine"))
+                .unwrap(),
+        );
+        resolved.atomic_install_download_dir(&mut staging).unwrap();
+        let mode = |path: PathBuf| path.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(path.join("installed")), 0o755);
+        assert_eq!(mode(path.join("installed/engine")), 0o644);
+    }
+
     #[cfg(unix)]
     #[test]
     fn root_failure_engine_later_adoption_publication_and_registration() {
@@ -5037,7 +5109,9 @@ pub(crate) mod tests {
                 std::ffi::OsStr::new("installed"),
             )
             .unwrap();
-            let mut staging = resolved.create_archive_staging().unwrap();
+            let mut staging = resolved
+                .create_archive_staging(OpClass::Engine.new_entry_access())
+                .unwrap();
             let permissions = TestRootPermissionGuard::restrict(&path, mode);
             let adoption_error = root_failure_engine_error_preserves_original(&destination, || {
                 with_engine_root_probe(
@@ -7998,30 +8072,6 @@ pub(crate) mod tests {
     }
 
     #[cfg(unix)]
-    struct UmaskGuard(libc::mode_t);
-
-    #[cfg(unix)]
-    impl UmaskGuard {
-        fn zero() -> Self {
-            // SAFETY: this test holds `UMASK_TEST_LOCK` for the guard's whole lifetime.
-            Self(unsafe { libc::umask(0) })
-        }
-    }
-
-    #[cfg(unix)]
-    impl Drop for UmaskGuard {
-        fn drop(&mut self) {
-            // SAFETY: restoring the value returned by `umask` while the lock is still held.
-            unsafe {
-                libc::umask(self.0);
-            }
-        }
-    }
-
-    #[cfg(unix)]
-    static UMASK_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    #[cfg(unix)]
     fn assert_mode_700(path: &Path) {
         use std::os::unix::fs::PermissionsExt;
 
@@ -8036,8 +8086,7 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn archive_directory_creation_sites_are_private_with_zero_umask() {
-        let _lock = UMASK_TEST_LOCK.lock().unwrap();
-        let _umask = UmaskGuard::zero();
+        let _umask = crate::infra::test_hooks::UmaskGuard::set(0);
         let root = tempdir().unwrap();
 
         let zip_archive = root.path().join("archive.zip");
@@ -8127,8 +8176,7 @@ pub(crate) mod tests {
     fn installed_engine_archive_registration_makes_payload_executable() {
         use std::os::unix::fs::PermissionsExt;
 
-        let _lock = UMASK_TEST_LOCK.lock().unwrap();
-        let _umask = UmaskGuard::zero();
+        let _umask = crate::infra::test_hooks::UmaskGuard::set(0);
         let dir = tempdir().unwrap();
         let archive_path = dir.path().join("engine.zip");
         write_zip(&archive_path, &[("engine", b"#!/bin/sh\necho ok\n")]);
@@ -10246,7 +10294,12 @@ pub(crate) mod tests {
         std::fs::rename(&replacement, &root).unwrap();
         observer.assert_no_writes();
 
-        let staging = crate::infra::fs::OwnedStagingDir::create_in(&parent, ".archive").unwrap();
+        let staging = crate::infra::fs::OwnedStagingDir::create_in(
+            &parent,
+            ".archive",
+            crate::infra::fs::NewEntryAccess::Private,
+        )
+        .unwrap();
         let (_, leaf, _) = staging.binding();
         assert_eq!(staging.parent_identity().unwrap(), identity);
         assert_eq!(leaves(&moved), vec![leaf.to_str().unwrap()]);
@@ -13365,6 +13418,7 @@ pub(crate) mod tests {
             let result = resolved.atomic_create_download_cancellable_with_commit_gate(
                 &lease.token(),
                 &lease.commit_gate(),
+                OpClass::Db.new_entry_access(),
                 |file| file.write_all(b"downloaded database").map_err(Error::from),
             );
             if occupied {

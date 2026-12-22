@@ -3173,10 +3173,11 @@ mod tests {
             drop(same_key);
 
             // A distinct exclusive journal allocation remains admissible beside the unlinked claim.
-            let journal = crate::infra::inode_ownership::create_at(
+            let journal = crate::infra::inode_ownership::create_at_mode(
                 target.parent(),
                 OsStr::new("unrelated-journal"),
                 rustix::fs::OFlags::RDWR,
+                rustix::fs::Mode::from_raw_mode(0o600),
             )
             .unwrap();
             assert_ne!(opened_file_identity(&journal).unwrap(), identity);

@@ -1033,7 +1033,9 @@ fn windows_temporary_creation_descriptor_and_share_mask_are_restrictive() {
         body.contains("nt_create_windows_child(dir,name,WindowsChildRequest{")
             && body.contains("disposition:FILE_CREATE,")
             && body.contains("access:TEMP_ACCESS,")
-            && body.contains("security_descriptor:security_descriptor.as_ptr(),")
+            && body.contains(
+                "security_descriptor:security_descriptor.map_or(null(),PrivateSecurityDescriptor::as_ptr),"
+            )
             && body.contains("kind:WindowsChildKind::NonDirectory,")
             && body.contains("share_access:FILE_SHARE_PRIVATE_TEMP,"),
         "private temporary must delegate with its create, access, descriptor and share request"
@@ -1041,6 +1043,15 @@ fn windows_temporary_creation_descriptor_and_share_mask_are_restrictive() {
     assert!(
         !body.contains("FILE_SHARE_READ"),
         "private temporary must not permit read sharing"
+    );
+    let create = braced_body(source, "pub(super) fn create_temp(");
+    let create = compact(&normalise(&source[create], Literals::Keep));
+    assert!(
+        create.contains("letat_creation=(!inherits_first).then_some(&private);")
+            && create.contains(
+                "capture_security_descriptor(&file).and_then(|folder|{set_kernel_object_security(&file,&private.descriptor)?;Ok(folder)})"
+            ),
+        "a temporary created with the folder's DACL must turn private before it is handed out: {create}"
     );
     assert!(source.contains("const FILE_SHARE_PRIVATE_TEMP: u32 = FILE_SHARE_WRITE"));
     assert!(source.contains("const TEMP_ACCESS: u32 = DELETE"));
@@ -1262,7 +1273,7 @@ fn windows_pgn_export_adopts_an_existing_file_and_creates_only_a_missing_one() {
         "{body}"
     );
     assert!(
-        body.contains("crate::infra::fs::create_regular_at(&parent,&leaf)?"),
+        body.contains("crate::infra::fs::create_regular_at(&parent,&leaf,crate::infra::fs::NewEntryAccess::FolderDefault,)?"),
         "{body}"
     );
     assert!(

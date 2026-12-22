@@ -439,14 +439,19 @@ fn write_database(
         )));
     }
     let checksum = Sha256::digest(&payload);
-    let outcome = crate::infra::fs::atomic_replace_at(directory.descriptor(), leaf, |file| {
-        file.write_all(MAGIC)?;
-        file.write_all(&FORMAT_VERSION.to_le_bytes())?;
-        file.write_all(&(payload.len() as u64).to_le_bytes())?;
-        file.write_all(&checksum)?;
-        file.write_all(&payload)?;
-        Ok(())
-    })?;
+    let outcome = crate::infra::fs::atomic_replace_at(
+        directory.descriptor(),
+        leaf,
+        crate::infra::fs::NewEntryAccess::Private,
+        |file| {
+            file.write_all(MAGIC)?;
+            file.write_all(&FORMAT_VERSION.to_le_bytes())?;
+            file.write_all(&(payload.len() as u64).to_le_bytes())?;
+            file.write_all(&checksum)?;
+            file.write_all(&payload)?;
+            Ok(())
+        },
+    )?;
     if let crate::infra::fs::AtomicFileOutcome::CommittedDurabilityUncertain(error) = outcome {
         log::warn!(
             "stored position statistics {} were written, durability uncertain: {error}",

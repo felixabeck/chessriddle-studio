@@ -25,7 +25,8 @@ use crate::{
     infra::{
         blocking::{BLOCKING_GATEWAY, DATABASE_SCAN_BLOCKING_GATEWAY},
         fs::{
-            atomic_replace_at_with_precommit, open_regular_at, require_durable, RegularFileAccess,
+            atomic_replace_at_with_precommit, open_regular_at, require_durable, NewEntryAccess,
+            RegularFileAccess,
         },
         operations::{run_native_operation, OperationRegistry},
         path_authority::{DatabaseFileTarget, DatabaseHandle, PathOperation},
@@ -228,10 +229,15 @@ pub(crate) fn rebind_stamp_at(
     stamp.identity.length = new_target.length;
     stamp.identity.modified = new_target.modified;
     let updated = serde_json::to_vec(&stamp).map_err(std::io::Error::other)?;
-    let outcome = crate::infra::fs::atomic_replace_at(parent, &stamp_leaf, |file| {
-        file.write_all(&updated)?;
-        Ok(())
-    })?;
+    let outcome = crate::infra::fs::atomic_replace_at(
+        parent,
+        &stamp_leaf,
+        crate::infra::fs::NewEntryAccess::Private,
+        |file| {
+            file.write_all(&updated)?;
+            Ok(())
+        },
+    )?;
     require_durable(
         outcome,
         crate::error::DurabilityStage::WorkspaceSidecarReplacement,
@@ -350,6 +356,7 @@ fn write_stamp(
     let outcome = atomic_replace_at_with_precommit(
         target.parent(),
         &integrity_stamp_leaf(target.leaf()),
+        NewEntryAccess::LikeSibling(target.leaf()),
         || {
             cancellation_check(cancellation)?;
             if repository.database_identity_expected(target, identity.object, Some(cancellation))?

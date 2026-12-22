@@ -1253,8 +1253,11 @@ impl MaterializedFile {
         match cloned {
             Ok(()) => {}
             Err(error) if error == Errno::XDEV || error == Errno::NOTSUP => {
-                let (mut target, _) =
-                    crate::infra::fs::create_regular_at(&self.root.instance, &self.leaf)?;
+                let (mut target, _) = crate::infra::fs::create_regular_at(
+                    &self.root.instance,
+                    &self.leaf,
+                    crate::infra::fs::NewEntryAccess::Private,
+                )?;
                 #[cfg(test)]
                 if forced_failure == Some(EngineLaunchFailure::Copy) {
                     return Err(Error::Io(Box::new(std::io::Error::other(
@@ -1549,7 +1552,11 @@ pub(crate) fn initialize_engine_launch_root(
         }
     });
     let instance_name = OsString::from(id.clone());
-    crate::infra::fs::create_dir_at(root.directory.as_file(), &instance_name)?;
+    crate::infra::fs::create_dir_at(
+        root.directory.as_file(),
+        &instance_name,
+        crate::infra::fs::NewEntryAccess::Private,
+    )?;
     let instance =
         crate::infra::fs::open_directory_at(root.directory.as_file(), &instance_name, false)?;
     sweep_engine_launch_root(&root, &lock_name, &instance_name)?;

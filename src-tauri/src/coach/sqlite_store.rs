@@ -26,7 +26,7 @@ use crate::{
     error::Error,
     infra::{
         blocking::BLOCKING_GATEWAY,
-        fs::{create_regular_at, entry_identity_at},
+        fs::{create_regular_at, entry_identity_at, NewEntryAccess},
         path_authority::{
             ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir,
         },
@@ -688,8 +688,12 @@ pub(crate) fn create_fresh_database(
     file_name: &str,
     schema_sql: &str,
 ) -> Result<BoundConnection<Connection>, String> {
-    let (file, _) = create_regular_at(dir.descriptor(), OsStr::new(file_name))
-        .map_err(|error| format!("could not create database file: {error}"))?;
+    let (file, _) = create_regular_at(
+        dir.descriptor(),
+        OsStr::new(file_name),
+        NewEntryAccess::Private,
+    )
+    .map_err(|error| format!("could not create database file: {error}"))?;
     file.sync_all()
         .map_err(|error| format!("could not sync new database file: {error}"))?;
     drop(file);

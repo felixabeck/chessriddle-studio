@@ -7,7 +7,8 @@ use crate::infra::{
     fs::{
         atomic_create_at_identified, atomic_replace_at, create_regular_at, entry_identity_at,
         is_atomic_temp_name, open_regular_at, read_bounded_bytes, read_directory_entries_at,
-        remove_entry_at, require_durable, single_leaf, DirectoryEntryKind, RegularFileAccess,
+        remove_entry_at, require_durable, single_leaf, DirectoryEntryKind, NewEntryAccess,
+        RegularFileAccess,
     },
     path_authority::{
         self as authority, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir, SharedPathAuthority,
@@ -1514,13 +1515,17 @@ impl CollectionService {
         mut owner: impl FnMut((u64, u64)) -> Result<(), Error>,
     ) -> Result<(u64, u64), Error> {
         let mut db = self.repository.connection(target, Some(cancellation))?;
-        let installed =
-            atomic_create_at_identified(self.root.descriptor(), OsStr::new(leaf), |file| {
+        let installed = atomic_create_at_identified(
+            self.root.descriptor(),
+            OsStr::new(leaf),
+            NewEntryAccess::Private,
+            |file| {
                 db.transaction::<_, Error, _>(|db| {
                     super::export::stream_database_to_pgn(db, &mut *file, true, cancellation, None)
                 })?;
                 owner(authority::opened_file_identity(file)?)
-            })?;
+            },
+        )?;
         require_durable(
             installed.outcome,
             crate::error::DurabilityStage::NativeExport,
@@ -1687,6 +1692,7 @@ impl CollectionService {
             let installed = atomic_create_at_identified(
                 self.root.descriptor(),
                 OsStr::new(&archive_leaf),
+                NewEntryAccess::Private,
                 |file| {
                     intent.archive_identity = Some(authority::opened_file_identity(file)?);
                     self.update_intent(intent.clone(), cancellation)
@@ -1734,6 +1740,7 @@ impl CollectionService {
                     let installed = atomic_create_at_identified(
                         self.root.descriptor(),
                         OsStr::new(&source_archive),
+                        NewEntryAccess::Private,
                         |file| {
                             pgn::copy_range(&mut source, file, 0, size, cancellation)?;
                             intent.source_archive_identity =
@@ -2182,10 +2189,15 @@ impl CollectionService {
                 "collection registry exceeds its size limit".into(),
             ));
         }
-        let outcome = atomic_replace_at(self.root.descriptor(), OsStr::new(REGISTRY), |file| {
-            file.write_all(&bytes)?;
-            Ok(())
-        })?;
+        let outcome = atomic_replace_at(
+            self.root.descriptor(),
+            OsStr::new(REGISTRY),
+            NewEntryAccess::Private,
+            |file| {
+                file.write_all(&bytes)?;
+                Ok(())
+            },
+        )?;
         *guard = Ok(candidate);
         require_durable(outcome, crate::error::DurabilityStage::RegistryReplacement)
     }
@@ -2219,7 +2231,11 @@ impl CollectionService {
     ) -> Result<(), Error> {
         let leaf = format!("{}.db3", record.id);
         if self.target(record).is_err() {
-            let (file, _) = create_regular_at(self.root.descriptor(), OsStr::new(&leaf))?;
+            let (file, _) = create_regular_at(
+                self.root.descriptor(),
+                OsStr::new(&leaf),
+                NewEntryAccess::Private,
+            )?;
             file.sync_all()?;
             crate::infra::fs::sync_file(self.root.descriptor())?;
         }

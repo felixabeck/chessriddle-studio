@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     error::Error,
-    infra::fs::{atomic_replace_at, AtomicFileOutcome},
+    infra::fs::{atomic_replace_at, AtomicFileOutcome, NewEntryAccess},
 };
 
 use crate::error::DurabilityStage;
@@ -264,7 +264,7 @@ pub(crate) fn rebind_index_source_at(
         .map_err(Error::from)?;
     // Move `source_file` into the write closure and drop it before `atomic_replace_at` commits
     // the rename so classic-rename Windows filesystems do not reject the replace.
-    let outcome = atomic_replace_at(parent, leaf, move |dest| {
+    let outcome = atomic_replace_at(parent, leaf, NewEntryAccess::Private, move |dest| {
         write_header(dest, source_len_u64, entry_count_u64, chunk_count_u64)?;
         dest.write_all(&source_bytes)?;
         let _ = write_padding(dest, HEADER_SIZE + source_bytes.len())?;
@@ -446,6 +446,7 @@ impl SearchIndexChunk {
 pub(crate) fn write_entries_to_at<I>(
     parent: &File,
     leaf: &OsStr,
+    access: NewEntryAccess,
     source: IndexSource,
     entries: I,
     cancellation: &CancellationToken,
@@ -453,7 +454,7 @@ pub(crate) fn write_entries_to_at<I>(
 where
     I: IntoIterator<Item = Result<SearchGameEntry, Error>>,
 {
-    atomic_replace_at(parent, leaf, |file| {
+    atomic_replace_at(parent, leaf, access, |file| {
         let mut entries = entries.into_iter();
         write_chunked_archive_cancellable(file, source, &mut entries, cancellation)
     })
@@ -2340,6 +2341,7 @@ mod tests {
         let result = write_entries_to_at(
             &parent,
             OsStr::new("atomic.ecsi"),
+            crate::infra::fs::NewEntryAccess::Private,
             IndexSource::default(),
             rows,
             &CancellationToken::new(),
@@ -2489,6 +2491,7 @@ mod tests {
         let result = write_entries_to_at(
             &parent,
             leaf,
+            crate::infra::fs::NewEntryAccess::Private,
             IndexSource::default(),
             std::iter::empty(),
             &CancellationToken::new(),
@@ -3085,6 +3088,7 @@ mod tests {
         write_entries_to_at(
             parent,
             leaf,
+            crate::infra::fs::NewEntryAccess::Private,
             IndexSource::default(),
             vec![Ok(test_entry(2, vec![]))],
             token,

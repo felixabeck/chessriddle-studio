@@ -4948,3 +4948,45 @@ fn a_changed_install_without_confirmed_publication_keeps_its_record_in_a_move() 
         )]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_copied_folder_keeps_its_own_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    let target = root.path().join("target");
+    fs::create_dir_all(source.join("shared/inner")).unwrap();
+    fs::create_dir(&target).unwrap();
+    fs::write(source.join("shared/games.db3"), b"games").unwrap();
+    for (leaf, mode) in [
+        ("shared/inner", 0o700),
+        ("shared/games.db3", 0o640),
+        ("shared", 0o755),
+    ] {
+        fs::set_permissions(source.join(leaf), fs::Permissions::from_mode(mode)).unwrap();
+    }
+    copy_and_verify_tree_at(
+        &fs::File::open(&source).unwrap(),
+        &fs::File::open(&target).unwrap(),
+        OsStr::new("shared"),
+        None,
+        0,
+        &CancellationToken::new(),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    for (leaf, mode) in [
+        ("shared/inner", 0o700),
+        ("shared/games.db3", 0o640),
+        ("shared", 0o755),
+    ] {
+        let copied = fs::metadata(target.join(leaf))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(copied, mode, "{leaf}");
+    }
+}

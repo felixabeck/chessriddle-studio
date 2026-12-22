@@ -588,6 +588,7 @@ impl CollectionService {
         let installed = crate::infra::fs::atomic_create_at_identified_with_precommit(
             self.root.descriptor(),
             OsStr::new(&leaf),
+            crate::infra::fs::NewEntryAccess::Private,
             || {
                 if snapshot.current_revision()? != snapshot.revision {
                     return Err(Error::StaleGame);

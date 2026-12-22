@@ -733,6 +733,7 @@ mod verified_identity {
             let installed = crate::infra::fs::atomic_replace_at_identified(
                 self.directory.as_file(),
                 leaf,
+                crate::infra::fs::NewEntryAccess::Private,
                 write_fn,
             )?;
             Ok((installed.outcome, VerifiedIdentity(installed.identity)))
@@ -803,7 +804,11 @@ mod verified_identity {
             let leaf = self
                 .leaf()
                 .ok_or_else(|| Error::InvalidInput("database child has no retained leaf".into()))?;
-            let (file, observed) = crate::infra::fs::create_regular_at(parent, leaf)?;
+            let (file, observed) = crate::infra::fs::create_regular_at(
+                parent,
+                leaf,
+                crate::infra::fs::NewEntryAccess::FolderDefault,
+            )?;
             Ok((file, VerifiedIdentity(observed)))
         }
     }
@@ -945,7 +950,11 @@ pub(crate) struct AuthorizedDir {
 impl AuthorizedDir {
     pub(crate) fn ensure_child(&self, leaf: &OsStr) -> Result<Self, Error> {
         crate::infra::fs::single_leaf(leaf)?;
-        let directory = crate::infra::fs::ensure_directory_at(self.directory.as_file(), leaf)?;
+        let directory = crate::infra::fs::ensure_directory_at(
+            self.directory.as_file(),
+            leaf,
+            crate::infra::fs::NewEntryAccess::Private,
+        )?;
         let identity = opened_file_identity(&directory)?;
         Ok(Self {
             directory: VerifiedDir::new(directory, identity)?,
@@ -2902,7 +2911,11 @@ fn acquire_closed_parent(
     let _ = kind;
     let mut directory = crate::infra::fs::open_verified_directory(&path, (id.a, id.b))?.into_file();
     for name in missing.iter().rev() {
-        directory = crate::infra::fs::ensure_directory_at(&directory, name)?;
+        directory = crate::infra::fs::ensure_directory_at(
+            &directory,
+            name,
+            crate::infra::fs::NewEntryAccess::Private,
+        )?;
         path.push(name);
     }
     Ok((path, requested.to_path_buf(), directory))
@@ -3094,11 +3107,12 @@ fn open_default_child_dir(
     parent_path: &Path,
     leaf_name: &str,
     mode: DefaultDirOpenMode,
+    access: crate::infra::fs::NewEntryAccess,
 ) -> Result<Option<(fs::File, PathBuf)>, Error> {
     let leaf = OsStr::new(leaf_name);
     let requested = parent_path.join(leaf);
     let opened = match mode {
-        DefaultDirOpenMode::Create => crate::infra::fs::ensure_directory_at(parent, leaf)
+        DefaultDirOpenMode::Create => crate::infra::fs::ensure_directory_at(parent, leaf, access)
             .map_err(|error| default_root_refusal(&requested, error))?,
         DefaultDirOpenMode::OpenExisting { writable } => {
             match crate::infra::fs::open_directory_at(parent, leaf, writable) {
@@ -3127,6 +3141,7 @@ fn app_owned_default_dir(
         app_data_dir.as_path(),
         root.leaf(),
         mode,
+        crate::infra::fs::NewEntryAccess::Private,
     )?
     else {
         return Ok(None);
@@ -3159,8 +3174,12 @@ fn home_owned_default_dir(
     let studio_name = OsStr::new(home.studio_leaf());
     let studio_path = home.as_path().join(studio_name);
     let studio = if create {
-        crate::infra::fs::ensure_directory_at(&home.directory, studio_name)
-            .map_err(|error| default_root_refusal(&studio_path, error))?
+        crate::infra::fs::ensure_directory_at(
+            &home.directory,
+            studio_name,
+            crate::infra::fs::NewEntryAccess::FolderDefault,
+        )
+        .map_err(|error| default_root_refusal(&studio_path, error))?
     } else {
         match crate::infra::fs::open_directory_at(&home.directory, studio_name, false) {
             Ok(studio) => studio,
@@ -3179,7 +3198,13 @@ fn home_owned_default_dir(
     let studio_on_disk = on_disk_child_name(&home.directory, home.studio_leaf(), &studio)
         .map_err(|error| default_root_refusal(&studio_path, error))?;
     let studio_path = home.as_path().join(studio_on_disk);
-    let Some((opened, path)) = open_default_child_dir(&studio, &studio_path, kind.leaf(), mode)?
+    let Some((opened, path)) = open_default_child_dir(
+        &studio,
+        &studio_path,
+        kind.leaf(),
+        mode,
+        crate::infra::fs::NewEntryAccess::FolderDefault,
+    )?
     else {
         return Ok(None);
     };
