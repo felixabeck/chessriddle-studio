@@ -2909,39 +2909,45 @@ mod native_tests {
     }
 
     #[tokio::test]
-    async fn native_repair_reselection_retains_legacy_and_current_identity_conflicts() {
+    async fn native_repair_reselection_retains_legacy_conflicts_and_accepts_written_ids() {
         let matching = game(Some("123"), "e4 e5", "selected known identity");
         let conflicting = game(Some("123"), "d4 d5", "conflicting known identity");
-        for (case, selected_body, incoming_moves) in [
+        for (case, selected_body, incoming_moves, present) in [
             (
                 "new ID-less binding",
                 game(None, "e4 e5", "legacy annotation"),
                 "e4 e5",
+                false,
             ),
             (
-                "ambiguous explicit identity",
+                "written ID stored twice",
                 format!("{matching}{matching}"),
                 "e4 e5",
+                true,
             ),
             (
-                "conflicting explicit identity",
+                "written ID with other moves than the download",
                 conflicting.clone(),
                 "e4 e5",
+                true,
             ),
             (
-                "current identity conflicts with durable semantics",
+                "written ID with other moves than the evidence",
                 conflicting.clone(),
                 "d4 d5",
+                true,
             ),
             (
-                "mixed conflicting identity",
+                "written ID stored in two versions",
                 format!("{matching}{conflicting}"),
                 "e4 e5",
+                true,
             ),
             (
                 "distinct known identity",
                 game(Some("456"), "e4 e5", "distinct known game"),
                 "e4 e5",
+                false,
             ),
         ] {
             let mut fixture = Fixture::new();
@@ -2958,10 +2964,15 @@ mod native_tests {
                     CancellationToken::new(),
                 )
                 .await;
-            assert!(
-                matches!(result, Err(Error::Conflict(_))),
-                "{case} silently reused obsolete legacy identity"
-            );
+            // An ID written in the selected file needs no legacy evidence (d-20261222-10).
+            if present {
+                assert_eq!(result.unwrap().appended, 0, "{case}");
+            } else {
+                assert!(
+                    matches!(result, Err(Error::Conflict(_))),
+                    "{case} silently reused obsolete legacy identity"
+                );
+            }
             assert_eq!(
                 std::fs::read(fixture.path("source")).unwrap(),
                 game(None, "e4 e5", "legacy annotation").as_bytes(),
@@ -2982,6 +2993,10 @@ mod native_tests {
                 incoming_body.as_bytes(),
                 "{case}"
             );
+            if present {
+                assert_batch_complete(&fixture, id);
+                continue;
+            }
             let pending = fixture
                 .service
                 .record(id, &CancellationToken::new())
@@ -10615,8 +10630,8 @@ mod native_tests {
     }
 
     #[tokio::test]
-    async fn omitted_duplicate_does_not_hide_restored_legacy_identity_conflict() -> Result<(), Error>
-    {
+    async fn written_id_of_an_omitted_game_is_present_beside_a_restored_legacy_identity(
+    ) -> Result<(), Error> {
         let legacy_game = game(None, "e4 e5", "legacy");
         let (fixture, id) = account_fixture(&legacy_game);
         let first = fixture.create(
@@ -10642,10 +10657,9 @@ mod native_tests {
         std::fs::write(fixture.path("source"), &original)?;
         let body = game(Some("100"), "d4 d5", "conflicting");
         let input = fixture.create("incoming", &body, WorkspaceFileType::Other);
-        let result = append_fixture_batch(&fixture, id, input).await;
-        assert!(
-            matches!(result, Err(Error::Conflict(ref message)) if message == "game identities require reconciliation, the collection and downloaded batch have been preserved")
-        );
+        // The ID is written in the unindexable game, so the restored assignment is not needed.
+        assert_eq!(append_fixture_batch(&fixture, id, input).await?.appended, 0);
+        assert_batch_complete(&fixture, id);
         assert_eq!(std::fs::read(fixture.path("source"))?, original.as_bytes());
         assert_eq!(std::fs::read(fixture.path("incoming"))?, body.as_bytes());
         Ok(())
@@ -10758,7 +10772,7 @@ mod native_tests {
     }
 
     #[tokio::test]
-    async fn omitted_duplicate_id_does_not_hide_parsable_identity_conflict() {
+    async fn written_id_is_present_beside_an_omitted_duplicate() {
         let original = format!(
             "{}{}",
             game(Some("100"), "e4 e5", "valid"),
@@ -10767,10 +10781,13 @@ mod native_tests {
         let (fixture, id) = account_fixture(&original);
         let body = game(Some("100"), "d4 d5", "conflicting");
         let input = fixture.create("incoming", &body, WorkspaceFileType::Other);
-        assert!(matches!(
-            append_fixture_batch(&fixture, id, input).await,
-            Err(Error::Conflict(_))
-        ));
+        assert_eq!(
+            append_fixture_batch(&fixture, id, input)
+                .await
+                .unwrap()
+                .appended,
+            0
+        );
         assert_eq!(
             std::fs::read_to_string(fixture.path("source")).unwrap(),
             original

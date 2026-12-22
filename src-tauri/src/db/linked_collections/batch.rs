@@ -148,8 +148,22 @@ pub(super) fn conflict() -> Error {
     Error::Conflict("game identities require reconciliation, the collection and downloaded batch have been preserved".into())
 }
 
+/// One downloaded game in the temporary `Batch` table; `written` says that a stored game carries
+/// its ID.
+struct BatchGame {
+    id: Option<String>,
+    fingerprint: String,
+    clock_free: Option<String>,
+    clocked: bool,
+    written: bool,
+}
+
 /// Membership is derived again under the PGN edit owner. The temporary SQLite projection and
 /// range scanner retain at most one bounded game body, independent of collection byte size.
+///
+/// A downloaded game whose provider ID is written in a stored game is present, whatever the user
+/// changed in that copy: the edit stays and nothing is appended (d-20261222-10). Only a stored
+/// game without an ID of its own is matched by its content and by the identity evidence.
 ///
 /// A downloaded game already present replaces its stored copy in place when the stored copy has
 /// no clock comments, the download has them, and the two differ in nothing else (d-20261129-25).
@@ -179,16 +193,21 @@ fn append_absent(
     }
     let mut membership = legacy::open(service, record)?;
     let binding = legacy::binding(record)?;
-    membership.execute_batch("CREATE TEMP TABLE Source(Ordinal INTEGER PRIMARY KEY,ID TEXT,Fingerprint TEXT NOT NULL,Stamp TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,ClockFree TEXT,Clocked INTEGER NOT NULL); CREATE INDEX SourceID ON Source(ID); CREATE INDEX SourceFingerprint ON Source(Fingerprint); CREATE INDEX SourceLegacyFingerprint ON Source(LegacyFingerprint); CREATE INDEX SourceClockFree ON Source(ClockFree); CREATE TEMP TABLE Batch(Ordinal INTEGER PRIMARY KEY,ID TEXT,Fingerprint TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,ClockFree TEXT,Clocked INTEGER NOT NULL); CREATE INDEX BatchID ON Batch(ID); CREATE INDEX BatchFingerprint ON Batch(Fingerprint); CREATE INDEX BatchLegacyFingerprint ON Batch(LegacyFingerprint); CREATE TEMP TABLE Seen(ID TEXT PRIMARY KEY,Fingerprint TEXT NOT NULL);").map_err(batch_error)?;
+    membership.execute_batch("CREATE TEMP TABLE Source(Ordinal INTEGER PRIMARY KEY,ID TEXT,Fingerprint TEXT NOT NULL,Stamp TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,ClockFree TEXT,Clocked INTEGER NOT NULL); CREATE INDEX SourceID ON Source(ID); CREATE INDEX SourceFingerprint ON Source(Fingerprint); CREATE INDEX SourceLegacyFingerprint ON Source(LegacyFingerprint); CREATE INDEX SourceClockFree ON Source(ClockFree); CREATE TEMP TABLE Batch(Ordinal INTEGER PRIMARY KEY,ID TEXT,Fingerprint TEXT NOT NULL,LegacyFingerprint TEXT NOT NULL,ClockFree TEXT,Clocked INTEGER NOT NULL,Written INTEGER NOT NULL); CREATE INDEX BatchID ON Batch(ID); CREATE INDEX BatchFingerprint ON Batch(Fingerprint); CREATE INDEX BatchLegacyFingerprint ON Batch(LegacyFingerprint); CREATE TEMP TABLE Seen(ID TEXT PRIMARY KEY,Fingerprint TEXT NOT NULL);").map_err(batch_error)?;
     let transaction = membership.transaction().map_err(batch_error)?;
     if let Some(account) = account {
         transaction
-            .execute_batch("CREATE TEMP TABLE Omitted(ID TEXT PRIMARY KEY);")
+            .execute_batch("CREATE TEMP TABLE Written(ID TEXT PRIMARY KEY);")
             .map_err(batch_error)?;
         for (ordinal, range) in ranges.iter().enumerate() {
             cancellation_check(cancellation)?;
             let (bytes, game) = identity_range(source, *range, Some(account), cancellation)?;
             let id = readable_provider_game_id(&bytes, account)?;
+            if let Some(id) = &id {
+                transaction
+                    .execute("INSERT OR IGNORE INTO Written VALUES(?)", [id])
+                    .map_err(batch_error)?;
+            }
             // A stored game without players, date or start time (one the user saved here by hand)
             // cannot be compared with a download. Like an unreadable one it is passed over, so it
             // never blocks the account's downloads; its bytes stay as they are.
@@ -198,11 +217,6 @@ fn append_absent(
                     .map(|fingerprint| (game, fingerprint))
             });
             let Some((game, fingerprint)) = comparable else {
-                if let Some(id) = id {
-                    transaction
-                        .execute("INSERT OR IGNORE INTO Omitted VALUES(?)", [id])
-                        .map_err(batch_error)?;
-                }
                 continue;
             };
             let (clock_free, clocked) = clock_columns(&bytes);
@@ -231,23 +245,31 @@ fn append_absent(
                 continue;
             };
             let id = provider_game_id(&bytes, account)?;
-            // An ID carried only by omitted source games is already present. Check after
-            // restoration so a parsable occurrence restored from Evidence keeps its identity check.
-            let present_only_in_omitted_source: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM Omitted WHERE ID=?1) AND NOT EXISTS(SELECT 1 FROM Source WHERE ID=?1)", [&id], |row| row.get(0)).map_err(batch_error)?;
-            if present_only_in_omitted_source {
-                continue;
-            }
+            let written: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM Written WHERE ID=?1)",
+                    [&id],
+                    |row| row.get(0),
+                )
+                .map_err(batch_error)?;
+            let fingerprint = match linked_semantic_fingerprint(&game, account) {
+                Ok(fingerprint) => fingerprint,
+                // Present by its ID; without a fingerprint it has no clocks to hand over either.
+                Err(_) if written => continue,
+                Err(error) => return Err(error),
+            };
             let (clock_free, clocked) = clock_columns(&bytes);
             transaction
                 .execute(
-                    "INSERT INTO Batch VALUES(?,?,?,?,?,?)",
+                    "INSERT INTO Batch VALUES(?,?,?,?,?,?,?)",
                     rusqlite::params![
                         ordinal as i64,
                         id,
-                        linked_semantic_fingerprint(&game, account)?,
+                        fingerprint,
                         legacy_semantic_fingerprint(&game, account),
                         clock_free,
-                        clocked
+                        clocked,
+                        written
                     ],
                 )
                 .map_err(batch_error)?;
@@ -264,10 +286,11 @@ fn append_absent(
                 skipped
             );
         }
-        // A legacy occurrence cannot be assigned between distinct known IDs, and conflicting
-        // evidence for one known ID is never resolved by arrival order or timestamp.
+        // One download never holds two contents under one ID. A legacy occurrence cannot be
+        // assigned between distinct known IDs, and conflicting evidence for a known ID that no
+        // stored game carries is never resolved by arrival order or timestamp.
         legacy::check_affected_evidence(&transaction, account)?;
-        let ambiguous: i64 = transaction.query_row("SELECT (SELECT count(*) FROM (SELECT ID FROM Batch WHERE ID IS NOT NULL GROUP BY ID HAVING count(DISTINCT Fingerprint)>1)) + (SELECT count(*) FROM (SELECT ID FROM Source WHERE ID IS NOT NULL GROUP BY ID HAVING count(DISTINCT Fingerprint)>1)) + (SELECT count(*) FROM (SELECT Fingerprint FROM Source WHERE ID IS NULL AND EXISTS (SELECT 1 FROM Batch WHERE Batch.Fingerprint=Source.Fingerprint) GROUP BY Fingerprint HAVING count(*)>1)) + (SELECT count(*) FROM (SELECT Batch.Fingerprint FROM Batch JOIN Source ON Batch.Fingerprint=Source.Fingerprint WHERE Source.ID IS NULL GROUP BY Batch.Fingerprint HAVING count(DISTINCT Batch.ID)>1)) + (SELECT count(*) FROM Batch WHERE ID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM Source WHERE Source.ID=Batch.ID) AND EXISTS (SELECT 1 FROM Source WHERE Source.Fingerprint=Batch.Fingerprint AND Source.ID IS NULL) AND EXISTS (SELECT 1 FROM Source WHERE Source.Fingerprint=Batch.Fingerprint AND Source.ID IS NOT NULL))", [], |row| row.get(0)).map_err(batch_error)?;
+        let ambiguous: i64 = transaction.query_row("SELECT (SELECT count(*) FROM (SELECT ID FROM Batch WHERE ID IS NOT NULL GROUP BY ID HAVING count(DISTINCT Fingerprint)>1)) + (SELECT count(*) FROM (SELECT Fingerprint FROM Source WHERE ID IS NULL AND EXISTS (SELECT 1 FROM Batch WHERE Batch.Fingerprint=Source.Fingerprint AND Batch.ID IS NOT NULL AND Batch.Written=0) GROUP BY Fingerprint HAVING count(*)>1)) + (SELECT count(*) FROM (SELECT Batch.Fingerprint FROM Batch JOIN Source ON Batch.Fingerprint=Source.Fingerprint WHERE Source.ID IS NULL AND Batch.Written=0 GROUP BY Batch.Fingerprint HAVING count(DISTINCT Batch.ID)>1)) + (SELECT count(*) FROM Batch WHERE ID IS NOT NULL AND Written=0 AND NOT EXISTS (SELECT 1 FROM Source WHERE Source.ID=Batch.ID) AND EXISTS (SELECT 1 FROM Source WHERE Source.Fingerprint=Batch.Fingerprint AND Source.ID IS NULL) AND EXISTS (SELECT 1 FROM Source WHERE Source.Fingerprint=Batch.Fingerprint AND Source.ID IS NOT NULL))", [], |row| row.get(0)).map_err(batch_error)?;
         if ambiguous != 0 {
             return Err(conflict());
         }
@@ -279,18 +302,36 @@ fn append_absent(
         cancellation_check(cancellation)?;
         let mut absent = true;
         if account.is_some() {
-            let identity: Option<(Option<String>, String, Option<String>, bool)> = transaction
+            let game = transaction
                 .query_row(
-                    "SELECT ID,Fingerprint,ClockFree,Clocked FROM Batch WHERE Ordinal=?",
+                    "SELECT ID,Fingerprint,ClockFree,Clocked,Written FROM Batch WHERE Ordinal=?",
                     [ordinal as i64],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    |row| {
+                        Ok(BatchGame {
+                            id: row.get(0)?,
+                            fingerprint: row.get(1)?,
+                            clock_free: row.get(2)?,
+                            clocked: row.get(3)?,
+                            written: row.get(4)?,
+                        })
+                    },
                 )
                 .optional()
                 .map_err(batch_error)?;
-            let Some((id, fingerprint, clock_free, clocked)) = identity else {
+            let Some(BatchGame {
+                id,
+                fingerprint,
+                clock_free,
+                clocked,
+                written,
+            }) = game
+            else {
                 continue;
             };
-            if let Some(id) = &id {
+            if written {
+                absent = false;
+            } else if let Some(id) = &id {
+                // Only an ID restored from the evidence can be in Source here.
                 let conflicts: i64 = transaction
                     .query_row(
                         "SELECT count(*) FROM Source WHERE ID=? AND Fingerprint!=?",
@@ -321,7 +362,7 @@ fn append_absent(
                     .map_err(batch_error)?;
             } else {
                 let (present, incoming): (i64,i64) = transaction.query_row("SELECT (SELECT count(*) FROM Source WHERE Fingerprint=?),(SELECT count(*) FROM Batch WHERE Fingerprint=?)", rusqlite::params![fingerprint,fingerprint], |row| Ok((row.get(0)?,row.get(1)?))).map_err(batch_error)?;
-                if present > 1 || incoming > 1 {
+                if incoming > 1 {
                     return Err(conflict());
                 }
                 absent = present == 0;
@@ -994,16 +1035,70 @@ mod tests {
     }
 
     #[test]
-    fn conflicting_known_id_and_incomplete_download_refuse_append() {
+    fn two_contents_under_one_id_and_incomplete_download_refuse_append() {
         let source = game(Some("123"), "e4 e5", "first");
-        assert!(matches!(
-            append_fixture(&source, &game(Some("123"), "d4 d5", "changed")).0,
-            Err(Error::Conflict(_))
-        ));
+        for id in ["123", "456"] {
+            let batch = format!(
+                "{}{}",
+                game(Some(id), "e4 e5", "one"),
+                game(Some(id), "d4 d5", "two")
+            );
+            assert!(
+                matches!(append_fixture(&source, &batch).0, Err(Error::Conflict(_))),
+                "one download with two contents under ID {id} was accepted"
+            );
+        }
         assert!(matches!(
             append_fixture(&source, &without_start_time(Some("456"), "new")).0,
             Err(Error::Conflict(_))
         ));
+    }
+
+    #[test]
+    fn edited_stored_game_with_a_written_id_is_present_and_never_blocks_new_games() {
+        let download = game(Some("123"), "e4 e5", "download");
+        let new = game(Some("456"), "d4 d5", "new");
+        let batch = format!("{download}{new}");
+        let extended = game(Some("123"), "e4 e5 2. Nf3", "one move further");
+        let renamed = download.replace("\"Player\"", "\"Renamed\"");
+        for source in [
+            extended.clone(),
+            renamed.clone(),
+            download.replace("2026.10.01", "2026.10.02"),
+            // Two stored versions of the same game, one of them edited.
+            format!("{download}{extended}"),
+            format!("{extended}{renamed}"),
+            // Games without an ID beside it, which the download would match by its content.
+            format!(
+                "{extended}{}{}",
+                game(None, "e4 e5", "one"),
+                game(None, "e4 e5", "two")
+            ),
+        ] {
+            let (result, bytes) = append_fixture(&source, &batch);
+            assert_eq!(result.unwrap(), 1, "{source}");
+            let combined = String::from_utf8(bytes).unwrap();
+            assert!(combined.starts_with(&source), "the stored bytes changed");
+            assert_eq!(combined[source.len()..].trim(), new.trim());
+        }
+        // A download that names no start time cannot be compared, and need not be.
+        let incomplete = format!("{}{new}", without_start_time(Some("123"), "download"));
+        assert_eq!(append_fixture(&extended, &incomplete).0.unwrap(), 1);
+    }
+
+    #[test]
+    fn download_without_an_id_is_present_however_often_it_is_stored() {
+        // A game extended by a move is stored again by the next download; once the move is taken
+        // back, both stored copies match.
+        let stored = game(None, "e4 e5", "stored");
+        let source = format!("{stored}{stored}");
+        let new = game(None, "d4 d5", "new");
+        let batch = format!("{}{new}", game(None, "e4 e5", "download"));
+        let (result, bytes) = append_fixture(&source, &batch);
+        assert_eq!(result.unwrap(), 1);
+        let combined = String::from_utf8(bytes).unwrap();
+        assert!(combined.starts_with(&source));
+        assert_eq!(combined[source.len()..].trim(), new.trim());
     }
 
     fn without_start_time(id: Option<&str>, comment: &str) -> String {

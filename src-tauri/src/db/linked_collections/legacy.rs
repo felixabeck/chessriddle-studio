@@ -76,12 +76,13 @@ pub(super) fn revalidate_source(
     Ok(())
 }
 
-/// Invalid evidence only blocks incoming identities it affects after Batch suppression.
+/// Invalid evidence only blocks incoming identities it affects. A game whose ID is written in a
+/// stored game needs no evidence.
 pub(super) fn check_affected_evidence(
     db: &rusqlite::Transaction<'_>,
     account: &AccountIdentity,
 ) -> Result<(), Error> {
-    let affected: i64 = db.query_row("SELECT count(*) FROM Evidence e JOIN Batch b ON (b.ID=e.ID OR b.Fingerprint=e.Fingerprint OR b.LegacyFingerprint=e.Fingerprint OR EXISTS(SELECT 1 FROM FingerprintAliases a WHERE a.Provider=e.Provider AND a.Account=e.Account AND a.LegacyFingerprint=e.Fingerprint AND a.Fingerprint=b.Fingerprint)) WHERE e.Provider=? AND e.Account=? AND NOT EXISTS(SELECT 1 FROM Valid v WHERE v.ID=e.ID)", rusqlite::params![account.provider, account.account], |row| row.get(0)).map_err(batch::batch_error)?;
+    let affected: i64 = db.query_row("SELECT count(*) FROM Evidence e JOIN Batch b ON (b.ID=e.ID OR b.Fingerprint=e.Fingerprint OR b.LegacyFingerprint=e.Fingerprint OR EXISTS(SELECT 1 FROM FingerprintAliases a WHERE a.Provider=e.Provider AND a.Account=e.Account AND a.LegacyFingerprint=e.Fingerprint AND a.Fingerprint=b.Fingerprint)) WHERE b.Written=0 AND e.Provider=? AND e.Account=? AND NOT EXISTS(SELECT 1 FROM Valid v WHERE v.ID=e.ID)", rusqlite::params![account.provider, account.account], |row| row.get(0)).map_err(batch::batch_error)?;
     if affected != 0 {
         return Err(batch::conflict());
     }
