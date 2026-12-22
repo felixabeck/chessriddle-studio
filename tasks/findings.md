@@ -36132,3 +36132,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** install a catalog engine, delete its readme or edit a bundled config file, then move the Engines folder: everything is copied, then "Moving files failed", on every attempt and without naming the file. The migration from the legacy folder repeats this on every start. Databases are affected only for a file deleted in a subfolder since the last listing.
 * **Fix direction:** compare with the source state. For an install that already differed, drop only its install record, as the collector does. For a missing registered file, keep the identity, rewrite the path and mark it unavailable. A difference that appears only after the copy must stay an error; the engine move test pins that.
 * **Proof:** in the engine move test, delete one inventory file before the move, once per mode: the move succeeds, the engine still resolves, the install record is gone. Fails today.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Moving databases to another drive deletes the originals before the new folder itself is flushed
+
+* **ID:** f-20261222-18 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:1060` (`copy_and_verify_file_at`), `:2757` (copy loop), `:2860` (commit, then cleanup)
+* **Defect:** each copied top-level file is flushed, but not the folder that holds its name. The originals are then deleted durably. The rename path flushes both folders.
+* **Failure scenario:** move the Puzzles folder to an NTFS drive on Linux and pull the drive right after success: with the `ntfs3` driver the new names may not be on disk yet while the originals are gone. Very rare; read from the driver source, not reproduced. ext4, exFAT and FAT are not expected to lose the file.
+* **Fix direction:** one `target_dir.sync_all()` after the copy loop and the sidecar rebind, before the commit, with a failure treated as a transfer failure.
+* **Proof:** inject a failure at that sync in copy mode: `TransferFailedRolledBack` with the originals still present. No such sync exists today.
