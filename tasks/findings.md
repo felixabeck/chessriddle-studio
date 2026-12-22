@@ -36568,3 +36568,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** one shared visitor, "listed entries or all", for `scan_position_stats` and `search_position_blocking`. Keep the full pass for partial queries, queries without a position and uncovered depths. The progress total is the visited count. Do not merge the per-game bodies by force. Measure before and after.
 * **Proof:** `PROCESS_ENTRY_CALLS` equals the listed games; all games today. Controls: same openings and samples as with `FULL_SCAN_ONLY`; a partial query still visits every game.
 * **Prior art:** f-20261208-05 and d-20261208-07 cover only the statistics scan. Nothing to supersede.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The game report's novelty search reads the whole reference database once per move and goes on after it has the answer
+
+* **ID:** f-20261222-45 · **Status:** open · **Area:** db-search · **Root:** search-skips-signature-list · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/chess.rs:1788-1822`, called at `:1686`; `src-tauri/src/db/search.rs:2636-2745` (`is_position_in_db_cancellable`); `src-tauri/src/db/encoding.rs:282-288`
+* **Defect:** one full pass per mainline position up to the first absent one. A pass does not stop when the position is found, checks every game's move stream again although opening the index did that, and ignores the signature list.
+* **Failure scenario:** a report with novelty marking and a reference database of a million games or more: after the engine work it runs one pass per move up to the novelty, holds a search permit and shows no progress. The cost was not measured.
+* **Root evidence:** `search_position_blocking` and `is_position_in_db_cancellable` both iterate the whole index without calling `signature_visits`.
+* **Fix direction:** visit the listed entries through the shared visitor, and stop as soon as one non-copy or a second copy is found; the stop helps the early positions, whose lists are too long. The stop must be its own outcome, not a cancellation. Drop the repeated stream check.
+* **Proof:** count visited entries for a position present in many games: all today, an upper bound far below that afterwards. Controls: absent position; only the excluded copy (absent); two copies (present); cancellation still returns `Cancellation`.
+* **Prior art:** d-20261122-09 kept one scan per move because the cost was unmeasured; this keeps one lookup per move. d-20260904-02, d-20261123-03 and d-20261009-20 stay valid.
