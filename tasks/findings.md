@@ -36536,3 +36536,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** keep the list of (workspace key, native revision) of the unfiltered index with the result and compare it on return; comparing by reference always differs, because the index builds new objects. Add the content revision of both databases to the identity and fill the same fields in `quickPreparation.ts`. Show the old result until the new one is ready. Decide knowingly whether the preparation id stays, since a new id drops the folded view of open repertoire tabs.
 * **Proof:** finish a run, unmount, return the file with a new revision and the gap answered, remount: the gap is gone. Control: `PlayerPreparation.test.tsx:1367` (no change, no new fetch) stays green, also with a partial file and a paused chapter.
 * **Prior art:** plan 2026-11-24-opponent-preparation reuses a result with the same identity and does not discuss edited inputs. f-20261112-39 and f-20261114-22 fixed the same class elsewhere.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Lichess and Masters statistics appear only after up to 15 games have been downloaded one after another
+
+* **ID:** f-20261222-43 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/panels/database/useOnlineExplorer.ts:23-44`; `src/utils/lichess/api.tsx:206-233`, `:405`; `src/utils/collectSequential.ts:15`; `src/components/panels/database/useExplorerColumns.ts:280-299`, `:376`; `src/components/panels/database/ExplorerBody.tsx:244`
+* **Defect:** the statistics arrive with the first answer but are published only when all listed games are loaded and parsed. The games are loaded even when the games section is folded or shows another source.
+* **Failure scenario:** signed in, Masters as a source, step to a position not seen before: the move table keeps loading until the games are there (Masters up to 15, Lichess up to 8). The length of the delay was not measured. Leaving the position stops the chain after the current game.
+* **Fix direction:** two requests: statistics with the game references publish at once; the games follow as their own request, only for the source whose games are on screen, with their own loading and failure state. Keep the order of d-20261108-21 and the failure notice of f-20261007-10.
+* **Proof:** the explorer answer resolves while `getLichessGame` stays pending: openings are filled. A folded games section calls `getLichessGame` zero times. Control: with the section open the games arrive in the present order and a failed game is named.
