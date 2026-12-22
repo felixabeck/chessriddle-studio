@@ -22310,3 +22310,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the behaviour Felix ordered on 2026-12-22. Reversal path: restore the former ceilings once a smaller production build fits them.
 * **Decided by:** Claude Code (Opus 5.6), build automatic-reports, full auto (2026-12-22) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"6caf1e4afb8cc88d15837f27945217994c393f0156fbb3761459d997b654d03d","input_sha256":"2301581decf1440e08bfd4a4930d8db16249dd14f9dedaf2cb3962c10da38f4d","kind":"mutation-receipt","operation":"9564c8aaa0414dcaf2a1efb87a1764ad79cdd989688cd8e874c9619e1378d8c7","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-08"],"target":"decisions-ledger","v":1} -->
+
+### d-20261222-09 — Which bundle ceilings does the list of all games with a transposed position ship with?
+
+* **Question:** The list at the transposition marker and its texts in 20 languages take largest lazy and total over the ceilings of `d-20261222-08`. Which ceilings do they ship with?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Largest lazy 812,000 B and total 5,250,000 B; Entry stays at 767,000 B. Base `1a712e03e`, as `d-20261222-08` recorded it: 766,468 B Entry, 810,067 B largest lazy (`src/routes/index.lazy.tsx`), 5,242,135 B total; candidate: 766,927 B Entry, 811,225 B largest lazy (`src/routes/index.lazy.tsx`), 5,247,270 B total (gzip, `pnpm build-vite`, production `buildBundleReport`). Deltas: +459 B Entry, +1,158 B largest lazy, +5,135 B total. No library was added; 6 new strings in each of the 20 catalogues.
+* **Rejected:** Raising Entry as well (the list's rule was moved out of the start-up code instead); leaving the texts untranslated (`docs/localization.md`); loading the menu on demand (it would save about 1 kB of one route's code and add a wait at the first click).
+* **Reason:** The growth is the list Felix ordered on 2026-12-22. Reversal path: restore the former ceilings once a smaller production build fits them.
+* **Decided by:** Claude Code (Opus 5.6), transposition games list, full auto (2026-12-22) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"abdae8b5454070561b428074ed3cd68abf1bf885a6ff54e87b83734d1dc762d9","input_sha256":"74bf6164c72aacd96dbbb316da210c19ed9af5ecaf510573acb7a9c13fa1e156","kind":"mutation-receipt","operation":"43f1350b15cc441c923792a84be94df9ac32e404468600b08deb07f773d1f858","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-09"],"target":"decisions-ledger","v":1} -->
