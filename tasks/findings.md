@@ -37028,3 +37028,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** move only, by job: `accounts.rs`, `migration.rs`, `edits.rs`, `reads.rs`, `index_rows.rs`, `provider_identity.rs`, with the registry core, `source_storage_key` and `internal_file` in the parent. `recent_game_id`, `qualify_games`, `linked_metadata` and `read_snapshot` need `pub(in crate::db)` plus a re-export. The three scan rows and `source_for` must follow and fail loudly; coverage lists and globs need no change. After f-20261222-05, which changes this file.
 * **Proof:** same tests, a sorted-line comparison shows only visibility, module headers and imports, bindings unchanged; renaming one moved scan function turns the scan red.
 * **Prior art:** same kind as f-20261111-84 and f-20261219-13. f-20261119-18 and f-20261219-12 were rejected as pure moves; those files had about 1,600 lines.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A speech helper test fails on a slow macOS runner because its fake child has only 300 to 400 ms of real time
+
+* **ID:** f-20261222-73 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, CI wait after pushing 94bc3492a
+* **CI run:** 50980057648 (head 94bc3492a, job `rust-macos-test` 157385736409)
+* **Where:** `src-tauri/src/speech/helper.rs:879-887` (test `deadlines()`), `:1261` (failed assertion)
+* **Failure scenario:** `speech::helper::tests::a_cancelled_recognition_ends_its_child_and_the_next_one_runs_in_a_new_child` panicked at line 1261 with `called Result::unwrap() on an Err value: TimedOut`: the second recognition, answered by the `Good` fake, missed a deadline. 6197 other tests passed and the suite took 1156.72 s. The push (1844dfaa3..94bc3492a) changed only `tasks/findings.md` and `docs/context/PRODUCT-DECISIONS.md`, so no code change caused it. `Test` turns red and `ci:remote:check` refuses pushes until a later run is green.
+* **Defect:** the test deadlines are real time: 300 ms for a load, 400 ms for a recognition. The fake child is a thread, and a loaded runner can leave it unscheduled for longer. The error does not say whether the load or the recognition timed out. Likely cause, inferred from the code and the log, not reproduced.
+* **Fix direction:** give the tests that expect a `Good` child to answer generous deadlines, and keep short ones only where a timeout is the expected result (`a_missed_deadline_times_out_and_the_child_is_replaced`, the silent greeting). `supervisor_with` already takes deadlines per test. Check the sibling tests that share `deadlines()`. Production deadlines stay unchanged.
+* **Proof:** delay the `Good` fake's answer by more than 400 ms: the test is red with today's deadlines and green with the new ones; the missed-deadline test still gets `TimedOut`. Then `rust-macos-test` green.
+* **Prior art:** "The over-cap revocation loopback test times out at its 3 s wall clock on the macOS runner" is the same kind of failure in another test.
