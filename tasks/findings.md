@@ -35951,7 +35951,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Stored folders, databases and engines are refused when Linux gives a disk another device number after a restart
 
-* **ID:** f-20261222-05 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-05 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/mod.rs:3548` (`identity`), `:6698` (`refresh_entry`), `:5904` (`resolve`), `:4221` (`acquire_stored_target`); also stored in `src-tauri/src/infra/path_authority/catalog_install.rs`, `src-tauri/src/infra/path_authority/folder_switch.rs` and `src-tauri/src/db/linked_collections.rs`
@@ -35961,6 +35961,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** keep `st_dev` for comparisons within one run and add a durable volume identity for later runs. `f_fsid` is durable on ext4 and btrfs but is computed from the device number on XFS, F2FS, FAT and exFAT, so those need another rule. A btrfs subvolume root always has inode 256, so path plus inode is too weak on its own.
 * **Open question:** which evidence is enough to accept a stored entry whose device number changed, without accepting a replaced folder? This is a security decision and needs an entry in `tasks/decisions.md`.
 * **Proof:** persist a root, a PGN and an engine, change only the stored device values, reopen; expect all to resolve. Controls: a changed inode or volume identity is still refused.
+* **Handled (2026-12-22):** Claude Code (Opus 5.6), drain session, commit 68d168add. The device half of every identity is now a number that stands for the volume (`infra/volume_numbers`), so all stores are covered without a format change. Evidence: canonical path, inode and volume identity (by-uuid name; btrfs filesystem UUID plus subvolume), decided in d-20261222-17.
+* **Proof:** a Library folder, an engine folder, a PGN, a database and an engine resolve after only the stored device values changed; another volume with the same paths and inodes, a replaced file and a replaced folder are refused. Two btrfs and two ext4 images mounted in swapped order: 8 of 8 entries refused before, 8 of 8 resolved after.
+* **Limits:** entries whose number had already changed before this version have to be chosen once more. A btrfs subvolume that is not mounted itself, network mounts and macOS keep the raw number. FAT and exFAT also change inode numbers: f-20261222-80.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"0da42a2d4d03122ec334f4a1b10dc1fd6cc7cf17125d0e34b5db4dcf828022fb","header_sha256":"c243363c46f07a280fc6af21bc0719fb14af37316d9c8ef4f22948d0b8d05e83","header_status":"handled","input_sha256":"48698910ac30e673e671a9a716b1451b6ce2bff8b2d117e0f1fe1e500837ec3b","kind":"mutation-receipt","operation":"14c0ac893d773d37ed45f523a291a94238777566b35f500b42943bd81db6bc23","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-05"],"target":"f-20261222-05","v":1} -->
 
 ---
 
