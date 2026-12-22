@@ -530,8 +530,66 @@ mod pass;
 pub(crate) use pass::CleanupReport;
 pub(crate) use pass::{clean_database, CleanupMode};
 
-/// One record of a game for the rule: its main line and date, and the two sides. Records are
-/// compared only with records of the same start position, whose move bytes mean the same moves.
+/// Which game of Lichess or Chess.com a record says it is: the provider's game id, and for
+/// Chess.com, whose games are stored without their link, also the start time.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ProviderGame {
+    pub lichess: Option<String>,
+    pub chess_com: Option<String>,
+    pub chess_com_start: Option<chrono::NaiveTime>,
+}
+
+impl ProviderGame {
+    /// Reads the game id from a site that is a game's address. The start time counts only beside
+    /// Chess.com's own site name: other sources fill it with a round or upload time.
+    pub(super) fn of(site: Option<&str>, time: Option<&str>) -> Self {
+        let mut named = Self::default();
+        if site == Some("Chess.com") {
+            named.chess_com_start =
+                time.and_then(|time| chrono::NaiveTime::parse_from_str(time, "%H:%M:%S").ok());
+        } else if let Some((provider, id)) = site.and_then(super::linked_collections::game_at_url) {
+            named.set_id(provider, id);
+        }
+        named
+    }
+
+    /// Stores a provider's game id; providers are spelled as in `AccountIdentity::provider`.
+    pub(super) fn set_id(&mut self, provider: &str, id: String) {
+        match provider {
+            "lichess" => self.lichess = Some(id),
+            "chesscom" => self.chess_com = Some(id),
+            _ => {}
+        }
+    }
+
+    /// Whether the two are different games of one provider: their ids differ, or, without two
+    /// Chess.com ids to compare, their Chess.com start times do.
+    pub(super) fn conflicts(&self, other: &Self) -> bool {
+        fn differ<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> Option<bool> {
+            Some(a.as_ref()? != b.as_ref()?)
+        }
+        differ(&self.lichess, &other.lichess) == Some(true)
+            || differ(&self.chess_com, &other.chess_com)
+                .or_else(|| differ(&self.chess_com_start, &other.chess_com_start))
+                == Some(true)
+    }
+
+    /// Takes over what another record of the same game knows.
+    pub(super) fn learn(&mut self, other: &Self) {
+        fn fill<T: Clone>(own: &mut Option<T>, other: &Option<T>) {
+            if own.is_none() {
+                own.clone_from(other);
+            }
+        }
+        fill(&mut self.lichess, &other.lichess);
+        fill(&mut self.chess_com, &other.chess_com);
+        fill(&mut self.chess_com_start, &other.chess_com_start);
+    }
+}
+
+/// One record of a game for the rule: its main line and date, the two sides and the
+/// provider's game it names. Records are compared only with records of the same start position,
+/// whose move bytes mean the same moves.
 pub(super) struct Copy<'a> {
     pub mainline: &'a [u8],
     /// The whole stored move stream, comments and variations included.
@@ -541,6 +599,7 @@ pub(super) struct Copy<'a> {
     pub date_text: Option<&'a str>,
     pub white: SidePlayer<'a>,
     pub black: SidePlayer<'a>,
+    pub provider_game: ProviderGame,
 }
 
 /// Two FIDE ids that name different players.
@@ -551,8 +610,11 @@ fn ids_conflict(a: &SidePlayer<'_>, b: &SidePlayer<'_>) -> bool {
 /// Whether two records are copies of one game. Besides the website's rule, two identical
 /// records — same player rows, same stored moves, same date, no different FIDE ids — are copies
 /// whatever their length: the f-20261115-07 guarantee for bare-movetext games without players or
-/// dates.
+/// dates. Two different games of a provider are never copies, however alike they are.
 pub(super) fn are_copies(a: &Copy<'_>, b: &Copy<'_>) -> bool {
+    if a.provider_game.conflicts(&b.provider_game) {
+        return false;
+    }
     if a.white.player == b.white.player
         && a.black.player == b.black.player
         && a.stored == b.stored
@@ -617,26 +679,39 @@ const PAIR_CHECK_INTERVAL: usize = 4096;
 
 /// Splits records that share their moves or players into groups of one real game (indices into
 /// `copies`, each group in input order). Two records are in one group when a chain of pairwise
-/// copies connects them, as the website's union-find does.
+/// copies connects them, as the website's union-find does. A chain never joins two different
+/// games of a provider: a record that names none goes to the first group it is compared with.
 ///
 /// "Remove Duplicates" can bring every empty game of a database here at once, so pairs that
 /// cannot be copies are not compared: records the rule cannot tell apart stand as one, dated
 /// records meet only those inside the date window, and undated ones only where `is_same_game`
-/// accepts a missing date. The groups are the ones comparing every pair gives.
+/// accepts a missing date. Without provider games the groups are the ones comparing every pair
+/// gives.
 pub(super) fn group_copies(
     copies: &[Copy<'_>],
     cancellation: &CancellationToken,
 ) -> Result<Vec<Vec<usize>>, Error> {
     let mut groups = Groups::new(copies.len());
+    // What each group's records say together, by root.
+    let mut named: Vec<ProviderGame> = copies
+        .iter()
+        .map(|copy| copy.provider_game.clone())
+        .collect();
     let mut compared = 0usize;
     let mut compare = |groups: &mut Groups, a: usize, b: usize| -> Result<(), Error> {
         compared += 1;
         if compared.is_multiple_of(PAIR_CHECK_INTERVAL) && cancellation.is_cancelled() {
             return Err(Error::Cancellation);
         }
-        let (left, right) = (a as u32, b as u32);
-        if groups.root(left) != groups.root(right) && are_copies(&copies[a], &copies[b]) {
+        let (left, right) = (groups.root(a as u32), groups.root(b as u32));
+        if left != right
+            && !named[left as usize].conflicts(&named[right as usize])
+            && are_copies(&copies[a], &copies[b])
+        {
             groups.join(left, right);
+            let (root, joined) = (left.min(right) as usize, left.max(right) as usize);
+            let joined = std::mem::take(&mut named[joined]);
+            named[root].learn(&joined);
         }
         Ok(())
     };
@@ -657,7 +732,10 @@ pub(super) fn group_copies(
             .or_default();
         let twin = alike.iter().copied().find(|other| {
             let other = &copies[*other];
-            other.white == copy.white && other.black == copy.black && other.date == copy.date
+            other.white == copy.white
+                && other.black == copy.black
+                && other.date == copy.date
+                && other.provider_game == copy.provider_game
         });
         if let Some(twin) = twin {
             groups.join(twin as u32, index as u32);

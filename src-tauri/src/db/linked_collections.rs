@@ -4127,6 +4127,33 @@ pub(crate) fn readable_provider_game_id(
     }
 }
 
+/// The game whose address a Site or Link value is: the provider as `AccountIdentity::provider`
+/// spells it, and the provider's game id. Broadcast and study pages are not games of a provider.
+pub(super) fn game_at_url(value: &str) -> Option<(&'static str, String)> {
+    let url = reqwest::Url::parse(value).ok()?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    let parts: Vec<_> = url.path_segments().into_iter().flatten().collect();
+    match (url.host_str(), parts.as_slice()) {
+        // Older exports wrote `lichess.org/<id>`, current ones `lichess.org/game/<id>`. Lichess
+        // once had an address per language.
+        (
+            Some("lichess.org" | "www.lichess.org" | "en.lichess.org"),
+            [id] | [id, "white" | "black"] | ["game", id] | ["game", id, "white" | "black"],
+        ) if is_lichess_game_id(id) => Some(("lichess", (*id).to_owned())),
+        (Some("www.chess.com" | "chess.com"), ["game", "live" | "daily", id])
+            if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            Some(("chesscom", (*id).to_owned()))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn provider_game_id(
     bytes: &[u8],
     account: &AccountIdentity,
@@ -4152,29 +4179,10 @@ pub(crate) fn provider_game_id(
         }
     }
     for value in [site, link].into_iter().flatten() {
-        let Ok(url) = reqwest::Url::parse(&value) else {
-            continue;
-        };
-        if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-            continue;
-        }
-        let parts: Vec<_> = url.path_segments().into_iter().flatten().collect();
-        let id = match (account.provider.as_str(), url.host_str(), parts.as_slice()) {
-            // Older exports wrote `lichess.org/<id>`, current ones `lichess.org/game/<id>`.
-            (
-                "lichess",
-                Some("lichess.org"),
-                [id] | [id, "white" | "black"] | ["game", id] | ["game", id, "white" | "black"],
-            ) if is_lichess_game_id(id) => Some((*id).to_owned()),
-            ("chesscom", Some("www.chess.com" | "chess.com"), ["game", "live" | "daily", id])
-                if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) =>
-            {
-                Some((*id).to_owned())
+        if let Some((provider, id)) = game_at_url(&value) {
+            if provider == account.provider {
+                record(id)?;
             }
-            _ => None,
-        };
-        if let Some(id) = id {
-            record(id)?;
         }
     }
     Ok(found)

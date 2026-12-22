@@ -6,7 +6,7 @@ use pgn_reader::BufferedReader;
 use tokio_util::sync::CancellationToken;
 
 use super::same_game::{clean_database, CleanupMode, CleanupReport};
-use crate::db::schema::{events, games, players};
+use crate::db::schema::{events, games, players, sites};
 use crate::db::*;
 
 const SHUFFLE: [&str; 4] = ["Nf3", "Nf6", "Ng1", "Ng8"];
@@ -173,6 +173,9 @@ fn stage_one_merges_copies_with_initials_and_fills_the_survivor() {
         ("BlackFideId", "623539"),
         ("WhiteElo", "2770"),
         ("BlackElo", "2750"),
+        ("Site", "Bad Wiessee GER"),
+        ("UTCTime", "14:00:00"),
+        ("Annotator", "Huebner"),
     ]);
     import(db, &[pgn(&bare, &moves), pgn(&full, &moves)].concat());
 
@@ -205,6 +208,168 @@ fn stage_one_merges_copies_with_initials_and_fills_the_survivor() {
         (merged.white_elo, merged.black_elo),
         (Some(2770), Some(2750))
     );
+    assert_eq!(site_of(db, &merged).as_deref(), Some("Bad Wiessee GER"));
+    assert_eq!(merged.time.as_deref(), Some("14:00:00"));
+    assert_eq!(merged.annotator.as_deref(), Some("Huebner"));
+}
+
+fn site_of(db: &mut SqliteConnection, game: &Game) -> Option<String> {
+    sites::table
+        .find(game.site_id)
+        .select(sites::name)
+        .first(db)
+        .unwrap()
+}
+
+#[test]
+fn the_survivor_keeps_its_own_site_time_and_annotator() {
+    let db = &mut setup_test_db();
+    let moves = movetext(52, ("Nc3", "Nc6"));
+    let copy = |site, time, annotator| {
+        let mut tags = tags("So, Wesley", "Kim, Lee", "2021.06.20");
+        tags.extend([("Site", site), ("UTCTime", time), ("Annotator", annotator)]);
+        pgn(&tags, &moves)
+    };
+    import(
+        db,
+        &[
+            copy("Prague CZE", "10:00:00", "Me"),
+            copy("Praha", "14:00:00", "Huebner"),
+        ]
+        .concat(),
+    );
+
+    run(db, CleanupMode::DuplicatesOnly);
+
+    let merged = games::table.load::<Game>(db).unwrap();
+    assert_eq!(merged.len(), 1);
+    assert_eq!(site_of(db, &merged[0]).as_deref(), Some("Prague CZE"));
+    assert_eq!(merged[0].time.as_deref(), Some("10:00:00"));
+    assert_eq!(merged[0].annotator.as_deref(), Some("Me"));
+}
+
+#[test]
+fn a_start_time_comes_only_from_a_copy_with_the_stored_date() {
+    let db = &mut setup_test_db();
+    let moves = movetext(52, ("Nc3", "Nc6"));
+    let copy = |date, site, time| {
+        let mut tags = tags("So, Wesley", "Kim, Lee", date);
+        tags.extend([("Site", site), ("UTCTime", time)]);
+        pgn(&tags, &moves)
+    };
+    import(
+        db,
+        &[
+            copy("2021.06.20", "?", "??:??:??"),
+            copy("2021.06.21", "Praha", "14:00:00"),
+        ]
+        .concat(),
+    );
+    run(db, CleanupMode::DuplicatesOnly);
+    let merged = games::table.first::<Game>(db).unwrap();
+    assert_eq!(merged.date.as_deref(), Some("2021.06.20"));
+    assert_eq!(
+        merged.time.as_deref(),
+        Some("??:??:??"),
+        "another day's time"
+    );
+    assert_eq!(site_of(db, &merged).as_deref(), Some("Praha"));
+
+    import(db, &copy("2021.06.20", "Praha", "15:00:00"));
+    run(db, CleanupMode::DuplicatesOnly);
+    let merged = games::table.load::<Game>(db).unwrap();
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].time.as_deref(), Some("15:00:00"));
+}
+
+/// A 7-ply game of the same players on one day, with this Site and UTCTime.
+fn short_online_game(site: &str, time: &str) -> String {
+    let mut tags = tags("Fast, Finn", "Kim, Lee", "2024.01.01");
+    tags.extend([("Site", site), ("UTCTime", time)]);
+    pgn(&tags, &movetext(7, ("e4", "e5")))
+}
+
+#[test]
+fn equal_short_provider_games_of_one_day_stay_two_games() {
+    let first = ("https://lichess.org/AbCdEfGh", "12:00:00");
+    let second = ("https://lichess.org/ZbCdEfGh", "12:05:00");
+    let game = |(site, time): (&str, &str)| short_online_game(site, time);
+    for mode in [CleanupMode::Build, CleanupMode::DuplicatesOnly] {
+        for (games, expected) in [
+            (vec![first, second], 2),
+            (
+                vec![("Chess.com", "12:00:00"), ("Chess.com", "12:05:00")],
+                2,
+            ),
+            (vec![first, first], 1),
+            (vec![("?", ""), ("?", "")], 1),
+            (vec![first, ("?", "")], 1),
+            // The row that names no game must not bring the two together, in any order, also not
+            // in a second pass over what the first one stored.
+            (vec![("?", ""), first, second], 2),
+            (vec![first, ("?", ""), second], 2),
+            (vec![first, second, ("?", "")], 2),
+        ] {
+            let db = &mut setup_test_db();
+            import(db, &games.iter().copied().map(game).collect::<String>());
+            run(db, mode);
+            assert_eq!(game_count(db), expected, "{mode:?} {games:?}");
+            run(db, mode);
+            assert_eq!(game_count(db), expected, "second pass, {mode:?} {games:?}");
+        }
+    }
+}
+
+#[test]
+fn a_survivor_with_its_own_site_still_refuses_another_online_game() {
+    // The commented copy survives and keeps its site, so its row never names the Lichess game it
+    // took over. The cut copy of another Lichess game meets it in stage 2 and in the next round.
+    let db = &mut setup_test_db();
+    let full = movetext(40, ("e4", "e5"));
+    let game = |site, moves: &str| {
+        let mut tags = tags("Fast, Finn", "Kim, Lee", "2024.01.01");
+        tags.push(("Site", site));
+        pgn(&tags, moves)
+    };
+    import(
+        db,
+        &[
+            game("Club server", &full.replacen("1. e4", "1. e4 {Mine}", 1)),
+            game("https://lichess.org/AbCdEfGh", &full),
+            game("https://lichess.org/ZbCdEfGh", &movetext(30, ("e4", "e5"))),
+        ]
+        .concat(),
+    );
+
+    let report = run(db, CleanupMode::DuplicatesOnly);
+
+    assert_eq!(report.merged_same_moves, 1, "{report:?}");
+    assert_eq!(report.merged_other_ending, 0, "{report:?}");
+    assert_eq!(game_count(db), 2);
+}
+
+#[test]
+fn the_ids_of_an_account_download_keep_its_games_apart() {
+    for (ids, expected) in [(["1", "2"], 2), (["1", ""], 1)] {
+        let db = &mut setup_test_db();
+        import(db, &short_online_game("Chess.com", "").repeat(2));
+        db.batch_execute(
+            "CREATE TABLE AccountProviderGames (Provider TEXT NOT NULL, \
+             ProviderGameID TEXT NOT NULL, \
+             GameID INTEGER NOT NULL UNIQUE REFERENCES Games(ID) ON DELETE CASCADE, \
+             PRIMARY KEY (Provider, ProviderGameID));",
+        )
+        .unwrap();
+        for (index, id) in ids.iter().enumerate().filter(|(_, id)| !id.is_empty()) {
+            db.batch_execute(&format!(
+                "INSERT INTO AccountProviderGames VALUES ('chesscom', '{id}', {});",
+                index + 1
+            ))
+            .unwrap();
+        }
+        run(db, CleanupMode::DuplicatesOnly);
+        assert_eq!(game_count(db), expected, "{ids:?}");
+    }
 }
 
 #[test]

@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     clean_player_name, date_interval, date_precision_rank, group_copies, name_key, same_person,
     settled_player_name, sort_name, Copy, EvidenceSide, Groups, IdentityEvidence, PlayerLinker,
-    SidePlayer, DUPLICATE_MIN_PLIES,
+    ProviderGame, SidePlayer, DUPLICATE_MIN_PLIES,
 };
 use crate::coach::scoresheet_photo::MAX_SCORESHEET_PHOTOS;
 use crate::coach::scoresheet_photo_store::validate_scoresheet_photos_tag;
@@ -216,6 +216,14 @@ struct FullGame {
     eco: Option<String>,
     #[diesel(sql_type = Nullable<Text>, column_name = "TimeControl")]
     time_control: Option<String>,
+    #[diesel(sql_type = Integer, column_name = "SiteID")]
+    site: i32,
+    #[diesel(sql_type = Nullable<Text>, column_name = "SiteName")]
+    site_name: Option<String>,
+    #[diesel(sql_type = Nullable<Text>, column_name = "UTCTime")]
+    time: Option<String>,
+    #[diesel(sql_type = Nullable<Text>, column_name = "Annotator")]
+    annotator: Option<String>,
 }
 
 impl FullGame {
@@ -231,10 +239,58 @@ impl FullGame {
             elo: positive(rating),
         }
     }
+
+    /// The provider's game this row is, with what the pass already knows about it.
+    fn provider_game(&self, known: &ProviderGames) -> ProviderGame {
+        let mut named = known.get(&self.id).cloned().unwrap_or_default();
+        named.learn(&ProviderGame::of(
+            self.site_name.as_deref(),
+            self.time.as_deref(),
+        ));
+        named
+    }
+}
+
+/// Provider games by row id, beyond what the rows themselves say: the ids an account download
+/// recorded, and what merged copies said.
+type ProviderGames = HashMap<i32, ProviderGame>;
+
+#[derive(QueryableByName)]
+struct AccountGame {
+    #[diesel(sql_type = Integer, column_name = "GameID")]
+    game: i32,
+    #[diesel(sql_type = Text, column_name = "Provider")]
+    provider: String,
+    #[diesel(sql_type = Text, column_name = "ProviderGameID")]
+    provider_game: String,
+}
+
+/// The provider game ids an account download recorded; other databases have no such table.
+fn load_account_games(db: &mut SqliteConnection) -> Result<ProviderGames, Error> {
+    let tables = sql_query(
+        "SELECT COUNT(*) AS count FROM sqlite_master \
+         WHERE type = 'table' AND name = 'AccountProviderGames'",
+    )
+    .get_result::<CountRow>(db)?
+    .count;
+    let mut games = ProviderGames::new();
+    if tables > 0 {
+        for row in sql_query("SELECT GameID, Provider, ProviderGameID FROM AccountProviderGames")
+            .load::<AccountGame>(db)?
+        {
+            games
+                .entry(row.game)
+                .or_default()
+                .set_id(&row.provider, row.provider_game);
+        }
+    }
+    Ok(games)
 }
 
 const FULL_GAME_COLUMNS: &str = "ID, WhiteID, BlackID, WhiteFideID, BlackFideID, WhiteElo, \
-     BlackElo, Date, FEN, COALESCE(Moves, X'') AS Moves, EventID, Round, Result, ECO, TimeControl";
+     BlackElo, Date, FEN, COALESCE(Moves, X'') AS Moves, EventID, Round, Result, ECO, TimeControl, \
+     SiteID, (SELECT Name FROM Sites WHERE Sites.ID = Games.SiteID) AS SiteName, UTCTime, \
+     Annotator";
 
 #[derive(QueryableByName)]
 struct NamedPlayer {
@@ -680,6 +736,7 @@ pub(crate) fn clean_database(
     drop(dropped);
 
     let mut merged_events = MergedEvents::default();
+    let mut provider_games = load_account_games(db)?;
     let mut round = 0;
     loop {
         // The first round fills three steps, the second one step; the few after it are short.
@@ -697,6 +754,7 @@ pub(crate) fn clean_database(
             cancellation,
             &mut round_progress,
             &mut merged_events,
+            &mut provider_games,
             &mut report,
         )?;
         if !removed {
@@ -740,6 +798,7 @@ fn clean_round(
     cancellation: &CancellationToken,
     progress: &mut dyn FnMut(u64),
     merged_events: &mut MergedEvents,
+    provider_games: &mut ProviderGames,
     report: &mut CleanupReport,
 ) -> Result<bool, Error> {
     progress(0);
@@ -766,6 +825,7 @@ fn clean_round(
                 cancellation,
                 &mut groups,
                 &StageOne::default(),
+                provider_games,
             )?;
             let before = done;
             done += same_line.len();
@@ -820,6 +880,7 @@ fn clean_round(
             cancellation,
             &mut groups,
             &stage_one,
+            provider_games,
         )?;
         let before = done;
         done += roots.len();
@@ -893,6 +954,7 @@ fn clean_round(
                 cancellation,
                 &mut changes,
                 merged_events,
+                provider_games,
                 report,
             )?;
         }
@@ -955,7 +1017,9 @@ fn player_linker(
 
 /// Reads the games of `positions` (records in stage 1, with an empty `stage_one`; stage-1 roots
 /// in stage 2) and joins the ones the rule calls copies. Only games of one start position are
-/// ever compared.
+/// ever compared. A joined group's root learns the provider game its copies name, because stage 2
+/// reads the root alone.
+#[allow(clippy::too_many_arguments)] // The pass's shared state.
 fn join_copies(
     db: &mut SqliteConnection,
     records: &[Record],
@@ -964,6 +1028,7 @@ fn join_copies(
     cancellation: &CancellationToken,
     groups: &mut Groups,
     stage_one: &StageOne,
+    provider_games: &mut ProviderGames,
 ) -> Result<(), Error> {
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
@@ -1007,16 +1072,37 @@ fn join_copies(
                     date_text: date_text.as_deref(),
                     white: stage.white.person(names),
                     black: stage.black.person(names),
+                    provider_game: game.provider_game(provider_games),
                 }
             })
             .collect();
         for group in group_copies(&copies, cancellation)? {
+            if group.len() < 2 {
+                continue;
+            }
             for pair in group.windows(2) {
                 groups.join(same_start[pair[0]].0, same_start[pair[1]].0);
             }
+            let mut named = ProviderGame::default();
+            for index in &group {
+                named.learn(&copies[*index].provider_game);
+            }
+            let root = groups.root(same_start[group[0]].0);
+            remember_provider_game(provider_games, [records[root as usize].id], &named);
         }
     }
     Ok(())
+}
+
+/// Notes for rows of one game which provider's game it is, when that is known.
+fn remember_provider_game(
+    provider_games: &mut ProviderGames,
+    ids: impl IntoIterator<Item = i32>,
+    named: &ProviderGame,
+) {
+    if *named != ProviderGame::default() {
+        provider_games.extend(ids.into_iter().map(|id| (id, named.clone())));
+    }
 }
 
 fn is_decisive(result: Option<&str>) -> bool {
@@ -1027,6 +1113,11 @@ fn present(value: &Option<String>) -> bool {
     value
         .as_deref()
         .is_some_and(|value| !value.trim().is_empty())
+}
+
+/// Whether a stored start time is one, not empty or a placeholder such as `??:??:??`.
+fn is_known_time(time: &Option<String>) -> bool {
+    present(time) && !time.as_deref().is_some_and(|time| time.contains('?'))
 }
 
 /// One copy while its group is merged.
@@ -1091,6 +1182,7 @@ fn merge_group(
     cancellation: &CancellationToken,
     changes: &mut Changes,
     merged_events: &mut MergedEvents,
+    provider_games: &mut ProviderGames,
     report: &mut CleanupReport,
 ) -> Result<(), Error> {
     // Records are in row-id order, so the list is too.
@@ -1099,10 +1191,12 @@ fn merge_group(
     let photos = crate::db::load_scoresheet_photos_for_games(db, &ids, cancellation)?;
     let root_of = |position: &u32| *stage_one_root.get(position).unwrap_or(position);
     let mut remaining: Vec<Version> = Vec::with_capacity(ids.len());
+    let mut named = ProviderGame::default();
     for (position, id) in list.iter().zip(&ids) {
         if let Some(game) = games.remove(id) {
             let plies = mainline_of(&game.moves, *id, cancellation)?.len();
             let annotations = annotations_of(&game.moves)?;
+            named.learn(&game.provider_game(provider_games));
             remaining.push(Version {
                 position: *position,
                 game,
@@ -1111,6 +1205,8 @@ fn merge_group(
             });
         }
     }
+    // A survivor keeps its own site, so its row may not say what an absorbed copy said.
+    remember_provider_game(provider_games, ids.iter().copied(), &named);
     let (mut kept, mut annotated_kept) = (0, 0);
     while !remaining.is_empty() {
         // The survivor: a photo copy, else the most annotated one, else the longest main line;
@@ -1202,8 +1298,9 @@ fn unite_photos(survivor: Option<&str>, copy: Option<&String>) -> Option<Option<
 }
 
 /// Fills what the survivor lacks from the copies it absorbs (the website's `merge_copies`):
-/// result, the most precise date, event, round, ECO, time control, and per side the player row,
-/// FIDE id and rating of the merged side. Its moves stay as they are. Returns the event, date
+/// result, the most precise date, event, site, round, ECO, time control, annotator, the start time
+/// of a copy with that date, and per side the player row, FIDE id and rating of the merged side.
+/// Its moves stay as they are. Returns the event, date
 /// and sides now stored.
 fn fill_survivor(
     db: &mut SqliteConnection,
@@ -1228,6 +1325,22 @@ fn fill_survivor(
         .map(|game| game.event)
         .find(|event| *event != 0)
         .unwrap_or(survivor.event);
+    let site = ordered
+        .iter()
+        .find(|game| SignatureField::Site.normalize(&game.site_name).is_some())
+        .map_or(survivor.site, |game| game.site);
+    // Another day's time would name a moment at which nobody played.
+    let date_text = SignatureField::Date.normalize(&date);
+    let time = if is_known_time(&survivor.time) {
+        survivor.time.clone()
+    } else {
+        ordered
+            .iter()
+            .find(|game| {
+                is_known_time(&game.time) && SignatureField::Date.normalize(&game.date) == date_text
+            })
+            .map_or_else(|| survivor.time.clone(), |game| game.time.clone())
+    };
     let round = ordered
         .iter()
         .find_map(|game| SignatureField::Round.normalize(&game.round))
@@ -1240,6 +1353,10 @@ fn fill_survivor(
         .iter()
         .find(|game| present(&game.time_control))
         .and_then(|game| game.time_control.clone());
+    let annotator = ordered
+        .iter()
+        .find(|game| present(&game.annotator))
+        .and_then(|game| game.annotator.clone());
     let side = |white: bool| -> Side {
         let sides: Vec<Side> = ordered.iter().map(|game| game.side(white)).collect();
         merge_side(&sides, names)
@@ -1255,7 +1372,7 @@ fn fill_survivor(
     sql_query(
         "UPDATE Games SET Result = ?, Date = ?, EventID = ?, Round = ?, ECO = ?, \
          TimeControl = ?, WhiteID = ?, WhiteFideID = ?, WhiteElo = ?, BlackID = ?, \
-         BlackFideID = ?, BlackElo = ? WHERE ID = ?",
+         BlackFideID = ?, BlackElo = ?, SiteID = ?, UTCTime = ?, Annotator = ? WHERE ID = ?",
     )
     .bind::<Nullable<Text>, _>(result)
     .bind::<Nullable<Text>, _>(date)
@@ -1269,6 +1386,9 @@ fn fill_survivor(
     .bind::<Integer, _>(black.player)
     .bind::<Nullable<Integer>, _>(black.fide.and_then(|id| i32::try_from(id).ok()))
     .bind::<Nullable<Integer>, _>(black.elo)
+    .bind::<Integer, _>(site)
+    .bind::<Nullable<Text>, _>(time)
+    .bind::<Nullable<Text>, _>(annotator)
     .bind::<Integer, _>(survivor.id)
     .execute(db)?;
     Ok((event, merged))

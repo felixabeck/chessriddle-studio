@@ -252,6 +252,95 @@ fn copy<'a>(mainline: &'a [u8], date: Option<&'a str>, white: i32, black: i32) -
             fide_id: None,
             name_key: key(black, "bert beta"),
         },
+        provider_game: ProviderGame::default(),
+    }
+}
+
+/// `copy` as an online game with this Site and UTCTime.
+fn online<'a>(copy: Copy<'a>, site: &str, time: &str) -> Copy<'a> {
+    Copy {
+        provider_game: ProviderGame::of(Some(site), Some(time)),
+        ..copy
+    }
+}
+
+#[test]
+fn different_provider_games_are_never_copies() {
+    const LICHESS: &str = "https://lichess.org/AbCdEfGh";
+    const LIVE: &str = "https://www.chess.com/game/live/1";
+    let moves = [1u8; 60];
+    // (site and time of each record, whether they are copies)
+    for (a, b, copies) in [
+        ((LICHESS, "12:00:00"), (LICHESS, "12:00:01"), true),
+        (
+            (LICHESS, ""),
+            ("https://lichess.org/game/AbCdEfGh/black", ""),
+            true,
+        ),
+        ((LICHESS, ""), ("https://lichess.org/ZbCdEfGh", ""), false),
+        ((LICHESS, ""), ("http://en.lichess.org/AbCdEfGh", ""), true),
+        ((LICHESS, ""), ("http://en.lichess.org/ZbCdEfGh", ""), false),
+        ((LIVE, ""), ("https://www.chess.com/game/live/2", ""), false),
+        ((LICHESS, ""), (LIVE, ""), true),
+        ((LICHESS, "12:00:00"), ("Chess.com", "13:00:00"), true),
+        (("Chess.com", "12:00:00"), ("Chess.com", "12:00:00"), true),
+        (("Chess.com", "12:00:00"), ("Chess.com", "12:09:00"), false),
+        (("Chess.com", "12:00:00"), ("Chess.com", "??:??:??"), true),
+        // A tournament's sources write a round or an upload time.
+        (
+            ("Wijk aan Zee", "12:00:00"),
+            ("Wijk aan Zee", "15:00:00"),
+            true,
+        ),
+        (
+            (
+                "https://lichess.org/broadcast/x/round-1/abcdefgh/AbCdEfGh",
+                "",
+            ),
+            (
+                "https://lichess.org/broadcast/x/round-1/abcdefgh/ZbCdEfGh",
+                "",
+            ),
+            true,
+        ),
+    ] {
+        for plies in [7, 60] {
+            let game = || copy(&moves[..plies], Some("2024.01.01"), 1, 2);
+            let pair = [online(game(), a.0, a.1), online(game(), b.0, b.1)];
+            assert_eq!(
+                are_copies(&pair[0], &pair[1]),
+                copies,
+                "{a:?} {b:?} {plies}"
+            );
+            let groups = group_copies(&pair, &CancellationToken::new()).unwrap();
+            assert_eq!(groups.len() == 1, copies, "{a:?} {b:?} {plies}");
+        }
+    }
+}
+
+#[test]
+fn one_provider_id_outweighs_two_start_times() {
+    let mut a = ProviderGame::of(Some("Chess.com"), Some("12:00:00"));
+    let mut b = ProviderGame::of(Some("Chess.com"), Some("12:00:01"));
+    assert!(a.conflicts(&b));
+    a.set_id("chesscom", "1".into());
+    b.set_id("chesscom", "1".into());
+    assert!(!a.conflicts(&b));
+}
+
+#[test]
+fn a_record_without_an_id_does_not_bridge_two_provider_games() {
+    let moves = [1u8; 7];
+    let game = || copy(&moves, Some("2024.01.01"), 1, 2);
+    let first = || online(game(), "https://lichess.org/AbCdEfGh", "");
+    let second = || online(game(), "https://lichess.org/ZbCdEfGh", "");
+    for copies in [
+        [game(), first(), second()],
+        [first(), game(), second()],
+        [first(), second(), game()],
+    ] {
+        let groups = group_copies(&copies, &CancellationToken::new()).unwrap();
+        assert_eq!(groups.len(), 2, "{groups:?}");
     }
 }
 
@@ -446,6 +535,7 @@ fn skipping_impossible_pairs_gives_the_groups_of_comparing_every_pair() {
                     date_text: text,
                     white: side(),
                     black: side(),
+                    provider_game: ProviderGame::default(),
                 }
             })
             .collect();
@@ -473,6 +563,7 @@ fn identical_records_with_different_fide_ids_are_two_players_games() {
             fide_id: None,
             name_key: "kim lee",
         },
+        provider_game: ProviderGame::default(),
     };
     assert!(are_copies(&record(Some(111)), &record(Some(111))));
     assert!(are_copies(&record(Some(111)), &record(None)));
