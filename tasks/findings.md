@@ -36267,7 +36267,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The Library shows the old games after a version restore, a colour change or a linked clean-up
 
-* **ID:** f-20261222-21 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-21 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/files/FileCard.tsx:101`, `src/components/files/FileWorkspaceDetail.tsx:299`, `src/components/files/useFileWorkspace.ts:482`, `src/components/library/LinkedCollection.tsx:50`, `src/components/library/TrainingPauseLabel.tsx:13`
@@ -36275,6 +36275,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** restore an older version of the selected file: "Version restored" appears, but list and preview show the old games. The first Open is refused with "The file changed"; the second works. No wrong write is possible.
 * **Fix direction:** one per-file "written by Studio" revision that the card and the pause label follow. Raise it when a write ends, not when it starts, and not for flips, renames and section writes that already update their rows.
 * **Proof:** FileCard test: change the `readGames` mock, signal a restore for this file, expect the new preview and rows; a signal for another file reads nothing.
+* **Closed:** 2026-12-22, commit `4228fbc20`. One per-file write revision (`src/platform/fileWrites.ts`, sharing `writeRevisions.ts` with the database one) is raised when a restore, a colour run, a pause or a linked edit or append has ended, after the listing refresh where the number of games can change, because `read_games` refuses a number out of range. FileCard, the pause label and the due counts follow it. Rejected: keying the card on the listing entry, which would read again after every flip and rename. Not covered: files written by Library sync, filed separately. Proof: FileCard, VersionHistoryModal, LinkedCollection, fileGameWrite and useLibraryDueCounts tests.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"cc9dcf67da6b9e518a96a9eff030c5cc9fa6907c3b5e96d7304b9d69f135361e","header_sha256":"68a1688e8f8756b52754ebfddd0a3ba8caf56c2478a99a76dd08b4a7b4956e57","header_status":"handled","input_sha256":"beecc96b8195ec1c05d913b3386e9371636f643b13347087e6ad4018b415ee18","kind":"mutation-receipt","operation":"b8b9a29fe44be722f7286f9652a7c391477102d93261bf10c3556a555bc9778f","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-21"],"target":"f-20261222-21","v":1} -->
 
 ---
 
