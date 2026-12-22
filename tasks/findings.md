@@ -36890,3 +36890,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** page the games table natively. Give the cross table a read without moves, only while it is shown, and run neither while the Tournaments tab is hidden. Keep blank rounds last (d-20261127-25) and the reselect after a delete, which works on the full order.
 * **Proof:** selecting a tournament asks for one page; no read while the tab is hidden; the cross-table read carries no moves. Control: the cross table still covers every game and opens one.
 * **Prior art:** f-20261010-03 changed only the visible page, f-20261215-09 only a player's list.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Every previewed game stays in memory until the app closes
+
+* **ID:** f-20261222-65 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/databases/GamePreview.tsx:69-82`
+* **Defect:** the parsed tree is kept in SWR's global cache, which never drops an entry.
+* **Failure scenario:** only heavy browsing: a rough Node probe measured about 41 KB per game, so 200 previews are about 8 MB and 5,000 about 200 MB.
+* **Fix direction:** a bounded cache of the last 20 or so parsed games for the preview. Keep the shared request with its cancellation, and the warm switch between recent games that the tests pin (d-20261014-01).
+* **Proof:** preview 50 games: at most the bound is kept, 50 today. Control: A-B-A does not parse again.
