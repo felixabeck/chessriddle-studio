@@ -1,13 +1,14 @@
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { notifications } from "@mantine/notifications";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
 import { initializeI18n } from "@/i18n";
 import { tabsAtom } from "@/state/atoms";
 import { chooseLibraryMenuItem, libraryMenuItems, openLibraryMenuItem } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { createEmptyCard } from "ts-fsrs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Tab } from "@/utils/tabs";
 import type { Directory, Entry, FileMetadata } from "./file";
@@ -28,6 +29,7 @@ const mocks = vi.hoisted(() => ({
     decks: new Map<string, unknown>(),
   },
   dueInput: vi.fn(),
+  startRun: vi.fn(),
   pauseState: vi.fn(),
   fileRevision: vi.fn(),
   setFileTrainingPaused: vi.fn(),
@@ -62,6 +64,9 @@ vi.mock("@/components/library/useLibraryDueCounts", async (importOriginal) => ({
     return mocks.due;
   },
 }));
+vi.mock("@/components/panels/practice/startOpeningsRun", () => ({
+  startOpeningsRun: mocks.startRun,
+}));
 vi.mock("./exportLibraryFile", () => ({ exportLibraryFile: mocks.exportLibraryFile }));
 vi.mock("../tabs/CombineRepertoireModal", () => ({
   default: (props: unknown) => {
@@ -69,7 +74,11 @@ vi.mock("../tabs/CombineRepertoireModal", () => ({
     return <div data-testid="combine-dialog" />;
   },
 }));
-vi.mock("./FileCard", () => ({ default: () => <div data-testid="file-card" /> }));
+vi.mock("./FileCard", () => ({
+  default: ({ training }: { training?: (fullWidth: boolean) => ReactNode }) => (
+    <div data-testid="file-card">{training?.(false)}</div>
+  ),
+}));
 vi.mock("@/components/library/VersionHistoryModal", () => ({ default: () => null }));
 
 import { FileWorkspaceDetail } from "./FileWorkspaceDetail";
@@ -347,6 +356,12 @@ const black = folder("Black", [openGames, kingPawn, games, unreadable, nested]);
 const key = (entry: FileMetadata) => entry.handle.id.id;
 
 describe("the folder pane", () => {
+  let show: MockInstance<typeof notifications.show>;
+  beforeEach(() => {
+    show = vi.spyOn(notifications, "show").mockReturnValue("id");
+  });
+  afterEach(() => show.mockRestore());
+
   beforeEach(() => {
     mocks.due.rows = [];
     mocks.due.total = 0;
@@ -355,6 +370,9 @@ describe("the folder pane", () => {
     mocks.due.decks = new Map();
     mocks.openFile.mockResolvedValue("tab-1");
     mocks.duePracticeChapterOf.mockResolvedValue(undefined);
+    mocks.openFile.mockClear();
+    mocks.navigate.mockClear();
+    mocks.startRun.mockReset().mockResolvedValue("nothing");
   });
 
   test("a folder offers Combine for its own readable repertoire files only", async () => {
@@ -406,7 +424,10 @@ describe("the folder pane", () => {
       expect.objectContaining({ kind: "file", key: key(openGames), file: openGames }),
       expect.objectContaining({ kind: "file", key: key(kingPawn), file: kingPawn }),
     ]);
-    expect(container.textContent).toContain("3 positions due across 1 repertoire");
+    // Black also holds a repertoire that cannot be read.
+    expect(container.textContent).toContain(
+      "3 positions due across 1 repertoire · Total incomplete",
+    );
     expect(container.textContent).toContain("Open games3 positions due");
     expect(container.textContent).toContain("King pawnNothing due");
   });
@@ -463,8 +484,66 @@ describe("the folder pane", () => {
       (button) => button.getAttribute("aria-label") === `Train ${name}`,
     );
 
-  test("Train opens the chapter where the due cards are, with practice shown", async () => {
-    const deck = { status: "ready" };
+  const runKeys = () =>
+    (mocks.startRun.mock.lastCall![0] as { files: { key: string }[] }).files.map(
+      (entry) => entry.key,
+    );
+
+  test("Train on a row starts a run over that file and opens no Practice of its own", async () => {
+    mocks.startRun.mockResolvedValue("started");
+    mocks.due.rows = [
+      { file: { key: key(openGames), name: "Open games" }, count: 3, failed: false },
+    ];
+    await render(black, [black]);
+    await act(async () => trainButton("Open games")!.click());
+    expect(runKeys()).toEqual([key(openGames)]);
+    expect(mocks.openFile).not.toHaveBeenCalled();
+  });
+
+  test("Train folder starts one run over the folder's repertoires, once something can be trained", async () => {
+    mocks.startRun.mockResolvedValue("started");
+    const trainFolder = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Train folder",
+      )!;
+    await render(black, [black]);
+    expect(trainFolder().disabled).toBe(true);
+    mocks.due.decks = new Map([
+      [
+        key(openGames),
+        {
+          status: "ready",
+          positions: [
+            { fen: "8/8/8/8/8/8/8/K6k w - - 0 1", answer: "Ka2", card: createEmptyCard() },
+          ],
+        },
+      ],
+    ]);
+    await render(black, [black]);
+    expect(trainFolder().disabled).toBe(false);
+    await act(async () => trainFolder().click());
+    expect(runKeys()).toEqual([key(openGames), key(kingPawn)]);
+  });
+
+  test("a folder with one repertoire has no Train folder", async () => {
+    await render(white, [white]);
+    expect(container.textContent).not.toContain("Train folder");
+  });
+
+  test("a repertoire's page trains that repertoire and shows its due count; a games file has none", async () => {
+    mocks.startRun.mockResolvedValue("started");
+    mocks.due.total = 7;
+    await render(openGames, [black]);
+    const train = container.querySelector<HTMLButtonElement>("[data-train-repertoire]")!;
+    expect(train.textContent).toBe("Train7");
+    await act(async () => train.click());
+    expect(runKeys()).toEqual([key(openGames)]);
+    await render(games, [black]);
+    expect(container.querySelector("[data-train-repertoire]")).toBeNull();
+  });
+
+  test("with nothing to run, Train opens the chapter where the due cards are, with practice shown", async () => {
+    const deck = { status: "ready", positions: [] };
     mocks.due.rows = [
       { file: { key: key(openGames), name: "Open games" }, count: 3, failed: false },
       { file: { key: key(kingPawn), name: "King pawn" }, count: 0, failed: false },
@@ -477,18 +556,112 @@ describe("the folder pane", () => {
     expect(mocks.openFile).toHaveBeenCalledWith(openGames, expect.any(Function), {
       gameNumber: 1,
       panel: "practice",
+      signal: expect.any(AbortSignal),
     });
     expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
   });
 
-  test("Train opens the tree tab with practice shown when no chapter is named", async () => {
+  test("with nothing to run, Train opens the tree tab with practice shown when no chapter is named", async () => {
     mocks.due.rows = [{ file: { key: key(kingPawn), name: "King pawn" }, count: 0, failed: false }];
     await render(black, [black]);
     await act(async () => trainButton("King pawn")!.click());
     expect(mocks.duePracticeChapterOf).toHaveBeenCalledWith(kingPawn, undefined);
     expect(mocks.openFile).toHaveBeenCalledWith(kingPawn, expect.any(Function), {
       panel: "practice",
+      signal: expect.any(AbortSignal),
     });
+  });
+
+  test("leaving while Train looks for the due chapter opens nothing and stays there", async () => {
+    let found!: (chapter: number) => void;
+    mocks.duePracticeChapterOf.mockReturnValueOnce(
+      new Promise<number>((resolve) => {
+        found = resolve;
+      }),
+    );
+    mocks.due.rows = [{ file: { key: key(kingPawn), name: "King pawn" }, count: 0, failed: false }];
+    await render(black, [black]);
+    await act(async () => trainButton("King pawn")!.click());
+    await render(folder("Empty", []), []);
+    await act(async () => found(1));
+    expect(mocks.openFile).not.toHaveBeenCalled();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  test("a folder is complete when all of it was read, and short with an unreadable entry", async () => {
+    const broken: Entry = { type: "unreadable", name: "Broken", category: "io", key: "broken" };
+    mocks.due.total = 1;
+    await render(folder("Good", [openGames]), []);
+    expect(container.textContent).not.toContain("Total incomplete");
+    await render(folder("Short", [openGames, broken]), []);
+    expect(container.textContent).toContain("Total incomplete");
+  });
+
+  test("leaving while the Practice panel's tab opens does not navigate", async () => {
+    let opened!: (tab: string) => void;
+    mocks.openFile.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        opened = resolve;
+      }),
+    );
+    mocks.due.rows = [{ file: { key: key(kingPawn), name: "King pawn" }, count: 0, failed: false }];
+    await render(black, [black]);
+    await act(async () => trainButton("King pawn")!.click());
+    expect(mocks.openFile).toHaveBeenCalledOnce();
+    await render(folder("Empty", []), []);
+    await act(async () => opened("tab-1"));
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  test("Train folder over files that cannot be read names them and never says nothing is due", async () => {
+    mocks.startRun.mockImplementation(async ({ onSkipped }: { onSkipped: (n: number) => void }) => {
+      onSkipped(2);
+      return "unreadable";
+    });
+    mocks.due.decks = new Map([
+      [
+        key(openGames),
+        {
+          status: "ready",
+          positions: [
+            { fen: "8/8/8/8/8/8/8/K6k w - - 0 1", answer: "Ka2", card: createEmptyCard() },
+          ],
+        },
+      ],
+    ]);
+    await render(black, [black]);
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Train folder")!
+        .click(),
+    );
+    expect(show).toHaveBeenCalledOnce();
+    expect(show.mock.lastCall![0].message).toContain("2 repertoire files were left out");
+  });
+
+  test("leaving aborts a run that is still being prepared", async () => {
+    mocks.startRun.mockReturnValueOnce(new Promise(() => undefined));
+    mocks.due.rows = [
+      { file: { key: key(openGames), name: "Open games" }, count: 3, failed: false },
+    ];
+    await render(black, [black]);
+    await act(async () => trainButton("Open games")!.click());
+    const { signal } = mocks.startRun.mock.lastCall![0] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    await render(folder("Empty", []), []);
+    expect(signal.aborted).toBe(true);
+  });
+
+  test("a file that cannot be read opens Practice, which says why, without a notice", async () => {
+    mocks.startRun.mockImplementation(async ({ onSkipped }: { onSkipped?: () => void }) => {
+      onSkipped?.();
+      return "unreadable";
+    });
+    mocks.due.rows = [{ file: { key: key(kingPawn), name: "King pawn" }, count: 0, failed: true }];
+    await render(black, [black]);
+    await act(async () => trainButton("King pawn")!.click());
+    expect(mocks.openFile).toHaveBeenCalledOnce();
+    expect(show).not.toHaveBeenCalled();
   });
 
   test("a failed Train open is reported and does not navigate", async () => {

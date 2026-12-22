@@ -300,6 +300,22 @@ describe("FileCard", () => {
     await vi.waitFor(() => expect(mocks.readGames).toHaveBeenCalledTimes(2));
   });
 
+  test("Train stands right after the open button", async () => {
+    mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
+    const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
+    await renderWithMantine(
+      <FileCard selected={repertoire} training={() => <button type="button" data-train />} />,
+      root,
+    );
+    const buttons = [...document.querySelectorAll("button")];
+    const open = buttons.findIndex(
+      (button) =>
+        button.textContent === "Common.OpenGame_chapter" || button.textContent === "Open game",
+    );
+    expect(open).toBeGreaterThanOrEqual(0);
+    expect(buttons[open + 1]?.hasAttribute("data-train")).toBe(true);
+  });
+
   test("only Repertoire lists receive the production move flow and selection follows its line", async () => {
     mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
     await renderWithMantine(<FileCard selected={sampleFileA} />, root);

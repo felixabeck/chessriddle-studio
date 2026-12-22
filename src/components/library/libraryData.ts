@@ -16,6 +16,25 @@ export function collectionFiles(entries: readonly Entry[]): FileMetadata[] {
     );
 }
 
+/** A Library folder that holds repertoire files directly: its path and those files' keys. */
+export type RepertoireFolder = { key: string; path: string; files: string[] };
+
+export function repertoireFolders(entries: readonly Entry[], parent = ""): RepertoireFolder[] {
+    return entries.flatMap((entry) => {
+        if (entry.type !== "directory") return [];
+        const path = parent ? `${parent} / ${entry.name}` : entry.name;
+        const files = entry.children.flatMap((child) =>
+            child.type === "file" && child.metadata.type === "repertoire" && !child.readError
+                ? [fileWorkspaceKey(child.handle)]
+                : [],
+        );
+        return [
+            ...(files.length > 0 ? [{ key: fileWorkspaceKey(entry.handle), path, files }] : []),
+            ...repertoireFolders(entry.children, path),
+        ];
+    });
+}
+
 export function collectionsByFile(collections: readonly CollectionDescriptor[]) {
     const byFile = new Map<string, CollectionDescriptor>();
     for (const collection of collections) {
@@ -217,6 +236,7 @@ export function projectLibrary(input: LibraryProjectionInput) {
     }
     return {
         rows: [...rows.values()].sort(compareLibraryRows),
+        repertoireFolders: repertoireFolders(entries),
         unread,
         failedFiles: join.files.filter((file) => file.readError),
         listingError: input.listingError,

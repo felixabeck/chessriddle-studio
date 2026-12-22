@@ -1,7 +1,6 @@
 import { useTabAtom, useOwnerTab } from "@/state/tabScope";
 import {
   Alert,
-  Badge,
   Button,
   Divider,
   Group,
@@ -66,6 +65,7 @@ import { useMergedTreeStatistics } from "./usePracticeStatistics";
 import { usePracticeSession } from "./usePracticeSession";
 import { PRACTICE_RUN_COUNTDOWN_TICK_MS } from "./session";
 import { PracticeFeedbackOffer } from "./PracticeFeedbackOffer";
+import TrainWholeRepertoire from "./TrainWholeRepertoire";
 
 const PRACTICE_START_BUTTON_STYLE = { scrollMarginBlock: "var(--mantine-spacing-xs)" };
 // The three counts as a static grid, laid out as Mantine's SimpleGrid with cols 3 and spacing xs.
@@ -82,6 +82,15 @@ function formatRunClock(ms: number): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+}
+
+/** How many cards a start button trains, in the button's own text colour. */
+function StartCount({ count }: { count: number }) {
+  return (
+    <Text component="span" fz="xs" fw={600} style={{ fontVariantNumeric: "tabular-nums" }}>
+      {formatNumber(count)}
+    </Text>
+  );
 }
 
 function sameFocus(left: NotationFocus | null, right: NotationFocus): boolean {
@@ -353,6 +362,19 @@ function PracticePanel() {
     ? transpositions?.orders.get(practiceState.positionKey)
     : undefined;
 
+  const startCount = trainStats.due + Math.min(trainStats.unseen, newPerSession);
+  const nothingToStart = deckCanWrite && startCount === 0;
+  // A chapter's tab trains that chapter; its repertoire is offered while other chapters exist and
+  // training is not paused in all of them.
+  const wholeRepertoireFile =
+    tabFile?.metadata.type === "repertoire" &&
+    !isTreeTab(currentTab) &&
+    timedRun?.phase !== "running" &&
+    repertoireDocument?.status === "ready" &&
+    repertoireDocument.games.length > 1 &&
+    filePause !== "all"
+      ? tabFile
+      : null;
   const displayedSessionStats = completedSummary ?? sessionStats;
   const showPracticeContent = deckHasPositions(deck);
 
@@ -522,69 +544,64 @@ function PracticePanel() {
                           </Button>
                         </Group>
                       )}
-                      <Stack gap="sm" mt="sm">
-                        {deckCanWrite &&
-                        trainStats.due === 0 &&
-                        Math.min(trainStats.unseen, newPerSession) === 0 ? (
-                          <Paper p="sm" withBorder>
-                            <Stack gap="xs" align="center">
-                              <ThemeIcon size="xl" radius="xl" color="success" variant="light">
-                                <Check size={24} />
-                              </ThemeIcon>
-                              <Text ta="center" fw={500}>
-                                {t("Board.Practice.PracticedAll1")}
-                              </Text>
-                              <Text ta="center" fz="sm" c="dimmed">
-                                {trainStats.nextDue &&
-                                  t("Board.Practice.NextDue", {
-                                    date: new Intl.DateTimeFormat(i18n.language, {
-                                      month: "short",
-                                      day: "numeric",
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    }).format(trainStats.nextDue),
-                                  })}
-                              </Text>
-                            </Stack>
-                          </Paper>
-                        ) : (
+                      {nothingToStart && (
+                        <Paper p="sm" withBorder>
+                          <Stack gap="xs" align="center">
+                            <ThemeIcon size="xl" radius="xl" color="success" variant="light">
+                              <Check size={24} />
+                            </ThemeIcon>
+                            <Text ta="center" fw={500}>
+                              {t("Board.Practice.PracticedAll1")}
+                            </Text>
+                            <Text ta="center" fz="sm" c="dimmed">
+                              {trainStats.nextDue &&
+                                t("Board.Practice.NextDue", {
+                                  date: new Intl.DateTimeFormat(i18n.language, {
+                                    month: "short",
+                                    day: "numeric",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  }).format(trainStats.nextDue),
+                                })}
+                            </Text>
+                          </Stack>
+                        </Paper>
+                      )}
+                      <Group gap="xs" wrap="wrap" data-practice-start>
+                        {!nothingToStart && (
                           <Button
-                            size="md"
-                            variant="light"
-                            fullWidth
+                            size="sm"
                             onClick={() => startPractice(trainKeys, partKeys !== null)}
                             style={PRACTICE_START_BUTTON_STYLE}
                             disabled={!deckCanWrite}
-                            leftSection={<Target size={20} />}
-                            justify="space-between"
-                            rightSection={
-                              <Badge size="sm" color="gold">
-                                {trainStats.due + Math.min(trainStats.unseen, newPerSession)}
-                              </Badge>
-                            }
+                            leftSection={<Target size={16} aria-hidden />}
+                            rightSection={<StartCount count={startCount} />}
                           >
                             {t("Board.Practice.StartPractice")}
                           </Button>
                         )}
                         <Button
-                          size="md"
-                          variant="light"
-                          color="gray"
-                          fullWidth
+                          size="sm"
+                          variant="default"
                           onClick={() => startFullPractice(trainKeys, partKeys !== null)}
                           style={PRACTICE_START_BUTTON_STYLE}
                           disabled={!deckCanWrite || trainStats.total === 0}
-                          leftSection={<RepertoireIcon size={20} />}
-                          justify="space-between"
-                          rightSection={
-                            <Badge size="sm" color="gray">
-                              {trainStats.total}
-                            </Badge>
-                          }
+                          leftSection={<RepertoireIcon size={16} aria-hidden />}
+                          rightSection={<StartCount count={trainStats.total} />}
                         >
-                          {t("Board.Practice.PracticeFullRepertoire")}
+                          {partKeys
+                            ? t("Board.Practice.PracticeWholePart")
+                            : isTreeTab(currentTab)
+                              ? t("Board.Practice.PracticeFullRepertoire")
+                              : t("Board.Practice.PracticeWholeChapter")}
                         </Button>
-                      </Stack>
+                        {wholeRepertoireFile && currentTab && (
+                          <TrainWholeRepertoire
+                            tabId={currentTab.value}
+                            file={wholeRepertoireFile}
+                          />
+                        )}
+                      </Group>
 
                       <Text fz="xs">
                         {t("Board.Practice.LearnedProgress", {

@@ -21,6 +21,13 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Making moves quickly in a game from your online games no longer ends in "This game changed on disk while you were editing" when nothing else changed it.
 - When a stored game really did change while you were editing, your board now stays open with your version on it. A bar above it offers "Reload from disk" and "Save my version as a new game…". Before, the message replaced the whole board. Autosave waits until you have chosen.
 
+### Opening training
+
+- You can now choose what "Train openings" on New Tab trains: all repertoires, one folder, for example your Black openings, or a single repertoire.
+- A folder in the Library has a "Train folder" button that trains everything due in it, and a repertoire's page has a "Train" button beside "Open chapter". Both start at once, for the minutes you last chose under "Train openings". Before, "Train" only opened the board, and only one chapter was trained.
+- In a chapter's Practice panel, the button for all its positions is now called "Practice whole chapter". It was called "Practice Full Repertoire" although it never left the chapter. "Train whole repertoire" beside it trains all chapters.
+- The start buttons in the Practice panel are smaller and stand side by side.
+
 ### Coach
 
 - The Coach can read its answers aloud. Click the speaker under an answer to hear it. While it reads, a bar above the question field lets you pause, skip to the next paragraph, change the speed from 0.5× to 3× and stop. The first time, Studio offers the speech program and a voice for the answer's language to download. Voices are there for German, English, Spanish, French, Italian, Dutch, Norwegian, Polish, Portuguese, Russian, Turkish, Ukrainian and Chinese.

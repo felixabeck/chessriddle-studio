@@ -15010,7 +15010,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
       },
     );
     await rc(
-      "RC11 a folder's pane summarises it, counts each repertoire's due practice, offers Combine for its two files, and Train opens the due repertoire with Practice shown",
+      "RC11 a folder's pane summarises it, counts each repertoire's due practice, offers Combine for its two files, and Train starts a run in the due repertoire",
       async () => {
         await showLibraryOverview(session);
         const row = await filesRowCoordinates(session, COMBINE_FOLDER_NAME);
@@ -15060,6 +15060,12 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
             const panel = [...document.querySelectorAll('#topRight [role="tab"][aria-selected="true"]')];
             return !!tab && tab.textContent.trim() === 'Caro' && panel.some((element) => element.textContent.trim() === 'Practice');
           `),
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        // Train starts the run itself: the due card is asked without a click on Start Practice.
+        await waitFor(
+          "the run's first position",
+          () => session.execute("return document.body.innerText.includes('Make your move');"),
           { timeoutMs: COMBINE_TIMEOUT_MS },
         );
         await writeFlowScreenshot(

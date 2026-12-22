@@ -1,6 +1,6 @@
-import { Button, Divider, Stack, Text } from "@mantine/core";
+import { Button, Divider, Select, Stack, Text } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
+import { useAtom, useAtomValue, useStore } from "jotai";
 import {
   cloneElement,
   isValidElement,
@@ -12,36 +12,32 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { notifications } from "@mantine/notifications";
 import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { libraryFileMetadata, type LibraryRow } from "@/components/library/libraryData";
+import {
+  libraryFileMetadata,
+  type LibraryRow,
+  type RepertoireFolder,
+} from "@/components/library/libraryData";
 import {
   deckCountable,
   dueRepertoireCount,
   dueTotalLabel,
 } from "@/components/library/useLibraryDueCounts";
 import AppPopover, { FORM_POPOVER_WIDTH } from "@/components/common/AppPopover";
-import {
-  deckAtomFamily,
-  practiceNewPerSessionAtom,
-  practiceTrainMinutesAtom,
-  timedRunLaunchAtom,
-  timedRunWeightsAtom,
-  type TimedRunChapter,
-  type TimedRunWeightFile,
-} from "@/state/atoms";
+import { practiceNewPerSessionAtom, practiceTrainMinutesAtom } from "@/state/atoms";
 import { savedPreparationsAtom } from "@/state/preparationPreferences";
-import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
-import { currentRepertoireDocument } from "@/state/repertoireDocument";
-import { cardTrainingGames, trainablePositions } from "./fileDeckSources";
+import type { PracticeDeckValue } from "@/state/practiceStorage";
 import type { FilePauseState } from "@/utils/trainingPause";
-import { fileNeedsWeights } from "./weighTimedRun";
 import {
-  collectRunCandidates,
-  trainingGameChapters,
-  type TimedRunChapterPositions,
-} from "./runPlanner";
+  ALL_OPENINGS,
+  isFolderScope,
+  openingsScopeData,
+  openingsScopeFiles,
+} from "./openingsScope";
+import { collectRunCandidates } from "./runPlanner";
+import type { TrainOpeningsLaunch } from "./startOpeningsRun";
+import { useOpeningsRun } from "./useOpeningsRun";
 import type { SavedPreparation } from "@/state/savedPreparations";
 import TrainMinutesControl from "./TrainMinutesControl";
 import { referenceCountsSource, useReferenceResolution } from "./useReferenceResolution";
@@ -77,31 +73,18 @@ export function trainOpeningsHasEligible(
   return false;
 }
 
-/**
- * Where a started run is trained: `inNewTab`, in the New Tab the popover stands in; `openTab` (from
- * the training day, #21), in a board tab opened for it once there is something to train and shown
- * after the run is handed over. A tab that cannot be shown, or whose start was given up, takes the
- * run back and is discarded.
- */
-export type TrainOpeningsLaunch =
-  | { kind: "inNewTab"; newTabId: string }
-  | {
-      kind: "openTab";
-      openTab: (signal: AbortSignal) => Promise<string | null>;
-      show: () => Promise<void>;
-      /** Removes the tab `openTab` opened, putting back the tab that was active before. */
-      discard: (tabId: string) => void;
-    };
-
 export default function TrainOpeningsPopover({
   launch,
   due,
+  folders,
   listingInFlight,
   discoveryFailed,
   trigger,
 }: {
   launch: TrainOpeningsLaunch;
   due: TrainOpeningsDue;
+  /** The Library's folders of repertoires, each offered as what to train. */
+  folders: readonly RepertoireFolder[];
   listingInFlight: boolean;
   discoveryFailed: boolean;
   trigger: ReactNode;
@@ -111,129 +94,51 @@ export default function TrainOpeningsPopover({
   const navigate = useNavigate();
   const [minutes, setMinutes] = useAtom(practiceTrainMinutesAtom);
   const newPerSession = useAtomValue(practiceNewPerSessionAtom);
-  const setLaunch = useSetAtom(timedRunLaunchAtom);
-  const setWeighing = useSetAtom(timedRunWeightsAtom);
+  const run = useOpeningsRun(launch);
   const resolution = useReferenceResolution();
   const hasSaved = useAtomValue(savedPreparationsAtom).length > 0;
   const [opened, setOpened] = useState(false);
-  const [preparing, setPreparing] = useState(false);
-  const prepRef = useRef<AbortController | null>(null);
+  const [scope, setScope] = useState(ALL_OPENINGS);
 
   /** A saved preparation being opened on its card; stopped by anything else started here. */
   const openRef = useRef<AbortController | null>(null);
   useEffect(() => () => openRef.current?.abort(), []);
 
-  const abortPrep = () => {
-    prepRef.current?.abort();
-    prepRef.current = null;
-    setPreparing(false);
-  };
-
   const setOpen = (next: boolean) => {
     setOpened(next);
-    if (!next) abortPrep();
+    if (!next) run.cancel();
   };
 
-  useEffect(() => () => abortPrep(), []);
+  // A wholly paused repertoire has nothing to train here, so it is not offered.
+  const scopeFiles = due.rows
+    .filter((row) => row.pauseState !== "all")
+    .map(({ file }) => ({ key: file.key, name: file.name }));
+  const scopeKeys = openingsScopeFiles(scope, scopeFiles, folders);
+  const scopedRows = scopeKeys ? due.rows.filter((row) => scopeKeys.has(row.file.key)) : due.rows;
+  const scopedDecks = scopeKeys
+    ? new Map([...due.decks].filter(([file]) => scopeKeys.has(file)))
+    : due.decks;
+  const scopedTotal = scopedRows.reduce((sum, row) => sum + (row.count ?? 0), 0);
 
   const inFlight = listingInFlight || due.discoveryPending;
-  const hasEligible = trainOpeningsHasEligible(due.decks, new Date(), newPerSession);
+  const hasEligible = trainOpeningsHasEligible(scopedDecks, new Date(), newPerSession);
   const nothingDue = !inFlight && !hasEligible;
-  const startDisabled = inFlight || nothingDue || preparing;
+  const startDisabled = inFlight || nothingDue || run.preparing;
   const incomplete = due.incomplete || discoveryFailed;
+  // A folder leaves out files the Library could not read, so a failed listing may cut it short.
+  const scopeIncomplete = scopeKeys
+    ? scopedRows.some((row) => row.count === null) || (isFolderScope(scope) && discoveryFailed)
+    : incomplete;
   const noReference = !resolution.selectedReference;
   const referenceUnusable = !!resolution.selectedReference && !resolution.referenceDb;
 
-  const start = async () => {
+  const start = () => {
     if (startDisabled) return;
-    abortPrep();
     openRef.current?.abort();
-    const controller = new AbortController();
-    prepRef.current = controller;
-    setPreparing(true);
-    try {
-      // A10: every file's cards are routed to their training game, read from the file's document.
-      // A file whose deck step failed, whose document cannot be read or stopped at a bound offers
-      // nothing and is counted in the notice.
-      const rowsByKey = new Map(due.rows.map((row) => [row.file.key, row.file]));
-      const snapshotChapters: TimedRunChapter[] = [];
-      const snapshotSources: TimedRunChapterPositions[] = [];
-      const unweighed: TimedRunWeightFile[] = [];
-      let skippedFiles = 0;
-      for (const file of due.decks.keys()) {
-        const row = rowsByKey.get(file);
-        if (!row) continue;
-        const metadata = libraryFileMetadata(row.file);
-        const document = await currentRepertoireDocument(metadata.handle);
-        if (controller.signal.aborted) return;
-        const deck = jotaiStore.get(deckAtomFamily(fileDeckKey(file)));
-        if (!deckCountable(deck) || document.status !== "ready" || !document.complete) {
-          skippedFiles += 1;
-          continue;
-        }
-        // Cards only paused chapters train are left out; a wholly paused file offers nothing.
-        const positions = trainablePositions(document, deck.positions);
-        if (positions.length === 0) continue;
-        if (fileNeedsWeights(document, positions)) unweighed.push({ file, document });
-        for (const chapter of trainingGameChapters(file, positions, cardTrainingGames(document))) {
-          snapshotSources.push(chapter);
-          snapshotChapters.push({ file: chapter.file, game: chapter.game, metadata });
-        }
-      }
-      if (skippedFiles > 0) {
-        notifications.show({
-          color: "warning",
-          message: t("Home.TrainOpenings.FilesSkipped", { count: skippedFiles }),
-        });
-      }
-      const run = collectRunCandidates(snapshotSources, new Date(), newPerSession);
-      if (run.candidates.length === 0) {
-        notifications.show({ message: t("Home.DuePractice.NothingDue") });
-        return;
-      }
-      // Opened only once there is something to train, so no empty tab is left behind.
-      const newTabId =
-        launch.kind === "inNewTab" ? launch.newTabId : await launch.openTab(controller.signal);
-      if (controller.signal.aborted) {
-        if (launch.kind === "openTab" && newTabId !== null) launch.discard(newTabId);
-        return;
-      }
-      if (newTabId === null) {
-        notifications.show({ color: "danger", message: t("Coach.Training.Today.StartFailed") });
-        return;
-      }
-      const launchId = crypto.randomUUID();
-      // A count can take minutes: the run starts in its order without it and takes it over between
-      // segments (TimedRunWeights).
-      if (resolution.referenceDb && unweighed.length > 0) {
-        setWeighing({ launchId, files: unweighed, weights: null });
-      }
-      setLaunch({
-        id: launchId,
-        deadline: Date.now() + minutes * 60 * 1000,
-        startedAt: Date.now(),
-        newTabId,
-        ...run,
-        chapters: snapshotChapters,
-      });
-      setOpened(false);
-      if (launch.kind === "openTab") {
-        try {
-          await launch.show();
-        } catch (error) {
-          if (jotaiStore.get(timedRunLaunchAtom)?.id === launchId) setLaunch(null);
-          launch.discard(newTabId);
-          throw error;
-        }
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) notifyUnlessCancelled(t("Common.Error"), error);
-    } finally {
-      if (prepRef.current === controller) {
-        prepRef.current = null;
-        setPreparing(false);
-      }
-    }
+    const files = due.rows
+      .filter(({ file }) => scopedDecks.has(file.key))
+      .map(({ file }) => ({ key: file.key, metadata: libraryFileMetadata(file.file) }));
+    void run.start(files, { onLaunched: () => setOpened(false) });
   };
 
   // The dialog outlives the popover, which closes when it opens.
@@ -275,10 +180,23 @@ export default function TrainOpeningsPopover({
         </AppPopover.Target>
         <AppPopover.Dropdown>
           <Stack gap="sm" data-train-openings>
+            {scopeFiles.length > 1 && (
+              <Select
+                size="sm"
+                aria-label={t("Home.TrainOpenings.Scope")}
+                data={openingsScopeData(t, scopeFiles, folders)}
+                value={scopeKeys ? scope : ALL_OPENINGS}
+                onChange={(next) => next !== null && setScope(next)}
+                allowDeselect={false}
+                disabled={run.preparing}
+                // Inside the popover's own layer: a click on an option must not close it.
+                comboboxProps={{ withinPortal: false }}
+              />
+            )}
             <TrainMinutesControl fullWidth value={minutes} onChange={setMinutes} />
             <Text size="sm" c="dimmed">
-              {dueTotalLabel(t, due.total, dueRepertoireCount(due.rows))}
-              {incomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
+              {dueTotalLabel(t, scopedTotal, dueRepertoireCount(scopedRows))}
+              {scopeIncomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
             </Text>
             {nothingDue && (
               <Text size="sm" c="dimmed">
@@ -295,12 +213,7 @@ export default function TrainOpeningsPopover({
                 {t("Collections.Unavailable")}
               </Text>
             )}
-            <Button
-              fullWidth
-              loading={preparing}
-              disabled={startDisabled}
-              onClick={() => void start()}
-            >
+            <Button fullWidth loading={run.preparing} disabled={startDisabled} onClick={start}>
               {t("Home.TrainOpenings.Start")}
             </Button>
             {launch.kind === "inNewTab" && <Divider />}

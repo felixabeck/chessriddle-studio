@@ -273,16 +273,37 @@ test("database-files: a folder's pane summarises it, lists each repertoire's due
     // At 320px the stacked rows make the pane taller than a phone-height window: a tall viewport
     // keeps the whole pane on screen, so its snapshot shows every row and Combine.
     for (const [width, height] of [
-        [800, 720],
+        [800, 900],
         [320, 1600],
     ] as const) {
         await page.setViewportSize({ width, height });
         await pane.scrollIntoViewIfNeeded();
         await assertNothingClipped(pane);
-        // Every button of the pane: Train on each row and Combine.
+        // Every button of the pane: Train folder, Train on each row and Combine.
         await assertButtonGlyphsUnclipped(pane);
+        await page.mouse.move(0, 0);
         await expect(pane).toHaveScreenshot(`library-folder-pane-${width}.png`);
     }
+
+    // New Tab's Train openings offers the folder and its repertoires as what to train.
+    await page.setViewportSize({ width: 800, height: 720 });
+    await gotoPreservingStorage(page, "/");
+    await page
+        .getByRole("button", { name: /^New tab/i })
+        .first()
+        .click();
+    await page.getByRole("button", { name: /Train openings/ }).click();
+    const popover = page.locator("[data-train-openings]");
+    await expect(popover).toContainText("2 positions due across 2 repertoires");
+    await popover.locator('input[aria-label="What to train"]').click();
+    await expect(page.getByRole("option").first()).toHaveText("All repertoires");
+    await expect(page.getByRole("option", { name: folder.name, exact: true })).toBeVisible();
+    await page.getByRole("option", { name: "Schw_Caro Kann", exact: true }).click();
+    // Choosing keeps the popover open and counts only that repertoire.
+    await expect(popover).toContainText("1 position due across 1 repertoire");
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await expect(popover).toHaveScreenshot("train-openings-scope.png");
 });
 
 test("database-files: player opening recency fits narrow and font-scaled Openings in both themes", async ({

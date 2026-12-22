@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, przeglądaj jego rozdziały jako jedno drzewo lub jako listę, układaj jego warianty w grupy, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: 0c520e9979f6ee55
+source: edc3e1afd032b10c
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Partie pliku repertuaru nazywają się rozdziałami, na przykład po jednym na wariant. Otwarcie pliku repertuaru pokazuje wszystkie jego rozdziały połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
@@ -18,6 +18,8 @@ Buduj swój repertuar na karcie {{label:Board.Tabs.Repertoire}}:
 
 Ćwicz swój repertuar na karcie {{label:Board.Tabs.Practice}}:
 - Kliknij {{label:Board.Practice.StartPractice}}, aby powtarzać zaległe i nowe pozycje metodą powtórek interwałowych, lub {{label:Board.Practice.PracticeFullRepertoire}}, aby przećwiczyć każdą pozycję z repertuaru.
+- Karta rozdziału ćwiczy tylko ten rozdział: {{label:Board.Practice.PracticeWholeChapter}} przechodzi przez wszystkie jego pozycje, a {{label:Board.Practice.TrainWholeRepertoire}} trenuje zaległe i nowe pozycje ze wszystkich rozdziałów.
+- W [[page:library]] przycisk {{label:Files.Folder.Train}} przy repertuarze i {{label:Files.Folder.TrainFolder}} przy folderze od razu zaczynają trening na czas. Trwa tyle, ile ostatnio wybrano w {{label:Home.Card.TrainOpenings.Title}}.
 - Zagraj przygotowany ruch na szachownicy. Jeśli utkniesz po błędnym ruchu, kliknij {{label:Board.Practice.ShowMove}}.
 - Przeglądaj wszystkie karty przez {{label:Board.Practice.ShowAll}}, historię przez {{label:Board.Practice.ShowLogs}} albo wyzeruj postępy przyciskiem {{label:Common.Reset}}.
 - Postęp treningu należy do całego pliku repertuaru: wszystkie jego rozdziały mają wspólny zestaw kart. Drzewo ćwiczy i liczy karty całego drzewa; karten rozdziału ćwiczy i liczy karty tego rozdziału, w jego własnym kolorze, a gdy rozdział go nie ma, w kolorze repertuaru. {{label:Common.Reset}} zaczyna od nowa wszystkie rozdziały pliku, a {{label:Board.Practice.ShowLogs}} pokazuje powtórki całego pliku.

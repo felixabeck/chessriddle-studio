@@ -141,7 +141,8 @@ export type TimedRunLaunch = {
     id: string;
     deadline: number;
     startedAt: number;
-    newTabId: string;
+    /** The New Tab the run takes over; `null` when it was started from a board, which stays open. */
+    newTabId: string | null;
     candidates: TimedRunCandidate[];
     /** New cards beyond "New moves per session", which weights counted later can still move in. */
     reserve?: TimedRunCandidate[];
@@ -174,7 +175,7 @@ export type TimedRun = {
     id: string;
     deadline: number;
     startedAt: number;
-    newTabId: string;
+    newTabId: string | null;
     candidates: TimedRunCandidate[];
     reserve: TimedRunCandidate[];
     chapters: TimedRunChapter[];

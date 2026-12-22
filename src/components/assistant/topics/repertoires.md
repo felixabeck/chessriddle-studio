@@ -17,6 +17,8 @@ Build your repertoire in the {{label:Board.Tabs.Repertoire}} tab:
 
 Practise your repertoire in the {{label:Board.Tabs.Practice}} tab:
 - Click {{label:Board.Practice.StartPractice}} to drill due and new positions using spaced repetition, or {{label:Board.Practice.PracticeFullRepertoire}} to drill every position in the repertoire.
+- A chapter's tab practises only that chapter: {{label:Board.Practice.PracticeWholeChapter}} drills all its positions, and {{label:Board.Practice.TrainWholeRepertoire}} trains the due and new positions of every chapter.
+- In [[page:library]], {{label:Files.Folder.Train}} on a repertoire and {{label:Files.Folder.TrainFolder}} on a folder start a timed run at once. It lasts as long as you last chose under {{label:Home.Card.TrainOpenings.Title}}.
 - Play your prepared move on the board. If you get stuck after a wrong move, click {{label:Board.Practice.ShowMove}}.
 - Inspect all cards with {{label:Board.Practice.ShowAll}}, review history with {{label:Board.Practice.ShowLogs}}, or reset progress with {{label:Common.Reset}}.
 - Practice progress belongs to the whole repertoire file: all its chapters share one set of cards. The tree practises and counts the cards of the whole tree; a chapter's tab practises and counts the cards of that chapter, in the chapter's own colour or, for a chapter without one, in the repertoire's colour. {{label:Common.Reset}} starts every chapter of the file again, and {{label:Board.Practice.ShowLogs}} shows the reviews of the whole file.

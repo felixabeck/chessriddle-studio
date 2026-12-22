@@ -256,7 +256,7 @@ async function mountStudy(
   atoms.set(autoSaveAtom, false);
   await renderStudy();
   if (options.startPractice !== false) {
-    await click(full ? "Board.Practice.PracticeFullRepertoire" : "Board.Practice.StartPractice");
+    await click(full ? "Board.Practice.PracticeWholeChapter" : "Board.Practice.StartPractice");
   }
   if (options.startPractice !== false && options.settle !== false) await settleReplay();
   expect(phase()).toBe(
@@ -1397,7 +1397,7 @@ test("a refused rating ends the session and keeps the write-blocked alert", asyn
   );
   expect(start?.disabled).toBe(true);
   const full = [...host.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Board.Practice.PracticeFullRepertoire"),
+    button.textContent?.includes("Board.Practice.PracticeWholeChapter"),
   );
   expect(full?.disabled).toBe(true);
 });

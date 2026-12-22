@@ -159,7 +159,7 @@ now does (proof 2 below).
    into a Library file, since the button's native Save dialog cannot be driven (`RC1`–`RC9`).
    Last it selects a fixture folder of two repertoire files and checks the folder pane's summary,
    each file's due practice (a seeded card due in the past), its Combine with the explanatory line,
-   and that Train opens the due file with the Practice panel shown (`RC11`).
+   and that Train starts a timed run in the due file (`RC11`).
    `pnpm verify:app --training-pause` seeds a folder of two Black repertoires with one due card
    each and checks that the folder pane counts both (`TP1`), that Pause training in Sicilian's ⋯
    menu writes `[Training "paused"]` into each of its chapters and labels its row and chapters

@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 탭과 새 탭 페이지
 summary: 탭 열기, 전환, 순서 변경, 이름 바꾸기, 복제, 닫기 및 새 탭 페이지에서 작업 시작하기.
-source: 48b9a8590f46d945
+source: 0a2feb90d31030f3
 ---
 
 상단 탐색 줄에는 애플리케이션 메뉴, 고정된 [[page:library]] ({{label:SideBar.Library}}) 링크, 열려 있는 페이지 탭([[page:accounts]], [[page:engines]], [[page:settings]]), 보드 탭, 그리고 {{label:Navigation.Feedback}} 및 {{label:Navigation.Assistant}} 버튼이 있습니다.
@@ -15,7 +15,7 @@ source: 48b9a8590f46d945
 - {{label:Home.Card.Puzzle.Title}}: 퍼즐 훈련을 엽니다.
 - {{label:Home.Card.Endgames.Title}}: Studio를 상대로 이론 엔드게임을 연습합니다.
 - {{label:Coordinates.Title}}: 칸의 이름을 익히세요.
-- {{label:Home.Card.TrainOpenings.Title}}: 레퍼토리에서 복습할 때가 된 수를 정해진 시간 동안 연습합니다. 그곳의 {{label:Home.Prepare.Title}}에서 이름을 입력하면 그 상대가 둘 가능성이 높은 라인을 훈련합니다. {{label:Home.Prepare.Saved}}에서 이전 준비를 이어서 합니다.
+- {{label:Home.Card.TrainOpenings.Title}}: 레퍼토리에서 복습할 때가 된 수를 정해진 시간 동안 연습합니다. 모든 레퍼토리, 폴더 하나, 레퍼토리 하나 중 무엇을 훈련할지도 그곳에서 선택합니다. 그곳의 {{label:Home.Prepare.Title}}에서 이름을 입력하면 그 상대가 둘 가능성이 높은 라인을 훈련합니다. {{label:Home.Prepare.Saved}}에서 이전 준비를 이어서 합니다.
 - {{label:Home.Card.NewRepertoire.Title}}: 새 오프닝 레퍼토리 파일을 만듭니다.
 - {{label:Home.Card.ImportGame.Button}}: PGN 파일, 붙여넣은 PGN, 온라인 대국 링크 또는 FEN 포지션을 불러옵니다.
 

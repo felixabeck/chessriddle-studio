@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertoar pembukaan
 summary: Buat repertoar, lihat babnya sebagai pohon atau daftar, kelompokkan varian, impor dan tambahkan varian, beri nama posisi dan kerjakan satu bagian, bangun cakupan terhadap basis data referensi, berlatih dengan pengulangan berjarak, simpan beberapa balasan sendiri dalam satu posisi, dan lacak varian terbuka serta transposisi. Daftar menampilkan varian di bawah sebuah posisi dan posisi dengan beberapa balasan Anda.
-source: 0c520e9979f6ee55
+source: edc3e1afd032b10c
 ---
 
 Repertoar adalah berkas PGN berjenis Repertoar yang menambahkan tab {{label:Board.Tabs.Repertoire}} dan {{label:Board.Tabs.Practice}} ke papan analisis. Partai dalam berkas repertoar disebut bab, misalnya satu bab per varian. Membuka berkas repertoar menampilkan semua babnya digabung menjadi satu pohon (lihat di bawah). Papan sebuah repertoar terbuka di {{label:Board.Tabs.Repertoire}}.
@@ -18,6 +18,8 @@ Bangun repertoar Anda di tab {{label:Board.Tabs.Repertoire}}:
 
 Latih repertoar Anda di tab {{label:Board.Tabs.Practice}}:
 - Klik {{label:Board.Practice.StartPractice}} untuk melatih posisi yang jatuh tempo dan yang baru dengan pengulangan berjarak, atau {{label:Board.Practice.PracticeFullRepertoire}} untuk melatih setiap posisi dalam repertoar.
+- Tab sebuah bab hanya melatih bab itu: {{label:Board.Practice.PracticeWholeChapter}} melatih semua posisinya, dan {{label:Board.Practice.TrainWholeRepertoire}} melatih posisi yang jatuh tempo dan yang baru dari semua bab.
+- Di [[page:library]], {{label:Files.Folder.Train}} pada repertoar dan {{label:Files.Folder.TrainFolder}} pada folder langsung memulai latihan berwaktu. Lamanya sesuai pilihan terakhir Anda di {{label:Home.Card.TrainOpenings.Title}}.
 - Mainkan langkah yang Anda siapkan di papan. Jika Anda buntu setelah langkah yang salah, klik {{label:Board.Practice.ShowMove}}.
 - Periksa semua kartu dengan {{label:Board.Practice.ShowAll}}, riwayat pengulangan dengan {{label:Board.Practice.ShowLogs}}, atau atur ulang kemajuan dengan {{label:Common.Reset}}.
 - Kemajuan latihan terikat pada seluruh berkas repertoar: semua babnya berbagi satu set kartu. Pohon melatih dan menghitung kartu seluruh pohon; tab sebuah bab melatih dan menghitung kartu bab itu, dengan warna bab itu sendiri atau, untuk bab tanpa warna, dengan warna repertoar. {{label:Common.Reset}} memulai ulang setiap bab dalam berkas, dan {{label:Board.Practice.ShowLogs}} menampilkan pengulangan seluruh berkas.

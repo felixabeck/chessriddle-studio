@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Tab dan halaman Tab baru
 summary: Buka, ganti, susun ulang, ganti nama, duplikatkan, dan tutup tab, serta mulai bekerja dari halaman Tab baru.
-source: 48b9a8590f46d945
+source: 0a2feb90d31030f3
 ---
 
 Baris navigasi di bagian atas memuat menu aplikasi, tautan tetap ke [[page:library]] ({{label:SideBar.Library}}), tab halaman yang terbuka ([[page:accounts]], [[page:engines]], [[page:settings]]), tab papan Anda, serta tombol {{label:Navigation.Feedback}} dan {{label:Navigation.Assistant}}.
@@ -15,7 +15,7 @@ Di [[page:new-tab]], tombol-tombol tindakan memulai pekerjaan di tab saat ini:
 - {{label:Home.Card.Puzzle.Title}}: buka latihan teka-teki.
 - {{label:Home.Card.Endgames.Title}}: latih akhir permainan teoretis melawan Studio.
 - {{label:Coordinates.Title}}: pelajari nama petak.
-- {{label:Home.Card.TrainOpenings.Title}}: latih langkah repertoar yang sudah waktunya diulang selama waktu yang ditentukan. Dengan {{label:Home.Prepare.Title}} di sana, Anda memasukkan nama dan melatih varian yang mungkin dimainkan lawan itu. Di {{label:Home.Prepare.Saved}} Anda melanjutkan persiapan sebelumnya.
+- {{label:Home.Card.TrainOpenings.Title}}: latih langkah repertoar yang sudah waktunya diulang selama waktu yang ditentukan. Pilih di sana apakah Anda melatih semua repertoar, satu folder, atau satu repertoar. Dengan {{label:Home.Prepare.Title}} di sana, Anda memasukkan nama dan melatih varian yang mungkin dimainkan lawan itu. Di {{label:Home.Prepare.Saved}} Anda melanjutkan persiapan sebelumnya.
 - {{label:Home.Card.NewRepertoire.Title}}: buat berkas repertoar pembukaan baru.
 - {{label:Home.Card.ImportGame.Button}}: impor berkas PGN, PGN yang ditempel, tautan partai daring, atau FEN.
 

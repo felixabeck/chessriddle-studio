@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Tabs und die Seite Neuer Tab
 summary: Tabs öffnen, wechseln, neu anordnen, umbenennen, duplizieren und schließen sowie Aufgaben auf der Seite Neuer Tab starten.
-source: 48b9a8590f46d945
+source: 0a2feb90d31030f3
 ---
 
 Die Navigationsleiste am oberen Rand enthält das Anwendungsmenü, einen angehefteten Link zu [[page:library]] ({{label:SideBar.Library}}), alle geöffneten Seitentabs ([[page:accounts]], [[page:engines]], [[page:settings]]), deine Brett-Tabs sowie die Schaltflächen {{label:Navigation.Feedback}} und {{label:Navigation.Assistant}}.
@@ -15,7 +15,7 @@ Auf [[page:new-tab]] starten die Aktionsschaltflächen einen Arbeitsablauf im ak
 - {{label:Home.Card.Puzzle.Title}}: Das Taktiktraining öffnen.
 - {{label:Home.Card.Endgames.Title}}: Theoretische Endspiele gegen Studio üben.
 - {{label:Coordinates.Title}}: Lerne die Namen der Felder.
-- {{label:Home.Card.TrainOpenings.Title}}: Übe die fälligen Züge deiner Repertoires für eine feste Zeit. Mit {{label:Home.Prepare.Title}} gibst du dort einen Namen ein und übst die Varianten, die dieser Gegner wahrscheinlich spielt. Unter {{label:Home.Prepare.Saved}} setzt du eine frühere Vorbereitung fort.
+- {{label:Home.Card.TrainOpenings.Title}}: Übe die fälligen Züge deiner Repertoires für eine feste Zeit. Wähle dort, ob du alle Repertoires, einen Ordner oder ein einzelnes Repertoire trainierst. Mit {{label:Home.Prepare.Title}} gibst du dort einen Namen ein und übst die Varianten, die dieser Gegner wahrscheinlich spielt. Unter {{label:Home.Prepare.Saved}} setzt du eine frühere Vorbereitung fort.
 - {{label:Home.Card.NewRepertoire.Title}}: Eine neue Eröffnungsrepertoire-Datei anlegen.
 - {{label:Home.Card.ImportGame.Button}}: Eine PGN-Datei, eingefügtes PGN, einen Online-Partielink oder eine FEN importieren.
 

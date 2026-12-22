@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
     unread: [] as unknown[],
     failedFiles: [] as unknown[],
     unreadDatabases: [] as unknown[],
+    repertoireFolders: [],
   },
   due: { rows: [], total: 0, incomplete: false, discoveryPending: false, decks: new Map() },
 }));
@@ -244,6 +245,7 @@ describe("Training calendar view", () => {
       unread: [],
       failedFiles: [],
       unreadDatabases: [],
+      repertoireFolders: [],
     };
     mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
     mocks.notebookListMaterials.mockResolvedValue({

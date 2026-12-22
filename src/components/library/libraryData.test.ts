@@ -7,6 +7,7 @@ import {
     collectionFiles,
     joinLibraryCollections,
     projectLibrary,
+    repertoireFolders,
     standaloneDatabases,
 } from "./libraryData";
 
@@ -208,4 +209,31 @@ describe("Library projection", () => {
             ),
         ).toBe(true);
     });
+});
+
+test("repertoire folders hold their own readable repertoire files, nested ones under their path", () => {
+    const folder = (id: string, children: Entry[]): Entry => ({
+        type: "directory",
+        name: id,
+        handle: { kind: "fileWorkspace", id: { id } },
+        children,
+        lastModified: 1,
+    });
+    const broken = { ...file("broken", "repertoire"), readError: "io" as const };
+    const entries = [
+        file("top", "repertoire"),
+        folder("Openings", [
+            folder("Black", [file("caro", "repertoire"), file("games"), broken]),
+            folder("Games", [file("mine")]),
+        ]),
+    ];
+    const expected = [
+        {
+            key: fileWorkspaceKey({ kind: "fileWorkspace", id: { id: "Black" } }),
+            path: "Openings / Black",
+            files: [fileWorkspaceKey(file("caro").handle)],
+        },
+    ];
+    expect(repertoireFolders(entries)).toEqual(expected);
+    expect(projectLibrary({ entries }).repertoireFolders).toEqual(expected);
 });

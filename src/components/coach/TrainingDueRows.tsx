@@ -1,7 +1,7 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
-import { useSetAtom, useStore as useAtomStore } from "jotai";
+import { useStore as useAtomStore } from "jotai";
 import { Play } from "lucide-react";
 import {
   type ComponentPropsWithRef,
@@ -11,11 +11,11 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, PracticeSurface, StudioTrainer } from "@/bindings";
+import type { RepertoireFolder } from "@/components/library/libraryData";
 import {
   dueRepertoireCount,
   dueTotalLabel,
@@ -24,14 +24,14 @@ import {
 import { libraryDiscoveryFailed, useLibraryData } from "@/components/library/useLibraryData";
 import TrainOpeningsPopover, {
   type TrainOpeningsDue,
-  type TrainOpeningsLaunch,
 } from "@/components/panels/practice/TrainOpeningsPopover";
+import type { TrainOpeningsLaunch } from "@/components/panels/practice/startOpeningsRun";
+import { useOpenTabLaunch } from "@/components/panels/practice/useOpeningsRun";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { activeTabAtom, tabsAtom } from "@/state/atoms";
+import { activeTabAtom } from "@/state/atoms";
 import { buildLessonQueue } from "@/state/lessonTraining";
 import { openTrainer, takeBackTrainerOpen, trainerOfSurface } from "@/utils/coach/openTrainer";
-import { createTab } from "@/utils/tabs";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { formatTrainingErrorMessage } from "./trainingErrors";
@@ -43,6 +43,7 @@ import { formatTrainingErrorMessage } from "./trainingErrors";
  */
 type TodayTraining = {
   due: TrainOpeningsDue;
+  folders: readonly RepertoireFolder[];
   listingInFlight: boolean;
   discoveryFailed: boolean;
   launch: TrainOpeningsLaunch;
@@ -74,7 +75,6 @@ export function TodayTrainingProvider({
   const { t } = useTranslation();
   const atoms = useAtomStore();
   const navigate = useNavigate();
-  const setTabs = useSetAtom(tabsAtom);
   const library = useLibraryData();
   const due = useLibraryDueCounts(library.rows);
   const discoveryFailed = libraryDiscoveryFailed(library);
@@ -108,23 +108,7 @@ export function TodayTrainingProvider({
     };
   }, [lessonsNonce, onStoreFatal]);
 
-  // The tab that was active before a Start opened one, put back if the Start fails.
-  const previousActiveRef = useRef<string | null>(null);
-  const launch: TrainOpeningsLaunch = {
-    kind: "openTab",
-    openTab: (signal) => {
-      previousActiveRef.current = atoms.get(activeTabAtom);
-      return createTab({ tab: { name: t("Tab.NewTab"), type: "new" }, setTabs, signal });
-    },
-    show: () => navigate({ to: "/" }),
-    discard: (tabId) =>
-      takeBackTrainerOpen(
-        atoms,
-        { tabId, reused: false },
-        previousActiveRef.current,
-        t("Tab.NewTab"),
-      ),
-  };
+  const launch = useOpenTabLaunch();
 
   const startTrainer = useCallback(
     async (trainer: StudioTrainer) => {
@@ -147,6 +131,7 @@ export function TodayTrainingProvider({
 
   const value: TodayTraining = {
     due,
+    folders: library.repertoireFolders,
     listingInFlight: library.loading,
     discoveryFailed,
     launch,
@@ -164,6 +149,7 @@ function RepertoireStart({ today, trigger }: { today: TodayTraining; trigger: Re
     <TrainOpeningsPopover
       launch={today.launch}
       due={today.due}
+      folders={today.folders}
       listingInFlight={today.listingInFlight}
       discoveryFailed={today.discoveryFailed}
       trigger={trigger}

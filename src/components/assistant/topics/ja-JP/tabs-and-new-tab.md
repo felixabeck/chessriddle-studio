@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: タブと「新しいタブ」ページ
 summary: タブを開く、切り替える、並べ替える、名前を変える、複製する、閉じる方法と、「新しいタブ」ページからの始め方です。
-source: 48b9a8590f46d945
+source: 0a2feb90d31030f3
 ---
 
 上部のナビゲーション行には、アプリケーションメニュー、[[page:library]]（{{label:SideBar.Library}}）への固定リンク、開いているページタブ（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、盤のタブ、「{{label:Navigation.Feedback}}」ボタンと「{{label:Navigation.Assistant}}」ボタンがあります。
@@ -15,7 +15,7 @@ source: 48b9a8590f46d945
 - {{label:Home.Card.Puzzle.Title}}: パズルトレーニングを開きます。
 - {{label:Home.Card.Endgames.Title}}: 理論的なエンドゲームを Studio 相手に練習します。
 - {{label:Coordinates.Title}}: マスの名前を覚えます。
-- {{label:Home.Card.TrainOpenings.Title}}: レパートリーの復習時期が来た手を、決めた時間だけ練習します。そこにある「{{label:Home.Prepare.Title}}」で名前を入力すると、その相手が指しそうな手順を練習できます。「{{label:Home.Prepare.Saved}}」では、以前の準備を続けられます。
+- {{label:Home.Card.TrainOpenings.Title}}: レパートリーの復習時期が来た手を、決めた時間だけ練習します。すべてのレパートリー、1つのフォルダー、1つのレパートリーのどれを練習するかもそこで選べます。そこにある「{{label:Home.Prepare.Title}}」で名前を入力すると、その相手が指しそうな手順を練習できます。「{{label:Home.Prepare.Saved}}」では、以前の準備を続けられます。
 - {{label:Home.Card.NewRepertoire.Title}}: 新しいオープニングレパートリーのファイルを作ります。
 - {{label:Home.Card.ImportGame.Button}}: PGN ファイル、貼り付けた PGN、オンライン対局のリンク、FEN をインポートします。
 

@@ -2,7 +2,7 @@
 id: repertoires
 title: オープニングレパートリー
 summary: レパートリーを作り、章をツリーまたは一覧で見て、手順をグループに分け、手順をインポート・追加し、局面に名前を付けて一部分に取り組み、参照データベースに対するカバー率を高め、間隔反復で練習し、1 つの局面に自分の応手を複数持ち、未完成の変化と手順前後を把握します。一覧では、ある局面より先の手順と、自分の応手が複数ある局面を見られます。
-source: 0c520e9979f6ee55
+source: edc3e1afd032b10c
 ---
 
 レパートリーは、種類が「レパートリー」の PGN ファイルで、分析盤に「{{label:Board.Tabs.Repertoire}}」タブと「{{label:Board.Tabs.Practice}}」タブが加わります。レパートリーのファイルの対局は「章」と呼びます。たとえば、変化ごとに 1 つの章にします。レパートリーのファイルを開くと、すべての章が 1 つのツリーにまとまって表示されます（下記参照）。レパートリーの盤は「{{label:Board.Tabs.Repertoire}}」で開きます。
@@ -18,6 +18,8 @@ source: 0c520e9979f6ee55
 
 レパートリーは「{{label:Board.Tabs.Practice}}」タブで練習します。
 - 「{{label:Board.Practice.StartPractice}}」をクリックすると、復習予定の局面と新しい局面を間隔反復で練習します。「{{label:Board.Practice.PracticeFullRepertoire}}」では、レパートリーのすべての局面を練習します。
+- 章のタブではその章だけを練習します。「{{label:Board.Practice.PracticeWholeChapter}}」では章のすべての局面を、「{{label:Board.Practice.TrainWholeRepertoire}}」では全章の復習予定の局面と新しい局面を練習します。
+- [[page:library]] では、レパートリーの「{{label:Files.Folder.Train}}」とフォルダーの「{{label:Files.Folder.TrainFolder}}」ですぐに時間制の練習が始まります。長さは「{{label:Home.Card.TrainOpenings.Title}}」で最後に選んだ時間です。
 - 準備した手を盤で指します。間違えて分からなくなったら、「{{label:Board.Practice.ShowMove}}」をクリックします。
 - 「{{label:Board.Practice.ShowAll}}」ですべてのカードを、「{{label:Board.Practice.ShowLogs}}」で復習の履歴を見ます。「{{label:Common.Reset}}」で進み具合をリセットします。
 - 練習の進み具合はレパートリーのファイル全体のもので、すべての章が 1 組のカードを共有します。ツリーではツリー全体のカードを、章のタブではその章のカードを練習して数えます。章では、その章自身の色を使い、色のない章ではレパートリーの色を使います。「{{label:Common.Reset}}」はファイルのすべての章を最初からやり直し、「{{label:Board.Practice.ShowLogs}}」はファイル全体の復習を表示します。

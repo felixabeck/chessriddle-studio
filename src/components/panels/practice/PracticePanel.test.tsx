@@ -207,6 +207,11 @@ vi.mock("@/components/files/opening", async (importOriginal) => ({
   syncDeck: fixtures.syncDeck,
   updateCardPerformance: fixtures.updateCardPerformance,
 }));
+vi.mock("./TrainWholeRepertoire", () => ({
+  default: ({ tabId, file }: { tabId: string; file: { name: string } }) => (
+    <span data-test-whole-repertoire>{`${tabId} ${file.name}`}</span>
+  ),
+}));
 vi.mock("@/utils/tabs", () => ({
   useTabActions: () => ({ getTab: () => fixtures.currentTab }),
   sameTabOwner: (current: unknown, captured: unknown) => current === captured,
@@ -514,17 +519,24 @@ test("Train names an uncolored chapter of a Black repertoire, a new chapter incl
   );
 });
 
-test("the full-repertoire badge shows the in-scope total from getStats", async () => {
-  fixtures.deck = deck({
-    positions: [position("a"), position("b"), position("c")],
-  });
-  fixtures.stats = { due: 0, nextDue: null, learned: 0, total: 7, unseen: 0 };
-  await rerenderPracticePanel();
-  const button = [...(container?.querySelectorAll("button") ?? [])].find((element) =>
-    element.textContent?.includes("Board.Practice.PracticeFullRepertoire"),
-  );
-  expect(button?.textContent).toContain("7");
-});
+test.each([
+  [false, "Board.Practice.PracticeWholeChapter"],
+  [true, "Board.Practice.PracticeFullRepertoire"],
+])(
+  "the all-cards button names what it trains (tree tab: %s) and its total",
+  async (tree, label) => {
+    fixtures.treeTab = tree;
+    fixtures.deck = deck({
+      positions: [position("a"), position("b"), position("c")],
+    });
+    fixtures.stats = { due: 0, nextDue: null, learned: 0, total: 7, unseen: 0 };
+    await rerenderPracticePanel();
+    const button = [...(container?.querySelectorAll("button") ?? [])].find((element) =>
+      element.textContent?.includes(label),
+    );
+    expect(button?.textContent).toContain("7");
+  },
+);
 
 test("the next due date follows the German interface language", async () => {
   fixtures.language = "de-DE";
@@ -1245,4 +1257,46 @@ test("a repertoire tab notes a wholly or partly paused file and nothing for an u
   fixtures.repertoireDocument = { ...fixtures.repertoireDocument, games: [{ tree: null }] };
   await remountPanel();
   expect(pauseNote()).toBeNull();
+});
+
+test("a chapter's tab offers its whole repertoire only where that trains more", async () => {
+  const game = (trainingPaused: boolean) => ({ tree: {}, trainingPaused });
+  const document = { ...fixtures.repertoireDocument, games: [game(false), game(false)] };
+  const offered = () =>
+    container?.querySelector("[data-test-whole-repertoire]")?.textContent ?? null;
+  fixtures.repertoireDocument = document;
+  await remountPanel();
+  await vi.waitFor(() => expect(offered()).toBe("practice-tab opening.pgn"));
+  // With one chapter paused the others still train.
+  fixtures.repertoireDocument = { ...document, games: [game(true), game(false)] };
+  await remountPanel();
+  await vi.waitFor(() => expect(offered()).toBe("practice-tab opening.pgn"));
+
+  const hidden: [string, () => void][] = [
+    ["the whole tree is open", () => (fixtures.treeTab = true)],
+    ["one chapter", () => (fixtures.repertoireDocument = { ...document, games: [game(false)] })],
+    [
+      "every chapter paused",
+      () => (fixtures.repertoireDocument = { ...document, games: [game(true), game(true)] }),
+    ],
+    ["the file was not read", () => (fixtures.repertoireDocument = { status: "failed" })],
+    [
+      "not a repertoire",
+      () => (fixtures.tabFile = { ...practiceFile, metadata: { type: "game", tags: [] } }),
+    ],
+    [
+      "a run is on",
+      () => (fixtures.timedRun = { phase: "running", id: "run", deadline: Date.now() + 60_000 }),
+    ],
+  ];
+  for (const [reason, change] of hidden) {
+    fixtures.treeTab = false;
+    fixtures.tabFile = practiceFile;
+    fixtures.timedRun = null;
+    fixtures.repertoireDocument = document;
+    change();
+    await remountPanel();
+    await act(async () => undefined);
+    expect({ reason, offered: offered() }).toEqual({ reason, offered: null });
+  }
 });

@@ -680,6 +680,7 @@ export default function NewTabHome({ id }: { id: string }) {
           <TrainOpeningsPopover
             launch={{ kind: "inNewTab", newTabId: id }}
             due={due}
+            folders={library.repertoireFolders}
             listingInFlight={library.loading}
             discoveryFailed={discoveryFailed}
             trigger={button}

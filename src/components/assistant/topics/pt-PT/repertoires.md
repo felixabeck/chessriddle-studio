@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, veja os seus capítulos como uma única árvore ou como uma lista, organize as suas linhas em grupos, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: 0c520e9979f6ee55
+source: edc3e1afd032b10c
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. As partidas de um ficheiro de repertório chamam-se capítulos, por exemplo um por variante. Abrir um ficheiro de repertório mostra todos os seus capítulos fundidos numa única árvore (ver abaixo). O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -18,6 +18,8 @@ Constrói o teu repertório no separador {{label:Board.Tabs.Repertoire}}:
 
 Pratica o teu repertório no separador {{label:Board.Tabs.Practice}}:
 - Clique em {{label:Board.Practice.StartPractice}} para treinar posições pendentes e novas com repetição espaçada, ou em {{label:Board.Practice.PracticeFullRepertoire}} para praticar todas as posições do repertório.
+- O separador de um capítulo pratica apenas esse capítulo: {{label:Board.Practice.PracticeWholeChapter}} percorre todas as suas posições e {{label:Board.Practice.TrainWholeRepertoire}} treina as posições pendentes e novas de todos os capítulos.
+- Em [[page:library]], {{label:Files.Folder.Train}} num repertório e {{label:Files.Folder.TrainFolder}} numa pasta iniciam logo uma sessão com tempo. Dura o tempo escolhido da última vez em {{label:Home.Card.TrainOpenings.Title}}.
 - Jogue o seu lance preparado no tabuleiro. Se ficar bloqueado após um lance errado, clique em {{label:Board.Practice.ShowMove}}.
 - Inspecione todos os cartões com {{label:Board.Practice.ShowAll}}, consulte o histórico com {{label:Board.Practice.ShowLogs}} ou reponha o progresso com {{label:Common.Reset}}.
 - O progresso de treino pertence a todo o ficheiro de repertório: todos os seus capítulos partilham um mesmo conjunto de cartões. A árvore treina e conta os cartões de toda a árvore; o separador de um capítulo treina e conta os cartões desse capítulo, na cor própria do capítulo ou, se não tiver nenhuma, na cor do repertório. {{label:Common.Reset}} recomeça todos os capítulos do ficheiro e {{label:Board.Practice.ShowLogs}} mostra as revisões de todo o ficheiro.

@@ -682,11 +682,7 @@ test("repertoire-single-tree: two lines become a folder in Folders, saved at onc
         .getByRole("button", { name: "Show whole repertoire", exact: true })
         .click();
     await expect(page.locator("[data-practice-part]")).toHaveCount(0);
-    await expect(
-        page
-            .getByRole("button", { name: /Practice Full Repertoire/ })
-            .locator(".mantine-Badge-root"),
-    ).toHaveText("3");
+    await expect(page.getByRole("button", { name: /Practice Full Repertoire/ })).toContainText("3");
     await repertoireTab.click();
 
     // Lines lists the two lines below 1... e5, both in Main.

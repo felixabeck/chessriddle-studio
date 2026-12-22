@@ -1001,14 +1001,14 @@ function practiceFeedbackSetup(now: Date, { colored = true }: { colored?: boolea
     return { repertoireFile, pgn, game, cardFen, commands };
 }
 
-test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer at 800×400", async ({
+test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer at 800×340", async ({
     page,
     mockScenario,
     assertNoHorizontalOverflow,
 }, testInfo) => {
     const now = new Date("2026-10-21T12:00:00Z");
     await page.clock.install({ time: now });
-    await page.setViewportSize({ width: 800, height: 400 });
+    await page.setViewportSize({ width: 800, height: 340 });
     await seedBoardLayouts(page);
     await page.addInitScript(() => localStorage.setItem("auto-save", "false"));
     const { repertoireFile, commands } = practiceFeedbackSetup(now);
@@ -1596,7 +1596,7 @@ test("workspace-tabs: real transposed practice card selects and reveals the exis
     await selectFilesTreeRow(page, repertoireFile.name);
     await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
-    const full = page.getByRole("button", { name: /Practice full repertoire/i });
+    const full = page.getByRole("button", { name: /Practice whole chapter/ });
     await expect(full).toBeVisible();
     // Deliver the existing 250ms deck-sync debounce before starting the held-clock drill.
     await page.clock.runFor(300);

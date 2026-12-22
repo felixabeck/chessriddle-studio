@@ -1478,3 +1478,23 @@ test("a tab in conflict is skipped although its kept board has a ready gate", as
   expect(harness.notify).toHaveBeenCalledTimes(1);
   expect(store.get(timedRunAtom)?.phase).toBe("finished");
 });
+
+test("a run started from a board opens its own tab and keeps the board's tab", async () => {
+  installRemovingCloseTabMock();
+  store.set(tabsAtom, [fileTab("board", "z")]);
+  store.set(activeTabAtom, "board");
+  store.set(tabFamily("board"), "practice");
+  harness.openFile.mockImplementation(async () => {
+    admitOpenedTab("tab-a", "a", [fileTab("board", "z")]);
+    return "tab-a";
+  });
+  await renderOwner();
+  await act(async () => {
+    store.set(timedRunLaunchAtom, launch({ newTabId: null }));
+  });
+  await flush();
+  expect(harness.openFile.mock.calls[0]?.[2]).toMatchObject({ ownerId: undefined });
+  expect(store.get(timedRunAtom)?.currentSegment).toMatchObject({ tabId: "tab-a" });
+  expect(store.get(timedRunAtom)?.phase).toBe("running");
+  expect(harness.closeTab).not.toHaveBeenCalled();
+});

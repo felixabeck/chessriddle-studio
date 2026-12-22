@@ -141,7 +141,7 @@ test("practice-coach-feedback: the session's attempts are stored and the board's
     await openPractice(page);
     const board = page.locator("cg-board").first();
 
-    await page.getByRole("button", { name: /Practice Full Repertoire/ }).click();
+    await page.getByRole("button", { name: /Practice whole chapter/ }).click();
     await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
     // The card asks 2. c4 after 1. d4 d5. One wrong answer, then the retry: a second wrong move
     // shows the answer, which is then played; the session ends with its summary.

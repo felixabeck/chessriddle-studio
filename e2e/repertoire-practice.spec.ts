@@ -138,11 +138,7 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     const part = page.locator("[data-practice-part]");
     await expect(part).toContainText("Training the lines from Open game");
     // Two cards in the part (after 1... e5 and after 2... Nc6), three in the whole repertoire.
-    await expect(
-        page
-            .getByRole("button", { name: /Practice Full Repertoire/ })
-            .locator(".mantine-Badge-root"),
-    ).toHaveText("2");
+    await expect(page.getByRole("button", { name: /Practice whole part/ })).toContainText("2");
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
     await expect(page.locator("[data-practice-part]")).toHaveScreenshot(
@@ -182,7 +178,7 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     // Leaving the Practice panel ends the session.
     await repertoireTab.click();
     await practiceTab.click();
-    await page.getByRole("button", { name: /Practice Full Repertoire/ }).click();
+    await page.getByRole("button", { name: /Practice whole part/ }).click();
     // The full run asks for every card straight away, the part's two only.
     await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
     await expect(left(2)).toBeVisible();
@@ -195,12 +191,21 @@ test("repertoire-practice: several own replies all count, and a focused part in 
 
     await part.getByRole("button", { name: "Show whole repertoire", exact: true }).click();
     await expect(part).toHaveCount(0);
-    await expect(
-        page
-            .getByRole("button", { name: /Practice Full Repertoire/ })
-            .locator(".mantine-Badge-root"),
-    ).toHaveText("3");
+    await expect(page.getByRole("button", { name: /Practice whole chapter/ })).toContainText("3");
     await expect(page.getByText("Learned 0 of 3", { exact: true })).toBeVisible();
+    // The two start buttons stand side by side, no wider than their labels need.
+    const starts = page.locator("[data-practice-start]");
+    const boxes = await starts
+        .getByRole("button")
+        .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON()));
+    expect(boxes).toHaveLength(2);
+    expect(boxes[1].top).toBe(boxes[0].top);
+    expect(boxes[1].left).toBeGreaterThan(boxes[0].right);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(starts).toHaveScreenshot("repertoire-practice-start.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
     await expect(figure("New")).toContainText("3");
     // Without the part, the whole repertoire's first card comes first, after 1... d5.
     await page.getByRole("button", { name: /Start Practice/ }).click();
@@ -210,7 +215,7 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     // The full run asks after 1... d5 first: 2. e4?, marked as a mistake, is refused with its own
     // line, never as a move of the repertoire.
     await practiceTab.click();
-    await page.getByRole("button", { name: /Practice Full Repertoire/ }).click();
+    await page.getByRole("button", { name: /Practice whole chapter/ }).click();
     await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
     await playBoardMove(page, page.locator("cg-board").first(), "e2", "e4");
     await expect(
@@ -242,7 +247,7 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     await expect(
         page.getByText("You have practiced all positions.", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: /Practice Full Repertoire/ })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /Practice whole part/ })).toBeDisabled();
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 

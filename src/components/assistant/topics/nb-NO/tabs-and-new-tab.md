@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Faner og siden Ny fane
 summary: Åpne, bytt, omorganiser, gi nytt navn til, dupliser og lukk faner, og start oppgaver fra siden Ny fane.
-source: 48b9a8590f46d945
+source: 0a2feb90d31030f3
 ---
 
 Navigasjonsraden øverst inneholder programmenyen, en festet lenke til [[page:library]] ({{label:SideBar.Library}}), eventuelle åpne sidefaner ([[page:accounts]], [[page:engines]], [[page:settings]]), brettfanene dine og knappene {{label:Navigation.Feedback}} og {{label:Navigation.Assistant}}.
@@ -15,7 +15,7 @@ På [[page:new-tab]] starter handlingsknappene en arbeidsflyt i den gjeldende fa
 - {{label:Home.Card.Puzzle.Title}}: åpne oppgavetrening.
 - {{label:Home.Card.Endgames.Title}}: øv på teoretiske sluttspill mot Studio.
 - {{label:Coordinates.Title}}: Lær navnene på feltene.
-- {{label:Home.Card.TrainOpenings.Title}}: øv på trekkene som står for tur i repertoarene dine, i en fast tid. Med {{label:Home.Prepare.Title}} skriver du inn et navn der og trener på variantene motstanderen sannsynligvis spiller. Under {{label:Home.Prepare.Saved}} fortsetter du en tidligere forberedelse.
+- {{label:Home.Card.TrainOpenings.Title}}: øv på trekkene som står for tur i repertoarene dine, i en fast tid. Velg der om du vil trene alle repertoarene, én mappe eller ett repertoar. Med {{label:Home.Prepare.Title}} skriver du inn et navn der og trener på variantene motstanderen sannsynligvis spiller. Under {{label:Home.Prepare.Saved}} fortsetter du en tidligere forberedelse.
 - {{label:Home.Card.NewRepertoire.Title}}: opprett en ny åpningsrepertoarfil.
 - {{label:Home.Card.ImportGame.Button}}: importer en PGN-fil, innlimt PGN, nettpartilenke eller FEN.
 

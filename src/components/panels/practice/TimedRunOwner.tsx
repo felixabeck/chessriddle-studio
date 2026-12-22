@@ -360,7 +360,7 @@ async function driveRun(options: {
           step.signal,
           owns,
         );
-        if (wasFirst) {
+        if (wasFirst && run.newTabId !== null) {
           await consumeUnusedLaunchTab(
             options.store,
             run.newTabId,
@@ -471,7 +471,7 @@ async function openSegment(options: {
   const { game } = options.segment;
   const tabId = await openFile(options.chapter.metadata, options.setTabs, {
     ...(game === "tree" ? {} : { gameNumber: game }),
-    ownerId: options.first ? options.run.newTabId : undefined,
+    ownerId: options.first ? (options.run.newTabId ?? undefined) : undefined,
     panel: "practice",
     store: options.store,
     signal: options.signal,

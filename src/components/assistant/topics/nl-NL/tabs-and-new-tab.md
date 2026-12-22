@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Tabbladen en de pagina Nieuw tabblad
 summary: Open, wissel, orden, hernoem, dupliceer en sluit tabbladen, en begin je werk op de pagina Nieuw tabblad.
-source: 48b9a8590f46d945
+source: 0a2feb90d31030f3
 ---
 
 De navigatiebalk bovenaan bevat het applicatiemenu, een vaste link naar [[page:library]] ({{label:SideBar.Library}}), de geopende paginatabbladen ([[page:accounts]], [[page:engines]], [[page:settings]]), je bordtabbladen en de knoppen {{label:Navigation.Feedback}} en {{label:Navigation.Assistant}}.
@@ -15,7 +15,7 @@ Op [[page:new-tab]] beginnen de actieknoppen iets in het huidige tabblad:
 - {{label:Home.Card.Puzzle.Title}}: open de puzzeltraining.
 - {{label:Home.Card.Endgames.Title}}: oefen theoretische eindspelen tegen Studio.
 - {{label:Coordinates.Title}}: leer de namen van de velden.
-- {{label:Home.Card.TrainOpenings.Title}}: oefen de zetten uit je repertoires die aan de beurt zijn, gedurende een vaste tijd. Met {{label:Home.Prepare.Title}} vul je daar een naam in en train je de varianten die deze tegenstander waarschijnlijk speelt. Onder {{label:Home.Prepare.Saved}} ga je verder met een eerdere voorbereiding.
+- {{label:Home.Card.TrainOpenings.Title}}: oefen de zetten uit je repertoires die aan de beurt zijn, gedurende een vaste tijd. Kies daar of je alle repertoires, één map of één repertoire traint. Met {{label:Home.Prepare.Title}} vul je daar een naam in en train je de varianten die deze tegenstander waarschijnlijk speelt. Onder {{label:Home.Prepare.Saved}} ga je verder met een eerdere voorbereiding.
 - {{label:Home.Card.NewRepertoire.Title}}: maak een nieuw bestand voor een openingsrepertoire.
 - {{label:Home.Card.ImportGame.Button}}: importeer een PGN-bestand, geplakte PGN, een link naar een onlinepartij of een FEN.
 

@@ -1,25 +1,17 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
 import type { TFunction } from "i18next";
-import { useNavigate } from "@tanstack/react-router";
-import { useSetAtom } from "jotai";
+import { useAtomValue } from "jotai";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useGameOpen } from "@/components/common/gameOpen";
-import type { LibraryRow } from "@/components/library/libraryData";
 import { libraryButtonProps } from "@/components/library/presentation";
-import {
-  duePracticeChapterOf,
-  dueTotalLabel,
-  useLibraryDueCounts,
-} from "@/components/library/useLibraryDueCounts";
+import { dueTotalLabel } from "@/components/library/useLibraryDueCounts";
 import { TrainingPauseText } from "@/components/library/TrainingPauseText";
-import { tabsAtom } from "@/state/atoms";
-import { openFile } from "@/utils/openFile";
+import { trainOpeningsHasEligible } from "@/components/panels/practice/TrainOpeningsPopover";
+import { practiceNewPerSessionAtom } from "@/state/atoms";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { runTabCreation } from "@/utils/tabs";
 import CombineRepertoireModal from "../tabs/CombineRepertoireModal";
 import type { Directory, Entry, FileMetadata } from "./file";
-import { notifyUnlessCancelled } from "./notifyError";
+import { useRepertoireTraining } from "./TrainRepertoires";
 
 /** Combining one file would only copy it, so Combine is offered from two repertoire files on. */
 const MIN_COMBINE_FILES = 2;
@@ -114,35 +106,21 @@ function folderSummary(t: TFunction, children: readonly Entry[]) {
 }
 
 /** Due practice of the folder's own repertoire files, each with a way to train it. */
-function FolderPractice({ repertoires }: { repertoires: readonly FileMetadata[] }) {
+function FolderPractice({
+  repertoires,
+  unread,
+}: {
+  repertoires: readonly FileMetadata[];
+  /** Whether the folder holds an unreadable entry or repertoire, so its total may be short. */
+  unread: boolean;
+}) {
   const { t } = useTranslation();
-  const setTabs = useSetAtom(tabsAtom);
-  const navigate = useNavigate();
-  const rows: Extract<LibraryRow, { kind: "file" }>[] = repertoires.map((file) => ({
-    kind: "file",
-    key: fileWorkspaceKey(file.handle),
-    name: file.name,
-    // Library rows count milliseconds, file metadata native Unix seconds.
-    modified: file.lastModified * 1000,
-    file,
-  }));
-  const due = useLibraryDueCounts(rows);
+  const training = useRepertoireTraining(repertoires);
+  const due = training.due;
   const fileOf = new Map(repertoires.map((file) => [fileWorkspaceKey(file.handle), file]));
-  const reportError = (error: unknown) => notifyUnlessCancelled(t("Common.Error"), error);
-  // Like Home's due row: the chapter where the due cards are, else the tree tab, practice shown.
-  const practiceOpen = useGameOpen(async (file: FileMetadata) => {
-    const chapter = await duePracticeChapterOf(file, due.decks.get(fileWorkspaceKey(file.handle)));
-    await runTabCreation({
-      create: () =>
-        openFile(file, setTabs, {
-          ...(chapter !== undefined ? { gameNumber: chapter } : {}),
-          panel: "practice",
-        }),
-      onSuccess: () => navigate({ to: "/" }),
-      onError: reportError,
-    });
-  }, reportError);
   const dueRepertoires = due.rows.filter((row) => row.count !== null && row.count > 0).length;
+  const newPerSession = useAtomValue(practiceNewPerSessionAtom);
+  const folderTrainable = trainOpeningsHasEligible(due.decks, new Date(), newPerSession);
   // Loading only while decks are still being read: a deck that failed is final, and the total
   // then says it is incomplete instead (as Home's due list does).
   const loading = due.total === 0 && due.discoveryPending;
@@ -158,9 +136,23 @@ function FolderPractice({ repertoires }: { repertoires: readonly FileMetadata[] 
             : due.total > 0
               ? dueTotalLabel(t, due.total, dueRepertoires)
               : t("Home.DuePractice.NothingDue")}
-          {!loading && due.incomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
+          {!loading && (due.incomplete || unread) && <> · {t("Home.DuePractice.Incomplete")}</>}
         </Text>
       </Group>
+      {/* One repertoire is trained from its own row. */}
+      {repertoires.length > 1 && (
+        <Button
+          {...libraryButtonProps}
+          size="sm"
+          data-tooltip={training.hint}
+          disabled={training.preparing || due.discoveryPending || !folderTrainable}
+          aria-busy={training.preparing}
+          onClick={() => void training.trainAll()}
+          style={{ alignSelf: "flex-start" }}
+        >
+          {t("Files.Folder.TrainFolder")}
+        </Button>
+      )}
       {due.rows.map((row) => {
         const file = fileOf.get(row.file.key);
         if (!file) return null;
@@ -192,9 +184,10 @@ function FolderPractice({ repertoires }: { repertoires: readonly FileMetadata[] 
               size="xs"
               {...libraryButtonProps}
               variant="light"
-              disabled={practiceOpen.pending}
+              data-tooltip={training.hint}
+              disabled={training.preparing}
               aria-label={t("Files.Folder.TrainFile", { name: row.file.name })}
-              onClick={() => void practiceOpen.activate(file)}
+              onClick={() => void training.trainFile(file)}
               style={{ flexShrink: 0 }}
             >
               {t("Files.Folder.Train")}
@@ -220,7 +213,17 @@ export function FolderOverview({ folder }: { folder: Directory }) {
           {folderSummary(t, folder.children)}
         </Text>
       </Stack>
-      {repertoires.length > 0 && <FolderPractice repertoires={repertoires} />}
+      {repertoires.length > 0 && (
+        <FolderPractice
+          key={fileWorkspaceKey(folder.handle)}
+          repertoires={repertoires}
+          unread={folder.children.some(
+            (entry) =>
+              entry.type === "unreadable" ||
+              (entry.type === "file" && entry.metadata.type === "repertoire" && !!entry.readError),
+          )}
+        />
+      )}
       <CombineRepertoireButton
         entries={folder.children}
         parent={folder.handle}

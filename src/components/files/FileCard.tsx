@@ -54,10 +54,13 @@ const GAME_LIST_MIN_HEIGHT = "8rem";
 function FileCard({
   selected,
   actions,
+  training,
 }: {
   selected: FileMetadata;
   /** The actions beside Open game, instead of the file's own New game. */
   actions?: (fullWidth: boolean) => ReactNode;
+  /** A repertoire's Train, right after Open chapter. */
+  training?: (fullWidth: boolean) => ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -385,11 +388,13 @@ function FileCard({
       {narrow ? (
         <Stack gap="xs" className={classes.stacked}>
           {openGame}
+          {training?.(narrow)}
           {otherActions}
         </Stack>
       ) : (
         <Group gap="xs" wrap="wrap" miw={0} className={classes.actions}>
           {openGame}
+          {training?.(narrow)}
           {otherActions}
         </Group>
       )}

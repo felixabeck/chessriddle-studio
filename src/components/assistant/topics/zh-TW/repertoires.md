@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將章節顯示為單一樹狀結構或清單、將變化歸入分組、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: 0c520e9979f6ee55
+source: edc3e1afd032b10c
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫檔案中的對局稱為章節，例如每個變例一章。開啟開局庫檔案時，其所有章節會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -18,6 +18,8 @@ source: 0c520e9979f6ee55
 
 在 {{label:Board.Tabs.Practice}} 分頁中練習你的開局庫：
 - 點擊 {{label:Board.Practice.StartPractice}} 透過間隔重複練習到期與新局面，或點擊 {{label:Board.Practice.PracticeFullRepertoire}} 練習開局庫中的所有局面。
+- 章節的分頁只練習該章節：{{label:Board.Practice.PracticeWholeChapter}} 練習其中所有局面，{{label:Board.Practice.TrainWholeRepertoire}} 訓練所有章節中到期和新的局面。
+- 在 [[page:library]] 中，開局庫的 {{label:Files.Folder.Train}} 和資料夾的 {{label:Files.Folder.TrainFolder}} 會立即開始限時訓練，時長為上次在 {{label:Home.Card.TrainOpenings.Title}} 中選擇的時間。
 - 在棋盤上走出您準備好的著法。若走錯後卡住，請點擊 {{label:Board.Practice.ShowMove}}。
 - 使用 {{label:Board.Practice.ShowAll}} 檢視所有卡片、使用 {{label:Board.Practice.ShowLogs}} 檢視紀錄，或使用 {{label:Common.Reset}} 重設進度。
 - 練習進度屬於整個開局庫檔案：檔案中的所有章節共用一套卡片。樹狀結構會練習並統計整棵樹的卡片；某個章節的分頁會練習並統計該章節的卡片，使用章節自己的顏色；章節沒有顏色時，使用開局庫的顏色。{{label:Common.Reset}} 會讓檔案中的所有章節重新開始，{{label:Board.Practice.ShowLogs}} 顯示整個檔案的複習記錄。

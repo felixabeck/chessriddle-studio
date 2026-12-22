@@ -1,0 +1,116 @@
+import { wrappingButton } from "@/components/common/wrappingButton";
+import { Badge, Button } from "@mantine/core";
+import { useNavigate } from "@tanstack/react-router";
+import { useSetAtom } from "jotai";
+import { Target } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { LibraryRow } from "@/components/library/libraryData";
+import {
+  duePracticeChapterOf,
+  useLibraryDueCounts,
+} from "@/components/library/useLibraryDueCounts";
+import { useOpenTabLaunch, useOpeningsRun } from "@/components/panels/practice/useOpeningsRun";
+import { tabsAtom } from "@/state/atoms";
+import { formatNumber } from "@/utils/format";
+import { openFile } from "@/utils/openFile";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { runTabCreation } from "@/utils/tabs";
+import type { FileMetadata } from "./file";
+import { notifyUnlessCancelled } from "./notifyError";
+
+function repertoireRow(file: FileMetadata): Extract<LibraryRow, { kind: "file" }> {
+  return {
+    kind: "file",
+    key: fileWorkspaceKey(file.handle),
+    name: file.name,
+    // Library rows count milliseconds, file metadata native Unix seconds.
+    modified: file.lastModified * 1000,
+    file,
+  };
+}
+
+/**
+ * Due counts of Library repertoires and the timed run that trains them, for the minutes last
+ * chosen under Train openings. A single file with nothing to run (all practised, wholly paused,
+ * or unreadable) opens with its Practice panel instead, which says why.
+ */
+export function useRepertoireTraining(files: readonly FileMetadata[]) {
+  const { t } = useTranslation();
+  const setTabs = useSetAtom(tabsAtom);
+  const navigate = useNavigate();
+  const due = useLibraryDueCounts(files.map(repertoireRow));
+  const run = useOpeningsRun(useOpenTabLaunch());
+
+  // The chapter where the due cards are, else the tree tab, with Practice shown.
+  const openPractice = async (file: FileMetadata, signal: AbortSignal) => {
+    const chapter = await duePracticeChapterOf(file, due.decks.get(fileWorkspaceKey(file.handle)));
+    if (signal.aborted) return;
+    await runTabCreation({
+      create: () =>
+        openFile(file, setTabs, {
+          ...(chapter !== undefined ? { gameNumber: chapter } : {}),
+          panel: "practice",
+          signal,
+        }),
+      onSuccess: async () => {
+        if (!signal.aborted) await navigate({ to: "/" });
+      },
+      onError: (error: unknown) => {
+        if (!signal.aborted) notifyUnlessCancelled(t("Common.Error"), error);
+      },
+    });
+  };
+  const runFiles = (trained: readonly FileMetadata[]) =>
+    trained.map((file) => ({ key: fileWorkspaceKey(file.handle), metadata: file }));
+
+  return {
+    due,
+    preparing: run.preparing,
+    hint: run.hint,
+    trainFile: (file: FileMetadata) =>
+      run.start(runFiles([file]), { onNothing: (signal) => openPractice(file, signal) }),
+    trainAll: () => run.start(runFiles(files)),
+  };
+}
+
+/** "Train" beside Open chapter on a repertoire's page, with the positions due now. */
+export function TrainRepertoireButton({
+  file,
+  fullWidth,
+}: {
+  file: FileMetadata;
+  fullWidth: boolean;
+}) {
+  const { t } = useTranslation();
+  const training = useRepertoireTraining([file]);
+  const { total } = training.due;
+  return (
+    <Button
+      variant="light"
+      leftSection={<Target size="1.2rem" aria-hidden />}
+      rightSection={
+        total > 0 ? (
+          <Badge
+            size="sm"
+            color="gold"
+            aria-label={t("Home.DuePractice.Positions", { count: total })}
+          >
+            {formatNumber(total)}
+          </Badge>
+        ) : undefined
+      }
+      disabled={training.preparing || file.numGames === 0}
+      data-tooltip={training.hint}
+      aria-busy={training.preparing}
+      onClick={() => void training.trainFile(file)}
+      miw={0}
+      maw="100%"
+      fullWidth={fullWidth}
+      className={fullWidth ? "wrap-button" : undefined}
+      styles={{ ...wrappingButton, root: { ...wrappingButton.root, flexShrink: 0 } }}
+      data-train-repertoire
+    >
+      {t("Files.Folder.Train")}
+    </Button>
+  );
+}

@@ -43,6 +43,7 @@ import { notifyUnlessCancelled } from "./notifyError";
 import { parentFolderOf, type FileMetadata } from "./file";
 import { FolderOverview } from "./FolderOverview";
 import FileCard from "./FileCard";
+import { TrainRepertoireButton } from "./TrainRepertoires";
 import type { FileWorkspace } from "./useFileWorkspace";
 
 const FILE_CARD_MIN_HEIGHT = "28rem";
@@ -324,7 +325,22 @@ function FileDetail({
               between its game list and preview. A fixed height left a wide, short window's list
               two rows high; the floor keeps a 200% font scale usable, where the page scrolls. */}
       <Box flex={1} mih={FILE_CARD_MIN_HEIGHT} miw={0} maw="100%">
-        <FileCard key={`file:${fileWorkspaceKey(file.handle)}`} selected={file} actions={actions} />
+        <FileCard
+          key={`file:${fileWorkspaceKey(file.handle)}`}
+          selected={file}
+          actions={actions}
+          training={
+            repertoire
+              ? (fullWidth) => (
+                  <TrainRepertoireButton
+                    key={fileWorkspaceKey(file.handle)}
+                    file={file}
+                    fullWidth={fullWidth}
+                  />
+                )
+              : undefined
+          }
+        />
       </Box>
     </Stack>
   );

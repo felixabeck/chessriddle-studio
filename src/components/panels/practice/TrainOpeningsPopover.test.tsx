@@ -1,10 +1,11 @@
 import { MantineProvider } from "@mantine/core";
 import { createEmptyCard } from "ts-fsrs";
 import { Provider, createStore } from "jotai";
+import type { TFunction } from "i18next";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { LibraryRow } from "@/components/library/libraryData";
+import type { LibraryRow, RepertoireFolder } from "@/components/library/libraryData";
 import {
   deckAtomFamily,
   practiceNewPerSessionAtom,
@@ -19,10 +20,11 @@ import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import { defaultPreparationSettings, withStartedPreparation } from "@/state/savedPreparations";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import TrainOpeningsPopover, {
-  type TrainOpeningsDue,
-  type TrainOpeningsLaunch,
-} from "./TrainOpeningsPopover";
+import TrainOpeningsPopover, { type TrainOpeningsDue } from "./TrainOpeningsPopover";
+import { startOpeningsRun, type TrainOpeningsLaunch } from "./startOpeningsRun";
+import { ALL_OPENINGS, openingsScopeData, openingsScopeFiles } from "./openingsScope";
+import type { FileMetadata } from "@/components/files/file";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { getBoardState } from "@/utils/treeReducer";
 
 vi.mock("@/state/atoms", async (importOriginal) => {
@@ -140,6 +142,8 @@ vi.mock("react-i18next", () => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
 installResizeObserverStub();
+// The open Select scrolls its selected option into view, which jsdom does not implement.
+Element.prototype.scrollIntoView ??= () => undefined;
 
 let host: HTMLDivElement;
 let root: Root;
@@ -235,6 +239,7 @@ async function renderPopover(
   listingInFlight = false,
   discoveryFailed = false,
   launch: TrainOpeningsLaunch = { kind: "inNewTab", newTabId: "home" },
+  folders: readonly RepertoireFolder[] = [],
 ) {
   await act(async () =>
     root.render(
@@ -243,6 +248,7 @@ async function renderPopover(
           <TrainOpeningsPopover
             launch={launch}
             due={due}
+            folders={folders}
             listingInFlight={listingInFlight}
             discoveryFailed={discoveryFailed}
             trigger={
@@ -325,6 +331,7 @@ test("the minute choice persists", async () => {
           <TrainOpeningsPopover
             launch={{ kind: "inNewTab", newTabId: "home" }}
             due={dueState()}
+            folders={[]}
             listingInFlight={false}
             discoveryFailed={false}
             trigger={
@@ -488,6 +495,7 @@ test("Start launches at once and hands the files without weights to the backgrou
   }
   mocks.resolution.selectedReference = reference;
   mocks.resolution.referenceDb = reference;
+  store.set(referenceDbAtom, reference);
   store.set(practiceNewPerSessionAtom, 3);
   await renderPopover(
     dueState({
@@ -559,6 +567,7 @@ test("Start trains no card only a paused chapter holds and leaves out a wholly p
   }
   mocks.resolution.selectedReference = reference;
   mocks.resolution.referenceDb = reference;
+  store.set(referenceDbAtom, reference);
   store.set(practiceNewPerSessionAtom, 10);
   await renderPopover(
     dueState({
@@ -1073,4 +1082,231 @@ test("a saved preparation shows its progress only once every repertoire was read
   expect(await text()).not.toContain("Home.Prepare.Progress");
   await renderPopover(due, false, true);
   expect(await text()).not.toContain("Home.Prepare.Progress");
+});
+
+test("a chosen folder or repertoire limits the count and the run (scope)", async () => {
+  const rows = ["caro", "dutch", "london"].map(repertoireRow);
+  const due = dueState({
+    rows: rows.map((file) => ({ file, count: 1, failed: false })),
+    total: 3,
+    decks: new Map(rows.map((row) => [row.key, readyDeck(true)])),
+  });
+  for (const row of rows) store.set(deckAtomFamily(fileDeckKey(row.key)), readyDeck(true));
+  const folders = [{ key: "black", path: "Black", files: ["caro", "dutch"] }];
+  await renderPopover(due, false, false, undefined, folders);
+  await open();
+  const total = (positions: number, repertoires: number) =>
+    `(Home.DuePractice.Positions#${positions}|Home.DuePractice.Repertoires#${repertoires})`;
+  expect(dropdown()?.textContent).toContain(total(3, 3));
+  const choose = async (label: string) => {
+    await act(async () =>
+      dropdown()!
+        .querySelector<HTMLInputElement>('input[aria-label="Home.TrainOpenings.Scope"]')!
+        .click(),
+    );
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (node) => node.textContent === label,
+    )!;
+    await act(async () => option.click());
+  };
+  await choose("london");
+  expect(dropdown()?.textContent).toContain(total(1, 1));
+  await choose("Black");
+  expect(dropdown()?.textContent).toContain(total(2, 2));
+  await clickStart();
+  const launched = store.get(timedRunLaunchAtom);
+  expect(launched?.candidates.map((candidate) => candidate.file).sort()).toEqual(["caro", "dutch"]);
+});
+
+test("one repertoire, or none but paused ones beside it, offers no choice", async () => {
+  const rows = [
+    { file: repertoireRow("a"), count: 1, failed: false },
+    { file: repertoireRow("b"), count: 0, failed: false, pauseState: "all" as const },
+  ];
+  await renderPopover(dueState({ rows }));
+  await open();
+  expect(dropdown()?.querySelector('input[aria-label="Home.TrainOpenings.Scope"]')).toBeNull();
+});
+
+test("scope options name repeated files with their folder, and a scope that is gone means all", () => {
+  const t = ((key: string) => key) as unknown as TFunction;
+  const files = [
+    { key: "1", name: "Main" },
+    { key: "2", name: "Main" },
+  ];
+  const folders = [
+    { key: "w", path: "White", files: ["1"] },
+    { key: "b", path: "Black", files: ["2"] },
+    { key: "p", path: "Paused", files: ["3"] },
+  ];
+  expect(openingsScopeData(t, files, folders)).toEqual([
+    { value: ALL_OPENINGS, label: "Home.TrainOpenings.AllRepertoires" },
+    {
+      group: "Home.TrainOpenings.Folders",
+      items: [
+        { value: "folder:b", label: "Black" },
+        { value: "folder:w", label: "White" },
+      ],
+    },
+    {
+      group: "Home.Library.Repertoires",
+      items: [
+        { value: "file:2", label: "Black / Main" },
+        { value: "file:1", label: "White / Main" },
+      ],
+    },
+  ]);
+  expect(openingsScopeFiles("folder:b", files, folders)).toEqual(new Set(["2"]));
+  expect(openingsScopeFiles("file:1", files, folders)).toEqual(new Set(["1"]));
+  expect(openingsScopeFiles("folder:gone", files, folders)).toBeNull();
+  expect(openingsScopeFiles(ALL_OPENINGS, files, folders)).toBeNull();
+});
+
+test("from a chapter's board, Train whole repertoire runs without a New Tab, Practice shown", async () => {
+  const { default: TrainWholeRepertoire } = await import("./TrainWholeRepertoire");
+  const { tabFamily } = await import("@/state/atoms");
+  const { row, document: whole, deck } = await whiteRepertoire("file-a");
+  mocks.documents.set("file-a", whole);
+  const file = row.file as FileMetadata;
+  store.set(deckAtomFamily(fileDeckKey(fileWorkspaceKey(file.handle))), deck);
+  store.set(tabFamily("board"), "info");
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <Provider store={store}>
+          <TrainWholeRepertoire tabId="board" file={file} />
+        </Provider>
+      </MantineProvider>,
+    ),
+  );
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>("[data-train-whole-repertoire]")!.click(),
+  );
+  const launched = store.get(timedRunLaunchAtom);
+  expect(launched?.newTabId).toBeNull();
+  expect(launched?.candidates.length).toBeGreaterThan(0);
+  expect(store.get(tabFamily("board"))).toBe("practice");
+});
+
+test("a scope with nothing to train disables Start, and a folder says when files were not read", async () => {
+  const rows = [repertoireRow("caro"), repertoireRow("london")];
+  const empty: PracticeDeckValue = { ...readyDeck(true), positions: [] };
+  const due = dueState({
+    rows: rows.map((file) => ({ file, count: file.key === "caro" ? 1 : 0, failed: false })),
+    decks: new Map([
+      ["caro", readyDeck(true)],
+      ["london", empty],
+    ]),
+  });
+  const folders = [{ key: "white", path: "White", files: ["london"] }];
+  await renderPopover(due, false, true, undefined, folders);
+  await open();
+  const choose = async (label: string) => {
+    await act(async () =>
+      dropdown()!
+        .querySelector<HTMLInputElement>('input[aria-label="Home.TrainOpenings.Scope"]')!
+        .click(),
+    );
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((node) => node.textContent === label)!
+        .click(),
+    );
+  };
+  const start = () =>
+    [...dropdown()!.querySelectorAll("button")].find(
+      (button) => button.textContent === "Home.TrainOpenings.Start",
+    )!;
+  expect(start().disabled).toBe(false);
+  await choose("White");
+  expect(start().disabled).toBe(true);
+  expect(dropdown()?.textContent).toContain("Home.DuePractice.Incomplete");
+  await choose("caro");
+  expect(start().disabled).toBe(false);
+  expect(dropdown()?.textContent).not.toContain("Home.DuePractice.Incomplete");
+});
+
+/** A start over `keys` outside the popover, in a tab opened for it. */
+function directStart(
+  signal: AbortSignal,
+  launch?: Partial<Extract<TrainOpeningsLaunch, { kind: "openTab" }>>,
+  keys: readonly string[] = ["file-a"],
+) {
+  const files = keys.map((key) => ({ key, metadata: repertoireRow(key).file as FileMetadata }));
+  const openTab = vi.fn(async () => "opened");
+  const discard = vi.fn();
+  const onSkipped = vi.fn();
+  const outcome = startOpeningsRun({
+    store,
+    files,
+    launch: {
+      kind: "openTab",
+      openTab,
+      discard,
+      show: async () => undefined,
+      ...launch,
+    },
+    signal,
+    onSkipped,
+  });
+  return { outcome, openTab, discard, onSkipped };
+}
+
+test("a start waits for a deck still being read, and an abort meanwhile starts nothing", async () => {
+  const deck = deckAtomFamily(fileDeckKey("file-a"));
+  const loading: PracticeDeckValue = { ...readyDeck(true), status: "loading" };
+  store.set(deck, loading);
+  store.set(practiceTrainMinutesAtom, 45);
+  const waited = directStart(new AbortController().signal);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(waited.openTab).not.toHaveBeenCalled();
+  store.set(deck, readyDeck(true));
+  expect(await waited.outcome).toBe("started");
+  expect(store.get(timedRunLaunchAtom)).toMatchObject({ newTabId: "opened" });
+  // The run lasts the minutes last chosen.
+  const launched = store.get(timedRunLaunchAtom)!;
+  expect(launched.deadline - launched.startedAt).toBe(45 * 60 * 1000);
+
+  store.set(timedRunLaunchAtom, null);
+  store.set(deck, loading);
+  const controller = new AbortController();
+  const aborted = directStart(controller.signal);
+  await new Promise((resolve) => setTimeout(resolve));
+  controller.abort();
+  expect(await aborted.outcome).toBe("cancelled");
+  expect(aborted.openTab).not.toHaveBeenCalled();
+  expect(store.get(timedRunLaunchAtom)).toBeNull();
+});
+
+test("files that all could not be read are not reported as nothing due", async () => {
+  store.set(deckAtomFamily(fileDeckKey("file-a")), failedDeck());
+  const started = directStart(new AbortController().signal);
+  expect(await started.outcome).toBe("unreadable");
+  expect(started.onSkipped).toHaveBeenCalledWith(1);
+  // Beside a file that was read and has nothing to train, it is "nothing" again.
+  store.set(deckAtomFamily(fileDeckKey("file-b")), { ...readyDeck(true), positions: [] });
+  const mixed = directStart(new AbortController().signal, {}, ["file-a", "file-b"]);
+  expect(await mixed.outcome).toBe("nothing");
+  store.set(deckAtomFamily(fileDeckKey("file-b")), failedDeck());
+  const both = directStart(new AbortController().signal, {}, ["file-a", "file-b"]);
+  expect(await both.outcome).toBe("unreadable");
+  expect(both.onSkipped).toHaveBeenCalledWith(2);
+});
+
+test("a tab that cannot be shown also takes back the background count", async () => {
+  const { document: whole, deck } = await whiteRepertoire("file-a");
+  mocks.documents.set("file-a", whole);
+  mocks.realTraining = true;
+  store.set(referenceDbAtom, { id: { id: "db" }, kind: "database" });
+  store.set(deckAtomFamily(fileDeckKey("file-a")), deck);
+  const started = directStart(new AbortController().signal, {
+    show: async () => {
+      expect(store.get(timedRunWeightsAtom)).not.toBeNull();
+      throw new Error("no navigation");
+    },
+  });
+  await expect(started.outcome).rejects.toThrow("no navigation");
+  expect(started.discard).toHaveBeenCalledWith("opened");
+  expect(store.get(timedRunLaunchAtom)).toBeNull();
+  expect(store.get(timedRunWeightsAtom)).toBeNull();
 });

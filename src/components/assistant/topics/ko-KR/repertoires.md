@@ -2,7 +2,7 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 챕터를 하나의 트리나 목록으로 보기, 변화를 그룹으로 정리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기. 목록으로 한 포지션 아래의 변화와 내 수가 여러 개인 포지션을 볼 수 있습니다.
-source: 0c520e9979f6ee55
+source: edc3e1afd032b10c
 ---
 
 레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 파일의 게임은 챕터라고 하며, 예를 들어 변화마다 하나씩 둡니다. 레퍼토리 파일을 열면 모든 챕터가 하나의 트리로 합쳐져 표시됩니다(아래 참조). 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다.
@@ -18,6 +18,8 @@ source: 0c520e9979f6ee55
 
 {{label:Board.Tabs.Practice}} 탭에서 레퍼토리를 연습하세요:
 - 간격 반복 학습으로 복습할 포지션과 새 포지션을 연습하려면 {{label:Board.Practice.StartPractice}}을(를), 레퍼토리의 모든 포지션을 연습하려면 {{label:Board.Practice.PracticeFullRepertoire}}을(를) 클릭하세요.
+- 챕터 탭에서는 그 챕터만 연습합니다. {{label:Board.Practice.PracticeWholeChapter}}은(는) 챕터의 모든 포지션을, {{label:Board.Practice.TrainWholeRepertoire}}은(는) 모든 챕터의 복습할 포지션과 새 포지션을 훈련합니다.
+- [[page:library]]에서 레퍼토리의 {{label:Files.Folder.Train}}이나 폴더의 {{label:Files.Folder.TrainFolder}}을(를) 클릭하면 시간제 훈련이 바로 시작됩니다. 시간은 {{label:Home.Card.TrainOpenings.Title}}에서 마지막으로 선택한 값입니다.
 - 보드에서 준비한 수를 둡니다. 틀린 수 뒤에 막히면 {{label:Board.Practice.ShowMove}}을(를) 클릭하세요.
 - {{label:Board.Practice.ShowAll}}로 모든 카드를 확인하거나, {{label:Board.Practice.ShowLogs}}로 기록을 보거나, {{label:Common.Reset}}으로 진행 상태를 초기화할 수 있습니다.
 - 연습 진행 상황은 레퍼토리 파일 전체에 속합니다. 파일의 모든 챕터가 하나의 카드 묶음을 함께 씁니다. 트리는 전체 트리의 카드를 연습하고 세며, 챕터 탭은 그 챕터의 카드를 챕터 자체의 색으로, 색이 없는 챕터이면 레퍼토리의 색으로 연습하고 셉니다. {{label:Common.Reset}}은 파일의 모든 챕터를 처음부터 다시 시작하고, {{label:Board.Practice.ShowLogs}}는 파일 전체의 복습 기록을 보여 줍니다.

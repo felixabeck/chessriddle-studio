@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, bölümlerini tek bir ağaç veya liste halinde görme, varyantlarını gruplara ayırma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir parça üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: 0c520e9979f6ee55
+source: edc3e1afd032b10c
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar dosyasının oyunlarına bölüm denir, örneğin her varyant için bir bölüm. Bir repertuvar dosyasını açmak tüm bölümlerini tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -18,6 +18,8 @@ Repertuvarını {{label:Board.Tabs.Repertoire}} sekmesinde oluştur:
 
 Repertuvarını {{label:Board.Tabs.Practice}} sekmesinde çalış:
 - Tekrar zamanı gelen ve yeni konumları aralıklı tekrarla çalışmak için {{label:Board.Practice.StartPractice}} düğmesine veya repertuvardaki her konumu çalışmak için {{label:Board.Practice.PracticeFullRepertoire}} düğmesine tıklayın.
+- Bir bölümün sekmesi yalnızca o bölümü çalıştırır: {{label:Board.Practice.PracticeWholeChapter}} tüm konumlarını, {{label:Board.Practice.TrainWholeRepertoire}} ise bütün bölümlerin tekrarı gelen ve yeni konumlarını çalıştırır.
+- [[page:library]] içinde bir repertuvardaki {{label:Files.Folder.Train}} ve bir klasördeki {{label:Files.Folder.TrainFolder}} hemen süreli bir çalışma başlatır. Süre, {{label:Home.Card.TrainOpenings.Title}} altında en son seçilen süredir.
 - Hazırladığınız hamleyi tahtada oynayın. Yanlış bir hamleden sonra takılırsanız {{label:Board.Practice.ShowMove}} düğmesine tıklayın.
 - {{label:Board.Practice.ShowAll}} ile tüm kartları inceleyin, {{label:Board.Practice.ShowLogs}} ile geçmişi görün veya {{label:Common.Reset}} ile ilerlemeyi sıfırlayın.
 - Çalışma ilerlemesi repertuvar dosyasının tamamına aittir: dosyadaki tüm bölümler tek bir kart setini paylaşır. Ağaç tüm ağacın kartlarını çalıştırır ve sayar; bir bölümün sekmesi o bölümün kartlarını, bölümün kendi renginde ya da rengi yoksa repertuvarın renginde çalıştırır ve sayar. {{label:Common.Reset}} dosyadaki tüm bölümleri yeniden başlatır, {{label:Board.Practice.ShowLogs}} ise tüm dosyanın tekrarlarını gösterir.
