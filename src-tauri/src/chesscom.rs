@@ -38,6 +38,8 @@ fn capture_staged_pgn_bytes(bytes: &[u8]) {
 
 const API_ORIGIN: &str = "https://api.chess.com";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// The overall deadline of one public lookup, response body included.
+const PUBLIC_JSON_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MAX_ARCHIVES: usize = 240;
 const MAX_INDEX_BYTES: usize = 512 * 1024;
@@ -165,6 +167,8 @@ fn validate_archive_url(value: &str, player: &str) -> Result<(reqwest::Url, i32,
     Ok((url, year, month))
 }
 
+/// Fetches a body of at most `max_bytes`. The caller owns the overall deadline: only the wait for
+/// the response head is bounded here.
 async fn fetch_bounded(
     state: &AppState,
     url: reqwest::Url,
@@ -396,13 +400,16 @@ pub async fn get_public_chess_com_json(
     state: tauri::State<'_, AppState>,
 ) -> Result<String, Error> {
     let url = public_chess_com_url(request)?;
-    let bytes = fetch_bounded(
-        state.inner(),
-        url,
-        MAX_PUBLIC_JSON_BYTES,
-        &CancellationToken::new(),
+    fetch_public_json(state.inner(), url).await
+}
+
+async fn fetch_public_json(state: &AppState, url: reqwest::Url) -> Result<String, Error> {
+    let bytes = tokio::time::timeout(
+        PUBLIC_JSON_TIMEOUT,
+        fetch_bounded(state, url, MAX_PUBLIC_JSON_BYTES, &CancellationToken::new()),
     )
-    .await?;
+    .await
+    .map_err(|_| Error::NetworkTimeout("Chess.com lookup deadline exceeded".into()))??;
     serde_json::from_slice::<serde_json::Value>(&bytes)
         .map_err(|_| Error::InvalidInput("Chess.com returned invalid JSON".into()))?;
     String::from_utf8(bytes)
@@ -1928,6 +1935,32 @@ mod tests {
                 format!("Remote HTTP request rejected: status {status}")
             );
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_endless_public_lookup_ends_at_a_deadline() {
+        let trickle = futures_util::stream::unfold((), |()| async {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            Some((Ok(Bytes::from_static(b" ")), ()))
+        });
+        let state = AppState {
+            http_transport: Arc::new(MockTransport {
+                response: Mutex::new(Some(DownloadResponse {
+                    status: 200,
+                    headers: HeaderMap::new(),
+                    content_length: None,
+                    stream: Box::pin(trickle),
+                })),
+                requests: Mutex::new(Vec::new()),
+            }),
+            ..Default::default()
+        };
+        let started = tokio::time::Instant::now();
+        let error = fetch_public_json(&state, player_url("felix_chess", &[]).unwrap())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::NetworkTimeout(_)), "{error:?}");
+        assert_eq!(started.elapsed().as_secs(), PUBLIC_JSON_TIMEOUT.as_secs());
     }
 
     #[tokio::test]

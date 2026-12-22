@@ -5,7 +5,7 @@ use std::{
     future::Future,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -26,7 +26,13 @@ use crate::progress::{
 use crate::AppState;
 
 pub(crate) const MAX_ACTIVE_DOWNLOADS: usize = 32;
+/// The least time a download gets, and all a response without a size gets.
 const DOWNLOAD_DEADLINE: Duration = Duration::from_secs(60 * 60);
+/// The slowest average transfer a sized download may have: 32 KiB/s, about 0.26 Mbit/s. It gets the
+/// time its size needs at this rate on top of [`DOWNLOAD_DEADLINE`], so that a slow transfer still
+/// leaves time to unpack. A connection without any data ends long before, at the transport's read
+/// timeout.
+const MIN_DOWNLOAD_BYTES_PER_SECOND: u64 = 32 * 1024;
 const DOWNLOAD_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const PROGRESS_REPORT_STEP_PERCENT: f64 = 0.1;
 const MAX_DOWNLOAD_REDIRECTS: usize = 10;
@@ -41,11 +47,54 @@ const MAX_ARCHIVE_PATH_COMPONENTS: usize = crate::infra::fs::MAX_REMOVE_TREE_DEP
 /// the `RW…` key line. Only the key line is handed to the verifier.
 const RELEASE_MINISIGN_PUBLIC_KEY_FILE: &str = include_str!("../keys/release.minisign.pub");
 
-/// Signals a staging producer at its deadline but keeps awaiting its real exit. The caller's
-/// native lease therefore continues to account for a blocking extractor and its private cleanup.
+/// The overall deadline of one download, owned by the operation that awaits it. It starts at a
+/// fixed limit and grows once the payload's size is known: a transfer that keeps at least
+/// [`MIN_DOWNLOAD_BYTES_PER_SECOND`] is not cut off, while a trickling server still is.
+struct DownloadDeadline {
+    started: tokio::time::Instant,
+    base: Duration,
+    transfer_millis: AtomicU64,
+}
+
+impl DownloadDeadline {
+    fn for_download() -> Self {
+        Self::after(DOWNLOAD_DEADLINE)
+    }
+
+    fn after(base: Duration) -> Self {
+        Self {
+            started: tokio::time::Instant::now(),
+            base,
+            transfer_millis: AtomicU64::new(0),
+        }
+    }
+
+    fn extend_for_transfer(&self, bytes: u64) {
+        let millis = bytes
+            .saturating_mul(1000)
+            .div_ceil(MIN_DOWNLOAD_BYTES_PER_SECOND);
+        self.transfer_millis.store(millis, Ordering::Relaxed);
+    }
+
+    /// Resolves once the limit in force has passed, including one extended while waiting.
+    async fn expired(&self) {
+        loop {
+            let limit =
+                self.base + Duration::from_millis(self.transfer_millis.load(Ordering::Relaxed));
+            if self.started.elapsed() >= limit {
+                return;
+            }
+            tokio::time::sleep_until(self.started + limit).await;
+        }
+    }
+}
+
+/// Signals a producer, a plain transfer or one that also stages an install, at its deadline but
+/// keeps awaiting its real exit. A caller that holds a native lease therefore continues to account
+/// for a blocking extractor and its private cleanup.
 /// This helper is used only before publication; committed durability tails have no deadline race.
 async fn await_staging_deadline<T>(
-    deadline: Duration,
+    deadline: &DownloadDeadline,
     cancellation: &CancellationToken,
     timeout_message: &'static str,
     producer: impl Future<Output = Result<T, Error>>,
@@ -61,7 +110,7 @@ async fn await_staging_deadline<T>(
 }
 
 async fn await_staging_deadline_with_admission<T>(
-    deadline: Duration,
+    deadline: &DownloadDeadline,
     cancellation: &CancellationToken,
     timeout_message: &'static str,
     producer: impl Future<Output = Result<T, Error>>,
@@ -76,7 +125,7 @@ async fn await_staging_deadline_with_admission<T>(
             biased;
             result = &mut producer => return result,
             _ = &mut admission => false,
-            _ = tokio::time::sleep(deadline) => true,
+            _ = deadline.expired() => true,
         }
     };
     drop(admission);
@@ -593,6 +642,7 @@ async fn download_payload_network<F>(
     token: Option<&str>,
     total_size: Option<u32>,
     cancellation: CancellationToken,
+    deadline: &DownloadDeadline,
     expected_sha256: Option<&str>,
     mut progress_updater: F,
     mut game_count: Option<crate::progress::GameCountSink<'_>>,
@@ -629,6 +679,9 @@ where
     }
 
     let expected_size = total_size.map(|s| s as u64).or(declared_size);
+    if let Some(expected) = expected_size {
+        deadline.extend_for_transfer(expected.min(limits.compressed));
+    }
 
     let mut downloaded: u64 = 0;
     let mut digest = expected_sha256.map(|_| Sha256::new());
@@ -956,6 +1009,7 @@ where
             transport,
             token,
             total_size,
+            deadline: &DownloadDeadline::for_download(),
             expected_sha256,
         },
         path,
@@ -978,6 +1032,7 @@ struct ArchiveDownloadRequest<'a> {
     transport: &'a dyn crate::infra::net::DownloadTransport,
     token: Option<&'a str>,
     total_size: Option<u32>,
+    deadline: &'a DownloadDeadline,
     expected_sha256: Option<&'a str>,
 }
 
@@ -1008,6 +1063,7 @@ where
         transport,
         token,
         total_size,
+        deadline,
         expected_sha256,
     } = request;
     let parsed_url = validate_download_request(op, url, token, &cancellation)?;
@@ -1035,6 +1091,7 @@ where
         token,
         total_size,
         cancellation.clone(),
+        deadline,
         expected_sha256,
         progress_updater,
         None,
@@ -1589,8 +1646,9 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
         );
     };
     let progress_error_diagnosed = AtomicBool::new(false);
+    let deadline = DownloadDeadline::for_download();
     let result = await_staging_deadline(
-        DOWNLOAD_DEADLINE,
+        &deadline,
         &cancellation,
         "download deadline exceeded",
         async {
@@ -1621,6 +1679,7 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                 bearer_token,
                 total_size,
                 cancellation.clone(),
+                &deadline,
                 integrity.map(|metadata| metadata.sha256.as_str()),
                 |progress| {
                     report_running_download_progress(
@@ -1994,17 +2053,26 @@ pub(crate) async fn export_lichess_games_to_file(
     let mut file = crate::infra::blocking::BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), |_| Ok(tempfile::tempfile()?))
         .await?;
-    let games_written = download_payload_network(
-        OpClass::Lichess,
-        url,
-        &mut file,
-        state.http_transport.as_ref(),
-        token,
-        None,
-        cancellation.clone(),
-        None,
-        |_| Ok(()),
-        Some(count),
+    let deadline = DownloadDeadline::for_download();
+    // The deadline ends this account's export only; the caller's operation goes on.
+    let transfer = cancellation.child_token();
+    let games_written = await_staging_deadline(
+        &deadline,
+        &transfer,
+        "Lichess export deadline exceeded",
+        download_payload_network(
+            OpClass::Lichess,
+            url,
+            &mut file,
+            state.http_transport.as_ref(),
+            token,
+            None,
+            transfer.clone(),
+            &deadline,
+            None,
+            |_| Ok(()),
+            Some(count),
+        ),
     )
     .await?;
     crate::infra::blocking::BLOCKING_GATEWAY
@@ -2155,14 +2223,18 @@ pub(crate) async fn download_lichess_games_runtime<R: tauri::Runtime>(
             let (base, _) = lichess_games_url(&player, since_ms, None)?;
             let probe_url =
                 lichess_coverage_url(&base, since_ms, Some(crate::lichess::LICHESS_CHUNK_GAMES));
-            let probe = crate::lichess::read_coverage(
-                probe_url,
-                token.as_deref(),
-                state.http_transport.as_ref(),
-                &cancellation,
-                Some(crate::lichess::LICHESS_CHUNK_GAMES),
+            let probe = tokio::time::timeout(
+                DOWNLOAD_DEADLINE,
+                crate::lichess::read_coverage(
+                    probe_url,
+                    token.as_deref(),
+                    state.http_transport.as_ref(),
+                    &cancellation,
+                    Some(crate::lichess::LICHESS_CHUNK_GAMES),
+                ),
             )
-            .await?;
+            .await
+            .map_err(|_| Error::NetworkTimeout("Lichess coverage deadline exceeded".into()))??;
             let until_ms = crate::lichess::coverage_until_ms(
                 probe.max_exportable_last_move_at_ms,
                 probe.last_created_at_ms,
@@ -2369,6 +2441,7 @@ async fn download_engine_archive_core<R: tauri::Runtime>(
         let (publish_tx, publish_rx) = tokio::sync::oneshot::channel();
         let publication_authority = state.pgn_path_authority.clone();
         let progress_error_diagnosed = AtomicBool::new(false);
+        let deadline = DownloadDeadline::for_download();
         let producer = prepare_archive_download(
             ArchiveDownloadRequest {
                 op,
@@ -2376,6 +2449,7 @@ async fn download_engine_archive_core<R: tauri::Runtime>(
                 transport: state.http_transport.as_ref(),
                 token: None,
                 total_size: None,
+                deadline: &deadline,
                 expected_sha256: Some(&integrity.sha256),
             },
             &archive_target,
@@ -2424,7 +2498,7 @@ async fn download_engine_archive_core<R: tauri::Runtime>(
             }
         };
         let install_result = await_staging_deadline_with_admission(
-            DOWNLOAD_DEADLINE,
+            &deadline,
             &cancellation,
             "engine archive download deadline exceeded",
             producer,
@@ -2984,6 +3058,7 @@ async fn install_speech_archive_core<R: tauri::Runtime>(
     let staging_resolved = resolved.clone();
     let diagnosed = AtomicBool::new(false);
     let digest = integrity.sha256.to_ascii_lowercase();
+    let deadline = DownloadDeadline::for_download();
     let producer = prepare_archive_download(
         ArchiveDownloadRequest {
             op,
@@ -2991,6 +3066,7 @@ async fn install_speech_archive_core<R: tauri::Runtime>(
             transport: state.http_transport.as_ref(),
             token: None,
             total_size: None,
+            deadline: &deadline,
             expected_sha256: Some(&integrity.sha256),
         },
         &archive_target,
@@ -3024,7 +3100,7 @@ async fn install_speech_archive_core<R: tauri::Runtime>(
         },
     );
     await_staging_deadline(
-        DOWNLOAD_DEADLINE,
+        &deadline,
         &cancellation,
         "speech download deadline exceeded",
         producer,
@@ -3806,7 +3882,7 @@ pub(crate) mod tests {
         let outcome = tokio::time::timeout(
             HANG_GUARD,
             await_staging_deadline_with_admission(
-                Duration::from_millis(5),
+                &DownloadDeadline::after(Duration::from_millis(5)),
                 &cancellation,
                 "preparation expired",
                 producer,
@@ -3858,7 +3934,7 @@ pub(crate) mod tests {
             let outcome = tokio::time::timeout(
                 HANG_GUARD,
                 await_staging_deadline_with_admission(
-                    Duration::from_millis(5),
+                    &DownloadDeadline::after(Duration::from_millis(5)),
                     &cancellation,
                     "preparation expired",
                     producer,
@@ -7050,6 +7126,236 @@ pub(crate) mod tests {
         }
     }
 
+    /// The pause between two chunks of [`trickling_response`], below the transport's read timeout.
+    const TRICKLE_PAUSE: Duration = Duration::from_secs(20);
+    /// What arrives per pause at exactly the minimum rate.
+    const MINIMUM_RATE_CHUNK: usize =
+        (MIN_DOWNLOAD_BYTES_PER_SECOND * TRICKLE_PAUSE.as_secs()) as usize;
+    /// Chunks of a transfer that takes 70 minutes.
+    const SEVENTY_MINUTES_OF_CHUNKS: usize = 210;
+
+    /// A body that sends `chunk` every [`TRICKLE_PAUSE`], `chunks` times or without end.
+    fn trickling_response(
+        declared: Option<u64>,
+        chunk: bytes::Bytes,
+        chunks: Option<usize>,
+    ) -> DownloadResponse {
+        let stream = futures_util::stream::unfold(0, move |sent| {
+            let chunk = chunk.clone();
+            async move {
+                if chunks == Some(sent) {
+                    return None;
+                }
+                tokio::time::sleep(TRICKLE_PAUSE).await;
+                Some((Ok(chunk), sent + 1))
+            }
+        });
+        DownloadResponse {
+            status: 200,
+            headers: HeaderMap::new(),
+            content_length: declared,
+            stream: Box::pin(stream),
+        }
+    }
+
+    fn one_response(response: DownloadResponse) -> MockTransport {
+        MockTransport {
+            responses: Mutex::new(vec![Ok(response)]),
+            requests_seen: Mutex::new(vec![]),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sized_download_that_keeps_the_minimum_rate_outlives_the_first_hour() {
+        let chunk = bytes::Bytes::from(vec![7u8; MINIMUM_RATE_CHUNK]);
+        let total = (chunk.len() * SEVENTY_MINUTES_OF_CHUNKS) as u64;
+        let mock = one_response(trickling_response(
+            Some(total),
+            chunk,
+            Some(SEVENTY_MINUTES_OF_CHUNKS),
+        ));
+        let mut file = tempfile::tempfile().unwrap();
+        let cancellation = CancellationToken::new();
+        let started = tokio::time::Instant::now();
+        let deadline = DownloadDeadline::for_download();
+        await_staging_deadline(
+            &deadline,
+            &cancellation,
+            "download deadline exceeded",
+            download_payload_network(
+                OpClass::Db,
+                reqwest::Url::parse("https://example.com/large.db3").unwrap(),
+                &mut file,
+                &mock,
+                None,
+                None,
+                cancellation.clone(),
+                &deadline,
+                None,
+                |_| Ok(()),
+                None,
+            ),
+        )
+        .await
+        .unwrap();
+        assert!(started.elapsed() >= Duration::from_secs(70 * 60));
+        assert_eq!(file.metadata().unwrap().len(), total);
+    }
+
+    /// Runs one download through each workflow that installs a sized payload.
+    async fn installs_of(response: impl Fn() -> DownloadResponse) -> Vec<(&'static str, String)> {
+        let integrity = unsigned_test_integrity(b"never complete");
+        let mut errors = Vec::new();
+
+        let dir = tempdir().unwrap();
+        let (authority, destination) = database_destination(&dir);
+        let state = AppState {
+            http_transport: Arc::new(one_response(response())),
+            ..AppState::default()
+        };
+        state.pgn_path_authority.install(authority).unwrap();
+        let app = test_progress_app();
+        let job = state.operations.prepare_download("test").unwrap();
+        let error = download_file_runtime(
+            "slow-database".into(),
+            "https://example.com/large.db3".into(),
+            destination,
+            "large.db3".into(),
+            app.handle(),
+            "test",
+            &state,
+            None,
+            job,
+            integrity.clone(),
+            accept_fixture_signature(),
+        )
+        .await
+        .unwrap_err();
+        errors.push(("database", serde_json::to_string(&error).unwrap()));
+
+        let dir = tempdir().unwrap();
+        let (authority, destination, _, _) = engine_destination(&dir);
+        let state = AppState {
+            http_transport: Arc::new(one_response(response())),
+            ..AppState::default()
+        };
+        state.pgn_path_authority.install(authority).unwrap();
+        let (command, _) = spawn_accepted_archive(
+            state,
+            destination,
+            app.handle().clone(),
+            "slow-engine",
+            "installed",
+            integrity.clone(),
+        );
+        let error = command.await.unwrap().unwrap_err();
+        errors.push(("engine", serde_json::to_string(&error).unwrap()));
+
+        let dir = tempdir().unwrap();
+        let (state, root, _) = speech_destination(&dir, one_response(response()));
+        let error = install_speech(&state, root, "slow", None, &integrity)
+            .await
+            .unwrap_err();
+        errors.push(("speech", serde_json::to_string(&error).unwrap()));
+        errors
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn every_sized_install_scales_its_deadline_and_still_ends_a_trickle() {
+        const DECLARED: u64 = 140 * 1024 * 1024;
+        let transfer = Duration::from_secs(DECLARED / MIN_DOWNLOAD_BYTES_PER_SECOND);
+        let byte = bytes::Bytes::from_static(b"x");
+
+        // The body ends short after 70 minutes: the size check, not a deadline, refuses it.
+        let short = installs_of(|| {
+            trickling_response(
+                Some(DECLARED),
+                byte.clone(),
+                Some(SEVENTY_MINUTES_OF_CHUNKS),
+            )
+        })
+        .await;
+        for (workflow, error) in short {
+            assert!(error.contains("size mismatch"), "{workflow}: {error}");
+        }
+
+        for (declared, allowed) in [
+            (Some(DECLARED), DOWNLOAD_DEADLINE + transfer),
+            (None, DOWNLOAD_DEADLINE),
+        ] {
+            let started = tokio::time::Instant::now();
+            let endless = installs_of(|| trickling_response(declared, byte.clone(), None)).await;
+            let workflows = endless.len() as u32;
+            for (workflow, error) in endless {
+                assert!(
+                    error.contains("deadline exceeded"),
+                    "{workflow} of {declared:?}: {error}"
+                );
+            }
+            let elapsed = started.elapsed();
+            assert!(
+                elapsed >= allowed * workflows && elapsed < (allowed + TRICKLE_PAUSE) * workflows,
+                "{declared:?}: {elapsed:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_endless_opponent_export_ends_at_its_own_deadline() {
+        let state = AppState {
+            http_transport: Arc::new(one_response(trickling_response(
+                None,
+                bytes::Bytes::from_static(b"\n"),
+                None,
+            ))),
+            ..AppState::default()
+        };
+        let cancellation = CancellationToken::new();
+        let started = tokio::time::Instant::now();
+        let error = export_lichess_games_to_file(
+            &state,
+            "player",
+            None,
+            &["blitz"],
+            None,
+            &cancellation,
+            crate::progress::GameCountSink {
+                initial_count: None,
+                on_count: &mut |_| Ok(()),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, Error::NetworkTimeout(_)), "{error:?}");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= DOWNLOAD_DEADLINE && elapsed < DOWNLOAD_DEADLINE + TRICKLE_PAUSE,
+            "{elapsed:?}"
+        );
+        assert!(
+            !cancellation.is_cancelled(),
+            "the import goes on to report the account"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn an_endless_coverage_probe_ends_at_a_deadline() {
+        let (downloaded, _, transport) = download_resumable_lichess(
+            trickling_response(None, bytes::Bytes::from_static(b"\n"), None),
+            export_pgn_response(),
+            Some(50),
+            "endless-probe.pgn",
+        )
+        .await;
+        assert!(
+            matches!(&downloaded, Err(Error::NetworkTimeout(message)) if message.contains("coverage")),
+            "{:?}",
+            downloaded.err()
+        );
+        assert_eq!(transport.requests_seen.lock().unwrap().len(), 1);
+    }
+
     #[tokio::test]
     async fn test_download_file_http_error() {
         let dir = tempdir().unwrap();
@@ -7151,6 +7457,7 @@ pub(crate) mod tests {
                     token,
                     None,
                     CancellationToken::new(),
+                    &DownloadDeadline::for_download(),
                     None,
                     |_| panic!("rejection must precede payload progress"),
                     None,
@@ -7358,6 +7665,7 @@ pub(crate) mod tests {
             Some("my_secret_token"),
             None,
             cancellation,
+            &DownloadDeadline::for_download(),
             None,
             |_| Ok(()),
             None,
@@ -7399,6 +7707,7 @@ pub(crate) mod tests {
             None,
             None,
             CancellationToken::new(),
+            &DownloadDeadline::for_download(),
             None,
             |progress| {
                 reported.push(progress);
@@ -7446,6 +7755,7 @@ pub(crate) mod tests {
             None,
             total_size,
             CancellationToken::new(),
+            &DownloadDeadline::for_download(),
             None,
             |progress| {
                 reported.push(progress);
@@ -14543,7 +14853,7 @@ pub(crate) mod tests {
             "held engine extraction",
             async move {
                 await_staging_deadline(
-                    Duration::from_millis(10),
+                    &DownloadDeadline::after(Duration::from_millis(10)),
                     &cancellation,
                     "test extraction deadline exceeded",
                     async move {
@@ -14843,6 +15153,7 @@ pub(crate) mod tests {
             None,
             None,
             CancellationToken::new(),
+            &DownloadDeadline::for_download(),
             None,
             |_| Ok(()),
             Some(crate::progress::GameCountSink {
@@ -14934,6 +15245,7 @@ pub(crate) mod tests {
                 None,
                 None,
                 CancellationToken::new(),
+                &DownloadDeadline::for_download(),
                 None,
                 |_| Ok(()),
                 Some(crate::progress::GameCountSink {

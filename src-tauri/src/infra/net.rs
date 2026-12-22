@@ -51,19 +51,28 @@ const STUDIO_USER_AGENT: &str = concat!(
 
 /// Shared provider client policy. Every native request, including credential-bearing OAuth and
 /// account traffic, resolves only globally routable addresses, never follows redirects, and
-/// identifies the app with [`STUDIO_USER_AGENT`].
-pub fn safe_http_client(
+/// identifies the app with [`STUDIO_USER_AGENT`]. It sets no total request timeout.
+fn safe_client_builder(
     builder: reqwest::ClientBuilder,
     connect_timeout: Duration,
     read_timeout: Duration,
-    request_timeout: Duration,
-) -> Result<reqwest::Client, reqwest::Error> {
+) -> reqwest::ClientBuilder {
     builder
         .dns_resolver(Arc::new(SafeResolver))
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(STUDIO_USER_AGENT)
         .connect_timeout(connect_timeout)
         .read_timeout(read_timeout)
+}
+
+/// A client under the shared provider policy whose every request ends after `request_timeout`.
+pub fn safe_http_client(
+    builder: reqwest::ClientBuilder,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    request_timeout: Duration,
+) -> Result<reqwest::Client, reqwest::Error> {
+    safe_client_builder(builder, connect_timeout, read_timeout)
         .timeout(request_timeout)
         .build()
 }
@@ -73,18 +82,12 @@ const STREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Process-lifetime client for long provider streams: the shared provider policy of
-/// [`safe_http_client`] without a total request timeout. The caller owns the overall deadline of a
-/// stream and sets a total timeout on every request that is not one.
+/// [`safe_client_builder`] without a total request timeout. The caller owns the overall deadline of
+/// a stream and sets a total timeout on every request that is not one.
 pub fn native_streaming_http_client(
     builder: reqwest::ClientBuilder,
 ) -> Result<reqwest::Client, reqwest::Error> {
-    builder
-        .dns_resolver(Arc::new(SafeResolver))
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(STUDIO_USER_AGENT)
-        .connect_timeout(STREAM_CONNECT_TIMEOUT)
-        .read_timeout(STREAM_READ_TIMEOUT)
-        .build()
+    safe_client_builder(builder, STREAM_CONNECT_TIMEOUT, STREAM_READ_TIMEOUT).build()
 }
 
 /// Process-lifetime client for a model runner on this machine or the home network. It has no
@@ -135,7 +138,6 @@ const JSON_READ_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const JSON_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(30);
-const DOWNLOAD_REQUEST_TIMEOUT: Duration = Duration::from_secs(3600);
 pub(crate) const UPLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const UPLOAD_READ_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const UPLOAD_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -237,6 +239,9 @@ pub trait DownloadTransport: Send + Sync {
     ) -> Result<DownloadResponse, crate::error::Error>;
 }
 
+/// The production download transport. Its client ends a connection that sends nothing for
+/// [`DOWNLOAD_READ_TIMEOUT`] but sets no total limit, because how long a download may take depends
+/// on its size: every caller owns the overall deadline of its request.
 pub struct ProdTransport {
     client: reqwest::Client,
 }
@@ -244,12 +249,8 @@ pub struct ProdTransport {
 impl ProdTransport {
     pub fn new(builder: reqwest::ClientBuilder) -> Result<Self, reqwest::Error> {
         Ok(Self {
-            client: safe_http_client(
-                builder,
-                DOWNLOAD_CONNECT_TIMEOUT,
-                DOWNLOAD_READ_TIMEOUT,
-                DOWNLOAD_REQUEST_TIMEOUT,
-            )?,
+            client: safe_client_builder(builder, DOWNLOAD_CONNECT_TIMEOUT, DOWNLOAD_READ_TIMEOUT)
+                .build()?,
         })
     }
 }
@@ -410,6 +411,51 @@ mod tests {
         assert_eq!(UPLOAD_READ_TIMEOUT, Duration::from_secs(120));
         assert_eq!(UPLOAD_REQUEST_TIMEOUT, Duration::from_secs(120));
         assert!(native_upload_http_client(reqwest::Client::builder()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_download_client_keeps_a_body_that_still_arrives_after_an_hour() {
+        use axum::{body::StreamBody, routing::get, Router};
+
+        let (chunks, body) = tokio::sync::mpsc::unbounded_channel::<&'static str>();
+        let body = Arc::new(std::sync::Mutex::new(Some(body)));
+        let server = crate::coach::test_server::serve(Router::new().route(
+            "/slow",
+            get(move || async move {
+                let body = body.lock().unwrap().take().expect("one request");
+                StreamBody::new(futures_util::stream::unfold(body, |mut body| async move {
+                    let chunk = body.recv().await?;
+                    Some((Ok::<_, std::convert::Infallible>(chunk), body))
+                }))
+            }),
+        ));
+        let transport = ProdTransport::new(reqwest::Client::builder().no_proxy()).unwrap();
+        // The first chunk travels with the response head.
+        chunks.send("x").unwrap();
+        let mut response = transport
+            .request(&server.url("/slow"), HeaderMap::new())
+            .await
+            .unwrap();
+        assert_eq!(response.stream.next().await.unwrap().unwrap(), "x");
+
+        let pause = DOWNLOAD_READ_TIMEOUT - Duration::from_secs(10);
+        let started = tokio::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(70 * 60) {
+            // Only the wait is virtual: with a running clock no timer fires ahead of the socket.
+            tokio::time::pause();
+            tokio::time::advance(pause).await;
+            tokio::time::resume();
+            chunks.send("x").unwrap();
+            let chunk = response.stream.next().await.unwrap();
+            assert_eq!(chunk.expect("the body still arrives"), "x");
+        }
+
+        // Silence is what the client itself ends; no caller watches for it.
+        tokio::time::pause();
+        let silent = tokio::time::timeout(DOWNLOAD_READ_TIMEOUT * 2, response.stream.next())
+            .await
+            .expect("the read timeout ends a silent body");
+        assert!(matches!(silent, Some(Err(crate::error::Error::Reqwest(_)))));
     }
 
     #[tokio::test]
