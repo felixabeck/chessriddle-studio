@@ -36895,7 +36895,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Deleting a database game checks only its number and can delete another game than the dialog names
 
-* **ID:** f-20261222-63 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-63 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Found by a checking agent and confirmed in the code by the orchestrator.
 * **Where:** `src-tauri/src/db/mod.rs:2550-2613` (`delete_db_game`); `src/components/databases/useDeleteDatabaseGame.ts:41-64`; the guard other writes use `src-tauri/src/db/mod.rs:2823`
@@ -36904,6 +36904,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** `delete_db_game` takes the expected stamp and compares it inside the write transaction. On `StaleGame` nothing is deleted, the lists reload and the user is told. Regenerate the bindings.
 * **Proof:** read a game, replace the row at that ID, delete with the old stamp: `StaleGame` and the row is still there. Control: the current stamp deletes.
 * **Prior art:** f-20260924-05 fixed the same for PGN files, f-20261101-15 for saves.
+* **Fixed (2026-12-22, drain session 3f21a014):** `delete_db_game` takes the row stamp the list was read with and compares it inside the write transaction. `game_with_stamp` in `src-tauri/src/db/mod.rs` is the one check for this delete, the Coach's delete and every save. A changed row or a number that now belongs to another game is `StaleGame`, a missing row is `GameNotFound`; nothing is deleted, the user is told (`Databases.Game.DeleteStale`, 20 languages) and the lists reload. A linked collection's stale refusal is told the same way. Commit `fix(db): delete a database game only while it is the one listed`.
+* **Proof:** `a_delete_from_a_list_read_before_a_renumber_is_refused` renumbers a database under an old list: the old stamp is refused and all games stay, the current stamp deletes. `GameCard.test.tsx` covers the notice and the reload.
+* **Rejected:** comparing players and date in the renderer before the delete, because the row can still change between the check and the delete.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"4c7edcc4924ea05df1132f6f1a0f77c5c12cb18d060753c0d7445bd0eb5406f6","header_sha256":"b04f7d3ebc47919f028a0636df516e64899c51521b94824dd356a02c0e4c5946","header_status":"handled","input_sha256":"b65d5f230bfe51b3ae1359edb2fe173cc9d2a4e74440065ce66d648584da847d","kind":"mutation-receipt","operation":"9fd6ffc7d178f3cf4caf74f99f8e329c958cec8a3adb38a11edd3572ab8af0de","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-63"],"target":"f-20261222-63","v":1} -->
 
 ---
 
