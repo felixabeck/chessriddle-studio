@@ -36665,3 +36665,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** pass the second player too: the half with White as player also requires `black_id = player2`, the mirror half `white_id = player2`.
 * **Proof:** in `sides_any_elo_ranges_follow_player_orientation` add `player2` with a band he does not meet: 1 today, 0 wanted. Control: his real band gives 1 before and after.
 * **Prior art:** remainder of f-20261101-08, whose fix names only the first player.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### FIDE IDs go wrong when a player is renamed in a PGN file and get lost when a database game is saved elsewhere
+
+* **ID:** f-20261222-51 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** renaming: `src-tauri/src/db/coach_game_details.rs:447-530`, `src-tauri/src/pgn.rs:5038-5050`, `src/components/common/GameInfo.tsx`, `src/components/boards/gameNames.ts:83`, `src/components/panels/scoresheet/ScoresheetPhotoPanel.tsx:243`, `src/utils/chess.ts:302`, `:1048`; saving: `src-tauri/src/db/models.rs:188-240`, `src/utils/databaseGameTree.ts:32-52`, `src/utils/tabs.ts:1285-1460`; the rule for rows: `src-tauri/src/db/mod.rs:2842-2869`
+* **Defect:** renaming White or Black in a file game keeps `[WhiteFideId]` or `[BlackFideId]` of the former player; database rows drop the ID in that case. A game opened from a database does not carry its IDs, so saving it to another database or a file drops both.
+* **Failure scenario:** 1. A broadcast PGN names the wrong White player; correct the name and save. After an import the new name's card can show the former player's official FIDE record. 2. Open a database game, "Save to…" another database: the copy has no FIDE IDs, while copying it from the list keeps them. Both rare.
+* **Fix direction:** native: remove the side's ID when its name changes to another one. Renderer: keep the ID together with the name it was read with and write it only while the side still has that name; not per key press or on blur, because Ctrl+S saves without one. Then add both IDs to `NormalizedGame`. This order matters: carrying IDs first would let an old ID win over `kept_fide_id` after a rename.
+* **Proof:** a details change on a file game with `[WhiteFideId]` and another White name still contains the tag today. `databaseGameToTree` of a row with IDs lacks them today. Controls: `a_side_keeps_its_fide_id_only_while_it_names_the_same_player`; changing only the event keeps the tag; rename and save to the own row clears the ID.
+* **Prior art:** d-20261218-05, d-20261218-21, d-20261208-17; none covers renaming or tabs.
