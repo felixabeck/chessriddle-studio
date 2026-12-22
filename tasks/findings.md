@@ -37045,3 +37045,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** give the tests that expect a `Good` child to answer generous deadlines, and keep short ones only where a timeout is the expected result (`a_missed_deadline_times_out_and_the_child_is_replaced`, the silent greeting). `supervisor_with` already takes deadlines per test. Check the sibling tests that share `deadlines()`. Production deadlines stay unchanged.
 * **Proof:** delay the `Good` fake's answer by more than 400 ms: the test is red with today's deadlines and green with the new ones; the missed-deadline test still gets `TimedOut`. Then `rust-macos-test` green.
 * **Prior art:** "The over-cap revocation loopback test times out at its 3 s wall clock on the macOS runner" is the same kind of failure in another test.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The Coach voice settings row is empty without a voice list, and the reading bar's snapshot depends on a fading scrollbar
+
+* **ID:** f-20261222-74 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, CI wait after pushing 0612a596f
+* **CI run:** 50982818396 (head 0612a596f, jobs `e2e (1/3)` 157394732505 and `e2e (3/3)` 157394732529)
+* **Repair owner:** 8f2be263-6432-4874-a9e9-458fffa4592e on tuxedo-atlas, 2026-12-22T07:51:09+01:00
+* **Where:** `src/components/settings/coach/CoachVoiceSettings.tsx` (`CoachVoiceSelect`), `e2e/coach-page.spec.ts` (`coach-reading-bar.png`)
+* **Failure scenario:** when the voice list cannot be loaded or verified, Settings → AI shows the "Coach voice" row with nothing in it. The accessibility check then reports `aria-prohibited-attr` on the row's empty labelled `div` in three tests of `e2e/coach.spec.ts`. In `coach-page-scaled` the reading bar's snapshot differs only by the transcript's scrollbar, which hides itself about a second after the last scroll.
+* **Fix direction:** say in the row that the list could not be loaded. Take the snapshot with `scrollbarFreeScreenshot`, as the other specs do.
+* **Proof:** a unit test of the row with a failed voice list, `e2e/coach.spec.ts` green in the container, the reading-bar test green in all five `coach-page` projects, then a green `Test` run.
