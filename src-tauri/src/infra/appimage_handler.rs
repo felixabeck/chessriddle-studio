@@ -34,7 +34,6 @@ mod linux {
     use std::fs::File;
     use std::io::{ErrorKind, Write as _};
     use std::os::unix::ffi::OsStrExt as _;
-    use std::os::unix::fs::MetadataExt as _;
     use std::os::unix::process::ExitStatusExt as _;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
@@ -779,7 +778,7 @@ mod linux {
                 ));
             }
         };
-        let identity = (meta.dev(), meta.ino());
+        let identity = crate::infra::fs::metadata_identity(&meta);
         if meta.len() > MAX_DESKTOP_FILE_BYTES as u64 {
             return OwnEntry::UnownedOrUnreadable(format!(
                 "{ENTRY_BASENAME} exceeds {MAX_DESKTOP_FILE_BYTES} bytes"

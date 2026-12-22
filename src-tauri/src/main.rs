@@ -2435,6 +2435,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     return Ok(());
                 }
             };
+            app_data.load_volume_numbers().map_err(|error| {
+                log::error!("the volume numbers of stored folders could not be read: {error}");
+                "the volume numbers of stored folders could not be read"
+            })?;
             app.manage(GameLinkHandoff::start(
                 app.handle(),
                 &app_data,
@@ -5412,14 +5416,18 @@ mod blocking_offload_scans {
         assert!(!held
             .lines()
             .any(|line| line.trim_start().starts_with("log::")));
-        // Only an admitted instance listens for handed-over links, as its first act after
-        // admission and before `app_data` is given away.
+        // Only an admitted instance reads the volume numbers, before it keeps any file identity.
+        // It then listens for handed-over links, before `app_data` is given away.
+        let numbered = "app_data.load_volume_numbers().map_err(|error| {\n                log::error!(\"the volume numbers of stored folders could not be read: {error}\");\n                \"the volume numbers of stored folders could not be read\"\n            })?;";
         let listening = "app.manage(GameLinkHandoff::start(\n                app.handle(),\n                &app_data,\n                app_data_locked,\n            ));";
         assert_eq!(setup.matches("GameLinkHandoff::start(").count(), 1);
         assert!(setup[admission..]
             .split_once("\n            };\n")
             .expect("the admission match ends")
             .1
+            .trim_start()
+            .strip_prefix(numbered)
+            .expect("the volume numbers are read directly after admission")
             .trim_start()
             .starts_with(listening));
         let returned = setup.find("return Ok(());").unwrap();

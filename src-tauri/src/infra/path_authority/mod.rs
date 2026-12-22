@@ -2953,6 +2953,11 @@ impl AppDataDir {
         &self.path
     }
 
+    /// Precedes every identity this process keeps, see `infra::volume_numbers`.
+    pub(crate) fn load_volume_numbers(&self) -> Result<(), Error> {
+        crate::infra::volume_numbers::initialize(&self.path)
+    }
+
     pub(crate) fn startup_location(&self, root: AppOwnedDefaultRoot) -> DefaultRootLocation {
         DefaultRootLocation {
             path: self.requested.join(root.leaf()),
@@ -3552,11 +3557,7 @@ fn identity(path: &Path) -> Result<Identity, Error> {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        Ok(Identity {
-            a: meta.dev(),
-            b: meta.ino(),
-        })
+        Ok(resolved::file_identity(&meta))
     }
     #[cfg(windows)]
     {
@@ -3696,9 +3697,7 @@ fn opened_file_change_stamp(file: &impl FileMetadata) -> Result<i128, Error> {
 pub(crate) fn opened_file_identity(file: &impl FileMetadata) -> Result<(u64, u64), Error> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        let meta = file.metadata()?;
-        let identity = (meta.dev(), meta.ino());
+        let identity = crate::infra::fs::metadata_identity(&file.metadata()?);
         #[cfg(test)]
         if DATABASE_CREATE_IDENTITY_FAILURE
             .with(|slot| slot.get() == Some(identity) && slot.take().is_some())

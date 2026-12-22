@@ -49,6 +49,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - FIDE IDs stay with their players. A game you save from a database to another database or a file keeps them, and a side you rename in a PGN file no longer carries the former player's ID.
 - The hint of an icon button no longer stays open after you click the button and move the mouse away at once.
 - Studio now starts even if its list of stored folders and files is damaged or was written by a newer version. Entries it does not know are kept and work again after the next update; a damaged list is set aside, and you choose your folders again. Before, no window opened and there was no message. Going back to version 1.16.0 or older can still fail this way.
+- Linux: your folders, databases, puzzles and engines stay available when the system gives their disk another internal number, for example with btrfs or after a restart with an external drive connected (not for drives formatted as FAT or exFAT). Before, Studio treated them as replaced and refused them until you chose the folders again. If that has already happened to you, choose the folders once more.
 
 ## 1.16.0
 

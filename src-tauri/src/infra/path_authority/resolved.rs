@@ -981,11 +981,8 @@ fn signed_unix_nanos(time: SystemTime) -> Result<i128, Error> {
 
 #[cfg(unix)]
 pub(super) fn file_identity(meta: &fs::Metadata) -> super::Identity {
-    use std::os::unix::fs::MetadataExt;
-    super::Identity {
-        a: meta.dev(),
-        b: meta.ino(),
-    }
+    let (a, b) = crate::infra::fs::metadata_identity(meta);
+    super::Identity { a, b }
 }
 
 #[cfg(unix)]

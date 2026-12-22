@@ -572,10 +572,8 @@ mod verified_directory {
     impl VerifiedDir {
         #[cfg(unix)]
         pub(crate) fn new(opened: File, expected: (u64, u64)) -> Result<Self, Error> {
-            use std::os::unix::fs::MetadataExt;
             let verified = Self(opened);
-            let metadata = verified.as_file().metadata()?;
-            if (metadata.dev(), metadata.ino()) != expected {
+            if super::metadata_identity(&verified.as_file().metadata()?) != expected {
                 return Err(Error::Conflict(
                     "workspace directory changed concurrently".into(),
                 ));
@@ -1696,7 +1694,15 @@ mod unix {
     }
 
     fn identity_from_parts<D: RawDevice>(dev: D, ino: u64) -> (u64, u64) {
-        (dev.canonical(), ino)
+        (
+            crate::infra::volume_numbers::stable_device(dev.canonical()),
+            ino,
+        )
+    }
+
+    pub(crate) fn metadata_identity(metadata: &std::fs::Metadata) -> (u64, u64) {
+        use std::os::unix::fs::MetadataExt;
+        identity_from_parts(metadata.dev(), metadata.ino())
     }
 
     pub(crate) fn raw_stat_identity(stat: &rustix::fs::Stat) -> (u64, u64) {
@@ -1928,20 +1934,20 @@ mod unix {
             }
         }
 
-        #[test]
-        fn raw_device_is_read_once() {
-            fn rust_sources(path: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
-                for entry in std::fs::read_dir(path).expect("source directory") {
-                    let entry = entry.expect("source entry");
-                    let path = entry.path();
-                    if path.is_dir() {
-                        rust_sources(&path, files);
-                    } else if path.extension().and_then(std::ffi::OsStr::to_str) == Some("rs") {
-                        files.push(path);
-                    }
+        fn rust_sources(path: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(path).expect("source directory") {
+                let entry = entry.expect("source entry");
+                let path = entry.path();
+                if path.is_dir() {
+                    rust_sources(&path, files);
+                } else if path.extension().and_then(std::ffi::OsStr::to_str) == Some("rs") {
+                    files.push(path);
                 }
             }
+        }
 
+        #[test]
+        fn raw_device_is_read_once() {
             let source_root = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
             let mut files = Vec::new();
             rust_sources(&source_root, &mut files);
@@ -1997,6 +2003,41 @@ mod unix {
                     })
                     .count(),
                 "raw device access is outside the identity helpers"
+            );
+        }
+
+        /// An identity built beside `metadata_identity` would carry the raw device number and
+        /// differ from every other identity of a volume that was renumbered.
+        #[test]
+        fn metadata_device_numbers_become_identities_in_one_place() {
+            use crate::infra::blocking::source_scan::production_region;
+
+            let source_root = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+            let mut files = Vec::new();
+            rust_sources(&source_root, &mut files);
+            let needle = [".d", "ev()"].concat();
+            let mut found = std::collections::BTreeMap::new();
+            for file in files {
+                let relative = file.strip_prefix(&source_root).expect("source path");
+                let relative = relative.to_string_lossy().replace('\\', "/");
+                if relative.ends_with("tests.rs") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&file).expect("Rust source");
+                let source = normalise(&production_region(&source), Literals::Blank);
+                let count = source.matches(&needle).count();
+                if count > 0 {
+                    found.insert(relative, count);
+                }
+            }
+            // `infra/fs.rs`: the helper, and a comparison of two raw numbers inside one call.
+            // `infra/volume_numbers/linux.rs`: the raw number of a btrfs mount point, a key to translate.
+            assert_eq!(
+                found,
+                std::collections::BTreeMap::from([
+                    ("infra/fs.rs".to_owned(), 3),
+                    ("infra/volume_numbers/linux.rs".to_owned(), 1),
+                ])
             );
         }
     }
@@ -2055,7 +2096,7 @@ mod unix {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn read_fdinfo_mount_id(file: &File) -> Result<u64, Error> {
+    pub(crate) fn read_fdinfo_mount_id(file: &File) -> Result<u64, Error> {
         #[cfg(test)]
         if let Some(record) = current_test_removal_injector()
             .and_then(|injector| injector.fdinfo_record(file.as_raw_fd()))
@@ -2584,9 +2625,7 @@ mod unix {
 
         #[cfg(test)]
         fn parent_identity(&self, dir: &File) -> Result<(u64, u64), Error> {
-            use std::os::unix::fs::MetadataExt;
-            let metadata = dir.metadata().map_err(io)?;
-            Ok((metadata.dev(), metadata.ino()))
+            Ok(metadata_identity(&dir.metadata().map_err(io)?))
         }
 
         fn target_stat(&self, dir: &File, name: &OsStr) -> Result<Option<Self::Entry>, Error> {
@@ -2653,7 +2692,7 @@ mod unix {
             name: &OsStr,
             expected: &Self::Entry,
         ) -> Result<(), Error> {
-            let parent_dev = parent.metadata().map_err(io)?.dev();
+            let parent_dev = metadata_identity(&parent.metadata().map_err(io)?).0;
             let mut removed_entries = 0;
             remove_tree_at(
                 parent,
@@ -5510,6 +5549,8 @@ mod win {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) use unix::read_fdinfo_mount_id;
 #[cfg(all(test, unix))]
 pub(crate) use unix::scoped_test_removal_injector;
 #[cfg(all(test, unix))]
@@ -5519,7 +5560,8 @@ pub(crate) use unix::{
 };
 #[cfg(unix)]
 pub(crate) use unix::{
-    raw_libc_stat_identity, raw_mode_from, raw_stat_identity, MAX_REMOVE_TREE_DEPTH,
+    metadata_identity, raw_libc_stat_identity, raw_mode_from, raw_stat_identity,
+    MAX_REMOVE_TREE_DEPTH,
 };
 #[cfg(all(test, windows))]
 pub(crate) use win::TestTargetSecurityGuard;

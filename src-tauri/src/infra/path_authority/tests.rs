@@ -12859,3 +12859,161 @@ fn engine_install_directory_probes_read_search_when_root_lacks_permissions() {
         Some(crate::error::RootFailure::Permission)
     );
 }
+
+/// A disk whose device number changes between two runs, and an identity that says it is the disk.
+#[cfg(target_os = "linux")]
+mod renumbered_volume {
+    use super::*;
+    use crate::infra::volume_numbers::test_support::{start_with_volume, store_number};
+
+    const VOLUME: &str = "uuid:4551aca9-50ff-4493-a439-e7826a5ca60a";
+    /// The device number the disk had in the run that stored the entries.
+    const EARLIER_DEVICE: u64 = 0x1034_5678;
+
+    struct Stored {
+        dir: tempfile::TempDir,
+        device: u64,
+        entries: Vec<(PathRef, PathOperation, PathBuf)>,
+    }
+
+    impl Stored {
+        /// Registers one entry of each kind, then rewrites the stored device values, and nothing
+        /// else, to those of the earlier run.
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let device = observed_identity(dir.path()).0;
+            let library = dir.path().join("library");
+            let engines = dir.path().join("engines");
+            for folder in [&library, &engines] {
+                fs::create_dir(folder).unwrap();
+            }
+            let pgn = library.join("games.pgn");
+            let database = library.join("games.db3");
+            let engine = engines.join("engine");
+            for file in [&pgn, &database, &engine] {
+                fs::write(file, b"content").unwrap();
+            }
+            let mut authority = open(&dir);
+            let mut entries = vec![
+                (
+                    authority
+                        .get_or_create_file_workspace_root(&library, "Library", None)
+                        .unwrap()
+                        .path_ref()
+                        .clone(),
+                    PathOperation::ReadPgn,
+                    library.clone(),
+                ),
+                (
+                    authority
+                        .get_or_create_engine_root(&engines, "Engines", None)
+                        .unwrap()
+                        .path_ref()
+                        .clone(),
+                    PathOperation::EngineInstall,
+                    engines.clone(),
+                ),
+            ];
+            for (path, purpose, operation) in [
+                (pgn, EntryPurpose::PgnFile, PathOperation::ReadPgn),
+                (
+                    database,
+                    EntryPurpose::DatabaseFile,
+                    PathOperation::DatabaseRead,
+                ),
+                (
+                    engine,
+                    EntryPurpose::EngineExecutable,
+                    PathOperation::EngineBinaryInspect,
+                ),
+            ] {
+                let commit = authority
+                    .get_or_create_persistent_file(&path, "File", canonical_operations(purpose))
+                    .unwrap();
+                entries.push((commit.id, operation, path));
+            }
+            drop(authority);
+            let registry = dir.path().join("registry.json");
+            let live = format!("\"a\":{device},");
+            let stored = fs::read_to_string(&registry).unwrap();
+            assert!(stored.contains(&live), "{stored}");
+            let earlier = stored.replace(&live, &format!("\"a\":{EARLIER_DEVICE},"));
+            fs::write(&registry, earlier).unwrap();
+            store_number(dir.path(), VOLUME, EARLIER_DEVICE);
+            Self {
+                dir,
+                device,
+                entries,
+            }
+        }
+
+        /// The entries a new run refuses when the disk is identified as `volume`.
+        fn refused(&self, volume: &str) -> Vec<PathBuf> {
+            let _numbers = start_with_volume(self.dir.path(), self.device, volume);
+            let mut authority = open(&self.dir);
+            self.entries
+                .iter()
+                .filter(|(id, operation, path)| {
+                    let available =
+                        authority.persistent[&id.id].availability == PathAvailability::Available;
+                    let resolved = authority.resolve(id, *operation, &[]);
+                    assert_eq!(available, resolved.is_ok(), "{path:?}");
+                    if let Err(error) = resolved {
+                        let error = error.to_string();
+                        assert!(error.contains("its object changed"), "{path:?}: {error}");
+                    }
+                    !available
+                })
+                .map(|(_, _, path)| path.clone())
+                .collect()
+        }
+
+        fn all(&self) -> Vec<PathBuf> {
+            self.entries
+                .iter()
+                .map(|(_, _, path)| path.clone())
+                .collect()
+        }
+    }
+
+    fn open(dir: &tempfile::TempDir) -> PathAuthority {
+        authority_at(
+            dir.path().join("registry.json"),
+            vec![],
+            Arc::new(TestClock::new(0)),
+            2,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn keeps_every_stored_entry() {
+        let stored = Stored::new();
+        assert_eq!(stored.refused(VOLUME), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn refuses_another_volume_with_the_same_paths_and_inodes() {
+        let stored = Stored::new();
+        assert_eq!(stored.refused("uuid:another"), stored.all());
+    }
+
+    #[test]
+    fn refuses_a_replaced_file_and_a_replaced_folder() {
+        let stored = Stored::new();
+        let library = stored.dir.path().join("library");
+        let pgn = library.join("games.pgn");
+        fs::rename(&pgn, library.join("moved.pgn")).unwrap();
+        fs::write(&pgn, b"content").unwrap();
+        assert_eq!(stored.refused(VOLUME), vec![pgn]);
+
+        let engines = stored.dir.path().join("engines");
+        fs::rename(&engines, stored.dir.path().join("moved")).unwrap();
+        fs::create_dir(&engines).unwrap();
+        fs::write(engines.join("engine"), b"content").unwrap();
+        let refused = stored.refused(VOLUME);
+        assert!(refused.contains(&engines), "{refused:?}");
+        assert!(refused.contains(&engines.join("engine")), "{refused:?}");
+        assert!(!refused.contains(&library), "{refused:?}");
+    }
+}

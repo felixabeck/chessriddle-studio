@@ -146,7 +146,7 @@ impl PathAuthority {
         display_name: impl Into<String>,
     ) -> Result<FileWorkspaceDescriptor, Error> {
         use rustix::fs::{self as rfs, AtFlags, FileType};
-        use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+        use std::os::unix::ffi::OsStrExt;
 
         if path.as_os_str().as_bytes().last() == Some(&b'/') {
             return Err(Error::InvalidInput(
@@ -166,7 +166,7 @@ impl PathAuthority {
                 "PGN export destination parent must be a directory".into(),
             ));
         }
-        let parent_identity = (parent_metadata.dev(), parent_metadata.ino());
+        let parent_identity = crate::infra::fs::metadata_identity(&parent_metadata);
         #[cfg(test)]
         ACQUIRE_TARGET_BEFORE_PROOF_HOOK.with(|slot| {
             if let Some(hook) = slot.borrow_mut().take() {
