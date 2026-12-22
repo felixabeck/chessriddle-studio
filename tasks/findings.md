@@ -36810,3 +36810,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** in the delete path: remove the ID from the selection and make the row above the whole selection, with its own marker for this reveal. Not for every programmatic selection: the reveal on returning to a tab would then collapse a five-game selection to one.
 * **Proof:** three games, click row 1, delete, Ctrl-click a third row: expect [row 0, clicked]. Control: a selection survives leaving and returning to the tab.
 * **Prior art:** d-20261206-10 and d-20261206-02 do not cover the interaction.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### "Renumber games" leaves the return bookmark and other tabs pointing at different games
+
+* **ID:** f-20261222-60 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/databases/gameSelectionActions.ts:90-207`; `src/components/databases/DatabaseMenu.tsx:79-93`; `src/state/store/database.ts:190-269`; `src/components/databases/useGamesReveal.ts:36-66`; `src/components/tabs/TabCommands.tsx:434`
+* **Defect:** only the references of the tab that started it are moved. The "game to return to" of every tab, and the selected row and multi-selection of other tabs of the same database, keep the old numbers.
+* **Failure scenario:** open game 57 from the list, close its board, sort by date, Renumber games: the list returns to number 57, now another game. With two tabs of one database a five-game selection in the other tab becomes five other games, and Copy or Export takes those. Rare.
+* **Fix direction:** one function over `tabIdsOfDatabase(file)`: collect the selected row and `returnedGame` of every tab, move them, and clear each multi-selection.
+* **Proof:** `returnedGame: 57`, renumber 57 to 3: 3 wanted, 57 today; a second tab's row is moved and its selection cleared. Control: a tab of another database is untouched.
+* **Prior art:** extends d-20261206-13, whose stated purpose this breaks.
