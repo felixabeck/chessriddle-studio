@@ -36729,3 +36729,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** one transaction helper that keeps the body's error when the rollback fails because the transaction had already ended. Nested transactions must use it too. Any other rollback failure is returned as itself (d-20261004-14). Move the cancellation case onto the helper. While there, call `settle_wal` after a commit in the shared edit function (`mod.rs:511`), as import does: without it one edit can cause a second background integrity scan.
 * **Proof:** a real SQLITE_FULL in mid-statement, once flat and once nested, answers `is_database_disk_full()`. Controls: an ordinary error with a working rollback stays itself; a cancelled build still returns `Cancellation`.
 * **Prior art:** d-20261205-05 rejected a space check because it expected this message to work.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### "Remove Duplicates" can delete a different short online game played on the same day
+
+* **ID:** f-20261222-55 · **Status:** open · **Area:** db-search · **Root:** same-game-lacks-link-site-time · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/same_game.rs:434-458`, `:555-579`; `src-tauri/src/db/same_game/pass.rs:236`; `src-tauri/src/db/deletion.rs:610-623`
+* **Defect:** two games of the same players with the same colours, at most a day apart and with identical moves under 20 half-moves, count as one game even when start times and game links differ.
+* **Failure scenario:** a games database with online games holds two 7-move wins against the same opponent on one day. ⋯ > Remove Duplicates deletes one. A saved version can bring it back if one was taken. Merge Databases uses the same rule but keeps its sources. Rare: short repeated blitz or bullet games.
+* **Root evidence:** the shared rule and its fill were ported from the website, whose game records have no link, site or start time; `src-tauri/src/db/same_game/pass.rs:236` therefore does not load them.
+* **Fix direction:** veto a pair when both rows carry different game ids of the same provider. A veto on start times comes second: broadcast sources may fill it with a round or upload time, check that first. The veto belongs in `are_copies`, and grouping is transitive, so a third row must not bridge two vetoed games.
+* **Proof:** two equal 7-move games with different links and times: 2 rows wanted, 1 today. Controls: equal ids merge; rows without id or time still merge; the test that merges copies with different results and ratings stays green.
+* **Prior art:** extends d-20261218-02, which never weighed link or start time. d-20261219-05 names the same harm for account downloads.
