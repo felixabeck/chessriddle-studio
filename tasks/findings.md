@@ -36585,3 +36585,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** visit the listed entries through the shared visitor, and stop as soon as one non-copy or a second copy is found; the stop helps the early positions, whose lists are too long. The stop must be its own outcome, not a cancellation. Drop the repeated stream check.
 * **Proof:** count visited entries for a position present in many games: all today, an upper bound far below that afterwards. Controls: absent position; only the excluded copy (absent); two copies (present); cancellation still returns `Cancellation`.
 * **Prior art:** d-20261122-09 kept one scan per move because the cost was unmeasured; this keeps one lookup per move. d-20260904-02, d-20261123-03 and d-20261009-20 stay valid.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A repertoire's first statistics load does work for every requested position in every game
+
+* **ID:** f-20261222-46 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/search.rs:1613-1665`, `:1735-1773`, `:1373-1445`; `src/state/referenceStatistics.ts:236`; `src/utils/repertoire.ts:194`
+* **Defect:** when one requested position is common or uncovered, the whole request takes the full pass. Each game then filters a list of all positions and rescans it after pawn moves, captures and promotions, although exact matches are a hash lookup.
+* **Failure scenario:** open a repertoire of several thousand moves for the first time with a multi-million-game reference. d-20261206-15 records 29 to 75 s for a first coverage load, against 1.3 to 2.7 s for one position. How much of that is this loop is unknown.
+* **Fix direction:** profile first; the profile decides whether to go on. Then keep a small per-game set of matched queries and end the replay from the distinct pawn-home masks of the request. The end condition must stay as strong as today. Partial queries keep the list.
+* **Proof:** a counter of per-query checks for N queries and G games that reach none grows with N today, not afterwards. Controls: identical results for a repeated position and for duplicate FENs, no more replayed moves than today.
+* **Prior art:** d-20261208-07 did not examine the per-query cost.
