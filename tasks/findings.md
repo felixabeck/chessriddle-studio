@@ -36551,3 +36551,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** signed in, Masters as a source, step to a position not seen before: the move table keeps loading until the games are there (Masters up to 15, Lichess up to 8). The length of the delay was not measured. Leaving the position stops the chain after the current game.
 * **Fix direction:** two requests: statistics with the game references publish at once; the games follow as their own request, only for the source whose games are on screen, with their own loading and failure state. Keep the order of d-20261108-21 and the failure notice of f-20261007-10.
 * **Proof:** the explorer answer resolves while `getLichessGame` stays pending: openings are filled. A folded games section calls `getLichessGame` zero times. Control: with the section open the games arrive in the present order and a failed game is named.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The board explorer reads every game of the database for each position, although its index lists the few that can match
+
+* **ID:** f-20261222-44 · **Status:** open · **Area:** db-search · **Root:** search-skips-signature-list · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two agents found it independently.
+* **Where:** `src-tauri/src/db/search.rs:2357-2615` (full pass at `:2541`), `:1613-1665` (`signature_visits`), `:1673-1795` (`scan_position_stats`, the only user of the list); `src-tauri/src/db/search_index.rs` (`signature_candidates`); `src/components/panels/database/useLocalExplorer.ts:64-98`
+* **Defect:** `search_position_blocking` visits every index entry on each uncached position. For exact positions within the signature depth the same index already lists the games that can reach them.
+* **Failure scenario:** step through a game with a large local reference database: every new position is a full pass, up to three columns at once. A code comment gives 1 to 2 s per position at 11.4M games; the gain here is not measured. The sibling scan fell from 17.5 to 0.90 CPU-seconds on 12.4M games (d-20261208-07). Opening positions with very long lists stay a full pass.
+* **Root evidence:** `search_position_blocking` and `is_position_in_db_cancellable` both iterate the whole index without calling `signature_visits`.
+* **Fix direction:** one shared visitor, "listed entries or all", for `scan_position_stats` and `search_position_blocking`. Keep the full pass for partial queries, queries without a position and uncovered depths. The progress total is the visited count. Do not merge the per-game bodies by force. Measure before and after.
+* **Proof:** `PROCESS_ENTRY_CALLS` equals the listed games; all games today. Controls: same openings and samples as with `FULL_SCAN_ONLY`; a partial query still visits every game.
+* **Prior art:** f-20261208-05 and d-20261208-07 cover only the statistics scan. Nothing to supersede.
