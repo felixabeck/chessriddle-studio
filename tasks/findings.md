@@ -36397,7 +36397,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Trashing one Library row closes the details of another selected file
 
-* **ID:** f-20261222-29 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-29 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/files/useFileWorkspace.ts:591`, `src/components/library/LibraryPage.tsx:113`
@@ -36405,6 +36405,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** file A is open in the details; use the trash icon on row B and confirm: B is gone and A's details close too.
 * **Fix direction:** clear only when the trashed entry is the selection or a folder above it. Do not drop the clear entirely: after a failed refresh a trashed file would stay selected.
 * **Proof:** FilesPage test: select A, trash B, A stays selected. Trash A, or a folder containing A, with a failing refresh: the selection clears.
+* **Closed:** 2026-12-22, commit `4228fbc20`. The selection is cleared only for the trashed entry or an entry inside the trashed folder, also when the relist fails (d-20261013-03). Proof: FilesPage tests.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"35da888f0b03e0ae93998ac4b7b9815ff11e94c70a9394424b2eef3425eefdca","header_sha256":"6352fb4a3d25a2fdde3b9ab4c7366ea52530a06ad24d7daed992c65ed376387e","header_status":"handled","input_sha256":"a4416af5748d36eb2fcfa98933333d7ebf5556173f6b596023cc86f4221a6775","kind":"mutation-receipt","operation":"6d3ac2ebe6867ad24cb63a7b425cf71c5f2e347293bdb932e4f88c83b7d40619","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-29"],"target":"f-20261222-29","v":1} -->
 
 ---
 
