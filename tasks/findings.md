@@ -36017,7 +36017,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Two ways to register a file path without a dialog are compiled into the app although only tests call them
 
-* **ID:** f-20261222-10 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-10 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/mod.rs:4975` (`migrate_legacy_os_path`), `:5072` (`migrate_legacy_os_path_inner`), `:5110` (`get_or_create_persistent_file`)
@@ -36025,6 +36025,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Benefit:** a later feature cannot register a path without a dialog or a verified identity by accident.
 * **Fix direction:** gate all three with `#[cfg(test)]`; the roughly 90 test calls stay as they are. `get_or_create_persistent_file_inner` is live and stays. This supersedes the part of d-20260905-08 that kept them public for callers that no longer exist.
 * **Proof:** a release-configuration check on Linux, Windows and macOS builds after gating.
+* **Closed (2026-12-22):** f444e2fae. All three functions are `#[cfg(test)]`. A production caller no longer compiles, so no scan was added.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f172fce2ac79c45099c20b632fd7d772bc883ba04ede2e6122435b4691e1e19a","header_sha256":"e3edfe4af2000cc8bf947a787034fa7dd8b5ad49d081077307d20d01a2dcb222","header_status":"handled","input_sha256":"46e6b379dd6495d3a0e8e212e3aafe90f0988ed9dc43c7240fa251926a96c675","kind":"mutation-receipt","operation":"a81b7ce46b6d77e50666bd07132a4e874cdd56a11dd9988a2f3ad2b1b4159b0a","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-10"],"target":"f-20261222-10","v":1} -->
 
 ---
 
