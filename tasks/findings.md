@@ -36163,3 +36163,17 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** sweep at startup as `src-tauri/src/native_databases/staging.rs` does for imports, for the engine and the voice folder. Match exactly `.archive-` plus a valid UUID, because the folder can be the user's own, and register running installs under the same lock.
 * **Proof:** leak a staging folder, run the sweep: it is gone, while a running install, `.archive`, `.archive-notes` and a normal engine folder stay.
 * **Related:** f-20261004-12, f-20261125-17 (same class elsewhere). d-20261016-05 keeps installed trees because an engine may still run; a tree that was never published has no such reason.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The function that creates a PGN export exists twice, once for Windows and once for Unix
+
+* **ID:** f-20261222-20 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two finders reported it independently.
+* **Where:** `src-tauri/src/infra/path_authority/workspace.rs:9` (Windows), `:142` (Unix)
+* **Defect:** about 110 of 125 lines are identical. Changes to creation or failure cleanup must be made twice, as in f-20260914-24.
+* **Fix direction:** one function using `entry_identity_at`, plus a small platform helper for the parent identity. One difference must survive: Unix accepts a symlinked parent folder, Windows refuses one. Low priority.
+* **Proof:** first pin that difference with one test per platform, then merge; the export tests stay green on both.
