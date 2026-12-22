@@ -2093,3 +2093,12 @@ finding ids and date.
 - **Choice (Felix, 2026-12-22, accepting the recommendation):** A file with a "Search games" button opens that search view, as a database does, and always in a new tab. A repertoire without the button still opens its tree, any other PGN file without it still opens its first game, and a folder still opens and closes. While the search index is not ready, the double-click only selects the file, whose details show the warning and the repair.
 - **Felix's words (verbatim, 2026-12-22):** "When I double click I expect to enter this search games view. I think this would make more sense because I didn't click on a specific game so I would expect to enter the search games view and only then when I double click a specific game then enter into this game." On the recommendation: "Do everything as you recommend."
 - **Date:** 2026-12-22.
+
+## 2026-12-22 — A deleted game stays deleted when its account is downloaded again
+
+- **Question:** A game deleted from an account's games came back with the next download if it was from the newest Chess.com month or was the newest Lichess game. Should it stay deleted, or should the file mirror the online account? (f-20261222-37)
+- **Choice (Felix, 2026-12-22, accepting the recommendation):** It stays deleted, whatever its age. Restoring an earlier version of the file brings it back. When the account's whole game file is removed and the account is downloaded again, Studio starts fresh and fetches everything.
+- **Felix's words (verbatim, 2026-12-22):** "stay deleted"
+- **Reason (from the recommendation he accepted):** Whoever deletes a game expects it to be gone, and until now that depended on when it was played.
+- **Ruled out:** The account file as a mirror of the online account.
+- **Date:** 2026-12-22.
