@@ -36284,3 +36284,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** press Escape while a move waits, and the move is then refused (name taken, no permission): no message appears and the file is still in the old folder. Rare.
 * **Fix direction:** pass `pending` through; one line for both trees.
 * **Proof:** render `MoveDialog` with `pending` and press Escape: `onClose` is not called and there is no close button.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### "Move to trash" and "Restore" say the action cannot be undone, although it can
+
+* **ID:** f-20261222-28 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/files/FileWorkspaceDialogs.tsx:79`; default in `src/components/common/ConfirmModal.tsx:47`
+* **Defect:** `irreversible` defaults to true, and both dialogs leave it unset. The menu hint for the same action says the file can be restored, and the notice afterwards offers Undo.
+* **Failure scenario:** deleting any file or folder in the Library shows "This action cannot be undone." The same sentence is true for Delete permanently and Empty trash, so the warning that matters loses its weight.
+* **Fix direction:** `irreversible={false}` at these two places, and name the trash in the comment on the prop.
+* **Proof:** FilesPage test: the sentence is absent from trash and restore, present for permanent delete and Empty trash. The four `files-trash-durability-*` snapshots change.
