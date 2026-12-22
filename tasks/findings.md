@@ -36364,3 +36364,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Order:** after the open bug fixes in these files and after the test-only installer code is removed.
 * **Open question:** do these cuts compile without wider visibility, and is step 2 still worth its coverage and scan changes once step 1 is done?
 * **Proof:** the same number of `#[test]` attributes and passed tests before and after, no changed production line, and each scan proven to read the moved code.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Move the default-folder and download code out of path_authority/mod.rs, which has grown to 6,795 lines again
+
+* **ID:** f-20261222-33 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/mod.rs:2515` to `:3390`, `:1612`, `:3629`, `:4917`, `:6271`; `src-tauri/src/infra/path_authority/verified.rs:119`
+* **Cost today:** it is the most-changed file of the area (33 commits since 2026-11-20) and takes about three reading pages. The download flow is cut in two: prepared in `verified.rs`, verified and committed in `mod.rs`.
+* **Fix direction:** `default_dirs.rs` (default and app-data folders, instance lock) and `artifacts.rs` (the whole download flow). Leave the functions named by the mutation package in `mod.rs`. No coverage scope change is needed. Follow d-20261120-01 for the source scans and list both files in `src-tauri/src/infra/path_authority/test_source_files.rs`.
+* **Rejected:** a macro for the ten handle types (their names could no longer be searched) and a separate file for native identity.
+* **Order:** after the open bug fixes in this file.
+* **Proof:** move only: the same tests pass, no changed production line, and the scans are proven to read the new files.
+* **Related:** f-20261111-83 (the previous split).
