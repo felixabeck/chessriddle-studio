@@ -36253,3 +36253,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** `Openings/Najdorf.pgn` exists and Openings is closed. Searching "najdorf" lists only "Openings", with no hint why.
 * **Fix direction:** while a search or type filter is active, show folders with matching content open without changing the stored open folders. Toggling such a folder must not change the stored state or clear a selection. Share one helper with the database tree if it stays simple.
 * **Proof:** DirectoryTree test: closed folder, search "child" shows Folder and Child; clearing the search shows the folder closed and `expandedDirectoriesAtom` unchanged. The test that steps through today's closed start changes.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The Move dialog shows folders with the same name as identical choices
+
+* **ID:** f-20261222-26 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/files/useFileWorkspace.ts:276`, `:340`; `src/components/library/LinkedCollection.tsx:166`; counterpart `src/components/databases/useDatabaseFolders.ts:145`
+* **Defect:** destinations are listed by bare name. The dialog also offers the current folder, the folder itself and everything below it, and preselects the root. The database dialog shows paths and leaves those out. The relink picker of linked collections has the same naming problem.
+* **Failure scenario:** with `White/Sidelines` and `Black/Sidelines`, Move shows two choices called "Sidelines", and a wrong guess puts the file in the other folder. For a file already in the root, Move closes the dialog and does nothing.
+* **Fix direction:** build the destinations like the database dialog, with one shared helper: path labels, no current folder, no folder into itself, no preselection. Use the path in the relink picker too.
+* **Proof:** FilesPage test with two equal folder names: different labels, neither current folder nor descendants offered, Move disabled until a choice.
+* **Related:** d-20261026-12 decided the control, not the labels.
