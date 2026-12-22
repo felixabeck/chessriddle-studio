@@ -36746,7 +36746,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A full disk during an import, merge or index build is reported as an unknown failure
 
-* **ID:** f-20261222-54 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-54 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/error.rs:656-665`, `:1442`; `src-tauri/src/db/import.rs:752`; `src-tauri/src/db/mod.rs:511-524`, `:2151`; `src-tauri/src/db/repository.rs:1341`; `src-tauri/src/db/migrations.rs:237`, `:282`, `:456`, `:477`, `:677`; `src-tauri/src/db/sqlite_cancellation.rs:243-265`
@@ -36755,6 +36755,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** one transaction helper that keeps the body's error when the rollback fails because the transaction had already ended. Nested transactions must use it too. Any other rollback failure is returned as itself (d-20261004-14). Move the cancellation case onto the helper. While there, call `settle_wal` after a commit in the shared edit function (`mod.rs:511`), as import does: without it one edit can cause a second background integrity scan.
 * **Proof:** a real SQLITE_FULL in mid-statement, once flat and once nested, answers `is_database_disk_full()`. Controls: an ordinary error with a working rollback stays itself; a cancelled build still returns `Cancellation`.
 * **Prior art:** d-20261205-05 rejected a space check because it expected this message to work.
+* **Fixed (2026-12-22, drain session 3f21a014, joiner of f-20261222-63):** `write_transaction` and `immediate_write_transaction` (`src-tauri/src/db/write_transaction.rs`) return the body's own error when SQLite had already ended the transaction, for savepoints too. Any other failed rollback is returned as itself (d-20261004-14). Migrations, import, index build, the upgrade job, linked rebuilds, pattern backfill and every ordinary edit use them; the separate cancellation rule was removed. An ordinary edit settles the WAL after its commit. Commit `fix(db): name a full disk when SQLite ends the transaction itself`.
+* **Proof:** a real SQLITE_FULL in mid-statement, flat, immediate and nested, answers `is_database_disk_full()`; the same through Diesel alone does not. Controls for an ordinary error, a cancelled build and another rollback failure are green.
+* **Left as they are:** read-only transactions and the catalog maintenance commands in `catalog_conversion.rs`.
+* **Replaced test:** `wal_insert_does_not_change_main_file_mtime` pinned the WAL behaviour the settling removes; `an_edit_leaves_no_write_that_changes_the_file_time_later` takes its place.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"cafe2e5e3be901b2442823cb82b71872135047d97598e8ed8b30a6ad976d6618","header_sha256":"ebc67d13e6d05ec30589dbd74f00cc4c09897e5f764ab522ee95a25e0969af63","header_status":"handled","input_sha256":"7b100a9c57821b91df1e97a58ce5b58e4457164649693de535e37b3d2dc4f7e3","kind":"mutation-receipt","operation":"f4d8e8f39fcb7525c5c95e6800b2f7960d5be833fe7bd18294a5adedd5fdad2d","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-54"],"target":"f-20261222-54","v":1} -->
 
 ---
 
