@@ -351,6 +351,26 @@ pub(crate) fn strip_picture_note(question: &str) -> &str {
     question
 }
 
+/// The last line of an answer the player stopped, as the provider reads it.
+pub(crate) const STOPPED_NOTE: &str = "(The player stopped this answer before it was finished.)";
+
+/// A stopped answer's text as the provider reads it: what was written until then and
+/// [`STOPPED_NOTE`], or the note alone. A conversation's history is matched by the same text, so a
+/// stopped answer is always noted the same way.
+pub(crate) fn with_stopped_note(answer: &str) -> String {
+    match answer.trim() {
+        "" => STOPPED_NOTE.to_owned(),
+        answer => format!("{answer}\n\n{STOPPED_NOTE}"),
+    }
+}
+
+/// The Coach's own words of a stored answer: Studio's note of a stop left out.
+pub(crate) fn strip_stopped_note(answer: &str) -> &str {
+    answer
+        .strip_suffix(STOPPED_NOTE)
+        .map_or(answer, str::trim_end)
+}
+
 /// A question's words, trimmed: at most [`MAX_QUESTION_CHARS`], and empty only when pictures came
 /// with it. Anything else refuses the turn.
 pub(crate) fn validate_question(question: &str, pictures: &[String]) -> Result<String, CoachError> {
@@ -1799,12 +1819,12 @@ mod tests {
         let store = &coach.conversations;
         for (conversation, connection) in [(id(1), &removed), (id(2), &kept)] {
             let start = store.begin(&conversation, connection, &[]);
-            store.finish(&start, TurnResult::Answered(Box::new(commit())));
+            store.finish(&start, TurnResult::Committed(Box::new(commit())));
         }
         // A turn of the connection is running while it is removed.
         let running = store.begin(&id(3), &removed, &[]);
         coach.remove(removed.clone()).await.unwrap();
-        store.finish(&running, TurnResult::Answered(Box::new(commit())));
+        store.finish(&running, TurnResult::Committed(Box::new(commit())));
 
         let history = [
             Message::User("q".into()),

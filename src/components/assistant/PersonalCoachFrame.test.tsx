@@ -53,7 +53,6 @@ import {
   addWaitingQuestion,
   resetPersonalTurnForTests,
   sendPersonalCoachMessage,
-  stopPersonalCoachTurn,
 } from "@/state/personalCoachTurns";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -162,7 +161,7 @@ import { CoachIntroCard } from "@/components/coach/CoachIntroCard";
 import { AssistantPanelHost } from "./AssistantPanelHost";
 import PersonalCoachPanel from "./PersonalCoachPanel";
 import { coachVoiceSpeedAtom } from "@/state/atoms";
-import { coachReadingAtom, voiceQuestionIdsAtom } from "./coachReading";
+import { type CoachReading, coachReadingAtom, voiceQuestionIdsAtom } from "./coachReading";
 import { pendingVoiceQuestionsAtom, voiceInputAtom } from "./coachVoiceInput";
 
 const CONN_1: ConnectionSummary = {
@@ -2264,10 +2263,12 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
 });
 
 describe("PersonalCoachPanel: a question that waits for the running answer (2026-12-10)", () => {
-  async function press(el: HTMLElement, key: string) {
+  async function press(el: HTMLElement, key: string, init: KeyboardEventInit = {}) {
     const field = el.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => {
-      field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
+      );
     });
   }
 
@@ -2435,18 +2436,91 @@ describe("PersonalCoachPanel: a question that waits for the running answer (2026
     expect(mocks.personalTurn.mock.calls[1][2].question).toBe("For the new conversation");
   });
 
-  test("while an answer is being stopped nothing waits: Send stays off", async () => {
-    const { store, el } = await mountRunning();
-    await act(async () => typeDraft(el, "Next"));
-    expect(
-      el.querySelector<HTMLButtonElement>('button[aria-label="Send after this answer"]')?.disabled,
-    ).toBe(false);
-    act(() => stopPersonalCoachTurn(store));
-    expect(
-      el.querySelector<HTMLButtonElement>('button[aria-label="Send after this answer"]')?.disabled,
-    ).toBe(true);
+  const waitingText = (el: HTMLElement) =>
+    el.querySelector('[data-testid="personal-coach-waiting"]')?.textContent;
+
+  async function expectStoppedAndSent(
+    { store, rejectTurn, turn }: Awaited<ReturnType<typeof mountRunning>>,
+    question: string,
+  ) {
+    expect(store.get(personalRunningTurnAtom)?.stopping).toBe(true);
+    expect(mocks.personalTurn).toHaveBeenCalledOnce();
+    mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "Next", segments: [] });
+    await act(async () => {
+      rejectTurn(new CoachCommandError("cancelled"));
+      await turn;
+    });
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+    expect(mocks.personalTurn.mock.calls[1][2].question).toBe(question);
+  }
+
+  test("a second Enter in the empty field sends the waiting question now; a held one does not", async () => {
+    const mounted = await mountRunning();
+    const { store, el } = mounted;
+    // Nothing waits: Enter in the empty field stops nothing.
     await press(el, "Enter");
-    expect(store.get(personalWaitingQuestionAtom)).toBeNull();
-    expect(el.querySelector("textarea")?.value).toBe("Next");
+    expect(store.get(personalRunningTurnAtom)?.stopping).toBe(false);
+
+    await act(async () => typeDraft(el, "Correction"));
+    await press(el, "Enter");
+    expect(waitingText(el)).toContain("Enter to send now");
+    await press(el, "Enter", { repeat: true });
+    expect(store.get(personalRunningTurnAtom)?.stopping).toBe(false);
+
+    await press(el, "Enter");
+    await expectStoppedAndSent(mounted, "Correction");
+  });
+
+  test("Send now on the waiting question does the same and leaves the keyboard in the field", async () => {
+    const mounted = await mountRunning();
+    const { el } = mounted;
+    await act(async () => typeDraft(el, "Correction"));
+    await press(el, "Enter");
+    await click(el.querySelector('[data-testid="personal-coach-waiting-send-now"]'));
+    expect(document.activeElement).toBe(el.querySelector("textarea"));
+    // Being stopped: nothing more to send now, and the line no longer offers it.
+    expect(el.querySelector('[data-testid="personal-coach-waiting-send-now"]')).toBeNull();
+    expect(waitingText(el)).not.toContain("Enter to send now");
+    await expectStoppedAndSent(mounted, "Correction");
+  });
+
+  test("Escape stops the answer, and a question sent while it stops goes out after it", async () => {
+    const mounted = await mountRunning();
+    const { el } = mounted;
+    await press(el, "Escape");
+    await act(async () => typeDraft(el, "Correction"));
+    await press(el, "Enter");
+    expect(waitingText(el)).toContain("Correction");
+    await expectStoppedAndSent(mounted, "Correction");
+  });
+
+  test("Escape leaves the answer alone while an answer is read, a list is open, or outside the chat", async () => {
+    const { store, el } = await mountRunning();
+    const stopping = () => store.get(personalRunningTurnAtom)?.stopping;
+    await act(async () =>
+      store.set(coachReadingAtom, {
+        jobId: "job",
+        messageId: "elsewhere",
+      } as CoachReading),
+    );
+    await press(el, "Escape");
+    expect(stopping()).toBe(false);
+    await act(async () => store.set(coachReadingAtom, null));
+
+    const list = document.createElement("input");
+    list.setAttribute("aria-haspopup", "listbox");
+    list.setAttribute("aria-expanded", "true");
+    el.querySelector('[data-testid="personal-coach-body"]')?.append(list);
+    const escape = () =>
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => void list.dispatchEvent(escape()));
+    expect(stopping()).toBe(false);
+    list.remove();
+
+    act(() => void document.body.dispatchEvent(escape()));
+    expect(stopping()).toBe(false);
+
+    await press(el, "Escape");
+    expect(stopping()).toBe(true);
   });
 });

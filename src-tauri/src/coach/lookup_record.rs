@@ -51,6 +51,9 @@ const BACKGROUND_NOT_KEPT: &str =
     "(the result is the player's chess background and is not kept; read it again if you need it)";
 const FILE_TEXT_NOT_KEPT: &str =
     "(the result is text of an attached file and is not kept; look it up again if you need it)";
+/// The line of a call the player's stop interrupted: a write may have saved some of its work.
+const INTERRUPTED: &str = "(stopped while it ran, so there is no result; if it writes, some of it \
+may already be saved: check before you do it again)";
 /// The fence the board tools' JSON results are put into.
 const BOARD_RESULT_TAG: &str = "lookup_result";
 
@@ -269,6 +272,16 @@ impl LookupRecord {
         self.0.push(noted);
     }
 
+    /// Notes a call the player's stop interrupted, which left no result.
+    pub(crate) fn note_interrupted(&mut self, call: &ToolCall) {
+        self.0.push(Noted {
+            call: format!("{} {}", one_line(&call.name), one_line(&call.arguments)),
+            result: None,
+            line: INTERRUPTED.to_owned(),
+            keeps_status: true,
+        });
+    }
+
     /// The record for the head of the next question's message, within
     /// [`MAX_LOOKUP_RECORD_BYTES`]: the oldest kept results give way to their lines first. It
     /// carries its short form, of the same calls, for when the conversation shortens it later.
@@ -347,6 +360,19 @@ mod tests {
             &answer,
         );
         assert!(full(record).contains("setting37: value (one of a, b, c)"));
+    }
+
+    #[test]
+    fn a_call_the_stop_interrupted_says_in_both_forms_that_it_may_have_saved_something() {
+        let mut record = LookupRecord::default();
+        record.note_interrupted(&call("write_calendar", r#"{"tasks": []}"#));
+        let (full, short) = forms(record);
+        for form in [full, short] {
+            assert!(
+                form.contains(r#"write_calendar {"tasks": []} → (stopped while it ran"#),
+                "{form}"
+            );
+        }
     }
 
     #[test]

@@ -8,7 +8,9 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+import type { VoiceInputControl } from "@/components/assistant/useCoachVoiceInput";
 import { AiComposer } from "./AiComposer";
+import type { ChatAttachments } from "./useChatAttachments";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -33,12 +35,18 @@ function show({
   sendWhileRunning = true,
   onSubmit = vi.fn(),
   onRecall,
+  onSendNow,
+  attachments,
+  voiceInput,
 }: {
   draft?: string;
   running?: boolean;
   sendWhileRunning?: boolean;
   onSubmit?: () => void;
   onRecall?: () => boolean;
+  onSendNow?: () => void;
+  attachments?: Partial<ChatAttachments>;
+  voiceInput?: Partial<VoiceInputControl>;
 }) {
   act(() =>
     root.render(
@@ -57,6 +65,9 @@ function show({
           controls={null}
           sendWhileRunning={sendWhileRunning}
           onRecall={onRecall}
+          onSendNow={onSendNow}
+          attachments={attachments && ({ pictures: [], ...attachments } as ChatAttachments)}
+          voiceInput={voiceInput as VoiceInputControl | undefined}
         />
       </MantineProvider>,
     ),
@@ -105,5 +116,34 @@ describe("AiComposer while an answer runs (2026-12-10)", () => {
     show({ draft: "Typing", onRecall });
     expect(press("ArrowUp").defaultPrevented).toBe(false);
     expect(onRecall).not.toHaveBeenCalled();
+  });
+
+  test("Enter sends what waits now only from an empty field; with text it submits", () => {
+    const onSendNow = vi.fn();
+    const onSubmit = vi.fn();
+    show({ draft: "More", onSendNow, onSubmit });
+    press("Enter");
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSendNow).not.toHaveBeenCalled();
+    show({ draft: "", onSendNow, onSubmit });
+    press("Enter");
+    expect(onSendNow).toHaveBeenCalledOnce();
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  test("an attached picture, one being read, and voice input keep Enter from sending what waits", () => {
+    const onSendNow = vi.fn();
+    const onSubmit = vi.fn();
+    show({ draft: "", onSendNow, onSubmit, attachments: { pictures: ["data:a"] } });
+    press("Enter");
+    expect(onSubmit).toHaveBeenCalledOnce();
+    show({ draft: "", onSendNow, onSubmit, attachments: { busy: true } });
+    press("Enter");
+    expect(onSubmit).toHaveBeenCalledOnce();
+    const stop = vi.fn();
+    show({ draft: "", onSendNow, onSubmit, voiceInput: { active: true, stop } });
+    press("Enter");
+    expect(stop).toHaveBeenCalledOnce();
+    expect(onSendNow).not.toHaveBeenCalled();
   });
 });

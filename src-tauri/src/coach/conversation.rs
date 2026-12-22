@@ -49,7 +49,8 @@ pub(crate) struct Exchange {
     pub lookups: Option<KeptRecord>,
     /// The user message after the record, exactly as it was sent.
     pub body: String,
-    /// The answer as the turn's `Completed` update carried it.
+    /// The answer as the turn's `Completed` update carried it, or a stopped turn's text with
+    /// [`super::STOPPED_NOTE`].
     pub answer: String,
 }
 
@@ -193,7 +194,8 @@ impl Transcript {
     }
 }
 
-/// What an answered turn leaves its conversation.
+/// What an answered turn, or one the player stopped after its message was composed, leaves its
+/// conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TurnCommit {
     pub exchange: Exchange,
@@ -207,9 +209,11 @@ pub(crate) struct TurnCommit {
 
 /// How a turn of a conversation ended.
 pub(crate) enum TurnResult {
-    Answered(Box<TurnCommit>),
+    /// Answered, or stopped by the player with what it had so far.
+    Committed(Box<TurnCommit>),
     /// Any failure but a cancel, the deadline included.
     Failed,
+    /// Stopped before its message was composed: it leaves nothing.
     Cancelled,
 }
 
@@ -330,10 +334,11 @@ impl ConversationStore {
         }
     }
 
-    /// Ends a turn in its conversation. An answered turn commits if and only if nothing was
+    /// Ends a turn in its conversation. A turn with a commit (answered, or stopped after
+    /// its message was composed) commits if and only if nothing was
     /// committed for the conversation and no connection was removed since it started; otherwise
     /// it commits nothing and drops the conversation's entry. A failed turn that used the entry
-    /// drops it; a cancelled turn leaves it as it was.
+    /// drops it; a turn cancelled before its message was composed leaves it as it was.
     pub(crate) fn finish(&self, start: &TurnStart, result: TurnResult) {
         let mut entries = self.entries();
         match result {
@@ -343,7 +348,7 @@ impl ConversationStore {
                     entries.by_conversation.remove(&start.conversation);
                 }
             }
-            TurnResult::Answered(commit) => {
+            TurnResult::Committed(commit) => {
                 let commit = *commit;
                 let current = entries
                     .by_conversation
@@ -529,7 +534,7 @@ mod tests {
         let mut turn = commit(question, &format!("body of {question}"), "a");
         turn.exchange.lookups = transcript.lookups;
         turn.lookups = pending;
-        store.finish(&start, TurnResult::Answered(Box::new(turn)));
+        store.finish(&start, TurnResult::Committed(Box::new(turn)));
     }
 
     fn current(store: &ConversationStore, pairs: &[(&str, &str)]) -> Transcript {
@@ -549,7 +554,7 @@ mod tests {
         let start = store.begin(CONVERSATION, &connection("a"), &[]);
         let mut first = commit("q1", "body of q1", "a");
         first.lookups = Some(r1.clone());
-        store.finish(&start, TurnResult::Answered(Box::new(first)));
+        store.finish(&start, TurnResult::Committed(Box::new(first)));
 
         // q2 carries R1 and leaves R2: 20 KiB together, both full.
         follow_up(&store, &[("q1", "a")], "q2", Some(r2.clone()));
@@ -607,7 +612,7 @@ mod tests {
         let start = store.begin(CONVERSATION, &connection("a"), &[]);
         let mut first = commit("q1", &first_message, "a");
         first.lookups = Some(r1.clone());
-        store.finish(&start, TurnResult::Answered(Box::new(first)));
+        store.finish(&start, TurnResult::Committed(Box::new(first)));
         follow_up(&store, &[("q1", "a")], "q2", Some(r2.clone()));
         let pairs = [("q1", "a"), ("q2", "a")];
         let held: usize = current(&store, &pairs)
@@ -646,7 +651,7 @@ mod tests {
         let used = start.transcript().is_some();
         let mut turn = commit(question, &format!("context + {question}"), answer);
         turn.seed = exchanges_of(&history(pairs)).unwrap();
-        store.finish(&start, TurnResult::Answered(Box::new(turn)));
+        store.finish(&start, TurnResult::Committed(Box::new(turn)));
         used
     }
 
@@ -795,7 +800,7 @@ mod tests {
         let start = store.begin(CONVERSATION, &connection("a"), &[]);
         store.finish(
             &start,
-            TurnResult::Answered(Box::new(commit("q1", &first_message, &answer))),
+            TurnResult::Committed(Box::new(commit("q1", &first_message, &answer))),
         );
         let pairs = [("q1", answer.as_str())];
         let mut start = store.begin(CONVERSATION, &connection("a"), &history(&pairs));
@@ -804,7 +809,7 @@ mod tests {
             .expect("the follow-up continues the transcript");
         store.finish(
             &start,
-            TurnResult::Answered(Box::new(commit("q2", &questionnaire, &answer))),
+            TurnResult::Committed(Box::new(commit("q2", &questionnaire, &answer))),
         );
         let transcript = current(&store, &[("q1", answer.as_str()), ("q2", answer.as_str())]);
         assert_eq!(transcript.turns.len(), 2);
@@ -839,7 +844,7 @@ mod tests {
         let huge = "y".repeat(MAX_TRANSCRIPT_BYTES + 1);
         store.finish(
             &start,
-            TurnResult::Answered(Box::new(commit("q1", &huge, "a1"))),
+            TurnResult::Committed(Box::new(commit("q1", &huge, "a1"))),
         );
         assert_eq!(store.conversations(), 0);
 
@@ -849,7 +854,7 @@ mod tests {
         assert!(start.transcript().is_some());
         store.finish(
             &start,
-            TurnResult::Answered(Box::new(commit("q2", &huge, "a2"))),
+            TurnResult::Committed(Box::new(commit("q2", &huge, "a2"))),
         );
         assert_eq!(store.conversations(), 0);
     }
@@ -862,7 +867,7 @@ mod tests {
             let start = store.begin(&id(n), &connection("a"), &[]);
             store.finish(
                 &start,
-                TurnResult::Answered(Box::new(commit("q", "m", "a"))),
+                TurnResult::Committed(Box::new(commit("q", "m", "a"))),
             );
         }
         // Conversation 0 is used again, so conversation 1 is now the least recently used.
@@ -871,7 +876,7 @@ mod tests {
         let start = store.begin(&id(MAX_CONVERSATIONS), &connection("a"), &[]);
         store.finish(
             &start,
-            TurnResult::Answered(Box::new(commit("q", "m", "a"))),
+            TurnResult::Committed(Box::new(commit("q", "m", "a"))),
         );
         assert_eq!(store.conversations(), MAX_CONVERSATIONS);
         let used = |n: usize| {
@@ -893,7 +898,7 @@ mod tests {
         let second = store.begin(CONVERSATION, &connection("a"), &history(&pairs));
         store.finish(
             &first,
-            TurnResult::Answered(Box::new(commit("q2", "m2", "a2"))),
+            TurnResult::Committed(Box::new(commit("q2", "m2", "a2"))),
         );
         assert!(store
             .begin(
@@ -905,7 +910,7 @@ mod tests {
             .is_some());
         store.finish(
             &second,
-            TurnResult::Answered(Box::new(commit("q2b", "m2b", "a2b"))),
+            TurnResult::Committed(Box::new(commit("q2b", "m2b", "a2b"))),
         );
         assert_eq!(store.conversations(), 0);
 
@@ -932,12 +937,12 @@ mod tests {
         let start = store.begin(CONVERSATION, &connection("a"), &[]);
         store.finish(
             &start,
-            TurnResult::Answered(Box::new(commit("q", "m", "a"))),
+            TurnResult::Committed(Box::new(commit("q", "m", "a"))),
         );
         let start = store.begin(other, &connection("b"), &[]);
         store.finish(
             &start,
-            TurnResult::Answered(Box::new(commit("q", "m", "a"))),
+            TurnResult::Committed(Box::new(commit("q", "m", "a"))),
         );
         // A new epoch of connection "a" is running while "a" is removed.
         let running = store.begin(
@@ -948,7 +953,7 @@ mod tests {
         store.remove_connection(&connection("a"));
         store.finish(
             &running,
-            TurnResult::Answered(Box::new(commit("q", "m", "a"))),
+            TurnResult::Committed(Box::new(commit("q", "m", "a"))),
         );
         assert_eq!(store.conversations(), 1);
         assert!(store
@@ -964,7 +969,7 @@ mod tests {
         let mut first = commit("q1", "m1", "a1");
         first.blocks = vec![(Block::Briefing, "b1".into()), (Block::Games, "g1".into())];
         first.lookups = Some(full_record("record 1"));
-        store.finish(&start, TurnResult::Answered(Box::new(first)));
+        store.finish(&start, TurnResult::Committed(Box::new(first)));
         let start = store.begin(CONVERSATION, &connection("b"), &history(&[("q1", "a1")]));
         let transcript = start.transcript().unwrap();
         assert_eq!(
@@ -974,7 +979,7 @@ mod tests {
         let mut second = commit("q2", "m2", "a2");
         second.blocks = vec![(Block::Briefing, "b2".into())];
         second.lookups = None;
-        store.finish(&start, TurnResult::Answered(Box::new(second)));
+        store.finish(&start, TurnResult::Committed(Box::new(second)));
         let start = store.begin(
             CONVERSATION,
             &connection("b"),

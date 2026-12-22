@@ -28,6 +28,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - For English you can choose between six voices, four male and two female, in the bar or under "Coach voice" in the Coach settings. A male voice reads by default where there is one. A voice you have not installed yet shows its download size and takes over only after its download; until then the present one stays. The settings list the installed voices and show the others on request.
 - You can ask the Coach by voice. Click the microphone beside the question field, speak, and click it again or press Enter. Studio writes your question into the field, where you can still change it before you send it.
 - Both run on your computer: neither the answer nor your voice is sent anywhere to be read or written down, and recordings are not kept.
+- Stopping an answer now sends the question that waits for it at once. Before, it came back into the text field. Click "Send now" on the waiting question, or press Enter once more in the empty field; Stop and the Escape key do the same. If no question waits, Stop and Escape only stop the answer.
+- The Coach remembers an answer you stopped: your question, what it had written so far, and what it had already looked up or saved. Your next message can simply correct or add to it.
 - In the settings under Coach you choose when answers are read aloud by themselves: never, when you asked by voice, or always. The Coach's voice has its own speed there.
 
 ### Library

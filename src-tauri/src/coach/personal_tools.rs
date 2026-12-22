@@ -1081,7 +1081,7 @@ pub(crate) fn copyable_messages(this_turn: &str, exchanges: &[Exchange]) -> Vec<
     for exchange in exchanges.iter().rev() {
         messages.push(CopyableMessage {
             speaker: CopySpeaker::Coach,
-            text: exchange.answer.clone(),
+            text: super::strip_stopped_note(&exchange.answer).to_owned(),
         });
         messages.push(CopyableMessage {
             speaker: CopySpeaker::Player,
@@ -3698,7 +3698,7 @@ mod tests {
             "now",
             &[
                 exchange(pictured, "c-old"),
-                exchange("newest-done", "c-new"),
+                exchange("newest-done", &crate::coach::with_stopped_note("c-new")),
             ],
         );
         assert_eq!(

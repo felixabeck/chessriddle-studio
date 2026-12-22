@@ -449,6 +449,11 @@ them, under \"What you looked up for the previous question\". Use those results 
 looking the same thing up again, unless the player says that something has changed or a result is \
 marked as not kept. What you looked up for older questions is listed under \"What you looked up for \
 an earlier question\" by its calls alone, without the results: look it up again when you need it.
+- An answer of yours that ends with \"(The player stopped this answer before it was finished.)\" was \
+stopped by the player; Studio added that line, never write it yourself. Read the player's next \
+message as a correction of or an addition to the stopped question, unless it clearly asks about \
+something else. Build on what you had already looked up and saved, and do not save the same thing \
+twice.
 - A part of the context or a result that comes later in the conversation replaces an earlier one \
 of the same name. A part named after \"Unchanged since earlier in this conversation\" still holds \
 as it was last sent.
@@ -754,6 +759,11 @@ mod tests {
         ] {
             assert!(PERSONAL_COACH_SYSTEM_PROMPT.contains(sentence), "{sentence}");
         }
+        // A stopped answer (2026-12-22): the instructions name the line it ends with.
+        assert!(PERSONAL_COACH_SYSTEM_PROMPT.contains(&format!(
+            "An answer of yours that ends with \"{}\" was stopped by the player",
+            crate::coach::STOPPED_NOTE
+        )));
         // The headings the sentences name are the ones the messages use.
         assert!(crate::coach::lookup_record::LOOKUP_HEADING
             .starts_with("What you looked up for the previous question"));

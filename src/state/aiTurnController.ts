@@ -162,12 +162,12 @@ export function boundAiConversation<TMessage>(
 }
 
 /**
- * Extracts completed `(user, assistant)` exchanges from an in-memory conversation, oldest first.
- * Exchanges whose turn was cancelled or failed are omitted.
+ * Extracts the `(user, assistant)` exchanges whose answer `isKeptAnswer` keeps from an in-memory
+ * conversation, oldest first. The others are omitted.
  */
-export function completedAiHistory<TAnswer extends { role: "assistant" }, THistoryItem>(
+export function keptAiHistory<TAnswer extends { role: "assistant" }, THistoryItem>(
     conversation: AiConversation<AiUserMessage | TAnswer>,
-    isCompletedAnswer: (message: AiUserMessage | TAnswer) => message is TAnswer,
+    isKeptAnswer: (message: AiUserMessage | TAnswer) => message is TAnswer,
     toUserItem: (user: AiUserMessage) => THistoryItem,
     toAssistantItem: (answer: TAnswer) => THistoryItem,
 ): THistoryItem[] {
@@ -176,7 +176,7 @@ export function completedAiHistory<TAnswer extends { role: "assistant" }, THisto
     for (let index = 0; index + 1 < messages.length; index++) {
         const question = messages[index];
         const answer = messages[index + 1];
-        if (question.role === "user" && isCompletedAnswer(answer)) {
+        if (question.role === "user" && isKeptAnswer(answer)) {
             history.push(toUserItem(question));
             history.push(toAssistantItem(answer));
             index++;

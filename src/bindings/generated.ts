@@ -5751,7 +5751,12 @@ text: string;
  * How many pictures came with the question: the native side notes them in its text
  * ([`super::with_picture_note`]), the pictures themselves are not sent again.
  */
-pictures?: number | null }
+pictures?: number | null; 
+/**
+ * The player stopped this answer: `text` is what was written until then, and the native side
+ * notes the stop in it ([`super::with_stopped_note`]).
+ */
+stopped?: boolean | null }
 export type PersonalHistoryRole = "user" | "assistant"
 /**
  * The look-up databases as the renderer sends them (step 18, E).
@@ -5976,7 +5981,7 @@ export type PersonalTurnInput = { connection: CoachConnectionHandle;
  */
 conversation: string; model: string; effort?: string | null; 
 /**
- * Earlier completed user and assistant exchanges of this window's conversation, oldest first.
+ * Earlier exchanges of this window's conversation, answered or stopped, oldest first.
  */
 history: PersonalHistoryMessage[]; question: string; 
 /**

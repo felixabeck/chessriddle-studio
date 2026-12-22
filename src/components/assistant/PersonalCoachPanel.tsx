@@ -1,8 +1,9 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
-import { Pencil, X } from "lucide-react";
+import { ArrowUp, Pencil, X } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import {
+  type KeyboardEvent,
   memo,
   type ReactNode,
   useCallback,
@@ -43,6 +44,7 @@ import { repertoireLinkKey } from "@/components/coach/openRepertoireLink";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
 import type { SpokenRange } from "@/utils/coach/answerSpeech";
+import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { CoachReadAloud } from "./CoachReadAloud";
 import { CoachReadingBar } from "./CoachReadingBar";
 import { CoachVoiceOffer } from "./CoachVoiceOffer";
@@ -504,14 +506,17 @@ function Running({
 
 /**
  * The question waiting for the running answer (2026-12-10): shown after it, with how it will go
- * out, and ways to edit it (also ↑ in the empty field) or to drop it.
+ * out, and ways to send it now (also Enter in the empty field), to edit it (also ↑) or to drop it.
+ * `onSendNow` is left out while the answer is already being stopped.
  */
 function WaitingQuestion({
   waiting,
+  onSendNow,
   onEdit,
   onRemove,
 }: {
   waiting: PersonalWaitingQuestion;
+  onSendNow?: () => void;
   onEdit: () => void;
   onRemove: () => void;
 }) {
@@ -525,9 +530,21 @@ function WaitingQuestion({
       />
       <Group justify="space-between" gap={4} wrap="nowrap">
         <Text size="xs" c="dimmed">
-          {t("PersonalCoach.Waiting.Label")}
+          {onSendNow ? t("PersonalCoach.Waiting.LabelSendNow") : t("PersonalCoach.Waiting.Label")}
         </Text>
         <Group gap={2} wrap="nowrap">
+          {onSendNow && (
+            <IconAction
+              label={t("PersonalCoach.Waiting.SendNow")}
+              size="sm"
+              variant="subtle"
+              color="gray"
+              onClick={onSendNow}
+              data-testid="personal-coach-waiting-send-now"
+            >
+              <ArrowUp size="0.875rem" aria-hidden />
+            </IconAction>
+          )}
           <IconAction
             label={t("PersonalCoach.Waiting.Edit")}
             size="sm"
@@ -565,6 +582,7 @@ function PersonalTranscript({
   messages,
   running,
   waiting,
+  onSendWaitingNow,
   onEditWaiting,
   onRemoveWaiting,
   boardStore,
@@ -579,6 +597,7 @@ function PersonalTranscript({
   messages: readonly PersonalMessage[];
   running: PersonalRunningTurn | null;
   waiting: PersonalWaitingQuestion | null;
+  onSendWaitingNow?: () => void;
   onEditWaiting: () => void;
   onRemoveWaiting: () => void;
   boardStore: TreeStore | null;
@@ -621,7 +640,12 @@ function PersonalTranscript({
         <Running turn={running} boardStore={boardStore} links={links} />
       )}
       {waiting && (
-        <WaitingQuestion waiting={waiting} onEdit={onEditWaiting} onRemove={onRemoveWaiting} />
+        <WaitingQuestion
+          waiting={waiting}
+          onSendNow={onSendWaitingNow}
+          onEdit={onEditWaiting}
+          onRemove={onRemoveWaiting}
+        />
       )}
     </>
   );
@@ -843,6 +867,27 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     setWaitRefusal(null);
     takeWaitingQuestion(atoms);
   }, [atoms]);
+  // Stopping the answer sends what waits for it (2026-12-22), so Stop, Escape, "Send now" and
+  // Enter in the empty field are one action.
+  const stopAnswer = useCallback(() => {
+    stopPersonalCoachTurn(atoms);
+    // The pressed button goes away; the question field keeps the keyboard.
+    questionInput.current?.focus();
+  }, [atoms]);
+  const sendWaitingNow = running && !running.stopping && waiting ? stopAnswer : undefined;
+  const stopOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!running || running.stopping) return;
+    if (!isPlainEscape(event.nativeEvent) || event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    // React also reports keys from dialogs and drop-downs opened here; they keep their Escape, as
+    // does an open list whose field holds the focus.
+    if (!event.currentTarget.contains(target)) return;
+    if (target.closest('[aria-haspopup][aria-expanded="true"]')) return;
+    // Escape first ends the reading of an answer (useCoachReading), and a recording is not lost.
+    if (atoms.get(coachReadingAtom) || voice.control.active) return;
+    event.preventDefault();
+    stopAnswer();
+  };
   useEffect(() => {
     if (!connectionAccepted) return;
     void checkPersonalCoachSetup(atoms);
@@ -868,10 +913,6 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const asksSomething = question !== "" || attachments.pictures.length > 0;
   const missingChoice = aiSelectionHint(modelSelection, errors, t);
 
-  // While an answer runs a question waits for it, unless that answer is being stopped for good;
-  // an answer orphaned by a new conversation no longer counts (the question is for the new one).
-  const canWait = running !== null && (!running.stopping || running.orphaned);
-
   const submit = () => {
     if (needsNotice && !running && !start.starting && asksSomething && chosen.connection) {
       setSendAfterNotice(chosen.connection.handle);
@@ -879,7 +920,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       return;
     }
     if (!ready || start.starting || !asksSomething) return;
-    if (running && !canWait) return;
+    // A clicked Send goes away or is disabled now; the question field keeps the keyboard.
+    questionInput.current?.focus();
     // A new question ends the reading of the last answer and a recording.
     stopReading(atoms);
     voice.cancel();
@@ -970,7 +1012,11 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       onOpenSettings={() => void openSettings()}
     >
       <ChatDropArea attachments={noEngine ? null : attachments}>
-        <div className={coachClasses.panel} data-testid="personal-coach-body">
+        <div
+          className={coachClasses.panel}
+          data-testid="personal-coach-body"
+          onKeyDown={stopOnEscape}
+        >
           {noEngine ? (
             <Stack className={coachClasses.empty} align="flex-start" gap="sm">
               <Text>{t("Coach.NoEngine")}</Text>
@@ -993,6 +1039,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   messages={messages}
                   running={shownTurn}
                   waiting={waiting}
+                  onSendWaitingNow={sendWaitingNow}
                   onEditWaiting={editWaiting}
                   onRemoveWaiting={removeWaiting}
                   boardStore={board?.tree ?? null}
@@ -1073,17 +1120,13 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                 draft={draft}
                 onDraftChange={setDraft}
                 onSubmit={submit}
-                onStop={() => stopPersonalCoachTurn(atoms)}
+                onStop={stopAnswer}
                 running={Boolean(running)}
                 stopping={running?.stopping ?? false}
-                canSend={
-                  (ready || (needsNotice && !running)) &&
-                  !start.starting &&
-                  asksSomething &&
-                  (!running || canWait)
-                }
+                canSend={(ready || (needsNotice && !running)) && !start.starting && asksSomething}
                 sendWhileRunning
                 onRecall={editWaiting}
+                onSendNow={sendWaitingNow}
                 placeholder={t("PersonalCoach.Ask")}
                 ariaLabel={t("PersonalCoach.Ask")}
                 missingChoice={missingChoice}

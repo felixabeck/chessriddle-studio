@@ -170,7 +170,7 @@ describe("personalCoach availability & persistence", () => {
         expect(store4.get(personalCoachIntroDismissedAtom)).toBe(true);
     });
 
-    test("boundPersonalConversation enforces message count and 192 KiB byte cap, and personalHistory keeps completed exchanges only", () => {
+    test("boundPersonalConversation enforces message count and 192 KiB byte cap, and personalHistory keeps completed and stopped exchanges", () => {
         const many = Array.from({ length: MAX_PERSONAL_MESSAGES + 10 }, (_, i) => ({
             id: `m-${i}`,
             role: "user" as const,
@@ -205,11 +205,15 @@ describe("personalCoach availability & persistence", () => {
                 { id: "a1", role: "assistant", text: "ans1", state: "completed" },
                 { id: "u2", role: "user", text: "q2" },
                 { id: "a2", role: "assistant", text: "partial", state: "cancelled" },
+                { id: "u3", role: "user", text: "q3" },
+                { id: "a3", role: "assistant", text: "", state: "failed", error: "network" },
             ],
         });
         expect(history).toEqual([
             { role: "user", text: "q1" },
             { role: "assistant", text: "ans1" },
+            { role: "user", text: "q2" },
+            { role: "assistant", text: "partial", stopped: true },
         ]);
     });
 });
@@ -1711,6 +1715,7 @@ describe("a question that waits for the running answer (2026-12-10)", () => {
         expect(store.get(personalWaitingQuestionAtom)).toMatchObject({
             request: { question: "Second", pictures: ["data:a", "data:b"] },
         });
+        takeWaitingQuestion(store);
         stopPersonalCoachTurn(store);
         cmd.reject(new CoachCommandError("cancelled"));
         await sent;
@@ -1732,21 +1737,37 @@ describe("a question that waits for the running answer (2026-12-10)", () => {
         expect(mocks.personalTurn).toHaveBeenCalledOnce();
     });
 
-    test("Stop gives it back at once; New conversation gives back what waited in the old one", async () => {
+    test("Stop sends it as soon as the answer has stopped, with the stopped question before it", async () => {
         const store = createStore();
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
         const first = await startRunning(store);
         addWaitingQuestion(store, { ...base, question: "Second" });
 
+        store.set(personalDraftAtom, "Typed meanwhile");
         stopPersonalCoachTurn(store);
-        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
-        expect(store.get(personalDraftAtom)).toBe("Second");
-        first.cmd.reject(new CoachCommandError("cancelled"));
-        await first.sent;
+        // It waits until the turn has settled, and a question sent meanwhile joins it.
         expect(mocks.personalTurn).toHaveBeenCalledOnce();
+        addWaitingQuestion(store, { ...base, question: "Third" });
+        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "B", segments: [] });
+        first.cmd.resolve({ type: "cancelled", text: "Half an ans" });
+        await first.sent;
 
-        store.set(personalDraftAtom, "");
-        mocks.personalTurn.mockReset();
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        expect(mocks.personalTurn.mock.calls[1][2]).toMatchObject({
+            question: "Second\n\nThird",
+            history: [
+                { role: "user", text: "First" },
+                { role: "assistant", text: "Half an ans", stopped: true },
+            ],
+        });
+        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+        expect(store.get(personalDraftAtom)).toBe("Typed meanwhile");
+        await vi.waitFor(() => expect(activePersonalTurnCount()).toBe(0));
+    });
+
+    test("New conversation gives back what waited in the old one", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
         const second = await startRunning(store);
         addWaitingQuestion(store, { ...base, question: "Old conversation" });
         startNewPersonalConversation(store);

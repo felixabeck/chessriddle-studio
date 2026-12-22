@@ -16,7 +16,7 @@ import {
     type AiRunningTurnIdentity,
     type AiUserMessage,
     boundAiConversation,
-    completedAiHistory,
+    keptAiHistory,
     MAX_AI_CONVERSATION_BYTES,
     MAX_AI_CONVERSATION_MESSAGES,
     newAiConversation,
@@ -383,7 +383,7 @@ export const personalAttachmentsAtom = createChatAttachmentsAtom();
 
 /**
  * A question sent while an answer runs (2026-12-10). It goes out by itself when that answer ends
- * normally; a stop, a failure or a new conversation gives it back to the composer. Questions sent
+ * or is stopped (2026-12-22); a failure or a new conversation gives it back to the composer. Questions sent
  * while one waits are added to it, so at most one waits. Window memory only, like the draft.
  */
 export type PersonalWaitingQuestion = {
@@ -491,15 +491,20 @@ export function boundPersonalConversation(
 }
 
 /**
- * The completed exchanges sent back to the model, oldest first.
- * Exchanges whose turn was cancelled or failed are omitted.
+ * The exchanges sent back to the model, oldest first: the completed ones, and the ones the player
+ * stopped, marked as such, so the next question can build on them (2026-12-22). Exchanges whose
+ * turn failed are omitted.
  */
 export function personalHistory(conversation: PersonalConversation): PersonalHistoryMessage[] {
-    return completedAiHistory<PersonalAnswerMessage, PersonalHistoryMessage>(
+    return keptAiHistory<PersonalAnswerMessage, PersonalHistoryMessage>(
         conversation,
         (message): message is PersonalAnswerMessage =>
-            message.role === "assistant" && message.state === "completed",
+            message.role === "assistant" && message.state !== "failed",
         userHistoryItem,
-        (answer) => ({ role: "assistant", text: answer.text }),
+        (answer) => ({
+            role: "assistant",
+            text: answer.text,
+            ...(answer.state === "cancelled" ? { stopped: true } : {}),
+        }),
     );
 }

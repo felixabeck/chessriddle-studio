@@ -507,7 +507,7 @@ export async function sendPersonalCoachMessage(
     const outcome = await controller.send(atoms, request);
     // Refused because another turn runs: a waiting question waits for that one.
     if (outcome === null) return;
-    settleWaitingQuestion(atoms, outcome.appended && outcome.answer.state === "completed");
+    settleWaitingQuestion(atoms, outcome.appended && outcome.answer.state !== "failed");
 }
 
 /** Two questions as one, a blank line between them; one of pictures alone adds no words. */
@@ -581,11 +581,11 @@ export function returnWaitingQuestion(atoms: Atoms): boolean {
 }
 
 /**
- * The running turn is over: a waiting question goes out when the answer ended normally in its
- * conversation, or when it was sent after that turn was orphaned; otherwise it goes back to the
+ * The running turn is over: a waiting question goes out when the answer was completed or stopped in
+ * its conversation, or when it was sent after that turn was orphaned; otherwise it goes back to the
  * composer. A turn that began meanwhile (a start request) keeps it waiting for that one.
  */
-function settleWaitingQuestion(atoms: Atoms, answered: boolean): void {
+function settleWaitingQuestion(atoms: Atoms, answeredOrStopped: boolean): void {
     const waiting = atoms.get(personalWaitingQuestionAtom);
     if (!waiting) return;
     if (controller.activeTurnCount() > 0) return;
@@ -595,7 +595,7 @@ function settleWaitingQuestion(atoms: Atoms, answered: boolean): void {
     const cannotStart =
         !atoms.get(personalCoachNoticeAcceptedAtom).includes(request.connection) ||
         (request.board !== undefined && personalBoardAbandoned(atoms, request.board));
-    if ((!answered && !waiting.afterOrphan) || cannotStart) {
+    if ((!answeredOrStopped && !waiting.afterOrphan) || cannotStart) {
         returnWaitingQuestion(atoms);
         return;
     }
@@ -608,10 +608,11 @@ export function applyPersonalTurnEvent(atoms: Atoms, event: PersonalTurnEvent): 
     controller.applyEvent(atoms, event.turn, event.update);
 }
 
-/** Asks the running personal Coach turn to stop via its reservation ticket. */
+/**
+ * Asks the running personal Coach turn to stop via its reservation ticket. A question that waits
+ * for it goes out as soon as it has stopped (`settleWaitingQuestion`), so this also is "Send now".
+ */
 export function stopPersonalCoachTurn(atoms: Atoms): void {
-    // A stop also stops what waits for the answer: the question goes back at once.
-    if (controller.activeTurnCount() > 0) returnWaitingQuestion(atoms);
     controller.stop(atoms);
 }
 

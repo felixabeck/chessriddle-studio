@@ -30,7 +30,8 @@ export function questionLength(draft: string): number {
  * pasted into the field, and photo files dropped on the chat (`ChatDropArea`), shown as removable
  * previews; Send waits while one is being read. With `sendWhileRunning` (the personal Coach) Send stays beside Stop
  * while an answer runs, and the panel lets the question wait for that answer; `onRecall` is ↑ in
- * the empty field, which brings a waiting question back to edit. With `voiceInput` (the personal
+ * the empty field, which brings a waiting question back to edit, and `onSendNow` is Enter in the
+ * empty composer, which sends the waiting question at once; a held Enter never does. With `voiceInput` (the personal
  * Coach only) a microphone sits beside the paperclip; while it is in use, Enter never
  * sends and ends a recording that runs.
  */
@@ -50,6 +51,7 @@ export function AiComposer({
   attachments,
   sendWhileRunning = false,
   onRecall,
+  onSendNow,
   voiceInput,
   inputRef,
 }: {
@@ -70,6 +72,8 @@ export function AiComposer({
   sendWhileRunning?: boolean;
   /** ↑ in the empty field; returns whether it brought something back. */
   onRecall?: () => boolean;
+  /** Enter in the empty composer, set while a question waits that can go out now. */
+  onSendNow?: () => void;
   voiceInput?: VoiceInputControl;
   /** The question field, for placing recognized text at its cursor. */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -78,6 +82,7 @@ export function AiComposer({
   const theme = useMantineTheme();
   const length = questionLength(draft);
   const overLimit = length > MAX_QUESTION_CHARS;
+  const isEmpty = draft === "" && !attachments?.busy && !attachments?.pictures.length;
   const submit = () => {
     // Enter and the form submit wait for a picture being read, like the Send button.
     if (!overLimit && !attachments?.busy) onSubmit();
@@ -112,7 +117,10 @@ export function AiComposer({
               event.preventDefault();
               // During voice input Enter never sends; it ends a recording that runs.
               if (voiceInput?.active) voiceInput.stop();
-              else submit();
+              else if (isEmpty && onSendNow) {
+                // The key that sent the question may still be held down.
+                if (!event.repeat) onSendNow();
+              } else submit();
             } else if (
               event.key === "ArrowUp" &&
               draft === "" &&

@@ -9,7 +9,7 @@ import {
     type AiRunningTurnIdentity,
     type AiUserMessage,
     boundAiConversation,
-    completedAiHistory,
+    keptAiHistory,
     MAX_AI_CONVERSATION_BYTES,
     MAX_AI_CONVERSATION_MESSAGES,
     newAiConversation,
@@ -126,7 +126,7 @@ export function boundAssistantConversation(
  * Exchanges whose turn was cancelled or failed are omitted.
  */
 export function assistantHistory(conversation: AssistantConversation): AssistantHistoryMessage[] {
-    return completedAiHistory<AssistantAnswerMessage, AssistantHistoryMessage>(
+    return keptAiHistory<AssistantAnswerMessage, AssistantHistoryMessage>(
         conversation,
         (message): message is AssistantAnswerMessage =>
             message.role === "assistant" && message.state === "completed",
