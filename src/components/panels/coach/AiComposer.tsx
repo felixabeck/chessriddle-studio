@@ -8,7 +8,7 @@ import { charCount } from "@/utils/coach/charCount";
 import { AiSelectionHint } from "./AiSelectionHint";
 import { ChatPicturePreviews } from "./ChatPictures";
 import type { ChatAttachments } from "./useChatAttachments";
-import type { VoiceInputControl } from "@/components/assistant/CoachVoiceInput";
+import type { VoiceInputControl } from "@/components/assistant/useCoachVoiceInput";
 import classes from "./CoachPanel.module.css";
 
 /** The counter shows from this share of the limit on. */

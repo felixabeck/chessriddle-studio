@@ -47,7 +47,7 @@ import { CoachReadAloud } from "./CoachReadAloud";
 import { CoachReadingBar } from "./CoachReadingBar";
 import { coachReadingAtom, readAnswer, spokenRanges, stopReading } from "./coachReading";
 import { markAskedByVoice } from "./coachVoiceInput";
-import { useCoachVoiceInput } from "./CoachVoiceInput";
+import { useCoachVoiceInput } from "./useCoachVoiceInput";
 import { questionBefore, useCoachReading } from "./useCoachReading";
 import { ChatDropArea } from "@/components/panels/coach/ChatDropArea";
 import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";

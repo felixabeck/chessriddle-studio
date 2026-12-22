@@ -36,7 +36,7 @@ vi.mock("@/utils/coach/speechCatalog", async (importOriginal) => ({
   ],
 }));
 
-const { useCoachVoiceInput } = await import("./CoachVoiceInput");
+const { useCoachVoiceInput } = await import("./useCoachVoiceInput");
 const { startVoiceInput, voiceInputAtom } = await import("./coachVoiceInput");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

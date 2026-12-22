@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import type { VoiceInputControl } from "@/components/assistant/CoachVoiceInput";
+import type { VoiceInputControl } from "@/components/assistant/useCoachVoiceInput";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
