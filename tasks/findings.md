@@ -37141,7 +37141,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Three quarters of `repository.rs` and most of `pgn.rs` are inline tests that bury production code in searches
 
-* **ID:** f-20261222-71 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-71 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/repository.rs` (six test modules from `:3705`, 74 % of 523 KB; test hooks `:3174-3509`, `:107-150`); `src-tauri/src/pgn.rs` (tests from `:5237`, 311 of 496 KB)
@@ -37149,6 +37149,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** a token-identical move into `db/repository/` and `pgn/tests.rs`, declared out of line, plus the repository test hooks into a `cfg(test)` child module. Must follow: `include_str!("repository.rs")` at `repository.rs:9239`; `include_str!` at `pgn.rs:11105`; the marker scan at `infra/platform_support/tests.rs:3561`, which goes silently empty when the pgn tests move; and `pgn/**` in the rule, push-skill and lens globs. Do not split the production part of either file, that was examined and does not pay.
 * **Proof:** same test names and counts, no changed production line, coverage report unchanged; plant one marker in the new pgn test file and `Pool::builder` in `identity_from_probe`, both scans must go red.
 * **Prior art:** same kind as f-20261222-32; use one method. f-20261111-83 did this for `path_authority`.
+* **Handled (2026-12-23, drain):** f9c825258. The six test modules and the test hooks of `repository.rs` moved to `db/repository/`, the PGN tests to `pgn/tests.rs`. `repository.rs` is now 122 KB and `pgn.rs` 187 KB.
+* **Proof:** the test list of the binary is identical before and after (6,387 names), and a token comparison found only the two changed `include_str!` paths. A planted marker in `pgn/tests.rs` and `Pool::builder` in `identity_from_probe` turned both scans red. `scripts/rust-test-only.mjs` leaves test-only module files out of backend coverage without a configuration change.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"c1434871404e3a4c2f3828930f7b9b3803bff4e6220734ab38d7ac9b307b50ac","header_sha256":"625b636f052968b6aae1d645115fdd798128c334756931d43c428aac60c50f1d","header_status":"handled","input_sha256":"8b2c567bf9d2bc7ddd96e6486f5a564a668fee58bf2b0ec825b674e65898ad8b","kind":"mutation-receipt","operation":"0454e70f8bc54e4b70e11971304732b70ef420d4894b9d6c45e20679f6b3b5fa","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-71"],"target":"f-20261222-71","v":1} -->
 
 ---
 
