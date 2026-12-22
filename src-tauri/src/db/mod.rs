@@ -837,6 +837,22 @@ const WINDOWS_1252_C1: [char; 32] = [
     '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
 ];
 
+/// A tag value in the escaped spelling the Event, Site and UTCTime columns keep. A quote the file
+/// left unescaped inside the value gets its backslash, so an export writes a readable tag.
+fn escaped_tag_text(value: RawHeader<'_>) -> String {
+    let text = decode_pgn_text(value.as_bytes());
+    let mut spelled = String::with_capacity(text.len());
+    let mut escaped = false;
+    for character in text.chars() {
+        if character == '"' && !escaped {
+            spelled.push('\\');
+        }
+        escaped = character == '\\' && !escaped;
+        spelled.push(character);
+    }
+    spelled
+}
+
 /// A valid UTF-8 value stays as it is; any other is read as Windows-1252 (a superset of Latin-1).
 /// Also used per line by the PGN scanner, the streaming game counter and the lenient game splitter
 /// of `pgn.rs`, through [`decode_pgn_lines`], and per value by the linked player rename.
@@ -1038,7 +1054,7 @@ impl Visitor for Importer {
         } else if key == b"Round" {
             self.game.round = Some(decode_pgn_text(&value.decode()).into_owned());
         } else if key == b"Date" || key == b"UTCDate" {
-            // Event/Site/Date/UTCTime/Result decode value.as_bytes() (raw escaped spelling kept for existing databases; see PgnGame::write). Other text tags decode value.decode().
+            // Date and Result read value.as_bytes(), and Event, Site and UTCTime go through escaped_tag_text: all five keep the raw escaped spelling of existing databases (see PgnGame::write). Other text tags decode value.decode().
             let date = Some(pgn_date::from_tag(&decode_pgn_text(value.as_bytes())).into_owned());
             if key == b"Date" {
                 self.date_tag = date;
@@ -1046,11 +1062,11 @@ impl Visitor for Importer {
                 self.utc_date_tag = date;
             }
         } else if key == b"UTCTime" {
-            self.game.time = Some(decode_pgn_text(value.as_bytes()).into_owned());
+            self.game.time = Some(escaped_tag_text(value));
         } else if key == b"Site" {
-            self.game.site_name = Some(decode_pgn_text(value.as_bytes()).into_owned());
+            self.game.site_name = Some(escaped_tag_text(value));
         } else if key == b"Event" {
-            self.game.event_name = Some(decode_pgn_text(value.as_bytes()).into_owned());
+            self.game.event_name = Some(escaped_tag_text(value));
         } else if key == b"Result" {
             self.game.result =
                 Some(normalize_pgn_result(&decode_pgn_text(value.as_bytes())).to_string());
@@ -8734,6 +8750,30 @@ mod tests {
         assert_eq!(imported.white_name.as_deref(), Some("Two \\\\ Slashes"));
         assert_eq!(imported.black_name.as_deref(), Some("Mix \\\\\" Q \\z"));
         assert_eq!(imported.round.as_deref(), Some("\\\\\\"));
+    }
+
+    #[test]
+    fn imported_quotes_inside_a_tag_value_are_stored_escaped() {
+        let source = "[Event \"Memorial \"V. Petrov\"\"]\n[Site \"The \\\"Old\\\" \"Hall\"\"]\n[White \"Jan \"JJ\" Jansen\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 *\n";
+        let mut importer = Importer::new(None);
+        let imported: Vec<_> = BufferedReader::new(source.as_bytes())
+            .into_iter(&mut importer)
+            .flatten()
+            .flatten()
+            .collect();
+        let [game] = imported.as_slice() else {
+            panic!("one game expected, got {}", imported.len());
+        };
+        assert_eq!(
+            game.event_name.as_deref(),
+            Some("Memorial \\\"V. Petrov\\\"")
+        );
+        assert_eq!(
+            game.site_name.as_deref(),
+            Some("The \\\"Old\\\" \\\"Hall\\\"")
+        );
+        assert_eq!(game.white_name.as_deref(), Some("Jan \"JJ\" Jansen"));
+        assert_eq!(iter_mainline_move_bytes(&game.moves).count(), 1);
     }
 
     #[test]

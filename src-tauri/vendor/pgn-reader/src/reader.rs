@@ -177,13 +177,36 @@ trait ReadPgn {
 
                     let value_start = left_quote + 1;
                     let mut right_quote = value_start;
+                    // A quote ends the value only before optional blanks and `]`. Without such
+                    // a quote on the line, the first one does.
+                    let mut first_quote = None;
                     let consumed = loop {
                         match memchr::memchr3(b'\\', b'"', b'\n', &self.buffer()[right_quote..]) {
                             Some(delta) if self.buffer()[right_quote + delta] == b'"' => {
                                 right_quote += delta;
-                                break right_quote + 1;
+                                let mut after = right_quote + 1;
+                                let closes = loop {
+                                    match self.buffer().get(after) {
+                                        Some(b' ' | b'\t') => after += 1,
+                                        Some(byte) => break *byte == b']',
+                                        None => {
+                                            if !self.fill_more()? {
+                                                break false;
+                                            }
+                                        }
+                                    }
+                                };
+                                if closes {
+                                    break right_quote + 1;
+                                }
+                                first_quote.get_or_insert(right_quote);
+                                right_quote += 1;
                             }
                             Some(delta) if self.buffer()[right_quote + delta] == b'\n' => {
+                                if let Some(quote) = first_quote {
+                                    right_quote = quote;
+                                    break right_quote + 1;
+                                }
                                 right_quote += delta;
                                 break right_quote;
                             }
@@ -200,6 +223,10 @@ trait ReadPgn {
                                 right_quote = self.remaining();
                                 if self.fill_more()? {
                                     continue;
+                                }
+                                if let Some(quote) = first_quote {
+                                    right_quote = quote;
+                                    break right_quote + 1;
                                 }
                                 self.consume_all();
                                 self.skip_line()?;

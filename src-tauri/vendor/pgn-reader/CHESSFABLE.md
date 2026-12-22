@@ -66,6 +66,15 @@ preserve this correction with the reader's raw Event/FEN callback separator
 regression and the application's pgn_scanner_pickup separator regression across
 both parser modes, LF/CRLF and BOM/no BOM variants.
 
+A quote ends a header value only when optional spaces or tabs and a closing
+bracket follow it. Any other unescaped quote belongs to the value, because
+exporters write names such as `[Event "Memorial "V. Petrov""]`. Without such a
+quote on the line the first one ends the value, as upstream does. The lookahead
+refills the buffer when the quote is its last byte. The application's
+closing_quote in src-tauri/src/pgn.rs follows the same rule, so range detection
+and this reader agree. Future upgrades must keep both together with the
+application's quotes_inside_a_tag_value regressions.
+
 RawHeader::decode skips the escaped character after an escape, so consecutive
 escaped backslashes each keep their literal backslash. Upstream decoded four
 raw backslash bytes to one backslash. The borrowed path for unescaped values

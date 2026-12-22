@@ -832,6 +832,39 @@ pub(crate) struct TagValueSpan {
     pub(crate) value: std::ops::Range<usize>,
 }
 
+/// The offset of the quote that ends the tag value starting at `start`: the first unescaped one
+/// followed by optional blanks and `]`, because exporters leave quotes inside a value unescaped.
+/// Without such a quote on the line it is the first unescaped quote, which may be on a later line.
+/// An escape at the end of a line ends the search too. `None` when no quote was found by then.
+fn closing_quote(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut first = None;
+    let mut at = start;
+    while let Some(byte) = bytes.get(at) {
+        match byte {
+            b'"' => {
+                let mut after = at + 1;
+                while matches!(bytes.get(after), Some(b' ' | b'\t')) {
+                    after += 1;
+                }
+                if bytes.get(after) == Some(&b']') {
+                    return Some(at);
+                }
+                first.get_or_insert(at);
+            }
+            b'\r' | b'\n' if first.is_some() => return first,
+            b'\\' => {
+                at += 1;
+                if matches!(bytes.get(at), None | Some(b'\r' | b'\n')) {
+                    return first;
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    first
+}
+
 /// A physical header line contains complete tag pairs and whitespace only. Both range
 /// detection and lossless header editing use these exact byte spans, including escapes.
 pub(crate) fn tag_value_spans(bytes: &[u8]) -> Option<Vec<TagValueSpan>> {
@@ -870,22 +903,14 @@ pub(crate) fn tag_value_spans(bytes: &[u8]) -> Option<Vec<TagValueSpan>> {
             return None;
         }
         at += 1;
-        let start = at;
-        loop {
-            match bytes.get(at)? {
-                b'"' => break,
-                b'\r' | b'\n' => return None,
-                b'\\' => {
-                    at += 1;
-                    if matches!(bytes.get(at), None | Some(b'\r' | b'\n')) {
-                        return None;
-                    }
-                }
-                _ => {}
-            }
-            at += 1;
+        let value = at..closing_quote(bytes, at)?;
+        if bytes[value.clone()]
+            .iter()
+            .any(|byte| matches!(byte, b'\r' | b'\n'))
+        {
+            return None;
         }
-        let value = start..at;
+        at = value.end;
         at += 1;
         while matches!(bytes.get(at), Some(b' ' | b'\t')) {
             at += 1;
@@ -981,24 +1006,11 @@ fn opening_tag_pairs(text: &str) -> Vec<TagPair> {
             break;
         }
         at += 1;
-        let value_start = at;
-        while let Some(byte) = text.as_bytes().get(at) {
-            if *byte == b'"' {
-                break;
-            }
-            if *byte == b'\\' {
-                at += 1;
-                if matches!(text.as_bytes().get(at), None | Some(b'\r' | b'\n')) {
-                    return tags;
-                }
-            }
-            at += 1;
-        }
-        if at == text.len() {
+        let Some(end) = closing_quote(text.as_bytes(), at) else {
             break;
-        }
-        let value = value_start..at;
-        at += 1;
+        };
+        let value = at..end;
+        at = end + 1;
         at += text[at..].len() - text[at..].trim_start_matches(tag_whitespace).len();
         if text.as_bytes().get(at) != Some(&b']') {
             break;
@@ -10788,6 +10800,93 @@ mod tests {
                 "[Event \"A\"]\n\n1. e4 *\n"
             );
         }
+    }
+
+    #[test]
+    fn quotes_inside_a_tag_value_belong_to_it() {
+        const EVENT: &str = "[Event \"Memorial \"V. Petrov\"\"]";
+        for newline in ["\n", "\r\n"] {
+            let games = [
+                "[Event \"A\"]\n\n1. e4 *\n\n".to_owned(),
+                format!("{EVENT}\n[White \"Jan \"JJ\" Jansen\" ]\n\n1. d4 *\n\n"),
+                "[Event \"C\"]\n\n1. c4 *\n".to_owned(),
+            ]
+            .map(|game| game.replace('\n', newline));
+            for order in [[0, 1, 2], [1, 0, 2]] {
+                let data = order.map(|index| games[index].as_str()).concat();
+                let ranges = scan_games(Cursor::new(data.as_bytes())).unwrap();
+                let found: Vec<_> = ranges
+                    .iter()
+                    .map(|range| &data[range.start as usize..range.end as usize])
+                    .collect();
+                assert_eq!(found, order.map(|index| games[index].as_str()));
+                for game in found {
+                    refuse_multi_game_range(game.as_bytes()).unwrap();
+                }
+            }
+            for skip in [false, true] {
+                let events = pickup_parser_events(games.concat().as_bytes(), skip);
+                assert_eq!(
+                    events,
+                    [&b"A"[..], &b"Memorial \"V. Petrov\""[..], &b"C"[..]]
+                );
+            }
+        }
+        let tags: Vec<_> = opening_tag_pairs(&format!("{EVENT} [Site \"S\"]"))
+            .iter()
+            .map(|tag| tag.pair.clone())
+            .collect();
+        assert_eq!(tags, [0..EVENT.len(), EVENT.len() + 1..EVENT.len() + 11]);
+        // Blanks may stand between the closing quote and the bracket.
+        let line = "[White \"Jan \"JJ\" Jansen\" \t]";
+        let value = "Jan \"JJ\" Jansen";
+        let spans = tag_value_spans(line.as_bytes()).unwrap();
+        assert_eq!(&line[spans[0].value.clone()], value);
+        assert_eq!(&line[opening_tag_pairs(line)[0].value.clone()], value);
+    }
+
+    #[test]
+    fn a_value_without_a_quote_before_a_bracket_ends_at_its_first_quote() {
+        for line in ["[Event \"A\" x]", "[Event \"A\" \"B\"", "[Event \"A\""] {
+            assert!(!is_tag_header(line, false), "{line}");
+            let text = format!("{line}\n[Site \"S\"]\n");
+            assert!(opening_tag_pairs(&text).is_empty(), "{line}");
+            assert_eq!(
+                pickup_parser_events(format!("{line}\n\n1. e4 *\n").as_bytes(), false)[0],
+                b"A",
+                "{line}"
+            );
+        }
+        // The bracket may stand on the next line, as before.
+        assert_eq!(opening_tag_pairs("[Event \"A\"\n]").len(), 1);
+    }
+
+    #[test]
+    fn a_quote_at_the_end_of_the_read_buffer_is_judged_by_what_follows() {
+        struct OneByte<'a>(&'a [u8]);
+        impl Read for OneByte<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                let count = buffer.len().min(1);
+                self.0.read(&mut buffer[..count])
+            }
+        }
+        struct Event(Vec<u8>);
+        impl pgn_reader::Visitor for Event {
+            type Result = Vec<u8>;
+            fn header(&mut self, _key: &[u8], value: pgn_reader::RawHeader<'_>) {
+                self.0 = value.as_bytes().to_vec();
+            }
+            fn end_game(&mut self) -> Self::Result {
+                std::mem::take(&mut self.0)
+            }
+        }
+        // Longer than the reader's first fill, so every later byte arrives alone.
+        let value = format!("{} \"Q\" and \"R\"", "x".repeat(9_000));
+        let game = format!("[Event \"{value}\"  ]\n\n1. e4 *\n");
+        let read = pgn_reader::BufferedReader::new(OneByte(game.as_bytes()))
+            .read_game(&mut Event(Vec::new()))
+            .unwrap();
+        assert_eq!(read, Some(value.into_bytes()));
     }
 
     #[test]
