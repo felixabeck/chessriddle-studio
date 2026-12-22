@@ -36192,3 +36192,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** restore an older version of the selected file: "Version restored" appears, but list and preview show the old games. The first Open is refused with "The file changed"; the second works. No wrong write is possible.
 * **Fix direction:** one per-file "written by Studio" revision that the card and the pause label follow. Raise it when a write ends, not when it starts, and not for flips, renames and section writes that already update their rows.
 * **Proof:** FileCard test: change the `readGames` mock, signal a restore for this file, expect the new preview and rows; a signal for another file reads nothing.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Edit metadata shows White for a Black repertoire and cannot change it to White
+
+* **ID:** f-20261222-22 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/files/useFileWorkspace.ts:261`, `:465`; `src/components/files/repertoireColor.ts`
+* **Defect:** the dialog always preselects White and treats White as "nothing to do" for a file that is already a repertoire.
+* **Failure scenario:** a repertoire was set to Black by mistake. Edit metadata shows White, Confirm closes as if saved, nothing is written, and practice still drills Black. The only whole-file way out is changing the type away and back.
+* **Fix direction:** preselect the real colour, write only when the user touched the control, and show no selection while the colour is loading or mixed (`repertoireSharedColor`). Ignore an answer that arrives for a closed or reopened dialog.
+* **Proof:** FilesPage test with chapters tagged black: the dialog shows Black, choosing White writes White to all games, an untouched Confirm writes nothing. Two pinned tests change.
+* **Related:** f-20261126-10 chose "Default White" so that an untouched Confirm cannot overwrite Black; writing only after a change keeps that.
