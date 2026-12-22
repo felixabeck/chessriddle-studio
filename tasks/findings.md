@@ -37035,7 +37035,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### One network error during a first Chess.com download throws away all months already fetched
 
-* **ID:** f-20261222-69 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-69 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/chesscom.rs:633-646`, `:168-187`
@@ -37044,6 +37044,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** with at least one finished month in a resumable export, treat timeout, connection error, 429 and 5xx as a stop, so the job stores the months and continues or reports from there. Cancellation, other 4xx and unreadable archives stay errors.
 * **Proof:** months 1 and 2 succeed, month 3 gives 503: months 1 and 2 are published with the floor at month 3. Controls: a complete export and a cancel publish nothing; a failure in the first month stays an error.
 * **Prior art:** f-20261101-29 with d-20261104-02 to -07 cover the limits only.
+* **Handled:** 2026-12-22, drain session 0dc11cd6, 59ce9ce37 "fix(accounts): keep the finished months when a Chess.com download fails". A timeout, connection error, 429 or 5xx after at least one finished month stops a resumable export at the month boundary (d-20261104-03), so the job stores the months and continues or reports from there.
+* **Proof:** `temporary_failure_keeps_finished_months_of_a_resumable_export`: kept for timeout, connection error, 429 and 503; still an error for a failure in the first month, a complete export, 404, a cancel and an unreadable archive.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"009791df5d2409a7417450b527c0f373f83f1a5dd4caad2f717e05a5187cbfa8","header_sha256":"58123b97341c25903434b70f67fe910c257108cf61d75167818144509961a4c6","header_status":"handled","input_sha256":"b76d24d89cbb9d904bda8ada4f2e140a8fb4dddfbf6a94d194dccf5fac6523cf","kind":"mutation-receipt","operation":"3fd9163f8d5010d2fe05b831bea5e843904e23d2adf8d8e77858519260ddbb27","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-69"],"target":"f-20261222-69","v":1} -->
 
 ---
 
