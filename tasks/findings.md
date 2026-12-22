@@ -36228,7 +36228,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### An engine or voice install that is killed leaves its hidden unpacked folder behind for good
 
-* **ID:** f-20261222-19 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-19 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/resolved.rs:270` (`create_archive_staging`), `src-tauri/src/infra/path_authority/catalog_install.rs:1205`, `:1379`; `src-tauri/src/fs.rs:2997`
@@ -36237,6 +36237,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** sweep at startup as `src-tauri/src/native_databases/staging.rs` does for imports, for the engine and the voice folder. Match exactly `.archive-` plus a valid UUID, because the folder can be the user's own, and register running installs under the same lock.
 * **Proof:** leak a staging folder, run the sweep: it is gone, while a running install, `.archive`, `.archive-notes` and a normal engine folder stay.
 * **Related:** f-20261004-12, f-20261125-17 (same class elsewhere). d-20261016-05 keeps installed trees because an engine may still run; a tree that was never published has no such reason.
+* **Handled 2026-12-22 (Claude Code, Opus 5.6, drain, commit "fix(native-fs): remove half-unpacked installs a killed process left"):** a startup sweep removes `.archive-<UUID>` folders from the active engine folder and the voice folder. It runs once per process, only with the application-data lock, after the engine folder's migration, and opens the engine folder outside the path authority's lock. `OwnedStagingDir` now registers its name before the folder exists and until it is removed or published, so no running install can be swept. The database import uses the same registry and sweep (`infra/staging_folders.rs`); its own copy is gone.
+* **Matching:** only `<prefix>-<UUID>` in the exact lower-case spelling Studio writes, and only folders.
+* **Rejected:** an age grace. It would leave the files for another day in every normal case. Two installations with different application-data folders that share one picked engine folder are not protected from each other, as for databases.
+* **Proof:** a leaked folder goes, while a running install, `.archive`, `.archive-notes` and a normal engine folder stay. Removing the running-install check or the folder-move check turns the tests red. Not reproduced by killing the real app.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"a2078d79a2da2cc96c6a06c2022523c64739be8896f3fd4caf22d74dd015a5eb","header_sha256":"f8d8e11f5586dd60aabddf301c00d0ae3762800c3deb9be7e085629c2d18583e","header_status":"handled","input_sha256":"ca9c3e2a6a1f8807b8dd0abde0d63640e7a685c3364155ee7016793565ce5347","kind":"mutation-receipt","operation":"8dd368a1baa814e77045fc3992b9e3702512bf83181be5676072dc2bfc85672b","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-19"],"target":"f-20261222-19","v":1} -->
 
 ---
 
