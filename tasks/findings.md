@@ -36953,3 +36953,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** compare the generation before the write lock. Run a needed rebuild on `DATABASE_SCAN_BLOCKING_GATEWAY` as its own step before the read, never nested. The Library listing should not trigger rebuilds whose result it discards.
 * **Proof:** hold a rebuild with `rebuild_hook`, start three reads, `file_revision_core` still answers. Extend `whole_database_jobs_are_dispatched_on_the_database_scan_gateway`, which has no linked job.
 * **Prior art:** f-20261222-08 concerns the same listing with another cause.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### One network error during a first Chess.com download throws away all months already fetched
+
+* **ID:** f-20261222-69 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/chesscom.rs:633-646`, `:168-187`
+* **Defect:** the size, month and time limits keep the finished months, a failed request does not.
+* **Failure scenario:** first download of an account with many months on an unstable connection: one timeout, 429 or 5xx, and the next try starts at the first month.
+* **Fix direction:** with at least one finished month in a resumable export, treat timeout, connection error, 429 and 5xx as a stop, so the job stores the months and continues or reports from there. Cancellation, other 4xx and unreadable archives stay errors.
+* **Proof:** months 1 and 2 succeed, month 3 gives 503: months 1 and 2 are published with the floor at month 3. Controls: a complete export and a cancel publish nothing; a failure in the first month stays an error.
+* **Prior art:** f-20261101-29 with d-20261104-02 to -07 cover the limits only.
