@@ -36936,3 +36936,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** Library, a linked PGN with 10,000 games, Clean up > Delete duplicates: about 3 minutes, extrapolated from 18.4 ms per row in a Python SQLite probe on this machine, against 0.004 ms in one transaction. Not noticeable where `/tmp` is in memory.
 * **Fix direction:** a `HashSet` of the 32-byte digests and no scratch database at all; Delete and Replace player create it too without using it.
 * **Proof:** the first copy stays byte-identical and the function opens no SQLite connection. Control: `linked_bulk_edits_preserve_custom_data_and_stale_duplicate_occurrences` stays green.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Rebuilding the index of a large linked PGN uses the slots reserved for short work and can hide the open board
+
+* **ID:** f-20261222-68 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/blocking.rs:28-37` (rule); `src-tauri/src/db/linked_collections.rs:2772-2779`, `:3478`, `:3628`, `:4359`, `:4865`; `src-tauri/src/db/linked_collections/batch.rs:599`, `:695`; `src-tauri/src/pgn.rs:3392`, `:2148`; `src-tauri/src/file_workspace.rs:2160`; `src/state/fileFreshness.ts:519-605`
+* **Defect:** rebuilds run on the four slots for short work, and a read of that index waits for the rebuild while holding a slot of its own, because the generation is compared only after the write lock.
+* **Failure scenario:** a file game is open while a linked PGN with tens of thousands of games is rebuilt after an outside change and its list, players and one game are read: all four slots are taken, the open board's file check misses its 2 s and the board gives way to the waiting panel. Rare, not measured.
+* **Open question:** how does a rebuild needed inside a synchronous read become its own step on the scan gateway without nesting gateways?
+* **Fix direction:** compare the generation before the write lock. Run a needed rebuild on `DATABASE_SCAN_BLOCKING_GATEWAY` as its own step before the read, never nested. The Library listing should not trigger rebuilds whose result it discards.
+* **Proof:** hold a rebuild with `rebuild_hook`, start three reads, `file_revision_core` still answers. Extend `whole_database_jobs_are_dispatched_on_the_database_scan_gateway`, which has no linked job.
+* **Prior art:** f-20261222-08 concerns the same listing with another cause.
