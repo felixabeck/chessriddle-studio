@@ -36317,7 +36317,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### After clicking a Library row, keyboard shortcuts such as Ctrl+T and Ctrl+W stop working
 
-* **ID:** f-20261222-24 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-24 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. The key handling was also confirmed with a small React probe in jsdom.
 * **Where:** `src/components/files/DirectoryTree.tsx:382`, `:426`; `src/utils/keyboardOwnership.ts`
@@ -36325,6 +36325,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** on Linux or Windows, click a file or database in the Library and press Ctrl+T, Ctrl+W, Ctrl+O, Ctrl+Tab, Ctrl+Shift+F or F11: nothing happens until the focus leaves the tree. On macOS the native menu keeps its own shortcuts.
 * **Fix direction:** use `KEY_HANDLING_WIDGETS` for the tree as elsewhere and drop `stopPropagation` if nothing needs it; otherwise stop only keys the row handled. Ignore Ctrl, Alt and Meta for "m".
 * **Proof:** DirectoryTree test: Ctrl+T on a focused row reaches a `document` listener, ArrowDown still moves the focus, Ctrl+M does not open Move. One e2e: click a row, press Ctrl+T, a new tab opens.
+* **Closed:** 2026-12-23, commit `b33d6472c` (hash before the push rebase; subject "fix(library): keep app shortcuts alive on a row, show search matches in closed folders"). `DirectoryTree` no longer calls `stopPropagation` on keys and ignores Ctrl, Alt and Meta combinations, Ctrl+M included. `KEY_HANDLING_WIDGETS` has a `treeitem` entry for the tree's plain keys, limited by `unmodifiedOnly` so a shortcut such as Ctrl+ArrowUp still reaches the app. Rejected: stopping only the handled keys in the row, a second ownership mechanism beside `d-20261109-21`. Proof: DirectoryTree and keyboardOwnership tests (red without the fix), e2e "app shortcuts act while a Library row has the focus".
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"580bb913a7b3015ec9d88b7e2fd0fb47bb4dc0b1461e7ceaa37189d4ee6329fb","header_sha256":"2cc8b454655adea5670ef943bd9cec2b1126b2adea95b2abe5af67ccf0e524c0","header_status":"handled","input_sha256":"a57f264c2dc84825886eeb1a2978e65c5e87fbaf357de0e0ae8f58162fe3976e","kind":"mutation-receipt","operation":"b84dd9e90e6c9f85e7fac0e9e864618800b8cfcd98f120003f5903470f2316b7","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-24"],"target":"f-20261222-24","v":1} -->
 
 ---
 
