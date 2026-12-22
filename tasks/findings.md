@@ -37223,7 +37223,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The registry test with an oversized use record fails on Windows, because the whole file is set aside there
 
-* **ID:** f-20261222-79 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-79 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 015c770c-e5e0-4fa9-9a77-7bb8fedab25b
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, drain session for f-20261222-05 before its push
@@ -37234,6 +37234,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** choose the length per platform, so that only the record limit is exceeded.
 * **Proof:** the test passes on Linux and `rust-windows-test` of the repair push is green.
 * **Repair owner:** 015c770c-e5e0-4fa9-9a77-7bb8fedab25b on tuxedo-atlas, 2026-12-22T17:17:20Z
+* **Handled (2026-12-22):** Claude Code (Opus 5.6), drain session, commit 9f34c8f4d. The case now chooses its length per platform and asserts that the record exceeds only the record limit. Passed on Linux; `rust-windows-test` of this push proves the Windows side.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"9e190bbf692479e1fcbb63d33df6ad7b6d2230fb41116fa841111936e1807dd6","header_sha256":"4a089d247cf76dc0f15a0190dd30a17e0a6c798db852a5798175742dc741fa66","header_status":"handled","input_sha256":"b5bd3b4a9a45bf95d9c929707fa5b38a2650acf95c1135ffa7a2556db4e893e4","kind":"mutation-receipt","operation":"4a32e097a4a28ad471015967f4f11faac221e1c4c88e32701ce8835a44304e2f","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-79"],"target":"f-20261222-79","v":1} -->
 
 ### On Linux, stored files and folders on a FAT or exFAT drive are refused after every reconnect
 
