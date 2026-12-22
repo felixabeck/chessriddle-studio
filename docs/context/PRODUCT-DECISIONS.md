@@ -2101,6 +2101,7 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-22):** "stay deleted"
 - **Reason (from the recommendation he accepted):** Whoever deletes a game expects it to be gone, and until now that depended on when it was played.
 - **Ruled out:** The account file as a mirror of the online account.
+- **Date:** 2026-12-22.
 
 ## 2026-12-22 — The Coach's reading: controls, speed up to 3×, the sentence marked, a male voice by default
 
