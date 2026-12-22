@@ -36177,3 +36177,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Defect:** about 110 of 125 lines are identical. Changes to creation or failure cleanup must be made twice, as in f-20260914-24.
 * **Fix direction:** one function using `entry_identity_at`, plus a small platform helper for the parent identity. One difference must survive: Unix accepts a symlinked parent folder, Windows refuses one. Low priority.
 * **Proof:** first pin that difference with one test per platform, then merge; the export tests stay green on both.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The Library shows the old games after a version restore, a colour change or a linked clean-up
+
+* **ID:** f-20261222-21 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/files/FileCard.tsx:101`, `src/components/files/FileWorkspaceDetail.tsx:299`, `src/components/files/useFileWorkspace.ts:482`, `src/components/library/LinkedCollection.tsx:50`, `src/components/library/TrainingPauseLabel.tsx:13`
+* **Defect:** the file card reads games again only when its own reload counter moves. Restoring a version, setting the colour in Edit metadata and editing a linked collection only refresh the folder listing, and the file keeps its handle, so the card stays as it was.
+* **Failure scenario:** restore an older version of the selected file: "Version restored" appears, but list and preview show the old games. The first Open is refused with "The file changed"; the second works. No wrong write is possible.
+* **Fix direction:** one per-file "written by Studio" revision that the card and the pause label follow. Raise it when a write ends, not when it starts, and not for flips, renames and section writes that already update their rows.
+* **Proof:** FileCard test: change the `readGames` mock, signal a restore for this file, expect the new preview and rows; a signal for another file reads nothing.
