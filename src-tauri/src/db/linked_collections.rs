@@ -2779,7 +2779,7 @@ impl CollectionService {
                 if let Some((revision, omitted)) = prior { if !renumber && revision == generation { return Ok((generation, omitted)); } }
                 let mut source = snapshot.file.try_clone()?;
                 let (_, ranges) = pgn::scan_current_blocking(snapshot, &self.pgn_repository, cancellation)?;
-                let result = db.transaction::<_, Error, _>(|db| {
+                let result = write_transaction(&mut db, |db| {
                     migrations::prepare_database_with_validation(db, &record.database_title(), "")?;
                     let mut prior_numbers = if renumber {
                         PriorNumbers::default()

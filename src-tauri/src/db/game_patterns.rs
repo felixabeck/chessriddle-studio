@@ -1151,7 +1151,7 @@ pub(crate) fn backfill_game_patterns_batch(
     use diesel::sql_types::BigInt;
 
     // A savepoint inside the backfill command's write-locked transaction.
-    db.transaction::<_, Error, _>(|db| {
+    super::write_transaction::write_transaction(db, |db| {
         if cancellation.is_cancelled() {
             return Err(Error::Cancellation);
         }
@@ -1427,7 +1427,6 @@ pub(crate) fn index_game_patterns_blocking<R: tauri::Runtime>(
     cancellation: &tokio_util::sync::CancellationToken,
 ) -> Result<PatternIndexOutcome, Error> {
     use crate::infra::path_authority::PathOperation;
-    use diesel::Connection;
 
     // A database that cannot be read is an error; one that can be read but not written is not.
     let read = super::resolve_database(authority, &file, PathOperation::DatabaseRead)?;
@@ -1473,7 +1472,7 @@ pub(crate) fn index_game_patterns_blocking<R: tauri::Runtime>(
             let batch = repository.with_write_lock_cancellable(&target, cancellation, || {
                 let mut connection =
                     repository.initialization_connection(&target, Some(cancellation))?;
-                connection.transaction::<_, Error, _>(|db| {
+                super::write_transaction::write_transaction(&mut connection, |db| {
                     super::bump_revision_in_transaction(db, target.path(), cancellation, |db| {
                         written = backfill_game_patterns_batch(db, cancellation)?;
                         Ok(())

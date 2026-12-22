@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-use diesel::{Connection, SqliteConnection};
+use diesel::SqliteConnection;
 use rusqlite::ffi;
 use tokio_util::sync::CancellationToken;
 
@@ -220,13 +220,9 @@ pub fn with_sqlite_cancellation_transaction<T>(
     cancellation: &CancellationToken,
     body: impl FnOnce(&mut SqliteConnection) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    let mut cancelled = false;
-    let result = connection.transaction::<_, Error, _>(|connection| {
-        let result = with_sqlite_cancellation(cancellation, || body(connection));
-        cancelled = matches!(result, Err(Error::Cancellation));
-        let value = result?;
+    super::write_transaction::write_transaction(connection, |connection| {
+        let value = with_sqlite_cancellation(cancellation, || body(connection))?;
         if cancellation.is_cancelled() {
-            cancelled = true;
             return Err(Error::Cancellation);
         }
         #[cfg(test)]
@@ -236,31 +232,7 @@ pub fn with_sqlite_cancellation_transaction<T>(
             }
         });
         Ok(value)
-    });
-    classify_transaction_outcome(result, cancelled)
-}
-
-/// The outcome of a transaction whose body may have been cancelled: SQLite rolls an interrupted
-/// write back by itself, so the transaction's own ROLLBACK fails with "no transaction is active";
-/// that failure is reported as the cancellation it follows.
-pub(crate) fn classify_transaction_outcome<T>(
-    result: Result<T, Error>,
-    cancelled: bool,
-) -> Result<T, Error> {
-    if cancelled {
-        if let Err(Error::Diesel(error)) = &result {
-            if let diesel::result::Error::DatabaseError(
-                diesel::result::DatabaseErrorKind::Unknown,
-                information,
-            ) = error.as_ref()
-            {
-                if information.message() == "cannot rollback - no transaction is active" {
-                    return Err(Error::Cancellation);
-                }
-            }
-        }
-    }
-    result
+    })
 }
 
 #[cfg(test)]
@@ -311,6 +283,7 @@ fn cancel_on_callback_when(
 mod transaction_tests {
     use super::*;
     use diesel::connection::SimpleConnection;
+    use diesel::Connection;
     use std::sync::atomic::Ordering;
 
     fn memory() -> SqliteConnection {
@@ -479,29 +452,6 @@ mod transaction_tests {
             crate::db::index_cancellation_tests::index_list(&mut connection),
             before
         );
-    }
-
-    fn database_error(message: &str) -> Error {
-        diesel::result::Error::DatabaseError(
-            diesel::result::DatabaseErrorKind::Unknown,
-            Box::new(message.to_owned()),
-        )
-        .into()
-    }
-
-    #[test]
-    fn only_verified_auto_rollback_is_classified_as_cancellation() {
-        const AUTO_ROLLBACK: &str = "cannot rollback - no transaction is active";
-        assert!(matches!(
-            classify_transaction_outcome::<()>(Err(database_error(AUTO_ROLLBACK)), true),
-            Err(Error::Cancellation)
-        ));
-        for (message, cancelled) in [("out of memory", true), (AUTO_ROLLBACK, false)] {
-            let result =
-                classify_transaction_outcome::<()>(Err(database_error(message)), cancelled);
-            assert!(matches!(result, Err(Error::Diesel(error)) if error.to_string() == message));
-        }
-        assert_eq!(classify_transaction_outcome(Ok(7), true).unwrap(), 7);
     }
 }
 

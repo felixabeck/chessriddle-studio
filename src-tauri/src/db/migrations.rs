@@ -1,3 +1,4 @@
+use super::write_transaction::write_transaction;
 use crate::error::Error;
 use diesel::{
     connection::SimpleConnection,
@@ -234,7 +235,7 @@ fn initialize_database(
     title: &str,
     description: &str,
 ) -> Result<(), Error> {
-    conn.transaction::<_, Error, _>(|conn| {
+    write_transaction(conn, |conn| {
         conn.batch_execute(CREATE_TABLES_SQL)?;
         insert_info(conn, "Title", title)?;
         insert_info(conn, "Description", description)?;
@@ -279,7 +280,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
         SchemaVersion::Current => {
             validate_schema(conn)?;
             if super::later_added_required_indexes_need_repair(conn)? {
-                conn.transaction::<_, Error, _>(repair_later_added_required_indexes)?;
+                write_transaction(conn, repair_later_added_required_indexes)?;
             }
             Ok(false)
         }
@@ -453,7 +454,7 @@ fn upgrade_events(
     migrate_prerequisites: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
     migrate_editions: fn(&mut SqliteConnection) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    conn.transaction::<_, Error, _>(|conn| {
+    write_transaction(conn, |conn| {
         validate_previous_schema(conn)?;
         validate_sentinel_records_and_triggers_version(conn, year_triggers)?;
         migrate_prerequisites(conn)?;
@@ -474,7 +475,7 @@ fn upgrade_events(
 fn migrate_legacy_database(conn: &mut SqliteConnection) -> Result<(), Error> {
     // A database indexed before a required index was added still had the set turned on.
     let restore_required_indexes = super::has_any_required_index(conn)?;
-    conn.transaction::<_, Error, _>(|conn| {
+    write_transaction(conn, |conn| {
         // Ensure legacy nullable foreign keys can be normalized to the sentinel.
         conn.batch_execute(
             "INSERT OR IGNORE INTO Players (ID, Name, Elo) VALUES (0, 'Unknown', NULL);\
@@ -674,7 +675,7 @@ fn upgrade_games(
     conn: &mut SqliteConnection,
     migrate: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    conn.transaction::<_, Error, _>(|conn| {
+    write_transaction(conn, |conn| {
         validate_reference_schema_version(conn, true, true, EventIdentity::GapEditions, false)?;
         validate_sentinel_records_and_triggers(conn)?;
         validate_player_game_count_schema(conn)?;

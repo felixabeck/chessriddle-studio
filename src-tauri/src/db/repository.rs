@@ -42,6 +42,7 @@ use scheduled_thread_pool::{OnPoolDropBehavior, ScheduledThreadPool};
 use tokio_util::sync::CancellationToken;
 
 use super::quiesce::QuiesceScope;
+use super::write_transaction::immediate_write_transaction;
 
 use crate::error::{
     Error, DATABASE_OPEN_THROUGH_ANOTHER_DIRECTORY, DATABASE_OPEN_THROUGH_ANOTHER_NAME,
@@ -1338,7 +1339,7 @@ impl DatabaseRepository {
                         #[cfg(test)]
                         migrations::take_content_pragma_counts();
                         let result =
-                            connection.immediate_transaction::<_, Error, _>(|connection| {
+                            immediate_write_transaction(&mut connection, |connection| {
                                 let validated =
                                     super::sqlite_cancellation::with_sqlite_cancellation(
                                         &cancellation,

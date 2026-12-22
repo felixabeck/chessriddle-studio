@@ -84,6 +84,7 @@ pub(crate) use search_index::{
 pub(crate) mod sqlite_cancellation;
 pub(crate) mod sync_export;
 pub(crate) mod time_class;
+mod write_transaction;
 
 /// Shared with the non-engine start positions of `engine::parse_fen_to_position`, which keeps
 /// its FEN text through `database_fen_to_chess`.
@@ -119,6 +120,7 @@ use crate::{
     AppState, SearchCache,
 };
 
+use self::write_transaction::write_transaction;
 use crate::infra::fs::{entry_identity_at, remove_entry_at};
 use chrono::{NaiveDate, NaiveTime};
 use diesel::{
@@ -504,20 +506,16 @@ fn with_versioned_mutation(
         }
         repository.ensure_schema_current(target, Some(cancellation))?;
         let mut connection = repository.initialization_connection(target, Some(cancellation))?;
-        // An interrupted write makes SQLite roll back by itself; the transaction's own ROLLBACK
-        // then fails, and that failure must not hide the cancellation.
-        let mut cancelled = false;
-        let outcome = connection.transaction::<_, Error, _>(|db| {
-            let result = bump_revision_in_transaction(db, target.path(), cancellation, |db| {
+        write_transaction(&mut connection, |db| {
+            bump_revision_in_transaction(db, target.path(), cancellation, |db| {
                 migrations::check_current_database(db)?;
                 operation(db)?;
                 // The games this mutation inserted or whose moves it changed.
                 game_patterns::fill_dirty_game_patterns(db, cancellation)
-            });
-            cancelled = matches!(result, Err(Error::Cancellation));
-            result
-        });
-        sqlite_cancellation::classify_transaction_outcome(outcome, cancelled)
+            })
+        })?;
+        settle_wal(&mut connection, target.leaf());
+        Ok(())
     });
     finish_search_cache_after_transaction(result, search_cache, target)
 }
@@ -2147,7 +2145,7 @@ pub(super) fn later_added_required_indexes_need_repair(
 }
 
 fn create_required_indexes(conn: &mut SqliteConnection) -> Result<(), Error> {
-    conn.transaction::<_, Error, _>(create_required_indexes_body)
+    write_transaction(conn, create_required_indexes_body)
 }
 
 fn create_required_indexes_body(conn: &mut SqliteConnection) -> Result<(), Error> {
@@ -13763,12 +13761,9 @@ mod tests {
     }
 
     #[test]
-    fn wal_insert_does_not_change_main_file_mtime() {
+    fn an_edit_leaves_no_write_that_changes_the_file_time_later() {
         let (_dir, app, handle, database) = blocking_database_case();
         let game_id = insert_named_game(&app, &database, "Old", "Black", "Event", "Site");
-        let before = std::fs::metadata(&database).unwrap();
-        let before_length = before.len();
-        let before_modified = before.modified().unwrap();
         let state = app.state::<AppState>();
         write_db_game_blocking(
             &state.pgn_path_authority,
@@ -13781,10 +13776,16 @@ mod tests {
             &CancellationToken::new(),
         )
         .unwrap();
-        let after = std::fs::metadata(&database).unwrap();
-        assert_eq!(after.len(), before_length);
-        assert_eq!(after.modified().unwrap(), before_modified);
-        assert!(database.with_extension("db3-wal").exists());
+        // A content validation stamp is bound to this time; a later checkpoint must not move it.
+        let modified = || std::fs::metadata(&database).unwrap().modified().unwrap();
+        let after_edit = modified();
+        let mut db = state
+            .database_repository
+            .connection(&test_target(&database), None)
+            .unwrap();
+        db.batch_execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+        assert_eq!(modified(), after_edit);
     }
 
     #[test]

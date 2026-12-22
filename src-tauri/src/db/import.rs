@@ -491,7 +491,7 @@ pub(crate) fn import_download_into_scratch(
         let mut connection = repository.initialization_connection(target, Some(cancellation))?;
         let db = &mut *connection;
         let mut context = ImportFileContext::default();
-        db.transaction::<_, Error, _>(|db| {
+        write_transaction(db, |db| {
             migrations::prepare_database_with_validation(db, title, "")?;
             let mut inserted = 0usize;
             let counts = read_import_games(pgn, &mut context, None, cancellation, |game| {
@@ -749,7 +749,7 @@ pub(crate) fn write_into_database<R: tauri::Runtime, T>(
         let mut database_connection =
             repository.initialization_connection(&target, Some(cancellation))?;
         let db = &mut *database_connection;
-        db.transaction::<_, Error, _>(|db| {
+        write_transaction(db, |db| {
             bump_revision_in_transaction(db, target.path(), cancellation, |db| {
                 let (created, validated) =
                     migrations::prepare_database_with_validation(db, title, &description)?;
