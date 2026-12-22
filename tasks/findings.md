@@ -36314,3 +36314,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** file A is open in the details; use the trash icon on row B and confirm: B is gone and A's details close too.
 * **Fix direction:** clear only when the trashed entry is the selection or a folder above it. Do not drop the clear entirely: after a failed refresh a trashed file would stay selected.
 * **Proof:** FilesPage test: select A, trash B, A stays selected. Trash A, or a folder containing A, with a failing refresh: the selection clears.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The interface may still connect to five Lichess and Chess.com addresses that it never uses
+
+* **ID:** f-20261222-30 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/platform/http.ts:53`; `src-tauri/tauri.conf.json:78` (`connect-src`)
+* **Defect:** the only renderer request goes to chessdb.cn; Lichess and Chess.com are reached through native commands. Five of their addresses are still allowed in both places. Not exploitable today, because foreign scripts stay blocked.
+* **Benefit:** fewer open destinations in a page that shows foreign PGN text, and no false hint that the renderer calls these services.
+* **Fix direction:** remove the five from both lists. `img-src` is a separate question and was not fully checked.
+* **Proof:** `src/platform/http.test.ts`: `remoteHttp` refuses lichess.org, plus an assertion on the configuration. Then `pnpm verify:app` for ChessDB, explorer, tablebase and accounts; the e2e suite applies no such policy.
+* **Related:** f-20260919-01 removed another address for the same reason.
