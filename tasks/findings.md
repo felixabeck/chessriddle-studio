@@ -36487,7 +36487,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Every solved puzzle copies the whole 1.2 GB puzzle database, and the next puzzle waits for it
 
-* **ID:** f-20261222-34 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-34 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/puzzle.rs:942` (`get_themes_for_puzzle`), `:224` (`load_themes_for_puzzle`), callers of the same path `:164`, `:209`, `:257`; `src-tauri/src/db/repository.rs:1637-1696` (`schema_specific_connection_expected_file_cancellable`); `src/components/puzzles/PuzzleBoard.tsx:168-181`; `src/components/puzzles/Puzzles.tsx:319`, `:377`, `:690`
@@ -36497,6 +36497,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** open the original read-only through the bound SQLite open, following the direct open in `content_validation.rs:730-742`. Not through the repository pool: its setup switches the file to WAL and would rewrite it. The puzzle capability holds an ordinary descriptor, which `Registry::check_sqlite` refuses beside a SQLite binding, so puzzle reads need a resolution without descriptor like `database_file_target`. Check puzzle deletion and re-download against a live read. Merely not awaiting the themes hides the pause and keeps the writes.
 * **Proof:** call `load_themes_for_puzzle` twice and count snapshots: 2 today, 0 wanted. Controls: a file swapped between resolution and open is refused; deletion during a read ends in a defined result; bytes and journal mode of the file are unchanged. The four "cancels during snapshot copy" tests pin the copy and must be replaced.
 * **Prior art:** the copy was the portable protection against a swapped file before the bound open existed (d-20260929-04, which itself rejects snapshots for large game databases). Respect the admission rule d-20261012-01.
+* **Entry revalidation (2026-12-23):** build → lens. The open question is settled by machinery already in the code. `DatabaseEntry` leases are the one rule for a live binding: `reserve_for_deletion` and `quiesce_scope_inner` already drain them, a catalog download refuses an occupied name (`fs.rs`, `names_missing_leaf`), so a re-download always follows a drained deletion, and `schema_access_inner` already opens a leased read-only bound connection. d-20261012-01 stays in force: a puzzle capability without an ordinary descriptor has nothing to exclude. Proof: the reads leave no snapshot, a swapped file is refused, deletion waits for a live read, and bytes and journal mode are unchanged.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"d26858593ca79f25bd8c670b789393f0cf341136d59ff89d5ee22ca809b88207","header_sha256":"3ce1dce1754ec5bad7b17c5441a6ac8d494bb465acc566a44338fadc4312e173","header_status":"open","input_sha256":"894e0d1a6e7834496a3ebfb0cf77976a9a7fe35f8d9b1beb2c8e307389f2be02","kind":"mutation-receipt","operation":"95ae2382e58041dbca4ac651777094eae3d2bc39f0d2597f9cdc0f34b493d860","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-34"],"target":"f-20261222-34","v":1} -->
 
 ---
 
