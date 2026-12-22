@@ -14,7 +14,13 @@ export type LichessAuthenticationResult =
     | { ok: true; durabilityUncertain: boolean }
     | { ok: false };
 
-const activeJobs = new Map<string, Promise<LichessAuthenticationResult>>();
+// Each job carries the sign-in attempt id the native side tags its browser link with. A caller that
+// joins a running job gets the same id; the link itself is sent once, to the listeners registered
+// when the job started.
+const activeJobs = new Map<
+    string,
+    { attempt: string; completion: Promise<LichessAuthenticationResult> }
+>();
 
 async function poll(job: string): Promise<AuthenticationStatus> {
     while (true) {
@@ -24,16 +30,27 @@ async function poll(job: string): Promise<AuthenticationStatus> {
     }
 }
 
+/**
+ * Signs `username` in through the browser. `onAttempt` receives the id of the browser sign-in
+ * before it starts (or of the running one this call joins): the native side hands the sign-in's
+ * link to the waiting window under that id, for when the system browser does not open.
+ */
 export async function authenticateLichess(
     alias: string,
     username: string,
+    onAttempt?: (attempt: string) => void,
 ): Promise<LichessAuthenticationResult> {
     const key = username.trim().toLocaleLowerCase();
     if (!key) throw new Error("authentication username is required");
     const existing = activeJobs.get(key);
-    if (existing) return existing;
+    if (existing) {
+        onAttempt?.(existing.attempt);
+        return existing.completion;
+    }
+    const attempt = crypto.randomUUID();
+    onAttempt?.(attempt);
     const completion = (async (): Promise<LichessAuthenticationResult> => {
-        const started = await tauri.authenticate(username);
+        const started = await tauri.authenticate(username, attempt);
         const completed = await poll(started);
         if (completed.state !== "succeeded") return { ok: false };
         const metadata = completed.account;
@@ -56,6 +73,6 @@ export async function authenticateLichess(
             durabilityUncertain: completed.durability_uncertain ?? false,
         };
     })().finally(() => activeJobs.delete(key));
-    activeJobs.set(key, completion);
+    activeJobs.set(key, { attempt, completion });
     return completion;
 }

@@ -53,7 +53,12 @@ pub(crate) fn sign_in_opener(
 }
 
 /// [`sign_in_opener`] over its two steps, so tests can watch both.
-fn announce_then_open<A, O>(attempt: String, window: String, announce: A, open: O) -> BrowserOpener
+pub(crate) fn announce_then_open<A, O>(
+    attempt: String,
+    window: String,
+    announce: A,
+    open: O,
+) -> BrowserOpener
 where
     A: Fn(SignInLink) -> Result<(), String> + Send + Sync + 'static,
     O: Fn(&str) -> Result<(), String> + Send + Sync + 'static,

@@ -2289,9 +2289,9 @@ async renumberGames(file: DatabaseHandle, order: GameOrder, tracked: TrackedGame
     else return { status: "error", error: e  as any };
 }
 },
-async authenticate(username: string) : Promise<Result<AuthenticationJob, ErrorPayload>> {
+async authenticate(username: string, attempt: string) : Promise<Result<AuthenticationJob, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("authenticate", { username }) };
+    return { status: "ok", data: await TAURI_INVOKE("authenticate", { username, attempt }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

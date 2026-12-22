@@ -14,8 +14,10 @@ import { useAtom, useAtomValue } from "jotai";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SignInLinkFallback } from "@/components/common/SignInLinkFallback";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
+import { useSignInLink } from "@/hooks/useSignInLink";
 import { sessionsAtom } from "@/state/atoms";
 import { getChessComAccount } from "@/utils/chess.com/api";
 import { getLichessAccount } from "@/utils/lichess/api";
@@ -103,10 +105,15 @@ function Accounts() {
   );
 
   const addLichess = useCallback(
-    async (alias: string, username: string, withLogin: boolean): Promise<boolean> => {
+    async (
+      alias: string,
+      username: string,
+      withLogin: boolean,
+      onAttempt?: (attempt: string) => void,
+    ): Promise<boolean> => {
       if (withLogin) {
         try {
-          const result = await authenticateLichess(alias, username);
+          const result = await authenticateLichess(alias, username, onAttempt);
           if (!result.ok) {
             showAuthenticationFailed();
             return false;
@@ -165,7 +172,12 @@ function AccountModal({
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
-  addLichess: (alias: string, username: string, withLogin: boolean) => Promise<boolean>;
+  addLichess: (
+    alias: string,
+    username: string,
+    withLogin: boolean,
+    onAttempt?: (attempt: string) => void,
+  ) => Promise<boolean>;
   addChessCom: (alias: string, username: string) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
@@ -176,6 +188,9 @@ function AccountModal({
   const [withLogin, setWithLogin] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const submitLock = useRef(false);
+  // The browser sign-in this modal waits for; its link is shown in case the browser never opened.
+  const [signInAttempt, setSignInAttempt] = useState<string | null>(null);
+  const signInLink = useSignInLink(signInAttempt);
 
   const players = new Set(sessions.map(sessionPlayerName));
 
@@ -196,7 +211,7 @@ function AccountModal({
       // converter otherwise reports a negative branch count here (d-20261023-13).
       const add =
         website === "lichess"
-          ? () => addLichess(alias, username, withLogin)
+          ? () => addLichess(alias, username, withLogin, setSignInAttempt)
           : () => addChessCom(alias, username);
       const success = await add();
       if (success) closeAndClear();
@@ -205,6 +220,7 @@ function AccountModal({
     } finally {
       submitLock.current = false;
       setIsPending(false);
+      setSignInAttempt(null);
     }
   }
 
@@ -286,6 +302,7 @@ function AccountModal({
               <Text size="sm">{t("Common.Loading")}</Text>
             </Group>
           )}
+          {isPending && signInLink && <SignInLinkFallback link={signInLink} />}
         </Stack>
       </form>
     </AppModal>

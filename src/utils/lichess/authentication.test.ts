@@ -26,6 +26,28 @@ beforeEach(() => {
 });
 
 describe("authenticateLichess", () => {
+    test("tags the native sign-in with the attempt it reports, and a joining call gets the same one", async () => {
+        let settle!: (status: { state: "failed" }) => void;
+        mocks.getAuthenticationStatus.mockReturnValue(
+            new Promise((resolve) => {
+                settle = resolve;
+            }),
+        );
+        const first = vi.fn();
+        const second = vi.fn();
+        const running = authenticateLichess("alias", "Player", first);
+        const joined = authenticateLichess("alias", " player ", second);
+        settle({ state: "failed" });
+        await expect(running).resolves.toEqual({ ok: false });
+        await expect(joined).resolves.toEqual({ ok: false });
+
+        expect(mocks.authenticate).toHaveBeenCalledTimes(1);
+        const [, attempt] = mocks.authenticate.mock.calls[0] as [string, string];
+        expect(attempt).toMatch(/^[0-9a-f-]{36}$/);
+        expect(first).toHaveBeenCalledWith(attempt);
+        expect(second).toHaveBeenCalledWith(attempt);
+    });
+
     test("returns failure without upserting when native authentication fails", async () => {
         mocks.getAuthenticationStatus.mockResolvedValue({ state: "failed" });
         await expect(authenticateLichess("alias", "Player")).resolves.toEqual({ ok: false });

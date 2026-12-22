@@ -327,15 +327,20 @@ fn auth_internal_config(config: &tauri::Config) -> AuthInternalConfig<'_> {
 #[specta::specta]
 pub async fn authenticate(
     username: String,
+    attempt: String,
     state: tauri::State<'_, AppState>,
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<AuthenticationJob, Error> {
     let lifecycle = state.auth.clone();
     let credentials = state.credentials.clone();
     let http_client = state.json_http_client.clone();
     let job = lifecycle.create_job();
     let job_id = job.id.clone();
-    let app_for_browser = app.clone();
+    // The waiting window gets the link before the system browser is asked, so a browser that
+    // never opens still leaves the user a link to open by hand (`infra::sign_in_link`).
+    let open_browser =
+        crate::infra::sign_in_link::sign_in_opener(app.clone(), window.label().to_owned(), attempt);
     let stashed_token = Arc::new(std::sync::Mutex::new(None));
     let token_for_delivery = stashed_token.clone();
     let username_for_store = username.clone();
@@ -344,10 +349,7 @@ pub async fn authenticate(
         let result = authenticate_internal(
             username.clone(),
             lifecycle.clone(),
-            move |url| {
-                crate::infra::system_open::open_url(&app_for_browser, url)
-                    .map_err(|source| source.to_string())
-            },
+            move |url| open_browser(url),
             move |access_token| {
                 *token_for_delivery
                     .lock()
@@ -899,6 +901,76 @@ mod tests {
         assert!(matches!(result, Err(Error::OAuthFailure(message)) if message == OAUTH_FAILURE));
         assert!(lifecycle.attempts.is_idle().await);
         assert!(services.listener_stopped.load(Ordering::Relaxed));
+    }
+
+    /// The command's opener: the link goes to the waiting window first, and a system browser
+    /// that fails afterwards leaves the attempt waiting for the user to open the link by hand.
+    #[tokio::test]
+    async fn the_link_reaches_the_window_and_the_sign_in_waits_when_the_browser_fails() {
+        let lifecycle = Arc::new(AuthLifecycle::default());
+        let services = MockServices::new();
+        let steps: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let announced = steps.clone();
+        let opened = steps.clone();
+        let opener = crate::infra::sign_in_link::announce_then_open(
+            "attempt-1".into(),
+            "main".into(),
+            move |link| {
+                announced
+                    .lock()
+                    .unwrap()
+                    .push(format!("announce {}", link.attempt));
+                assert!(link.url.starts_with("https://lichess.org/oauth?"));
+                Ok(())
+            },
+            move |_| {
+                opened.lock().unwrap().push("open".into());
+                Err("xdg-open failed".into())
+            },
+        );
+        let attempt = tokio::spawn(authenticate_internal(
+            "user".into(),
+            lifecycle.clone(),
+            move |url| opener(url),
+            |_| Ok(()),
+            config(),
+            services,
+        ));
+        // Bounded, so an opener that never announces or opens fails the test instead of hanging it.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while lifecycle.attempts.active_state().await.is_none()
+                || steps.lock().unwrap().len() < 2
+            {
+                assert!(
+                    !attempt.is_finished(),
+                    "the attempt ended before both steps ran"
+                );
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the link is announced and the browser asked");
+        assert_eq!(*steps.lock().unwrap(), ["announce attempt-1", "open"]);
+        assert!(!attempt.is_finished());
+        send_valid(lifecycle.clone()).await;
+        assert!(attempt.await.expect("attempt task").is_ok());
+    }
+
+    /// The command itself opens through the shared sign-in opener, never the bare system opener,
+    /// so the waiting window always gets the link (f-20261221-06).
+    #[test]
+    fn the_authenticate_command_opens_through_the_sign_in_opener() {
+        let source = include_str!("oauth.rs");
+        let start = source
+            .find("pub async fn authenticate(")
+            .expect("authenticate command");
+        let end = start
+            + source[start..]
+                .find("\n}\n")
+                .expect("end of the authenticate command");
+        let body = &source[start..end];
+        assert!(body.contains("sign_in_link::sign_in_opener("));
+        assert!(!body.contains("open_url("));
     }
 
     #[tokio::test]

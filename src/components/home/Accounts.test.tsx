@@ -22,6 +22,23 @@ vi.mock("@/bindings/generated", () => ({
     migrateLegacyLichessToken: mocks.migrateLegacyLichessToken,
   },
 }));
+const links = vi.hoisted(() => ({
+  listeners: new Set<(event: { payload: { attempt: string; url: string } }) => void>(),
+}));
+vi.mock("@/platform/tauri", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/tauri")>()),
+  tauriSubscriptions: {
+    signInLink: async (
+      listener: (event: { payload: { attempt: string; url: string } }) => void,
+    ) => {
+      links.listeners.add(listener);
+      return () => links.listeners.delete(listener);
+    },
+  },
+}));
+vi.mock("@/components/common/SignInLinkFallback", () => ({
+  SignInLinkFallback: ({ link }: { link: string }) => <p data-testid="sign-in-link">{link}</p>,
+}));
 vi.mock("@/utils/chess.com/api", () => ({ getChessComAccount: mocks.getChessComAccount }));
 vi.mock("@/utils/db", () => ({ getDatabases: mocks.getDatabases }));
 vi.mock("@/utils/lichess/api", () => ({ getLichessAccount: mocks.getLichessAccount }));
@@ -355,6 +372,37 @@ describe("account authentication", () => {
     await act(async () => resolveAuthentication?.({ ok: false }));
     expect(container.querySelector('[role="status"]')).toBeNull();
     await act(async () => root.unmount());
+  });
+
+  test("a waiting browser login shows its own sign-in link until it settles", async () => {
+    let finish: ((result: { ok: false }) => void) | undefined;
+    mocks.authenticateLichess.mockImplementation(
+      (_alias: string, _username: string, onAttempt: (attempt: string) => void) => {
+        onAttempt("attempt-1");
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    );
+    const send = (attempt: string, url: string) => {
+      for (const listener of links.listeners) listener({ payload: { attempt, url } });
+    };
+    const shown = () => container.querySelector('[data-testid="sign-in-link"]')?.textContent;
+
+    openModal();
+    chooseBrowserLogin();
+    await submit();
+    expect(shown()).toBeUndefined();
+
+    await act(async () => send("another-attempt", "https://elsewhere.test/"));
+    expect(shown()).toBeUndefined();
+
+    const url = "https://lichess.org/oauth?response_type=code&state=s";
+    await act(async () => send("attempt-1", url));
+    expect(shown()).toBe(url);
+
+    await act(async () => finish?.({ ok: false }));
+    expect(shown()).toBeUndefined();
   });
 
   test("adding one username on Lichess and Chess.com without a player name keeps two players", async () => {
