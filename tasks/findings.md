@@ -36826,3 +36826,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** one function over `tabIdsOfDatabase(file)`: collect the selected row and `returnedGame` of every tab, move them, and clear each multi-selection.
 * **Proof:** `returnedGame: 57`, renumber 57 to 3: 3 wanted, 57 today; a second tab's row is moved and its selection cleared. Control: a tab of another database is untouched.
 * **Prior art:** extends d-20261206-13, whose stated purpose this breaks.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Your own tournaments stay missing until a restart after you add your games or a new spelling of your name
+
+* **ID:** f-20261222-61 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/databases/useOwnTournamentSources.ts:73-86`, `:129-140`; users `src/components/databases/TournamentTable.tsx:208`, `src/components/home/Databases.tsx:223`, `src/components/home/PersonalCard.tsx:325`; contrast `src/components/databases/usePlayerTournamentRows.ts:60`
+* **Defect:** the lookup of the own player is kept for the session under a key without a content revision. A failed read of one database is kept as a result.
+* **Failure scenario:** mark a new database as Your games, open Accounts once, then add games: the Personal card still asks to add names and databases. Or a PGN with "Felix Beck" is added beside "Beck, Felix": those tournaments and the rating fill are missing without a message.
+* **Fix direction:** add each candidate's collection generation (already in the listing) and write revision to the key and use `useSameSubjectSWR`. Read again on the next mount when a database failed.
+* **Proof:** one cache for the whole test: first no player, `recordDatabaseWrite([file])`, then the own player; expect the source. Control: a write to a database that is no candidate starts no lookup.
+* **Prior art:** f-20261114-22 settled this kind of key; this read was not covered.
