@@ -36601,3 +36601,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** profile first; the profile decides whether to go on. Then keep a small per-game set of matched queries and end the replay from the distinct pawn-home masks of the request. The end condition must stay as strong as today. Partial queries keep the list.
 * **Proof:** a counter of per-query checks for N queries and G games that reach none grows with N today, not afterwards. Controls: identical results for a repeated position and for duplicate FENs, no more replayed moves than today.
 * **Prior art:** d-20261208-07 did not examine the per-query cost.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Storing pattern values makes the search index stale again after every 2,000 games
+
+* **ID:** f-20261222-47 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/game_patterns.rs:989`, `:1420-1520`; `src-tauri/src/db/mod.rs:392-436`; `src-tauri/src/db/search.rs:453-600`, `:2331`; `src/components/databases/useGamePatternIndex.ts:60-100`
+* **Defect:** each batch raises the data revision and evicts the search cache. A position search during the backfill rebuilds the whole index and can still end in "search index changed while loading" or `StaleGame`. Each cancelled run costs one more rebuild.
+* **Failure scenario:** a large database imported before the pattern filters: tick a pattern in the Games tab, then open a player's opening tree. The backfill goes on behind the tab and every position search rebuilds the index (37 s recorded for 12.4M games on 24 cores). How often the error appears was not measured. Returns for every database when the pattern catalogue version rises.
+* **Open question:** how can the index stay valid while pattern values are written, although its source record also holds file length and time, and after a cancel or crash?
+* **Fix direction:** pattern values are derived data and should not invalidate the index. Skipping the revision alone is not enough, because the index source also holds file length and time. Design needed, for example one revision at the end plus rebinding the sidecar, with the same last step after a cancel or crash. One transaction for the whole run is not an option.
+* **Proof:** more than two batches, a search between them: one generation per search or an error today. Control: a real game edit at the same point still invalidates.
+* **Decision to supersede:** the part of d-20261215-06 that says the sidecar is rebuilt once. Its storage design stays.
