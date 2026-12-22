@@ -36439,7 +36439,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A game deleted from an account's games comes back with the next download
 
-* **ID:** f-20261222-37 · **Status:** open · **Area:** pgn-import · **Root:** download-judged-by-current-file · **Entry:** build · **Blocked:** felix-decision
+* **ID:** f-20261222-37 · **Status:** open · **Area:** pgn-import · **Root:** download-judged-by-current-file · **Entry:** build · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/linked_collections.rs:3580-3597`; `src-tauri/src/db/linked_collections/batch.rs:180-223`, `:290-327`; `src-tauri/src/chesscom.rs:241` and `first_archive_month`; `src-tauri/src/db/import.rs:178`, `:309`
@@ -36456,6 +36456,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
   * **Recommend:** A. The strongest case against it: somebody who deleted a game by mistake cannot get it back by downloading again.
   * **Product impact:** decides whether deleting a downloaded game is final for the user or is undone at the next start.
   * **Session:** d57a712d-661f-444f-af98-3145907bbced
+* **Decision made:** Option A: a game the user deleted from an account's games stays deleted in later downloads. Fresh start: when the account's whole game file is removed and the account is downloaded again, everything is fetched again, so the set of delivered games must not outlive its file. — Felix: Felix, 2026-12-22: "stay deleted", accepting the recommendation and the fresh-start rule explained in chat: a deletion should be final whatever the age of the game, today it depends on the month, and removing the file leaves a way back.
 
 ---
 
