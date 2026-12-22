@@ -37255,3 +37255,36 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Related:** f-20261222-05 and d-20261222-17 solve the device number for these drives (by-uuid serial), not the inode number.
 * **Open question:** which evidence can stand for the inode on a filesystem without lasting inode numbers, without accepting a replaced file? Path plus volume alone accepts any file put at that path; creation time and size may narrow it. This is a security decision and needs an entry in `tasks/decisions.md`.
 * **Proof:** a folder, a PGN and an engine on vfat and exFAT resolve after a remount; a replaced file is still refused.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Using a stored path on a hanging network mount blocks every other stored path until the mount answers
+
+* **ID:** f-20261222-81 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** a2e5b32c-c02e-4c20-b296-34f14af4b574
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, while fixing f-20261222-06, which left this part open until the delay was measured.
+* **Spotted outside diff:** yes
+* **Where:** `src-tauri/src/infra/path_authority/shared.rs` (`with_mut`, `with_mut_cancellable`), `src-tauri/src/infra/path_authority/mod.rs` (`resolve`, `refresh_entry`)
+* **Defect:** a stored path is proven while the one process-wide authority lock is held. If the proof hangs, every operation that needs the lock waits, also for local files.
+* **Failure scenario:** the Library is on an NFS mount whose server is gone. The window opens since f-20261222-06, the renderer asks for the Library, and that request holds the lock. Local databases, engines and PGN files cannot be opened until the mount answers.
+* **Measured:** rclone mount stopped with SIGSTOP for 8 s, debug test binary: `resolve` of the remote file returned after 7.0 s, which was the rest of the stop. The effect on a second operation follows from the source and was not measured in the running app.
+* **Open question:** how does the proof leave the lock without accepting an entry that was removed, or an engine folder that moved, while the proof ran? A recheck of the stored entry after taking the lock again is the obvious shape; `startup_checks.rs` does this for startup results.
+* **Proof:** with `REFRESH_ENTRY_HOOK` blocking one entry in one thread, another thread resolves a local entry within a bound. Fails today. Controls: an entry removed or rebound during the proof is refused.
+
+### The backend coverage check fails because `infra/volume_numbers.rs` has no measurable code on Linux
+
+* **ID:** f-20261222-82 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** a2e5b32c-c02e-4c20-b296-34f14af4b574
+* **Impact class:** tooling
+* **Follow-up of:** f-20261222-05
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, remote CI check before pushing f-20261222-06.
+* **CI run:** 51123253225
+* **Repair owner:** a2e5b32c-c02e-4c20-b296-34f14af4b574 on tuxedo-atlas, 2026-12-22T19:07:33+01:00
+* **Where:** `backend-coverage-areas.json`, `backend-coverage-baselines.json` (scope), `src-tauri/src/infra/volume_numbers.rs`
+* **Failure scenario:** job `rust`, step "Enforce backend coverage ratchet", in runs 51123253225 and 51123722502. The second one logs `Coverage data missing for production files: src-tauri/src/infra/volume_numbers.rs` after 6331 passed tests. The remote stays red and every push is refused.
+* **Defect:** 68d168add added the file. Its functions are compiled only off Linux; on Linux it holds module and re-export lines, so LLVM writes no record. The local mapping check does not see this.
+* **Fix direction:** exclude the file with a reason and re-record the scope by hand, as done for `coach/error.rs`. `linux.rs` stays measured.
+* **Proof:** `coverage-report.mjs` against the LCOV artifact of run 51123722502: red before, green after; the baseline's `areas` unchanged.
