@@ -36151,7 +36151,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Moving databases to another drive deletes the originals before the new folder itself is flushed
 
-* **ID:** f-20261222-18 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-18 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:1060` (`copy_and_verify_file_at`), `:2757` (copy loop), `:2860` (commit, then cleanup)
@@ -36159,6 +36159,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** move the Puzzles folder to an NTFS drive on Linux and pull the drive right after success: with the `ntfs3` driver the new names may not be on disk yet while the originals are gone. Very rare; read from the driver source, not reproduced. ext4, exFAT and FAT are not expected to lose the file.
 * **Fix direction:** one `target_dir.sync_all()` after the copy loop and the sidecar rebind, before the commit, with a failure treated as a transfer failure.
 * **Proof:** inject a failure at that sync in copy mode: `TransferFailedRolledBack` with the originals still present. No such sync exists today.
+* **Handled 2026-12-22 (Claude Code, Opus 5.6, drain, commit "fix(native-fs): make folder moves durable and tolerant of earlier changes"):** in copy mode `execute_folder_move_blocking` flushes the target folder after the copy loop and the sidecar rebind, before the commit. A failure there is a transfer failure. Proof: `a_failed_flush_of_the_target_folder_keeps_the_copied_originals` (rolled back, originals present, target empty), red without the flush step.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"24b9681f3682c42de191bb6f832f98c09debaf68fc60114d47abb45c84969a85","header_sha256":"53dda2b219a86808340fdcce9edebb7b4684be64a3a507e0af2a319d851cb3fe","header_status":"handled","input_sha256":"a55bd00355dfcfc41ac52f9475c9a28e8e4f549d95110d7ea3f00908a0508baf","kind":"mutation-receipt","operation":"69d11e30212b7b77cdbc19ef0e5d86323e4a5daa3cb7b6e6acbc55d80ac5fdfb","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-18"],"target":"f-20261222-18","v":1} -->
 
 ---
 
