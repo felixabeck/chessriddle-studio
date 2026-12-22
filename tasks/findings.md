@@ -36347,7 +36347,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The Move dialog shows folders with the same name as identical choices
 
-* **ID:** f-20261222-26 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-26 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/files/useFileWorkspace.ts:276`, `:340`; `src/components/library/LinkedCollection.tsx:166`; counterpart `src/components/databases/useDatabaseFolders.ts:145`
@@ -36356,6 +36356,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** build the destinations like the database dialog, with one shared helper: path labels, no current folder, no folder into itself, no preselection. Use the path in the relink picker too.
 * **Proof:** FilesPage test with two equal folder names: different labels, neither current folder nor descendants offered, Move disabled until a choice.
 * **Related:** d-20261026-12 decided the control, not the labels.
+* **Closed:** 2026-12-22, commit `4228fbc20`. Files and Databases build their destinations with one helper (`moveDestinations.ts`): path labels, no current folder, no moved folder or its subtree, no preselection. The relink and migration pickers show file paths. Four `workspace-refusal-move-*` snapshots re-recorded. Proof: FilesPage, moveDestinations and useDatabaseFolders tests, e2e.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c343a9f697dcf9134e675c776f79babed69bb6f2889b5202e93566fa1845bcc8","header_sha256":"34d7384c07cdae1d725389878938f75b52fd6a9a2d4f9833af2adb6b50782041","header_status":"handled","input_sha256":"c555be44e463649aa1ba08b36a83b7f0c68224ee78de3344fa1217b14e5e9363","kind":"mutation-receipt","operation":"7951dc70b74950c384b5523399cbffdc378bbbbf837d92a5b617d666dc96efe0","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-26"],"target":"f-20261222-26","v":1} -->
 
 ---
 
