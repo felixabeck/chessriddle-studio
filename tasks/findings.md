@@ -36488,3 +36488,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** treat both update routes as a replacement: take a snapshot of the choices that name the old handle before the delete and apply it to the new handle after success, with the rules of `replaceExplorerDatabaseAtom`. Calling that atom after the install does not work, the delete has already removed everything. Work through the store, because the dialog can close during the install. A star set on another database meanwhile wins; after a failure the choices stay cleared.
 * **Proof:** real store, star and filters on the old handle, update with a mocked native side: both end on the new handle; null and empty today. Controls: a plain delete still leaves null.
 * **Prior art:** d-20261202-84 and d-20261205-03 chose delete plus install and do not mention the selection. Nothing to supersede.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### After a null move or an unplayable move, an opened PGN game shows moves that are not in the game
+
+* **ID:** f-20261222-40 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two agents found it independently.
+* **Where:** `src/utils/chess.ts:812-824` (`San` branch of `innerParsePGN`), `:801-803`, `:778-799`; `src-tauri/vendor/pgn-reader/src/reader.rs:568-580` (`Z0`); importer rule `src-tauri/src/db/mod.rs:1102-1181`
+* **Defect:** a move that cannot be played is skipped and reading goes on from the same position. The next move is then played for the wrong side when it happens to be legal. The database importer ends that line instead. The vendored reader also drops the null-move spelling `Z0`.
+* **Failure scenario:** open a PGN file with `1. d4 Nf6 2. c4 e6 3. Nc3 (3. -- d5) Bb4 *`: the variation shows White playing 3. d5. Annotated files from ChessBase and Scid use `--` to show threats; three PGNs converted from ChessBase files on this machine hold 2954, 54 and 115 of them. The file is not damaged, in-place saving is guarded, but "save as a new game" writes the wrong tree.
+* **Fix direction:** the first unplayable move ends its own line: its later moves, comments and nested variations are recorded as loss, the parent line goes on, and later failures are still recorded. Do not end a line on every `Unparsed` token (`$x`, `%` lines arrive the same way). Map `Z0` to the null move in the vendored reader. Showing null moves properly is a separate feature.
+* **Proof:** `parsePGN` of the game above has no `d5` below `2... e6`; it has one today. A mainline `e4 e5 Nf5 Nc6 Bb5` ends after e5. Controls: `(3. d5)` keeps its variation; `e4 $x e5` keeps both moves; `src/utils/tests/chess.test.ts:2480-2508` stays green.
+* **Prior art:** d-20261103-13 opens such games and guards the save. d-20261115-04 says the importer's stop rule "matches the Files view"; this fix makes that true.
