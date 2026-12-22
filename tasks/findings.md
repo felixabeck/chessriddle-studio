@@ -36504,3 +36504,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** the first unplayable move ends its own line: its later moves, comments and nested variations are recorded as loss, the parent line goes on, and later failures are still recorded. Do not end a line on every `Unparsed` token (`$x`, `%` lines arrive the same way). Map `Z0` to the null move in the vendored reader. Showing null moves properly is a separate feature.
 * **Proof:** `parsePGN` of the game above has no `d5` below `2... e6`; it has one today. A mainline `e4 e5 Nf5 Nc6 Bb5` ends after e5. Controls: `(3. d5)` keeps its variation; `e4 $x e5` keeps both moves; `src/utils/tests/chess.test.ts:2480-2508` stays green.
 * **Prior art:** d-20261103-13 opens such games and guards the save. d-20261115-04 says the importer's stop rule "matches the Files view"; this fix makes that true.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### "Update games" cuts an online-only opponent off from the saved preparation
+
+* **ID:** f-20261222-41 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/state/savedPreparations.ts:34`, `:133-158`; `src/components/databases/usePreparationSettings.ts:35-71`; `src/components/databases/opponentImport.ts:209`, `:242`; `src/utils/opponentSource.ts:99-103`; `src/utils/startPreparationRun.ts:111`; `src/components/panels/practice/openSavedPreparation.ts:25`, `:77`; `src/state/playerNameLinks.ts:29-47`
+* **Defect:** a saved preparation is keyed by the database file name. Every successful update writes a new file name and deletes the old file, so the entry no longer matches.
+* **Failure scenario:** prepare against an opponent who exists only as an online download: change the period, untick lines, train. Later click "Update games". The card is back at its defaults, and New Tab > Train openings > Continue says the database is no longer there. Settings, ticks and progress are unreachable; no games or practice cards are lost.
+* **Fix direction:** let `ownerKey` use `opponentLinkIdOfFile(database)` when there is one, and let `resolveOpponent` map an opponent file name to the current database of that link. This also heals entries orphaned today. Where an old and a new entry share an owner, this schema must keep the newest; `parseUniqueEntries` keeps the first. Precedent: `lookupSourceOf` in `src/state/coachLookup.ts:78`.
+* **Proof:** save an entry under `opponentDatabaseFilename(id, "aaaaaaaa")` with the link now on another suffix: `findSavedPreparation` and `resolveOpponent` must both succeed. Controls: two ordinary names and two link ids stay separate owners; a missing link still gives `database-missing`.
+* **Prior art:** d-20261220-09 chose the file name without mentioning that opponent files are replaced; extend it. d-20261203-17 already uses the link id for the Coach.
