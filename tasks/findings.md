@@ -35972,7 +35972,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A stored path on a hanging network mount delays the window at startup without a limit
 
-* **ID:** f-20261222-06 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-06 · **Status:** handled · **Area:** app-startup · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/registry.rs:133` (`refresh_entry` per entry), `:309` (rebinding pass), called from `src-tauri/src/main.rs:2554` before the window is built; `src-tauri/src/infra/path_authority/shared.rs:81` (`with_mut`)
@@ -35980,6 +35980,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** the Library or a recent PGN is on a hard NFS mount or a stalled SMB/FUSE mount whose server is gone: no window appears until the call returns. A mount that fails cleanly is not affected. While running, one hanging check blocks every operation that must newly resolve a stored path.
 * **Fix direction:** load entries as unchecked, check them on first use, and run the rebinding pass after the window exists. Leave moving the check in `resolve` out of the lock until the delay is measured; it would need a recheck of removals and engine moves.
 * **Proof:** with `REFRESH_ENTRY_HOOK` blocking one entry, `open_for_app` returns within a bound and a local entry resolves. Fails today. The delay with a real hanging mount was not measured.
+* **Handled (2026-12-22):** Claude Code (Opus 5.6), drain session, commit 7c421126c, d-20261222-18. The stored entries are checked on their own threads, one volume per thread, and startup waits at most one second. A late result, including a rebound spelling, is adopted at the next use of the authority.
+* **Proof:** rclone mount stopped for 8 s: the start took 1.0 s, 8.0 s before; a local file resolved in 0.1 ms. Disabling any one of the eight guards turned a new test red. Full Rust suite green.
+* **Limits:** an interrupted folder move whose folders hang still delays the start. Using a hanging path still blocks other path operations, filed as "Using a stored path on a hanging network mount blocks every other stored path until the mount answers".
+* **Not reproduced:** a real NFS or SMB mount, and the window itself; the measurement covers `open_for_app`.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"a53afbcfa60f826d3b39c3ffc1bdc1b1149e774ec15975b1af0045baa659ad85","header_sha256":"9da3d6539938c748e83d2546a969b288d7b4986162a79b5619816ecc64c0239a","header_status":"handled","input_sha256":"f2c02d770bd9b03b0faf32ca59eec00ca3a60ce261b30606630878e943382213","kind":"mutation-receipt","operation":"5cecca042b34d9a6070efbc2b7327a113ae341c3ed118480e7fd74ed8c2a99e4","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-06"],"target":"f-20261222-06","v":1} -->
 
 ---
 
