@@ -7771,7 +7771,9 @@ test("Personal Coach: while an answer is read its sentence is marked and a bar a
     await page.mouse.move(0, 0);
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     await assertAccessible();
-    await expect(panel).toHaveScreenshot("coach-reading-bar.png");
+    await expect(panel).toHaveScreenshot("coach-reading-bar.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
 
     await bar.getByRole("textbox", { name: "Coach voice speed" }).click();
     await page.getByRole("option", { name: "3×", exact: true }).click();

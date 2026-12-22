@@ -29,11 +29,28 @@ export function CoachReadAloudSelect() {
   );
 }
 
+/** Why the signed voice list is missing. */
+function CatalogProblem({ error }: { error: unknown }) {
+  const { t } = useTranslation();
+  return t(
+    error instanceof CatalogVerificationError
+      ? "CoachVoice.CatalogUnverified"
+      : "CoachVoice.CatalogUnavailable",
+  );
+}
+
 /** Who reads aloud, for each language with more than one voice. */
 export function CoachVoiceSelect() {
   const { t, i18n } = useTranslation();
-  const { data: catalog } = useSWRImmutable("speech_catalog", speechCatalog);
+  const { data: catalog, error } = useSWRImmutable("speech_catalog", speechCatalog);
   const [chosen, setChosen] = useAtom(coachVoicesAtom);
+  // Plain text: the downloads below raise the alert for the same list.
+  if (error)
+    return (
+      <Text size="xs" c="dimmed">
+        <CatalogProblem error={error} />
+      </Text>
+    );
   const languages = new Set(
     (catalog ?? []).flatMap((entry) =>
       entry.kind === "voice" ? [entry.language.split("-")[0]] : [],
@@ -74,11 +91,7 @@ export function CoachVoiceDownloads() {
   if (error) {
     return (
       <Alert color="warning" role="alert">
-        {t(
-          error instanceof CatalogVerificationError
-            ? "CoachVoice.CatalogUnverified"
-            : "CoachVoice.CatalogUnavailable",
-        )}
+        <CatalogProblem error={error} />
       </Alert>
     );
   }

@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { CatalogVerificationError } from "@/utils/signedCatalog";
 
 const mocks = vi.hoisted(() => ({
   speechInstalled: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock("@/components/assistant/SpeechEntryCard", () => ({
   ),
 }));
 
-const { CoachVoiceDownloads } = await import("./CoachVoiceSettings");
+const { CoachVoiceDownloads, CoachVoiceSelect } = await import("./CoachVoiceSettings");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -42,14 +43,12 @@ afterEach(() => {
   host.remove();
 });
 
-async function render() {
+async function render(children = <CoachVoiceDownloads />) {
   await act(async () =>
     root.render(
       // A cache of its own per render: what one test loaded is not the next one's.
       <SWRConfig value={{ provider: () => new Map() }}>
-        <MantineProvider>
-          <CoachVoiceDownloads />
-        </MantineProvider>
+        <MantineProvider>{children}</MantineProvider>
       </SWRConfig>,
     ),
   );
@@ -65,6 +64,15 @@ test("a failed listing of the installed voices says so instead of loading foreve
     ),
   );
   expect(host.querySelector('[role="status"]')).toBeNull();
+});
+
+test.each([
+  ["loaded", new Error("offline"), "CoachVoice.CatalogUnavailable"],
+  ["verified", new CatalogVerificationError("signature"), "CoachVoice.CatalogUnverified"],
+])("the voice row says so when the list of voices cannot be %s", async (_, error, text) => {
+  mocks.speechCatalog.mockRejectedValue(error);
+  await render(<CoachVoiceSelect />);
+  await vi.waitFor(() => expect(host.querySelector("p")?.textContent).toBe(text));
 });
 
 test("lists this system's helper, then the recognizer, then the voices", async () => {
