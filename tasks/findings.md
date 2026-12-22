@@ -35985,3 +35985,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** with 150 large PGN files, returning to the Studio window (at most every 5 s), creating, renaming or moving a file reads all PGN bytes again. The old list stays visible meanwhile, but the first load and the dialogs wait. Many small files stay cheap.
 * **Fix direction:** a separate count cache keyed by `CacheKey`, bounded by `MAX_DIRECTORY_LISTING_ENTRIES`, cleared by the same invalidation; the listing no longer writes to the range cache.
 * **Proof:** list 129 small PGNs twice and count scans in the second pass: 129 today, 0 after. The ranges of an open file survive a listing. First measure two consecutive listings of about 500 MB; the felt delay is not proven.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A crash while a version is saved leaves the partial copy on disk for good, not counted and not shown
+
+* **ID:** f-20261222-09 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/version_history/store.rs` (`capture`, `sweep_staging`, `evict_over_budget`, `summaries`)
+* **Defect:** `capture` removes `.tmp-<id>` files only on an error return. The startup sweep covers only `.restore-*` in the store root, and the budget and the displayed space count indexed versions only.
+* **Failure scenario:** history is on for a 4 GB database; Studio is killed or power fails during the hourly copy: up to 4 GB stay in the application data folder, each repeat adds another file, and only "Delete all versions" removes them. A normal quit cleans up. Rare, and not observed so far.
+* **Fix direction:** in `VersionStore::open`, remove `.tmp-*` leaves in every bucket, including SQLite side files, and unindexed payload and practice leaves only where the index was read successfully.
+* **Proof:** a bucket with one real version, a `.tmp-<id>.db3`, a `.tmp-<id>-practice/` and an unindexed payload: after reopening only the indexed version remains. With a damaged index only `.tmp-*` goes.
+* **Related:** f-20261004-12 fixed the same class for engine images.
