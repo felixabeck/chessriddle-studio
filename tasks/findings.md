@@ -36763,3 +36763,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** fill the three columns like the others. Empty site markers count as absent. Take the start time only from the copy that supplies the date or has the same date.
 * **Proof:** extend `stage_one_merges_copies_with_initials_and_fills_the_survivor` with the three fields on the full copy. Control: the survivor's own values are not overwritten.
 * **Prior art:** d-20261218-04 copied the website's merge, whose games have no such fields; the omission was inherited, not chosen.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### The import dialog gives the next database the name and description of the previous file
+
+* **ID:** f-20261222-57 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/databases/AddDatabase.tsx` (`chooseFile`, submit handler); `src/components/databases/DatabaseLibraryDialogs.tsx:19-27`
+* **Defect:** the form stays mounted with the Library, the title is only filled when empty, and submitting does not reset it.
+* **Failure scenario:** import `Kasparov.pgn`, reopen the dialog, pick `Carlsen.pgn`, Convert: the database is called "Kasparov". The same after picking a wrong file first. Common when importing several files in a row; the name can be edited afterwards.
+* **Fix direction:** remember the suggested title and replace it on a pick when the field is empty or still holds that suggestion. Reset the form after a successful conversion unless it was refilled meanwhile; keep it after a failure.
+* **Proof:** pick `First.pgn`, then `Second.pgn`: "Second" wanted, "First" today. Pick, submit, reopen: empty form. Control: a typed title survives a pick.
