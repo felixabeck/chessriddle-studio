@@ -36769,7 +36769,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Merging two copies of a game loses the site, start time and annotator that only the deleted copy had
 
-* **ID:** f-20261222-56 · **Status:** open · **Area:** db-search · **Root:** same-game-lacks-link-site-time · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-56 · **Status:** handled · **Area:** db-search · **Root:** same-game-lacks-link-site-time · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/same_game/pass.rs:236`, `:1204-1275`; `src-tauri/src/db/deletion.rs:495-511`; `src-tauri/src/db/event_summaries.rs:15-21`
@@ -36779,6 +36779,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** fill the three columns like the others. Empty site markers count as absent. Take the start time only from the copy that supplies the date or has the same date.
 * **Proof:** extend `stage_one_merges_copies_with_initials_and_fills_the_survivor` with the three fields on the full copy. Control: the survivor's own values are not overwritten.
 * **Prior art:** d-20261218-04 copied the website's merge, whose games have no such fields; the omission was inherited, not chosen.
+* **Handled:** 2026-12-22, commit 6afa52e9e, decision d-20261222-04. The survivor takes the site and the annotator like its other fields, and a start time only from a copy with the stored date. Its own values stay. The fill test with the three fields is red without the change, and two control tests cover the survivor's own values and another day's time.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4a979dba0f500f2d1391ccb0ffa0769bd60b3435f54fee38d6a72243ad1a9671","header_sha256":"41f5efd3fdc4a40d6b84d93c3efb0913f0b4a8b26f32958611deb72b5094ba94","header_status":"handled","input_sha256":"b5111b10e74ce81c4fe0b9d83a81ae0c358b255ae05c4574710718c5b80b3394","kind":"mutation-receipt","operation":"40d59870df3bdff1070e716b7f1515b87279cb808569d8d3e26a70d3d334eebb","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-56"],"target":"f-20261222-56","v":1} -->
 
 ---
 
