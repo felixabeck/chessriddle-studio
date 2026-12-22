@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: 160622eaed322e4ae570405198a2134cce4819c782dd3f071fe2146e79049bcf
+# agent-kit-sha256: c649d559b19368acad85dc05277facd018bd97034829801856d135205e25ef19
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -614,16 +614,6 @@ SESSION_RE = re.compile(
     rf"^[ \t]*{_BULLET}[ \t]+\*\*Session:\*\*[ \t]*(?P<sid>\S.*)",
     re.MULTILINE,
 )
-# The gate that decides whether the question is Felix's at all: what does a user
-# of the app see, get, pay or get promised differently depending on the answer?
-# A technical question never parks, however consequential — the session holding
-# the investigation is the one positioned to apply the optimal-long-term rule.
-#
-# This is enforced rather than merely written down because the failure mode is
-# not a badly written park, it is a *well* written one. `f-20260824-21` parked a
-# choice between npx, a devDependency and a hand-written allowlist behind a
-# complete, well-argued brief; Felix: "This is purely technical stuff. I don't
-# understand what you're talking about. I just enter your recommendations."
 # `Entry: build` was 691 of 1137 filed findings on 2026-09-09, 60 % of the queue,
 # because the contract's "when uncertain, write `build`" costs nothing to assert
 # and needs evidence to undo. The counter-pressure is the same shape as the
@@ -668,6 +658,17 @@ FAILURE_SCENARIO_RE = re.compile(
     rf"^[ \t]*{_BULLET}[ \t]+\*\*Failure scenario:\*\*[ \t]*(?P<scenario>\S[^\n]*)$",
     re.MULTILINE,
 )
+# The gate that decides whether the question is Felix's at all: what does a user
+# of the app see, get, pay or get promised differently depending on the answer?
+# A technical question never parks, however consequential — the session holding
+# the investigation is the one positioned to apply the optimal-long-term rule.
+#
+# This is enforced rather than merely written down because the failure mode is
+# not a badly written park, it is a *well* written one. `f-20260824-21` parked a
+# choice between npx, a devDependency and a hand-written allowlist behind a
+# complete, well-argued brief; Felix: "This is purely technical stuff. I don't
+# understand what you're talking about. I just enter your recommendations."
+#
 # Brief quality is not what makes a question his, so no amount of prose in the
 # contract catches this — only a bullet the parking session has to write and
 # cannot write honestly for a technical question.
@@ -711,9 +712,9 @@ VACUOUS_IMPACT_RE = re.compile(
 # Slugs naming the waits that depend on a human (any project owner, never one
 # person by name). Answerable blockers carry a question; other `human-*` values
 # name preconditions a human must clear. The `felix-*` spellings are the legacy
-# form: still read, never newly written. Remove LEGACY_* once no OPEN finding in
-# agent-kit or any `[consumers]` ledger carries a `felix-*` blocker and no
-# `[writer-tests.*]` fixture uses one.
+# form: still read and still accepted on write, though new entries use `human-*`.
+# Remove LEGACY_* once no OPEN finding in agent-kit or any `[consumers]` ledger
+# carries a `felix-*` blocker and no `[writer-tests.*]` fixture uses one.
 HUMAN_DECISION = "human-decision"
 LEGACY_FELIX_DECISION = "felix-decision"
 ANSWERABLE_BLOCKERS = frozenset({HUMAN_DECISION, LEGACY_FELIX_DECISION})
@@ -784,7 +785,7 @@ def classify_blocker(blocked: str) -> str:
 # `frontend/web/src/app/(dashboard)/puzzle/page.tsx` matched NOTHING at all -- the
 # scan stopped dead at the `(` and no shorter match could reach the closing
 # backtick. Every route-group path in the ledger was invisible to the duplicate
-# check and to decision matching, which is most of this repo's frontend surface.
+# check and to decision matching, which is most of ChessRiddle's frontend surface.
 PATH_RE = re.compile(r"`([A-Za-z0-9_./()\[\]-]*[A-Za-z0-9_)\]-])(?::[\d\-]+)?`")
 FENCED_LINE_NUMBER_RE = re.compile(r":\d+(?:-\d+)?$")
 FENCED_URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
@@ -1250,7 +1251,7 @@ def _receipt_effect_issues(
 # deliberately loose -- it feeds a duplicate check where a spurious candidate costs
 # one line of output -- so it also yields `React.memo` and `test.fixme`. That is
 # harmless between findings and NOT harmless when matching decisions to a cluster:
-# `React.memo` appears in most frontend prose in this repo, so an unfiltered overlap
+# `React.memo` appears in most of ChessRiddle's frontend prose, so an unfiltered overlap
 # would surface half the decision ledger and the mechanism would be ignored as noise.
 # Rust's `.rs` suffix counts only under the impact-queue contract (level ≥ 2).
 SOURCE_SUFFIXES = frozenset(
@@ -3210,20 +3211,6 @@ def _body_line_kind(line: str, fence_state: FenceState) -> bool | None:
     return None
 
 
-def _entry_body(
-    lines: list[str], fence_states: list[FenceState], start: int, end: int
-) -> tuple[list[str], list[bool]]:
-    """Collect parser-normalized body lines from one already-located entry span."""
-    body: list[str] = []
-    body_fenced: list[bool] = []
-    for index in range(start, end):
-        fenced = _body_line_kind(lines[index], fence_states[index])
-        if fenced is not None:
-            body.append(lines[index])
-            body_fenced.append(fenced)
-    return body, body_fenced
-
-
 def parse(
     path: Path = LEDGER, *, text: str | None = None
 ) -> tuple[list[Finding], list[str], frozenset[str]]:
@@ -3700,10 +3687,6 @@ def _effective_queue_cluster_keys(
     return keys
 
 
-def cluster_members(findings: list[Finding], key: tuple[str, str]) -> list[Finding]:
-    return _ranked_clusters(findings)[2].get(key, [])
-
-
 def _ranked_clusters(
     findings: list[Finding],
     *,
@@ -3894,16 +3877,6 @@ def _impact_cells(
     return ImpactCells(
         clusters, pickable, grouped, key_by_id, entries, escalations, waiting_builds
     )
-
-
-def rank(
-    findings: list[Finding], *, tooling_areas: Collection[str] = ()
-) -> list[tuple[tuple[str, str], list[Finding]]]:
-    """Rank pickable cells by the declared contract, deriving legacy classes at query time."""
-    clusters, _pickable, _grouped, _key_by_id = _ranked_clusters(
-        findings, tooling_areas=tooling_areas
-    )
-    return clusters
 
 
 def _warn_problems(issues: list[str], command: str) -> None:
@@ -4304,6 +4277,7 @@ def _citation_resolution(
     ledger_path: Path,
     decisions_path: Path,
     *,
+    findings: list[Finding] | None = None,
     ledger_text: str | None = None,
     ledger_metadata: list[LedgerMeta] | None = None,
     decision_text: str | None = None,
@@ -4373,7 +4347,9 @@ def _citation_resolution(
         else:
             contexts[key] = meta
     local_decisions = {decision.id for decision in load_decisions(decisions_path)}
-    local_findings = {finding.id for finding in parse(ledger_path)[0]}
+    if findings is None:
+        findings = parse(ledger_path)[0]
+    local_findings = {finding.id for finding in findings}
     resolved: dict[str, set[str]] = {}
     used_contexts: set[tuple[object, ...]] = set()
     for occurrence in finding_occurrences + decision_occurrences:
@@ -4459,6 +4435,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     _resolved_citations, citation_issues = _citation_resolution(
         args.ledger,
         args.decisions,
+        findings=findings,
         ledger_text=ledger_text,
         ledger_metadata=ledger_metadata,
         decision_text=decision_text,
@@ -4499,13 +4476,13 @@ def _summary_waiting_row(finding: Finding) -> str:
 
 
 def _answered_summary(
-    buckets: SummaryBuckets,
+    buckets: SummaryBuckets, spool: Path
 ) -> tuple[SummaryBuckets, list[dict[str, str]]]:
-    """Read the bound publication spool without locking or applying answers."""
+    """Read one answers spool and its claim without locking or applying answers."""
     if not _answered_spool_enabled():
         return buckets, []
-    claim = ANSWERS.with_name(ANSWERS.name + ".claim")
-    directories = [ANSWERS]
+    claim = spool.with_name(spool.name + ".claim")
+    directories = [spool]
     try:
         if stat.S_ISDIR(claim.stat().st_mode):
             intent_path = _claim_intent_path(claim)
@@ -4698,7 +4675,11 @@ def cmd_summary(args: argparse.Namespace) -> int:
         findings, exclude_tooling=getattr(args, "exclude_tooling", False),
         tooling_areas=load_tooling_areas_from_text(text),
     )
-    buckets, answered = _answered_summary(buckets)
+    # The inbox names the checkout whose spools apply: `kit findings` pairs a
+    # scratch copy of the upstream ledger with the checkout's own inbox.
+    buckets, answered = _answered_summary(
+        buckets, args.inbox.with_name(ANSWERS.name)
+    )
     pending, inbox_complete, _sources = _count_pending_inbox(args.inbox)
     counts_line = _summary_counts_line(buckets)
     if getattr(args, "exclude_tooling", False):
@@ -5651,12 +5632,16 @@ def cmd_related(args: argparse.Namespace) -> int:
     _warn_problems(validate(findings, problems, vocabulary), "related")
     _warn_pending_inbox(args.inbox)
     wanted = set(args.file or [])
+    wanted_files = source_file_keys(wanted)
     hits: list[tuple[str, Finding]] = []
     for f in findings:
         if args.area and f.area == args.area:
             hits.append(("same area", f))
             continue
-        shared = f.paths() & wanted
+        paths = f.paths()
+        shared = paths & wanted or shared_source_files(
+            source_file_keys(paths), wanted_files
+        )
         if shared:
             hits.append((f"shares {sorted(shared)[0]}", f))
     if not hits:
@@ -9120,35 +9105,52 @@ def _head_ledger_snapshot(
             yield HeadSnapshot(None, False, "findings ledger is not in HEAD", tasks)
             return
 
-        stderr = io.StringIO()
-        stdout = io.StringIO()
-        try:
-            with redirect_stdout(stdout), redirect_stderr(stderr):
-                valid = (
-                    cmd_check(
-                        argparse.Namespace(
-                            ledger=tasks / "findings.md",
-                            decisions=tasks / "decisions.md",
-                        )
-                    )
-                    == 0
-                )
-        except LedgerReadRefused:
-            raise
-        except (LedgerError, OSError, UnicodeError, ValueError) as exc:
-            valid = False
-            detail = str(exc)
-        else:
-            detail = stderr.getvalue().strip().replace("\n", "; ")
-        if valid:
-            detail = ""
-        elif not detail:
-            detail = "HEAD ledger validation failed"
+        valid, detail = _validate_ledger_paths(
+            tasks / "findings.md", tasks / "decisions.md"
+        )
         yield HeadSnapshot(findings_text, valid, detail, tasks)
 
 
+# Digests of ledger pairs `cmd_check` found clean in this process.
+_CLEAN_LEDGER_PAIRS: set[tuple[str, str | None]] = set()
+
+
+def _ledger_pair_key(findings: Path, decisions: Path) -> tuple[str, str | None] | None:
+    """Digest the texts a pair's verdict depends on, or None when it needs a full check.
+
+    A Controller export also depends on the manifest beside its ledger. An
+    unreadable or refused ledger is left to `cmd_check`, which reports it.
+    """
+    try:
+        text = _read_ledger_text(findings)
+        if is_controller_export(text):
+            return None
+        decision_text = (
+            _read_ledger_text(decisions) if _ledger_path_exists(decisions) else None
+        )
+    except (LedgerError, OSError, UnicodeError):
+        return None
+    return (
+        hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        None
+        if decision_text is None
+        else hashlib.sha256(decision_text.encode("utf-8")).hexdigest(),
+    )
+
+
 def _validate_ledger_paths(findings: Path, decisions: Path) -> tuple[bool, str]:
-    """Validate the working findings/decisions pair through the normal checker."""
+    """Validate a findings/decisions pair through the normal checker.
+
+    One filing validates the same content several times: HEAD against the working
+    pair, then the merged candidate against the written and the committed ledger.
+    A clean pair is not checked again. Its build ledger is no part of the key and
+    is read every time, so a problem there falls through to the full report.
+    """
+    key = _ledger_pair_key(findings, decisions)
+    if key in _CLEAN_LEDGER_PAIRS and not validate_plan_adopted_column(
+        findings.parent / "build-ledger.md"
+    ):
+        return True, ""
     stdout = io.StringIO()
     stderr = io.StringIO()
     try:
@@ -9161,6 +9163,9 @@ def _validate_ledger_paths(findings: Path, decisions: Path) -> tuple[bool, str]:
     except (LedgerError, OSError, UnicodeError, ValueError) as exc:
         return False, str(exc)
     if result == 0:
+        # Unchanged since the key was read, so the verdict belongs to that content.
+        if key is not None and key == _ledger_pair_key(findings, decisions):
+            _CLEAN_LEDGER_PAIRS.add(key)
         return True, ""
     detail = stderr.getvalue().strip().replace("\n", "; ")
     return False, detail or "ledger validation failed"
@@ -10601,9 +10606,10 @@ def _merge_inbox_publish_locked(
 
     **Each entry is published under a receipt and claimed before it is read.** A
     writer records a receipt naming its intended file, completes a ``.md.part``,
-    then hard-links the part to that name with ``os.link``; the merger claims only
-    files whose
-    receipt says ``published``, one by one. The rename this once used is NOT the
+    then hard-links the part to that name with ``os.link``. The merger claims every
+    ``.md`` name in the inbox without consulting its receipt, because that name
+    only ever appears on a complete file, and first adopts the parts an
+    interrupted writer left. The rename this once used is NOT the
     publication mechanism and has not been since the receipt protocol landed —
     the part's own name is removed only after the receipt is promoted. Reading a
     shared file and truncating afterwards — the obvious implementation, and the
@@ -12247,7 +12253,7 @@ def cmd_decisions(args: argparse.Namespace) -> int:
             f"{parse_detail}. Run `findings.py check`."
         )
     buckets = summary_buckets(findings)
-    buckets, answered = _answered_summary(buckets)
+    buckets, answered = _answered_summary(buckets, args.answers)
     waiting = list(buckets.product)
     preconditions = list(buckets.preconditions)
     if args.ids:
@@ -13331,19 +13337,24 @@ def _answer_target_finding(ledger: Path, identifier: str) -> Finding:
     return target
 
 
+def _single_line(text: str) -> str:
+    """Fold line breaks to spaces: an answer is one bullet, and a raw line break ends it."""
+    return " ".join(line.strip() for line in text.splitlines() if line.strip())
+
+
 def _cmd_answer(args: argparse.Namespace) -> int:
     """Publish one authenticated answer without touching either ledger."""
     target = _answer_target_finding(args.ledger, args.id)
     blocker_class = classify_blocker(target.blocked)
-    actor = str(getattr(args, "actor", "")).strip()
-    reason = str(getattr(args, "reason", "")).strip()
+    actor = _single_line(str(getattr(args, "actor", "")))
+    reason = _single_line(str(getattr(args, "reason", "")))
     decision = getattr(args, "decision", None)
     if not actor:
         raise LedgerError("--actor is required")
     if blocker_class == BLOCKER_ANSWERABLE:
         if not isinstance(decision, str) or not decision.strip():
             raise LedgerError("human-decision answers require --decision")
-        choice = decision.strip()
+        choice = _single_line(decision)
     else:
         raise LedgerError(
             f"finding {target.id} is not answerable (blocker={target.blocked})"
@@ -15595,7 +15606,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument(
         "--body",
         action="store_true",
-        help="include unfenced body text and verified body digest in JSON",
+        help="include unfenced body text in JSON",
     )
     p_list.add_argument(
         "--strict",
@@ -15702,7 +15713,7 @@ def build_parser() -> argparse.ArgumentParser:
         "decisions", help="print human-facing blockers waiting on a human"
     )
     p_dec.add_argument("ids", nargs="*", help="only these findings (default: all)")
-    p_dec.set_defaults(func=cmd_decisions)
+    p_dec.set_defaults(func=cmd_decisions, answers=None)
 
     p_answers = sub.add_parser(
         "apply-answers", help="fold answered decisions in and unblock them"
@@ -15808,7 +15819,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args.ledger = _canonical_ledger_path(args.ledger)
         if args.decisions is None:
-            # An explicit ledger pairs decisions, the default inbox and the drain
+            # An explicit ledger pairs decisions, the default spools and the drain
             # lock with the checkout holding its canonical file, matching every
             # ledger lock and write target since f-20260915-09. A symlinked
             # tasks/findings.md belongs to the checkout holding the real file.
@@ -15824,14 +15835,11 @@ def main(argv: list[str] | None = None) -> int:
         print(refusal, file=sys.stderr)
         return 3
     args._explicit_inbox = getattr(args, "inbox", None) is not None
+    paired_spools = args._explicit_ledger and _impact_queue_enabled()
     if getattr(args, "inbox", None) is None and hasattr(args, "inbox"):
-        args.inbox = (
-            args.ledger.parent / INBOX.name
-            if args._explicit_ledger and _impact_queue_enabled()
-            else INBOX
-        )
+        args.inbox = args.ledger.parent / INBOX.name if paired_spools else INBOX
     if getattr(args, "answers", None) is None and hasattr(args, "answers"):
-        args.answers = ANSWERS
+        args.answers = args.ledger.parent / ANSWERS.name if paired_spools else ANSWERS
     if args.command == "file" and bool(getattr(args, "status", False)):
         try:
             return cmd_file_status(args)
