@@ -37167,3 +37167,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** seed the fixture in one transaction through the PGN importer, as `same_game_pass_tests.rs` does. The game count stays above the export batch size of 500.
 * **Proof:** the renumber tests pass, and `rust-windows-test` of the repair push is green.
 * **Repair owner:** df60f2d5-0e02-420d-a62a-0a9d3796ca85 on tuxedo-atlas, 2026-12-22T12:39:29Z
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A busy icon action can leave its tooltip open after the pointer has left
+
+* **ID:** f-20261222-78 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code, session 6893b18f, 2026-12-22, from the red Test job e2e (3/3) of run 51075931674 (head 4f807c76a; the job was green on c523cfe1d and 270fc0db7).
+* **CI run:** 51075931674
+* **Repair owner:** 6893b18f-1c9e-43b2-9d83-66990e1405d9 on tuxedo-atlas, 2026-12-22T14:31:05Z
+* **Where:** `src/components/common/IconAction.tsx` (the `Tooltip` whose child is `<span>{action}</span>` while unavailable and `action` otherwise); seen by `e2e/coach-page.spec.ts:5421` ("Coach Notebook principle card keeps its box and contents in place when focus is toggled").
+* **Failure scenario:** A click on "Put in focus" makes the action busy and then ready again. The pointer leaves in that moment. "Put in focus" stays open over the card until the action is hovered again: CI's screenshot still shows it after the 8 s screenshot timeout.
+* **Defect:** Becoming busy or ready replaces the element the tooltip listens on. A pointer that leaves before the browser has registered it on the new element sends no leave event there, and the tooltip keeps its open state.
+* **Fix:** Reset the tooltip when its element is replaced (a key on `Tooltip` that follows `unavailable`).
+* **Proof:** a unit test that hovers an `IconAction`, makes it busy without a leave event and finds no tooltip; the Coach test repeated in the container.
