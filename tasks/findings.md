@@ -36921,3 +36921,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** store the accounts of the download with the database in the link, resolve the player by those, and say that a change applies with "Update games" when they differ. The field must be optional: the schema is strict, and old links count as unchanged. No automatic download.
 * **Proof:** file for [alice, alice_x]: remove alice, the lookup stays found; remove alice_x, the notice appears. Controls: an unchanged list shows no notice; an old link resolves as today.
 * **Prior art:** extends d-20261122-22.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### "Delete duplicates" on a linked PGN file takes minutes because every game is its own disk write
+
+* **ID:** f-20261222-67 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/linked_collections.rs:3545-3553`, `:3598-3607`; `src-tauri/src/pgn.rs:2714`
+* **Defect:** the seen games are kept in a temporary SQLite file with one synced transaction per game, while holding a slot for short work.
+* **Failure scenario:** Library, a linked PGN with 10,000 games, Clean up > Delete duplicates: about 3 minutes, extrapolated from 18.4 ms per row in a Python SQLite probe on this machine, against 0.004 ms in one transaction. Not noticeable where `/tmp` is in memory.
+* **Fix direction:** a `HashSet` of the 32-byte digests and no scratch database at all; Delete and Replace player create it too without using it.
+* **Proof:** the first copy stays byte-identical and the function opens no SQLite connection. Control: `linked_bulk_edits_preserve_custom_data_and_stale_duplicate_occurrences` stays green.
