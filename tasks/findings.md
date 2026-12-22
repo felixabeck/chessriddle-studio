@@ -36984,3 +36984,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Benefit:** a change to the lock order of the code that rewrites users' PGN files is made once instead of six times.
 * **Fix direction:** one shared start of a locked write inside `pgn.rs`: capture binding, practice lock, edit lock, validate, practice recovery, scan, revision check, with an optional rebind, returning both guards. `with_pgn_overwrite_versioned` stays separate, and `mutate_game_core` keeps its own expectation check. Practice recovery before a refusal is intended (`:2432`). Do not cut `pgn/tags.rs` or `pgn/boundary.rs`: that was examined, saves little reading and moves five scan names, the mutation package and the coverage area.
 * **Proof:** existing tests pass; a write or delete whose binding changed while waiting for the lock is refused with no version taken. Control: an unchanged binding still writes and takes a version.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Three quarters of `repository.rs` and most of `pgn.rs` are inline tests that bury production code in searches
+
+* **ID:** f-20261222-71 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/repository.rs` (six test modules from `:3705`, 74 % of 523 KB; test hooks `:3174-3509`, `:107-150`); `src-tauri/src/pgn.rs` (tests from `:5237`, 311 of 496 KB)
+* **Benefit:** text searches in the two files return production code. The production parts do not get shorter; the gain is search noise only and was not measured.
+* **Fix direction:** a token-identical move into `db/repository/` and `pgn/tests.rs`, declared out of line, plus the repository test hooks into a `cfg(test)` child module. Must follow: `include_str!("repository.rs")` at `repository.rs:9239`; `include_str!` at `pgn.rs:11105`; the marker scan at `infra/platform_support/tests.rs:3561`, which goes silently empty when the pgn tests move; and `pgn/**` in the rule, push-skill and lens globs. Do not split the production part of either file, that was examined and does not pay.
+* **Proof:** same test names and counts, no changed production line, coverage report unchanged; plant one marker in the new pgn test file and `Pool::builder` in `identity_from_probe`, both scans must go red.
+* **Prior art:** same kind as f-20261222-32; use one method. f-20261111-83 did this for `path_authority`.
