@@ -36874,3 +36874,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** `delete_db_game` takes the expected stamp and compares it inside the write transaction. On `StaleGame` nothing is deleted, the lists reload and the user is told. Regenerate the bindings.
 * **Proof:** read a game, replace the row at that ID, delete with the old stamp: `StaleGame` and the row is still there. Control: the current stamp deletes.
 * **Prior art:** f-20260924-05 fixed the same for PGN files, f-20261101-15 for saves.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Selecting a tournament loads all of its games with moves, even behind a hidden tab
+
+* **ID:** f-20261222-64 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/db.ts:899-912`; `src/components/databases/TournamentCard.tsx:94-143`, `:163-188`, `:389`; `src-tauri/src/db/queries.rs:1653`, `:1812`, `:2013-2060`, `:2400-2470`; `src/components/databases/DatabaseView.tsx:268-276`
+* **Defect:** the card fetches every game in one answer although its table shows 25. Pools like "rated blitz game" are one tournament. The Tournaments panel stays mounted, so a stored selection loads in the background too, and every edit loads everything again.
+* **Failure scenario:** own online database with 20,000 games, Tournaments, click the pool row: an estimated 20 to 60 MB in one answer (not measured). Ordinary tournaments are fine.
+* **Fix direction:** page the games table natively. Give the cross table a read without moves, only while it is shown, and run neither while the Tournaments tab is hidden. Keep blank rounds last (d-20261127-25) and the reselect after a delete, which works on the full order.
+* **Proof:** selecting a tournament asks for one page; no read while the tab is hidden; the cross-table read carries no moves. Control: the cross table still covers every game and opens one.
+* **Prior art:** f-20261010-03 changed only the visible page, f-20261215-09 only a player's list.
