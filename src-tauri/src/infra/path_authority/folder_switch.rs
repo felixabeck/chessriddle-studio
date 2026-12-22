@@ -1902,6 +1902,19 @@ impl PathAuthority {
                 .active_root_id_for_kind(kind)
                 .and_then(|id| self.persistent.get(&id.id))
                 .is_some_and(|entry| entry.stored.identity == journal.target_root_identity);
+            let active_is_source = self
+                .active_root_id_for_kind(kind)
+                .and_then(|id| self.persistent.get(&id.id))
+                .is_some_and(|entry| entry.stored.identity == journal.source_root_identity);
+            if !active_is_target && !active_is_source && self.active_root_may_be_lost(kind) {
+                // A committed switch would look uncommitted, and its rollback would move the
+                // user's files out of the folder they chose. An active source proves it was not.
+                log::error!(
+                    "folder switch journal for {kind:?} left unresolved: the active folder is unknown"
+                );
+                self.unresolved_journals.insert(kind);
+                continue;
+            }
 
             let outcome: Result<(), Error> = (|| {
                 let source_path = journal.source_root_path.to_path()?;

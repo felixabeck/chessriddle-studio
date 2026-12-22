@@ -74,43 +74,41 @@ pub(super) fn encode_uses(uses: &CatalogUses) -> Vec<CatalogUse> {
         .collect()
 }
 
-pub(super) fn decode_uses(records: Vec<CatalogUse>) -> Result<CatalogUses, Error> {
-    if records.len() > MAX_AUTHORITY_IDS
-        || records
-            .iter()
-            .try_fold(records.len(), |count, record| {
-                count.checked_add(record.sessions.len())
-            })
-            .is_none_or(|count| count > MAX_AUTHORITY_IDS)
-        || serde_json::to_vec(&records)
-            .map_err(|error| Error::InvalidInput(error.to_string()))?
-            .len()
-            > MAX_REGISTRY_BYTES
-    {
-        return Err(Error::ResourceLimit(
-            "catalog use evidence limit reached".into(),
-        ));
-    }
-    let mut uses = CatalogUses::new();
-    for record in records {
+/// Admits stored uses one at a time within the limits that bound the whole collection.
+#[derive(Default)]
+pub(super) struct UseAdmission {
+    uses: CatalogUses,
+    units: usize,
+    bytes: usize,
+}
+
+impl UseAdmission {
+    pub(super) fn admit(&mut self, record: CatalogUse) -> Result<(), Error> {
+        let units = self.units + 1 + record.sessions.len();
+        let bytes = self.bytes
+            + serde_json::to_vec(&record)
+                .map_err(|error| Error::InvalidInput(error.to_string()))?
+                .len();
+        if units > MAX_AUTHORITY_IDS || bytes > MAX_REGISTRY_BYTES {
+            return Err(Error::ResourceLimit(
+                "catalog use evidence limit reached".into(),
+            ));
+        }
         let path = record.path.to_path()?;
-        validate_use(
-            &path,
-            record.identity.a,
-            record.identity.b,
-            &record.sessions,
-        )?;
-        if uses
-            .insert(
-                (path, record.identity.a, record.identity.b),
-                record.sessions,
-            )
-            .is_some()
-        {
+        let Identity { a, b } = record.identity;
+        validate_use(&path, a, b, &record.sessions)?;
+        if self.uses.contains_key(&(path.clone(), a, b)) {
             return Err(Error::InvalidInput("duplicate catalog use binding".into()));
         }
+        self.uses.insert((path, a, b), record.sessions);
+        self.units = units;
+        self.bytes = bytes;
+        Ok(())
     }
-    Ok(uses)
+
+    pub(super) fn into_uses(self) -> CatalogUses {
+        self.uses
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,57 +240,67 @@ pub(super) fn validate_records(records: &BTreeMap<String, CatalogInstall>) -> Re
     }
     let mut targets = BTreeSet::new();
     for (id, record) in records {
-        if Uuid::parse_str(id).is_err()
-            || (record.preserved && !record.cleaning)
-            || (record.cleaning && record.publication == Some(Publication::Pending))
-            || record.inventory.len() > MAX_INVENTORY_ENTRIES
-            || record.users.len() > MAX_AUTHORITY_IDS
-            || record
-                .users
-                .iter()
-                .any(|user| Uuid::parse_str(user).is_err())
+        validate_record(id, record, &mut targets)?;
+    }
+    Ok(())
+}
+
+/// `targets` holds the destinations of the records validated before this one.
+pub(super) fn validate_record(
+    id: &str,
+    record: &CatalogInstall,
+    targets: &mut BTreeSet<(PathBuf, u64, u64)>,
+) -> Result<(), Error> {
+    if Uuid::parse_str(id).is_err()
+        || (record.preserved && !record.cleaning)
+        || (record.cleaning && record.publication == Some(Publication::Pending))
+        || record.inventory.len() > MAX_INVENTORY_ENTRIES
+        || record.users.len() > MAX_AUTHORITY_IDS
+        || record
+            .users
+            .iter()
+            .any(|user| Uuid::parse_str(user).is_err())
+    {
+        return Err(invalid_record());
+    }
+    validate_persisted_shape(&record.root)?;
+    let root = record.root.path.to_path()?;
+    if !root.is_absolute()
+        || record.root.purpose != Some(EntryPurpose::EngineRoot)
+        || !record.root.target_is_dir
+    {
+        return Err(invalid_record());
+    }
+    let leaf = relative_path(&record.destination)?;
+    if leaf.components().count() != 1
+        || !targets.insert((
+            root.join(&leaf),
+            record.root.identity.a,
+            record.root.identity.b,
+        ))
+    {
+        return Err(invalid_record());
+    }
+    let mut paths = BTreeMap::new();
+    for entry in &record.inventory {
+        let path = relative_path(&entry.relative)?;
+        if entry.directory != entry.sha256.is_none()
+            || entry.sha256.as_ref().is_some_and(|digest| {
+                digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            || path.components().count() >= MAX_REMOVE_TREE_DEPTH
+            || paths.insert(path, entry.directory).is_some()
         {
             return Err(invalid_record());
         }
-        validate_persisted_shape(&record.root)?;
-        let root = record.root.path.to_path()?;
-        if !root.is_absolute()
-            || record.root.purpose != Some(EntryPurpose::EngineRoot)
-            || !record.root.target_is_dir
+    }
+    for path in paths.keys() {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
         {
-            return Err(invalid_record());
-        }
-        let leaf = relative_path(&record.destination)?;
-        if leaf.components().count() != 1
-            || !targets.insert((
-                root.join(&leaf),
-                record.root.identity.a,
-                record.root.identity.b,
-            ))
-        {
-            return Err(invalid_record());
-        }
-        let mut paths = BTreeMap::new();
-        for entry in &record.inventory {
-            let path = relative_path(&entry.relative)?;
-            if entry.directory != entry.sha256.is_none()
-                || entry.sha256.as_ref().is_some_and(|digest| {
-                    digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-                })
-                || path.components().count() >= MAX_REMOVE_TREE_DEPTH
-                || paths.insert(path, entry.directory).is_some()
-            {
+            if paths.get(parent) != Some(&true) {
                 return Err(invalid_record());
-            }
-        }
-        for path in paths.keys() {
-            if let Some(parent) = path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-            {
-                if paths.get(parent) != Some(&true) {
-                    return Err(invalid_record());
-                }
             }
         }
     }
@@ -1372,6 +1380,10 @@ impl PathAuthority {
         {
             return Ok(());
         }
+        if self.registry_is_incomplete() {
+            log::warn!("catalog install collection skipped: the path registry is incomplete");
+            return Ok(());
+        }
         if self.registry_durability_pending {
             self.retry_registry_durability()?;
         }
@@ -1507,6 +1519,14 @@ mod tests {
         install_test_atomic_file_injector, set_test_atomic_dir_injector, AtomicDirFaultPoint,
         AtomicDirInjector, AtomicFileFaultPoint, AtomicWriterInjector, ParentSyncFault,
     };
+
+    fn decode_uses(records: Vec<CatalogUse>) -> Result<CatalogUses, Error> {
+        let mut uses = UseAdmission::default();
+        for record in records {
+            uses.admit(record)?;
+        }
+        Ok(uses.into_uses())
+    }
 
     struct Fixture {
         temp: tempfile::TempDir,
@@ -3558,8 +3578,14 @@ mod tests {
                 record["publication"] = invalid.clone();
             }
             fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+            let reopened = PathAuthority::open(path.clone(), vec![]).unwrap();
             assert!(
-                PathAuthority::open(path.clone(), vec![]).is_err(),
+                reopened.catalog_installs.is_empty(),
+                "malformed publication {invalid}"
+            );
+            assert_eq!(
+                serde_json::to_value(&reopened.unread.catalog_installs).unwrap(),
+                value["catalog_installs"],
                 "malformed publication {invalid}"
             );
         }
@@ -5480,15 +5506,19 @@ mod tests {
             let mut registry = original.clone();
             registry["catalog_uses"] = serde_json::to_value(records).unwrap();
             fs::write(&registry_path, serde_json::to_vec(&registry).unwrap()).unwrap();
-            let result = PathAuthority::open(registry_path.clone(), vec![]);
-            assert!(
-                matches!(
-                    &result,
-                    Err(Error::InvalidInput(_) | Error::ResourceLimit(_))
-                ),
-                "{label}: {:?}",
-                result.as_ref().err()
-            );
+            let written = registry["catalog_uses"].as_array().unwrap().len();
+            let mut reopened = PathAuthority::open(registry_path.clone(), vec![]).unwrap();
+            let kept = reopened.unread.catalog_uses.len();
+            // Both cases repeat one valid record, whose first copy stays usable.
+            let usable =
+                usize::from(label == "duplicate binding" || label == "excess record count");
+            assert_eq!(reopened.catalog_uses.len(), usable, "{label}");
+            assert_eq!(kept, written - usable, "{label}");
+            assert!(reopened.registry_is_incomplete(), "{label}");
+            reopened
+                .completed_owner_families
+                .insert(PathOwnerFamily::Engines);
+            reopened.collect_catalog_installs().unwrap();
         }
     }
 
@@ -6200,6 +6230,26 @@ mod tests {
     }
 
     #[test]
+    fn catalog_install_is_kept_while_the_registry_is_incomplete() {
+        let mut f = Fixture::new();
+        f.install("managed");
+        let path = f.temp.path().join("registry.json");
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        // The unread use may be the only evidence that a running engine needs the install.
+        value["catalog_uses"] = serde_json::json!([{ "future": "use" }]);
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        f.reopen();
+        f.reconcile(vec![], true).unwrap();
+        assert!(f.root.join("managed/engine").exists());
+        assert_eq!(f.authority.catalog_installs.len(), 1);
+
+        f.authority.unread = Default::default();
+        f.authority.collect_catalog_installs().unwrap();
+        assert!(!f.root.join("managed").exists());
+    }
+
+    #[test]
     fn catalog_install_legacy_registry_and_malformed_records_are_checked() {
         let mut f = Fixture::new();
         let path = f.temp.path().join("registry.json");
@@ -6230,8 +6280,11 @@ mod tests {
             let mut value = serde_json::to_value(&value).unwrap();
             value["catalog_installs"] = serde_json::to_value(&records).unwrap();
             fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-            assert!(
-                PathAuthority::open(path.clone(), vec![]).is_err(),
+            let reopened = PathAuthority::open(path.clone(), vec![]).unwrap();
+            assert!(reopened.catalog_installs.is_empty(), "{malformed}");
+            assert_eq!(
+                serde_json::to_value(&reopened.unread.catalog_installs).unwrap(),
+                value["catalog_installs"],
                 "{malformed}"
             );
         }

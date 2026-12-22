@@ -48,6 +48,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - If the drive fills up during an import, a merge or an index build, Studio now names the full drive as the reason.
 - FIDE IDs stay with their players. A game you save from a database to another database or a file keeps them, and a side you rename in a PGN file no longer carries the former player's ID.
 - The hint of an icon button no longer stays open after you click the button and move the mouse away at once.
+- Studio now starts even if its list of stored folders and files is damaged or was written by a newer version. Entries it does not know are kept and work again after the next update; a damaged list is set aside, and you choose your folders again. Before, no window opened and there was no message. Going back to version 1.16.0 or older can still fail this way.
 
 ## 1.16.0
 

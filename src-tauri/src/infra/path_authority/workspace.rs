@@ -1019,6 +1019,11 @@ impl PathAuthority {
         if self.has_unresolved_journal(FolderSwitchKind::Database) {
             return Err(Self::interrupted_move_root_error());
         }
+        if self.registry_is_incomplete() {
+            return Err(Error::Conflict(
+                "the path registry is incomplete, so photo references may be missing".into(),
+            ));
+        }
         let mut snapshot = PhotoSweepAuthoritySnapshot::default();
         for (id, entry) in &self.persistent {
             if self.pending_unpersisted_removals.contains(id) {

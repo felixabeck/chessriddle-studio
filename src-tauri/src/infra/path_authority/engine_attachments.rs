@@ -889,6 +889,10 @@ impl PathAuthority {
         let Some(root) = self.engine_image_sweep_root.as_ref() else {
             return;
         };
+        if self.registry_is_incomplete() {
+            log::warn!("engine image orphan sweep skipped: the path registry is incomplete");
+            return;
+        }
         if self.active_image_issuances.active.load(Ordering::Acquire) != 0 {
             return;
         }

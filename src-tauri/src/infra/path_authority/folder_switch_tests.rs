@@ -956,6 +956,21 @@ fn rename_mode_crash_before_journal_write_recovers_item_to_source() {
     };
     auth.write_journal_file(&journal).unwrap();
 
+    // An unread active root may be the committed target, so no file moves back.
+    let active = auth.active_database_root.take();
+    for set_aside in [true, false] {
+        auth.registry_set_aside = set_aside;
+        auth.unread.active_database_root = active.clone().filter(|_| !set_aside);
+        auth.recover_folder_switch_journals(&lookups);
+        assert!(auth.unresolved_journals.remove(&FolderSwitchKind::Database));
+        assert!(auth.journal_path(FolderSwitchKind::Database).exists());
+        assert!(target.join("window.db3").exists());
+    }
+    auth.unread.active_database_root = None;
+    // An active source proves the switch was not committed, whatever was set aside before.
+    auth.registry_set_aside = true;
+    auth.active_database_root = active;
+
     auth.recover_folder_switch_journals(&lookups);
     assert!(!auth.has_unresolved_journal(FolderSwitchKind::Database));
     assert!(source.join("window.db3").exists());

@@ -44,6 +44,10 @@ pub(crate) const PRODUCTION_FILES: &[(&str, &str)] = &[
         include_str!("registry.rs"),
     ),
     (
+        "infra/path_authority/registry_load.rs",
+        include_str!("registry_load.rs"),
+    ),
+    (
         "infra/path_authority/resolved.rs",
         include_str!("resolved.rs"),
     ),

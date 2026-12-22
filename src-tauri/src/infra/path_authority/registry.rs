@@ -10,6 +10,25 @@ pub(super) struct RegistryAdmissionSnapshot {
     pub(super) pending_count: usize,
 }
 
+/// One record to write: a usable one, or one this version only carries along.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum StoredRecord<'a, T> {
+    Known(&'a T),
+    Unread(&'a serde_json::Value),
+}
+
+fn with_unread<'a, T>(
+    known: impl IntoIterator<Item = &'a T>,
+    unread: &'a [serde_json::Value],
+) -> Vec<StoredRecord<'a, T>> {
+    known
+        .into_iter()
+        .map(StoredRecord::Known)
+        .chain(unread.iter().map(StoredRecord::Unread))
+        .collect()
+}
+
 impl PathAuthority {
     #[cfg(any(test, not(target_os = "macos")))]
     pub fn open(registry_path: PathBuf, app_roots: Vec<AppOwnedRoot>) -> Result<Self, Error> {
@@ -104,7 +123,7 @@ impl PathAuthority {
                 "dialog capacity must be at least one".into(),
             ));
         }
-        let (
+        let registry_load::LoadedRegistry {
             mut persistent,
             active_database_root,
             active_puzzle_root,
@@ -114,130 +133,9 @@ impl PathAuthority {
             image_cleanup,
             catalog_installs,
             catalog_uses,
-        ) = if registry_path.exists() {
-            let file = fs::File::open(&registry_path)?;
-            let bytes = read_registry_bytes(file)?;
-            let registry: Registry = serde_json::from_slice(&bytes)
-                .map_err(|e| Error::InvalidInput(format!("invalid path registry: {e}")))?;
-            if registry.schema_version != SCHEMA_VERSION {
-                return Err(Error::InvalidInput(format!(
-                    "unsupported path registry schema {}",
-                    registry.schema_version
-                )));
-            }
-            let image_cleanup_records = registry.image_cleanup;
-            catalog_install::validate_records(&registry.catalog_installs)?;
-            let catalog_uses = catalog_install::decode_uses(registry.catalog_uses)?;
-            let provisional_attachments = registry.provisional_attachments.clone();
-            let mut loaded = BTreeMap::new();
-            for mut stored in registry.entries {
-                validate_persisted_shape(&stored)?;
-                let needs_purpose_backfill = stored.purpose.is_none();
-                let legacy_engine_file_operations = [
-                    PathOperation::EngineExecute,
-                    PathOperation::EngineConfigure,
-                    PathOperation::EngineInstall,
-                ];
-                if stored.class == PathClass::PersistentFile
-                    && same_operation_set(&stored.operations, &legacy_engine_file_operations)
-                {
-                    // This exact, class-restricted backfill is idempotent, so the registry schema
-                    // does not need to change. Engine roots are PersistentCustomRoot and must keep
-                    // their exact operation vector for stable reuse across restarts.
-                    stored.operations.push(PathOperation::EngineBinaryInspect);
-                }
-                if needs_purpose_backfill {
-                    stored.purpose =
-                        purpose_for_shape(stored.class, stored.target_is_dir, &stored.operations);
-                }
-                if needs_purpose_backfill {
-                    if let Some(purpose) = stored.purpose {
-                        stored.operations = canonical_operations(purpose);
-                    }
-                } else if stored.purpose == Some(EntryPurpose::EngineExecutable)
-                    && same_operation_set(
-                        &stored.operations,
-                        &[
-                            PathOperation::EngineExecute,
-                            PathOperation::EngineConfigure,
-                            PathOperation::EngineInstall,
-                            PathOperation::EngineBinaryInspect,
-                        ],
-                    )
-                {
-                    // Explicitly tagged registries written during the engine-inspection
-                    // transition may contain the historical install bit. Treat it as recognized
-                    // history, but leave other purpose-tagged subsets for their issuer to upgrade.
-                    stored.operations = canonical_operations(EntryPurpose::EngineExecutable);
-                }
-                let mut entry = Entry {
-                    stored,
-                    availability: PathAvailability::Unavailable,
-                };
-                refresh_entry(&mut entry);
-                if loaded.insert(entry.stored.id.id.clone(), entry).is_some() {
-                    return Err(Error::InvalidInput(
-                        "duplicate path registry identifier".into(),
-                    ));
-                }
-            }
-            validate_loaded_attachment_metadata(
-                &loaded,
-                &provisional_attachments,
-                &image_cleanup_records,
-            )?;
-            let image_cleanup = image_cleanup_records
-                .into_iter()
-                .map(|stored| (stored.id.id.clone(), stored))
-                .collect();
-            let active = registry.active_database_root.filter(|id| {
-                loaded.get(&id.id).is_some_and(|entry| {
-                    entry.stored.target_is_dir
-                        && entry
-                            .stored
-                            .operations
-                            .contains(&PathOperation::DatabaseRead)
-                })
-            });
-            let active_puzzle_root = registry.active_puzzle_root.filter(|id| {
-                loaded.get(&id.id).is_some_and(|entry| {
-                    entry.stored.target_is_dir
-                        && entry.stored.operations.contains(&PathOperation::PuzzleRead)
-                })
-            });
-            let active_engine_root = registry.active_engine_root.filter(|id| {
-                loaded.get(&id.id).is_some_and(|entry| {
-                    entry.stored.target_is_dir
-                        && entry
-                            .stored
-                            .operations
-                            .contains(&PathOperation::EngineInstall)
-                })
-            });
-            (
-                loaded,
-                active,
-                active_puzzle_root,
-                active_engine_root,
-                registry.pending_artifacts,
-                provisional_attachments,
-                image_cleanup,
-                registry.catalog_installs,
-                catalog_uses,
-            )
-        } else {
-            (
-                BTreeMap::new(),
-                None,
-                None,
-                None,
-                Vec::new(),
-                BTreeSet::new(),
-                BTreeMap::new(),
-                BTreeMap::new(),
-                BTreeMap::new(),
-            )
-        };
+            unread,
+            set_aside,
+        } = registry_load::load_registry(&registry_path)?;
         let loaded_candidate_ids = persistent.keys().cloned().collect();
         for root in app_roots {
             fs::create_dir_all(&root.path)?;
@@ -286,6 +184,8 @@ impl PathAuthority {
             catalog_session: Uuid::new_v4().to_string(),
             catalog_protected: BTreeSet::new(),
             catalog_uses,
+            unread,
+            registry_set_aside: set_aside,
             attachments_sealed: false,
             registry_durability_pending: false,
             active_image_issuances: Arc::new(ActiveImageIssuances::new()),
@@ -480,27 +380,56 @@ impl PathAuthority {
         retired: &BTreeMap<String, Entry>,
         cleanup: &BTreeMap<String, StoredEntry>,
     ) -> Result<RegistryAdmissionSnapshot, Error> {
-        let bytes = serde_json::to_vec(&Registry {
+        let unread = &self.unread;
+        let bytes = serde_json::to_vec(&RegistryFile {
             schema_version: SCHEMA_VERSION,
-            entries: entries
-                .values()
-                .filter(|entry| entry.stored.class != PathClass::AppOwnedRoot)
-                .map(|entry| entry.stored.clone())
+            entries: with_unread(
+                entries
+                    .values()
+                    .filter(|entry| entry.stored.class != PathClass::AppOwnedRoot)
+                    .map(|entry| &entry.stored),
+                &unread.entries,
+            ),
+            active_database_root: active_database_root
+                .as_ref()
+                .or(unread.active_database_root.as_ref())
+                .cloned(),
+            active_puzzle_root: active_puzzle_root
+                .as_ref()
+                .or(unread.active_puzzle_root.as_ref())
+                .cloned(),
+            active_engine_root: active_engine_root
+                .as_ref()
+                .or(unread.active_engine_root.as_ref())
+                .cloned(),
+            pending_artifacts: with_unread(pending_artifacts, &unread.pending_artifacts),
+            provisional_attachments: provisional
+                .union(&unread.provisional_attachments)
+                .cloned()
                 .collect(),
-            active_database_root: active_database_root.clone(),
-            active_puzzle_root: active_puzzle_root.clone(),
-            active_engine_root: active_engine_root.clone(),
-            pending_artifacts: pending_artifacts.to_vec(),
-            provisional_attachments: provisional.clone(),
-            image_cleanup: cleanup.values().cloned().collect(),
-            catalog_installs: self.catalog_installs.clone(),
-            catalog_uses: catalog_install::encode_uses(&self.catalog_uses),
+            image_cleanup: with_unread(cleanup.values(), &unread.image_cleanup),
+            catalog_installs: self
+                .catalog_installs
+                .iter()
+                .map(|(id, record)| (id.clone(), StoredRecord::Known(record)))
+                .chain(
+                    unread
+                        .catalog_installs
+                        .iter()
+                        .map(|(id, value)| (id.clone(), StoredRecord::Unread(value))),
+                )
+                .collect(),
+            catalog_uses: with_unread(
+                &catalog_install::encode_uses(&self.catalog_uses),
+                &unread.catalog_uses,
+            ),
         })
         .map_err(|error| Error::InvalidInput(error.to_string()))?;
         Ok(RegistryAdmissionSnapshot {
             bytes: bytes.len(),
             serialized: bytes,
-            admission_units: self.catalog_admission_count()
+            admission_units: self.unread.len()
+                + self.catalog_admission_count()
                 + unique_registry_id_count(
                     entries.keys().map(String::as_str).collect(),
                     retired.keys().map(String::as_str).collect(),
@@ -512,7 +441,7 @@ impl PathAuthority {
                 ),
             // This is deliberately a separate admission dimension. A pending artifact can
             // carry an already-counted ID; its number of recovery records is still bounded.
-            pending_count: pending_artifacts.len(),
+            pending_count: pending_artifacts.len() + unread.pending_artifacts.len(),
         })
     }
 
@@ -811,7 +740,8 @@ impl PathAuthority {
     }
 
     pub(super) fn registry_admission_units(&self) -> usize {
-        self.catalog_admission_count()
+        self.unread.len()
+            + self.catalog_admission_count()
             + unique_registry_id_count(
                 self.persistent.keys().map(String::as_str).collect(),
                 self.retired_attachments
@@ -825,72 +755,6 @@ impl PathAuthority {
                     .collect(),
             )
     }
-}
-
-pub(super) fn validate_loaded_attachment_metadata(
-    persistent: &BTreeMap<String, Entry>,
-    provisional_ids: &BTreeSet<String>,
-    image_cleanup: &[StoredEntry],
-) -> Result<(), Error> {
-    let is_attachment = |entry: &StoredEntry| {
-        let Some(purpose) = entry.purpose else {
-            return false;
-        };
-        matches!(
-            purpose,
-            EntryPurpose::EngineResource | EntryPurpose::EngineImage
-        ) && purpose_matches_shape(purpose, entry.class, entry.target_is_dir)
-            && entry.operations == canonical_operations(purpose)
-    };
-
-    for id in provisional_ids {
-        let Some(entry) = persistent.get(id).map(|entry| &entry.stored) else {
-            return Err(Error::InvalidInput(
-                "provisional engine attachment is not a persistent entry".into(),
-            ));
-        };
-        if !is_attachment(entry) {
-            return Err(Error::InvalidInput(
-                "provisional engine attachment has invalid authority shape".into(),
-            ));
-        }
-    }
-
-    let mut cleanup_ids = BTreeSet::new();
-    for entry in image_cleanup {
-        validate_persisted_shape(entry)?;
-        if entry.class != PathClass::PersistentFile
-            || entry.target_is_dir
-            || entry.purpose != Some(EntryPurpose::EngineImage)
-            || entry.operations != canonical_operations(EntryPurpose::EngineImage)
-        {
-            return Err(Error::InvalidInput(
-                "engine image cleanup intent has invalid authority shape".into(),
-            ));
-        }
-        if !cleanup_ids.insert(entry.id.id.clone()) || persistent.contains_key(&entry.id.id) {
-            return Err(Error::InvalidInput(
-                "duplicate or overlapping engine image cleanup intent".into(),
-            ));
-        }
-        if provisional_ids.contains(&entry.id.id) {
-            return Err(Error::InvalidInput(
-                "engine attachment cannot be both provisional and cleanup-pending".into(),
-            ));
-        }
-        let path = entry.path.to_path()?;
-        let Some(leaf) = path.file_name() else {
-            return Err(Error::InvalidInput(
-                "engine image cleanup intent has no leaf".into(),
-            ));
-        };
-        if uuid::Uuid::parse_str(&leaf.to_string_lossy()).is_err() {
-            return Err(Error::InvalidInput(
-                "engine image cleanup intent has an invalid leaf".into(),
-            ));
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn unique_registry_id_count(

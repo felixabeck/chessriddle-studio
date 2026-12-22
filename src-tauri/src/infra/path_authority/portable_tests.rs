@@ -6150,3 +6150,232 @@ fn pdf_books_follow_the_open_tabs_and_the_recent_books_at_startup() {
     assert!(!authority.persistent.contains_key(&closed.id.id));
     assert!(authority.open_pdf_book_path(open.path_ref(), 1024).is_ok());
 }
+
+/// The contents of every registry set aside in `directory`.
+pub(super) fn set_aside_files(directory: &Path) -> Vec<Vec<u8>> {
+    fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("registry.json.unreadable-")
+        })
+        .map(|entry| fs::read(entry.path()).unwrap())
+        .collect()
+}
+
+fn read_json(path: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+/// A registry with one usable PGN file and, per section, one record of a future version.
+fn write_registry_from_the_future(registry: &Path, file: &Path) -> (serde_json::Value, PathRef) {
+    let known = PathAuthority::open(registry.to_path_buf(), vec![])
+        .unwrap()
+        .get_or_create_persistent_file(file, "study", canonical_operations(EntryPurpose::PgnFile))
+        .unwrap()
+        .id;
+    let entry = read_json(registry)["entries"][0].clone();
+    let mut future_root = entry.clone();
+    future_root["id"]["id"] = "future".into();
+    future_root["purpose"] = "futurePurpose".into();
+    future_root["laterField"] = serde_json::json!({ "nested": [1, null] });
+    let mut future_operation = entry.clone();
+    future_operation["id"]["id"] = "future-operation".into();
+    future_operation["operations"] = serde_json::json!(["readPgn", "futureOperation"]);
+    let json = serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "entries": [entry, future_root, future_operation],
+        "active_database_root": { "id": "future" },
+        "active_puzzle_root": null,
+        "active_engine_root": null,
+        "pending_artifacts": [{ "future": "pending" }],
+        "provisional_attachments": ["future", "names-nothing"],
+        "image_cleanup": [{ "future": "cleanup" }],
+        "catalog_installs": { "future": { "future": "install" } },
+        "catalog_uses": [{ "future": "use" }],
+    });
+    fs::write(registry, serde_json::to_vec(&json).unwrap()).unwrap();
+    (json, known)
+}
+
+#[test]
+fn records_of_a_newer_version_are_kept_verbatim_beside_usable_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = dir.path().join("registry.json");
+    let file = dir.path().join("study.pgn");
+    fs::write(&file, b"*").unwrap();
+    let (mut expected, known) = write_registry_from_the_future(&registry, &file);
+    // A mark that names no stored entry means nothing and is dropped.
+    expected["provisional_attachments"] = serde_json::json!(["future"]);
+
+    let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
+    assert!(set_aside_files(dir.path()).is_empty());
+    let id = |id: &str| PathRef { id: id.into() };
+    assert!(authority
+        .resolve(&known, PathOperation::ReadPgn, &[])
+        .is_ok());
+    for unread in ["future", "future-operation"] {
+        assert!(authority
+            .resolve(&id(unread), PathOperation::ReadPgn, &[])
+            .is_err());
+    }
+    assert_eq!(authority.active_database_root, None);
+    assert_eq!(authority.registry_admission_units(), 1 + 6);
+
+    authority.save().unwrap();
+    assert_eq!(read_json(&registry), expected);
+
+    // Startup reconciliation retires what no owner names, but never what it cannot read. The
+    // resolve above protected the usable entry for its session.
+    drop(authority);
+    let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
+    authority
+        .reconcile_startup_owners_without_versions(StartupPathOwners {
+            retained_ids: vec![],
+            trusted_families: vec![
+                PathOwnerFamily::FileWorkspace,
+                PathOwnerFamily::RecentFiles,
+                PathOwnerFamily::SessionWorkspace,
+                PathOwnerFamily::ExpandedDirectories,
+                PathOwnerFamily::PracticeDeck,
+            ],
+        })
+        .unwrap();
+    expected["entries"].as_array_mut().unwrap().remove(0);
+    assert_eq!(read_json(&registry), expected);
+
+    // A root chosen in this version replaces the unread one.
+    let databases = dir.path().join("databases");
+    fs::create_dir(&databases).unwrap();
+    let root = authority
+        .get_or_create_database_root(&databases, "databases", None)
+        .unwrap();
+    authority.set_active_database_root(&root).unwrap();
+    assert_eq!(
+        read_json(&registry)["active_database_root"]["id"],
+        root.path_ref().id.as_str()
+    );
+}
+
+#[test]
+fn undecodable_registry_is_set_aside_intact_and_startup_continues() {
+    for damaged in [
+        &b""[..],
+        b"{\"schema_version\":1,\"entries\":[",
+        b"\0\0\0\0",
+        b"[]",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = dir.path().join("registry.json");
+        fs::write(&registry, damaged).unwrap();
+        let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
+        assert_eq!(set_aside_files(dir.path()), [damaged.to_vec()]);
+        assert!(authority.persistent.is_empty());
+        assert!(authority.registry_is_incomplete());
+
+        let file = dir.path().join("study.pgn");
+        fs::write(&file, b"*").unwrap();
+        let id = authority
+            .get_or_create_persistent_file(
+                &file,
+                "study",
+                vec![PathOperation::ReadPgn, PathOperation::WritePgn],
+            )
+            .unwrap()
+            .id;
+        drop(authority);
+        // The next start reads the new registry, and still knows that references may be missing.
+        let mut reopened = PathAuthority::open(registry, vec![]).unwrap();
+        assert!(reopened.resolve(&id, PathOperation::ReadPgn, &[]).is_ok());
+        assert_eq!(set_aside_files(dir.path()), [damaged.to_vec()]);
+        assert!(reopened.registry_is_incomplete());
+    }
+}
+
+#[test]
+fn an_unreadable_registry_file_stays_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = dir.path().join("registry.json");
+    // Reading a directory fails as input/output, never as content.
+    fs::create_dir(&registry).unwrap();
+    assert!(PathAuthority::open(registry.clone(), vec![]).is_err());
+    assert!(registry.is_dir());
+    assert!(set_aside_files(dir.path()).is_empty());
+}
+
+#[test]
+fn incomplete_registry_stops_every_cleanup_that_deletes_unnamed_files() {
+    for set_aside in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = dir.path().join("registry.json");
+        let file = dir.path().join("study.pgn");
+        fs::write(&file, b"*").unwrap();
+        if set_aside {
+            fs::write(&registry, b"damaged").unwrap();
+        } else {
+            write_registry_from_the_future(&registry, &file);
+        }
+        let app_data = AppDataDir::for_test(dir.path());
+        let image_dir =
+            ensure_app_owned_default_dir(&app_data, AppOwnedDefaultRoot::EngineImages).unwrap();
+        let image = image_dir.path().join(Uuid::new_v4().to_string());
+        fs::write(&image, b"image").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&image)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH)
+            .unwrap();
+
+        let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
+        authority.set_engine_image_sweep_root(Some(app_data));
+        assert!(matches!(
+            authority.photo_sweep_snapshot(),
+            Err(Error::Conflict(_))
+        ));
+        authority.sweep_engine_image_orphans();
+        assert!(image.exists());
+
+        // The same cleanups run once nothing is missing any more.
+        authority.unread = Default::default();
+        authority.registry_set_aside = false;
+        assert!(authority.photo_sweep_snapshot().is_ok());
+        authority.sweep_engine_image_orphans();
+        assert!(!image.exists());
+    }
+}
+
+#[test]
+fn an_image_cleanup_never_takes_the_image_of_an_unread_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = dir.path().join("registry.json");
+    let image_dir = ensure_app_owned_default_dir(
+        &AppDataDir::for_test(dir.path()),
+        AppOwnedDefaultRoot::EngineImages,
+    )
+    .unwrap();
+    let leaf = Uuid::new_v4().to_string();
+    let (_, identity) = image_dir
+        .atomic_replace_leaf_identified(OsStr::new(&leaf), |file| {
+            file.write_all(b"image").map_err(Error::from)
+        })
+        .unwrap();
+    PathAuthority::open(registry.clone(), vec![])
+        .unwrap()
+        .register_engine_image(&image_dir, OsStr::new(&leaf), identity, "image".into())
+        .unwrap();
+    let mut json = read_json(&registry);
+    let intent = json["entries"][0].clone();
+    json["entries"][0]["purpose"] = "futurePurpose".into();
+    json["image_cleanup"] = serde_json::json!([intent]);
+    fs::write(&registry, serde_json::to_vec(&json).unwrap()).unwrap();
+
+    let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
+    authority.cleanup_engine_images(&image_dir, false).unwrap();
+    assert!(image_dir.path().join(&leaf).exists());
+    authority.save().unwrap();
+    assert_eq!(read_json(&registry), json);
+}

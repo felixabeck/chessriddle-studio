@@ -58,6 +58,7 @@ mod folder_switch_tests;
 mod handoff_endpoint;
 mod listing;
 mod registry;
+mod registry_load;
 mod shared;
 mod workspace;
 pub(crate) use database_tree::DatabaseTreeDirectory;
@@ -4437,31 +4438,42 @@ fn engine_install_directory(stored: &StoredEntry) -> Result<fs::File, Error> {
         .map(VerifiedDir::into_file)
         .map_err(|error| label_engine_root_open(error, Some(stored), true))
 }
+
+/// The stored file. Its record types differ by use: `registry_load` reads raw values, so that one
+/// unusable record cannot fail the others, and a save mixes usable records with kept raw values.
 #[derive(Serialize, Deserialize)]
-struct Registry {
+struct RegistryFile<Stored, Pending, Install, Use> {
     schema_version: u32,
-    entries: Vec<StoredEntry>,
+    entries: Vec<Stored>,
     #[serde(default)]
     active_database_root: Option<PathRef>,
     #[serde(default)]
     active_puzzle_root: Option<PathRef>,
     #[serde(default)]
     active_engine_root: Option<PathRef>,
-    #[serde(default)]
-    pending_artifacts: Vec<PendingArtifact>,
+    #[serde(default = "Vec::new")]
+    pending_artifacts: Vec<Pending>,
     /// Attachment IDs issued in this or a prior session but not yet durably adopted by renderer
     /// storage. Missing lifecycle metadata is deliberately interpreted as owned legacy state.
     #[serde(default)]
     provisional_attachments: BTreeSet<String>,
     /// Retired managed images remain here until identity-checked cleanup completes. These are not
     /// authority entries and therefore cannot resolve after restart.
-    #[serde(default)]
-    image_cleanup: Vec<StoredEntry>,
-    #[serde(default)]
-    catalog_installs: BTreeMap<String, catalog_install::CatalogInstall>,
-    #[serde(default)]
-    catalog_uses: Vec<catalog_install::CatalogUse>,
+    #[serde(default = "Vec::new")]
+    image_cleanup: Vec<Stored>,
+    #[serde(default = "BTreeMap::new")]
+    catalog_installs: BTreeMap<String, Install>,
+    #[serde(default = "Vec::new")]
+    catalog_uses: Vec<Use>,
 }
+/// A registry whose every record this version understands.
+#[cfg(test)]
+type Registry = RegistryFile<
+    StoredEntry,
+    PendingArtifact,
+    catalog_install::CatalogInstall,
+    catalog_install::CatalogUse,
+>;
 /// Durable intent recorded before an atomic download replacement. It lets a restarted authority
 /// either activate the newly installed exact file or discard an intent whose replacement never
 /// happened; neither state exposes a native path to the renderer.
@@ -4643,6 +4655,8 @@ pub struct PathAuthority {
     /// each terminal binding. Each originating session owns its boolean, where true also reaches
     /// recursive contents. Uses survive reopen until that session's proven shutdown clears them.
     catalog_uses: catalog_install::CatalogUses,
+    unread: registry_load::UnreadRecords,
+    registry_set_aside: bool,
     attachments_sealed: bool,
     registry_durability_pending: bool,
     active_image_issuances: Arc<ActiveImageIssuances>,

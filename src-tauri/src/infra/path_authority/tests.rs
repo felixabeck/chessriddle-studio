@@ -4262,12 +4262,16 @@ fn app_owned_descriptor_revalidates_replacement() {
     );
 }
 #[test]
-fn unknown_schema_and_atomic_failure_preserve_old_registry() {
+fn unknown_schema_is_set_aside_and_atomic_failure_preserves_old_registry() {
     let dir = tempfile::tempdir().unwrap();
     let reg = dir.path().join("registry.json");
     fs::write(&reg, b"{\"schema_version\":99,\"entries\":[]}").unwrap();
-    assert!(PathAuthority::open(reg.clone(), vec![]).is_err());
-    fs::remove_file(&reg).unwrap();
+    drop(PathAuthority::open(reg.clone(), vec![]).unwrap());
+    assert!(!reg.exists());
+    assert_eq!(
+        portable_tests::set_aside_files(dir.path()),
+        [b"{\"schema_version\":99,\"entries\":[]}".to_vec()]
+    );
     let c = Arc::new(TestClock::new(0));
     let mut a = authority(&dir, c);
     let f = dir.path().join("a");
@@ -4315,12 +4319,24 @@ fn unknown_schema_and_atomic_failure_preserve_old_registry() {
     );
 }
 #[test]
-fn persisted_transient_or_invalid_entries_are_rejected() {
+fn persisted_transient_or_invalid_entries_get_no_authority() {
     let dir = tempfile::tempdir().unwrap();
     let reg = dir.path().join("registry.json");
     fs::write(&reg, br#"{"schema_version":1,"entries":[{"id":"forged","display_name":"forged","class":"singleDialogGrant","operations":["readPgn"],"path":{"platform":"unix","bytes":"L3RtcA"},"identity":{"a":1,"b":1},"target_is_dir":false}]}"#).unwrap();
-    assert!(PathAuthority::open(reg, vec![]).is_err());
+    let mut authority = PathAuthority::open(reg, vec![]).unwrap();
+    assert!(authority.persistent.is_empty());
+    assert_eq!(authority.unread.entries.len(), 1);
+    assert!(authority
+        .resolve(
+            &PathRef {
+                id: "forged".into()
+            },
+            PathOperation::ReadPgn,
+            &[]
+        )
+        .is_err());
 }
+
 #[test]
 fn zero_dialog_capacity_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
@@ -12092,7 +12108,7 @@ fn attachment_abandon_only_retires_provisional_and_commit_boundaries_are_truthfu
 }
 
 #[test]
-fn loaded_attachment_metadata_rejects_invalid_shapes_and_overlaps() {
+fn loaded_attachment_metadata_ignores_invalid_shapes_and_overlaps() {
     let dir = tempfile::tempdir().unwrap();
     let registry = dir.path().join("registry.json");
     let resource = dir.path().join("resource.nnue");
@@ -12117,10 +12133,10 @@ fn loaded_attachment_metadata_rejects_invalid_shapes_and_overlaps() {
     })
     .unwrap();
     fs::write(&registry, serde_json::to_vec(&invalid_provisional).unwrap()).unwrap();
-    assert!(matches!(
-        PathAuthority::open(registry.clone(), vec![]),
-        Err(Error::InvalidInput(_))
-    ));
+    let opened = PathAuthority::open(registry.clone(), vec![]).unwrap();
+    assert!(opened.persistent.contains_key("resource-id"));
+    assert!(opened.provisional_attachments.is_empty());
+    assert!(!opened.registry_is_incomplete());
 
     let image_leaf = uuid::Uuid::new_v4().to_string();
     let image = dir.path().join(&image_leaf);
@@ -12135,10 +12151,10 @@ fn loaded_attachment_metadata_rejects_invalid_shapes_and_overlaps() {
     invalid_provisional["image_cleanup"] = serde_json::json!([cleanup]);
     invalid_provisional["entries"] = serde_json::json!([valid]);
     fs::write(&registry, serde_json::to_vec(&invalid_provisional).unwrap()).unwrap();
-    assert!(matches!(
-        PathAuthority::open(registry, vec![]),
-        Err(Error::InvalidInput(_))
-    ));
+    let opened = PathAuthority::open(registry, vec![]).unwrap();
+    assert!(opened.persistent.contains_key("resource-id"));
+    assert!(opened.image_cleanup.is_empty());
+    assert_eq!(opened.unread.image_cleanup.len(), 1);
 }
 
 #[test]
