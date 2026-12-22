@@ -35922,3 +35922,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Open question:** how is the user told that stored folders were set aside or are unreadable, given that this happens before the window exists?
 * **Proof:** a registry with one valid entry and one with purpose `futurePurpose` opens, the valid entry resolves, the unknown one does not, and it survives a save unchanged. Invalid JSON is set aside intact and startup continues. Both fail today.
 * **Related:** d-20261201-19 and f-20261201-05 (credential store: degrade instead of abort).
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Stored folders, databases and engines are refused when Linux gives a disk another device number after a restart
+
+* **ID:** f-20261222-05 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/mod.rs:3548` (`identity`), `:6698` (`refresh_entry`), `:5904` (`resolve`), `:4221` (`acquire_stored_target`); also stored in `src-tauri/src/infra/path_authority/catalog_install.rs`, `src-tauri/src/infra/path_authority/folder_switch.rs` and `src-tauri/src/db/linked_collections.rs`
+* **Defect:** the registry stores `(st_dev, st_ino)` and requires both after a restart. Linux assigns `st_dev` at runtime for btrfs subvolumes, LVM/LUKS and NVMe (confirmed in v6.12 source), so it is not guaranteed across boots. Nothing re-binds except restoring a default folder.
+* **Failure scenario:** `/home` on btrfs, or a Library on an external drive, gets another device number at the next boot: Library, databases, puzzles, engines and recent files all report a changed object although nothing was replaced. If the old number returns later, they work again.
+* **Not known:** how often this happens to Studio users. With one internal disk the number normally repeats. This machine (ext4 on LVM on LUKS) shows no case, and no report was found.
+* **Fix direction:** keep `st_dev` for comparisons within one run and add a durable volume identity for later runs. `f_fsid` is durable on ext4 and btrfs but is computed from the device number on XFS, F2FS, FAT and exFAT, so those need another rule. A btrfs subvolume root always has inode 256, so path plus inode is too weak on its own.
+* **Open question:** which evidence is enough to accept a stored entry whose device number changed, without accepting a replaced folder? This is a security decision and needs an entry in `tasks/decisions.md`.
+* **Proof:** persist a root, a PGN and an engine, change only the stored device values, reopen; expect all to resolve. Controls: a changed inode or volume identity is still refused.
