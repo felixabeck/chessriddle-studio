@@ -35992,7 +35992,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A catalog download that takes longer than an hour is cancelled although data is still arriving
 
-* **ID:** f-20261222-07 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-07 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/fs.rs:29` (`DOWNLOAD_DEADLINE`), `:1593`; `src-tauri/src/infra/net.rs:138` (`DOWNLOAD_REQUEST_TIMEOUT`, a second one-hour limit)
@@ -36001,6 +36001,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** change both limits. Let the caller own the deadline and scale it from the declared size at a low minimum rate, with today's hour as the floor and for responses without a size, so a trickling server still ends.
 * **Proof:** paused-clock test with a transport that sends a chunk every 20 s and declares a size needing 70 minutes: `NetworkTimeout` today, success after. A trickle below the minimum rate still ends. The fake transport bypasses reqwest, so the client limit needs its own check.
 * **Related:** f-20261112-29 changed only the error kind.
+* **Closed:** 2026-12-22, commit "fix(downloads): let a large download take the time its size needs", decision d-20261222-20.
+* **Done:** a download gets one hour plus its size at 32 KiB/s, and the download client no longer has a total limit. Applies to databases, puzzles, table sets, engines and voices. Three users that had only the client's limit now have their own deadline: opponent export, Lichess coverage probe, public Chess.com lookup.
+* **Proof:** with both old limits put back, three new tests fail: a 70-minute download at the minimum rate, the three install workflows with a declared size, and the real client over a loopback server. A trickle still ends, with and without a size. Not reproduced in the running app.
+* **Rejected:** the larger of the hour and the size's time, because it leaves no time to unpack.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"fa1ed02f6cb415f9d8ebb060b27a1354e05d24607795c4fe9fe11f8e8cae55a6","header_sha256":"6d2c2f7cb77839be17776e016928b37a09ea3545216d0679282b8924ad34a4eb","header_status":"handled","input_sha256":"4144adbe8d568d2201ea1aa0336e02f40318237e3babe97a0c4060706ff767a5","kind":"mutation-receipt","operation":"5e79652af8163ab42687075638a33ef1d469ba86aff09772ad363f6072e42293","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-07"],"target":"f-20261222-07","v":1} -->
 
 ---
 
