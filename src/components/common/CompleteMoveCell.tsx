@@ -21,7 +21,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { useStore } from "zustand";
 import { createContext, memo, useContext, useMemo, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useFileChapterSwitch } from "@/components/boards/gameSwitchContext";
+import { useFollowTransposition } from "@/components/boards/gameSwitchContext";
 import { usePlayFromHere } from "@/components/boards/usePlayFromHere";
 import Comment, { MoveComments } from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
@@ -138,7 +138,7 @@ function CompleteMoveCell({
   const binMove = useContext(NotationBinMoveContext);
   const fixedView = useContext(NotationFixedViewContext);
   const solutionMarks = useContext(NotationSolutionMarksContext);
-  const switchChapter = useFileChapterSwitch();
+  const followTransposition = useFollowTransposition();
   const fileOccurrences = useFileOccurrences();
   const state = store.getState();
   const path = useMemo(() => pathForNotationNode(nodeIndex, node) ?? [], [node, nodeIndex]);
@@ -316,7 +316,7 @@ function CompleteMoveCell({
               if (transpositionTarget.scope === "chapter") {
                 store.getState().goToMove(transpositionTarget.path);
               } else {
-                void switchChapter?.(transpositionTarget.chapter, {
+                void followTransposition?.(transpositionTarget.chapter, {
                   path: transpositionTarget.path,
                   boardState,
                 });

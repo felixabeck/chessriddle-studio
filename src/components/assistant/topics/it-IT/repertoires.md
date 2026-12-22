@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi i suoi capitoli come un unico albero o come elenco, ordina le sue linee in gruppi, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 13d3fbea5b437a08
+source: 2692dc8bd43e7032
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Le partite di un file di repertorio si chiamano capitoli, ad esempio uno per variante. Aprendo un file di repertorio, tutti i suoi capitoli vengono mostrati uniti in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -29,7 +29,7 @@ In [[page:library]], seleziona un file di repertorio e scegli {{label:Files.Trai
 
 Nella notazione sulla scacchiera di analisi:
 - Una linea secondaria lunga una sola mossa viene incorniciata con bordo tratteggiato come {{label:Notation.OpenVariation}} per aiutarti a individuare rami incompleti. Premi la scorciatoia {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} per passare alla successiva. Questo segno appare solo nei repertori; nelle partite e negli altri file una linea secondaria di una sola mossa non viene evidenziata.
-- Quando una posizione compare in un altro ramo dello stesso repertorio, accanto alla mossa compare l’icona {{label:Notation.Transposition}}; facci clic sopra per passare all’altro ramo.
+- Quando una posizione compare in un altro ramo dello stesso repertorio, accanto alla mossa compare l’icona {{label:Notation.Transposition}}; facci clic sopra per passare all’altro ramo. Se l’icona indica un altro capitolo, questo si apre nella stessa scheda e un pulsante sopra le mosse ti riporta alla mossa da cui venivi. In un file di partite, l’altra partita si apre invece in una nuova scheda.
 - Alla fine di una linea la cui posizione prosegue in un altro ramo, il tasto freccia destra continua lì. Finché resti in quel ramo, il tasto freccia sinistra ti riporta alla fine della linea da cui sei arrivato; dopo un clic altrove, torna indietro lungo l’altro ramo.
 
 Più risposte tue:

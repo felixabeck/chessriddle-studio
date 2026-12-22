@@ -12,6 +12,14 @@ const changes = new Map<string, StructureChange>();
 // Open flows retain one count per file from the first read through tab admission.
 const opens = new Map<string, number>();
 
+// How many structure changes began per file in this window: one number for each file restructured.
+const structureVersions = new Map<string, number>();
+
+/** Compare with an earlier reading: an equal one means the file's chapter numbers still hold. */
+export function fileStructureVersion(file: string): number {
+    return structureVersions.get(file) ?? 0;
+}
+
 export class StaleFileGameError extends Error {
     constructor() {
         super(i18n.t("Files.LineSection.Stale"));
@@ -49,6 +57,7 @@ export function beginFileStructureChange(file: string): () => void {
         changes.set(file, change);
     }
     change.active += 1;
+    structureVersions.set(file, fileStructureVersion(file) + 1);
     let released = false;
     return () => {
         if (released) return;

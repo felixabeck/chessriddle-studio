@@ -2,7 +2,7 @@
 id: repertoires
 title: Openingsrepertoires
 summary: Maak een repertoire, bekijk de hoofdstukken als boom of lijst, verdeel varianten over groepen, importeer en voeg varianten toe, benoem stellingen en werk aan één deel, bouw dekking op met een referentiedatabase, oefen met gespreid herhalen, houd meerdere eigen antwoorden in één stelling, en volg open varianten en zetverwisselingen. Lijsten tonen de varianten na een stelling en de stellingen met meerdere antwoorden van jou.
-source: 13d3fbea5b437a08
+source: 2692dc8bd43e7032
 ---
 
 Repertoires zijn PGN-bestanden van het type Repertoire die de tabs {{label:Board.Tabs.Repertoire}} en {{label:Board.Tabs.Practice}} aan het analysebord toevoegen. De partijen van een repertoirebestand heten hoofdstukken, bijvoorbeeld één per variant. Als je een repertoirebestand opent, worden alle hoofdstukken samengevoegd tot één boom getoond (zie hieronder). Het bord van een repertoire opent met {{label:Board.Tabs.Repertoire}}.
@@ -29,7 +29,7 @@ Kies in [[page:library]] een repertoirebestand en dan {{label:Files.TrainingPaus
 
 In de notatie op het analysebord:
 - Een zijvariant van maar één zet heeft een gestippelde rand als {{label:Notation.OpenVariation}}, zodat je onvoltooide vertakkingen ziet. Ga met de sneltoets {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} naar de volgende. Alleen repertoires tonen dit; in partijen en andere bestanden blijft een zijvariant van één zet zoals ze is.
-- Komt een stelling in een andere vertakking van hetzelfde repertoire voor, dan staat er een pictogram {{label:Notation.Transposition}} naast de zet; klik erop om naar de andere vertakking te gaan.
+- Komt een stelling in een andere vertakking van hetzelfde repertoire voor, dan staat er een pictogram {{label:Notation.Transposition}} naast de zet; klik erop om naar de andere vertakking te gaan. Noemt het pictogram een ander hoofdstuk, dan opent dat in hetzelfde tabblad en brengt een knop boven de zetten je terug naar de zet waar je vandaan kwam. In een bestand met partijen opent de andere partij in een nieuw tabblad.
 - Aan het einde van een variant waarvan de stelling in een andere vertakking doorgaat, ga je met de pijl naar rechts daar verder. Zolang je in die vertakking blijft, brengt de pijl naar links je terug naar het einde van de variant waar je vandaan kwam; na een klik ergens anders loopt hij terug door de andere vertakking.
 
 Meerdere eigen antwoorden:

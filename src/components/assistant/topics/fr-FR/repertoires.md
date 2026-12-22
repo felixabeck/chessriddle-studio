@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, affichez ses chapitres en un seul arbre ou en liste, classez ses lignes en groupes, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
-source: 13d3fbea5b437a08
+source: 2692dc8bd43e7032
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. Les parties d’un fichier de répertoire s’appellent des chapitres, par exemple un par variante. Ouvrir un fichier de répertoire affiche tous ses chapitres fusionnés en un seul arbre (voir ci-dessous). L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
@@ -29,7 +29,7 @@ Dans [[page:library]], sélectionnez un fichier de répertoire et choisissez {{l
 
 Dans la notation sur l’échiquier d’analyse :
 - Une ligne secondaire d’un seul coup est encadrée en pointillés en tant que {{label:Notation.OpenVariation}} afin de repérer les branches inachevées. Appuyez sur le raccourci {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} pour passer à la suivante. Cette marque n’apparaît que dans les répertoires ; dans les parties et les autres fichiers, une ligne secondaire d’un seul coup n’est pas marquée.
-- Lorsqu’une position apparaît dans une autre branche du même répertoire, une icône {{label:Notation.Transposition}} s’affiche à côté du coup ; cliquez dessus pour sauter à l’autre branche.
+- Lorsqu’une position apparaît dans une autre branche du même répertoire, une icône {{label:Notation.Transposition}} s’affiche à côté du coup ; cliquez dessus pour sauter à l’autre branche. Si l’icône nomme un autre chapitre, celui-ci s’ouvre dans le même onglet et un bouton au-dessus des coups vous ramène au coup d’où vous veniez. Dans un fichier de parties, l’autre partie s’ouvre dans un nouvel onglet.
 - À la fin d’une ligne dont la position continue dans une autre branche, la touche flèche droite poursuit là-bas. Tant que vous restez dans cette branche, la touche flèche gauche vous ramène à la fin de la ligne d’où vous venez ; après un clic ailleurs, elle remonte par l’autre branche.
 
 Plusieurs réponses de votre part :

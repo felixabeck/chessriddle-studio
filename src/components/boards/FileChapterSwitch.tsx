@@ -1,14 +1,17 @@
-import { use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
+import { use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { notifications } from "@mantine/notifications";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { AdjacentDirection } from "@/bindings";
 import {
+  ChapterReturnContext,
   FileChapterSwitchContext,
+  FollowTranspositionContext,
   StepGameContext,
   type ChapterLandingTarget,
+  type FollowTransposition,
   type StepGame,
   type SwitchFileChapter,
 } from "@/components/boards/gameSwitchContext";
@@ -22,23 +25,28 @@ import { tauri } from "@/platform/tauri";
 import {
   addRecentFileAtom,
   applyPreviewMovesHidden,
+  type ChapterReturn,
+  chapterReturnsFamily,
   currentTabAtom,
+  MAX_CHAPTER_RETURNS,
   tabsAtom,
 } from "@/state/atoms";
 import { setFileFreshness } from "@/state/fileFreshness";
-import { beginFileOpen } from "@/state/fileStructureChange";
+import { beginFileOpen, fileStructureVersion } from "@/state/fileStructureChange";
 import { keyMapAtom } from "@/state/keybinds";
 import type { TreeStore } from "@/state/store/tree";
-import { useOwnerTab } from "@/state/tabScope";
+import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import type { DatabaseGameList, Tab } from "@/state/workspaceTypes";
 import { databaseGameRecent, openDatabaseGame } from "@/utils/databaseGame";
 import { databaseHandleKey } from "@/utils/db";
-import { loadFileGame } from "@/utils/files";
+import { getFileGameName, loadFileGame } from "@/utils/files";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
+import { openFile } from "@/utils/openFile";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import {
   getTabFile,
   isFileBackedTab,
+  isRepertoireTab,
   replaceFileGame,
   replaceTabGame,
   sameOrigin,
@@ -46,15 +54,29 @@ import {
   type DatabaseGameOrigin,
   type FileBackedTab,
 } from "@/utils/tabs";
-import { locateBoardState } from "@/utils/treeReducer";
+import {
+  getBoardState,
+  getNodeAtPath,
+  locateBoardState,
+  type TreeNode,
+  type TreeState,
+} from "@/utils/treeReducer";
 
-type ChapterSwitchRequest = {
+type ChapterSwitchOptions = {
+  landing?: ChapterLandingTarget;
+  /** The way back this switch takes: it lands on the trail instead of `landing`. */
+  back?: ChapterReturn;
+  onCommitted?: () => void;
+  /** The chapter, or the position in it, is gone; the notice is already shown. */
+  onMissing?: () => void;
+};
+
+type ChapterSwitchRequest = ChapterSwitchOptions & {
   kind: "file";
   tab: FileBackedTab;
   store: TreeStore;
   fileKey: string;
   chapter: number;
-  landing?: ChapterLandingTarget;
   generation: number;
   controller: AbortController;
 };
@@ -76,6 +98,31 @@ type ChapterTreeSnapshot = Pick<ReturnType<TreeStore["getState"]>, "root" | "hea
 
 function isDatabaseGameTab(tab?: Tab | null): tab is DatabaseGameTab {
   return tab?.gameOrigin.kind === "database";
+}
+
+/** The position at `path` and each one before it, up to the start. */
+function positionTrail(root: TreeNode, path: readonly number[]): ChapterReturn["trail"] {
+  return Array.from({ length: path.length + 1 }, (_, back) => {
+    const part = path.slice(0, path.length - back);
+    return { path: part, boardState: getBoardState(getNodeAtPath(root, part).fen) };
+  });
+}
+
+/**
+ * Where the way back lands: the position left, or the nearest one before it when that one was
+ * discarded. Without the position itself only a chapter of the same name counts as the one left.
+ */
+function locateReturn(
+  tree: TreeState,
+  { trail, leftName }: ChapterReturn,
+  loadedName: string,
+): number[] | null {
+  for (const [back, { path, boardState }] of trail.entries()) {
+    if (back > 0 && loadedName !== leftName) return null;
+    const located = locateBoardState(tree.root, path, boardState);
+    if (located) return located.position;
+  }
+  return null;
 }
 
 /**
@@ -161,6 +208,8 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
     ? databaseHandleKey(currentTab.gameOrigin.database)
     : null;
 
+  const [chapterReturns, setChapterReturns] = useAtom(useTabAtom(chapterReturnsFamily));
+
   const [switchConfirmation, setSwitchConfirmation] = useState<GameSwitchRequest | null>(null);
 
   const switchAbortRef = useRef<AbortController | null>(null);
@@ -205,13 +254,22 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
   const loadChapter = useCallback(
     async (request: ChapterSwitchRequest, discardSnapshot?: ChapterTreeSnapshot) => {
       if (!isCurrentSwitchRequest(request)) return;
-      const { tab, store: ownerStore, chapter, landing, controller } = request;
+      const { tab, store: ownerStore, chapter, landing, back, controller } = request;
       switchAbortRef.current = controller;
       const initialTree = discardSnapshot ?? ownerStore.getState();
       if (!discardSnapshot && initialTree.dirty) {
         setSwitchConfirmation(request);
         return;
       }
+
+      const refuseMissing = () => {
+        notifications.show({
+          color: "danger",
+          title: t("Common.Error"),
+          message: t("Notation.TranspositionMissingInChapter"),
+        });
+        request.onMissing?.();
+      };
 
       let endOpen: (() => void) | undefined;
       try {
@@ -230,19 +288,20 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           return;
         }
         let treeToInstall = loaded.tree;
-        if (landing) {
-          const located = loaded.present
-            ? locateBoardState(loaded.tree.root, landing.path, landing.boardState)
-            : null;
-          if (!located) {
-            notifications.show({
-              color: "danger",
-              title: t("Common.Error"),
-              message: t("Notation.TranspositionMissingInChapter"),
-            });
+        if (landing || back) {
+          let position: number[] | null = null;
+          if (loaded.present && back) {
+            const loadedName = getFileGameName(loaded.tree.headers, tab.gameOrigin.file);
+            position = locateReturn(loaded.tree, back, loadedName);
+          } else if (loaded.present && landing) {
+            const { path, boardState } = landing;
+            position = locateBoardState(loaded.tree.root, path, boardState)?.position ?? null;
+          }
+          if (!position) {
+            refuseMissing();
             return;
           }
-          treeToInstall = { ...loaded.tree, position: located.position };
+          treeToInstall = { ...loaded.tree, position };
         }
         const result = replaceFileGame({
           store: jotaiStore,
@@ -254,6 +313,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           isCurrent: () => isCurrentSwitchRequest(request),
         });
         if (result.kind !== "committed") return;
+        request.onCommitted?.();
         // The tree was just read from disk, so the gate need not read it a second time.
         if (!loaded.present && chapter < tab.gameOrigin.file.numGames) {
           setFileFreshness(tab.value, "unavailable");
@@ -265,7 +325,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (errorUnlessCancelled(error) === null) return;
-        if (landing) {
+        if (landing || back) {
           try {
             const count = await tauri.countPgnGames(tab.gameOrigin.file.handle, {
               signal: controller.signal,
@@ -274,11 +334,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
               return;
             }
             if (chapter >= count) {
-              notifications.show({
-                color: "danger",
-                title: t("Common.Error"),
-                message: t("Notation.TranspositionMissingInChapter"),
-              });
+              refuseMissing();
               return;
             }
           } catch {
@@ -296,8 +352,8 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
     [isCurrentSwitchRequest, jotaiStore, t],
   );
 
-  const switchChapter = useCallback<SwitchFileChapter>(
-    (chapter, landing) => {
+  const requestChapter = useCallback(
+    (chapter: number, options: ChapterSwitchOptions): Promise<void> => {
       const {
         currentTab: tab,
         fileKey: currentFileKey,
@@ -306,12 +362,12 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
       if (!isFileBackedTab(tab) || currentFileKey === null) return Promise.resolve();
       switchAbortRef.current?.abort();
       const request: ChapterSwitchRequest = {
+        ...options,
         kind: "file",
         tab,
         store: currentStore,
         fileKey: currentFileKey,
         chapter,
-        landing,
         generation: ++switchGenerationRef.current,
         controller: new AbortController(),
       };
@@ -320,6 +376,103 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
     },
     [loadChapter],
   );
+
+  const switchChapter = useCallback<SwitchFileChapter>(
+    (chapter, landing) => requestChapter(chapter, { landing }),
+    [requestChapter],
+  );
+
+  const openGameTab = useCallback(
+    async (tab: FileBackedTab, chapter: number, landing: ChapterLandingTarget) => {
+      switchAbortRef.current?.abort();
+      const controller = new AbortController();
+      switchAbortRef.current = controller;
+      setSwitchConfirmation(null);
+      try {
+        // Loaded at the click: the module brings Coach code the board does not need otherwise.
+        const { activateOrOpenTab } = await import("@/components/coach/openReviewedGame");
+        if (controller.signal.aborted) return;
+        const result = await activateOrOpenTab({
+          store: jotaiStore,
+          origin: { ...tab.gameOrigin, gameNumber: chapter },
+          landing: { path: [...landing.path], boardState: landing.boardState },
+          open: () =>
+            openFile(tab.gameOrigin.file, setTabs, {
+              gameNumber: chapter,
+              store: jotaiStore,
+              signal: controller.signal,
+            }),
+          // The click came from a board, so the board page is already shown.
+          navigateToBoard: () => {},
+          signal: controller.signal,
+        });
+        if (result.status === "failed") notifyUnlessCancelled(t("Common.Error"), result.error);
+      } catch (error) {
+        if (!controller.signal.aborted) notifyUnlessCancelled(t("Common.Error"), error);
+      } finally {
+        if (switchAbortRef.current === controller) switchAbortRef.current = null;
+      }
+    },
+    [jotaiStore, setTabs, t],
+  );
+
+  const followTransposition = useCallback<FollowTransposition>(
+    (chapter, landing) => {
+      const {
+        currentTab: tab,
+        fileKey: currentFileKey,
+        store: treeStore,
+      } = currentOwnerRef.current;
+      if (!isFileBackedTab(tab) || currentFileKey === null) return Promise.resolve();
+      if (!isRepertoireTab(tab)) return openGameTab(tab, chapter, landing);
+      const { root, headers, position } = treeStore.getState();
+      const left: ChapterReturn = {
+        fileKey: currentFileKey,
+        structure: fileStructureVersion(currentFileKey),
+        arrivedChapter: chapter,
+        leftChapter: tab.gameOrigin.gameNumber,
+        leftName: getFileGameName(headers, tab.gameOrigin.file),
+        trail: positionTrail(root, position),
+      };
+      return requestChapter(chapter, {
+        landing,
+        onCommitted: () =>
+          setChapterReturns((returns) => [...returns, left].slice(-MAX_CHAPTER_RETURNS)),
+      });
+    },
+    [openGameTab, requestChapter, setChapterReturns],
+  );
+
+  const lastReturn = chapterReturns.at(-1);
+  const shownReturn =
+    lastReturn &&
+    isFileBackedTab(currentTab) &&
+    lastReturn.fileKey === fileKey &&
+    lastReturn.arrivedChapter === currentTab.gameOrigin.gameNumber &&
+    lastReturn.structure === fileStructureVersion(lastReturn.fileKey)
+      ? lastReturn
+      : null;
+  const chapterReturn = useMemo(() => {
+    if (!shownReturn) return null;
+    const forget = () =>
+      setChapterReturns((returns) => returns.filter((entry) => entry !== shownReturn));
+    return {
+      name: shownReturn.leftName,
+      goBack: () => {
+        // The chapters may have been renumbered since this was drawn.
+        if (shownReturn.structure !== fileStructureVersion(shownReturn.fileKey)) {
+          forget();
+          return;
+        }
+        void requestChapter(shownReturn.leftChapter, {
+          back: shownReturn,
+          onCommitted: forget,
+          onMissing: forget,
+        });
+      },
+      dismiss: forget,
+    };
+  }, [requestChapter, setChapterReturns, shownReturn]);
 
   const loadDatabaseStep = useCallback(
     async (request: DatabaseStepRequest, discardSnapshot?: ChapterTreeSnapshot) => {
@@ -479,24 +632,28 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
 
   return (
     <FileChapterSwitchContext.Provider value={switchChapter}>
-      <StepGameContext.Provider value={stepGame}>
-        <ConfirmChangesModal
-          pendingClose={
-            switchConfirmation
-              ? { tabId: switchConfirmation.tab.value, store: switchConfirmation.store }
-              : null
-          }
-          tab={switchConfirmation?.tab}
-          onCancel={() => {
-            if (!switchConfirmation || !isCurrentSwitchRequest(switchConfirmation)) return;
-            setSwitchConfirmation(null);
-            switchConfirmation.controller.abort();
-          }}
-          onDiscard={() => continueSwitchConfirmation(true)}
-          onSaved={() => continueSwitchConfirmation(false)}
-        />
-        {children}
-      </StepGameContext.Provider>
+      <FollowTranspositionContext.Provider value={followTransposition}>
+        <ChapterReturnContext.Provider value={chapterReturn}>
+          <StepGameContext.Provider value={stepGame}>
+            <ConfirmChangesModal
+              pendingClose={
+                switchConfirmation
+                  ? { tabId: switchConfirmation.tab.value, store: switchConfirmation.store }
+                  : null
+              }
+              tab={switchConfirmation?.tab}
+              onCancel={() => {
+                if (!switchConfirmation || !isCurrentSwitchRequest(switchConfirmation)) return;
+                setSwitchConfirmation(null);
+                switchConfirmation.controller.abort();
+              }}
+              onDiscard={() => continueSwitchConfirmation(true)}
+              onSaved={() => continueSwitchConfirmation(false)}
+            />
+            {children}
+          </StepGameContext.Provider>
+        </ChapterReturnContext.Provider>
+      </FollowTranspositionContext.Provider>
     </FileChapterSwitchContext.Provider>
   );
 }

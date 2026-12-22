@@ -314,3 +314,25 @@ export interface FocusLanding {
 }
 
 export const focusLandingFamily = tabAtomFamily((_tab: string) => atom<FocusLanding | null>(null));
+
+/** Where a transposition jump into another chapter of a repertoire file left from. */
+export interface ChapterReturn {
+    fileKey: string;
+    /** `fileStructureVersion` at the jump: a later one may have renumbered the chapters. */
+    structure: number;
+    /** The chapter the jump arrived at; the way back is offered only while the tab shows it. */
+    arrivedChapter: number;
+    /** The chapter the jump left, and its name. */
+    leftChapter: number;
+    leftName: string;
+    /** The position left, then each one before it up to the chapter's start. */
+    trail: FocusLanding[];
+}
+
+/** The most jumps a tab remembers the way back of; the oldest goes first. */
+export const MAX_CHAPTER_RETURNS = 20;
+
+/** A tab's transposition jumps into other chapters, the latest last; kept in memory only. */
+export const chapterReturnsFamily = tabAtomFamily((_tab: string) =>
+    atom<readonly ChapterReturn[]>([]),
+);

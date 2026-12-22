@@ -7,6 +7,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Analysis board
 
 - A new analysis board now starts your engines by itself: the engines you last started by hand, so you no longer click play on every new board. Pausing all engines does not make Studio forget them. Under "Start engines on a new board" in the Analysis settings, choose "Last used", "Off" or "All loaded engines".
+- In a file of games, the transposition icon beside a move now opens the other game in a new tab, at the same position. Before, it replaced the game you were looking at.
+- In a repertoire, the icon still opens the other chapter in the same tab. A button above the moves now takes you back to the chapter and the move you came from.
 
 ### Coach
 

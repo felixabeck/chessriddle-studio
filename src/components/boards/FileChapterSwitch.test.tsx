@@ -6,9 +6,9 @@ import { MantineProvider } from "@mantine/core";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { TabCommandsProvider } from "@/components/tabs/TabCommands";
 import { TauriCommandError } from "@/platform/tauri";
-import { activeTabAtom, currentTabAtom, tabsAtom } from "@/state/atoms";
+import { activeTabAtom, currentTabAtom, focusLandingFamily, tabsAtom } from "@/state/atoms";
 import { getFileFreshness, removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
-import { hasFileOpenInFlight } from "@/state/fileStructureChange";
+import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import { tabStorage } from "@/state/store/tabStorage";
 import { WorkspaceTabScope } from "@/state/tabScope";
@@ -19,9 +19,12 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { loadFileGame } from "@/utils/files";
 import { defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
 import { GameSwitchProvider } from "./FileChapterSwitch";
+import { ChapterReturnBar } from "./ChapterReturnBar";
 import {
   useFileChapterSwitch,
+  useFollowTransposition,
   type ChapterLandingTarget,
+  type FollowTransposition,
   type SwitchFileChapter,
 } from "./gameSwitchContext";
 
@@ -128,6 +131,7 @@ describe("GameSwitchProvider", () => {
   let treeStore: TreeStore;
   let jotaiStore: ReturnType<typeof createJotaiStore>;
   let capturedSwitch: SwitchFileChapter | null;
+  let capturedFollow: FollowTransposition | null;
 
   const tabId = "33333333-3333-4333-8333-333333333333";
   const tab: Tab = {
@@ -150,7 +154,12 @@ describe("GameSwitchProvider", () => {
 
   function Consumer() {
     capturedSwitch = useFileChapterSwitch();
-    return <div data-testid="no-info-panel-consumer" />;
+    capturedFollow = useFollowTransposition();
+    return (
+      <div data-testid="no-info-panel-consumer">
+        <ChapterReturnBar />
+      </div>
+    );
   }
 
   function renderOwner(store: TreeStore = treeStore, activeTabId: string = tabId) {
@@ -190,6 +199,7 @@ describe("GameSwitchProvider", () => {
     document.body.append(container);
     root = createRoot(container);
     capturedSwitch = null;
+    capturedFollow = null;
 
     closeTreeStore(tabId);
     const initial = buildChapterTree(["e4", "e5"], undefined, "Chapter 1");
@@ -291,6 +301,198 @@ describe("GameSwitchProvider", () => {
     expect(jotaiStore.get(currentTabAtom)).toMatchObject({
       value: tabId,
       gameOrigin: { kind: "file", gameNumber: 1 },
+    });
+  });
+
+  function serveChapter(moves: string[], event: string) {
+    const tree = buildChapterTree(moves, undefined, event);
+    mocks.loadFileGame.mockResolvedValueOnce({
+      pgn: event,
+      stamp: tree.sourceStamp,
+      revision: "rev-0",
+      present: true,
+      tree,
+    });
+    return tree;
+  }
+
+  const landingAt = (tree: ReturnType<typeof buildChapterTree>, path: number[]) => ({
+    path,
+    boardState: getBoardState(getNodeAtPath(tree.root, path).fen),
+  });
+
+  const returnBar = () => container.querySelector<HTMLElement>("[data-chapter-return]");
+
+  /** Follows a transposition from the open repertoire chapter, at 1. e4 e5, into chapter 1. */
+  async function jumpToSecondChapter() {
+    await act(async () => root.render(renderOwner()));
+    act(() => treeStore.getState().goToMove([0, 0]));
+    const target = serveChapter(["d4", "d5"], "Chapter 2");
+    await act(async () => capturedFollow!(1, landingAt(target, [0, 0])));
+    return target;
+  }
+
+  const BACK = "Repertoire.View.BackTo";
+  async function clickInReturnBar(label: string) {
+    const button = [...returnBar()!.querySelectorAll("button")].find(
+      (element) => element.textContent === label || element.getAttribute("aria-label") === label,
+    );
+    await act(async () => button!.click());
+  }
+
+  test("a transposition into another repertoire chapter stays in the tab and offers the way back to the exact move", async () => {
+    const target = await jumpToSecondChapter();
+    expect(jotaiStore.get(tabsAtom)).toHaveLength(1);
+    expect(treeStore.getState().root).toBe(target.root);
+    expect(treeStore.getState().position).toEqual([0, 0]);
+    expect(returnBar()).not.toBeNull();
+
+    const origin = serveChapter(["e4", "e5", "Nf3"], "Chapter 1");
+    await clickInReturnBar(BACK);
+
+    expect(mocks.loadFileGame).toHaveBeenLastCalledWith(
+      expect.anything(),
+      0,
+      expect.any(AbortSignal),
+    );
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 0 });
+    expect(treeStore.getState().root).toBe(origin.root);
+    expect(treeStore.getState().position).toEqual([0, 0]);
+    expect(returnBar()).toBeNull();
+    expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  test("the way back leads through several jumps, latest first", async () => {
+    await jumpToSecondChapter();
+    const third = serveChapter(["c4"], "Chapter 3");
+    await act(async () => capturedFollow!(2, landingAt(third, [0])));
+    serveChapter(["d4", "d5"], "Chapter 2");
+    await clickInReturnBar(BACK);
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 1 });
+    serveChapter(["e4", "e5"], "Chapter 1");
+    await clickInReturnBar(BACK);
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 0 });
+    expect(returnBar()).toBeNull();
+  });
+
+  test("the way back lands before a move that was discarded", async () => {
+    await jumpToSecondChapter();
+    serveChapter(["e4"], "Chapter 1");
+    await clickInReturnBar(BACK);
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 0 });
+    expect(treeStore.getState().position).toEqual([0]);
+  });
+
+  test("the way back refuses another chapter that only shares the start, and is gone after it", async () => {
+    const target = await jumpToSecondChapter();
+    serveChapter(["c4"], "Another chapter");
+    await clickInReturnBar(BACK);
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 1 });
+    expect(treeStore.getState().root).toBe(target.root);
+    expect(mocks.notify).toHaveBeenCalledOnce();
+    expect(returnBar()).toBeNull();
+  });
+
+  test("closing the bar forgets the way back", async () => {
+    await jumpToSecondChapter();
+    await clickInReturnBar("Common.Close");
+    expect(returnBar()).toBeNull();
+    expect(mocks.loadFileGame).toHaveBeenCalledOnce();
+  });
+
+  test("the way back shows only on the chapter the jump arrived at", async () => {
+    await jumpToSecondChapter();
+    serveChapter(["c4"], "Chapter 3");
+    await act(async () => capturedSwitch!(2));
+    expect(returnBar()).toBeNull();
+  });
+
+  test("a change of another file's chapters keeps the way back", async () => {
+    await jumpToSecondChapter();
+    beginFileStructureChange("another-file")();
+    serveChapter(["e4", "e5"], "Chapter 1");
+    await clickInReturnBar(BACK);
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 0 });
+  });
+
+  test("a change of the file's chapters ends the way back", async () => {
+    await jumpToSecondChapter();
+    beginFileStructureChange("workspace-token-switch")();
+    await clickInReturnBar(BACK);
+    expect(mocks.loadFileGame).toHaveBeenCalledOnce();
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 1 });
+    expect(returnBar()).toBeNull();
+  });
+
+  describe("in a file of games", () => {
+    const gamesTab = {
+      ...tab,
+      gameOrigin: {
+        ...tab.gameOrigin,
+        file: {
+          ...(tab.gameOrigin.kind === "file" ? tab.gameOrigin.file : undefined!),
+          metadata: { type: "game" as const, tags: [] },
+        },
+      },
+    } as Tab;
+
+    test("a transposition opens the other game in a new tab and leaves the open one with its unsaved changes", async () => {
+      jotaiStore.set(tabsAtom, [gamesTab]);
+      await act(async () => root.render(renderOwner()));
+      act(() => {
+        treeStore.getState().goToMove([0, 0]);
+        treeStore.getState().makeMoves({ payload: ["Nf3"] });
+      });
+      const before = treeStore.getState();
+      expect(before.dirty).toBe(true);
+
+      const target = serveChapter(["d4", "d5"], "Game 2");
+      const landing = landingAt(target, [0, 0]);
+      await act(async () => capturedFollow!(1, landing));
+
+      const tabs = jotaiStore.get(tabsAtom);
+      expect(tabs).toHaveLength(2);
+      expect(tabs[0].gameOrigin).toMatchObject({ gameNumber: 0 });
+      expect(tabs[1].gameOrigin).toMatchObject({ kind: "file", gameNumber: 1 });
+      expect(jotaiStore.get(activeTabAtom)).toBe(tabs[1].value);
+      expect(jotaiStore.get(focusLandingFamily(tabs[1].value))).toEqual(landing);
+      expect(treeStore.getState().root).toBe(before.root);
+      expect(treeStore.getState().position).toEqual(before.position);
+      expect(treeStore.getState().dirty).toBe(true);
+      expect(returnBar()).toBeNull();
+      expect(mocks.notify).not.toHaveBeenCalled();
+    });
+
+    test("a transposition goes to the tab that already shows the other game", async () => {
+      const other = {
+        ...gamesTab,
+        value: "44444444-4444-4444-8444-444444444444",
+        gameOrigin: { ...gamesTab.gameOrigin, gameNumber: 1 },
+      } as Tab;
+      jotaiStore.set(tabsAtom, [gamesTab, other]);
+      await act(async () => root.render(renderOwner()));
+      const landing = landingAt(buildChapterTree(["d4", "d5"]), [0, 0]);
+      await act(async () => capturedFollow!(1, landing));
+      expect(jotaiStore.get(tabsAtom)).toHaveLength(2);
+      expect(jotaiStore.get(activeTabAtom)).toBe(other.value);
+      expect(jotaiStore.get(focusLandingFamily(other.value))).toEqual(landing);
+      expect(mocks.loadFileGame).not.toHaveBeenCalled();
+    });
+
+    test("a second click while the game loads opens one tab", async () => {
+      jotaiStore.set(tabsAtom, [gamesTab]);
+      await act(async () => root.render(renderOwner()));
+      const tree = buildChapterTree(["d4", "d5"], undefined, "Game 2");
+      const first = deferred<unknown>();
+      const loaded = { pgn: "", stamp: tree.sourceStamp, revision: "r", present: true, tree };
+      mocks.loadFileGame.mockReturnValueOnce(first.promise).mockResolvedValueOnce(loaded);
+      const landing = landingAt(tree, [0, 0]);
+      await act(async () => {
+        const clicks = [capturedFollow!(1, landing), capturedFollow!(1, landing)];
+        first.resolve(loaded);
+        await Promise.all(clicks);
+      });
+      expect(jotaiStore.get(tabsAtom)).toHaveLength(2);
     });
   });
 

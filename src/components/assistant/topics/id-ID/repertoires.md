@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertoar pembukaan
 summary: Buat repertoar, lihat babnya sebagai pohon atau daftar, kelompokkan varian, impor dan tambahkan varian, beri nama posisi dan kerjakan satu bagian, bangun cakupan terhadap basis data referensi, berlatih dengan pengulangan berjarak, simpan beberapa balasan sendiri dalam satu posisi, dan lacak varian terbuka serta transposisi. Daftar menampilkan varian di bawah sebuah posisi dan posisi dengan beberapa balasan Anda.
-source: 13d3fbea5b437a08
+source: 2692dc8bd43e7032
 ---
 
 Repertoar adalah berkas PGN berjenis Repertoar yang menambahkan tab {{label:Board.Tabs.Repertoire}} dan {{label:Board.Tabs.Practice}} ke papan analisis. Partai dalam berkas repertoar disebut bab, misalnya satu bab per varian. Membuka berkas repertoar menampilkan semua babnya digabung menjadi satu pohon (lihat di bawah). Papan sebuah repertoar terbuka di {{label:Board.Tabs.Repertoire}}.
@@ -29,7 +29,7 @@ Di [[page:library]], pilih file repertoar lalu pilih {{label:Files.TrainingPause
 
 Di notasi pada papan analisis:
 - Varian sampingan yang hanya sepanjang satu langkah diberi bingkai putus-putus sebagai {{label:Notation.OpenVariation}} agar Anda dapat mengenali cabang yang belum selesai. Tekan pintasan {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} untuk melompat ke yang berikutnya. Hanya repertoar yang menampilkan tanda ini; dalam partai dan berkas lain, varian sampingan sepanjang satu langkah dibiarkan seperti adanya.
-- Jika sebuah posisi muncul di cabang lain dari repertoar yang sama, ikon {{label:Notation.Transposition}} muncul di samping langkah; klik untuk melompat ke cabang lain itu.
+- Jika sebuah posisi muncul di cabang lain dari repertoar yang sama, ikon {{label:Notation.Transposition}} muncul di samping langkah; klik untuk melompat ke cabang lain itu. Jika ikon menyebut bab lain, bab itu terbuka di tab yang sama dan tombol di atas langkah-langkah membawa Anda kembali ke langkah asal. Dalam berkas berisi partai, partai lain itu terbuka di tab baru.
 - Di akhir varian yang posisinya berlanjut di cabang lain, tombol panah kanan berlanjut di sana. Selama Anda tetap di cabang itu, tombol panah kiri membawa Anda kembali ke akhir varian asal Anda; setelah mengeklik di tempat lain, tombol itu berjalan mundur melalui cabang lain tersebut.
 
 Beberapa balasan Anda sendiri:

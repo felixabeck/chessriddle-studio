@@ -4,7 +4,7 @@ import { act, useContext, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useStore } from "zustand";
-import type { SwitchFileChapter } from "@/components/boards/gameSwitchContext";
+import type { FollowTransposition, SwitchFileChapter } from "@/components/boards/gameSwitchContext";
 import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import {
   requestFilePositionIndex,
@@ -35,6 +35,7 @@ const { currentTabAtom, moveCell, tab, playFromHere, setGameNoteRequest, mocks }
     mocks: {
       tabs: null as unknown[] | null,
       switchChapter: null as SwitchFileChapter | null,
+      followTransposition: null as FollowTransposition | null,
       countPgnGames: vi.fn(),
       readGames: vi.fn(),
       lexPgn: vi.fn(),
@@ -89,6 +90,7 @@ vi.mock("@/utils/tabs", async (importOriginal) => ({
 }));
 vi.mock("@/components/boards/gameSwitchContext", () => ({
   useFileChapterSwitch: () => mocks.switchChapter,
+  useFollowTransposition: () => mocks.followTransposition,
 }));
 vi.mock("@/platform/tauri", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/tauri")>();
@@ -288,6 +290,7 @@ beforeEach(() => {
   setGameNoteRequest.mockReset();
   mocks.tabs = null;
   mocks.switchChapter = null;
+  mocks.followTransposition = null;
   mocks.clockTimes.value = true;
   mocks.countPgnGames.mockReset();
   mocks.readGames.mockReset();
@@ -1714,8 +1717,10 @@ test("O3: file-wide transposition label, switch call, revision guard, and non-fi
   const targetMove = store.getState().getNode([0, 0, 0, 0])!; // 2...e5 reaching 1.e4 e5 2.Nf3 Nc6
   const nodeIndex = createNotationNodeIndex(parsedCh1.root);
   const switchChapter = vi.fn().mockResolvedValue(undefined);
+  const followTransposition = vi.fn().mockResolvedValue(undefined);
   mocks.tabs = [fileTab];
   mocks.switchChapter = switchChapter;
+  mocks.followTransposition = followTransposition;
   setFileFreshness("tab", "verified", { verifiedRevision: "rev-1" });
 
   const renderMove = async (node: TreeNode) => {
@@ -1749,8 +1754,9 @@ test("O3: file-wide transposition label, switch call, revision guard, and non-fi
   await act(async () => {
     fileMarker!.click();
   });
-  expect(switchChapter).toHaveBeenCalledTimes(1);
-  expect(switchChapter).toHaveBeenCalledWith(0, {
+  expect(switchChapter).not.toHaveBeenCalled();
+  expect(followTransposition).toHaveBeenCalledTimes(1);
+  expect(followTransposition).toHaveBeenCalledWith(0, {
     path: [0, 0, 0, 0],
     boardState: getBoardState(targetMove.fen),
   });
@@ -1822,10 +1828,12 @@ test("O3: file-wide transposition label, switch call, revision guard, and non-fi
   };
 
   mocks.switchChapter = null;
+  mocks.followTransposition = null;
   await remountMove(targetMove);
   expect(host.querySelector('[aria-label^="Notation.Transposition"]')).toBeNull();
 
   mocks.switchChapter = switchChapter;
+  mocks.followTransposition = followTransposition;
   mocks.tabs = [{ value: "tab", name: "Play", type: "play", gameOrigin: { kind: "none" } }];
   await remountMove(targetMove);
   expect(host.querySelector('[aria-label^="Notation.Transposition"]')).toBeNull();
@@ -1869,8 +1877,10 @@ test("O3: shared opening moves across chapters stay unmarked while different mov
   const nodeIndex = createNotationNodeIndex(parsedCh1.root);
   const sharedMove = store.getState().getNode([0, 0, 0, 0])!; // 1.e4 e5 2.Nf3 Nc6 (same move order as ch0)
   const switchChapter = vi.fn().mockResolvedValue(undefined);
+  const followTransposition = vi.fn().mockResolvedValue(undefined);
   mocks.tabs = [fileTab];
   mocks.switchChapter = switchChapter;
+  mocks.followTransposition = followTransposition;
   setFileFreshness("tab", "verified", { verifiedRevision: "rev-shared" });
 
   await act(async () => {
@@ -1965,7 +1975,7 @@ test("O3: shared opening moves across chapters stay unmarked while different mov
   await act(async () => {
     marker!.click();
   });
-  expect(switchChapter).not.toHaveBeenCalled();
+  expect(followTransposition).not.toHaveBeenCalled();
 });
 
 test("O3: cell mounted before index build completes shows the file-wide marker once the build finishes without remount", async () => {

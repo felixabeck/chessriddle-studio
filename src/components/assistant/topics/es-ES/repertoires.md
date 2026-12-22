@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, consulta sus capítulos como un solo árbol o como una lista, ordena sus líneas en grupos, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: 13d3fbea5b437a08
+source: 2692dc8bd43e7032
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. Las partidas de un archivo de repertorio se llaman capítulos, por ejemplo uno por variante. Al abrir un archivo de repertorio, todos sus capítulos se muestran combinados en un solo árbol (ver más abajo). El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
@@ -29,7 +29,7 @@ En [[page:library]], selecciona un archivo de repertorio y elige {{label:Files.T
 
 En la notación del tablero de análisis:
 - Una línea secundaria de una sola jugada se enmarca con borde discontinuo como {{label:Notation.OpenVariation}} para que detectes ramas sin terminar. Pulsa el atajo {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar a la siguiente. Esta marca solo aparece en los repertorios; en partidas y otros archivos, una línea secundaria de una sola jugada no se marca.
-- Cuando una posición aparece en otra rama del mismo repertorio, se muestra un icono de {{label:Notation.Transposition}} junto a la jugada; haz clic en él para saltar a la otra rama.
+- Cuando una posición aparece en otra rama del mismo repertorio, se muestra un icono de {{label:Notation.Transposition}} junto a la jugada; haz clic en él para saltar a la otra rama. Si el icono nombra otro capítulo, este se abre en la misma pestaña y un botón encima de las jugadas te devuelve a la jugada de la que venías. En un archivo de partidas, la otra partida se abre en una pestaña nueva.
 - Al final de una línea cuya posición continúa en otra rama, la tecla de flecha derecha sigue allí. Mientras permanezcas en esa rama, la tecla de flecha izquierda te devuelve al final de la línea de la que venías; tras un clic en otro lugar, retrocede por la otra rama.
 
 Varias respuestas propias:

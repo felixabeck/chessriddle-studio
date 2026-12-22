@@ -55,7 +55,14 @@ const chapter1Tokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
-async function openSecondChapterOnAnnotate(page: Page) {
+const gamesFile = {
+    ...repertoireFile,
+    handle: { id: { id: "transposition-games" }, kind: "fileWorkspace" as const },
+    name: "My games",
+    metadata: { type: "game" as const, tags: [] },
+};
+
+async function openSecondChapterOnAnnotate(page: Page, file: { name: string } = repertoireFile) {
     await seedBoardLayouts(page);
     await page.addInitScript(() => {
         localStorage.setItem("mantine-color-scheme", "light");
@@ -64,7 +71,7 @@ async function openSecondChapterOnAnnotate(page: Page) {
     });
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await selectFilesTreeRow(page, repertoireFile.name);
+    await selectFilesTreeRow(page, file.name);
     const secondChapter = page.locator('[data-line-index="1"] [role="button"]');
     await secondChapter.dblclick();
     await expect(page).toHaveURL("/");
@@ -80,8 +87,8 @@ async function openSecondChapterOnAnnotate(page: Page) {
     await expect(annotateTab).toHaveAttribute("aria-selected", "true");
 }
 
-function buildCommands() {
-    return filesWorkspaceCommands([[repertoireFile]], {
+function buildCommands(file: typeof repertoireFile | typeof gamesFile = repertoireFile) {
+    return filesWorkspaceCommands([[file]], {
         count_pgn_games: { result: 2 },
         read_games: { pgnGames: chapters },
         read_game: { pgnGames: chapters },
@@ -123,6 +130,7 @@ test("file-wide-transpositions: marker names target chapter and switches with In
         stylePath: scrollbarFreeScreenshot,
     });
 
+    await notation.getByRole("button", { name: "e5", exact: true }).click();
     await marker.click();
     await expect
         .poll(async () => {
@@ -131,6 +139,24 @@ test("file-wide-transpositions: marker names target chapter and switches with In
         })
         .toBe(0);
     await expect(notation.locator('[data-notation-current="true"]')).toContainText("Nc6");
+
+    // The way back leads to the chapter and the move the jump left.
+    const back = notation.getByRole("button", { name: "Back to King Knight Detour", exact: true });
+    await expect(back).toBeVisible();
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(notation).toHaveScreenshot("file-wide-transpositions-return.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await back.click();
+    await expect
+        .poll(async () => {
+            const tab = await activeWorkspaceTab(page);
+            return tab?.gameOrigin.kind === "file" ? tab.gameOrigin.gameNumber : -1;
+        })
+        .toBe(1);
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e5");
+    await expect(back).toHaveCount(0);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
@@ -165,4 +191,30 @@ test("file-wide-transpositions: clicking the marker on a dirty tree shows the un
     await expect(dialog).toBeHidden();
     await expect(notation.getByRole("button", { name: "a3", exact: true })).toHaveCount(1);
     expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({ gameNumber: 1 });
+});
+
+test("file-wide-transpositions: in a file of games the marker opens the other game in a new tab", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: buildCommands(gamesFile) });
+    await openSecondChapterOnAnnotate(page, gamesFile);
+    const opened = await activeWorkspaceTab(page);
+
+    const notation = page.locator("#bottomRight");
+    await notation.getByRole("button", { name: /^Transposition in / }).click();
+    await expect
+        .poll(async () => {
+            const tab = await activeWorkspaceTab(page);
+            return tab?.gameOrigin.kind === "file" ? tab.gameOrigin.gameNumber : -1;
+        })
+        .toBe(0);
+    expect((await activeWorkspaceTab(page))?.value).not.toBe(opened?.value);
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("Nc6");
+    await expect(notation.getByRole("button", { name: /^Back to / })).toHaveCount(0);
+
+    // The first game's tab is still there, unchanged.
+    await page.getByRole("tab", { name: /King Knight Detour/ }).click();
+    await expect.poll(async () => (await activeWorkspaceTab(page))?.value).toBe(opened?.value);
+    await expect(notation.getByRole("button", { name: "e5", exact: true })).toHaveCount(1);
 });

@@ -2120,3 +2120,12 @@ finding ids and date.
 - **Settings list:** Felix on the cards of all voices in the settings, 2026-12-22: "the way you structured it here in the settings is unbelievably ugly" and "make this better and more compact." Built: one line per download across the row's width, only the speech program, speech recognition and the installed voices at first, the rest under "More voices"; the same lines in the chat (layout decided by the implementing session).
 - **Ruled out:** Only a Cancel button on the download card: the reading would still stop with the click on another name.
 - **Date:** 2026-12-22.
+
+## 2026-12-22 — A transposition into another game opens a new tab, into another repertoire chapter it offers the way back
+
+- **Question:** Felix, after a click on the transposition marker in his file of played games: "the game disappeared and the new game opened. Is this on purpose? Because now I don't see an easy way to come back to the game I had just opened. [...] Or should the new game open in a new tab? Or what do you recommend here?"
+- **Choice (Felix, 2026-12-22, accepting the recommendation):** In a file of games, the marker opens the other game in a new tab at the same position and leaves the open game as it is. In a repertoire it still switches the chapter in the same tab, and a "Back to <chapter>" button above the moves returns to the exact move. Within one game the marker jumps in the notation as before. This replaces "Switch chapter in same tab" of 2026-11-24 for every file that is not a repertoire.
+- **Felix's words (verbatim, 2026-12-22):** "Do everything as you recommend."
+- **Decided by the implementing session (not Felix's words):** a game that is already open in a tab is shown there instead of opened twice; the way back leads through several jumps, latest first, at most 20, can be closed with ×, lands on the nearest earlier move when the move left was discarded, and ends with the tab, a restart, or a change of the order or number of chapters.
+- **Left for later:** a list of all games with the position instead of the first one, recommended as a separate step.
+- **Date:** 2026-12-22.

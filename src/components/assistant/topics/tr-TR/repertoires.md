@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, bölümlerini tek bir ağaç veya liste halinde görme, varyantlarını gruplara ayırma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir parça üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: 13d3fbea5b437a08
+source: 2692dc8bd43e7032
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar dosyasının oyunlarına bölüm denir, örneğin her varyant için bir bölüm. Bir repertuvar dosyasını açmak tüm bölümlerini tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -29,7 +29,7 @@ Repertuvarını {{label:Board.Tabs.Practice}} sekmesinde çalış:
 
 Analiz tahtasındaki notasyonda:
 - Yalnızca bir hamle uzunluğundaki bir yan varyant, tamamlanmamış dalları fark edebilmeniz için {{label:Notation.OpenVariation}} olarak kesikli çerçeveyle gösterilir. Bir sonrakine atlamak için {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} kısayoluna basın. Bu işaret yalnızca repertuvarlarda görünür; oyunlarda ve diğer dosyalarda tek hamlelik bir yan varyant işaretlenmez.
-- Bir konum aynı repertuvarın başka bir dalında da ortaya çıktığında hamlenin yanında bir {{label:Notation.Transposition}} simgesi görünür; diğer dala atlamak için bu simgeye tıklayın.
+- Bir konum aynı repertuvarın başka bir dalında da ortaya çıktığında hamlenin yanında bir {{label:Notation.Transposition}} simgesi görünür; diğer dala atlamak için bu simgeye tıklayın. Simge başka bir bölümün adını gösteriyorsa o bölüm aynı sekmede açılır ve hamlelerin üstündeki düğme sizi geldiğiniz hamleye geri götürür. Oyun dosyalarında ise diğer oyun yeni bir sekmede açılır.
 - Konumu başka bir dalda devam eden bir varyantın sonunda sağ ok tuşu oradan devam eder. O dalda kaldığınız sürece sol ok tuşu sizi geldiğiniz varyantın sonuna geri götürür; başka bir yere tıkladıktan sonra diğer dal boyunca geri gider.
 
 Kendi birkaç yanıtınız:

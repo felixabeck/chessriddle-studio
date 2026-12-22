@@ -128,6 +128,7 @@ import EvalListener from "./EvalListener";
 import { useFileFreshness } from "@/state/fileFreshness";
 import { requestFilePositionIndex } from "@/state/filePositionIndex";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { ChapterReturnBar } from "./ChapterReturnBar";
 import { GameSwitchProvider } from "./FileChapterSwitch";
 import { useAutoSave } from "./useAutoSave";
 import ConfirmChangesModal from "@/components/tabs/ConfirmChangesModal";
@@ -818,7 +819,7 @@ function BoardAnalysis() {
             )}
           </>
         }
-        notice={treeTab ? <ReadMovesNotice store={store} /> : undefined}
+        notice={treeTab ? <ReadMovesNotice store={store} /> : <ChapterReturnBar />}
       />
       <MoveControls />
     </NotationColumn>
