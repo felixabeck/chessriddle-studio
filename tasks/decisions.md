@@ -22290,3 +22290,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the behaviour Felix ordered on 2026-12-22 and its Guide text in lazily loaded topics. Reversal path: restore 5,227,000 B once a smaller production build fits it.
 * **Decided by:** Claude Code (Opus 5.6), direct route transposition-new-tab, full auto (2026-12-22) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"aed15165bb31cf53eb6b99e7e4993f305df0f03b2754d74e6ceaa6c5c9ee8b2b","input_sha256":"ffefbc2d3543d6c9130f8a1ec21fd68d40ee7c504a418782633890b77944b3d7","kind":"mutation-receipt","operation":"c3b5375a0bc1f105138eeed1e32428919008f9b5ab43e5d010fc14084a3d8c05","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-06"],"target":"decisions-ledger","v":1} -->
+
+### d-20261222-07 — How do a stored report's better lines appear in the notation without becoming part of the game?
+
+* **Question:** Automatic reports keep better lines that the notation did not show. How are they shown, hidden and adopted without writing them into the game?
+* **Governs:** src/utils/treeReducer.ts, src/state/store/tree.ts, src/utils/chess.ts, src/state/store/tabStorage.ts
+* **Chosen:** Shown lines are ordinary tree nodes that carry `shownLine` beside `reportLine`. PGN output, saved nodes and the unsaved check leave them out, tab storage keeps them. A move, comment or mark on such a line removes both flags, so it is saved as the player's. "Save to game" clears `shownLine` on all of them in one undoable step. The strength choice applies to games reviewed from then on.
+* **Rejected:** A separate overlay beside the tree (every reader of the notation, the arrows, the chooser and the move paths would need a second source); writing the lines into the game automatically (Felix chose showing plus one button on 2026-12-22).
+* **Reason:** One tree keeps navigation, arrows and engine positions working on a shown line. Reversal path: stop passing `lines` in `StoredReviewLoader.tsx`; nothing stored in a game has to be migrated.
+* **Decided by:** Claude Code (Opus 5.6), build automatic-reports, full auto (2026-12-22) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"11e9ac23f2bac3b8b213baf2e7431193f33adefa06038b5ae88fb18942bfa1ac","input_sha256":"3b90ec6997213a9a53629586ac588f8ad9a51e2bc18285a55fd1fb072e61e9bd","kind":"mutation-receipt","operation":"ec166cc9ab317b8e48f2e165ff8840d460320829921239544b33e21b8ad1361e","options":{"section":null},"request_id_sha256":null,"results":["d-20261222-07"],"target":"decisions-ledger","v":1} -->
