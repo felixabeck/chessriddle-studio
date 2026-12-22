@@ -36746,3 +36746,20 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** veto a pair when both rows carry different game ids of the same provider. A veto on start times comes second: broadcast sources may fill it with a round or upload time, check that first. The veto belongs in `are_copies`, and grouping is transitive, so a third row must not bridge two vetoed games.
 * **Proof:** two equal 7-move games with different links and times: 2 rows wanted, 1 today. Controls: equal ids merge; rows without id or time still merge; the test that merges copies with different results and ratings stays green.
 * **Prior art:** extends d-20261218-02, which never weighed link or start time. d-20261219-05 names the same harm for account downloads.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Merging two copies of a game loses the site, start time and annotator that only the deleted copy had
+
+* **ID:** f-20261222-56 · **Status:** open · **Area:** db-search · **Root:** same-game-lacks-link-site-time · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/db/same_game/pass.rs:236`, `:1204-1275`; `src-tauri/src/db/deletion.rs:495-511`; `src-tauri/src/db/event_summaries.rs:15-21`
+* **Defect:** the surviving copy is filled from the others, but `SiteID`, `UTCTime` and `Annotator` are neither read nor written.
+* **Failure scenario:** your own commented game without a site plus the tournament's copy with `[Site "Bad Wiessee GER"]`: after Remove Duplicates, Merge Databases or a catalog build your copy survives without the site, and the tournament can lose its place.
+* **Root evidence:** the shared rule and its fill were ported from the website, whose game records have no link, site or start time; `src-tauri/src/db/same_game/pass.rs:236` therefore does not load them.
+* **Fix direction:** fill the three columns like the others. Empty site markers count as absent. Take the start time only from the copy that supplies the date or has the same date.
+* **Proof:** extend `stage_one_merges_copies_with_initials_and_fills_the_survivor` with the three fields on the full copy. Control: the survivor's own values are not overwritten.
+* **Prior art:** d-20261218-04 copied the website's merge, whose games have no such fields; the omission was inherited, not chosen.
