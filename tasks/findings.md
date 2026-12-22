@@ -36152,7 +36152,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The code that replaces an installed folder can only run in tests; remove it
 
-* **ID:** f-20261222-15 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-15 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two finders reported it independently.
 * **Where:** `src-tauri/src/infra/fs.rs:1006`, `:1047`, `:1120`, `:1179`, `:2622`, `:4794`, `:4878`, `:6838`, `:7157`; `src-tauri/src/fs.rs:3503`; `src-tauri/src/error.rs:18`
@@ -36160,6 +36160,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Benefit:** the most intricate code of the installer no longer has to be read and kept passing on three platforms, and tests stop asserting behaviour users never get.
 * **Fix direction:** remove the policy, the replacement branches and the path-based test entry points, and regenerate the bindings. Move the link, depth, flush and source-swap tests to `create_in` plus `install_staging_dir_at`. `remove_tree_at` and `remove_windows_tree_at` stay. Record a decision superseding d-20260918-10 and citing d-20261108-06, which already rejects replacing a non-empty foreign folder.
 * **Proof:** checks pass on Linux, macOS and Windows with and without tests; no hit for `rollback_backup`, `cleanup_displaced`, `INSTALL_BACKUP_PREFIX` or EXCHANGE; installing onto an existing folder still returns `Conflict` and leaves it untouched.
+* **Handled 2026-12-22 (Claude Code, Opus 5.6, drain, commit "refactor(native-fs): drop the directory replacement no release can run"):** the replace policy, the `EXCHANGE` branch, the Windows backup and rollback, the clean-up of a displaced tree, the path-based test entry points and the two durability stages are gone; the bindings are regenerated. The link, depth, flush, source-swap, macOS union-mount and Windows junction tests now run on `create_in` plus `install_staging_dir_at`, the entry point the app uses. `remove_tree_at` and `remove_windows_tree_at` stay.
+* **Decision:** d-20261222-24, superseding d-20260918-10.
+* **Proof:** installing onto an existing folder, an empty folder or a file answers `Conflict` and leaves it untouched, also when the name is taken directly before the rename. Linux tests and the Windows clippy target pass; Windows and macOS tests run in CI.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"801f0d9882bd30aba0b8bdbe8f6d30b9e6064398577410a872d72a8cee5a4b0b","header_sha256":"ee20e0e734efc7d3a60fa2d189b7f0be2feac16f1905cad7683fef0088221f20","header_status":"handled","input_sha256":"6959c8e0b99b9459c604510b840035d2550fb7200f2f6d47b4500112bf32b29e","kind":"mutation-receipt","operation":"527e17a6b5c3cd95e7bb8a4458cb1c549e86b4c470a53ad446b3e45b7d6fa3c8","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-15"],"target":"f-20261222-15","v":1} -->
 
 ---
 
