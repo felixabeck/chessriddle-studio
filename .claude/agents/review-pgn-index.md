@@ -1,6 +1,6 @@
 ---
 name: review-pgn-index
-description: Adversarial review lens for PGN scanning and database storage — game-boundary detection, the cached byte-offset index, reader position, CastlingMode symmetry between the encode and decode paths, search predicates that ignore a dimension of the position, and whole-file materialisation of large PGNs. Invoked when the diff touches src-tauri/src/pgn.rs, src-tauri/src/lexer.rs, src-tauri/src/db/**, src-tauri/src/opening.rs, src-tauri/src/puzzle.rs, src/components/tabs/ImportModal.tsx or src/utils/db.ts.
+description: Adversarial review lens for PGN scanning and database storage — game-boundary detection, the cached byte-offset index, reader position, CastlingMode symmetry between the encode and decode paths, search predicates that ignore a dimension of the position, and whole-file materialisation of large PGNs. Invoked when the diff touches src-tauri/src/pgn.rs, src-tauri/src/pgn/**, src-tauri/src/lexer.rs, src-tauri/src/db/**, src-tauri/src/opening.rs, src-tauri/src/puzzle.rs, src/components/tabs/ImportModal.tsx or src/utils/db.ts.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: sonnet

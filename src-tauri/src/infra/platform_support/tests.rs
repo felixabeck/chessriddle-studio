@@ -2699,6 +2699,7 @@ fn source_for(file: &str) -> &'static str {
         "db/linked_collections/batch.rs" => include_str!("../../db/linked_collections/batch.rs"),
         "file_workspace.rs" => include_str!("../../file_workspace.rs"),
         "pgn.rs" => include_str!("../../pgn.rs"),
+        "pgn/tests.rs" => include_str!("../../pgn/tests.rs"),
         "workspace_commands.rs" => include_str!("../../workspace_commands.rs"),
         other => panic!("unknown source-test file {other}"),
     }
@@ -3479,11 +3480,15 @@ fn unported_marker(finding: &str) -> String {
 /// `f-20260914-10` markers are gone, so the PGN replacement tests run on Windows.
 #[test]
 fn pgn_tests_carry_no_unported_marker_for_this_finding() {
-    let source = source_for("pgn.rs");
+    let source = source_for("pgn/tests.rs");
+    assert!(
+        source.contains("#[test]"),
+        "the PGN tests moved, so this scan reads nothing"
+    );
     assert_eq!(
         source.matches(&unported_marker("f-20260914-08")).count(),
         0,
-        "the workspace-mutation port removes every f-20260914-08 marker in pgn.rs"
+        "the workspace-mutation port removes every f-20260914-08 marker in the PGN tests"
     );
     assert_eq!(
         source.matches(&unported_marker("f-20260914-10")).count(),
