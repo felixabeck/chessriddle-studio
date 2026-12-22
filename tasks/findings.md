@@ -36842,3 +36842,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** add each candidate's collection generation (already in the listing) and write revision to the key and use `useSameSubjectSWR`. Read again on the next mount when a database failed.
 * **Proof:** one cache for the whole test: first no player, `recordDatabaseWrite([file])`, then the own player; expect the source. Control: a write to a database that is no candidate starts no lookup.
 * **Prior art:** f-20261114-22 settled this kind of key; this read was not covered.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### An open database tab keeps its old game list after a Library sync download or "Copy to database"
+
+* **ID:** f-20261222-62 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/hooks/useLibrarySyncWrites.ts:25-42`; `src/components/databases/GameTable.tsx:210-225`; `src/components/databases/gameSelectionActions.ts:51-66`; the correct refresh `src/components/databases/databaseMutation.ts:89-113`, `:255-289`, `src/hooks/useCoachGameChanges.ts:44`; `src/components/databases/useDatabaseListQuery.ts:129`; `src-tauri/src/library_sync/worker.rs:2600`
+* **Defect:** both write into a database and reload only the database list. The game, player and tournament lists have no write revision in their key and stay as they were.
+* **Failure scenario:** 1. A database is synced on two computers. Edit it on one, go to the other: the window focus reloads the list before the download arrives (checked every 60 s), so list and total stay old. The download numbers the games anew, so old rows can stand for other games and Copy or Export takes those. 2. Copy many games and open the target while the copy runs: the new games are missing. Leaving the tab or refocusing the window repairs both.
+* **Fix direction:** one shared "this database was written" refresh (database list, then the lists of that database), taken out of `addGamesToDatabase` and called from all three places. After a sync download also clear the selected row and multi-selection in every tab of that database. "Renumber games" (`src/components/databases/gameSelectionActions.ts`) needs the same walk over the tabs; build that helper once. A write revision in the list key is no drop-in: a key change scrolls to the top.
+* **Proof:** a mounted `["games", database, query]` key with a real SWR cache is read again after each of the two writes; not today. A selection in a tab of that database is gone after a sync download. Controls: the key and selection of another database stay; "a change without writes refreshes nothing" stays green.
+* **Prior art:** f-20261222-21 concerns file cards. f-20261114-22 gave cards and the explorer the write revision, not the lists.
