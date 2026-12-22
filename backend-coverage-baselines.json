@@ -10,7 +10,8 @@
           "src-tauri/src/coach/error.rs",
           "src-tauri/src/db/schema.rs",
           "src-tauri/src/engine/mod.rs",
-          "src-tauri/src/infra/mod.rs"
+          "src-tauri/src/infra/mod.rs",
+          "src-tauri/src/infra/volume_numbers.rs"
         ],
         "excludeTestOnlyItems": true
       }

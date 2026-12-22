@@ -22,6 +22,10 @@
           "reason": "Module declarations only; no executable statements exist to instrument."
         },
         {
+          "pattern": "src-tauri/src/infra/volume_numbers.rs",
+          "reason": "On Linux, where coverage is measured, only module declarations and re-exports of volume_numbers/linux.rs, which stays measured; the function bodies are compiled on other systems only."
+        },
+        {
           "pattern": "src-tauri/src/db/schema.rs",
           "reason": "Diesel table declarations generate types only; no application statements exist to exercise."
         }
