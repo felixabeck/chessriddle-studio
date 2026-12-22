@@ -2184,9 +2184,9 @@ async editDbInfo(file: DatabaseHandle, title: string | null, description: string
     else return { status: "error", error: e  as any };
 }
 },
-async deleteDbGame(file: DatabaseHandle, gameId: number) : Promise<Result<null, ErrorPayload>> {
+async deleteDbGame(file: DatabaseHandle, gameId: number, expectedStamp: string) : Promise<Result<null, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_db_game", { file, gameId }) };
+    return { status: "ok", data: await TAURI_INVOKE("delete_db_game", { file, gameId, expectedStamp }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

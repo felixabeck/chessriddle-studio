@@ -550,6 +550,7 @@ function games(count = 60): NormalizedGame[] {
       site_id: 1,
       fen: "",
       moves: "",
+      stamp: `stamp ${id}`,
     };
   }).reverse();
 }
@@ -1049,7 +1050,11 @@ test.each([
     await vi.waitFor(() => expectPage(1, 25, ids(1, 25)));
     if (deleted > 25) await click("Next page");
     await deleteRow(deleted);
-    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file("pagination"), deleted);
+    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(
+      file("pagination"),
+      deleted,
+      `stamp ${deleted}`,
+    );
     const remaining = ids(1, 60).filter((id) => id !== deleted);
     await vi.waitFor(() => expect(selectedRowText()).toContain(`White ${selected}`));
     expectPage(page, 25, remaining.slice((page - 1) * 25, page * 25), 59);

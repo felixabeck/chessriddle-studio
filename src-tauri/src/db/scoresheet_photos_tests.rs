@@ -506,6 +506,7 @@ fn deleting_game_and_empty_games_cascades_scoresheet_photos() {
         &state.search_cache,
         handle.clone(),
         inserted.id,
+        &inserted.stamp,
         &token,
     )
     .unwrap();
@@ -835,6 +836,7 @@ fn duplicate_cleanup_skips_photo_join_when_table_absent_or_empty() {
         &state.search_cache,
         handle.clone(),
         temp.id,
+        &temp.stamp,
         &token,
     )
     .unwrap();

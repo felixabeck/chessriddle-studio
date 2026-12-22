@@ -2323,6 +2323,7 @@
     "Databases.Game.CommentContains": "Каментарый змяшчае",
     "Databases.Game.Delete": "Выдаліць гульню",
     "Databases.Game.DeleteConfirm": "Выдаліць партыю {{white}} супраць {{black}} ({{date}}) з гэтай базы даных?",
+    "Databases.Game.DeleteStale": "База даных тым часам змянілася, таму ніводная партыя не была выдалена. Спіс перазагружаецца.",
     "Databases.Game.DeletedRefreshFailed": "Партыя выдалена, але не ўдалося абнавіць выгляд базы даных.",
     "Databases.Game.DiscardChangesConfirm": "Адхіліць",
     "Databases.Game.DiscardChangesDescription": "Вашы змены даных гэтай партыі не захаваны.",

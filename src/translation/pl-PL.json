@@ -2323,6 +2323,7 @@
     "Databases.Game.CommentContains": "Komentarz zawiera",
     "Databases.Game.Delete": "Usuń partię",
     "Databases.Game.DeleteConfirm": "Usunąć partię {{white}} przeciwko {{black}} ({{date}}) z tej bazy danych?",
+    "Databases.Game.DeleteStale": "Baza danych zmieniła się w międzyczasie, więc żadna partia nie została usunięta. Lista jest ponownie ładowana.",
     "Databases.Game.DeletedRefreshFailed": "Partia została usunięta, ale nie udało się odświeżyć widoku bazy danych.",
     "Databases.Game.DiscardChangesConfirm": "Odrzuć",
     "Databases.Game.DiscardChangesDescription": "Twoje zmiany w danych tej partii nie zostały zapisane.",

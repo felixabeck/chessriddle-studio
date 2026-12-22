@@ -1,9 +1,11 @@
+import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { DatabaseHandle, NormalizedGame } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
+import { errorUnlessCancelled } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { refreshDatabaseGameQueriesOrNotify } from "./databaseMutation";
 
@@ -16,7 +18,9 @@ type DeleteSnapshot = { game: NormalizedGame; file: DatabaseHandle };
  *
  * `onDeleted` runs once the game is gone and before the refresh, while the list still shows its
  * old rows; `onRefreshed` runs after the refresh settled, failed or not. Neither runs after a
- * failed delete. Notices stop once the owner unmounts.
+ * failed delete. A delete is refused when the listed game changed, no longer exists or its number
+ * now belongs to another game; the lists are then refreshed too. Notices stop once the owner
+ * unmounts.
  */
 export function useDeleteDatabaseGame({
     onDeleted,
@@ -47,6 +51,14 @@ export function useDeleteDatabaseGame({
         const { game, file } = snapshot;
         deletionPending.current = true;
         setDeleting(true);
+        const refreshLists = (refreshFailedTitle: string) =>
+            refreshDatabaseGameQueriesOrNotify({
+                file,
+                cache,
+                mutate: globalMutate,
+                refreshFailedTitle,
+                shouldNotify: () => mounted.current,
+            });
         try {
             try {
                 if (game.linked) {
@@ -61,21 +73,33 @@ export function useDeleteDatabaseGame({
                         // `deleteDbGame`, also when a failed edit may still have applied.
                         recordDatabaseWrite([file]);
                     }
-                } else await tauri.deleteDbGame(file, game.id);
+                } else await tauri.deleteDbGame(file, game.id, game.stamp ?? "");
             } catch (error) {
+                const failure = errorUnlessCancelled(error);
+                const alreadyMissing =
+                    !game.linked &&
+                    failure?.backendCategory === "missing-resource" &&
+                    failure.rootFailure == null;
+                if (alreadyMissing || failure?.backendCategory === "stale-game") {
+                    if (mounted.current) {
+                        notifications.show({
+                            color: "danger",
+                            title: t("Common.Error"),
+                            message: alreadyMissing
+                                ? t("Databases.Game.NoLongerExists")
+                                : t("Databases.Game.DeleteStale"),
+                        });
+                    }
+                    await refreshLists(t("Common.Error"));
+                    return;
+                }
                 if (mounted.current) notifyUnlessCancelled(t("Common.Error"), error);
                 return;
             }
 
             onDeleted?.(file, game.id);
 
-            await refreshDatabaseGameQueriesOrNotify({
-                file,
-                cache,
-                mutate: globalMutate,
-                refreshFailedTitle: t("Databases.Game.DeletedRefreshFailed"),
-                shouldNotify: () => mounted.current,
-            });
+            await refreshLists(t("Databases.Game.DeletedRefreshFailed"));
             if (mounted.current) onRefreshed?.(file, game.id);
         } finally {
             deletionPending.current = false;

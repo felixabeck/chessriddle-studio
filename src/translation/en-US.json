@@ -2145,6 +2145,7 @@
     "Databases.Game.CommentContains": "Comment contains",
     "Databases.Game.Delete": "Delete game",
     "Databases.Game.DeleteConfirm": "Delete {{white}} vs. {{black}} ({{date}}) from this database?",
+    "Databases.Game.DeleteStale": "The database changed in the meantime, so no game was deleted. The list is being reloaded.",
     "Databases.Game.DeletedRefreshFailed": "The game was deleted, but the database view could not be refreshed.",
     "Databases.Game.DiscardChangesConfirm": "Discard",
     "Databases.Game.DiscardChangesDescription": "Your edits to this game’s data have not been saved.",

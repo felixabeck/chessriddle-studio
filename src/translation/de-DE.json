@@ -2145,6 +2145,7 @@
     "Databases.Game.CommentContains": "Kommentar enthält",
     "Databases.Game.Delete": "Entfernen",
     "Databases.Game.DeleteConfirm": "Partie {{white}} gegen {{black}} ({{date}}) aus dieser Datenbank löschen?",
+    "Databases.Game.DeleteStale": "Die Datenbank wurde in der Zwischenzeit geändert. Es wurde keine Partie gelöscht. Die Liste wird neu geladen.",
     "Databases.Game.DeletedRefreshFailed": "Die Partie wurde gelöscht, aber die Datenbankansicht konnte nicht aktualisiert werden.",
     "Databases.Game.DiscardChangesConfirm": "Verwerfen",
     "Databases.Game.DiscardChangesDescription": "Ihre Änderungen an den Partiedaten wurden noch nicht gespeichert.",

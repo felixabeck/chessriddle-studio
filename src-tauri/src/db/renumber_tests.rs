@@ -695,3 +695,36 @@ struct CountOnly {
     #[diesel(sql_type = diesel::sql_types::BigInt)]
     count: i64,
 }
+
+#[test]
+fn a_delete_from_a_list_read_before_a_renumber_is_refused() {
+    let case = Case::new(3);
+    let state = case.state();
+    let stamp_of = |id| test_game_stamp(&state, &case.handle, id);
+    let delete = |id, stamp: &str| {
+        delete_db_game_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            case.handle.clone(),
+            id,
+            stamp,
+            &CancellationToken::new(),
+        )
+    };
+    let listed = stamp_of(1);
+    case.renumber(GameSort::Id, SortDirection::Desc, vec![])
+        .unwrap();
+    let renumbered = case.games();
+    assert_eq!(renumbered[0], (1, "White 0002".to_owned()));
+
+    let refused = delete(1, &listed);
+    assert!(matches!(refused, Err(Error::StaleGame)), "{refused:?}");
+    assert_eq!(case.games(), renumbered);
+
+    let current = stamp_of(1);
+    delete(1, &current).unwrap();
+    assert_eq!(case.games(), renumbered[1..]);
+    let gone = delete(1, &current);
+    assert!(matches!(gone, Err(Error::GameNotFound(_))), "{gone:?}");
+}

@@ -2145,6 +2145,7 @@
     "Databases.Game.CommentContains": "टिप्पणी में यह हो",
     "Databases.Game.Delete": "बाजी हटाएँ",
     "Databases.Game.DeleteConfirm": "{{white}} बनाम {{black}} ({{date}}) को इस डेटाबेस से हटाएँ?",
+    "Databases.Game.DeleteStale": "इस बीच डेटाबेस बदल गया, इसलिए कोई बाजी नहीं हटाई गई। सूची फिर से लोड हो रही है।",
     "Databases.Game.DeletedRefreshFailed": "बाजी हटाई गई, लेकिन डेटाबेस का दृश्य ताज़ा नहीं हो सका।",
     "Databases.Game.DiscardChangesConfirm": "छोड़ दें",
     "Databases.Game.DiscardChangesDescription": "इस बाजी के डेटा में आपके बदलाव सहेजे नहीं गए हैं।",

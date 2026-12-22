@@ -574,6 +574,7 @@ fn production_bridging_game_merges_editions_and_its_deletion_splits_them() {
         &state.search_cache,
         handle,
         bridge.id,
+        &bridge.stamp,
         &CancellationToken::new(),
     )
     .unwrap();

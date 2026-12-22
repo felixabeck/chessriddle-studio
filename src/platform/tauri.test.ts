@@ -1641,7 +1641,7 @@ const DATABASE_WRITE_COMMANDS = [
     { name: "mergePlayers", index: 0, arity: 3 },
     { name: "deleteDuplicatedGames", index: 0, arity: 1 },
     { name: "deleteEmptyGames", index: 0, arity: 1 },
-    { name: "deleteDbGame", index: 0, arity: 2 },
+    { name: "deleteDbGame", index: 0, arity: 3 },
     { name: "writeDbGame", index: 0, arity: 4 },
     { name: "writeDbGameHeaders", index: 0, arity: 4 },
     { name: "fillPlayerElos", index: 0, arity: 3 },
@@ -2109,7 +2109,7 @@ describe("tauri command facade", () => {
         });
         try {
             mocks.deleteDbGame.mockResolvedValue({ status: "ok", data: null });
-            await expect(tauri.deleteDbGame(handle, 1)).resolves.toBeNull();
+            await expect(tauri.deleteDbGame(handle, 1, "stamp")).resolves.toBeNull();
             expect(mocks.logError).toHaveBeenCalledWith(
                 expect.stringContaining(
                     "database write revision recording failed for deleteDbGame",
@@ -2120,7 +2120,7 @@ describe("tauri command facade", () => {
 
             mocks.logError.mockClear();
             mocks.deleteDbGame.mockRejectedValue(new Error("native write failed"));
-            await expect(tauri.deleteDbGame(handle, 2)).rejects.toMatchObject({
+            await expect(tauri.deleteDbGame(handle, 2, "stamp")).rejects.toMatchObject({
                 name: "TauriCommandError",
                 message: "native write failed",
             });

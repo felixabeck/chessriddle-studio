@@ -93,6 +93,7 @@ describe("database game deletion with real SWR revalidation", () => {
     black: "Bob",
     date: "2026.11.01",
     moves: "1. e4 *",
+    stamp: "f".repeat(64),
   } as NormalizedGame;
   const refreshTitle = "The game was deleted, but the database view could not be refreshed.";
 
@@ -257,7 +258,7 @@ describe("database game deletion with real SWR revalidation", () => {
       "Delete Alice vs. Bob (2026.11.01) from this database?",
     );
     await act(async () => modalButton("Delete").click());
-    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, 42);
+    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, 42, game.stamp);
     expect(onDeleted).toHaveBeenCalledExactlyOnceWith(file, 42);
     expectRefreshes();
     expectOtherQueriesUntouched();
@@ -305,7 +306,7 @@ describe("database game deletion with real SWR revalidation", () => {
           ? [[locator.collection, locator.generation, { kind: "delete", games: [locator] }]]
           : [],
       );
-      expect(mocks.deleteDbGame.mock.calls).toEqual(linked ? [] : [[file, 42]]);
+      expect(mocks.deleteDbGame.mock.calls).toEqual(linked ? [] : [[file, 42, game.stamp]]);
     },
   );
 
@@ -390,6 +391,50 @@ describe("database game deletion with real SWR revalidation", () => {
     expect(deleteButton().disabled).toBe(false);
   });
 
+  test.each([
+    {
+      linked: false,
+      category: "stale-game",
+      message:
+        "The database changed in the meantime, so no game was deleted. The list is being reloaded.",
+    },
+    {
+      linked: true,
+      category: "stale-game",
+      message:
+        "The database changed in the meantime, so no game was deleted. The list is being reloaded.",
+    },
+    {
+      linked: false,
+      category: "missing-resource",
+      message: "This game no longer exists in the database.",
+    },
+  ] as const)(
+    "a delete refused as $category (linked=$linked) deletes nothing, says so and re-reads the lists",
+    async ({ linked, category, message }) => {
+      const locator = {
+        collection: "22222222-2222-4222-8222-222222222222",
+        generation: "source-generation",
+        ordinal: 4,
+        stamp: "a".repeat(64),
+      };
+      const remove = linked ? mocks.editLinkedCollection : mocks.deleteDbGame;
+      remove.mockRejectedValueOnce(
+        new TauriCommandError({ tag: "backend-error", category, message: "native text" }),
+      );
+      await render(linked ? { ...game, linked: locator } : game);
+      await clickDelete();
+      expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: "Error", message }),
+      );
+      expectRefreshes();
+      expectOtherQueriesUntouched();
+      expect(onDeleted).not.toHaveBeenCalled();
+      expect(onDeleteRefreshed).not.toHaveBeenCalled();
+      expect(deleteButton().disabled).toBe(false);
+    },
+  );
+
   test("real native cancellation is silent and terminal, while connection aborted is visible", async () => {
     mocks.deleteDbGame.mockRejectedValueOnce(cancellationError());
     await render();
@@ -419,7 +464,7 @@ describe("database game deletion with real SWR revalidation", () => {
     fetcher("tournaments").mockReturnValueOnce(related.promise);
     await clickDelete();
     await act(async () => modalButton("Delete").click());
-    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, game.id);
+    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, game.id, game.stamp);
     expect(deleteButton().disabled).toBe(true);
     expectRefreshes(file, 1);
     await act(async () => native.resolve());
@@ -507,7 +552,7 @@ describe("database game deletion with real SWR revalidation", () => {
     expect(cache.get(id)?.error).toBeUndefined();
     expect(cache.get(id)?.data).toBeUndefined();
     expect(deleteButton().disabled).toBe(false);
-    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, game.id);
+    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, game.id, game.stamp);
     showHistoricalPlayers = true;
     await render();
     expect(historicalFetch).toHaveBeenCalledTimes(3);
@@ -533,7 +578,7 @@ describe("database game deletion with real SWR revalidation", () => {
     await clickDelete();
     await render({ ...game, id: 99 });
     await act(async () => native.resolve());
-    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, 42);
+    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, 42, game.stamp);
     expectRefreshes();
     expectOtherQueriesUntouched();
     expect(deleteButton().disabled).toBe(false);
@@ -546,7 +591,7 @@ describe("database game deletion with real SWR revalidation", () => {
     await clickDelete();
     await render({ ...game, id: 99 }, otherFile);
     await act(async () => native.resolve());
-    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, 42);
+    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, 42, game.stamp);
     expectRefreshes();
     expectOtherQueriesUntouched();
     expect(deleteButton().disabled).toBe(false);

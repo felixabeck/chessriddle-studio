@@ -760,7 +760,7 @@ test("a confirmed deletion selects the game that was above it", async () => {
   expect(mocks.deleteDbGame).not.toHaveBeenCalled();
   await confirmDelete();
   await render();
-  expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[1].id);
+  expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[1].id, games[1].stamp);
   expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
   // Row 1 was deleted: the game above it, in row 0, is selected once the list re-read.
   await vi.waitFor(() => expect(viewStore.getState().games.selectedGameId).toBe(games[0].id));
@@ -779,7 +779,7 @@ test("a refused selection clear keeps the deleted preview empty after remount an
     await render();
     // The clear and the reveal's selection of the new first game are both refused.
     await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
-    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[0].id);
+    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[0].id, games[0].stamp);
     expect(viewStore.getState().games.selectedGameId).toBe(games[0].id);
     expect(host.textContent).toContain("Databases.Game.NoSelection");
     expect(host.textContent).not.toContain(games[1].moves);
@@ -847,7 +847,7 @@ test("a pending deletion does not clear the replacement database selection", asy
     viewStore.getState().setGamesSelectedGameId(games[1].id);
   });
   await act(async () => resolveDelete());
-  expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[0].id);
+  expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[0].id, games[0].stamp);
   expect(viewStore.getState().games.selectedGameId).toBe(games[1].id);
   expect(host.textContent).toContain(games[1].moves);
   expect(row(1).getAttribute("aria-selected")).toBe("true");

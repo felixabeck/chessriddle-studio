@@ -18,12 +18,11 @@ use super::{
         game_frame, FileText, GameForEdit, GameLocation, PreparedWrite, WriteContent,
         MAX_WRITTEN_GAME_BYTES,
     },
-    database_index_name, delete_db_game_transaction, game_row_stamp_with_photos,
-    insert_db_game_from_reader, load_game_scoresheet_photos,
+    database_index_name, delete_db_game_transaction, insert_db_game_from_reader,
     models::Game,
     optional_escaped_index_name, optional_header_text, read_one_game_losslessly,
     remove_orphans_and_refresh_derived_data, resolve_database, resolve_game_index_ids,
-    schema::{events, games, players, sites},
+    schema::{events, players, sites},
     set_row_headers, trim_single_line_header, update_game_with_stamp_check, validate_elo,
     validate_header_date, validate_header_result, with_validated_mutation, InsertedDbGame,
     RowHeaders,
@@ -352,16 +351,7 @@ pub(super) async fn delete_row(
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
     mutate_row(state, database, cancellation, move |db| {
-        let row = games::table
-            .find(game_id)
-            .first::<Game>(db)
-            .optional()?
-            .ok_or_else(|| Error::GameNotFound(game_id.to_string()))?;
-        let photos = load_game_scoresheet_photos(db, game_id)?;
-        if game_row_stamp_with_photos(&row, photos.as_deref()) != expected_stamp {
-            return Err(Error::StaleGame);
-        }
-        delete_db_game_transaction(db, game_id)
+        delete_db_game_transaction(db, game_id, &expected_stamp)
     })
     .await
 }

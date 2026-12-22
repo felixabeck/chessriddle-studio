@@ -2549,6 +2549,7 @@ fn edit_db_info_blocking(
 pub async fn delete_db_game(
     file: DatabaseHandle,
     game_id: i32,
+    expected_stamp: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
     state
@@ -2572,6 +2573,7 @@ pub async fn delete_db_game(
                     &search_cache,
                     file,
                     game_id,
+                    &expected_stamp,
                     token,
                 )
             })
@@ -2586,6 +2588,7 @@ fn delete_db_game_blocking(
     search_cache: &SearchCache,
     file: DatabaseHandle,
     game_id: i32,
+    expected_stamp: &str,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
     #[cfg(test)]
@@ -2599,11 +2602,36 @@ fn delete_db_game_blocking(
         cancellation,
         authority,
         &file,
-        |db| delete_db_game_transaction(db, game_id),
+        |db| delete_db_game_transaction(db, game_id, expected_stamp),
     )
 }
 
-fn delete_db_game_transaction(db: &mut SqliteConnection, game_id: i32) -> Result<(), Error> {
+/// The game stored under `game_id` while it holds `expected_stamp`: `GameNotFound` without a row,
+/// `StaleGame` when the row changed or the number now belongs to another game.
+fn game_with_stamp(
+    db: &mut SqliteConnection,
+    game_id: i32,
+    expected_stamp: &str,
+) -> Result<Game, Error> {
+    let game = games::table
+        .find(game_id)
+        .first::<Game>(db)
+        .optional()?
+        .ok_or_else(|| Error::GameNotFound(game_id.to_string()))?;
+    let photos = load_game_scoresheet_photos(db, game_id)?;
+    if game_row_stamp_with_photos(&game, photos.as_deref()) != expected_stamp {
+        return Err(Error::StaleGame);
+    }
+    Ok(game)
+}
+
+/// Deletes a game while it holds `expected_stamp`.
+fn delete_db_game_transaction(
+    db: &mut SqliteConnection,
+    game_id: i32,
+    expected_stamp: &str,
+) -> Result<(), Error> {
+    game_with_stamp(db, game_id, expected_stamp)?;
     diesel::delete(games::table.filter(games::id.eq(game_id))).execute(db)?;
 
     remove_orphans_and_refresh_derived_data(db)?;
@@ -2813,16 +2841,7 @@ fn update_game_with_stamp_check<F>(
 where
     F: FnOnce(&mut SqliteConnection, Game) -> Result<usize, Error>,
 {
-    let existing = games::table
-        .filter(games::id.eq(game_id))
-        .first::<Game>(db)
-        .optional()?
-        .ok_or_else(|| Error::GameNotFound(game_id.to_string()))?;
-    let existing_photos = load_game_scoresheet_photos(db, game_id)?;
-    if game_row_stamp_with_photos(&existing, existing_photos.as_deref()) != expected_stamp {
-        return Err(Error::StaleGame);
-    }
-
+    let existing = game_with_stamp(db, game_id, expected_stamp)?;
     let updated_rows = apply_update(db, existing)?;
     if updated_rows != 1 {
         return Err(Error::GameNotFound(game_id.to_string()));
@@ -3782,6 +3801,7 @@ mod tests {
             &state.search_cache,
             handle.clone(),
             2,
+            &test_game_stamp(&state, &handle, 2),
             &token,
         )
         .unwrap();
@@ -5513,7 +5533,8 @@ mod tests {
         let deleted_game = insert_test_game(db, white.id, black.id, event.id, site.id);
         insert_test_game(db, white.id, black.id, event.id, site.id);
 
-        db.transaction(|db| delete_db_game_transaction(db, deleted_game.id))
+        let stamp = game_row_stamp(&deleted_game);
+        db.transaction(|db| delete_db_game_transaction(db, deleted_game.id, &stamp))
             .unwrap();
 
         assert_eq!(games::table.count().get_result::<i64>(db).unwrap(), 1);
@@ -6680,17 +6701,20 @@ mod tests {
         let (_dir, app, handle, _database) =
             schema_database_case("games", vec![PathOperation::DatabaseMutate]);
         let state = app.state::<AppState>();
-        assert!(recorded_result(PathOperation::DatabaseMutate, || {
-            delete_db_game_blocking(
-                &state.pgn_path_authority,
-                &state.database_repository,
-                &state.search_cache,
-                handle,
-                1,
-                &CancellationToken::new(),
-            )
-        })
-        .is_ok());
+        assert!(matches!(
+            recorded_result(PathOperation::DatabaseMutate, || {
+                delete_db_game_blocking(
+                    &state.pgn_path_authority,
+                    &state.database_repository,
+                    &state.search_cache,
+                    handle,
+                    1,
+                    "",
+                    &CancellationToken::new(),
+                )
+            }),
+            Err(Error::GameNotFound(_))
+        ));
     }
 
     #[cfg(unix)]
@@ -7068,6 +7092,7 @@ mod tests {
                     &app.state::<AppState>().search_cache,
                     handle,
                     1,
+                    "",
                     &CancellationToken::new(),
                 )
             },
@@ -7667,7 +7692,7 @@ mod tests {
                 export_to_pgn(handle, inputs.destination.unwrap(), None, state).await
             }
             DatabaseCommandCase::DeleteDbGame => {
-                delete_db_game(handle, inputs.game_id, state).await
+                delete_db_game(handle, inputs.game_id, inputs.expected_stamp, state).await
             }
             DatabaseCommandCase::WriteDbGame => write_db_game(
                 handle,
@@ -11563,6 +11588,7 @@ mod tests {
             &state.search_cache,
             handle.clone(),
             first_duplicate,
+            &test_game_stamp(&state, &handle, first_duplicate),
             &CancellationToken::new(),
         )
         .unwrap();
@@ -14460,6 +14486,7 @@ mod tests {
         let (_dir, app, handle, database) = blocking_database_case();
         let game_id = insert_named_game(&app, &database, "White", "Black", "Event", "Site");
         let state = app.state::<AppState>();
+        let stamp = test_game_stamp(&state, &handle, game_id);
         let _failure = repository::fail_next_revision_bump();
         assert!(delete_db_game_blocking(
             &state.pgn_path_authority,
@@ -14467,6 +14494,7 @@ mod tests {
             &state.search_cache,
             handle,
             game_id,
+            &stamp,
             &CancellationToken::new(),
         )
         .is_err());
@@ -14689,8 +14717,9 @@ mod tests {
                     &state.pgn_path_authority,
                     &state.database_repository,
                     &state.search_cache,
-                    handle,
+                    handle.clone(),
                     game_id,
+                    &test_game_stamp(&state, &handle, game_id),
                     &CancellationToken::new(),
                 ),
                 "duplicates" => delete_duplicated_games_blocking(

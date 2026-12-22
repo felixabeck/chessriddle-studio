@@ -2056,6 +2056,7 @@
     "Databases.Game.CommentContains": "주석에 포함된 텍스트",
     "Databases.Game.Delete": "게임 삭제",
     "Databases.Game.DeleteConfirm": "이 데이터베이스에서 {{white}} 대 {{black}} ({{date}}) 경기를 삭제하시겠습니까?",
+    "Databases.Game.DeleteStale": "그 사이에 데이터베이스가 변경되어 대국이 삭제되지 않았습니다. 목록을 다시 불러오는 중입니다.",
     "Databases.Game.DeletedRefreshFailed": "대국이 삭제되었지만 데이터베이스 화면을 새로고침하지 못했습니다.",
     "Databases.Game.DiscardChangesConfirm": "버리기",
     "Databases.Game.DiscardChangesDescription": "이 대국 정보에 대한 수정 사항이 저장되지 않았습니다.",
