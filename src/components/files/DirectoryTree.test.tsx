@@ -4,7 +4,8 @@ import { Provider, createStore } from "jotai";
 import { afterEach, expect, test, vi } from "vitest";
 import { activeTabAtom, expandedDirectoriesAtom, fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
 import { workspaceListingToEntries, type Entry, type FileMetadata, type UsableEntry } from "./file";
-import DirectoryTree, { childUnreadableMessage } from "./DirectoryTree";
+import DirectoryTree, { childUnreadableMessage, type LibraryPeer } from "./DirectoryTree";
+import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import { registerDatabaseDropTargets } from "@/components/library/dropTargets";
 import { dragOnto } from "@/tests/pointer";
@@ -285,9 +286,11 @@ function item(name: string) {
   return treeitems().find((element) => element.getAttribute("aria-label") === name)!;
 }
 const dragPreview = () => document.body.querySelector<HTMLElement>("body > [inert]");
-async function key(element: HTMLElement, value: string) {
+async function key(element: HTMLElement, value: string, modifiers: KeyboardEventInit = {}) {
   await act(async () => {
-    element.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true }));
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true, ...modifiers }),
+    );
   });
 }
 
@@ -487,11 +490,9 @@ test("filters the visible navigation model and opens a filtered file with Enter"
   }
   await act(async () => root.render(<Harness />));
 
-  expect(treeitems().map((element) => element.getAttribute("aria-label"))).toEqual(["Folder"]);
   const folder = item("Folder");
   act(() => folder.focus());
   await key(folder, "ArrowRight");
-  await key(item("Folder"), "ArrowRight");
   expect(treeitems().map((element) => element.getAttribute("aria-label"))).toEqual([
     "Folder",
     "Child",
@@ -631,12 +632,166 @@ test("a matching folder name under a type filter requires a matching descendant"
     children: [{ ...child, metadata: { type: "game", tags: [] } }],
   };
   await act(async () => root.render(<Harness files={[matchingFolder]} />));
-  expect(treeitems().map((element) => element.getAttribute("aria-label"))).toEqual(["Caro prep"]);
-  await key(item("Caro prep"), "ArrowRight");
   expect(treeitems().map((element) => element.getAttribute("aria-label"))).toEqual([
     "Caro prep",
     "Caro line",
   ]);
+});
+
+test("a search or type filter shows matches in closed folders and leaves the stored folders alone", async () => {
+  const store = createStore();
+  store.set(fileWorkspaceAtom, handle("tree-workspace-search-open"));
+  store.set(expandedDirectoriesAtom, []);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const databaseToggle = vi.fn();
+  const databaseFolder = (open: boolean): LibraryPeer => ({
+    type: "databaseFolder",
+    key: "db-folder",
+    name: "Database folder",
+    depth: 0,
+    open,
+    empty: false,
+    parentKey: null,
+    blockedKeys: ["db-folder"],
+    onToggle: databaseToggle,
+    onNewFolder: vi.fn(),
+    onRename: vi.fn(),
+    onMove: vi.fn(),
+    onDelete: vi.fn(),
+  });
+  let selection: Entry | null = null;
+  function Harness({
+    search = "",
+    filter = "",
+    files = [directory, rootFile],
+    peers,
+  }: {
+    search?: string;
+    filter?: string;
+    files?: Entry[];
+    peers?: LibraryPeer[];
+  }) {
+    const [selected, setSelected] = useState<Entry | null>(null);
+    selection = selected;
+    return (
+      <Provider store={store}>
+        <DirectoryTree
+          files={files}
+          selectedFile={selected}
+          setSelectedFile={setSelected}
+          onRequestDelete={vi.fn()}
+          search={search}
+          filter={filter}
+          peers={peers}
+        />
+      </Provider>
+    );
+  }
+  const names = () => treeitems().map((element) => element.getAttribute("aria-label"));
+  const stored = () => store.get(expandedDirectoriesAtom);
+
+  await act(async () => root.render(<Harness filter="game" />));
+  expect(names()).toEqual(["Folder", "Child", "Root"]);
+  await act(async () => root.render(<Harness search="child" />));
+  expect(names()).toEqual(["Folder", "Child"]);
+  expect(item("Folder").getAttribute("aria-expanded")).toBe("true");
+
+  // Activating the folder selects it; it neither closes, nor stores a state, nor deselects.
+  for (let press = 0; press < 2; press += 1) {
+    act(() => item("Folder").click());
+    expect(selection).toMatchObject({ name: "Folder" });
+    await key(item("Folder"), "Enter");
+    expect(selection).toMatchObject({ name: "Folder" });
+  }
+  act(() => item("Folder").focus());
+  await key(item("Folder"), "ArrowLeft");
+  expect(selection).toMatchObject({ name: "Folder" });
+  expect(names()).toEqual(["Folder", "Child"]);
+  expect(stored()).toEqual([]);
+
+  // Left cannot close a nested folder either, so it walks to the parent.
+  const outer: Entry = {
+    type: "directory",
+    handle: handle("opaque-outer"),
+    name: "Outer",
+    lastModified: 1,
+    children: [directory],
+  };
+  await act(async () => root.render(<Harness search="child" files={[outer]} />));
+  expect(names()).toEqual(["Outer", "Folder", "Child"]);
+  act(() => item("Folder").focus());
+  await key(item("Folder"), "ArrowLeft");
+  expect(document.activeElement).toBe(item("Outer"));
+  expect(names()).toEqual(["Outer", "Folder", "Child"]);
+  expect(stored()).toEqual([]);
+
+  // A database folder is held open the same way; its page state is not toggled either.
+  await act(async () => root.render(<Harness search="child" peers={[databaseFolder(true)]} />));
+  act(() => item("Database folder").click());
+  await key(item("Database folder"), "ArrowLeft");
+  expect(databaseToggle).not.toHaveBeenCalled();
+
+  await act(async () => root.render(<Harness peers={[databaseFolder(true)]} />));
+  expect(names()).toEqual(["Folder", "Root", "Database folder"]);
+  expect(item("Folder").getAttribute("aria-expanded")).toBe("false");
+  expect(stored()).toEqual([]);
+  act(() => item("Database folder").click());
+  expect(databaseToggle).toHaveBeenCalledTimes(1);
+});
+
+test("a focused row leaves app shortcuts to their document listeners and keeps its own keys", async () => {
+  const store = createStore();
+  store.set(expandedDirectoriesAtom, []);
+  const onRequestMove = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <DirectoryTree
+          files={[directory, rootFile]}
+          selectedFile={null}
+          setSelectedFile={vi.fn()}
+          onRequestDelete={vi.fn()}
+          onRequestMove={onRequestMove}
+          search=""
+          filter=""
+        />
+      </Provider>,
+    ),
+  );
+  // As the app's hotkeys do: a key the focused widget handles itself is ignored.
+  const reached: string[] = [];
+  const listener = (event: KeyboardEvent) => {
+    if (!isHotkeySuppressed(event, null)) reached.push(event.key);
+  };
+  document.addEventListener("keydown", listener);
+  try {
+    act(() => item("Folder").focus());
+    await key(item("Folder"), "t", { ctrlKey: true });
+    await key(item("Folder"), "F11");
+    expect(reached).toEqual(["t", "F11"]);
+
+    reached.length = 0;
+    for (const modifier of ["ctrlKey", "altKey", "metaKey"])
+      await key(item("Folder"), "m", { [modifier]: true });
+    await key(item("Folder"), "ArrowDown", { ctrlKey: true });
+    expect(onRequestMove).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(item("Folder"));
+    expect(reached).toEqual(["m", "m", "m", "ArrowDown"]);
+
+    reached.length = 0;
+    await key(item("Folder"), "ArrowDown");
+    expect(document.activeElement).toBe(item("Root"));
+    await key(item("Root"), "m");
+    expect(onRequestMove).toHaveBeenCalledWith(rootFile);
+    expect(reached).toEqual([]);
+  } finally {
+    document.removeEventListener("keydown", listener);
+  }
 });
 
 test("routes context, M, and pointer drag move intents with opaque entry handles", async () => {

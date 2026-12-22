@@ -2778,8 +2778,7 @@ test("database-files: mixed Library retains hierarchy, selection, type filters a
             .getByRole("button", { name: "Open database", exact: true }),
     ).toBeVisible();
     await page.getByRole("textbox", { name: "Search", exact: true }).fill("Needle");
-    const folderRow = tree.getByRole("treeitem", { name: folder.name, exact: true });
-    await folderRow.getByText(folder.name, { exact: true }).click();
+    // The match lies in a folder nobody opened.
     await expect(tree.getByRole("treeitem", { name: needle.name, exact: true })).toBeVisible();
     await expect(tree.getByRole("treeitem", { name: hidden.name, exact: true })).toHaveCount(0);
     await page.getByRole("textbox", { name: "Search", exact: true }).fill("");
@@ -2808,6 +2807,28 @@ test("database-files: mixed Library retains hierarchy, selection, type filters a
     await expect(collision.last()).toBeFocused();
     await collision.last().press("Enter");
     await expect(page).toHaveURL(DATABASE_TAB_URL);
+});
+
+test("database-files: app shortcuts act while a Library row has the focus", async ({
+    page,
+    mockScenario,
+}) => {
+    const file = filesWorkspaceFixture.pgnFile;
+    await mockScenario({
+        commands: filesWorkspaceCommands([[file]], pgnFileCommands),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    const row = await selectFilesTreeRow(page, file.name);
+    await expect(row).toBeFocused();
+    const newTabs = page.getByRole("tab", { name: "New Tab", exact: true });
+    await expect(newTabs).toHaveCount(1);
+
+    await page.keyboard.press("Control+m");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Control+t");
+    await expect(newTabs).toHaveCount(2);
+    await expect(page).toHaveURL(/\/$/);
 });
 
 test("database-files: database view load failure stays reachable at 320px and 200% and Retry recovers", async ({

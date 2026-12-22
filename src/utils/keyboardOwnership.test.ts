@@ -185,6 +185,25 @@ test.each([
     expect(isKeyHandledByFocusedWidget(event)).toBe(handled);
 });
 
+test.each([
+    { key: "ArrowDown", modifiers: {}, handled: true },
+    { key: "ArrowDown", modifiers: { shiftKey: true }, handled: true },
+    { key: "M", modifiers: { shiftKey: true }, handled: true },
+    { key: "m", modifiers: { ctrlKey: true }, handled: false },
+    { key: "Home", modifiers: { altKey: true }, handled: false },
+    { key: "Enter", modifiers: { metaKey: true }, handled: false },
+    { key: "t", modifiers: { ctrlKey: true }, handled: false },
+    { key: "F11", modifiers: {}, handled: false },
+])("$key with $modifiers on a tree row is handled=$handled", ({ key, modifiers, handled }) => {
+    const row = document.createElement("div");
+    row.setAttribute("role", "treeitem");
+    host.append(row);
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, ...modifiers });
+    row.dispatchEvent(event);
+
+    expect(isKeyHandledByFocusedWidget(event)).toBe(handled);
+});
+
 test("withKeyboardOwnership does not call the handler for ArrowLeft on a slider", () => {
     const handler = vi.fn();
     root = createRoot(host);

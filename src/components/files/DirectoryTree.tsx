@@ -125,6 +125,18 @@ export function filteredTree(files: Entry[], search: string, filter: string): En
     }, []);
   return visit(files);
 }
+
+/**
+ * While a search or type filter is active, a folder with matching content is shown open, whatever
+ * its stored state is. It cannot be closed then: activating it selects a file folder, does nothing
+ * to a database folder, and leaves the stored state of both alone.
+ */
+function isHeldOpen(node: Entry | LibraryPeer, filtering: boolean): boolean {
+  if (!filtering) return false;
+  if (node.type === "databaseFolder") return node.open;
+  return node.type === "directory" && node.children.length > 0;
+}
+
 export default function DirectoryTree({
   files,
   selectedFile,
@@ -177,18 +189,22 @@ export default function DirectoryTree({
   const refs = useRef(new Map<string, HTMLDivElement>());
   const [focusedHandle, setFocusedHandle] = useState<string | null>(null);
   const filtered = useMemo(() => filteredTree(files, search, filter), [files, filter, search]);
+  const filtering = Boolean(search.trim() || filter);
   const visible = useMemo(() => {
     const result: VisibleEntry[] = [];
     const visit = (nodes: Entry[], depth: number) =>
       nodes.forEach((node) => {
         result.push({ entry: node, depth });
-        if (node.type === "directory" && expanded.includes(fileWorkspaceKey(node.handle)))
+        if (
+          node.type === "directory" &&
+          (isHeldOpen(node, filtering) || expanded.includes(fileWorkspaceKey(node.handle)))
+        )
           visit(node.children, depth + 1);
       });
     visit(filtered, 0);
     result.push(...peers.map((entry) => ({ entry, depth: entry.depth ?? 0 })));
     return result;
-  }, [expanded, filtered, peers]);
+  }, [expanded, filtered, filtering, peers]);
   const treeRef = useRef<HTMLDivElement>(null);
   const dragProps = useRef({
     visible,
@@ -320,9 +336,9 @@ export default function DirectoryTree({
       onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
     });
   };
-  // A folder is selected only while it is open: closing it gives up the selection it holds,
-  // its own or a nested folder's, so no closed or hidden folder stays the create target.
-  // Ancestry reads the unfiltered tree, because a search can hide the nested folder.
+  // Closing a folder gives up the selection it holds, its own or a nested folder's, so the create
+  // target is not a folder the user has just closed. Ancestry reads the unfiltered tree, because a
+  // search can hide the nested folder.
   const collapseDirectory = (directory: Directory) => {
     const key = fileWorkspaceKey(directory.handle);
     setExpanded((old) => old.filter((id) => id !== key));
@@ -340,7 +356,17 @@ export default function DirectoryTree({
     const isDirectory = node.type === "directory" || node.type === "databaseFolder";
     const handleKey = entryKey(node);
     const expansionKey = node.type === "directory" ? fileWorkspaceKey(node.handle) : "";
-    const open = node.type === "databaseFolder" ? node.open : expanded.includes(expansionKey);
+    const heldOpen = isHeldOpen(node, filtering);
+    const open =
+      node.type === "databaseFolder" ? node.open : heldOpen || expanded.includes(expansionKey);
+    const activateFolder = () => {
+      if (node.type === "databaseFolder") {
+        if (!heldOpen) node.onToggle();
+      } else if (node.type === "directory") {
+        if (heldOpen) setSelectedFile(node);
+        else toggleDirectory(node, open);
+      }
+    };
     return (
       <Box
         key={handleKey}
@@ -387,7 +413,9 @@ export default function DirectoryTree({
         }}
         onKeyDown={(event) => {
           if (event.currentTarget !== event.target) return;
-          event.stopPropagation();
+          // A shortcut with a modifier belongs to the app. The plain keys below are listed in
+          // KEY_HANDLING_WIDGETS, so document hotkeys leave them to the tree.
+          if (event.ctrlKey || event.altKey || event.metaKey) return;
           const index = visible.findIndex((item) => entryKey(item.entry) === handleKey);
           const target =
             event.key === "ArrowDown"
@@ -402,7 +430,7 @@ export default function DirectoryTree({
                       ? visible[index + 1]?.depth === depth + 1
                         ? visible[index + 1]
                         : undefined
-                      : event.key === "ArrowLeft" && !open
+                      : event.key === "ArrowLeft" && (!open || heldOpen)
                         ? [...visible.slice(0, index)].reverse().find((item) => item.depth < depth)
                         : undefined;
           if (target) {
@@ -414,7 +442,7 @@ export default function DirectoryTree({
             if (node.type === "databaseFolder") node.onToggle();
             else setExpanded((old) => [...old, expansionKey]);
           }
-          if (event.key === "ArrowLeft" && isDirectory && open) {
+          if (event.key === "ArrowLeft" && isDirectory && open && !heldOpen) {
             event.preventDefault();
             if (node.type === "databaseFolder") node.onToggle();
             else if (node.type === "directory") collapseDirectory(node);
@@ -423,8 +451,7 @@ export default function DirectoryTree({
             event.preventDefault();
             if (node.type === "database") node.onSelect?.();
             else if (node.type === "file") setSelectedFile(node);
-            if (node.type === "directory") toggleDirectory(node, open);
-            else if (node.type === "databaseFolder") node.onToggle();
+            if (isDirectory) activateFolder();
             else if (event.key === "Enter") {
               if (node.type === "database") node.onOpen?.();
               else if (node.type === "file") openEntry(node);
@@ -448,8 +475,7 @@ export default function DirectoryTree({
           if (node.type === "file" && event.detail > 0 && event.detail % 2 === 0) return;
           if (node.type === "database") node.onSelect?.();
           else if (node.type === "file") setSelectedFile(node);
-          else if (node.type === "directory") toggleDirectory(node, open);
-          else if (node.type === "databaseFolder") node.onToggle();
+          else activateFolder();
         }}
         onDoubleClick={() => {
           if (

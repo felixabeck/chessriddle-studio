@@ -44,7 +44,12 @@ export function isPlainEscape(event: KeyboardEvent): boolean {
 
 const ARROW_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const;
 /** Widgets that act on these keys themselves when the event target is inside them, so a document hotkey must not act on the same press. role="listbox" is deliberately omitted because VariationChooserCard's listbox is driven by MoveControls' arrow hotkeys. */
-const KEY_HANDLING_WIDGETS: { selector: string; keys: readonly string[] }[] = [
+const KEY_HANDLING_WIDGETS: {
+    selector: string;
+    keys: readonly string[];
+    /** The widget leaves these keys to the app while Ctrl, Alt or Meta is held, but not Shift. */
+    unmodifiedOnly?: boolean;
+}[] = [
     // Mantine Slider / RangeSlider thumbs
     { selector: '[role="slider"]', keys: [...ARROW_KEYS, "Home", "End"] },
     // an evaluation puzzle's answer bar (EvaluationBar.tsx) also moves by a whole pawn
@@ -58,14 +63,25 @@ const KEY_HANDLING_WIDGETS: { selector: string; keys: readonly string[] }[] = [
     { selector: '[role="radio"]', keys: ARROW_KEYS },
     // an open menu (Mantine Menu): the arrows, Home and End walk its rows, Enter and Space choose one
     { selector: '[role="menu"]', keys: [...ARROW_KEYS, "Home", "End", "Enter", " "] },
+    // a Library row (DirectoryTree.tsx): the arrows, Home and End walk the tree, Enter and Space
+    // open or select, M moves the entry
+    {
+        selector: '[role="treeitem"]',
+        keys: [...ARROW_KEYS, "Home", "End", "Enter", " ", "m", "M"],
+        unmodifiedOnly: true,
+    },
 ];
 
 /** True when the event target is inside a widget that handles this key itself (keydown targets the focused element). */
 export function isKeyHandledByFocusedWidget(event: KeyboardEvent): boolean {
     const target = event.target;
     if (!(target instanceof Element)) return false;
+    const modified = event.ctrlKey || event.altKey || event.metaKey;
     return KEY_HANDLING_WIDGETS.some(
-        (widget) => target.closest(widget.selector) !== null && widget.keys.includes(event.key),
+        (widget) =>
+            target.closest(widget.selector) !== null &&
+            widget.keys.includes(event.key) &&
+            !(modified && widget.unmodifiedOnly),
     );
 }
 
