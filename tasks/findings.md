@@ -36223,3 +36223,18 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** converting a 300-chapter course file makes 300 complete rewrites behind a disabled button. If one fails, some chapters have the new colour and others do not; Confirm again repairs it. How slow it feels was not measured.
 * **Fix direction:** one native command that sets the colour for all games in one rewrite and skips games that already match. It must still skip oversized games, and the caller must still read again after an uncertain-durability error.
 * **Proof:** Rust test with three games, one already black: one new revision, that game byte-identical, and an injected failure leaves the file untouched. Renderer test: one call per conversion. Time a 300-chapter file before and after.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### After clicking a Library row, keyboard shortcuts such as Ctrl+T and Ctrl+W stop working
+
+* **ID:** f-20261222-24 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. The key handling was also confirmed with a small React probe in jsdom.
+* **Where:** `src/components/files/DirectoryTree.tsx:382`, `:426`; `src/utils/keyboardOwnership.ts`
+* **Defect:** the row's key handler stops every key before looking at which one it is, so app shortcuts never reach their listeners. The "m" shortcut ignores modifiers, so Ctrl+M opens the Move dialog.
+* **Failure scenario:** on Linux or Windows, click a file or database in the Library and press Ctrl+T, Ctrl+W, Ctrl+O, Ctrl+Tab, Ctrl+Shift+F or F11: nothing happens until the focus leaves the tree. On macOS the native menu keeps its own shortcuts.
+* **Fix direction:** use `KEY_HANDLING_WIDGETS` for the tree as elsewhere and drop `stopPropagation` if nothing needs it; otherwise stop only keys the row handled. Ignore Ctrl, Alt and Meta for "m".
+* **Proof:** DirectoryTree test: Ctrl+T on a focused row reaches a `document` listener, ArrowDown still moves the focus, Ctrl+M does not open Move. One e2e: click a row, press Ctrl+T, a new tab opens.
