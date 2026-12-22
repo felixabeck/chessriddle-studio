@@ -36347,7 +36347,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Problems with the engine or puzzle folder show raw English text instead of the translated explanation
 
-* **ID:** f-20261222-31 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-31 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/mod.rs:5487`, `:5566`; `src-tauri/src/workspace_commands.rs:763`, `:1491`; `src-tauri/src/puzzle.rs:424`; `src-tauri/src/infra/path_authority/databases.rs:164`
@@ -36355,6 +36355,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** a custom engine folder was replaced at the same path and is picked again in Settings: "Conflict: engine root changed; select it again" appears in English in every language, although picking it again is always refused. The other three places show "I/O failure" and are very rare.
 * **Fix direction:** label in the shared code for database, engine and puzzle folders; check endgame tables and voice separately. Fix together with f-20261222-03, which removes the refusal. In the same change, share the source check that exists twice in `src-tauri/src/infra/path_authority/folder_switch.rs` (`:2270`, `:2324`) and the root lookup (`:2164`, `:2390`). Do not build a trait over the three command sets; the per-kind commands and their scans must stay.
 * **Proof:** the tests at `src-tauri/src/infra/path_authority/tests.rs:8830` and `:8851` also require `root_failure() == Some(Changed)`; `root_failure_default_database_non_directory_is_unusable` also runs for engines and puzzles. Both fail today.
+* **Closed (2026-12-22):** f444e2fae. Engine and puzzle folders carry the root failure in all four places; the refusal itself is gone with f-20261222-03. The source check and the root lookup in `folder_switch.rs` exist once. Endgame tables and speech stay unlabelled: they are app-owned and have no folder sentences. Proof: the default-folder test runs for databases, engines and puzzles, and so does the registration and activation test.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d76232ca05eef6808a6dcafe7a3c2d6a25b6e74d915ad7d4118a99b2df6f6fd0","header_sha256":"8d59dcb3f475aa3c41f2f11c47dd250b95aebabfd79cdf8880505e0b97328bb3","header_status":"handled","input_sha256":"81e9d9b12bbe77d0f4437f77c7cc6862258f7c396f169d1a83cc6efa257a8606","kind":"mutation-receipt","operation":"d592892bd07000be603947bac0c86b3c771da534d9e49de2f351d5cdbb0bf6f0","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-31"],"target":"f-20261222-31","v":1} -->
 
 ---
 
