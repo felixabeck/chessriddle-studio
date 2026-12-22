@@ -36284,7 +36284,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Edit metadata shows White for a Black repertoire and cannot change it to White
 
-* **ID:** f-20261222-22 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-22 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/files/useFileWorkspace.ts:261`, `:465`; `src/components/files/repertoireColor.ts`
@@ -36293,6 +36293,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** preselect the real colour, write only when the user touched the control, and show no selection while the colour is loading or mixed (`repertoireSharedColor`). Ignore an answer that arrives for a closed or reopened dialog.
 * **Proof:** FilesPage test with chapters tagged black: the dialog shows Black, choosing White writes White to all games, an untouched Confirm writes nothing. Two pinned tests change.
 * **Related:** f-20261126-10 chose "Default White" so that an untouched Confirm cannot overwrite Black; writing only after a change keeps that.
+* **Closed:** 2026-12-22, commit `4228fbc20`. Edit metadata loads the colour all coloured chapters share, shows none while it is read or when they differ, and writes a repertoire only for a colour picked in that dialog. An answer for a closed or reopened dialog is ignored. Proof: FilesPage tests.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"6002d3dc21bb040bfc824d9dbd874ae7bdbee070c0fa3f2041b839a76a606641","header_sha256":"8bfbf7c9fe6a9fdccfb8fe0bbc9038f4019115c4f4143cc3c7f60f139e3e4f46","header_status":"handled","input_sha256":"bb9ea2aebd95152c643326fc1633f604bdaa9439624d126f2e1eb4af43501e78","kind":"mutation-receipt","operation":"fea39a0f67fc448b2764a71553972ac9f2e53ac58a93fdb37ceb5db4a7f517bb","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-22"],"target":"f-20261222-22","v":1} -->
 
 ---
 
