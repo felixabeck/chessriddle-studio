@@ -813,12 +813,47 @@ button.tallySummaryRow:hover {
   background: var(--cf-surface-inset);
 }
 
+/*
+ * The offers share their columns, so the week's and the month's buttons are equally wide in every
+ * language. The space between offers is the surrounding container's own gap.
+ */
+.offerList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--mantine-spacing-xs);
+  row-gap: inherit;
+}
+
 .offerRow {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--mantine-spacing-sm);
-  flex-wrap: wrap;
+  row-gap: var(--mantine-spacing-sm);
+}
+
+/* Keeps a wrapped label (wrappingButton) centred and off the button's edges. */
+.offerAction {
+  padding-block: 0.4em;
+  text-align: center;
+}
+
+@container coach-page (max-width: 40rem) {
+  .offerList {
+    grid-template-columns: minmax(0, max-content) auto;
+    justify-content: start;
+  }
+
+  .offerText {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Too narrow for two buttons side by side, such as a small window with large text. */
+@container coach-page (max-width: 16rem) {
+  .offerList {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .factsRoot {

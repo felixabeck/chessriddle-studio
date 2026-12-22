@@ -3039,6 +3039,91 @@ test("Coach Training This week empty state renders one sentence when no notes ar
     });
 });
 
+/** The week's and the month's buttons share their columns, whatever their labels' lengths. */
+async function expectSharedOfferColumns(page: Page, testIdPrefix: string) {
+    for (const action of ["start", "skip"]) {
+        const [week, month] = await Promise.all(
+            ["week", "month"].map((kind) =>
+                page.getByTestId(`${testIdPrefix}-${action}-${kind}`).boundingBox(),
+            ),
+        );
+        expect(week).not.toBeNull();
+        expect(month?.x).toBeCloseTo(week!.x, 1);
+        expect(month?.width).toBeCloseTo(week!.width, 1);
+    }
+}
+
+for (const { width, scale } of [
+    { width: 1440, scale: 100 },
+    { width: 700, scale: 100 },
+    { width: 320, scale: 100 },
+    { width: 320, scale: 200 },
+]) {
+    test(`Coach review offers keep equal buttons with long French labels at ${width}px, ${scale}%`, async ({
+        page,
+        mockScenario,
+        assertNoHorizontalOverflow,
+    }, testInfo) => {
+        test.skip(testInfo.project.name !== "coach-page", "sets its own size and scale");
+        await page.setViewportSize({ width, height: 900 });
+        await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+        await page.addInitScript((fontSize) => {
+            localStorage.setItem("i18nextLng", "fr-FR");
+            localStorage.setItem("font-size", String(fontSize));
+        }, scale);
+        await mockScenario({
+            commands: {
+                notebook_training_review_offer_facts: {
+                    result: {
+                        planExists: true,
+                        firstWeekday: 1,
+                        newestWeeklyEndDate: "2026-11-15",
+                        newestMonthlyEndDate: "2026-09-30",
+                        hasWeekSessionNote: true,
+                        hasMonthSessionNote: true,
+                    },
+                },
+            },
+        });
+
+        for (const { view, list, prefix } of [
+            {
+                view: "reviews",
+                list: "training-reviews-offers",
+                prefix: "training-reviews-offer",
+            },
+            { view: "plan", list: "coach-review-offer-bar", prefix: "coach-review-offer" },
+        ]) {
+            await page.goto(`/coach?section=training&view=${view}`);
+            const offers = page.getByTestId(list);
+            await expect(offers).toBeVisible();
+            await expect(page.getByTestId(`${prefix}-start-week`)).toHaveText(
+                "Faire le bilan de la semaine dernière",
+            );
+            await waitForFontsSettled(page);
+            await expectSharedOfferColumns(page, prefix);
+            await assertButtonGlyphsUnclipped(offers);
+            // The glyph check looks at heights only; both the button and its label can cut sideways.
+            expect(
+                await offers
+                    .locator(".mantine-Button-root, .mantine-Button-label")
+                    .evaluateAll((boxes) =>
+                        boxes
+                            .filter((box) => box.scrollWidth > box.clientWidth)
+                            .map((box) => box.textContent),
+                    ),
+            ).toEqual([]);
+            // The page scrolls inside its frame, which the document's own width does not show.
+            expect(
+                await page
+                    .getByTestId("coach-page-frame")
+                    .evaluate((frame) => frame.scrollWidth - frame.clientWidth),
+            ).toBeLessThanOrEqual(0);
+            await assertNoHorizontalOverflow();
+        }
+    });
+}
+
 test("Coach Training Reviews view, offer line, weekly review and monthly review", async ({
     page,
     mockScenario,
@@ -3255,6 +3340,7 @@ test("Coach Training Reviews view, offer line, weekly review and monthly review"
 
     await expect(page.getByTestId("coach-review-offer-bar")).toBeHidden();
     await expect(page.getByTestId("training-reviews-offers")).toBeVisible();
+    await expectSharedOfferColumns(page, "training-reviews-offer");
     await expect(page.getByTestId("training-reviews-view")).toBeVisible();
     await expect(page.getByTestId("training-review-card")).toHaveCount(1);
 
