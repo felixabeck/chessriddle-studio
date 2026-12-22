@@ -35889,3 +35889,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** keep `PgnFile`, `PgnWorkspace`, `DatabaseFile` and `DatabaseFolder` descendants as unavailable and let the next complete listing inherit and retire them. Still filter pending and provisional records. Check that startup reconciliation cannot remove the donors before that listing.
 * **Proof:** practised PGN in the default root, replace the whole directory with a copy, recover, list; expect the old storage key and deck. Control: a file absent from the new directory is retired. `app_owned_database_root_recovery_prunes_stale_descendants` pins today's prune and changes on purpose.
 * **Decision to supersede:** the descendant part of d-20260912-01, an agent decision that predates key inheritance (d-20261115-01, which names backup restore as a case decks must survive).
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### Picking a folder again after it was replaced at the same path is refused on every attempt
+
+* **ID:** f-20261222-03 · **Status:** open · **Area:** native-fs · **Root:** storage-key-dies-with-registry-entry · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/infra/path_authority/dialogs.rs:235` (`promote_dialog`), `src-tauri/src/infra/path_authority/mod.rs:5566` (`get_or_create_root` without an expected identity), `src-tauri/src/infra/path_authority/folder_switch.rs:2095`
+* **Defect:** an explicit pick gives a replaced file a fresh entry, but a replaced folder returns "persistent target changed; acquire a new capability", which is what the user is doing. It belongs to this Root because minting a fresh root is only safe if the files below it keep their storage keys; fix it together with the default-folder recovery entry.
+* **Failure scenario:** delete and re-download a Syzygy folder to the same path, or restore the Library folder from a backup, and pick it again: refused each time, also after a restart, while the old entry is active or still referenced. Only undiscoverable workarounds exist (rename the folder, or choose another one, restart and pick again).
+* **Fix direction:** on a live native pick, mint a fresh root when only a same-path entry with another identity exists and leave the old one to reconciliation. Lookups by path must then prefer the matching identity, because `get_or_create_root` takes the first same-path entry.
+* **Proof:** invert `root_failure_file_picker_same_path_refusal_is_changed` and `root_failure_database_picker_same_path_refusal_is_changed`: expect a new handle that resolves, the old one still refused, and a second pick reusing the new one.
+* **Decision to supersede:** d-20261003-23 worded the UI around this refusal and names same-path re-registration as its reversal path; d-20260912-01 states that dialog callers conflict. Both are agent decisions. f-20261115-17 fixed the file half only.
