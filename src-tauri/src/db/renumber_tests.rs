@@ -24,14 +24,41 @@ struct Case {
 }
 
 impl Case {
+    fn empty() -> Self {
+        let (dir, app, handle, _path) = blocking_database_case();
+        Case { dir, app, handle }
+    }
+
     /// A database whose game numbers follow the insertion order and whose dates run backwards,
     /// so a date sort reverses it.
     fn new(games: usize) -> Self {
-        let (dir, app, handle, _path) = blocking_database_case();
-        let case = Case { dir, app, handle };
+        let case = Self::empty();
         for index in 0..games {
             case.insert(&format!("White {index:04}"), &date_for(games - index), None);
         }
+        case
+    }
+
+    /// The games of [`Case::new`] imported in one transaction, for a case too large to commit game
+    /// by game: 1,200 commits took up to five minutes on Windows.
+    fn imported(games: usize) -> Self {
+        let case = Self::empty();
+        let pgn: String = (0..games)
+            .map(|index| {
+                let white = format!("White {index:04}");
+                game_pgn(&white, &date_for(games - index), None) + "\n"
+            })
+            .collect();
+        case.with_db(|db| {
+            db.transaction::<_, Error, _>(|db| {
+                let mut importer = Importer::new(None);
+                for game in BufferedReader::new(pgn.as_bytes()).into_iter(&mut importer) {
+                    game?.expect("a complete game").insert_to_db(db)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        });
         case
     }
 
@@ -158,7 +185,7 @@ fn exported_whites(pgn: &str) -> Vec<String> {
 
 #[test]
 fn a_selection_is_exported_in_list_order_across_batches() {
-    let case = Case::new(1_200);
+    let case = Case::imported(1_200);
     let pgn = case
         .export(GameSelection {
             query: sorted_by(GameSort::Date, SortDirection::Asc),
