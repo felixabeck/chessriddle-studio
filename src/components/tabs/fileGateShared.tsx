@@ -1,8 +1,8 @@
 /**
- * The parts a file-backed tab's freshness gate and a repertoire tree tab's gate share: installing
+ * The parts the freshness gates of a file's game, a database's game and a repertoire tree share: installing
  * a reloaded tree, the one panel action at a time, "Save as new game" and the panels they show.
  */
-import { Button, Group, Loader, Stack, Text } from "@mantine/core";
+import { Alert, Button, Group, Loader, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -143,6 +143,20 @@ export function useKeepBoardWhileRechecking(
 }
 
 /**
+ * A game tab in conflict holds the player's own version, whatever `dirty` said before: a restored
+ * tree without a stamp or with an uncertain append enters the conflict clean. Marking it unsaved
+ * makes every way out that replaces the tree (another chapter, Add game, Paste) ask first. A
+ * repertoire's tree tab needs none: its clean tree is a version the file held, open in Read.
+ *
+ * Runs on entering the state only: a reload clears `dirty` before it leaves the conflict.
+ */
+export function useMarkConflictUnsaved(store: TreeStore, conflict: boolean): void {
+  useEffect(() => {
+    if (conflict && !store.getState().dirty) store.setState({ dirty: true });
+  }, [store, conflict]);
+}
+
+/**
  * "Save as new game" of a freshness panel: the tab's tree appended to a file the player picks,
  * the tab then showing that game. With `throwOnFailure` (the quit gate's save) a failure throws.
  */
@@ -239,16 +253,21 @@ export function useSaveAsNewGame({
   );
 }
 
-/** The gate's outer element, naming its state for the e2e and real-app checks. */
+/**
+ * The gate's outer element, naming its state for the e2e and real-app checks. `bar` stands above
+ * the content, which keeps its place so that a bar coming or going never remounts the board.
+ */
 export function GateFrame({
   state,
   reloadCount,
   tabId,
+  bar,
   children,
 }: {
   state: string;
   reloadCount: number;
   tabId: string;
+  bar?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -257,7 +276,8 @@ export function GateFrame({
       data-file-freshness={`${state}:${reloadCount}`}
       data-tab-id={tabId}
     >
-      {children}
+      {bar}
+      <div className={classes.content}>{children}</div>
     </div>
   );
 }
@@ -318,7 +338,11 @@ export function GateWaiting({
   );
 }
 
-/** The conflict and unavailable panel: reload from disk, save as a new game, or close. */
+/**
+ * The way out of a conflict or a missing game: reload, save as a new game, or close. In a conflict
+ * it is a bar above the board, which keeps showing the player's version; without a stored game it
+ * is the whole panel.
+ */
 export function GateRecovery({
   conflict,
   lossySource = false,
@@ -340,37 +364,74 @@ export function GateRecovery({
   onReload: () => void;
   onSaveAsNew: () => void;
   onClose: () => void;
-  /** What the tab shows when it is no plain game: a repertoire's chapter, or its whole tree. */
-  subject?: GateSubject;
+  /** What the tab shows when it is no plain game of a file. */
+  subject?: GateSubject | "database";
 }) {
   const { t } = useTranslation();
-  return (
-    <Stack className={classes.panel} align="center" justify="center" h="100%" gap="sm">
-      <Text>
-        {conflict
-          ? lossySource
-            ? t("FileFreshness.LossySource", {
-                defaultValue:
-                  "The game in the file contains moves or comments ChessRiddle Studio cannot keep. Saving over it would delete them. You can save your version as a new game.",
-                context: subject ? "chapter" : undefined,
-              })
-            : t("FileFreshness.Changed", {
+  const database = subject === "database";
+  const message = (
+    <>
+      <Text size={conflict ? "sm" : undefined}>
+        {database
+          ? conflict
+            ? t("FileFreshness.ChangedInDatabase")
+            : t("FileFreshness.GameNoLongerInDatabase")
+          : conflict
+            ? lossySource
+              ? t("FileFreshness.LossySource", {
+                  defaultValue:
+                    "The game in the file contains moves or comments ChessRiddle Studio cannot keep. Saving over it would delete them. You can save your version as a new game.",
+                  context: subject ? "chapter" : undefined,
+                })
+              : t("FileFreshness.Changed", {
+                  context:
+                    subject === "chapter" ? "chapter" : subject === "tree" ? "tree" : undefined,
+                })
+            : t("FileFreshness.Unavailable", {
                 context:
                   subject === "chapter" ? "chapter" : subject === "tree" ? "tree" : undefined,
-              })
-          : t("FileFreshness.Unavailable", {
-              context: subject === "chapter" ? "chapter" : subject === "tree" ? "tree" : undefined,
-            })}
+              })}
       </Text>
       {appendAttempted && <Text c="dimmed">{t("FileFreshness.AppendMayHaveBeenAdded")}</Text>}
       {errorMessage && <Text className={classes.error}>{errorMessage}</Text>}
+    </>
+  );
+  const reloadLabel = database
+    ? t("FileFreshness.ReloadFromDatabase")
+    : t("FileFreshness.ReloadFromDisk");
+  if (conflict)
+    return (
+      <Alert variant="light" color="warning" radius={0} py="xs" px="md" className={classes.bar}>
+        <Group justify="space-between" gap="sm">
+          <Stack gap={2} className={classes.barText}>
+            {message}
+          </Stack>
+          <Group gap="xs">
+            <Button size="xs" variant="default" onClick={onReload} disabled={disabled}>
+              {reloadLabel}
+            </Button>
+            <Button
+              size="xs"
+              color="gold"
+              onClick={onSaveAsNew}
+              disabled={disabled || appendAttempted}
+            >
+              {t("FileFreshness.SaveAsNewGame")}
+            </Button>
+          </Group>
+        </Group>
+      </Alert>
+    );
+  return (
+    <Stack className={classes.panel} align="center" justify="center" h="100%" gap="sm">
+      {message}
       <Group>
-        {(conflict || appendAttempted) && (
+        {appendAttempted && (
           <Button color="gold" onClick={onReload} disabled={disabled}>
-            {t("FileFreshness.ReloadFromDisk")}
+            {reloadLabel}
           </Button>
         )}
-        {!conflict && !appendAttempted && gameReplaced && (
+        {!appendAttempted && gameReplaced && (
           <Button color="gold" onClick={onReload} disabled={disabled}>
             {t("FileFreshness.OpenReplacingGame", {
               context: subject ? "chapter" : undefined,
@@ -380,11 +441,9 @@ export function GateRecovery({
         <Button color="gold" onClick={onSaveAsNew} disabled={disabled || appendAttempted}>
           {t("FileFreshness.SaveAsNewGame")}
         </Button>
-        {!conflict && (
-          <Button variant="default" onClick={onClose} disabled={disabled}>
-            {t("Tab.Close")}
-          </Button>
-        )}
+        <Button variant="default" onClick={onClose} disabled={disabled}>
+          {t("Tab.Close")}
+        </Button>
       </Group>
     </Stack>
   );

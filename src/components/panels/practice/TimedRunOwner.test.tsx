@@ -1456,10 +1456,9 @@ test("an unavailable tree surface skips the chapter", async () => {
   expect(store.get(timedRunAtom)?.phase).toBe("finished");
 });
 
-test("a freshness conflict surface skips the chapter", async () => {
+test("a tab in conflict is skipped although its kept board has a ready gate", async () => {
   harness.openFile.mockImplementation(async () => {
     admitOpenedTab("tab-conflict", "a");
-    store.set(practiceSegmentGateFamily("tab-conflict"), null);
     setFileFreshness("tab-conflict", "conflict");
     return "tab-conflict";
   });

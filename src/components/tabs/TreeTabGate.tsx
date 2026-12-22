@@ -271,8 +271,21 @@ export default function TreeTabGate({
   const keepBoard = useKeepBoardWhileRechecking(freshness, panelError, setPanelError);
   const state = freshness.state;
   const errorMessage = panelError ?? freshness.errorMessage;
+  const conflict = state === "conflict";
+  const recovery = (conflict || state === "unavailable") && (
+    <GateRecovery
+      conflict={conflict}
+      subject="tree"
+      appendAttempted={appendAttempted}
+      errorMessage={errorMessage}
+      disabled={pendingAction !== null}
+      onReload={() => void reloadFromDisk()}
+      onSaveAsNew={() => void appendAsNewGame()}
+      onClose={() => closeTab(tabId)}
+    />
+  );
   const wrapper = (content: React.ReactNode) => (
-    <GateFrame state={state} reloadCount={reloadCount} tabId={tabId}>
+    <GateFrame state={state} reloadCount={reloadCount} tabId={tabId} bar={conflict && recovery}>
       {content}
     </GateFrame>
   );
@@ -282,7 +295,8 @@ export default function TreeTabGate({
       <TreelessGames file={file} tabId={tabId} message={freshness.errorMessage} lease={leaseRef} />,
     );
   }
-  if (state === "verified" || (state === "unverified" && keepBoard)) return wrapper(children);
+  if (state === "verified" || conflict || (state === "unverified" && keepBoard))
+    return wrapper(children);
   if (state === "unverified" || state === "overdue") {
     return wrapper(
       <GateWaiting
@@ -293,18 +307,7 @@ export default function TreeTabGate({
       />,
     );
   }
-  return wrapper(
-    <GateRecovery
-      conflict={state === "conflict"}
-      subject="tree"
-      appendAttempted={appendAttempted}
-      errorMessage={errorMessage}
-      disabled={pendingAction !== null}
-      onReload={() => void reloadFromDisk()}
-      onSaveAsNew={() => void appendAsNewGame()}
-      onClose={() => closeTab(tabId)}
-    />,
-  );
+  return wrapper(recovery);
 }
 
 /** A repertoire file without a tree: why, and its games (the document gives the outside reasons). */

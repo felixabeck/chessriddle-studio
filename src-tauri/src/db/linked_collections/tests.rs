@@ -5433,6 +5433,58 @@ mod native_tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_listing_during_the_next_save_does_not_refuse_it() {
+        use tauri::Manager;
+        for list_during_save in [false, true] {
+            let fixture = Fixture::new();
+            let first = game(Some("1"), "e4 e5", "a word");
+            let file = fixture.create("games", &first, WorkspaceFileType::Game);
+            fixture.list();
+            let app = fixture.app();
+            let one = pgn::write_game(
+                file.clone(),
+                0,
+                game(Some("1"), "e4 e5", "second word"),
+                pgn::WriteExpectation::LinkedGame {
+                    stamp: pgn::game_stamp(first.as_bytes()),
+                    revision: current_revision(&fixture, &file).unwrap(),
+                },
+                app.state::<AppState>(),
+            )
+            .await
+            .unwrap();
+            let (hook, entered, release) = pgn::BoundedHook::new();
+            fixture
+                .state
+                .pgn_repository
+                .set_edit_worker_hook(Some(hook))
+                .unwrap();
+            let write = pgn::write_game(
+                file.clone(),
+                0,
+                game(Some("1"), "e4 e5", "third word"),
+                pgn::WriteExpectation::LinkedGame {
+                    stamp: one.stamp.unwrap(),
+                    revision: one.revision.unwrap(),
+                },
+                app.state::<AppState>(),
+            );
+            tokio::pin!(write);
+            tokio::select! { _ = &mut write => panic!("the save finished before the listing"), result = entered => result.unwrap() }
+            if list_during_save {
+                fixture.list();
+            }
+            release.send(()).unwrap();
+            let result = write.await;
+            assert!(
+                result.is_ok(),
+                "list_during_save={list_during_save}: {:?}",
+                result.err()
+            );
+        }
+    }
+
     // The renderer asks for this at the start and end of every save.
     #[tokio::test]
     async fn save_keeps_the_open_handle_when_its_collection_is_checked_after_the_rename() {

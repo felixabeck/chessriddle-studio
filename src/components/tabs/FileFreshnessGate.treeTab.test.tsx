@@ -51,6 +51,7 @@ vi.mock("@mantine/notifications", () => ({ notifications: { show: vi.fn() } }));
 const translate = vi.fn((key: string) => key);
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate }) }));
 vi.mock("@mantine/core", () => ({
+  Alert: ({ children }: { children: React.ReactNode }) => <div role="alert">{children}</div>,
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...props}>{children}</button>
   ),
@@ -201,6 +202,7 @@ test("a tree tab with unsaved changes enters the conflict state over a changed f
   expect(getFileFreshness(tabId).state).toBe("conflict");
   expect(treeStore.getState().root).toBe(edited);
   expect(treeStore.getState().dirty).toBe(true);
+  expect(host.querySelector('[data-testid="board"]')).not.toBeNull();
   expect(host.textContent).toContain("FileFreshness.ReloadFromDisk");
   expect(translate).toHaveBeenCalledWith("FileFreshness.Changed", { context: "tree" });
 });
@@ -308,6 +310,8 @@ test("an uncertain Save as new game waits for the player even over an unchanged 
   await mount({ ...(await treeOf(onDisk)), appendAttempted: true }, onDisk);
   expect(getFileFreshness(tabId).state).toBe("conflict");
   expect(host.textContent).toContain("FileFreshness.AppendMayHaveBeenAdded");
+  // A clean repertoire tree is a version the file held, so it stays clean and in Read.
+  expect(treeStore.getState().dirty).toBe(false);
 });
 
 function button(label: string): HTMLButtonElement {

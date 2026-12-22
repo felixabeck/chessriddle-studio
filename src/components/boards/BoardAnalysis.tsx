@@ -436,7 +436,11 @@ function BoardAnalysis() {
     [treeTab, store, tabId, getTab, updateTab],
   );
   const userSave = useCallback(() => saveFile(true), [saveFile]);
-  useAutoSave(store, hasPersistentOrigin && autoSave && editMode !== "read", saveFile);
+  // A conflict pauses autosave: each edit would only be refused again. The user's own Save still
+  // tries, and lands when the stored game is unchanged after all.
+  const { state: freshnessState } = useFileFreshness(tabId);
+  const autoSaveOn = hasPersistentOrigin && autoSave && freshnessState !== "conflict";
+  useAutoSave(store, autoSaveOn && editMode !== "read", saveFile);
 
   const addGameAction = useContext(AddGameContext);
   const appendGame = useCallback(async () => {
@@ -937,7 +941,7 @@ function BoardAnalysis() {
                 toggleEditingMode={toggleEditingMode}
                 dirty={dirty}
                 saveFile={requestUserSave}
-                autoSaveActive={hasPersistentOrigin && autoSave}
+                autoSaveActive={autoSaveOn}
                 autoSaveFailed={autoSaveFailed}
                 saveTo={() => setSaveToModal(true)}
                 onPrint={openPrint}

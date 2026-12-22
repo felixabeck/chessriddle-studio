@@ -177,13 +177,16 @@ struct Record {
     coverage_cursor_clocks: bool,
 }
 
+/// What a write captured about its collection, compared again before it publishes. The record's
+/// persisted file identity is left out: every save replaces the file and the record only catches up
+/// at the next listing, so a listing during the next save would refuse it. The source's bytes are
+/// checked by the write's own snapshot, another source by `file` and `source_epoch`.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct SourceBinding {
     id: Uuid,
     workspace: FileWorkspaceHandle,
     locator: Vec<OsString>,
     file: FileWorkspaceHandle,
-    identity: (u64, u64),
     source_epoch: u64,
     purpose: WorkspaceFileType,
     preserved_original: bool,
@@ -247,7 +250,6 @@ impl Record {
             workspace: self.workspace.clone(),
             locator: self.locator.clone(),
             file: self.file.clone(),
-            identity: self.identity,
             source_epoch: self.source_epoch,
             purpose: self.purpose.clone(),
             preserved_original: false,

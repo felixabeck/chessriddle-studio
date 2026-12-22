@@ -40,8 +40,9 @@ import {
 } from "./runPlanner";
 
 /** PracticePanel publishes the gate only once it mounts. TreeRecoveryGate and
- *  FileFreshnessGate keep it unmounted for an unreadable tree or a blocked file,
- *  which we skip as soon as those surfaces report that state. A still-null gate
+ *  FileFreshnessGate keep it unmounted for an unreadable tree or an unavailable
+ *  file; a file in conflict keeps its board and so a ready gate. Either is
+ *  skipped as soon as those surfaces report that state. A still-null gate
  *  is a hydrate or reconcile in progress; 60s is long enough for a slow deck
  *  read and short enough that a stuck panel cannot hang the run. */
 export const TIMED_RUN_GATE_WAIT_MS = 60_000;
@@ -373,8 +374,9 @@ async function driveRun(options: {
 
         type GateOutcome = "ready" | "skip" | "left";
         const gate = await raceLinked<GateOutcome>(step.signal, [
-          (signal) => waitForGate(options.store, outcome.tabId, signal),
+          // First: a tab in conflict may hold a ready gate, and the first settled answer wins.
           (signal) => waitForBlockedSurface(options.store, outcome.tabId, signal),
+          (signal) => waitForGate(options.store, outcome.tabId, signal),
           (signal) => waitGateTimeout(signal),
           (signal) => watchLeave(options.store, outcome.tabId, signal),
         ]);

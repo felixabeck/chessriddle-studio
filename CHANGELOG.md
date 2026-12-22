@@ -18,6 +18,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - In the notation's view options, "Show engine lines" and "Show engine marks" hide what a report added. Your own lines and marks stay.
 - If a report is still running when you go to another game in the same tab, Studio now asks first. Before, the report was lost without a message and the engine kept calculating.
 - A line from a report that you commented or continued is no longer deleted when you generate a new report.
+- Making moves quickly in a game from your online games no longer ends in "This game changed on disk while you were editing" when nothing else changed it.
+- When a stored game really did change while you were editing, your board now stays open with your version on it. A bar above it offers "Reload from disk" and "Save my version as a new game…". Before, the message replaced the whole board. Autosave waits until you have chosen.
 
 ### Coach
 

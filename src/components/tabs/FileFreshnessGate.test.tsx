@@ -100,6 +100,7 @@ vi.mock("@/state/persistError", () => ({ reportPersistError: mocks.reportPersist
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.showNotification } }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: mocks.translate }) }));
 vi.mock("@mantine/core", () => ({
+  Alert: ({ children }: { children: React.ReactNode }) => <div role="alert">{children}</div>,
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...props}>{children}</button>
   ),
@@ -388,13 +389,31 @@ test("a fileDraft tab renders without polling or recovering a stored game", asyn
   }
 });
 
-test("an unverified database tab shows the board until a conflict unmounts it", async () => {
+test("a database conflict keeps the same mounted board under its bar, a missing game takes it away", async () => {
   await setup({ tab: databaseTab });
-  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
+  const board = host.querySelector('[data-testid="board-and-panels"]');
+  expect(board).not.toBeNull();
   expect(mocks.getDbGame).not.toHaveBeenCalled();
   await act(async () => setFileFreshness(tabId, "conflict"));
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).toBe(board);
   expect(host.textContent).toContain("FileFreshness.ChangedInDatabase");
+  expect(button("FileFreshness.ReloadFromDatabase").disabled).toBe(false);
+  expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(false);
+  expect(treeStore.getState().dirty).toBe(true);
+  await act(async () => setFileFreshness(tabId, "unavailable"));
+  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.textContent).toContain("FileFreshness.GameNoLongerInDatabase");
+});
+
+test("a file conflict keeps the same mounted board and leaves it when the conflict ends", async () => {
+  await setup({ dirty: true, freshness: "verified" });
+  const board = host.querySelector('[data-testid="board-and-panels"]');
+  await act(async () => setFileFreshness(tabId, "conflict"));
+  expect(host.querySelector('[data-testid="board-and-panels"]')).toBe(board);
+  expect(button("FileFreshness.ReloadFromDisk").disabled).toBe(false);
+  await act(async () => setFileFreshness(tabId, "verified"));
+  expect(host.querySelector('[data-testid="board-and-panels"]')).toBe(board);
+  expect(host.textContent).not.toContain("FileFreshness.Changed");
 });
 
 test.each([undefined, "white", "black"] as const)(
@@ -608,7 +627,7 @@ test("file-backed analysis enters normal freshness reconciliation after tree dis
 
   expect(host.querySelector("[data-tree-recovery]")).toBeNull();
   expect(host.querySelector('[data-file-freshness^="conflict:"]')).not.toBeNull();
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
 });
 
 test("clean stamped files reload from disk before rendering", async () => {
@@ -724,7 +743,7 @@ test("a dirty stampless tree with different disk text conflicts without clearing
 
   expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: null });
   expect(treeStore.getState().root).toBe(rootBefore);
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
 });
 
 test("a clean stampless tree with different disk text conflicts without replacing the tree", async () => {
@@ -738,7 +757,14 @@ test("a clean stampless tree with different disk text conflicts without replacin
 
   expect(treeStore.getState().root).toBe(rootBefore);
   expect(treeStore.getState().headers.event).not.toBe("Different on disk");
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
+  // The tab's version is not on disk: leaving it asks first, as for any unsaved tab.
+  expect(treeStore.getState().dirty).toBe(true);
+  mocks.loadFileGame.mockClear();
+  mocks.readFileGame.mockResolvedValue(stampedGame(changedStamp));
+  await act(async () => button("FileFreshness.ReloadFromDisk").click());
+  expect(getFileFreshness(tabId).state).toBe("verified");
+  expect(treeStore.getState().dirty).toBe(false);
 });
 
 test("a reopened file tab reconciles the appended game at its refreshed end index", async () => {
@@ -770,7 +796,7 @@ test("a stampless tree whose disk game is absent conflicts instead of adopting a
   await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("conflict"));
 
   expect(host.textContent).toContain("FileFreshness.Changed");
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
 });
 
 test("equal stamps render without replacing tree state", async () => {
@@ -845,13 +871,13 @@ test("lossy source conflict explains the refusal and keeps both recovery actions
   expect(treeStore.getState().headers.event).toBe("Unsaved edit");
 });
 
-test("dirty changed trees show conflict without mounting board or practice children", async () => {
+test("dirty changed trees show the conflict above the player's board", async () => {
   mocks.readFileGame.mockResolvedValueOnce(stampedGame(changedStamp));
   await setup({ dirty: true });
 
   await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("conflict"));
 
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
   expect(host.textContent).toContain("FileFreshness.Changed");
   expect(host.textContent).toContain("FileFreshness.ReloadFromDisk");
   expect(host.textContent).toContain("FileFreshness.SaveAsNewGame");
@@ -870,7 +896,7 @@ test("an edit made during reconcile becomes a conflict instead of being replaced
 
   expect(getFileFreshness(tabId).state).toBe("conflict");
   expect(treeStore.getState().headers.event).toBe("Edited in flight");
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
 });
 
 test.each([
@@ -1420,12 +1446,12 @@ test("an uncertain append stays disabled across a persisted restart marker", asy
   expect(mocks.writeGame).toHaveBeenCalledOnce();
 });
 
-test("a persisted uncertain append marker keeps the board withheld even when the source stamp matches", async () => {
+test("a persisted uncertain append marker is a conflict even when the source stamp matches", async () => {
   await setup({ dirty: true, appendAttempted: true });
 
   await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("conflict"));
 
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
   expect(host.textContent).toContain("FileFreshness.AppendMayHaveBeenAdded");
   expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(true);
   expect(button("FileFreshness.ReloadFromDisk").disabled).toBe(false);
@@ -1494,7 +1520,9 @@ test.each([
 
     await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe(state));
     expect(host.textContent).toContain(message);
-    expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+    expect(host.querySelector('[data-testid="board-and-panels"]') !== null).toBe(
+      state === "conflict",
+    );
   },
 );
 
@@ -1930,7 +1958,8 @@ test.each(reloadFailures)(
     expect(host.textContent).toContain("FileFreshness.Changed");
     expect(host.textContent).not.toContain(message);
     expect(button("FileFreshness.ReloadFromDisk").disabled).toBe(false);
-    expect(treeStore.getState()).toBe(current);
+    // Entering the conflict marks the replacement unsaved and changes nothing else.
+    expect(treeStore.getState()).toEqual({ ...current, dirty: true });
   },
 );
 
@@ -1946,7 +1975,7 @@ test.each(reloadFailures)(
     expect(treeStore.getState()).toBe(current);
     expect(getFileFreshness(tabId).state).toBe(category === "io" ? "conflict" : "unavailable");
     expect(host.textContent).toContain(message);
-    expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+    expect(host.querySelector('[data-testid="board-and-panels"]') !== null).toBe(category === "io");
     expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(false);
   },
 );
@@ -1980,7 +2009,7 @@ test("a reconcile invalidated by a newer epoch cannot release stale children", a
   await act(async () => read.resolve(stampedGame(originalStamp)));
 
   expect(getFileFreshness(tabId).state).toBe("conflict");
-  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
 });
 
 const appendFailures = ["stale-game", ...reloadFailures] as const;
@@ -2128,7 +2157,7 @@ test.each(appendOutcomes)(
     expect(uncertaintyMessages).toHaveLength(outcome === "stale-game" ? 1 : 0);
     expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(outcome === "stale-game");
     expect(button("FileFreshness.ReloadFromDisk").disabled).toBe(false);
-    expect(treeStore.getState()).toBe(replacement.current);
+    expect(treeStore.getState()).toEqual({ ...replacement.current, dirty: true });
   },
 );
 
@@ -2306,7 +2335,7 @@ test.each(appendFulfillments.slice(1))(
         </Provider>,
       );
     });
-    expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
+    expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
     expect(button("FileFreshness.SaveAsNewGame").disabled).toBe(true);
     await act(async () => button("FileFreshness.SaveAsNewGame").click());
     expect(await saveFileConflictVersion(tabId)).toBe(false);
@@ -2469,9 +2498,8 @@ test.each([
         );
       });
       await vi.waitFor(() => expect(getFileFreshness(seededId).state).toBe(expectedState));
-      expect(localHost.querySelector('[data-testid="board-and-panels"]') !== null).toBe(
-        expectedState === "verified",
-      );
+      expect(localHost.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
+      expect(localHost.querySelector('[role="alert"]') !== null).toBe(expectedState === "conflict");
     } finally {
       await act(async () => {
         localRoot.unmount();
@@ -2534,7 +2562,7 @@ test("an edit made while the file is checked again is a conflict, not overwritte
 
   expect(getFileFreshness(tabId).state).toBe("conflict");
   expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: originalStamp });
-  expect(boardElement()).toBeNull();
+  expect(boardElement()).not.toBeNull();
 });
 
 test("a check again that fails gives the board up for its error and Retry", async () => {

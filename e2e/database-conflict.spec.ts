@@ -38,7 +38,9 @@ test("a refused database save shows recovery actions and reload restores the boa
             exact: true,
         }),
     ).toBeVisible();
-    await expect(board).toHaveCount(0);
+    // The player's version stays on the board under the bar.
+    await expect(board).toBeVisible();
+    await expect(page.getByRole("cell", { name: "f3, White Knight", exact: true })).toHaveCount(1);
     const viewport = page.viewportSize()!;
     for (const name of ["Reload from database", "Save my version as a new game…"]) {
         const button = page.getByRole("button", { name, exact: true });

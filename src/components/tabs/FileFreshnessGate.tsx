@@ -1,4 +1,4 @@
-import { Button, Group, Stack, Text } from "@mantine/core";
+import { Button, Stack, Text } from "@mantine/core";
 import {
   lazy,
   Suspense,
@@ -47,12 +47,12 @@ import {
   setFileFreshness,
   useFileFreshness,
 } from "@/state/fileFreshness";
-import classes from "./FileFreshnessGate.module.css";
 import {
   GateFrame,
   GateRecovery,
   GateWaiting,
   isUnavailableFileError,
+  useMarkConflictUnsaved,
   useKeepBoardWhileRechecking,
   useGateAction,
   useInstallTree,
@@ -122,7 +122,6 @@ function DatabaseOriginGate({ tab, closeTab, children }: Props) {
 }
 
 function DatabaseConflictGate({ tab, closeTab, children }: Props) {
-  const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
   const { getTab, updateTab } = useTabActions();
   const freshness = useFileFreshness(tab.value);
@@ -229,42 +228,28 @@ function DatabaseConflictGate({ tab, closeTab, children }: Props) {
   );
 
   const conflict = freshness.state === "conflict";
+  useMarkConflictUnsaved(store, conflict);
+  const recovery = (conflict || freshness.state === "unavailable") && (
+    <GateRecovery
+      conflict={conflict}
+      subject="database"
+      appendAttempted={false}
+      errorMessage={panelError ?? freshness.errorMessage}
+      disabled={pending}
+      onReload={() => void reload()}
+      onSaveAsNew={() => void saveAsNew()}
+      onClose={() => closeTab(tab.value)}
+    />
+  );
   return (
-    <div
-      className={classes.gate}
-      data-file-freshness={`${freshness.state}:${reloadCount}`}
-      data-tab-id={tab.value}
+    <GateFrame
+      state={freshness.state}
+      reloadCount={reloadCount}
+      tabId={tab.value}
+      bar={conflict && recovery}
     >
-      {conflict || freshness.state === "unavailable" ? (
-        <Stack className={classes.panel} align="center" justify="center" h="100%" gap="sm">
-          <Text>
-            {conflict
-              ? t("FileFreshness.ChangedInDatabase")
-              : t("FileFreshness.GameNoLongerInDatabase")}
-          </Text>
-          {(panelError ?? freshness.errorMessage) && (
-            <Text className={classes.error}>{panelError ?? freshness.errorMessage}</Text>
-          )}
-          <Group>
-            {conflict && (
-              <Button color="gold" onClick={() => void reload()} disabled={pending}>
-                {t("FileFreshness.ReloadFromDatabase")}
-              </Button>
-            )}
-            <Button color="gold" onClick={() => void saveAsNew()} disabled={pending}>
-              {t("FileFreshness.SaveAsNewGame")}
-            </Button>
-            {!conflict && (
-              <Button variant="default" onClick={() => closeTab(tab.value)} disabled={pending}>
-                {t("Tab.Close")}
-              </Button>
-            )}
-          </Group>
-        </Stack>
-      ) : (
-        children
-      )}
-    </div>
+      {recovery && !conflict ? recovery : children}
+    </GateFrame>
   );
 }
 
@@ -568,13 +553,29 @@ function FileBackedGate({
   const keepBoard = useKeepBoardWhileRechecking(freshness, panelError, setPanelError);
   const state = addingGame ? "appending" : freshness.state;
   const errorMessage = panelError ?? freshness.errorMessage;
+  const conflict = state === "conflict";
+  useMarkConflictUnsaved(store, conflict);
+  const recovery = (conflict || state === "unavailable") && (
+    <GateRecovery
+      conflict={conflict}
+      lossySource={freshness.conflictReason === "lossy-source"}
+      gameReplaced={freshness.gameReplaced}
+      subject={repertoire ? "chapter" : undefined}
+      appendAttempted={appendAttempted}
+      errorMessage={errorMessage}
+      disabled={pendingAction !== null}
+      onReload={() => void reloadFromDisk()}
+      onSaveAsNew={() => void appendAsNewGame()}
+      onClose={() => closeTab(tabId)}
+    />
+  );
   const wrapper = (content: React.ReactNode) => (
-    <GateFrame state={state} reloadCount={reloadCount} tabId={tabId}>
+    <GateFrame state={state} reloadCount={reloadCount} tabId={tabId} bar={conflict && recovery}>
       {content}
     </GateFrame>
   );
 
-  if (state === "verified" || (state === "unverified" && keepBoard))
+  if (state === "verified" || conflict || (state === "unverified" && keepBoard))
     return wrapper(
       <AddGameContext.Provider value={appendGame}>{children}</AddGameContext.Provider>,
     );
@@ -588,19 +589,5 @@ function FileBackedGate({
       />,
     );
   }
-
-  return wrapper(
-    <GateRecovery
-      conflict={state === "conflict"}
-      lossySource={freshness.conflictReason === "lossy-source"}
-      gameReplaced={freshness.gameReplaced}
-      subject={repertoire ? "chapter" : undefined}
-      appendAttempted={appendAttempted}
-      errorMessage={errorMessage}
-      disabled={pendingAction !== null}
-      onReload={() => void reloadFromDisk()}
-      onSaveAsNew={() => void appendAsNewGame()}
-      onClose={() => closeTab(tabId)}
-    />,
-  );
+  return wrapper(recovery);
 }

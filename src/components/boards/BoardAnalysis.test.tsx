@@ -2748,6 +2748,35 @@ describe("BoardAnalysis", () => {
     );
   }
 
+  test("a conflict pauses autosave; Save still tries and ends a conflict the file does not have", async () => {
+    await startAutosave();
+    await vi.waitFor(() => expect(treeStore.getState().dirty).toBe(false));
+    mocks.writeGame.mockClear();
+    const stamp = treeStore.getState().sourceStamp;
+
+    await act(async () => setFileFreshness(tabId, "conflict"));
+    await act(async () => treeStore.getState().setComment("Edited in conflict"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(mocks.writeGame).not.toHaveBeenCalled();
+    expect(treeStore.getState().dirty).toBe(true);
+
+    // The stored game changed: the save refuses before writing and the conflict stays.
+    mocks.readGame.mockResolvedValueOnce({ pgn: "", stamp: "f".repeat(64), revision: "x" });
+    await act(async () => latestSaveHotkey()());
+    await vi.waitFor(() => expect(getFileFreshness(tabId).conflictReason).toBe("save-refused"));
+    expect(mocks.writeGame).not.toHaveBeenCalled();
+
+    // The stored game is still the tab's: the save lands and autosave runs again.
+    mocks.readGame.mockResolvedValue({ pgn: "", stamp, revision: "y" });
+    await act(async () => latestSaveHotkey()());
+    await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("verified"));
+    expect(mocks.writeGame).toHaveBeenCalledOnce();
+    await act(async () => treeStore.getState().setComment("Edited afterwards"));
+    await vi.waitFor(() => expect(mocks.writeGame).toHaveBeenCalledTimes(2));
+  });
+
   test.each(["file", "database"] as const)(
     "an edit made during a successful %s autosave is written by a follow-up autosave",
     async (origin) => {

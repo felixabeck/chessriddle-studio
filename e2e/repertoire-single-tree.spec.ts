@@ -1043,7 +1043,8 @@ test("repertoire-single-tree: a tree tab follows its file on disk: unsaved chang
     );
     await expect(gate).toHaveAttribute("data-file-freshness", /^conflict:/, { timeout: 8_000 });
     await expect(gate.getByRole("button", { name: "Reload from disk" })).toBeVisible();
-    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeVisible();
+    await expect(notation.getByRole("button", { name: "d5", exact: true })).toHaveCount(0);
 
     // Reload installs the file's tree: the deleted move is back with the move added on disk.
     await gate.getByRole("button", { name: "Reload from disk" }).click();

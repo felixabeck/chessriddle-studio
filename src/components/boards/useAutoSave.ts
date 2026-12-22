@@ -16,7 +16,8 @@ import { serializeStoreTree } from "@/utils/tabs";
  * overlap across subscriptions for the same store.
  *
  * The last attempt belongs to the store, not to the mounted board. A failed write can make the
- * file-freshness gate unmount and remount the board; a per-mount record would forget the failed
+ * file-freshness gate unmount and remount the board (a conflict keeps it, a file that is gone or
+ * does not answer does not); a per-mount record would forget the failed
  * PGN and write it again on every remount, an endless write-and-notify loop.
  */
 const lastAttempts = new WeakMap<StoreApi<TreeStoreState>, string>();

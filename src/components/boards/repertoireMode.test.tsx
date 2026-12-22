@@ -119,8 +119,8 @@ describe("a command made in Read", () => {
   });
 
   test("is taken back when the save is refused because the file changed", async () => {
-    // A stale stamp or a native conflict error: the board's freshness panel unmounts it, the
-    // save still ends here.
+    // A stale stamp or a native conflict error: the freshness gate puts its bar above the board,
+    // the save still ends here.
     vi.spyOn(i18n, "t").mockImplementation(((k: string) => k) as never);
     saves.saveToFile.mockResolvedValue("conflict");
     store.getState().deleteMove([1]);

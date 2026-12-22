@@ -72,6 +72,15 @@ async function makeEditedMove(page: Page) {
     await expect(page.getByRole("cell", { name: "f3, White Knight", exact: true })).toHaveCount(1);
 }
 
+/** The player's edited position stays on a board that is whole inside the window. */
+async function expectEditedBoard(page: Page) {
+    await expect(page.getByRole("cell", { name: "f3, White Knight", exact: true })).toHaveCount(1);
+    const box = (await page.locator("cg-board").first().boundingBox())!;
+    const viewport = page.viewportSize()!;
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+}
+
 async function switchTheme(page: Page, scheme: "light" | "dark") {
     await goToSettings(page);
     await page.getByRole("tab", { name: "General", exact: true }).click();
@@ -101,7 +110,7 @@ test("file-freshness: a linked save refuses an obsolete generation and keeps the
     await expect(
         gate.getByRole("button", { name: "Save my version as a new game…" }),
     ).toBeVisible();
-    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
+    await expectEditedBoard(page);
 });
 
 test("file-freshness: shows the conflict panel for an edited game changed on disk", async ({
@@ -134,6 +143,8 @@ test("file-freshness: shows the conflict panel for an edited game changed on dis
         window.__E2E_TAURI__.configure({
             commands: {
                 read_game: { result: readGame },
+                // The board stays, and its Info panel lists the file's games.
+                read_games: { result: [readGame] },
                 file_revision: { result: readGame.revision },
             },
         });
@@ -146,7 +157,7 @@ test("file-freshness: shows the conflict panel for an edited game changed on dis
     await expect(
         gate.getByRole("button", { name: "Save my version as a new game…" }),
     ).toBeVisible();
-    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
+    await expectEditedBoard(page);
     await expect(
         page.getByText("Unexpected Tauri IPC command: write_game", { exact: true }),
     ).toHaveCount(0);
