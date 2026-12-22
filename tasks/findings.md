@@ -36167,7 +36167,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### An interrupted folder move locks out Databases, Engines or Puzzles for good when the other drive is gone
 
-* **ID:** f-20261222-16 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-16 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/folder_switch.rs:1874` (recovery), `:1747`, `:1387`, `:2079`, `:2255`, `:2310`; gates in `src-tauri/src/infra/path_authority/databases.rs:5`, `src-tauri/src/infra/path_authority/engine_attachments.rs:54`
@@ -36176,6 +36176,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** for a copy, try to settle once at startup, then log, drop the journal and serve the active folder. Do not keep the journal as background cleanup: after another switch, recovery could delete the wrong copies. Keep blocking a half-done rename and an unreadable journal. Also check that the old folder is writable before copying, and journal each rebound sidecar directly after its replacement.
 * **Open question:** what does the user see about leftover copies in the unreachable folder, which later cause a name collision if they move there again?
 * **Proof:** in `folder_switch_tests.rs`, a copy journal in stage Transferring with the target deleted: after recovery nothing is unresolved and `active_database_root()` works. Fails today. `post_commit_cleanup_failure_returns_interrupted_move_status` changes with the fix.
+* **Entry revalidation 2026-12-22 (Claude Code, Opus 5.6, drain):** build → lens. The open question is settled by shipped behaviour: a move into a folder that still holds leftover copies is refused with "The selected folder already contains N file(s) with the same name". The fix is one recovery rule, one preflight and one ordering change in `folder_switch.rs`.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"acb021ba41803350f967dcd6c5951e01329b127bafa8a0e7b77c69a5e21f5f5a","header_sha256":"49d5367cca5bafa55e63e25db0146382f4c4169000e5b37000ca22e34b8125aa","header_status":"open","input_sha256":"c5da4f63971b47e891f2716fa6b6a0e7eb3bd23d90dea4d87c3fe1ff7f5b97d1","kind":"mutation-receipt","operation":"9555d42a2e008e1cfa0fba58ec48c49e31b8956063c557fae6324c587235f401","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-16"],"target":"f-20261222-16","v":1} -->
 
 ---
 
