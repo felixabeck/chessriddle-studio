@@ -35954,3 +35954,19 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** the Library or a recent PGN is on a hard NFS mount or a stalled SMB/FUSE mount whose server is gone: no window appears until the call returns. A mount that fails cleanly is not affected. While running, one hanging check blocks every operation that must newly resolve a stored path.
 * **Fix direction:** load entries as unchecked, check them on first use, and run the rebinding pass after the window exists. Leave moving the check in `resolve` out of the lock until the delay is measured; it would need a recheck of removals and engine moves.
 * **Proof:** with `REFRESH_ENTRY_HOOK` blocking one entry, `open_for_app` returns within a bound and a local entry resolves. Fails today. The delay with a real hanging mount was not measured.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A catalog download that takes longer than an hour is cancelled although data is still arriving
+
+* **ID:** f-20261222-07 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
+* **Where:** `src-tauri/src/fs.rs:29` (`DOWNLOAD_DEADLINE`), `:1593`; `src-tauri/src/infra/net.rs:138` (`DOWNLOAD_REQUEST_TIMEOUT`, a second one-hour limit)
+* **Defect:** two fixed one-hour limits cover the whole transfer whatever its size. A stalled connection already ends after 30 s without data, so for a large file they only stop slow transfers that work. Nothing resumes.
+* **Failure scenario:** installing Lumbra's Gigabase (1,334,430,080 bytes) on a connection below about 3 Mbit/s fails at 60 minutes, and every retry starts from zero and fails the same way.
+* **Fix direction:** change both limits. Let the caller own the deadline and scale it from the declared size at a low minimum rate, with today's hour as the floor and for responses without a size, so a trickling server still ends.
+* **Proof:** paused-clock test with a transport that sends a chunk every 20 s and declares a size needing 70 minutes: `NetworkTimeout` today, success after. A trickle below the minimum rate still ends. The fake transport bypasses reqwest, so the client limit needs its own check.
+* **Related:** f-20261112-29 changed only the error kind.
