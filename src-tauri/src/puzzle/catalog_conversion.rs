@@ -197,13 +197,6 @@ mod tests {
         (directory, path, result)
     }
 
-    fn opened(path: &Path) -> (crate::infra::inode_ownership::OwnedFile, (u64, u64)) {
-        let file =
-            crate::infra::inode_ownership::OwnedFile::from(std::fs::File::open(path).unwrap());
-        let object = crate::infra::path_authority::opened_file_identity(&file).unwrap();
-        (file, object)
-    }
-
     #[test]
     fn converted_puzzles_read_through_studios_puzzle_queries() {
         let (_directory, path, result) = convert(SAMPLE);
@@ -230,8 +223,8 @@ mod tests {
         let repository = DatabaseRepository::default();
         let token = CancellationToken::new();
 
-        let (file, object) = opened(&path);
-        let mut all = load_puzzles(&repository, file, object, 0, u16::MAX, None, &token).unwrap();
+        let target = crate::db::test_target(&path);
+        let mut all = load_puzzles(&repository, &target, 0, u16::MAX, None, &token).unwrap();
         all.sort_by_key(|puzzle| puzzle.id);
         assert_eq!(all.len(), 3);
         assert_eq!(all[0].id, 1);
@@ -251,24 +244,14 @@ mod tests {
         );
         assert_eq!(all[2].fen.split(' ').nth(1), Some("b"));
 
-        let (file, object) = opened(&path);
-        let middlegame = load_puzzles(
-            &repository,
-            file,
-            object,
-            1000,
-            1900,
-            Some("middlegame"),
-            &token,
-        )
-        .unwrap();
+        let middlegame =
+            load_puzzles(&repository, &target, 1000, 1900, Some("middlegame"), &token).unwrap();
         let mut ids: Vec<i32> = middlegame.iter().map(|puzzle| puzzle.id).collect();
         ids.sort();
         assert_eq!(ids, vec![1, 3]);
 
-        let (file, object) = opened(&path);
         assert_eq!(
-            load_puzzle_themes(&repository, file, object, &token).unwrap(),
+            load_puzzle_themes(&repository, &target, &token).unwrap(),
             vec![
                 "advantage",
                 "crushing",
@@ -279,9 +262,8 @@ mod tests {
                 "short"
             ]
         );
-        let (file, object) = opened(&path);
         assert_eq!(
-            load_themes_for_puzzle(&repository, file, object, 2, &token).unwrap(),
+            load_themes_for_puzzle(&repository, &target, 2, &token).unwrap(),
             vec!["advantage", "endgame", "short"]
         );
     }

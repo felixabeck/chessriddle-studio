@@ -2,7 +2,6 @@
 use std::path::Path;
 use std::{
     collections::{HashMap, HashSet},
-    io::{Read, Seek, SeekFrom, Write},
     ops::{Deref, DerefMut},
     path::PathBuf,
     sync::{Arc, Condvar, Mutex, Weak},
@@ -108,41 +107,6 @@ fn pool_worker_threads() -> Arc<ScheduledThreadPool> {
 #[cfg(test)]
 thread_local! {
     static LAST_BUILT_POOL_WORKERS: std::cell::RefCell<Option<Arc<ScheduledThreadPool>>> = const { std::cell::RefCell::new(None) };
-    static SNAPSHOT_COPY_HOOK: std::cell::RefCell<Option<Box<dyn FnMut()>>> = const { std::cell::RefCell::new(None) };
-    static SNAPSHOT_OPEN_HOOK: std::cell::RefCell<Option<Box<dyn FnMut() -> String>>> = const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(test)]
-struct SnapshotCopyHookGuard;
-
-#[cfg(test)]
-struct SnapshotOpenHookGuard;
-
-#[cfg(test)]
-impl Drop for SnapshotOpenHookGuard {
-    fn drop(&mut self) {
-        SNAPSHOT_OPEN_HOOK.with(|hook| *hook.borrow_mut() = None);
-    }
-}
-
-#[cfg(test)]
-impl Drop for SnapshotCopyHookGuard {
-    fn drop(&mut self) {
-        SNAPSHOT_COPY_HOOK.with(|hook| *hook.borrow_mut() = None);
-    }
-}
-
-#[cfg(all(test, unix))]
-pub(crate) fn cancel_snapshot_copy_after_chunks(cancellation: CancellationToken, chunks: usize) {
-    let mut seen = 0usize;
-    SNAPSHOT_COPY_HOOK.with(|hook| {
-        *hook.borrow_mut() = Some(Box::new(move || {
-            seen += 1;
-            if seen >= chunks {
-                cancellation.cancel();
-            }
-        }));
-    });
 }
 
 type SqlitePool = Pool<BoundConnectionManager>;
@@ -442,19 +406,16 @@ impl CustomizeConnection<BoundSqliteConnection, BoundPoolError> for ConnectionOp
         ).map_err(BoundPoolError::Customize)
     }
 }
-/// A pooled connection cannot outlive the repository lifecycle lease which
-/// admitted it. Keeping the two values together makes an unleased pooled
-/// connection unrepresentable at the repository boundary.
+/// A pooled or read-only connection cannot outlive the repository lifecycle lease which
+/// admitted it. Keeping the two values together makes an unleased connection
+/// unrepresentable at the repository boundary.
 pub struct DatabaseConnection {
     connection: DatabaseConnectionInner,
-    _lease: Option<EntryLease>,
-    _pinned_file: Option<crate::infra::inode_ownership::OwnedFile>,
-    _authority_snapshot: Option<tempfile::NamedTempFile>,
+    _lease: EntryLease,
 }
 
 enum DatabaseConnectionInner {
     Pooled(PooledConnection<BoundConnectionManager>),
-    Pinned(SqliteConnection),
     BoundRead(super::bound_sqlite::BoundConnection<SqliteConnection>),
 }
 
@@ -463,7 +424,6 @@ impl Deref for DatabaseConnection {
     fn deref(&self) -> &Self::Target {
         match &self.connection {
             DatabaseConnectionInner::Pooled(connection) => connection,
-            DatabaseConnectionInner::Pinned(connection) => connection,
             DatabaseConnectionInner::BoundRead(connection) => connection,
         }
     }
@@ -473,7 +433,6 @@ impl DerefMut for DatabaseConnection {
     fn deref_mut(&mut self) -> &mut Self::Target {
         match &mut self.connection {
             DatabaseConnectionInner::Pooled(connection) => connection,
-            DatabaseConnectionInner::Pinned(connection) => connection,
             DatabaseConnectionInner::BoundRead(connection) => connection,
         }
     }
@@ -1193,8 +1152,6 @@ impl DatabaseRepository {
             let lease = entry.acquire()?;
             let admission = self.predecessor_admission_for(target, &token)?;
             let probe_result = (|| {
-                let refusal_count = entry.bound.refusal_count();
-                let lifetime = entry.bound.connection_lifetime()?;
                 #[cfg(test)]
                 {
                     entry
@@ -1205,18 +1162,7 @@ impl DatabaseRepository {
                         hook();
                     }
                 }
-                let connection =
-                    SqliteConnection::establish(&entry.bound.uri(SqliteMode::ReadOnly)?)
-                        .map_err(crate::error::map_sqlite_establish)
-                        .map_err(|error| {
-                            self.classify_bound_open_error(
-                                target,
-                                &entry.bound,
-                                refusal_count,
-                                error,
-                            )
-                        })?;
-                let mut connection = lifetime.wrap(connection);
+                let mut connection = self.establish_read_only(target, &entry.bound)?;
                 let busy_timeout_ms = if report_busy {
                     METADATA_READ_BUSY_TIMEOUT_MS
                 } else {
@@ -1269,9 +1215,7 @@ impl DatabaseRepository {
                 drop(state);
                 return Ok(SchemaAccess::Current(Box::new(DatabaseConnection {
                     connection: DatabaseConnectionInner::BoundRead(connection),
-                    _lease: Some(lease),
-                    _pinned_file: None,
-                    _authority_snapshot: None,
+                    _lease: lease,
                 })));
             }
             let parent = target.parent().try_clone()?;
@@ -1472,7 +1416,7 @@ impl DatabaseRepository {
         }
     }
     #[cfg(test)]
-    fn with_retire_wait(retire_wait: Duration) -> Self {
+    pub(crate) fn with_retire_wait(retire_wait: Duration) -> Self {
         Self {
             retire_wait,
             ..Self::default()
@@ -1537,9 +1481,7 @@ impl DatabaseRepository {
         }
         Ok(DatabaseConnection {
             connection: DatabaseConnectionInner::Pooled(connection),
-            _lease: Some(lease),
-            _pinned_file: None,
-            _authority_snapshot: None,
+            _lease: lease,
         })
     }
 
@@ -1588,9 +1530,7 @@ impl DatabaseRepository {
         let (_entry, lease, connection, _probe) = self.acquire_probed(target, cancellation)?;
         Ok(DatabaseConnection {
             connection: DatabaseConnectionInner::Pooled(connection),
-            _lease: Some(lease),
-            _pinned_file: None,
-            _authority_snapshot: None,
+            _lease: lease,
         })
     }
 
@@ -1621,7 +1561,7 @@ impl DatabaseRepository {
     }
 
     /// Test-fixture helper for creating non-game SQLite schemas. Production
-    /// puzzle reads must use a retained authority descriptor below.
+    /// puzzle reads use the read-only open below.
     #[cfg(all(test, unix))]
     pub fn schema_specific_connection(
         &self,
@@ -1630,66 +1570,41 @@ impl DatabaseRepository {
         self.initialization_connection(target, None)
     }
 
-    /// Opens SQLite from a private snapshot copied from the exact descriptor
-    /// retained by path authority. SQLite's API accepts pathnames, not file
-    /// descriptors, and resolves `/proc/self/fd` back to a mutable filename;
-    /// a private snapshot is therefore the portable way to prevent an
-    /// A→B→A replacement from redirecting the connection.
-    pub fn schema_specific_connection_expected_file_cancellable(
+    /// Opens the authorized file itself, read-only, for schemas this repository does not own
+    /// (puzzle databases). The pool is not used because its setup switches a file to WAL.
+    /// The entry lease makes deletion and folder moves wait for the read, like any pooled one.
+    pub(crate) fn leased_read_only_connection(
         &self,
-        file: crate::infra::inode_ownership::OwnedFile,
-        expected_object: (u64, u64),
-        cancellation: &tokio_util::sync::CancellationToken,
+        target: &crate::infra::path_authority::DatabaseFileTarget,
+        cancellation: &CancellationToken,
     ) -> Result<DatabaseConnection, Error> {
-        #[cfg(test)]
-        let _copy_hook_guard = SnapshotCopyHookGuard;
-        #[cfg(test)]
-        let _open_hook_guard = SnapshotOpenHookGuard;
-        super::sqlite_cancellation::install()?;
-        if crate::infra::path_authority::opened_file_identity(&file)? != expected_object {
-            return Err(Error::Conflict(
-                "database changed after capability resolution".into(),
-            ));
-        }
-        let mut source = file.try_clone()?;
-        source.seek(SeekFrom::Start(0))?;
-        let mut snapshot = tempfile::NamedTempFile::new()?;
-        let mut buffer = [0_u8; 64 * 1024];
-        loop {
-            if cancellation.is_cancelled() {
-                return Err(Error::Cancellation);
-            }
-            let read = source.read(&mut buffer)?;
-            if read == 0 {
-                break;
-            }
-            snapshot.as_file_mut().write_all(&buffer[..read])?;
-            #[cfg(test)]
-            SNAPSHOT_COPY_HOOK.with(|hook| {
-                if let Some(hook) = hook.borrow_mut().as_mut() {
-                    hook();
-                }
-            });
-        }
-        if cancellation.is_cancelled() {
-            return Err(Error::Cancellation);
-        }
-        snapshot.as_file_mut().sync_all()?;
-        let snapshot_path = snapshot.path().to_string_lossy().into_owned();
-        #[cfg(test)]
-        let snapshot_path = SNAPSHOT_OPEN_HOOK.with(|hook| {
-            hook.borrow_mut()
-                .as_mut()
-                .map_or(snapshot_path, |hook| hook())
-        });
-        let connection = SqliteConnection::establish(&snapshot_path)
-            .map_err(crate::error::map_sqlite_establish)?;
+        let (_, entry, _) = self.entry(target, Some(cancellation))?;
+        let lease = entry.acquire()?;
+        let admission = self.predecessor_admission_for(target, cancellation)?;
+        let mut connection = self.establish_read_only(target, &entry.bound)?;
+        connection.batch_execute(&format!(
+            "PRAGMA busy_timeout = {CONNECTION_BUSY_TIMEOUT_MS};"
+        ))?;
+        drop(admission);
         Ok(DatabaseConnection {
-            connection: DatabaseConnectionInner::Pinned(connection),
-            _lease: None,
-            _pinned_file: Some(file),
-            _authority_snapshot: Some(snapshot),
+            connection: DatabaseConnectionInner::BoundRead(connection),
+            _lease: lease,
         })
+    }
+
+    /// The caller holds the predecessor admission across this open.
+    fn establish_read_only(
+        &self,
+        target: &crate::infra::path_authority::DatabaseFileTarget,
+        bound: &BoundDatabase,
+    ) -> Result<super::bound_sqlite::BoundConnection<SqliteConnection>, Error> {
+        let uri = bound.uri(SqliteMode::ReadOnly)?;
+        let refusal_count = bound.refusal_count();
+        let lifetime = bound.connection_lifetime()?;
+        SqliteConnection::establish(&uri)
+            .map_err(crate::error::map_sqlite_establish)
+            .map(|connection| lifetime.wrap(connection))
+            .map_err(|error| self.classify_bound_open_error(target, bound, refusal_count, error))
     }
 
     pub fn database_identity(
@@ -1866,17 +1781,7 @@ impl DatabaseRepository {
                 }
             }
         };
-        let uri = bound.uri(SqliteMode::ReadOnly)?;
-        let refusal_count = bound.refusal_count();
-        let connection_lifetime = bound.connection_lifetime()?;
-        let connection =
-            SqliteConnection::establish(&uri).map_err(crate::error::map_sqlite_establish);
-        let mut connection = match connection {
-            Ok(connection) => connection_lifetime.wrap(connection),
-            Err(error) => {
-                return Err(self.classify_bound_open_error(target, &bound, refusal_count, error));
-            }
-        };
+        let mut connection = self.establish_read_only(target, &bound)?;
         super::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
             operation(&mut connection)
         })
@@ -7648,50 +7553,39 @@ mod tests {
         value: String,
     }
 
+    #[cfg(unix)]
     #[test]
-    fn snapshot_open_establish_failure_sanitizes_payload_and_logs_native_cause() {
+    fn read_only_open_failure_sanitizes_payload_and_logs_native_cause() {
+        const NATIVE_CAUSE: &str = "Unable to open the database file";
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("database.db3");
-        drop(SqliteConnection::establish(path.to_str().unwrap()).unwrap());
-        let file = std::fs::File::open(&path).unwrap();
-        let identity = crate::infra::path_authority::opened_file_identity(&file).unwrap();
-        let forced_path = directory.path().join("private-snapshot-open");
-        std::fs::create_dir(&forced_path).unwrap();
-        let override_path = forced_path.to_str().unwrap().to_owned();
-        let native_cause = SqliteConnection::establish(&override_path)
-            .err()
-            .expect("SQLite must refuse a directory")
-            .to_string();
-        SNAPSHOT_OPEN_HOOK.with(|hook| {
-            *hook.borrow_mut() = Some(Box::new(move || override_path.clone()));
-        });
+        let path = directory.path().join("private-puzzles.db3");
+        std::fs::write(&path, b"").unwrap();
+        let target = test_target(&path);
+        // The read reuses this live binding, whose next leaf open fails natively.
+        let bound = BoundDatabase::acquire(&target).unwrap();
+        bound.fail_next_leaf_fstat_with(libc::EIO).unwrap();
         let capture = crate::error::LogCaptureScope::start();
 
         let error = DatabaseRepository::default()
-            .schema_specific_connection_expected_file_cancellable(
-                file.into(),
-                identity,
-                &CancellationToken::new(),
-            )
+            .leased_read_only_connection(&target, &CancellationToken::new())
             .err()
-            .expect("the forced snapshot path must fail to open");
+            .expect("the injected native failure must reach the caller");
 
-        assert!(matches!(&error, Error::Io(source) if source.kind() == std::io::ErrorKind::Other));
-        assert!(error.diagnostic().contains(&native_cause));
+        assert!(
+            matches!(&error, Error::Io(source) if source.kind() == std::io::ErrorKind::Other),
+            "{error:?}"
+        );
+        assert!(
+            error.diagnostic().contains(NATIVE_CAUSE),
+            "{}",
+            error.diagnostic()
+        );
         let payload = serde_json::to_value(&error).unwrap();
         assert_eq!(payload["category"], "io");
-        let message = payload["message"].as_str().unwrap();
-        assert_eq!(message, "I/O failure");
-        assert!(!message.contains(&native_cause));
-        for component in forced_path.components() {
-            if let std::path::Component::Normal(fragment) = component {
-                assert!(!message.contains(fragment.to_str().unwrap()));
-            }
-        }
+        assert_eq!(payload["message"], "I/O failure");
         assert!(capture.records().iter().any(|record| {
-            record.level == log::Level::Warn && record.message.contains(&native_cause)
+            record.level == log::Level::Warn && record.message.contains(NATIVE_CAUSE)
         }));
-        SNAPSHOT_OPEN_HOOK.with(|hook| assert!(hook.borrow().is_none()));
     }
 
     #[test]
@@ -10037,8 +9931,10 @@ mod bound_sqlite_witnesses {
                     _ => authority.resolve(&grant, operation, &[]).map(|_| ()),
                 };
                 assert_sqlite_shared_read_lock_is_held(&probe);
-                if selected == &independent {
-                    assert!(result.is_ok(), "independent {operation:?}: {result:?}");
+                // A puzzle capability opens no descriptor whose close could release these locks.
+                let opens_nothing = matches!(operation, Op::PuzzleRead | Op::PuzzleDelete);
+                if selected == &independent || opens_nothing {
+                    assert!(result.is_ok(), "compatible {operation:?}: {result:?}");
                 } else {
                     assert!(
                         matches!(result, Err(Error::Conflict(_))),
@@ -10051,8 +9947,6 @@ mod bound_sqlite_witnesses {
         drop(repository);
         drop(probe);
         for operation in [
-            Op::PuzzleRead,
-            Op::PuzzleDelete,
             Op::ReadPgn,
             Op::WritePgn,
             Op::EngineExecute,
@@ -10332,7 +10226,7 @@ mod bound_sqlite_witnesses {
             crate::infra::fs::NewEntryAccess::Private,
         )
         .unwrap();
-        created.write_all(b"newly reachable").unwrap();
+        std::io::Write::write_all(&mut created, b"newly reachable").unwrap();
         created.sync_all().unwrap();
         let created_target = test_target(&root.path().join(leaf));
         assert!(matches!(
@@ -10369,15 +10263,7 @@ mod bound_sqlite_witnesses {
             BoundDatabase::acquire(&target),
             Err(Error::Conflict(_))
         ));
-        let token = CancellationToken::new();
-        token.cancel();
-        let result = DatabaseRepository::default()
-            .schema_specific_connection_expected_file_cancellable(
-                transferred,
-                target.identity(),
-                &token,
-            );
-        assert!(matches!(result, Err(Error::Cancellation)));
+        drop(transferred);
         drop(BoundDatabase::acquire(&target).unwrap());
         for cancelled in [false, true] {
             let file = open_regular_at(target.parent(), target.leaf(), RegularFileAccess::ReadOnly)
@@ -10444,7 +10330,7 @@ mod bound_sqlite_witnesses {
             {
                 let mut file = opened.unwrap();
                 let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes).unwrap();
+                std::io::Read::read_to_end(&mut file, &mut bytes).unwrap();
                 assert_eq!(bytes, b"independent PGN bytes", "reopen must follow the O_PATH descriptor");
                 drop(file);
             }

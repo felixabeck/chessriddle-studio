@@ -62,8 +62,6 @@ pub(crate) mod quiesce;
 mod repository;
 #[cfg(all(test, unix))]
 mod test_support;
-#[cfg(all(test, unix))]
-pub(crate) use repository::cancel_snapshot_copy_after_chunks;
 #[cfg(test)]
 pub(crate) use repository::test_target;
 pub(crate) mod position_counts;

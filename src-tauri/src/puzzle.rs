@@ -144,28 +144,15 @@ pub(crate) fn resolve_puzzle_with_authority(
     authority.with_mut(|authority| authority.resolve(file, operation, &[]))?
 }
 
-fn puzzle_binding(
-    resolved: &crate::infra::path_authority::ResolvedPath,
-) -> Result<(crate::infra::path_authority::DatabaseFileTarget, (u64, u64)), Error> {
-    let target = resolved.puzzle_database_target()?;
-    let identity = target.identity();
-    Ok((target, identity))
-}
-
 fn load_puzzles(
     repository: &DatabaseRepository,
-    file: crate::infra::inode_ownership::OwnedFile,
-    expected_object: (u64, u64),
+    target: &crate::infra::path_authority::DatabaseFileTarget,
     min_rating: u16,
     max_rating: u16,
     theme: Option<&str>,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Puzzle>, Error> {
-    let mut database_connection = repository.schema_specific_connection_expected_file_cancellable(
-        file,
-        expected_object,
-        cancellation,
-    )?;
+    let mut database_connection = repository.leased_read_only_connection(target, cancellation)?;
     let db = &mut *database_connection;
     let rows = if let Some(theme_name) = theme {
         crate::db::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
@@ -202,15 +189,10 @@ fn themes_query_error(error: diesel::result::Error) -> Error {
 
 fn load_puzzle_themes(
     repository: &DatabaseRepository,
-    file: crate::infra::inode_ownership::OwnedFile,
-    expected_object: (u64, u64),
+    target: &crate::infra::path_authority::DatabaseFileTarget,
     cancellation: &CancellationToken,
 ) -> Result<Vec<String>, Error> {
-    let mut database_connection = repository.schema_specific_connection_expected_file_cancellable(
-        file,
-        expected_object,
-        cancellation,
-    )?;
+    let mut database_connection = repository.leased_read_only_connection(target, cancellation)?;
     let db = &mut *database_connection;
     crate::db::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
         themes::table
@@ -223,16 +205,11 @@ fn load_puzzle_themes(
 
 fn load_themes_for_puzzle(
     repository: &DatabaseRepository,
-    file: crate::infra::inode_ownership::OwnedFile,
-    expected_object: (u64, u64),
+    target: &crate::infra::path_authority::DatabaseFileTarget,
     puzzle_id: i32,
     cancellation: &CancellationToken,
 ) -> Result<Vec<String>, Error> {
-    let mut database_connection = repository.schema_specific_connection_expected_file_cancellable(
-        file,
-        expected_object,
-        cancellation,
-    )?;
+    let mut database_connection = repository.leased_read_only_connection(target, cancellation)?;
     let db = &mut *database_connection;
     crate::db::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
         themes::table
@@ -247,18 +224,12 @@ fn load_themes_for_puzzle(
 
 fn puzzle_database_info(
     repository: &DatabaseRepository,
-    path: &Path,
-    file_handle: crate::infra::inode_ownership::OwnedFile,
-    expected_object: (u64, u64),
+    target: &crate::infra::path_authority::DatabaseFileTarget,
     file: crate::infra::path_authority::PathRef,
     cancellation: &CancellationToken,
 ) -> Result<PuzzleDatabaseInfo, Error> {
-    let metadata = file_handle.metadata()?;
-    let mut database_connection = repository.schema_specific_connection_expected_file_cancellable(
-        file_handle,
-        expected_object,
-        cancellation,
-    )?;
+    let storage_size = target.probe_current()?.length;
+    let mut database_connection = repository.leased_read_only_connection(target, cancellation)?;
     let db = &mut *database_connection;
     let puzzle_count =
         crate::db::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
@@ -266,16 +237,12 @@ fn puzzle_database_info(
         })?;
     let puzzle_count = i32::try_from(puzzle_count)
         .map_err(|_| Error::ResourceLimit("puzzle count exceeds IPC integer range".into()))?;
-    let filename = path
-        .file_name()
-        .ok_or_else(|| Error::InvalidInput("puzzle database has no filename".into()))?
-        .to_string_lossy()
-        .into_owned();
+    let filename = target.leaf().to_string_lossy().into_owned();
     Ok(PuzzleDatabaseInfo {
         title: filename,
         description: String::new(),
         puzzle_count,
-        storage_size: metadata.len(),
+        storage_size,
         path: file,
     })
 }
@@ -293,7 +260,7 @@ async fn cache_key(
             if token.is_cancelled() {
                 return Err(Error::Cancellation);
             }
-            let (target, _) = puzzle_binding(&resolved)?;
+            let target = resolved.puzzle_database_target()?;
             let database_path = target.path().to_owned();
             let database = repository.identity_from_probe(&target, token, false)?;
             Ok((database, database_path))
@@ -372,16 +339,10 @@ pub async fn get_puzzle(
         let resolved_for_load = Arc::clone(&resolved);
         let new_puzzles = BLOCKING_GATEWAY
             .spawn_cancellable(cancellation.clone(), move |token| {
-                let (_target, expected_object) = puzzle_binding(&resolved_for_load)?;
-                // Keep the exact authority-opened descriptor alive for the entire
-                // SQLite operation. `puzzle_database_file` hands it out backend-only, and it
-                // never crosses IPC.
-                let file_handle = resolved_for_load.puzzle_database_file()?;
-                let _pinned = resolved_for_load;
+                let target = resolved_for_load.puzzle_database_target()?;
                 load_puzzles(
                     repository.as_ref(),
-                    file_handle,
-                    expected_object,
+                    &target,
                     min_rating,
                     max_rating,
                     fetch_theme.as_deref(),
@@ -774,20 +735,10 @@ async fn puzzle_database_info_for_file(
         &file,
         crate::infra::path_authority::PathOperation::PuzzleRead,
     )?;
-    let expected_object = resolved.puzzle_database_identity()?;
-    let file_handle = resolved.puzzle_database_file()?;
-    let path = resolved.puzzle_database_path()?;
     BLOCKING_GATEWAY
         .spawn_cancellable(cancellation, move |token| {
-            let _pinned = resolved;
-            puzzle_database_info(
-                repository.as_ref(),
-                &path,
-                file_handle,
-                expected_object,
-                file,
-                token,
-            )
+            let target = resolved.puzzle_database_target()?;
+            puzzle_database_info(repository.as_ref(), &target, file, token)
         })
         .await
 }
@@ -862,8 +813,8 @@ fn delete_puzzle_database_blocking(
         }
         Err(error) => Err(error),
     };
-    let mut committed_removal = match puzzle_binding(resolved) {
-        Ok((target, _)) => {
+    let mut committed_removal = match resolved.puzzle_database_target() {
+        Ok(target) => {
             let mut committed_removal = None;
             let unlink_result = repository.delete_exclusive_cancellable(&target, token, || {
                 committed_removal = Some(delete_resolved()?);
@@ -926,14 +877,12 @@ pub async fn get_puzzle_themes(
         &file,
         crate::infra::path_authority::PathOperation::PuzzleRead,
     )?;
-    let expected_object = resolved.puzzle_database_identity()?;
-    let file_handle = resolved.puzzle_database_file()?;
     let repository = state.database_repository.clone();
     crate::infra::operations::run_native_operation(operation, "get_puzzle_themes", async move {
         BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
-                let _pinned = resolved;
-                load_puzzle_themes(repository.as_ref(), file_handle, expected_object, token)
+                let target = resolved.puzzle_database_target()?;
+                load_puzzle_themes(repository.as_ref(), &target, token)
             })
             .await
     })
@@ -963,20 +912,12 @@ pub async fn get_themes_for_puzzle(
         &file,
         crate::infra::path_authority::PathOperation::PuzzleRead,
     )?;
-    let expected_object = resolved.puzzle_database_identity()?;
-    let file_handle = resolved.puzzle_database_file()?;
     let repository = state.database_repository.clone();
     crate::infra::operations::run_native_operation(operation, "get_themes_for_puzzle", async move {
         BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
-                let _pinned = resolved;
-                load_themes_for_puzzle(
-                    repository.as_ref(),
-                    file_handle,
-                    expected_object,
-                    puzzle_id,
-                    token,
-                )
+                let target = resolved.puzzle_database_target()?;
+                load_themes_for_puzzle(repository.as_ref(), &target, puzzle_id, token)
             })
             .await
     })
@@ -1225,10 +1166,6 @@ mod deletion_tests {
             "INSERT INTO puzzles VALUES (1, 'fen-{rating}', 'e2e4', {rating}, 10, 1, 1); INSERT INTO themes VALUES (1, 'fork'); INSERT INTO puzzle_themes VALUES (1, 1);"
         ))
         .unwrap();
-        db.batch_execute(
-            "CREATE TABLE snapshot_padding (payload BLOB NOT NULL); INSERT INTO snapshot_padding VALUES (zeroblob(524288));",
-        )
-        .unwrap();
         db.batch_execute("PRAGMA wal_checkpoint(TRUNCATE);")
             .unwrap();
         drop(database_connection);
@@ -1336,8 +1273,7 @@ mod deletion_tests {
         key.theme = theme.map(str::to_owned);
         let puzzles = load_puzzles(
             &fixture.repository,
-            fixture.resolved.puzzle_database_file().unwrap(),
-            fixture.resolved.puzzle_database_identity().unwrap(),
+            &fixture.resolved.puzzle_database_target().unwrap(),
             min_rating,
             max_rating,
             theme,
@@ -1884,14 +1820,9 @@ mod tests {
             max_rating: 2500,
             theme: Some("fork".into()),
         };
-        let one_object = crate::infra::path_authority::opened_file_identity(
-            &crate::infra::inode_ownership::OwnedFile::open(&one_path).unwrap(),
-        )
-        .unwrap();
         let one = load_puzzles(
             &one_repository,
-            crate::infra::inode_ownership::OwnedFile::open(&one_path).unwrap(),
-            one_object,
+            &crate::db::test_target(&one_path),
             1000,
             1500,
             None,
@@ -1899,14 +1830,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(one.len(), 1);
-        let two_object = crate::infra::path_authority::opened_file_identity(
-            &crate::infra::inode_ownership::OwnedFile::open(&two_path).unwrap(),
-        )
-        .unwrap();
         let two = load_puzzles(
             &two_repository,
-            crate::infra::inode_ownership::OwnedFile::open(&two_path).unwrap(),
-            two_object,
+            &crate::db::test_target(&two_path),
             2000,
             2500,
             Some("fork"),
@@ -1963,101 +1889,137 @@ mod tests {
         assert!(validate_ratings(1500, 1500).is_ok());
     }
 
-    fn assert_cancelled_during_snapshot_copy<T>(
-        path: &Path,
-        _repository: &DatabaseRepository,
-        run: impl FnOnce(
-            crate::infra::inode_ownership::OwnedFile,
-            (u64, u64),
-            &CancellationToken,
-        ) -> Result<T, Error>,
-    ) {
-        let file = crate::infra::inode_ownership::OwnedFile::open(path).unwrap();
-        let object = crate::infra::path_authority::opened_file_identity(&file).unwrap();
-        let cancellation = CancellationToken::new();
-        crate::db::cancel_snapshot_copy_after_chunks(cancellation.clone(), 2);
+    /// Rewrites the fixture's file to the rollback journal the published puzzle database uses.
+    fn use_rollback_journal(path: &Path) {
+        let connection = rusqlite::Connection::open(path).unwrap();
+        let mode: String = connection
+            .query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "delete");
+    }
+
+    #[test]
+    fn puzzle_reads_use_the_original_file_and_leave_it_unchanged() {
+        #[derive(diesel::QueryableByName)]
+        struct MainFile {
+            #[diesel(sql_type = diesel::sql_types::Text)]
+            file: String,
+        }
+
+        let fixture = puzzle_deletion_fixture("original-read.db3");
+        use_rollback_journal(&fixture.path);
+        let before = std::fs::read(&fixture.path).unwrap();
+        let target = fixture.resolved.puzzle_database_target().unwrap();
+        let token = CancellationToken::new();
+
+        let mut connection = fixture
+            .repository
+            .leased_read_only_connection(&target, &token)
+            .unwrap();
+        let main = diesel::sql_query("SELECT file FROM pragma_database_list WHERE name = 'main'")
+            .get_result::<MainFile>(&mut *connection)
+            .unwrap();
+        assert!(
+            main.file.starts_with("/<chessfable-bound>/")
+                && main.file.ends_with("/original-read.db3"),
+            "puzzle reads must open the bound original, not {}",
+            main.file
+        );
+        drop(connection);
+
+        for _ in 0..2 {
+            assert_eq!(
+                load_themes_for_puzzle(&fixture.repository, &target, 1, &token).unwrap(),
+                ["fork"]
+            );
+        }
+        assert_eq!(
+            load_puzzle_themes(&fixture.repository, &target, &token).unwrap(),
+            ["fork"]
+        );
+        let info =
+            puzzle_database_info(&fixture.repository, &target, fixture.handle.clone(), &token)
+                .unwrap();
+        assert_eq!(info.puzzle_count, 1);
+        assert_eq!(info.storage_size, before.len() as u64);
+        assert_eq!(info.title, "original-read.db3");
+
+        for sidecar in ["db3-wal", "db3-shm", "db3-journal"] {
+            assert!(!fixture.path.with_extension(sidecar).exists());
+        }
+        assert!(
+            std::fs::read(&fixture.path).unwrap() == before,
+            "a puzzle read must not change the file, its journal mode included"
+        );
+
+        // The reads leave an idle repository entry behind, and deletion closes it.
+        tauri::async_runtime::block_on(delete_puzzle_database_resolved(
+            fixture.resolved,
+            fixture.handle,
+            fixture.repository,
+            fixture.authority,
+            fixture.cache,
+            CancellationToken::new(),
+        ))
+        .unwrap();
+        assert!(!fixture.path.exists());
+    }
+
+    #[test]
+    fn puzzle_reads_refuse_a_cancelled_request() {
+        let fixture = puzzle_deletion_fixture("cancelled-read.db3");
+        let target = fixture.resolved.puzzle_database_target().unwrap();
+        let token = CancellationToken::new();
+        token.cancel();
         assert!(matches!(
-            run(file, object, &cancellation),
+            fixture
+                .repository
+                .leased_read_only_connection(&target, &token),
             Err(Error::Cancellation)
         ));
     }
 
     #[test]
-    fn get_puzzle_production_query_cancels_during_authority_snapshot_copy() {
-        let (_directory, path, repository) = puzzle_database("get-puzzle-copy.db3", 1200);
-        assert_cancelled_during_snapshot_copy(&path, &repository, |file, object, token| {
-            load_puzzles(&repository, file, object, 0, u16::MAX, None, token)
-        });
-    }
-
-    #[test]
-    fn list_puzzle_databases_production_info_step_cancels_during_snapshot_copy() {
-        let fixture = puzzle_deletion_fixture("list-copy.db3");
-        assert_cancelled_during_snapshot_copy(
-            &fixture.path,
-            &fixture.repository,
-            |file, object, token| {
-                puzzle_database_info(
-                    &fixture.repository,
-                    &fixture.path,
-                    file,
-                    object,
-                    fixture.handle.clone(),
-                    token,
-                )
-            },
-        );
-    }
-
-    #[test]
-    fn get_puzzle_themes_production_core_cancels_during_snapshot_copy() {
-        let (_directory, path, repository) = puzzle_database("themes-copy.db3", 1200);
-        assert_cancelled_during_snapshot_copy(&path, &repository, |file, object, token| {
-            load_puzzle_themes(&repository, file, object, token)
-        });
-    }
-
-    #[test]
-    fn get_themes_for_puzzle_production_core_cancels_during_snapshot_copy() {
-        let (_directory, path, repository) = puzzle_database("puzzle-themes-copy.db3", 1200);
-        assert_cancelled_during_snapshot_copy(&path, &repository, |file, object, token| {
-            load_themes_for_puzzle(&repository, file, object, 1, token)
-        });
-    }
-
-    #[test]
-    fn real_random_and_count_queries_cancel_at_sqlite_checkpoints() {
+    fn puzzle_queries_cancel_at_sqlite_checkpoints() {
         let fixture = puzzle_deletion_fixture("sql-cancel.db3");
-        for run_count in [false, true] {
-            let file = crate::infra::inode_ownership::OwnedFile::open(&fixture.path).unwrap();
-            let object = crate::infra::path_authority::opened_file_identity(&file).unwrap();
+        let target = fixture.resolved.puzzle_database_target().unwrap();
+        type Query<'a> = Box<dyn Fn(&CancellationToken) -> Result<(), Error> + 'a>;
+        let repository = &fixture.repository;
+        let queries: [(&str, Query<'_>); 4] = [
+            (
+                "info",
+                Box::new(|token| {
+                    puzzle_database_info(repository, &target, fixture.handle.clone(), token)
+                        .map(drop)
+                }),
+            ),
+            (
+                "puzzles",
+                Box::new(|token| {
+                    load_puzzles(repository, &target, 0, u16::MAX, None, token).map(drop)
+                }),
+            ),
+            (
+                "themes",
+                Box::new(|token| load_puzzle_themes(repository, &target, token).map(drop)),
+            ),
+            (
+                "themes of one puzzle",
+                Box::new(|token| load_themes_for_puzzle(repository, &target, 1, token).map(drop)),
+            ),
+        ];
+        for (name, query) in queries {
             let cancellation = CancellationToken::new();
             let checkpoints =
                 crate::db::sqlite_cancellation::cancel_on_callback(cancellation.clone(), 2);
-            let result = if run_count {
-                puzzle_database_info(
-                    &fixture.repository,
-                    &fixture.path,
-                    file,
-                    object,
-                    fixture.handle.clone(),
-                    &cancellation,
-                )
-                .map(|_| ())
-            } else {
-                load_puzzles(
-                    &fixture.repository,
-                    file,
-                    object,
-                    0,
-                    u16::MAX,
-                    None,
-                    &cancellation,
-                )
-                .map(|_| ())
-            };
-            assert!(matches!(result, Err(Error::Cancellation)));
-            assert!(checkpoints.load(std::sync::atomic::Ordering::SeqCst) >= 2);
+            assert!(
+                matches!(query(&cancellation), Err(Error::Cancellation)),
+                "{name}"
+            );
+            assert!(
+                checkpoints.load(std::sync::atomic::Ordering::SeqCst) >= 2,
+                "{name}"
+            );
         }
     }
 
@@ -2127,8 +2089,10 @@ mod tests {
             )
             .is_err());
 
-        std::fs::remove_file(&path).unwrap();
-        std::fs::write(&path, b"replacement").unwrap();
+        // Created beside the original, so it cannot reuse the original's inode number.
+        let replacement = directory.path().join("replacement.db3");
+        std::fs::write(&replacement, b"replacement").unwrap();
+        std::fs::rename(&replacement, &path).unwrap();
         assert!(authority
             .resolve(
                 &capability,
@@ -2222,6 +2186,11 @@ mod tests {
         } = puzzle_deletion_fixture(name);
         drop(resolved);
         let target = crate::db::test_target(&path);
+        // Deletion waits this long for the live reader before it refuses.
+        drop(repository);
+        let repository = Arc::new(DatabaseRepository::with_retire_wait(Duration::from_millis(
+            200,
+        )));
         let held_connection = repository.schema_specific_connection(&target).unwrap();
         let state = crate::AppState {
             database_repository: Arc::clone(&repository),
@@ -2306,8 +2275,8 @@ mod tests {
             &crate::infra::inode_ownership::OwnedFile::open(&fixture.path).unwrap(),
         )
         .unwrap();
-        let (target, identity) = puzzle_binding(&fixture.resolved).unwrap();
-        assert_eq!(identity, expected);
+        let target = fixture.resolved.puzzle_database_target().unwrap();
+        assert_eq!(target.identity(), expected);
         assert_eq!(target.path(), fixture.path.canonicalize().unwrap());
         let key = tauri::async_runtime::block_on(cache_key(
             Arc::clone(&fixture.repository),
@@ -2346,8 +2315,11 @@ mod tests {
                     std::fs::write(&fixture.path, b"substitute is not a puzzle database").unwrap();
                 }
             }
-            let (target, expected) = puzzle_binding(&fixture.resolved)
+            let target = fixture
+                .resolved
+                .puzzle_database_target()
                 .expect("mint from the retained parent after rename");
+            let expected = target.identity();
             assert_eq!(target.probe_current().unwrap().identity, expected);
             let key = tauri::async_runtime::block_on(cache_key(
                 Arc::clone(&fixture.repository),
@@ -2359,16 +2331,9 @@ mod tests {
             ))
             .expect("cache key probes the original parent");
             assert_eq!(key.database.object, expected, "substitution {substitute}");
-            let file = crate::infra::fs::open_regular_at(
-                target.parent(),
-                target.leaf(),
-                crate::infra::fs::RegularFileAccess::ReadOnly,
-            )
-            .unwrap();
             let rows = load_puzzles(
                 &fixture.repository,
-                file,
-                expected,
+                &target,
                 0,
                 u16::MAX,
                 None,
@@ -2393,13 +2358,10 @@ mod tests {
     #[test]
     fn joiner_puzzle_retained_parent_keeps_repository_deletion_exclusion() {
         let fixture = puzzle_deletion_fixture_at(Path::new("parent/puzzles.db3"));
-        let (target, _) = puzzle_binding(&fixture.resolved).unwrap();
-        // Retain the sealed carrier while releasing the ordinary file lease before opening
-        // SQLite. Ordinary capability/SQLite exclusion is an independent existing contract.
-        drop(fixture.resolved);
+        let target = fixture.resolved.puzzle_database_target().unwrap();
         let connection = fixture
             .repository
-            .schema_specific_connection(&target)
+            .leased_read_only_connection(&target, &CancellationToken::new())
             .unwrap();
         let moved = fixture._directory.path().join("moved-parent");
         std::fs::rename(fixture.path.parent().unwrap(), &moved).unwrap();
@@ -2458,7 +2420,7 @@ mod tests {
     fn joiner_puzzle_retained_probe_refuses_changed_or_missing_leaf_after_rename() {
         for replacement in ["missing", "file", "directory", "symlink"] {
             let fixture = puzzle_deletion_fixture_at(Path::new("parent/puzzles.db3"));
-            let (target, _) = puzzle_binding(&fixture.resolved).unwrap();
+            let target = fixture.resolved.puzzle_database_target().unwrap();
             let moved = fixture._directory.path().join("moved-parent");
             std::fs::rename(fixture.path.parent().unwrap(), &moved).unwrap();
             std::fs::rename(moved.join("puzzles.db3"), moved.join("original.db3")).unwrap();
@@ -2599,10 +2561,7 @@ mod tests {
     #[test]
     fn puzzle_query_rejects_replacement_after_authority_identity_was_captured() {
         let (directory, path, repository) = puzzle_database("original.db3", 1200);
-        let expected = crate::infra::path_authority::opened_file_identity(
-            &crate::infra::inode_ownership::OwnedFile::open(&path).unwrap(),
-        )
-        .unwrap();
+        let target = crate::db::test_target(&path);
         let replacement = directory.path().join("replacement.db3");
         let mut replacement_connection = repository
             .schema_specific_connection(&crate::db::test_target(&replacement))
@@ -2621,54 +2580,17 @@ mod tests {
             .unwrap();
         std::fs::rename(replacement, &path).unwrap();
 
-        assert!(load_puzzles(
-            &repository,
-            crate::infra::inode_ownership::OwnedFile::open(&path).unwrap(),
-            expected,
-            0,
-            u16::MAX,
-            None,
-            &CancellationToken::new(),
-        )
-        .is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn retained_authority_descriptor_queries_original_database_after_path_swap() {
-        let (directory, path, repository) = puzzle_database("original.db3", 1200);
-        let retained_file = crate::infra::inode_ownership::OwnedFile::open(&path).unwrap();
-        let expected = crate::infra::path_authority::opened_file_identity(&retained_file).unwrap();
-        let replacement = directory.path().join("replacement.db3");
-        let mut replacement_connection = repository
-            .schema_specific_connection(&crate::db::test_target(&replacement))
-            .unwrap();
-        replacement_connection
-            .batch_execute(
-                "CREATE TABLE puzzles (id INTEGER PRIMARY KEY, fen TEXT NOT NULL, moves TEXT NOT NULL, rating INTEGER NOT NULL, rating_deviation INTEGER NOT NULL, popularity INTEGER NOT NULL, nb_plays INTEGER NOT NULL);\
-                 CREATE TABLE themes (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\
-                 CREATE TABLE puzzle_themes (puzzle_id INTEGER NOT NULL, theme_id INTEGER NOT NULL);\
-                 INSERT INTO puzzles VALUES (1, 'replacement', 'e2e4', 2200, 10, 1, 1);",
-            )
-            .unwrap();
-        drop(replacement_connection);
-        repository
-            .close_and_invalidate(&crate::db::test_target(&replacement))
-            .unwrap();
-        std::fs::rename(replacement, &path).unwrap();
-
-        let rows = load_puzzles(
-            &repository,
-            retained_file,
-            expected,
-            0,
-            u16::MAX,
-            None,
-            &CancellationToken::new(),
-        )
-        .unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].rating, 1200);
+        assert!(matches!(
+            load_puzzles(
+                &repository,
+                &target,
+                0,
+                u16::MAX,
+                None,
+                &CancellationToken::new(),
+            ),
+            Err(Error::Conflict(_))
+        ));
     }
 
     #[test]
@@ -2685,27 +2607,15 @@ mod tests {
         repository
             .close_and_invalidate(&crate::db::test_target(&path))
             .unwrap();
-        let object = crate::infra::path_authority::opened_file_identity(
-            &crate::infra::inode_ownership::OwnedFile::open(&path).unwrap(),
-        )
-        .unwrap();
         assert!(load_puzzles(
             &repository,
-            crate::infra::inode_ownership::OwnedFile::open(&path).unwrap(),
-            object,
+            &crate::db::test_target(&path),
             0,
             u16::MAX,
             None,
             &CancellationToken::new(),
         )
         .is_err());
-    }
-
-    fn opened_identity(path: &Path) -> (u64, u64) {
-        crate::infra::path_authority::opened_file_identity(
-            &crate::infra::inode_ownership::OwnedFile::open(path).unwrap(),
-        )
-        .unwrap()
     }
 
     fn serialized_payload(error: &Error) -> (String, serde_json::Value) {
@@ -2727,11 +2637,9 @@ mod tests {
         repository
             .close_and_invalidate(&crate::db::test_target(&path))
             .unwrap();
-        let object = opened_identity(&path);
         let error = load_puzzle_themes(
             &repository,
-            crate::infra::inode_ownership::OwnedFile::open(&path).unwrap(),
-            object,
+            &crate::db::test_target(&path),
             &CancellationToken::new(),
         )
         .expect_err("empty schema must report missing puzzle themes");
@@ -2761,11 +2669,9 @@ mod tests {
         repository
             .close_and_invalidate(&crate::db::test_target(&path))
             .unwrap();
-        let object = opened_identity(&path);
         let error = load_themes_for_puzzle(
             &repository,
-            crate::infra::inode_ownership::OwnedFile::open(&path).unwrap(),
-            object,
+            &crate::db::test_target(&path),
             1,
             &CancellationToken::new(),
         )
@@ -2793,11 +2699,9 @@ mod tests {
         repository
             .close_and_invalidate(&crate::db::test_target(&path))
             .unwrap();
-        let object = opened_identity(&path);
         let error = load_puzzle_themes(
             &repository,
-            crate::infra::inode_ownership::OwnedFile::open(&path).unwrap(),
-            object,
+            &crate::db::test_target(&path),
             &CancellationToken::new(),
         )
         .expect_err("themes without name must stay a diesel failure");
@@ -2838,11 +2742,9 @@ mod tests {
         repository
             .close_and_invalidate(&crate::db::test_target(&path))
             .unwrap();
-        let object = opened_identity(&path);
         let error = load_puzzles(
             &repository,
-            crate::infra::inode_ownership::OwnedFile::open(&path).unwrap(),
-            object,
+            &crate::db::test_target(&path),
             0,
             u16::MAX,
             Some("fork"),

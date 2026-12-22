@@ -5,9 +5,7 @@
 //! `O_PATH` descriptors before reopening the verified inode; other Unix
 //! platforms quarantine mismatched descriptors and refuse new leaf opens when
 //! that bounded registry is full. Windows locks are handle-scoped.
-//! Production code must not open SQLite by a plain pathname under
-//! `/<chessfable-bound>/`; the only remaining plain-path production open is the private
-//! puzzle snapshot in the temp dir.
+//! Production code must not open an authorized database by a plain pathname.
 
 use std::{
     ffi::{CString, OsStr, OsString},

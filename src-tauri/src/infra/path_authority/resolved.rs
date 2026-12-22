@@ -295,10 +295,7 @@ impl ResolvedPath {
     /// Transfers the already-opened, identity-checked regular file to a native
     /// streaming consumer.  This is intentionally not a path accessor.
     pub(crate) fn into_read_file(mut self) -> Result<OwnedFile, Error> {
-        if !matches!(
-            self.operation,
-            PathOperation::ReadPgn | PathOperation::PuzzleRead
-        ) {
+        if self.operation != PathOperation::ReadPgn {
             return Err(Error::InvalidInput(
                 "resolved capability is not readable".into(),
             ));
@@ -676,9 +673,7 @@ impl ResolvedPath {
         })
     }
 
-    /// Returns the backend-only location for an already-opened puzzle database.
-    /// The retained file handle pins the exact identity through the SQLite
-    /// operation, so the renderer never gains a native path or sibling handle.
+    /// Returns the backend-only location of the resolved puzzle database.
     pub(crate) fn puzzle_database_path(&self) -> Result<PathBuf, Error> {
         if !matches!(
             self.operation,
@@ -688,34 +683,29 @@ impl ResolvedPath {
                 "resolved capability is not a puzzle database".into(),
             ));
         }
-        self.file
-            .as_ref()
-            .ok_or_else(|| Error::InvalidInput("puzzle capability names a directory".into()))?;
+        if !self.is_regular_file() {
+            return Err(Error::InvalidInput(
+                "puzzle capability names a directory".into(),
+            ));
+        }
         self.target
             .clone()
             .ok_or_else(|| Error::Conflict("puzzle database target is unavailable".into()))
     }
 
-    pub(crate) fn puzzle_database_identity(&self) -> Result<(u64, u64), Error> {
+    fn puzzle_database_identity(&self) -> Result<(u64, u64), Error> {
         self.puzzle_database_path()?;
-        opened_file_identity(
-            self.file
-                .as_ref()
-                .ok_or_else(|| Error::InvalidInput("puzzle capability names a directory".into()))?,
-        )
+        #[cfg(unix)]
+        let identity = self.observed_file_identity();
+        #[cfg(windows)]
+        let identity = self.file.as_ref().map(opened_file_identity).transpose()?;
+        identity.ok_or_else(|| Error::InvalidInput("puzzle capability names a directory".into()))
     }
 
     /// Mints the repository carrier from the retained puzzle capability. This is a blocking
     /// filesystem operation and callers must construct it inside their blocking closure.
     pub(crate) fn puzzle_database_target(&self) -> Result<DatabaseFileTarget, Error> {
-        if !matches!(
-            self.operation,
-            PathOperation::PuzzleRead | PathOperation::PuzzleDelete
-        ) {
-            return Err(Error::InvalidInput(
-                "resolved capability is not a puzzle database".into(),
-            ));
-        }
+        let path = self.puzzle_database_path()?;
         let parent = self
             .parent()
             .ok_or_else(|| Error::InvalidInput("puzzle capability names a directory".into()))?
@@ -724,32 +714,13 @@ impl ResolvedPath {
             .leaf()
             .ok_or_else(|| Error::InvalidInput("puzzle capability names a directory".into()))?
             .to_os_string();
-        let identity =
-            opened_file_identity(self.file.as_ref().ok_or_else(|| {
-                Error::InvalidInput("puzzle capability names a directory".into())
-            })?)?;
-        let path = self
-            .target()
-            .ok_or_else(|| Error::Conflict("puzzle database target is unavailable".into()))?
-            .to_path_buf();
+        let identity = self.puzzle_database_identity()?;
         let mut target = DatabaseFileTarget::assemble(parent, leaf, identity, path);
         target.validation = super::DatabaseTargetValidation::RetainedParent;
         Ok(target)
     }
 
-    /// Duplicate the already-authorized descriptor for SQLite. The caller owns
-    /// this duplicate for the complete database connection lifetime, so a
-    /// pathname swap cannot redirect SQLite after capability resolution.
-    pub(crate) fn puzzle_database_file(&self) -> Result<OwnedFile, Error> {
-        self.puzzle_database_path()?;
-        self.file
-            .as_ref()
-            .ok_or_else(|| Error::InvalidInput("puzzle capability names a directory".into()))?
-            .try_clone()
-            .map_err(Error::from)
-    }
-
-    /// Deletes only the same regular file that was opened during capability resolution. The
+    /// Deletes only the same regular file that capability resolution observed. The
     /// shared descriptor-relative primitive verifies the entry identity and performs the delete
     /// relative to the retained parent on every supported platform.
     pub(crate) fn delete_puzzle_database(&self) -> Result<(), Error> {
@@ -758,10 +729,7 @@ impl ResolvedPath {
                 "resolved capability does not permit puzzle deletion".into(),
             ));
         }
-        let expected =
-            opened_file_identity(self.file.as_ref().ok_or_else(|| {
-                Error::InvalidInput("puzzle capability names a directory".into())
-            })?)?;
+        let expected = self.puzzle_database_identity()?;
         let parent = self.parent.as_ref().ok_or_else(|| {
             Error::Conflict("puzzle database parent handle is unavailable".into())
         })?;
@@ -899,7 +867,6 @@ impl ResolvedPath {
         if !matches!(
             self.operation,
             PathOperation::ReadPgn
-                | PathOperation::PuzzleRead
                 | PathOperation::OpeningBookRead
                 | PathOperation::ImageRead
                 | PathOperation::DocumentRead
@@ -1120,9 +1087,9 @@ pub(super) fn resolve_unix(
                     "file authority changed concurrently".into(),
                 ));
             }
-            // SQLite consumes database bytes through its binding, never through this resolver.
-            // Retain the no-follow observation without opening a lockable leaf descriptor.
-            if !super::is_database_file_operation(operation) {
+            // SQLite reads game and puzzle databases through its binding, and deletion unlinks
+            // through the parent. Retain the no-follow observation without opening the leaf.
+            if !super::may_share_leaf_with_sqlite(operation) {
                 #[cfg(test)]
                 super::RESOLVE_PRE_REGULAR_OPEN_HOOK.with(|slot| {
                     if let Some(hook) = slot.borrow_mut().take() {

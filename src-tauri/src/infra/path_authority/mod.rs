@@ -2009,6 +2009,14 @@ pub enum PathOperation {
     OpenShell,
 }
 
+/// Operations on a file this process may also hold open through SQLite. Closing an ordinary
+/// descriptor of that file would release SQLite's POSIX locks, so the resolver opens none.
+#[cfg(unix)]
+fn may_share_leaf_with_sqlite(op: PathOperation) -> bool {
+    is_database_file_operation(op)
+        || matches!(op, PathOperation::PuzzleRead | PathOperation::PuzzleDelete)
+}
+
 fn is_database_file_operation(op: PathOperation) -> bool {
     match op {
         PathOperation::DatabaseRead

@@ -484,18 +484,9 @@ mod tests {
         } else {
             let seed = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
             drop(seed);
-            let parent = std::fs::File::open(directory.path()).unwrap();
-            let file = crate::infra::fs::open_regular_at(
-                &parent,
-                path.file_name().unwrap(),
-                crate::infra::fs::RegularFileAccess::ReadOnly,
-            )
-            .unwrap();
-            let identity = crate::infra::path_authority::opened_file_identity(&file).unwrap();
             repository
-                .schema_specific_connection_expected_file_cancellable(
-                    file,
-                    identity,
+                .leased_read_only_connection(
+                    &crate::db::test_target(&path),
                     &CancellationToken::new(),
                 )
                 .unwrap()
@@ -520,10 +511,10 @@ mod tests {
     }
 
     #[test]
-    fn pinned_repository_factory_installs_callback_in_isolated_process() {
+    fn read_only_repository_factory_installs_callback_in_isolated_process() {
         crate::db::test_support::run_isolated(
-            "db::sqlite_cancellation::tests::pinned_repository_factory_installs_callback_in_isolated_process",
-            || exercise_factory("pinned"),
+            "db::sqlite_cancellation::tests::read_only_repository_factory_installs_callback_in_isolated_process",
+            || exercise_factory("read-only"),
         );
     }
 
