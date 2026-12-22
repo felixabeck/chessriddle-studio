@@ -37327,3 +37327,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Defect:** 68d168add added the file. Its functions are compiled only off Linux; on Linux it holds module and re-export lines, so LLVM writes no record. The local mapping check does not see this.
 * **Fix direction:** exclude the file with a reason and re-record the scope by hand, as done for `coach/error.rs`. `linux.rs` stays measured.
 * **Proof:** `coverage-report.mjs` against the LCOV artifact of run 51123722502: red before, green after; the baseline's `areas` unchanged.
+
+---
+
+## 2026-12-22 — filed through the inbox spool
+
+### A file shown in the Library keeps its old games after Library sync downloads a newer version
+
+* **ID:** f-20261222-83 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** f9cd1212-6cbc-400d-bd43-d1c713729548
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-22, while fixing f-20261222-21. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/library_sync/worker.rs` (`record_write`), `src-tauri/src/library_sync/mod.rs` (`LibrarySyncChanged`), `src/hooks/useLibrarySyncWrites.ts`
+* **Defect:** for a downloaded database the event names the database, for a downloaded PGN file only the workspace. The renderer therefore refreshes the folder listing but cannot call `recordFileWrite` for the file, and the file card, pause label and due counts follow only that signal.
+* **Failure scenario:** a repertoire is selected in the Library while sync downloads a version edited on another computer: list, preview, pause label and due count stay old, and the first Open is refused with "The file changed".
+* **Fix direction:** `record_write` already receives the file's handle in `LibrarySyncHandle::File`; add the written files to the event as for databases, and call `recordFileWrite` for each after `reconcileWorkspaceListing`, because the number of games can change.
+* **Proof:** Rust: a file download's change event names that file. `useLibrarySyncWrites.test.tsx`: the event raises the revision of that file only, after the listing refresh. `pnpm bindings:check`.
+* **Related:** f-20261222-21 introduced the signal; f-20261222-62 is the same gap for the lists of a database.
