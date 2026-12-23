@@ -37807,3 +37807,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one control for files and folders: the attached entries by name, each with a remove button, plus Add for a folder or Replace for a file. Remove one of several through the functional update of the latest record, as `setResourceSetting` does, and do not add the same handle twice. Natively, return a typed failure with the option and display name and translate it. Keep refusing the start: without the tables the engine would silently play weaker. Do not offer the "Debug Log File" option in this control: it can only name an existing file, and on macOS the engine writes into a private copy.
 * **Proof:** `EnginesPage` test: a stored file is shown by name and can be removed; a path with two folders loses exactly the chosen one. Native test: two folders, one deleted, the error names option and folder. Controls: two live folders start; the add and replace tests stay green.
 * **Prior art:** f-20261222-03 made picking the same path again succeed, but the new handle is added beside the dead one. f-20261007-09 covers ids unknown to the registry.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Changes to an engine on the Engines page never reach games against it
+
+* **ID:** f-20261223-19 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/boards/OpponentForm.tsx:119-158`; `src/components/boards/EnginesSelect.tsx:22-31`; `src/components/boards/playerConfig.ts:65-70`; `src/state/opponentSettings.ts:73-87`; `src/components/panels/analysis/EngineSettingsForm.tsx:90-136`; `src/utils/engines.ts` (`upgradeEngineSettings`)
+* **Defect:** choosing an engine for a player copies all its current settings into that player's saved settings, although the player changed nothing. The live settings are used only when the engine had none at that moment.
+* **Failure scenario:** switch a side to Engine in Play and play a game. Later set threads, hash and a tablebase folder on the Engines page: analysis uses them, games keep the old values, also after a restart, and the Play form does not show the hidden ones. A dead folder removed on the Engines page still stops Play. Way out: switch the side to Human and back. Affects everyone who plays an engine and later changes its settings, mostly unnoticed.
+* **Fix direction:** store overrides only. Choosing an engine leaves `engineSettings` undefined. Only what the Play form can write (Threads, Hash and the two strength options) counts as an override and is laid over the live settings by name, in one helper used by `toPlayerConfig` and the form. That also repairs stored copies when reading; do not rewrite them in the schema, because the owner store refuses a value that parsing changes (d-20261113-06). `upgradeOpponentEngine` must stop adding default options to the overrides.
+* **Proof:** choose an engine, change its Hash and Syzygy path, expect both in the player config. Control: a Hash set in Play still wins. `OpponentForm.test.tsx:330-340` and two tests in `playerConfig.test.ts` pin the copy and change on purpose.
+* **Prior art:** refines d-20260921-05: defaults come from the live engine and the player's own settings win. The copy stores as "the player's own" what nobody asked for. Do it with or after the finding on files and folders attached to an engine, otherwise Play stays blocked after the engine is repaired.
