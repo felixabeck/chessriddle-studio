@@ -37839,3 +37839,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one small optional-Elo input for both places: `value={elo ?? ""}`, storing a number or `undefined`, with decimals, negative numbers and leading zeros off (otherwise a draft such as `3500.` wipes the typing). Not `DraftNumberInput`: it brings back the stored value after clearing.
 * **Proof:** tests with the real Mantine `NumberInput`: type 3500, clear, submit: one saved engine without `elo`; on the settings page clearing leaves an empty field. Controls: untouched saves; 3500 is stored as a number. `EnginesPage.test.tsx` mocks the input and cannot show this.
 * **Prior art:** f-20261118-01 fixed the related draft problem for other number fields.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### An engine whose program file was replaced or moved only says "Conflict" or "I/O failure"
+
+* **ID:** f-20261223-21 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/engines/EngineSettings.tsx:459-463`; `src/components/engines/EnginesPage.tsx:308-326`; `src/components/boards/EvalListener.tsx:496-512`; `src-tauri/src/fs.rs` (`resolve_engine_binary_for_inspection`); `src-tauri/src/infra/path_authority/mod.rs:6095-6100`
+* **Defect:** Studio refuses a program file that was replaced since it was chosen, which is right, but shows the raw English text "Conflict: path authority is unavailable because its object changed" or "I/O failure". Nothing says what happened or what to do.
+* **Failure scenario:** add `/usr/games/stockfish`; a package update replaces the file: the engine is refused from then on. A moved engine ends the same way. A few times a year for users with a packaged or hand-updated engine, never for engines installed by Studio. A build that overwrites the file in place keeps working.
+* **Fix direction:** a typed native reason, not a match on the English text, and one translated sentence on the settings page, in the list and in the analysis failure: the program file of this engine was replaced or moved, add the engine again. The finding on choosing the program file again would change the last part.
+* **Proof:** `EnginesPage` test: a failure with the replaced reason shows the translated sentence. Control: another failure keeps its own text.
+* **Prior art:** f-20261113-03 made adding the same path again possible and left the old entry alone.
