@@ -38033,7 +38033,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A book that was away for a moment stays "moved, renamed or changed" after it is back
 
-* **ID:** f-20261223-31 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-31 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/state/bookPages.ts:112-132`, `:252-265`; `src/components/panels/book/BookPanel.tsx:92`, `:113-116`; `src/components/panels/book/useVisibleBookPages.ts:52`, `:76-85`
@@ -38041,6 +38041,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** read a book, move its file away, turn pages until the message appears, move the file back, switch the panel and return: the same message. Or the next page is loaded ahead while the file is away and is reported only when the player turns to it later. Rare to occasional; "Open again" with the file dialog solves it.
 * **Fix direction:** call `disposeBookPages(tab.value)` beside `forgetBookInfo` when the book is reported as unavailable, and do not keep a missing or replaced failure of a page that is not in view.
 * **Proof:** as in "a book that went away is not shown from memory when the panel comes back", but with the file readable again after the return: pages expected. Second case: page 2 fails while page 1 is in view, the file comes back, the player turns to page 2. Controls: that test, and "a page that fails retries only on Try again".
+* **Handled 2026-12-23 (Claude Code, Opus 5.6):** a book reported as unavailable now drops the tab's pages together with its description (`onUnavailable` in `BookPanel.tsx`), so the panel reads the file again when it comes back. A page outside the view that failed because the file was missing or replaced is forgotten (`forgetGoneBookPagesOutside`) and asked for again when it comes into view; one in view still leads to "Open again…", and any other failure still waits for "Try again".
+* **Proof:** two panel tests, "a book that is back is shown again when the panel comes back" and "a page loaded ahead while the file was away is asked for again when the player gets there"; each goes red without its part of the fix. The two control tests named in the entry stay green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"25d58e937a60bb91619127ceada8ba3867457bff8ef9e8290596991f43df37d7","header_sha256":"72093cdf28501bef48e234d02edc00924c936e7a8fdb95bc8f2eeff65db2de25","header_status":"handled","input_sha256":"d787d2a5bd9bb22e6593440d394af0d1db9b1ab1346110e840f20120a7f7f0de","kind":"mutation-receipt","operation":"ea1b30fa763edf28caa5e30d8ca2979b93eb731de8c9b65f6fcecacfd344c97c","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-31"],"target":"f-20261223-31","v":1} -->
 
 ---
 
