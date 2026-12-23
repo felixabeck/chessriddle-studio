@@ -1649,6 +1649,12 @@ mod native_tests {
             .data
         }
 
+        fn version_history(&self) -> Arc<crate::version_history::store::VersionStore> {
+            self.state
+                .pgn_repository
+                .open_test_version_history(&self.directory.path().join("app"))
+        }
+
         fn restart(&mut self) {
             self.state
                 .pgn_path_authority
@@ -3694,6 +3700,7 @@ mod native_tests {
             let id = Uuid::parse_str(&collection.id).unwrap();
             let selected_body = game(None, "d4 d5", "selected source");
             let selected = fixture.create("selected", &selected_body, WorkspaceFileType::Other);
+            let versions = fixture.version_history();
             let app = fixture.app();
             let owner = fixture
                 .state
@@ -3764,6 +3771,10 @@ mod native_tests {
             assert!(
                 matches!(result, Err(Error::StaleGame)),
                 "{action} published through a superseded binding"
+            );
+            assert!(
+                versions.summaries().unwrap().is_empty(),
+                "{action} took a version before its binding was checked"
             );
             assert_eq!(
                 std::fs::read(fixture.path("source")).unwrap(),
@@ -5571,18 +5582,7 @@ mod native_tests {
         let fixture = Fixture::new();
         let body = game(Some("1"), "e4 e5", "a word");
         let file = fixture.create("games", &body, WorkspaceFileType::Other);
-        let history = authority::ensure_app_owned_default_dir(
-            &AppDataDir::for_test(&fixture.directory.path().join("app")),
-            AppOwnedDefaultRoot::VersionHistory,
-        )
-        .unwrap();
-        fixture
-            .state
-            .pgn_repository
-            .initialize_version_history(Arc::new(
-                crate::version_history::store::VersionStore::open(history),
-            ))
-            .unwrap();
+        let versions = fixture.version_history();
         let after_rename = AfterRename::new(list_folder(&fixture));
         fixture
             .state
@@ -5590,6 +5590,20 @@ mod native_tests {
             .set_atomic_file_injector(Some(after_rename.clone()))
             .unwrap();
         let download = game(Some("1"), "d4 d5", "from the other computer");
+        let stale = pgn::replace_pgn_with_download(
+            fixture.state.pgn_path_authority.clone(),
+            fixture.state.pgn_repository.clone(),
+            &file,
+            "old".into(),
+            download.clone().into_bytes(),
+            CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(stale, Err(Error::StaleGame)), "{stale:?}");
+        assert!(
+            versions.summaries().unwrap().is_empty(),
+            "a stale download took a version"
+        );
         pgn::replace_pgn_with_download(
             fixture.state.pgn_path_authority.clone(),
             fixture.state.pgn_repository.clone(),
@@ -5604,6 +5618,7 @@ mod native_tests {
             std::fs::read_to_string(fixture.path("games")).unwrap(),
             download
         );
+        assert_eq!(versions.summaries().unwrap().len(), 1);
         after_rename.join();
         current_revision(&fixture, &file).unwrap();
     }
@@ -5717,6 +5732,7 @@ mod native_tests {
             .is_err());
         }
         let changed = game(Some("123"), "d4 d5", "changed, with $1 and a custom header");
+        let versions = fixture.version_history();
         let resolved = fixture
             .state
             .pgn_path_authority
@@ -5740,6 +5756,7 @@ mod native_tests {
         )
         .await
         .unwrap();
+        assert_eq!(versions.summaries().unwrap().len(), 1);
         assert_eq!(written.linked.as_ref().unwrap().ordinal, 0);
         assert_eq!(
             written.linked.as_ref().unwrap().generation,
@@ -11775,9 +11792,6 @@ mod native_tests {
 
     #[tokio::test]
     async fn a_linked_renumber_saves_a_version_every_time() {
-        use crate::infra::path_authority::{
-            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot,
-        };
         let fixture = Fixture::new();
         fixture.create(
             "games",
@@ -11785,19 +11799,7 @@ mod native_tests {
             WorkspaceFileType::Game,
         );
         let collection = fixture.list().pop().unwrap();
-        let history = tempfile::tempdir().unwrap();
-        let store = Arc::new(crate::version_history::store::VersionStore::open(
-            ensure_app_owned_default_dir(
-                &AppDataDir::for_test(history.path()),
-                AppOwnedDefaultRoot::VersionHistory,
-            )
-            .unwrap(),
-        ));
-        fixture
-            .state
-            .pgn_repository
-            .initialize_version_history(Arc::clone(&store))
-            .unwrap();
+        let store = fixture.version_history();
         reorder(&fixture, &collection, SortDirection::Asc)
             .await
             .unwrap();

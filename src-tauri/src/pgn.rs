@@ -17,7 +17,7 @@ use crate::{
     error::{Error, PgnBatchRefusal, PgnBatchRefusalReason},
     infra::{
         blocking::BLOCKING_GATEWAY,
-        keyed_locks::{KeyedLockLease, KeyedLocks},
+        keyed_locks::{HeldKeyedLock, KeyedLockLease, KeyedLocks},
         operations::OperationLease,
     },
     AppState,
@@ -507,6 +507,27 @@ impl PgnRepository {
     ) -> Result<(), Error> {
         self.inner()?.version_store = Some(store);
         Ok(())
+    }
+
+    /// Opens a version history under `app_data` for a test and saves this repository's versions
+    /// there.
+    #[cfg(all(test, unix))]
+    pub(crate) fn open_test_version_history(
+        &self,
+        app_data: &std::path::Path,
+    ) -> Arc<crate::version_history::store::VersionStore> {
+        use crate::infra::path_authority::{
+            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot,
+        };
+        let root = ensure_app_owned_default_dir(
+            &AppDataDir::for_test(app_data),
+            AppOwnedDefaultRoot::VersionHistory,
+        )
+        .expect("version history folder");
+        let store = Arc::new(crate::version_history::store::VersionStore::open(root));
+        self.initialize_version_history(Arc::clone(&store))
+            .expect("version history");
+        store
     }
 
     pub(crate) fn version_store(
@@ -2709,6 +2730,62 @@ pub(crate) async fn resolve_practice_pending(
     .await
 }
 
+/// A PGN file whose practice and edit locks are held, with the scan the write starts from.
+struct LockedPgn<'a> {
+    key: CacheKey,
+    games: Arc<[GameRange]>,
+    // Released in this order, the reverse of taking them.
+    _edit_lock: HeldKeyedLock<'a, EditOwner>,
+    _practice_lock: Option<HeldKeyedLock<'a, EditOwner>>,
+}
+
+/// The one start of every write that edits a PGN file's games: captures the file's collection
+/// binding, takes the practice lock and then the edit lock, refuses a binding that changed while
+/// waiting, settles a pending practice change, and scans the file. A file no longer at
+/// `expected_revision` is refused as stale, before the caller takes a version. A pending practice
+/// change is settled even for a write that is then refused.
+///
+/// `with_pgn_overwrite_versioned` keeps its own start: it closes every handle before it waits and
+/// also replaces files that cannot be scanned.
+async fn begin_pgn_write<'a>(
+    resolved: &crate::infra::path_authority::ResolvedPath,
+    repository: &'a PgnRepository,
+    mut rebind: Option<&mut PgnCapabilityRebind>,
+    expected_revision: Option<&str>,
+    cancellation: &CancellationToken,
+) -> Result<LockedPgn<'a>, Error> {
+    if let Some(rebind) = rebind.as_deref_mut() {
+        rebind.capture_binding()?;
+    }
+    let rebind = rebind.as_deref();
+    let practice_lock = match repository.practice_mutation_lock(rebind)? {
+        Some(lease) => Some(lease.hold(cancellation).await?),
+        None => None,
+    };
+    let identity = resolved.pgn_snapshot()?.identity;
+    let lease = match rebind {
+        Some(rebind) => rebind.edit_lock(repository, identity)?,
+        None => repository.edit_lock(identity)?,
+    };
+    #[cfg(test)]
+    repository.notify_edit_lock_wait()?;
+    let edit_lock = lease.hold(cancellation).await?;
+    if let Some(rebind) = rebind {
+        rebind.validate_binding()?;
+    }
+    resolve_practice_before_mutation(repository, rebind, cancellation).await?;
+    let (key, games) = scan_current(resolved.pgn_snapshot()?, repository, cancellation).await?;
+    if expected_revision.is_some_and(|expected| revision_string_for_key(&key) != expected) {
+        return Err(Error::StaleGame);
+    }
+    Ok(LockedPgn {
+        key,
+        games,
+        _edit_lock: edit_lock,
+        _practice_lock: practice_lock,
+    })
+}
+
 struct PgnMutation {
     target: GameRange,
     replacement: Option<PgnReplacement>,
@@ -2836,31 +2913,15 @@ async fn transform_file_core_with<T: Send + 'static>(
         + 'static,
     versioning: WholeFileVersioning,
 ) -> Result<T, Error> {
-    rebind.capture_binding()?;
-    let practice_lock = repository.practice_mutation_lock(Some(&rebind))?;
-    let _practice_guard = match &practice_lock {
-        Some(lock) => Some(tokio::select! {
-            guard = lock.lock() => guard,
-            _ = cancellation.cancelled() => return Err(Error::Cancellation),
-        }),
-        None => None,
-    };
-    let snapshot = resolved.pgn_snapshot()?;
-    let lock = rebind.edit_lock(&repository, snapshot.identity.clone())?;
-    #[cfg(test)]
-    repository.notify_edit_lock_wait()?;
-    let _guard = tokio::select! {
-        guard = lock.lock() => guard,
-        _ = cancellation.cancelled() => return Err(Error::Cancellation),
-    };
-    rebind.validate_binding()?;
-    resolve_practice_before_mutation(&repository, Some(&rebind), &cancellation).await?;
-    let (scanned_key, scanned_games) =
-        scan_current(resolved.pgn_snapshot()?, &repository, &cancellation).await?;
-    if revision_string_for_key(&scanned_key) != expected_revision {
-        return Err(Error::StaleGame);
-    }
-    let current_count = scanned_games.len();
+    let locked = begin_pgn_write(
+        &resolved,
+        &repository,
+        Some(&mut rebind),
+        Some(&expected_revision),
+        &cancellation,
+    )
+    .await?;
+    let current_count = locked.games.len();
     if versioning.version != WholeFileVersion::Edit {
         let reason = match versioning.version {
             WholeFileVersion::Restore => {
@@ -2889,6 +2950,7 @@ async fn transform_file_core_with<T: Send + 'static>(
         .await;
     }
     let after = versioning.after;
+    let snapshot = resolved.pgn_snapshot()?;
     let scan_repository = repository.clone();
     let (key, replacement, value, unchanged) = BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), move |token| {
@@ -2984,6 +3046,7 @@ where
         rebind,
         cancellation,
         OverwriteVersion::BestEffort,
+        None,
         overwrite,
     )
     .await
@@ -3013,29 +3076,25 @@ pub(crate) async fn with_pgn_overwrite_versioned<T, F>(
     mut rebind: PgnCapabilityRebind,
     cancellation: CancellationToken,
     version: OverwriteVersion,
+    expected_revision: Option<&str>,
     overwrite: impl FnOnce(CancellationToken) -> F,
 ) -> Result<T, Error>
 where
     F: std::future::Future<Output = Result<T, Error>>,
 {
     rebind.capture_binding()?;
-    let practice_lock = repository.practice_mutation_lock(Some(&rebind))?;
-    let _practice_guard = match &practice_lock {
-        Some(lock) => Some(tokio::select! {
-            guard = lock.lock() => guard,
-            _ = cancellation.cancelled() => return Err(Error::Cancellation),
-        }),
+    let _practice_lock = match repository.practice_mutation_lock(Some(&rebind))? {
+        Some(lease) => Some(lease.hold(&cancellation).await?),
         None => None,
     };
     let identity = resolved.pgn_snapshot()?.identity;
     // The overwrite opens the file itself; an open handle here would block its replacement on
     // Windows volumes without POSIX rename semantics.
     drop(resolved);
-    let lock = rebind.edit_lock(&repository, identity.clone())?;
-    let _guard = tokio::select! {
-        guard = lock.lock() => guard,
-        _ = cancellation.cancelled() => return Err(Error::Cancellation),
-    };
+    let _edit_lock = rebind
+        .edit_lock(&repository, identity.clone())?
+        .hold(&cancellation)
+        .await?;
     // A writer that held the lock first may have replaced the file: version the content the
     // overwrite will actually replace, or refuse when the file is no longer the one locked.
     rebind.validate_binding()?;
@@ -3047,6 +3106,9 @@ where
             return Err(Error::StaleGame);
         }
         resolve_practice_before_mutation(&repository, Some(&rebind), &cancellation).await?;
+        if expected_revision.is_some_and(|expected| revision_string(&snapshot) != expected) {
+            return Err(Error::StaleGame);
+        }
         if snapshot.revision.size > 0 {
             let games = match scan_current(snapshot, &repository, &cancellation).await {
                 Ok((_, games)) => Some(games.len()),
@@ -3114,7 +3176,8 @@ where
 }
 
 /// Replaces the Library PGN `file` with `bytes` (a Library sync download), only while the file
-/// still has `expected_revision`. The current content is saved as a version first and a failed
+/// still has `expected_revision`, checked before the version is taken and again when it is
+/// replaced. The current content is saved as a version first and a failed
 /// capture refuses the write.
 pub(crate) async fn replace_pgn_with_download(
     authority: crate::infra::path_authority::SharedPathAuthority,
@@ -3133,6 +3196,7 @@ pub(crate) async fn replace_pgn_with_download(
     })??;
     let rebind = PgnCapabilityRebind::new(authority.clone(), file);
     let path_ref = file.path_ref().clone();
+    let checked_revision = expected_revision.clone();
     #[cfg(test)]
     let atomic_injector = repository.atomic_file_injector()?;
     with_pgn_overwrite_versioned(
@@ -3141,6 +3205,7 @@ pub(crate) async fn replace_pgn_with_download(
         rebind,
         cancellation,
         OverwriteVersion::Required,
+        Some(&checked_revision),
         move |token| async move {
             BLOCKING_GATEWAY
                 .spawn_cancellable(token, move |token| {
@@ -3892,50 +3957,86 @@ async fn move_games_core(
 ) -> Result<GameMoveResult, Error> {
     let cancellation = lease.token();
     crate::infra::operations::run_native_operation(lease, "move_games", async move {
-        rebind.capture_binding()?;
-        let practice_lock = repository.practice_mutation_lock(Some(&rebind))?;
-        let _practice_guard = match &practice_lock {
-            Some(lock) => Some(tokio::select! { guard = lock.lock() => guard, _ = cancellation.cancelled() => return Err(Error::Cancellation) }),
-            None => None,
-        };
-        let snapshot = resolved.pgn_snapshot()?;
-        let lock = rebind.edit_lock(&repository, snapshot.identity.clone())?;
-        let _guard = tokio::select! { guard = lock.lock() => guard, _ = cancellation.cancelled() => return Err(Error::Cancellation) };
-        rebind.validate_binding()?;
-        resolve_practice_before_mutation(&repository, Some(&rebind), &cancellation).await?;
-        let (key, games) = scan_current(snapshot, &repository, &cancellation).await?;
-        if revision_string_for_key(&key) != revision { return Err(Error::StaleGame); }
+        let locked = begin_pgn_write(
+            &resolved,
+            &repository,
+            Some(&mut rebind),
+            Some(&revision),
+            &cancellation,
+        )
+        .await?;
+        let (key, games) = (locked.key, locked.games);
         let count = games.len();
         capture_pgn_version(&repository, Some(&rebind), &resolved, count, &cancellation).await;
         let mut source = resolved.pgn_snapshot()?.file;
-        let prepared = BLOCKING_GATEWAY.spawn_cancellable(cancellation.clone(), move |token| prepare_move(&mut source, &games, &movement, token)).await?;
+        let prepared = BLOCKING_GATEWAY
+            .spawn_cancellable(cancellation.clone(), move |token| {
+                prepare_move(&mut source, &games, &movement, token)
+            })
+            .await?;
         if !prepared.result.changed {
             rebind.validate_binding()?;
-            if snapshot_key(&resolved.pgn_snapshot()?) != key { return Err(Error::StaleGame); }
+            if snapshot_key(&resolved.pgn_snapshot()?) != key {
+                return Err(Error::StaleGame);
+            }
             return Ok(prepared.result);
         }
         let practice = repository.practice_file(Some(&rebind))?;
         let pending_id = if let Some((directory, file_id)) = &practice {
             let directory = directory.clone();
             let file_id = file_id.clone();
-            let order = prepared.result.order.iter().map(|old| *old as usize).collect();
+            let order = prepared
+                .result
+                .order
+                .iter()
+                .map(|old| *old as usize)
+                .collect();
             let start = prepared.result.start as usize;
             let original = prepared.original_digest.clone();
             let output = prepared.output_digest.clone();
             #[cfg(test)]
             let injector = repository.inner()?.reorder_journal_injector.clone();
-            Some(BLOCKING_GATEWAY.spawn(move || {
-                #[cfg(test)]
-                let _injector_guard = injector.map(crate::infra::fs::install_test_atomic_file_injector);
-                crate::practice::prepare_reorder_in(&directory, &file_id, count, start, order, original, output)
-            }).await?)
-        } else { None };
-        let result = commit_pgn_mutation(resolved, key, PgnMutation { target: prepared.target,
-            replacement: Some(PgnReplacement::Stream(prepared.replacement)), expectation: None,
-            stale_on_snapshot_change: true, operation_name: "move_games", rebind: Some(rebind) }, &repository, &cancellation).await;
-        finalize_practice_mutation(result, practice, pending_id, "reorder", crate::practice::finish_reorder_in).await?;
+            Some(
+                BLOCKING_GATEWAY
+                    .spawn(move || {
+                        #[cfg(test)]
+                        let _injector_guard =
+                            injector.map(crate::infra::fs::install_test_atomic_file_injector);
+                        crate::practice::prepare_reorder_in(
+                            &directory, &file_id, count, start, order, original, output,
+                        )
+                    })
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let result = commit_pgn_mutation(
+            resolved,
+            key,
+            PgnMutation {
+                target: prepared.target,
+                replacement: Some(PgnReplacement::Stream(prepared.replacement)),
+                expectation: None,
+                stale_on_snapshot_change: true,
+                operation_name: "move_games",
+                rebind: Some(rebind),
+            },
+            &repository,
+            &cancellation,
+        )
+        .await;
+        finalize_practice_mutation(
+            result,
+            practice,
+            pending_id,
+            "reorder",
+            crate::practice::finish_reorder_in,
+        )
+        .await?;
         Ok(prepared.result)
-    }).await
+    })
+    .await
 }
 
 pub(crate) enum AssembleSegment<'a> {
@@ -4527,27 +4628,15 @@ async fn rewrite_pgn_file(
 ) -> Result<PgnBatchResult, Error> {
     let cancellation = lease.token();
     crate::infra::operations::run_native_operation(lease, operation_name, async move {
-        rebind.capture_binding()?;
-        let practice_lock = repository.practice_mutation_lock(Some(&rebind))?;
-        let _practice_guard = match &practice_lock {
-            Some(lock) => Some(tokio::select! {
-                guard = lock.lock() => guard,
-                _ = cancellation.cancelled() => return Err(Error::Cancellation),
-            }),
-            None => None,
-        };
-        let snapshot = resolved.pgn_snapshot()?;
-        let lock = rebind.edit_lock(&repository, snapshot.identity.clone())?;
-        let _guard = tokio::select! {
-            guard = lock.lock() => guard,
-            _ = cancellation.cancelled() => return Err(Error::Cancellation),
-        };
-        rebind.validate_binding()?;
-        resolve_practice_before_mutation(&repository, Some(&rebind), &cancellation).await?;
-        let (key, games) = scan_current(snapshot, &repository, &cancellation).await?;
-        if revision_string_for_key(&key) != revision {
-            return Err(Error::StaleGame);
-        }
+        let locked = begin_pgn_write(
+            &resolved,
+            &repository,
+            Some(&mut rebind),
+            Some(&revision),
+            &cancellation,
+        )
+        .await?;
+        let (key, games) = (locked.key, locked.games);
         let count = games.len();
         let Some(prepare) = prepare else {
             return read_pinned_batch_result(&resolved, &rebind, &key, &games, &cancellation).await;
@@ -4883,39 +4972,16 @@ pub async fn delete_game_core(
 ) -> Result<(), Error> {
     let cancellation = lease.token();
     crate::infra::operations::run_native_operation(lease, "delete_game", async move {
-        if let Some(rebind) = &mut rebind {
-            rebind.capture_binding()?;
-        }
-        let practice_lock = repository.practice_mutation_lock(rebind.as_ref())?;
-        let _practice_guard = match &practice_lock {
-            Some(lock) => Some(tokio::select! {
-                guard = lock.lock() => guard,
-                _ = cancellation.cancelled() => return Err(Error::Cancellation),
-            }),
-            None => None,
-        };
         let n = checked_index(n)?;
-        let scan_snapshot = resolved.pgn_snapshot()?;
-        let identity = scan_snapshot.identity.clone();
-        let lock = if let Some(rebind) = &rebind {
-            rebind.edit_lock(&repository, identity.clone())?
-        } else {
-            repository.edit_lock(identity.clone())?
-        };
-        #[cfg(test)]
-        repository.notify_edit_lock_wait()?;
-        let _guard = tokio::select! {
-            guard = lock.lock() => guard,
-            _ = cancellation.cancelled() => return Err(Error::Cancellation),
-        };
-        if cancellation.is_cancelled() {
-            return Err(Error::Cancellation);
-        }
-        resolve_practice_before_mutation(&repository, rebind.as_ref(), &cancellation).await?;
-        let (key, games) = scan_current(scan_snapshot, &repository, &cancellation).await?;
-        if revision_string_for_key(&key) != expected_revision {
-            return Err(Error::StaleGame);
-        }
+        let locked = begin_pgn_write(
+            &resolved,
+            &repository,
+            rebind.as_mut(),
+            Some(&expected_revision),
+            &cancellation,
+        )
+        .await?;
+        let (key, games) = (locked.key, locked.games);
         let range = games.get(n).cloned().ok_or(Error::StaleGame)?;
         capture_pgn_version(
             &repository,
@@ -5281,17 +5347,6 @@ async fn mutate_game_core(
         GameEdit::Tag(tag) => tag.operation_name(),
     };
     crate::infra::operations::run_native_operation(lease, operation_name, async move {
-        if let Some(rebind) = &mut rebind {
-            rebind.capture_binding()?;
-        }
-        let practice_lock = repository.practice_mutation_lock(rebind.as_ref())?;
-        let _practice_guard = match &practice_lock {
-            Some(lock) => Some(tokio::select! {
-                guard = lock.lock() => guard,
-                _ = cancellation.cancelled() => return Err(Error::Cancellation),
-            }),
-            None => None,
-        };
         let game_number = n;
         let n = checked_index(n)?;
         if matches!(&edit, GameEdit::Replace(pgn) if pgn.len() > MAX_PGN_BYTES) {
@@ -5299,24 +5354,20 @@ async fn mutate_game_core(
                 "replacement PGN exceeds 10 MiB".into(),
             ));
         }
-        let scan_snapshot = resolved.pgn_snapshot()?;
-        let identity = scan_snapshot.identity.clone();
-        let lock = if let Some(rebind) = &rebind {
-            rebind.edit_lock(&repository, identity.clone())?
-        } else {
-            repository.edit_lock(identity.clone())?
+        let expected_revision = match &expected {
+            WriteExpectation::GameAtRevision { revision, .. }
+            | WriteExpectation::LinkedGame { revision, .. } => Some(revision.as_str()),
+            WriteExpectation::Game { .. } | WriteExpectation::Append => None,
         };
-        #[cfg(test)]
-        repository.notify_edit_lock_wait()?;
-        let _guard = tokio::select! {
-            guard = lock.lock() => guard,
-            _ = cancellation.cancelled() => return Err(Error::Cancellation),
-        };
-        if cancellation.is_cancelled() {
-            return Err(Error::Cancellation);
-        }
-        resolve_practice_before_mutation(&repository, rebind.as_ref(), &cancellation).await?;
-        let (key, games) = scan_current(scan_snapshot, &repository, &cancellation).await?;
+        let locked = begin_pgn_write(
+            &resolved,
+            &repository,
+            rebind.as_mut(),
+            expected_revision,
+            &cancellation,
+        )
+        .await?;
+        let (key, games) = (locked.key, locked.games);
         let target = if let Some(range) = games.get(n).cloned() {
             range
         } else if matches!(&edit, GameEdit::Tag(_)) {
@@ -5340,11 +5391,6 @@ async fn mutate_game_core(
         let pgn = match edit {
             GameEdit::Replace(pgn) => pgn,
             GameEdit::Tag(tag) => {
-                if let WriteExpectation::GameAtRevision { revision, .. } = &expected {
-                    if *revision != revision_string_for_key(&key) {
-                        return Err(Error::StaleGame);
-                    }
-                }
                 let mut source = resolved.pgn_snapshot()?.file;
                 BLOCKING_GATEWAY
                     .spawn_cancellable(cancellation.clone(), move |token| {

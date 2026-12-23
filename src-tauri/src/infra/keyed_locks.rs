@@ -1,7 +1,10 @@
 use std::{hash::Hash, sync::Arc};
 
 use dashmap::{mapref::entry::Entry, DashMap};
-use tokio::sync::{Mutex, MutexGuard, TryLockError};
+use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard, TryLockError};
+use tokio_util::sync::CancellationToken;
+
+use crate::error::Error;
 
 /// Per-key exclusion whose registry retains only outstanding leases.
 ///
@@ -55,17 +58,46 @@ where
     }
 }
 
-/// A non-cloneable claim on one keyed mutex. Only borrowed guards can escape.
+/// A non-cloneable claim on one keyed mutex. A guard borrows the lease or travels with it in a
+/// [`HeldKeyedLock`], so it never outlives the claim.
 pub(crate) struct KeyedLockLease<'a, K: Clone + Eq + Hash, M = Mutex<()>> {
     registry: &'a KeyedLocks<K, M>,
     key: K,
     lock: Option<Arc<M>>,
 }
 
-impl<K> KeyedLockLease<'_, K, Mutex<()>>
+/// A lease with its lock held, for a function that takes the lock on behalf of its caller.
+pub(crate) struct HeldKeyedLock<'a, K: Clone + Eq + Hash> {
+    // Dropped before the lease: the lease removes its registry entry only when no guard still
+    // owns the mutex.
+    _guard: OwnedMutexGuard<()>,
+    _lease: KeyedLockLease<'a, K>,
+}
+
+impl<'a, K> KeyedLockLease<'a, K, Mutex<()>>
 where
     K: Clone + Eq + Hash,
 {
+    /// Waits for the lock and keeps it with the lease; a cancelled wait or acquisition is refused.
+    pub(crate) async fn hold(
+        self,
+        cancellation: &CancellationToken,
+    ) -> Result<HeldKeyedLock<'a, K>, Error> {
+        // Construction always stores one Arc, and only Drop takes it.
+        let lock = Arc::clone(self.lock.as_ref().expect("lease owns its lock"));
+        let guard = tokio::select! {
+            guard = lock.lock_owned() => guard,
+            _ = cancellation.cancelled() => return Err(Error::Cancellation),
+        };
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        Ok(HeldKeyedLock {
+            _guard: guard,
+            _lease: self,
+        })
+    }
+
     pub(crate) async fn lock(&self) -> MutexGuard<'_, ()> {
         // Construction always stores one Arc, and only Drop takes it.
         self.lock

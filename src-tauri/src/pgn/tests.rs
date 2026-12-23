@@ -1473,13 +1473,9 @@ async fn version_restore_brings_back_content_and_practice_and_is_undoable() {
         .practice_directory
         .clone()
         .unwrap();
-    let store = Arc::new(crate::version_history::store::VersionStore::open(
-        ensure_app_owned_default_dir(&app_data, AppOwnedDefaultRoot::VersionHistory).unwrap(),
-    ));
-    state
+    let store = state
         .pgn_repository
-        .initialize_version_history(Arc::clone(&store))
-        .unwrap();
+        .open_test_version_history(directory.path());
 
     let selected = read_game_core(
         resolve_pgn(&state, &handle, PathOperation::ReadPgn).unwrap(),
@@ -2964,6 +2960,42 @@ async fn pgn_edit_lock_registry_cancelled_holder_preserves_surviving_owner() {
             .expect("final lock count"),
         0
     );
+}
+
+#[tokio::test]
+async fn held_lock_excludes_others_and_leaves_no_registry_entry() {
+    let repository = PgnRepository::default();
+    let collection = uuid::Uuid::nil();
+    let token = CancellationToken::new();
+    let held = repository
+        .collection_edit_lock(collection)
+        .expect("lease")
+        .hold(&token)
+        .await
+        .expect("held");
+    {
+        let waiting = repository
+            .collection_edit_lock(collection)
+            .expect("second lease")
+            .hold(&token);
+        tokio::pin!(waiting);
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        token.cancel();
+        assert!(matches!(waiting.await, Err(Error::Cancellation)));
+    }
+    assert_eq!(repository.retained_edit_lock_count().expect("held"), 1);
+    drop(held);
+    assert_eq!(repository.retained_edit_lock_count().expect("released"), 0);
+    // `select!` polls in random order, so one try could miss a free lock winning over the token.
+    for _ in 0..64 {
+        let refused = repository
+            .collection_edit_lock(collection)
+            .expect("third lease")
+            .hold(&token)
+            .await;
+        assert!(matches!(refused, Err(Error::Cancellation)));
+    }
+    assert_eq!(repository.retained_edit_lock_count().expect("refused"), 0);
 }
 
 #[test]
@@ -6837,11 +6869,122 @@ async fn write_game_core_still_appends() {
 }
 
 #[tokio::test]
+async fn a_queued_write_scans_the_file_as_it_is_once_the_lock_is_free() {
+    use std::io::Write as _;
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("queued-write.pgn");
+    let original = "[Event \"A\"]\n\n1. e4 *\n\n";
+    std::fs::write(&path, original).expect("write PGN");
+    let resolved = writable_for(&directory, &path);
+    let snapshot = resolved.pgn_snapshot().expect("snapshot");
+    let identity = snapshot.identity.clone();
+    let app = mock_app();
+    let state = app.state::<AppState>();
+    let repository = state.pgn_repository.clone();
+    scan_current_blocking(snapshot, &repository, &CancellationToken::new()).expect("warm cache");
+    let lease = repository.edit_lock(identity).expect("edit lock");
+    let held = lease.lock().await;
+    let waiting = repository.observe_edit_lock_wait().expect("observe wait");
+    let write = write_game_core(
+        state.operations.accept("write_game").expect("operation"),
+        resolved,
+        0,
+        "[Event \"Edited\"]\n\n1. c4 *\n\n".into(),
+        WriteExpectation::Game {
+            stamp: game_stamp(original.as_bytes()),
+        },
+        repository.clone(),
+        None,
+    );
+    tokio::pin!(write);
+    tokio::select! {
+        result = &mut write => panic!("the write did not wait: {result:?}"),
+        entered = waiting => entered.expect("write waits for the lock"),
+    }
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .expect("open for append")
+        .write_all(b"[Event \"Added\"]\n\n1. d4 *\n")
+        .expect("append a game");
+    drop(held);
+    write.await.expect("the write keeps the added game");
+    let written = std::fs::read_to_string(&path).expect("read back");
+    assert!(
+        written.contains("Edited") && written.contains("Added"),
+        "{written}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn writes_at_an_old_revision_are_refused_before_they_take_a_version() {
+    use crate::infra::path_authority::{PathAuthority, PathOperation};
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("stale-edit.pgn");
+    let original = "[Event \"A\"]\n\n1. e4 *\n";
+    std::fs::write(&path, original).expect("write PGN");
+    let mut authority =
+        PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
+    let handle = promote_pgn_file(&mut authority, &path);
+    let app = mock_app();
+    let state = app.state::<AppState>();
+    state.pgn_path_authority.install(authority).unwrap();
+    let store = state
+        .pgn_repository
+        .open_test_version_history(directory.path());
+    let revision = revision_string(
+        &resolve_pgn(&state, &handle, PathOperation::ReadPgn)
+            .unwrap()
+            .pgn_snapshot()
+            .unwrap(),
+    );
+    let edit = |revision: String| {
+        set_game_section(
+            handle.clone(),
+            0,
+            Some("x".into()),
+            game_stamp(original.as_bytes()),
+            revision,
+            app.state(),
+        )
+    };
+
+    let stamp = game_stamp(original.as_bytes());
+    let tag_edit = edit("old".into()).await.map(|_| ());
+    let linked_save = write_game(
+        handle.clone(),
+        0,
+        "[Event \"B\"]\n\n1. d4 *\n".into(),
+        WriteExpectation::LinkedGame {
+            stamp: stamp.clone(),
+            revision: "old".into(),
+        },
+        app.state(),
+    )
+    .await
+    .map(|_| ());
+    let delete = delete_game(handle.clone(), 0, stamp, "old".into(), app.state()).await;
+    for (action, refused) in [
+        ("tag edit", tag_edit),
+        ("linked save", linked_save),
+        ("delete", delete),
+    ] {
+        assert!(
+            matches!(refused, Err(Error::StaleGame)),
+            "{action}: {refused:?}"
+        );
+    }
+    assert!(store.summaries().unwrap().is_empty());
+
+    edit(revision).await.expect("current revision");
+    assert_eq!(store.summaries().unwrap().len(), 1);
+}
+
+#[tokio::test]
 #[cfg(unix)]
 async fn a_game_edit_saves_the_file_before_it_once_per_hour() {
-    use crate::infra::path_authority::{
-        ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, PathAuthority,
-    };
+    use crate::infra::path_authority::PathAuthority;
 
     let directory = tempfile::tempdir().expect("temporary directory");
     let path = directory.path().join("edit.pgn");
@@ -6853,17 +6996,9 @@ async fn a_game_edit_saves_the_file_before_it_once_per_hour() {
     let app = mock_app();
     let state = app.state::<AppState>();
     state.pgn_path_authority.install(authority).unwrap();
-    let store = Arc::new(crate::version_history::store::VersionStore::open(
-        ensure_app_owned_default_dir(
-            &AppDataDir::for_test(directory.path()),
-            AppOwnedDefaultRoot::VersionHistory,
-        )
-        .unwrap(),
-    ));
-    state
+    let store = state
         .pgn_repository
-        .initialize_version_history(Arc::clone(&store))
-        .unwrap();
+        .open_test_version_history(directory.path());
     let key = handle.path_ref().id.clone();
 
     write_through_capability(&app, &handle, 0, "[Event \"B\"]\n\n1. d4 *\n".into())
