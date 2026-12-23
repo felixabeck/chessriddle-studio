@@ -37855,3 +37855,25 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a typed native reason, not a match on the English text, and one translated sentence on the settings page, in the list and in the analysis failure: the program file of this engine was replaced or moved, add the engine again. The finding on choosing the program file again would change the last part.
 * **Proof:** `EnginesPage` test: a failure with the replaced reason shows the translated sentence. Control: another failure keeps its own text.
 * **Prior art:** f-20261113-03 made adding the same path again possible and left the old entry alone.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### An own engine whose program file was replaced has to be added again and loses its settings
+
+* **ID:** f-20261223-22 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/engines/EngineSettings.tsx:485-547`; `src/state/engineCompletions.ts:104-160`; `src/utils/engines.ts:489-505`; `src-tauri/src/infra/path_authority/engine_attachments.rs:90-123`
+* **Defect:** only engines installed by Studio can get a new program file. An own engine must be added a second time under a new id.
+* **Failure scenario:** a package update replaces `/usr/games/stockfish`. After adding it again, options, colour, picture and the choice in Play and reports start over, and the old name is still taken. A few times a year for users with a packaged or hand-updated engine.
+* **Fix direction:** for Option A: "Choose program file" on the settings page of an own engine. Pick the file, read its options, then one update of the record that keeps id, name, picture, colour and search limit, takes the new file, runs `upgradeEngineSettings` and clears `downloadLink`, `downloadSize` and `version`. Then retire the old program for this id, as the catalog path does. Never take whatever lies at the old path without a pick: the identity check is a security boundary.
+* **Proof:** after choosing a program the entry has the new file with id, options, colour and picture unchanged and no `downloadLink`. Control: cancelling the picker changes nothing.
+* **Prior art:** d-20261027-15 removed an unreachable edit dialog and lets a way to change the program return only on a separate product order. The unclear message is filed on its own and does not wait for this answer.
+* **Decision:** Should an own engine offer "Choose program file", so that it keeps its settings when its program was replaced?
+  * **Option A:** yes, one action on the settings page. Name, options, colour, picture and its place in Play and reports stay.
+  * **Option B:** no, only a clear message. The user adds the engine again and sets it up again.
+  * **Recommend:** A. The strongest case against it: one more button on a page with many options, for something that happens a few times a year and only to users with their own engines.
+  * **Product impact:** decides whether users with their own engine keep its settings after an update of its program or start over.
+  * **Session:** 236a23df-fd04-4bf4-8893-aaf9f09b25d7
