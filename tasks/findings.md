@@ -37823,3 +37823,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** store overrides only. Choosing an engine leaves `engineSettings` undefined. Only what the Play form can write (Threads, Hash and the two strength options) counts as an override and is laid over the live settings by name, in one helper used by `toPlayerConfig` and the form. That also repairs stored copies when reading; do not rewrite them in the schema, because the owner store refuses a value that parsing changes (d-20261113-06). `upgradeOpponentEngine` must stop adding default options to the overrides.
 * **Proof:** choose an engine, change its Hash and Syzygy path, expect both in the player config. Control: a Hash set in Play still wins. `OpponentForm.test.tsx:330-340` and two tests in `playerConfig.test.ts` pin the copy and change on purpose.
 * **Prior art:** refines d-20260921-05: defaults come from the live engine and the player's own settings win. The copy stores as "the player's own" what nobody asked for. Do it with or after the finding on files and folders attached to an engine, otherwise Play stays blocked after the engine is repaired.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Clearing the optional Elo field makes it impossible to add an engine from a file
+
+* **ID:** f-20261223-20 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/engines/EngineForm.tsx:63-72`, `:106-111`; `src/components/engines/engineFormValidation.ts:19-33`; `src/components/engines/AddEngine.tsx:107-116`; `src/components/engines/EngineSettings.tsx:424-436`
+* **Defect:** a cleared Elo is stored as an empty text, which the engine store refuses. On the settings page the same field falls back to the first typed digit when it is cleared.
+* **Failure scenario:** Engines, add from file, type 3500 in Elo, delete it, press Add: a red message "refusing to persist an invalid engine owner record" in English, no field is marked, on every press. On the settings page of an engine without Elo, type 3500 and delete it: the field shows 3, nothing is stored. Seldom, but certain when it happens.
+* **Fix direction:** one small optional-Elo input for both places: `value={elo ?? ""}`, storing a number or `undefined`, with decimals, negative numbers and leading zeros off (otherwise a draft such as `3500.` wipes the typing). Not `DraftNumberInput`: it brings back the stored value after clearing.
+* **Proof:** tests with the real Mantine `NumberInput`: type 3500, clear, submit: one saved engine without `elo`; on the settings page clearing leaves an empty field. Controls: untouched saves; 3500 is stored as a number. `EnginesPage.test.tsx` mocks the input and cannot show this.
+* **Prior art:** f-20261118-01 fixed the related draft problem for other number fields.
