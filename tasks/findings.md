@@ -38069,3 +38069,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** rule: function names instead of line numbers, the cache in the past tense, keep the line on `last_best_moves` (it still holds), add `src-tauri/src/game.rs` in all four places in one commit. Map: cut, do not update: no line numbers, no table of commands per component, no schema numbers. Name modules and types, and add the three search paths: interactive (`WarmEngine`), report and Coach (`AnalysisSession`), live game (`EngineActor`).
 * **Proof:** each named file and symbol is found by a text search. No permanent checker.
 * **Prior art:** f-20261222-71 extended the same four places for `src-tauri/src/pgn/**`.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### After a crash or timeout Studio names a harmless Stockfish startup line as the reason
+
+* **ID:** f-20261223-35 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The engine behaviour was measured with the real Stockfish binaries; the app side is read from source and not reproduced in the running app.
+* **Where:** `src-tauri/src/engine/process/actor.rs:602-618`, `:1799`; `src-tauri/src/engine/process/logs.rs` (`push`, `snapshot`); `src/components/panels/analysis/engineFailure.ts:14`
+* **Defect:** the last `info string` counts as the reason of a failure, before the error output and the exit signal. Stockfish prints such lines at its first search, for example "Network replica 1: Shared memory.", and that line stays the reason for the rest of its life.
+* **Failure scenario:** analyse with Stockfish, then raise Hash above the memory that can be allocated. Stockfish writes "Failed to allocate 16384MB for transposition table." and exits; the panel says "Engine failed" and "Network replica 1: Shared memory." The same after a crash or a timeout, also in the notice of the game report. Failures are rare, but nearly all of them after the first search are affected.
+* **Fix direction:** an `info string` counts only when no healthy search line (`info` with score or depth, or `bestmove`) came after it. Such a line clears the stored error output too, and the newer of the two remaining candidates wins; that needs a shared order between the two readers. For a timeout, say which wait ran out. Show the exit signal or code beside the reason. No list of known startup texts.
+* **Proof:** actor test: four startup lines, `info depth 1 ... pv e2e4`, end with signal 9: no startup line as reason. Second case: the same, then an error line: that line. Control: "CRITICAL ERROR" directly before the end stays the reason. `terminal_snapshot_selects_info_then_stderr_then_kind` pins the present order and has to change.
+* **Prior art:** f-20261001-07 introduced this reason for "CRITICAL ERROR" lines and did not consider startup lines.
