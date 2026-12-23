@@ -3756,18 +3756,28 @@ test("database-files: metadata-only editing fits 320px and relists the chosen ty
         window.__E2E_TAURI__
             .invocations()
             .filter((call) =>
-                ["write_workspace_file_metadata", "rename_workspace_file"].includes(call.command),
+                [
+                    "set_games_orientation",
+                    "write_workspace_file_metadata",
+                    "rename_workspace_file",
+                ].includes(call.command),
             ),
     );
-    expect(mutations).toHaveLength(1);
-    expect(mutations[0]).toEqual({
-        command: "write_workspace_file_metadata",
-        args: {
-            workspace: filesWorkspaceFixture.workspace,
-            entry: initial.handle,
-            metadata: edited.metadata,
+    // A file turned into a repertoire gets its colour first.
+    expect(mutations).toEqual([
+        {
+            command: "set_games_orientation",
+            args: { file: initial.handle, games: [0], orientation: "white" },
         },
-    });
+        {
+            command: "write_workspace_file_metadata",
+            args: {
+                workspace: filesWorkspaceFixture.workspace,
+                entry: initial.handle,
+                metadata: edited.metadata,
+            },
+        },
+    ]);
 });
 
 test("database-files: Move destination wraps at 320px and 200% and submits the selected handle", async ({

@@ -1298,6 +1298,7 @@ export const pgnFileCommands: NonNullable<MockScenario["commands"]> = {
     set_game_orientation: {
         result: { stamp: pgnGameStamp, revision: pgnGameRevision },
     },
+    set_games_orientation: { result: null },
     file_revision: { result: pgnGameRevision },
     lex_pgn: {
         result: [
