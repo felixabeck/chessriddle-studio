@@ -38006,7 +38006,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A book search with more than 200 matches jumps to the front of the book and never reaches the later ones
 
-* **ID:** f-20261223-29 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-29 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/book/search.rs:19`, `:149-170`; `src/components/panels/book/useBookSearch.ts:21-26`, `:48-50`, `:67-97`; `src/components/panels/book/BookSearchBar.tsx:82-93`
@@ -38015,6 +38015,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** send the page to start from with the request, collect to the end and then from the front; when nothing was cut, sort by page so that "2 of 3" stays as it is. Keep the page on which the search was opened as the start until the player steps to a match or turns a page. Also answer how many pages could not be searched, apart from blank ones, and say so beside the result.
 * **Proof:** 150 matches on page 1, 150 on page 2, one on page 3, asked from page 3: the last one is in the answer. Renderer: page 300 in view, `lu` jumps to page 2, `lucena` has pages 5 and 310: page 310 is shown. One text page and nine picture pages: nine pages are named as not searched. Controls: `a_search_is_cut_at_its_bound_and_says_so`, `a_scanned_book_has_no_text_to_search`, a text book with blank pages shows no notice.
 * **Prior art:** d-20261218-26 chose the bound of 200, not which 200. The bound can stay.
+* **Resolution (2026-12-24):** fixed in 861da8e0d. The request carries the page the player reads; matches are collected from there to the end and then from the front, and sorted by page when none was left out. A page the search led to while the player was typing does not move the start; a match they step to or a page they turn to does. The answer counts the pages without readable text, blank ones apart, and the panel names them under the search field.
+* **Proof:** `a_cut_search_goes_on_from_the_page_it_was_asked_from`, `a_search_counts_the_pages_it_could_not_read_but_not_blank_ones`, the renderer tests from page 300 (`lu`, then `lucena`) and for a player who turns pages during a cut search, and an e2e test of the notice.
+* **Rejected:** stopping at the bound of 200: the number of unsearched pages would depend on the word searched for (decision d-20261224-01).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"5f589f0133cdaba7c993ba54c2b2c248aaf9b34bdbf6d3af752bc7a36bafc881","header_sha256":"aebc9654398614a934ac1db6308f14f4633be39901430b5bef0f073ac086630b","header_status":"handled","input_sha256":"b6f44677900dd392fcf1c38648538d9427d69f9033c0d59a1c414fb4238e539e","kind":"mutation-receipt","operation":"a31230f4b001c820dae05eb5c775a82fb8a578fb86e965561c69af91705f4b39","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-29"],"target":"f-20261223-29","v":1} -->
 
 ---
 
