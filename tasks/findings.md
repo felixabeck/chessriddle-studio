@@ -37528,3 +37528,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** nine tests of `AnnotationEditor.test.tsx` fail on the old source: each of the five marks lit and unlit by the caret, Bold switched on for the text to come, a rebuilt editor, and the step tests (one drawing between positions without a comment). A temporary probe in the e2e container saw both cases of the failure scenario in Chromium.
 * **Rejected:** `shouldRerenderOnTransaction` draws the whole panel at every key press.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"7926b61c777920f41a656b7766affe69ac0308172527a3227e6e3d6316f69c7b","header_sha256":"55130f81d9157a21f0de193df7899d3e57e592fd7d34b94764a9f102ef4825ab","header_status":"handled","input_sha256":"b6dab1cdce1d34aae3f143d0c7d4b35704ffb0e4bd8d33d001eba618abdaf10e","kind":"mutation-receipt","operation":"3e6a77b8e7c55069cd7479ad9195af46f1295cf25a458b020634bf29a1e268ed","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-03"],"target":"f-20261223-03","v":1} -->
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Three e2e tests fail since "Edit metadata" writes the board colour when a file becomes a repertoire
+
+* **ID:** f-20261223-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 18d903d9-8b1d-4ffb-b9dd-34b46219cf67
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, browser run and `pnpm ci:remote:check` before the f-20261222-28 push.
+* **CI run:** 51367158026
+* **Repair owner:** 18d903d9-8b1d-4ffb-b9dd-34b46219cf67 on tuxedo-atlas, 2026-12-23T15:45:53Z
+* **First red:** undetermined, run 51361572768 on `af7456fed` is still running; the last success of the job was 51346583350 on `d33cdf11f`.
+* **Where:** `e2e/async-errors.spec.ts:264` (Files refusal metadata, en-US and de-DE), `e2e/database-files.spec.ts:3722` (metadata-only editing); mocks in `e2e/fixtures.ts` `pgnFileCommands`.
+* **Failure scenario:** job `e2e (2/3)` is red and `ci:remote:check` refuses every code push. Both tests turn a file into a repertoire. The conversion writes the chosen board colour through `set_games_orientation` before the metadata, and the shared mock commands do not answer it, so the dialog shows the general failure message.
+* **Fix direction:** answer `set_games_orientation` in `pgnFileCommands`, and assert in the database-files test that the colour is written before the metadata.
+* **Proof:** both projects pass in `pnpm test:e2e:container`; job `e2e (2/3)` is green on the pushed commit.
