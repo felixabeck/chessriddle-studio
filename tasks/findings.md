@@ -37965,7 +37965,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### No diagram is found in a book on tinted paper or with coloured boards, not even with "Select diagram"
 
-* **ID:** f-20261223-27 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-27 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, with the formulas recalculated in a small script; not reproduced in the running app and no real PDF opened.
 * **Where:** `src-tauri/src/book/detect.rs:25`, `:88-128`, `:209`, `:268`, `:313-322`; `src-tauri/src/book/helper.rs:243`, `:285-296`; `scripts/diagram-model/train.py:103`, `:148`
@@ -37974,6 +37974,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** two steps, since one paper tone per page leaves coloured diagrams broken: stretch the page so that its paper becomes white before `candidates`, and judge a blank light square against the grid's own light level. Give the recogniser the board stretched the same way, because it was trained with light squares of pure white. Text must still be refused. The shown picture stays unchanged.
 * **Proof:** repeat the two detection tests in `src-tauri/src/book/tests.rs` with paper at 240, 226 and 210, and once with only the light squares at 219; repeat `unseen_printed_diagrams_are_found_and_read` with tinted boards. Controls: white pages unchanged; `a_page_of_text_has_no_diagrams` also on tinted paper.
 * **Prior art:** d-20261208-09 chose the detector and names no such limit. All its tests use white pages.
+* **Done (2026-12-23):** the detector no longer compares with pure white. `find_boards` looks for shaded areas against white and against the page's own tint (`tinted_paper`: the most common tone below 236 with at least 15 % of the page, so a cream sheet inside a white scan margin counts too). The grid fit judges blank light squares, both sides of 0.04 ink, against the grid's lightest plain light square, and its contrast floor shrinks with that level. Only a square whose ink hardly varies and stays at or below half ink can set that level, so text stays refused. The level travels as `BoardBox::light`, and `recognize::tile` stretches it to white before the network reads the square. The shown picture is unchanged.
+* **Measured:** the white fixture sheets give byte-identical boxes and placements before and after, in no more time. The 18 unseen diagrams on paper of 240, 226 and 210 read exactly as on white (1151 of 1152 squares). 108 pages drawn in three common board colours (brown, green, blue; white piece fills stay white) on white and cream paper: every board found, 99.6 % of the squares right, 92 diagrams without an error; the misreads are the piece sets california, staunty, fresca and reillycraig. Each part of the fix was removed once and turned at least one test red.
+* **Not measured:** no real scanned or coloured book was opened.
+* **Rejected:** stretching a copy of the whole page (one tone per page leaves coloured diagrams broken, as the finding says); one global page tone (misses a tinted sheet inside a larger white margin); retraining the network (d-20261208-09 stays in force).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"23c6ad5d5b3e1cc379e5baff56976f33556bd618507b8c6f3f080a8acb1a0a99","header_sha256":"6817eeed2134d4aed07aefac327a271e143b6ce973048d07cdebb881ff10c494","header_status":"handled","input_sha256":"b267fb93214a313c978c6c7818696fbc628d75374346c175c5941976d15e9e6b","kind":"mutation-receipt","operation":"52aa596deeb43258d22354c53b79a66e8385b003f2692ed1ad726328e1fed3a8","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-27"],"target":"f-20261223-27","v":1} -->
 
 ---
 
