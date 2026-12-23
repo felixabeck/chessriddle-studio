@@ -22654,3 +22654,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** -
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-23 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"49a4313ed63e73d7cb5e24b74b71e7fdb0ef7b99ac5ac89f5cbc15eaee579b55","input_sha256":"7516590423438b57b1355640cc9314a0c7ec2585286e1a8ad37a41c9c5032c3b","kind":"mutation-receipt","operation":"109d98c521ddd4f4ba4036927b01c6680e0e49046c8939efd419e23d78b38b04","options":{"section":null},"request_id_sha256":null,"results":["d-20261223-18"],"target":"decisions-ledger","v":1} -->
+
+### d-20261223-19 — How does the search in attached files match words typed without accents?
+
+* **Question:** f-20261223-08: how does a match in folded text give back its place in the original, and may a line break stand inside a match?
+* **Governs:** f-20261223-08, `src-tauri/src/coach/search_text.rs`, `src-tauri/src/coach/material_file.rs`, `src-tauri/src/coach/personal_materials.rs`, `src-tauri/src/db/same_game.rs`
+* **Chosen:** The rule of d-20261223-18 through `FoldedSearchText::find_in`. The fold works character by character, so the place is found by bisecting the original text on the fold itself: the shortest prefix that holds a match, then its shortest suffix. A part is folded as a whole, so a match may cross a line break. `sort_name` and `fold_without_apostrophes` fold in one pass with the same result.
+* **Rejected:** A table from folded bytes to original bytes (a second fold beside the first, which must stay equal to it). Folding each line alone as the notebook does (a PDF's line breaks are layout, so a name broken over two lines would be missed; the snippet shows the passage). A stored folded copy or an index (d-20261201-29 stands).
+* **Reason:** One fold for all of the Coach's searches. Measured in a release build over 507 MiB: 1.50 s for a full folded scan, 2.76 s for a query matched as written, 5.4 ms for 20 common hits; the old fold took 10.3 s. Reversal path: a folded column in the file store, filled at attach.
+* **Supersedes:** -
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-23 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"238dfb2d33ad4b09301ae9d8d75f66fa71fcbcc82288e52245194c27ebd313ad","input_sha256":"83e3f1198b219f0f06cfa1a7d4c19925eafec552032eb34624076c19def9dd11","kind":"mutation-receipt","operation":"e1da14f11b6bd4e4023f20c4d0a23355c6127a216e555cdbda0aa7ab48ff02d9","options":{"section":null},"request_id_sha256":null,"results":["d-20261223-19"],"target":"decisions-ledger","v":1} -->
