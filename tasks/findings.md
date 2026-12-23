@@ -37726,3 +37726,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** the checkbox sets only `synced: true`; the projection then supplies the engine's values. Remove the `syncing` branch and its `reset` intent. Keep the single save per action (d-20261015-06).
 * **Proof:** rewrite `BestMoves.test.tsx:102`: engine without a limit, tab on Depth 17, tick the box: engine record and storage unchanged, effective limit Infinite. Controls: an engine default of Depth 20 gives Depth 20; a limit changed while synced is still stored.
 * **Decision to supersede:** the sync-admission clause of d-20261015-05, an agent's decision that covered existing code. It treats a missing global default as a special case, but that is the state after every install.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Threat mode never ends on a position where the opponent has no legal move; leaving it costs five seconds and the engine
+
+* **ID:** f-20261223-14 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The engine behaviour was measured with the real Stockfish binaries; the app side is read from source and not reproduced in the running app. Two agents found it independently.
+* **Where:** `src/utils/analysisSearch.ts:49-70`; `src/components/boards/EvalListener.tsx:161`; `src/components/panels/analysis/engineLines.ts:57`; `src-tauri/vendor/vampirc-uci/res/uci.pest:52`, `:106`; `src-tauri/src/engine/process/actor.rs:480-498`, `:1117`, `:1901`; `src-tauri/src/chess.rs:821`, `:1507`
+* **Defect:** threat mode checks that the opponent could be to move, not that they have a move. Stockfish answers such a search with `bestmove (none)`, which the parser does not recognise, so the search stays open.
+* **Failure scenario:** `k7/2Q5/8/8/8/8/8/4K3 w - - 0 1`, Stockfish on, press X: the card shows loading rows without end. Step on or switch the engine off: five seconds without analysis, an "Engine failed" notice, then a cold start. Rare: an ending where the opponent would be in stalemate. Threat mode stays on while stepping, so a player can walk into it.
+* **Fix direction:** renderer: such a position is unavailable in `analysisSearch` and shows the existing "No analysis available" (d-20261021-16 rejected a message of its own). Native: recognise the end of a search by the first word `bestmove` in one shared helper, with an optional move, at the five places above. `wait_bestmove_cancellable`, which must return a move, then needs a typed "no move" error.
+* **Proof:** actor test: search, line `bestmove (none)`, stop returns without waiting; a second case with the line only after `stop`. `analysisSearch` test: the position above with threat on is unavailable. Controls: `bestmove e2e4` still ends a search; an ordinary threat position is still searched.
+* **Prior art:** f-20261001-03 with d-20261021-15 to d-20261021-17 cover positions that are illegal with the turn passed, not legal ones without a move.
