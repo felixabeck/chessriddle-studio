@@ -37941,3 +37941,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a read-only book tool for the books in the player's list, served by the window like `repertoire_lookup`, because the list is renderer state. A new kind of data the Coach reads also needs the next notice version and the website's privacy text in the same change. The online services stay out: they send the position out of Studio, which is on the closed list, so they need only one line with that reason.
 * **Proof:** a tool test answers the start position of the fixture book with its moves and marks. Control: a book that is not in the player's list is refused.
 * **Prior art:** d-20261220-20 sets the scope and the closed list. d-20261216-04 added the books and does not mention the Coach.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### No diagram is found in a book on tinted paper or with coloured boards, not even with "Select diagram"
+
+* **ID:** f-20261223-27 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, with the formulas recalculated in a small script; not reproduced in the running app and no real PDF opened.
+* **Where:** `src-tauri/src/book/detect.rs:25`, `:88-128`, `:209`, `:268`, `:313-322`; `src-tauri/src/book/helper.rs:243`, `:285-296`; `scripts/diagram-model/train.py:103`, `:148`
+* **Defect:** the detector compares with pure white. When the light squares of a diagram are darker than grey 245, no board is accepted.
+* **Failure scenario:** open a book scanned in colour or grey on cream paper: no diagram has an outline, and a box drawn exactly around one answers "No diagram found in this box." The same on white paper with diagrams printed in colour (light squares `#f0d9b5` or `#ebecd0`). There is no way on, because the AI reading opens only after a diagram was found. Every diagram of such a book; how many books are affected was not measured.
+* **Fix direction:** two steps, since one paper tone per page leaves coloured diagrams broken: stretch the page so that its paper becomes white before `candidates`, and judge a blank light square against the grid's own light level. Give the recogniser the board stretched the same way, because it was trained with light squares of pure white. Text must still be refused. The shown picture stays unchanged.
+* **Proof:** repeat the two detection tests in `src-tauri/src/book/tests.rs` with paper at 240, 226 and 210, and once with only the light squares at 219; repeat `unseen_printed_diagrams_are_found_and_read` with tinted boards. Controls: white pages unchanged; `a_page_of_text_has_no_diagrams` also on tinted paper.
+* **Prior art:** d-20261208-09 chose the detector and names no such limit. All its tests use white pages.
