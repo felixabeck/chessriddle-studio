@@ -355,11 +355,71 @@ impl CollectionService {
         self.rebuild_index(authority, id, false, cancellation)
     }
 
+    /// The generation and omitted count the index holds, `None` without a usable one. Callers
+    /// may hold a short-work permit, so a locked index is waited for only as long as other
+    /// metadata reads wait, not the 30 s of an ordinary connection.
+    pub(super) fn index_metadata(
+        &self,
+        target: &DatabaseFileTarget,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<(String, i32)>, Error> {
+        let read = self
+            .repository
+            .schema_access(target, Some(cancellation))
+            .and_then(|access| match access {
+                repository::SchemaAccess::Current(mut db) => linked_metadata(&mut db),
+                repository::SchemaAccess::Upgrade(_) => Ok(None),
+                repository::SchemaAccess::Failed(error) => Err(Error::Shared(error)),
+            });
+        match read {
+            Err(error)
+                if error.is_database_busy() || migrations::is_uninitialized_database(&error) =>
+            {
+                Ok(None)
+            }
+            read => read,
+        }
+    }
+
+    /// What an index that already holds the source's current games answers, read without the write
+    /// lock. `None` leaves the answer to the rebuild, which checks again under the lock and
+    /// reports what is wrong.
+    fn current_index(
+        &self,
+        authority: &SharedPathAuthority,
+        record: &Record,
+        target: &DatabaseFileTarget,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<(String, i32)>, Error> {
+        let read = Self::snapshot(record, authority).and_then(|snapshot| {
+            let generation = pgn::revision_string(&snapshot);
+            Ok(self
+                .index_metadata(target, cancellation)?
+                .filter(|(indexed, _)| *indexed == generation))
+        });
+        match read {
+            Err(Error::Cancellation) => Err(Error::Cancellation),
+            Err(error) => {
+                log::debug!(
+                    "collection {} index check is left to its rebuild: {}",
+                    record.id,
+                    error.diagnostic()
+                );
+                Ok(None)
+            }
+            current => current,
+        }
+    }
+
     /// `refresh`, and with `renumber` the rebuild of a renumber: it runs even when the index
     /// already holds the file's current generation (a reorder that left the bytes unchanged) and
     /// numbers the games 1…N. An ordinary rebuild gives the games their numbers again
     /// ([`PriorNumbers`]) and counts on for every other one, so a number a reader still holds
     /// names the same game or none.
+    ///
+    /// A rebuild reads the whole file, and readers of the same collection wait for it, so the
+    /// caller gives a short-work permit back first (`give_back_short_work_permit`).
+    /// `rebuild_slots` bounds the rebuilds instead.
     pub(super) fn rebuild_index(
         &self,
         authority: &SharedPathAuthority,
@@ -375,6 +435,12 @@ impl CollectionService {
             return Err(Error::Conflict("collection index is retired".into()));
         }
         let target = self.target(&record)?;
+        if !renumber {
+            if let Some(current) = self.current_index(authority, &record, &target, cancellation)? {
+                return Ok(current);
+            }
+        }
+        crate::infra::blocking::give_back_short_work_permit();
         self.repository.with_write_lock_cancellable(&target, cancellation, || {
             self.repository.ensure_schema_if_initialized(&target, cancellation)?;
             let mut db = self.repository.initialization_connection(&target, Some(cancellation))?;
@@ -383,6 +449,8 @@ impl CollectionService {
                 let generation = pgn::revision_string(&snapshot);
                 let prior = if has_info_table(&mut db)? { linked_metadata(&mut db)? } else { None };
                 if let Some((revision, omitted)) = prior { if !renumber && revision == generation { return Ok((generation, omitted)); } }
+                // Taken last: a rebuild that has a slot waits for no other rebuild.
+                let _slot = self.rebuild_slots.take(cancellation)?;
                 let mut source = snapshot.file.try_clone()?;
                 let (_, ranges) = pgn::scan_current_blocking(snapshot, &self.pgn_repository, cancellation)?;
                 let result = write_transaction(&mut db, |db| {
@@ -414,7 +482,10 @@ impl CollectionService {
                     cancellation_check(cancellation)?;
                     let digest = digest_file(&mut source, cancellation)?;
                     #[cfg(test)]
-                    if let Some(hook) = self.rebuild_hook.lock().unwrap().as_ref() { hook()?; }
+                    {
+                        let hook = self.rebuild_hook.lock().unwrap().clone();
+                        if let Some(hook) = hook { hook()?; }
+                    }
                     let current = Self::snapshot(&record, authority)?;
                     if pgn::revision_string(&current) != generation { return Err(Error::StaleGame); }
                     self.require_active(record.id, cancellation)?;

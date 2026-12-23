@@ -1329,7 +1329,7 @@ mod tests {
             PgnRepository::default(),
         );
         let token = CancellationToken::new();
-        let (listing, _, _) = service.discover(&authority, &workspace, &token).unwrap();
+        let (listing, _) = service.discover(&authority, &workspace, &token).unwrap();
         let history_handle = listing
             .entries
             .iter()

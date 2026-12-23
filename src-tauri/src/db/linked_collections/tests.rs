@@ -4365,7 +4365,7 @@ mod native_tests {
             .close_and_invalidate(&cache)
             .unwrap();
         std::fs::remove_file(cache.path()).unwrap();
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::ResourceLimit("index refresh unavailable".into()))
         }));
         let retry = Arc::clone(&fixture.service)
@@ -5198,6 +5198,368 @@ mod native_tests {
         assert_eq!(annotators(), [Some("Nunn, John".to_owned())]);
     }
 
+    const REBUILD_DEADLINE: Duration = Duration::from_secs(10);
+
+    /// Holds every rebuild at its end until it is dropped.
+    struct HeldRebuilds {
+        gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
+        entered: tokio::sync::mpsc::UnboundedReceiver<()>,
+    }
+
+    impl HeldRebuilds {
+        fn hold(fixture: &Fixture) -> Self {
+            let (entered_tx, entered) = tokio::sync::mpsc::unbounded_channel();
+            let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+            let held = Arc::clone(&gate);
+            *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(move || {
+                let _ = entered_tx.send(());
+                let open = held.0.lock().unwrap();
+                drop(held.1.wait_while(open, |open| !*open).unwrap());
+                Ok(())
+            }));
+            Self { gate, entered }
+        }
+
+        async fn next(&mut self) {
+            tokio::time::timeout(REBUILD_DEADLINE, self.entered.recv())
+                .await
+                .expect("the rebuild starts")
+                .unwrap();
+        }
+    }
+
+    impl Drop for HeldRebuilds {
+        fn drop(&mut self) {
+            *self.gate.0.lock().unwrap() = true;
+            self.gate.1.notify_all();
+        }
+    }
+
+    /// A collection whose file was changed outside Studio, so its index is out of date.
+    fn changed_outside(fixture: &Fixture, name: &str) -> Record {
+        let file = fixture.create(
+            name,
+            &game(Some("123"), "e4 e5", "first"),
+            WorkspaceFileType::Game,
+        );
+        fixture.list();
+        std::fs::write(fixture.path(name), game(Some("456"), "d4 d5", "second")).unwrap();
+        record_of(fixture, &file)
+    }
+
+    fn record_of(fixture: &Fixture, file: &FileWorkspaceHandle) -> Record {
+        CollectionService::state(&mut fixture.service.lock(&CancellationToken::new()).unwrap())
+            .unwrap()
+            .records
+            .iter()
+            .find(|record| record.file == *file)
+            .unwrap()
+            .clone()
+    }
+
+    async fn short_work_runs(fixture: &Fixture, file: &FileWorkspaceHandle) {
+        let resolved = fixture
+            .state
+            .pgn_path_authority
+            .with_paths(&[Place::Stored(file.path_ref())], |authority| {
+                authority.resolve(file.path_ref(), PathOperation::ReadPgn, &[])
+            })
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(
+            REBUILD_DEADLINE,
+            pgn::file_revision_core(resolved, &CancellationToken::new()),
+        )
+        .await
+        .expect("the open board's file check waits for no rebuild")
+        .unwrap();
+    }
+
+    async fn reads_leave_the_gateway_to_short_work(fixture: Fixture, record: Record) {
+        let database = record.database.clone().unwrap();
+        let mut held = HeldRebuilds::hold(&fixture);
+        let read = || {
+            let service = Arc::clone(&fixture.service);
+            let authority = fixture.state.pgn_path_authority.clone();
+            let database = database.clone();
+            tokio::spawn(BLOCKING_GATEWAY.spawn_cancellable(
+                CancellationToken::new(),
+                move |token| {
+                    service.resolve_database(
+                        &authority,
+                        &database,
+                        PathOperation::DatabaseRead,
+                        token,
+                    )
+                },
+            ))
+        };
+        let mut reads = vec![read()];
+        held.next().await;
+        // The waiting reads alone would fill the gateway.
+        reads.extend((0..crate::infra::blocking::BLOCKING_GATEWAY_PERMITS).map(|_| read()));
+        tokio::task::yield_now().await;
+        short_work_runs(&fixture, &record.file).await;
+        assert!(reads.iter().all(|read| !read.is_finished()));
+
+        *held.gate.0.lock().unwrap() = true;
+        held.gate.1.notify_all();
+        for read in reads {
+            read.await.unwrap().unwrap();
+        }
+        assert!(
+            held.entered.try_recv().is_err(),
+            "the waiting reads use the one rebuilt index"
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_waiting_for_an_index_rebuild_leave_the_gateway_to_short_work() {
+        let fixture = Fixture::new();
+        let record = changed_outside(&fixture, "games");
+        reads_leave_the_gateway_to_short_work(fixture, record).await;
+    }
+
+    /// Before its first build the index is an empty file.
+    #[tokio::test]
+    async fn reads_waiting_for_the_first_index_build_leave_the_gateway_to_short_work() {
+        let fixture = Fixture::new();
+        let file = fixture.create(
+            "games",
+            &game(Some("123"), "e4 e5", "first"),
+            WorkspaceFileType::Game,
+        );
+        fixture
+            .service
+            .discover(
+                &fixture.state.pgn_path_authority,
+                &fixture.workspace,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        let record = record_of(&fixture, &file);
+        reads_leave_the_gateway_to_short_work(fixture, record).await;
+    }
+
+    /// Its permit bounds the rest of a whole-database job.
+    #[tokio::test]
+    async fn a_whole_database_job_keeps_its_permit_while_its_index_is_rebuilt() {
+        use crate::infra::blocking::DATABASE_SCAN_BLOCKING_GATEWAY;
+        let fixture = Fixture::new();
+        let record = changed_outside(&fixture, "games");
+        let mut held = HeldRebuilds::hold(&fixture);
+        let jobs: Vec<_> = (0..crate::infra::blocking::BLOCKING_GATEWAY_PERMITS)
+            .map(|_| {
+                let service = Arc::clone(&fixture.service);
+                let authority = fixture.state.pgn_path_authority.clone();
+                tokio::spawn(DATABASE_SCAN_BLOCKING_GATEWAY.spawn(move || {
+                    service.refresh(&authority, record.id, &CancellationToken::new())
+                }))
+            })
+            .collect();
+        held.next().await;
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(500),
+                DATABASE_SCAN_BLOCKING_GATEWAY.spawn(|| Ok(()))
+            )
+            .await
+            .is_err(),
+            "the jobs gave their permits back"
+        );
+        drop(held);
+        for job in jobs {
+            job.await.unwrap().unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn forced_rebuilds_that_wait_for_another_leave_the_gateway_to_short_work() {
+        let fixture = Fixture::new();
+        let record = changed_outside(&fixture, "games");
+        let app = fixture.app();
+        let mut held = HeldRebuilds::hold(&fixture);
+        let (service, authority) = (
+            Arc::clone(&fixture.service),
+            fixture.state.pgn_path_authority.clone(),
+        );
+        let running = tokio::task::spawn_blocking(move || {
+            service.refresh(&authority, record.id, &CancellationToken::new())
+        });
+        held.next().await;
+        let mut forced = Box::pin(futures_util::future::join_all(
+            (0..crate::infra::blocking::BLOCKING_GATEWAY_PERMITS).map(|_| {
+                rebuild_linked_collection(record.id.to_string(), true, app.state::<AppState>())
+            }),
+        ));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut forced)
+                .await
+                .is_err(),
+            "the forced rebuilds wait for the running one"
+        );
+        short_work_runs(&fixture, &record.file).await;
+        drop(held);
+        running.await.unwrap().unwrap();
+        for collection in forced.await {
+            assert!(matches!(
+                collection.unwrap().status,
+                CollectionStatus::Ready
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn index_rebuilds_are_bounded_and_a_waiting_one_can_be_cancelled() {
+        let fixture = Fixture::new();
+        let records: Vec<_> = (0..=INDEX_REBUILD_SLOTS)
+            .map(|index| changed_outside(&fixture, &format!("games {index}")))
+            .collect();
+        // Listing the later files rebuilt the earlier ones.
+        for index in 0..records.len() {
+            std::fs::write(
+                fixture.path(&format!("games {index}")),
+                game(Some("789"), "c4 c5", "third"),
+            )
+            .unwrap();
+        }
+        let mut held = HeldRebuilds::hold(&fixture);
+        let refresh = |record: &Record, token: CancellationToken| {
+            let (service, authority, id) = (
+                Arc::clone(&fixture.service),
+                fixture.state.pgn_path_authority.clone(),
+                record.id,
+            );
+            tokio::task::spawn_blocking(move || service.refresh(&authority, id, &token))
+        };
+        let (last, first) = records.split_last().unwrap();
+        let running: Vec<_> = first
+            .iter()
+            .map(|record| refresh(record, CancellationToken::new()))
+            .collect();
+        for _ in first {
+            held.next().await;
+        }
+        let token = CancellationToken::new();
+        let waiting = refresh(last, token.clone());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(500), held.entered.recv())
+                .await
+                .is_err(),
+            "a rebuild without a slot waits"
+        );
+        token.cancel();
+        assert!(matches!(
+            tokio::time::timeout(REBUILD_DEADLINE, waiting)
+                .await
+                .unwrap()
+                .unwrap(),
+            Err(Error::Cancellation)
+        ));
+        drop(held);
+        for rebuild in running {
+            rebuild.await.unwrap().unwrap();
+        }
+        refresh(last, CancellationToken::new())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn preparing_an_account_collection_rebuilds_no_other_index() {
+        let fixture = Fixture::new();
+        let record = changed_outside(&fixture, "games");
+        let target = fixture.service.target(&record).unwrap();
+        let token = CancellationToken::new();
+        let before = fixture.service.index_metadata(&target, &token).unwrap();
+        assert!(before.is_some());
+        let app = fixture.app();
+        let prepared = prepare_account_collection(
+            fixture.workspace.clone(),
+            AccountIdentity {
+                provider: "lichess".into(),
+                account: "Player".into(),
+            },
+            None,
+            app.state::<AppState>(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(matches!(
+            prepared.collection.unwrap().status,
+            CollectionStatus::Ready
+        ));
+        assert_eq!(
+            fixture.service.index_metadata(&target, &token).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn a_current_index_is_read_without_its_write_lock() {
+        let fixture = Fixture::new();
+        fixture.create(
+            "games",
+            &game(Some("123"), "e4 e5", "first"),
+            WorkspaceFileType::Game,
+        );
+        let collection = fixture.list().pop().unwrap();
+        let id = Uuid::parse_str(&collection.id).unwrap();
+        let token = CancellationToken::new();
+        let target = fixture
+            .service
+            .target(&fixture.service.record(id, &token).unwrap())
+            .unwrap();
+        let (generation, _) = fixture
+            .service
+            .repository
+            .with_write_lock_cancellable(&target, &token, || {
+                std::thread::scope(|scope| {
+                    let (answer, answered) = std::sync::mpsc::channel();
+                    let reader = CancellationToken::new();
+                    let cancel = reader.clone();
+                    let (service, authority) =
+                        (&fixture.service, &fixture.state.pgn_path_authority);
+                    scope.spawn(move || {
+                        let _ = answer.send(service.refresh(authority, id, &reader));
+                    });
+                    let result = answered.recv_timeout(Duration::from_secs(10));
+                    cancel.cancel();
+                    result.expect("a current index waits for no lock")
+                })
+            })
+            .unwrap();
+        assert_eq!(generation, collection.generation);
+    }
+
+    #[tokio::test]
+    async fn listing_the_library_rebuilds_no_index() {
+        let fixture = Fixture::new();
+        changed_outside(&fixture, "games");
+        let rebuilds = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&rebuilds);
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }));
+        crate::file_workspace::list_file_workspace_core(
+            &fixture.workspace,
+            &fixture.state.pgn_path_authority,
+            &fixture.state.pgn_repository,
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(rebuilds.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(matches!(
+            fixture.list().pop().unwrap().status,
+            CollectionStatus::Ready
+        ));
+        assert_eq!(rebuilds.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn rebuild_revalidation_rollback_cancellation_and_recovery() {
         let fixture = Fixture::new();
@@ -5241,7 +5603,7 @@ mod native_tests {
                 .unwrap(),
         );
         std::fs::write(fixture.path("games"), game(Some("456"), "d4 d5", "second")).unwrap();
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::ResourceLimit(
                 "simulated index storage refusal".into(),
             ))
@@ -5280,7 +5642,7 @@ mod native_tests {
         drop(db);
         let token = CancellationToken::new();
         let cancel = token.clone();
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(move || {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(move || {
             cancel.cancel();
             Ok(())
         }));
@@ -5291,7 +5653,7 @@ mod native_tests {
             Err(Error::Cancellation)
         ));
         let path = fixture.path("games");
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(move || {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(move || {
             std::fs::write(&path, game(Some("789"), "c4 c5", "racing"))?;
             Ok(())
         }));
@@ -9247,7 +9609,7 @@ mod native_tests {
             format!("{first}{}", game(Some("456"), "d4 d5", "second")),
         )
         .unwrap();
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::Shared(Arc::new(Error::from(
                 diesel::result::Error::DatabaseError(
                     diesel::result::DatabaseErrorKind::Unknown,
@@ -9289,7 +9651,7 @@ mod native_tests {
         );
         let changed = game(Some("456"), "d4 d5", "external");
         std::fs::write(fixture.path("source"), &changed).unwrap();
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::Conflict("index storage refused".into()))
         }));
         let metadata = fixture
@@ -9815,7 +10177,7 @@ mod native_tests {
             &game(None, "d4 d5", "new occurrence"),
             WorkspaceFileType::Other,
         );
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::ResourceLimit(
                 "index storage unavailable after publication".into(),
             ))
@@ -9995,7 +10357,7 @@ mod native_tests {
             &game(None, "d4 d5", "new"),
             WorkspaceFileType::Other,
         );
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::ResourceLimit("index completion refused".into()))
         }));
         let outcome = Arc::clone(&fixture.service)
@@ -10296,7 +10658,7 @@ mod native_tests {
         std::fs::write(fixture.path("games"), "1. c4 *\n\n1. d5 *\n").unwrap();
         let token = CancellationToken::new();
         let cancel = token.clone();
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(move || {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(move || {
             cancel.cancel();
             Ok(())
         }));
@@ -10735,7 +11097,7 @@ mod native_tests {
         let (fixture, id) = account_fixture(&stored);
         let month = format!("{stored}{}", game(Some("101"), "d4 d5", "new"));
         let input = received_provider_batch(&fixture, "1.pgn", &month, "chesscom", None, None);
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::ResourceLimit("index storage".into()))
         }));
         let outcome = append_fixture_batch(&fixture, id, input.clone())
@@ -10762,7 +11124,7 @@ mod native_tests {
         let (fixture, id) = account_fixture(&stored);
         let month = format!("{stored}{}", game(Some("101"), "d4 d5", "new"));
         let input = received_provider_batch(&fixture, "1.pgn", &month, "chesscom", None, None);
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::ResourceLimit("index storage".into()))
         }));
         let outcome = append_fixture_batch(&fixture, id, input.clone())
@@ -11143,7 +11505,7 @@ mod native_tests {
             fixture.create("source", &stored, WorkspaceFileType::Game);
             let id = Uuid::parse_str(&fixture.list().pop().unwrap().id).unwrap();
             let input = fixture.create("incoming", &added, WorkspaceFileType::Other);
-            *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+            *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
                 Err(Error::ResourceLimit("index storage".into()))
             }));
             let outcome = append_fixture_batch(&fixture, id, input).await.unwrap();
@@ -11174,8 +11536,12 @@ mod native_tests {
         use tauri::Manager;
         let stored = game(Some("100"), "e4 e5", "stored");
         let (mut fixture, id) = account_fixture(&stored);
-        replace_library(&mut fixture, &stored, false);
         let token = CancellationToken::new();
+        let other = changed_outside(&fixture, "games");
+        let other = fixture.service.target(&other).unwrap();
+        let other_index = fixture.service.index_metadata(&other, &token).unwrap();
+        assert!(other_index.is_some());
+        replace_library(&mut fixture, &stored, false);
         let authority = fixture.state.pgn_path_authority.clone();
         crate::file_workspace::collect_tree_entries(&authority, &fixture.workspace, &token)
             .unwrap();
@@ -11204,6 +11570,11 @@ mod native_tests {
         let collection = prepared.collection.unwrap();
         assert_eq!(collection.id, id.to_string());
         assert_eq!(collection.status, CollectionStatus::Ready);
+        assert_eq!(
+            fixture.service.index_metadata(&other, &token).unwrap(),
+            other_index,
+            "the index of another collection was rebuilt"
+        );
     }
 
     #[tokio::test]
@@ -11744,7 +12115,7 @@ mod native_tests {
             WorkspaceFileType::Game,
         );
         let collection = fixture.list().pop().unwrap();
-        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Arc::new(|| {
             Err(Error::Conflict("injected rebuild failure".into()))
         }));
         let result = reorder(&fixture, &collection, SortDirection::Asc).await;

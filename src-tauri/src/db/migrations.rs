@@ -201,8 +201,14 @@ pub(super) fn check_current_database(conn: &mut SqliteConnection) -> Result<(), 
     Ok(())
 }
 
+const UNINITIALIZED_DATABASE: &str = "Database has not been initialized yet";
+
 pub(super) fn uninitialized_database_error() -> Error {
-    Error::InvalidInput("Database has not been initialized yet".into())
+    Error::InvalidInput(UNINITIALIZED_DATABASE.into())
+}
+
+pub(super) fn is_uninitialized_database(error: &Error) -> bool {
+    matches!(error, Error::InvalidInput(message) if message == UNINITIALIZED_DATABASE)
 }
 
 /// Verifies an existing database before it is handed to an ordinary command.

@@ -1172,8 +1172,8 @@ impl DatabaseRepository {
                 drop(admission);
                 let needs_upgrade = match migrations::needs_upgrade(&mut connection) {
                     Ok(needs_upgrade) => needs_upgrade,
-                    Err(Error::InvalidInput(message))
-                        if message != "Database has not been initialized yet" =>
+                    Err(error @ Error::InvalidInput(_))
+                        if !migrations::is_uninitialized_database(&error) =>
                     {
                         true
                     }
@@ -1407,11 +1407,7 @@ impl DatabaseRepository {
         }
         // An empty SQLite header is also an import destination, not an existing schema.
         match self.ensure_schema_current(target, Some(cancellation)) {
-            Err(Error::InvalidInput(message))
-                if message == "Database has not been initialized yet" =>
-            {
-                Ok(())
-            }
+            Err(error) if migrations::is_uninitialized_database(&error) => Ok(()),
             result => result,
         }
     }

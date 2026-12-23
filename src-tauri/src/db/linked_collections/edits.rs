@@ -317,6 +317,8 @@ pub(crate) async fn rebuild_linked_collection(
                     let record = service.record(id, token)?;
                     let target = service.target(&record)?;
                     if force {
+                        // A running rebuild holds this lock, and `describe` starts the next one.
+                        crate::infra::blocking::give_back_short_work_permit();
                         service
                             .repository
                             .with_write_lock_cancellable(&target, token, || {

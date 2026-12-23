@@ -47,7 +47,9 @@ Incident history: `docs/context/RULE-HISTORY.md` → Async and resource invarian
   again. Acquiring several permits in sequence from an async body is fine; acquiring one inside
   another is the deadlock. Work that goes through a whole database or may build its search index runs on
   `DATABASE_SCAN_BLOCKING_GATEWAY` under the same rule, so short reads with a deadline never wait
-  behind it.
+  behind it. A rebuild of a collection index can start inside any read of it, so it gives the
+  caller's short-work permit back first (`give_back_short_work_permit`), never takes another one, and is bounded by its
+  own slots (`RebuildSlots`).
 
 ## DO NOT
 

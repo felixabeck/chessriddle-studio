@@ -15,7 +15,7 @@ pub(crate) const BLOCKING_GATEWAY_PERMITS: usize = 4;
 /// its own thread's capacity.
 #[cfg(not(test))]
 pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
-    Lazy::new(|| BlockingGateway::new(BLOCKING_GATEWAY_PERMITS));
+    Lazy::new(|| BlockingGateway::new(BLOCKING_GATEWAY_PERMITS).for_short_work());
 
 /// In the shipped app the gateway is one process-wide semaphore of `BLOCKING_GATEWAY_PERMITS`
 /// (4) permits, so four nested acquisitions hang the process with no error. Test builds admit
@@ -23,7 +23,7 @@ pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
 /// its own thread's capacity.
 #[cfg(test)]
 pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
-    Lazy::new(|| BlockingGateway::per_thread(&THREAD_GATEWAY));
+    Lazy::new(|| BlockingGateway::per_thread(&THREAD_GATEWAY).for_short_work());
 
 /// Work that goes through a whole database or may build its search index, which takes over a
 /// minute on a large one: position searches, the reference database preload, the content scan,
@@ -52,6 +52,13 @@ pub static DATABASE_SCAN_BLOCKING_GATEWAY: Lazy<BlockingGateway> =
 /// `BlockingGateway::new(n)` gateways always use one explicit semaphore of n permits.
 pub struct BlockingGateway {
     semaphore: GatewaySemaphore,
+    short_work: bool,
+}
+
+/// A permit, and whether it admits short work that others wait for.
+struct RunningPermit {
+    _permit: OwnedSemaphorePermit,
+    short_work: bool,
 }
 
 enum GatewaySemaphore {
@@ -866,7 +873,7 @@ fn map_join<R>(
 
 std::thread_local! {
     /// The permit of the gateway work this thread runs.
-    static RUNNING_PERMIT: std::cell::RefCell<Option<OwnedSemaphorePermit>> =
+    static RUNNING_PERMIT: std::cell::RefCell<Option<RunningPermit>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -874,7 +881,7 @@ std::thread_local! {
 struct PermitGuard;
 
 impl PermitGuard {
-    fn hold(permit: OwnedSemaphorePermit) -> Self {
+    fn hold(permit: RunningPermit) -> Self {
         RUNNING_PERMIT.with(|slot| *slot.borrow_mut() = Some(permit));
         Self
     }
@@ -893,7 +900,13 @@ pub(crate) fn give_back_permit() {
     drop(RUNNING_PERMIT.with(|slot| slot.borrow_mut().take()));
 }
 
-async fn dispatch<F, R>(permit: OwnedSemaphorePermit, f: F) -> Result<R, Error>
+/// [`give_back_permit`] for short work that turns out long, such as a read that has to rebuild a
+/// collection index. A whole-database job keeps its permit, which bounds the rest of its work.
+pub(crate) fn give_back_short_work_permit() {
+    drop(RUNNING_PERMIT.with(|slot| slot.borrow_mut().take_if(|permit| permit.short_work)));
+}
+
+async fn dispatch<F, R>(permit: RunningPermit, f: F) -> Result<R, Error>
 where
     F: FnOnce() -> Result<R, Error> + Send + 'static,
     R: Send + 'static,
@@ -915,6 +928,7 @@ impl BlockingGateway {
     pub fn new(max_concurrent: usize) -> Self {
         Self {
             semaphore: GatewaySemaphore::Explicit(Arc::new(Semaphore::new(max_concurrent))),
+            short_work: false,
         }
     }
 
@@ -922,6 +936,21 @@ impl BlockingGateway {
     fn per_thread(permits: &'static std::thread::LocalKey<Arc<Semaphore>>) -> Self {
         Self {
             semaphore: GatewaySemaphore::PerThread(permits),
+            short_work: false,
+        }
+    }
+
+    fn for_short_work(self) -> Self {
+        Self {
+            short_work: true,
+            ..self
+        }
+    }
+
+    fn running(&self, permit: OwnedSemaphorePermit) -> RunningPermit {
+        RunningPermit {
+            _permit: permit,
+            short_work: self.short_work,
         }
     }
 
@@ -951,7 +980,7 @@ impl BlockingGateway {
             .acquire_owned()
             .await
             .map_err(|_| Error::Cancellation)?;
-        dispatch(permit, f).await
+        dispatch(self.running(permit), f).await
     }
 
     /// Derives an operation-local child token and cancels it when the awaiting future is dropped.
@@ -976,7 +1005,7 @@ impl BlockingGateway {
             }
         };
         let cancellation_at_worker = worker_cancellation.clone();
-        let result = dispatch(permit, move || {
+        let result = dispatch(self.running(permit), move || {
             if cancellation_at_worker.is_cancelled() {
                 return Err(Error::Cancellation);
             }
@@ -1632,6 +1661,26 @@ pub(crate) mod tests {
             fired.load(Ordering::SeqCst),
             "injector installed on the test thread must fire inside spawn_cancellable"
         );
+    }
+
+    #[tokio::test]
+    async fn only_short_work_gives_its_permit_back_when_it_turns_out_long() {
+        for (gateway, free) in [
+            (BlockingGateway::new(1).for_short_work(), 1),
+            (BlockingGateway::new(1), 0),
+        ] {
+            let gateway = Arc::new(gateway);
+            let inside = Arc::clone(&gateway);
+            let permits = gateway
+                .spawn(move || {
+                    give_back_short_work_permit();
+                    Ok(inside.semaphore().available_permits())
+                })
+                .await
+                .unwrap();
+            assert_eq!(permits, free);
+            assert_eq!(gateway.semaphore().available_permits(), 1);
+        }
     }
 
     /// The injector and semaphore tests above all pass if `f` were simply called inline after

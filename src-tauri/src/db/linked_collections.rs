@@ -741,7 +741,31 @@ pub(crate) struct CollectionDescriptor {
 }
 
 #[cfg(test)]
-type RebuildHook = Box<dyn Fn() -> Result<(), Error> + Send>;
+type RebuildHook = Arc<dyn Fn() -> Result<(), Error> + Send + Sync>;
+
+/// How many collection indexes are rebuilt at once. A rebuild for short work runs without a
+/// gateway permit, so this is its only bound.
+const INDEX_REBUILD_SLOTS: usize = 4;
+
+/// The slots of the running rebuilds, each one a lock.
+#[derive(Default)]
+struct RebuildSlots([parking_lot::Mutex<()>; INDEX_REBUILD_SLOTS]);
+
+impl RebuildSlots {
+    fn take(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<parking_lot::MutexGuard<'_, ()>, Error> {
+        const POLL: std::time::Duration = std::time::Duration::from_millis(25);
+        loop {
+            cancellation_check(cancellation)?;
+            if let Some(slot) = self.0.iter().find_map(|slot| slot.try_lock()) {
+                return Ok(slot);
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+}
 
 /// The registry is small and bounded. PGN bodies and membership projections stay on disk.
 /// The registry lock serializes publication. Database write owners deduplicate rebuilds.
@@ -756,6 +780,7 @@ pub(crate) struct CollectionService {
     migration_locks:
         crate::infra::keyed_locks::KeyedLocks<authority::PathRef, parking_lot::Mutex<()>>,
     maintenance_done: Mutex<bool>,
+    rebuild_slots: RebuildSlots,
     #[cfg(test)]
     rebuild_hook: Mutex<Option<RebuildHook>>,
     #[cfg(test)]
@@ -1223,6 +1248,7 @@ impl CollectionService {
             batch_locks: Default::default(),
             migration_locks: Default::default(),
             maintenance_done: Mutex::new(false),
+            rebuild_slots: RebuildSlots::default(),
             #[cfg(test)]
             rebuild_hook: Mutex::new(None),
             #[cfg(test)]
@@ -1472,23 +1498,27 @@ impl CollectionService {
         workspace: &FileWorkspaceHandle,
         cancellation: &CancellationToken,
     ) -> Result<Vec<CollectionDescriptor>, Error> {
-        self.discover(authority, workspace, cancellation)
-            .map(|(_, _, collections)| collections)
+        self.discover(authority, workspace, cancellation)?;
+        let records = Self::state(&mut *self.lock(cancellation)?)?
+            .records
+            .iter()
+            .filter(|record| record.workspace == *workspace)
+            .cloned()
+            .collect::<Vec<_>>();
+        records
+            .iter()
+            .map(|record| self.describe(authority, record, cancellation))
+            .collect()
     }
 
+    /// The workspace's files and the PGN files without a known game count, with the collection
+    /// records brought up to date. It builds no index: a listing does not wait for one.
     pub(crate) fn discover(
         &self,
         authority: &SharedPathAuthority,
         workspace: &FileWorkspaceHandle,
         cancellation: &CancellationToken,
-    ) -> Result<
-        (
-            WorkspaceListing,
-            Vec<FileWorkspaceHandle>,
-            Vec<CollectionDescriptor>,
-        ),
-        Error,
-    > {
+    ) -> Result<(WorkspaceListing, Vec<FileWorkspaceHandle>), Error> {
         self.maintain(cancellation)?;
         self.wait_for_records(authority, workspace, cancellation)?;
         let workspace_guard = crate::infra::cancellable_lock::lock_std_cancellable(
@@ -1499,21 +1529,11 @@ impl CollectionService {
         let (mut listing, missing) =
             crate::file_workspace::collect_tree_entries(authority, workspace, cancellation)?;
         self.reconcile_owned(authority, workspace, &mut listing, cancellation)?;
-        // Migration takes its database owner before workspace publication. Index refresh must
-        // therefore run after releasing workspace ownership, as well as the registry owner.
+        // Migration takes its database owner before workspace publication. Removing a trashed
+        // collection takes both as well, so it runs after releasing workspace ownership.
         drop(workspace_guard);
         self.remove_trashed_records(authority, workspace, cancellation)?;
-        let records = Self::state(&mut *self.lock(cancellation)?)?
-            .records
-            .iter()
-            .filter(|record| record.workspace == *workspace)
-            .cloned()
-            .collect::<Vec<_>>();
-        let collections = records
-            .iter()
-            .map(|record| self.describe(authority, record, cancellation))
-            .collect::<Result<_, _>>()?;
-        Ok((listing, missing, collections))
+        Ok((listing, missing))
     }
 
     /// Asks for the files and folders of every record before a lock that all databases need is
@@ -1854,14 +1874,7 @@ impl CollectionService {
             let current = self.current_record(authority, record.id, cancellation)?;
             descriptor.file = current.file.clone();
             descriptor.generation = pgn::revision_string(&Self::snapshot(&current, authority)?);
-            let mut db = self
-                .repository
-                .initialization_connection(&self.target(&current)?, Some(cancellation))?;
-            let metadata = if has_info_table(&mut db)? {
-                linked_metadata(&mut db)?
-            } else {
-                None
-            };
+            let metadata = self.index_metadata(&self.target(&current)?, cancellation)?;
             if let Some((generation, omitted)) = metadata {
                 descriptor.omitted = omitted;
                 if generation == descriptor.generation {

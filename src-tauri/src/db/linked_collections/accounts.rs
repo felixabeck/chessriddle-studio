@@ -135,7 +135,7 @@ pub(crate) async fn prepare_account_collection(
                         record.workspace != workspace
                             && !workspace_resolves(&authority, &record.workspace)
                     }) {
-                        service.reconcile(&authority, &workspace, token)?;
+                        service.discover(&authority, &workspace, token)?;
                         (existing, recovering) = find_existing()?;
                     }
                     let existing = existing.filter(|_| !recovering);
@@ -275,15 +275,22 @@ pub(crate) async fn prepare_account_collection(
                             }
                         }
                     };
-                    let collection = service
-                        .reconcile(&authority, &creation.workspace, token)?
-                        .into_iter()
-                        .find(|record| record.id == creation.id.to_string() && record.file == file)
+                    service.discover(&authority, &creation.workspace, token)?;
+                    let record = CollectionService::state(&mut *service.lock(token)?)?
+                        .records
+                        .iter()
+                        .find(|record| {
+                            record.id == creation.id
+                                && record.file == file
+                                && record.workspace == creation.workspace
+                        })
+                        .cloned()
                         .ok_or_else(|| {
                             Error::Conflict(
                                 "account creation source could not be reconciled".into(),
                             )
                         })?;
+                    let collection = service.describe(&authority, &record, token)?;
                     let pending_batch = service.pending_source(&authority, creation.id, token)?;
                     Ok(Some(AccountCollectionPreparation {
                         collection: Some(collection),

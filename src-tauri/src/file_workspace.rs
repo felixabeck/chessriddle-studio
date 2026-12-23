@@ -2202,9 +2202,7 @@ pub(crate) async fn list_file_workspace_core(
         let (mut listing, missing) = BLOCKING_GATEWAY
             .spawn_cancellable(cancellation.clone(), move |token| {
                 if let Some(collections) = pgn_path_authority.collections()? {
-                    let (listing, missing, _) =
-                        collections.discover(&pgn_path_authority, &workspace_for_tree, token)?;
-                    Ok((listing, missing))
+                    collections.discover(&pgn_path_authority, &workspace_for_tree, token)
                 } else {
                     collect_tree_entries(&pgn_path_authority, &workspace_for_tree, token)
                 }
