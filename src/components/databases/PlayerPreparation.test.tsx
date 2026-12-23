@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, FileWorkspaceHandle, Player, PositionStats } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
+import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { INITIAL_FEN } from "chessops/fen";
 import {
   closingTabsAtom,
@@ -44,6 +45,7 @@ const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({
   refreshRepertoireIndex: vi.fn(),
+  collectionForDatabase: vi.fn(),
   readRepertoireIndex: vi.fn(),
   fetchBatchStatistics: vi.fn(),
   useOnlineGames: vi.fn(),
@@ -53,6 +55,15 @@ const mocks = vi.hoisted(() => ({
   writeGamesOrientation: vi.fn(async (): Promise<void> => undefined),
 }));
 
+vi.mock("@/platform/tauri", async (importOriginal) => {
+  const { tauri } = await importOriginal<typeof import("@/platform/tauri")>();
+  const answers = { collectionForDatabase: mocks.collectionForDatabase };
+  return {
+    tauri: new Proxy(tauri, {
+      get: (target, name) => Reflect.get(name in answers ? answers : target, name),
+    }),
+  };
+});
 vi.mock("@/utils/fileGameWrite", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/fileGameWrite")>()),
   writeGamesOrientation: mocks.writeGamesOrientation,
@@ -131,10 +142,13 @@ const repFile: FileMetadata = {
 };
 
 const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -";
+const AFTER_D4 = "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -";
+const AFTER_D4_D5 = "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq -";
 const AFTER_E4_C5 = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -";
 
 function makeSnapshot(overrides?: Partial<RepertoireSnapshot>): RepertoireSnapshot {
   return {
+    signature: "read-1",
     files: [
       {
         workspaceKey: fileWorkspaceKey(repFile.handle),
@@ -264,6 +278,7 @@ describe("PlayerPreparation", () => {
     store.set(tabsAtom, []);
     store.set(activeTabAtom, null);
     mocks.useOnlineGames.mockReturnValue(undefined);
+    mocks.collectionForDatabase.mockResolvedValue(null);
     mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
     mocks.readRepertoireIndex.mockReturnValue(makeSnapshot());
     mocks.fetchBatchStatistics.mockResolvedValue(makeStatsMap());
@@ -1383,6 +1398,188 @@ describe("PlayerPreparation", () => {
     expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(callsBeforeRemount);
     expect(periodInput().value).toBe("Databases.OpeningTree.FiveYears");
     expect(container.querySelector("[data-preparation-lines]")).not.toBeNull();
+  });
+
+  describe("back on the tab after an edit", () => {
+    const GAPS = "[data-preparation-gap-row]";
+    const gaps = () => container.querySelectorAll(GAPS).length;
+    const remount = async () => {
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await renderTab();
+    };
+    /** The repertoire with an answer to 1. d4, the gap of `makeStatsMap`. */
+    const answered = (signature: string | null = "read-2") => {
+      const [file] = makeSnapshot().files;
+      const [chapter] = file.chapters;
+      const [start] = chapter.nodes;
+      const nodes = [
+        ...chapter.nodes,
+        { ...start, boardState: AFTER_D4, parent: 0, san: "d4", path: [1], halfMoves: 1 },
+        {
+          ...start,
+          boardState: AFTER_D4_D5,
+          parent: 3,
+          san: "d5",
+          path: [1, 0],
+          halfMoves: 2,
+          hasContinuation: false,
+        },
+      ];
+      return makeSnapshot({
+        signature,
+        files: [{ ...file, chapters: [{ ...chapter, nodes }] }],
+      });
+    };
+    const firstRun = async () => {
+      await renderTab();
+      await vi.waitFor(() => expect(gaps()).toBe(2));
+      return store.get(opponentPreparationAtom)!;
+    };
+    test("an answered gap is gone; the old result shows until then and keeps its id", async () => {
+      const before = await firstRun();
+      const search = deferred<Map<string, PositionStats[]>>();
+      mocks.fetchBatchStatistics.mockReturnValue(search.promise);
+      mocks.readRepertoireIndex.mockReturnValue(answered());
+
+      await remount();
+      await vi.waitFor(() => expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(2));
+      expect(gaps()).toBe(2);
+      expect(container.querySelector("[data-preparation-loading]")).toBeNull();
+
+      await act(async () => search.resolve(makeStatsMap()));
+      await vi.waitFor(() => expect(gaps()).toBe(1));
+      const after = store.get(opponentPreparationAtom)!;
+      expect(after.id).toBe(before.id);
+      expect(after.files).not.toBe(before.files);
+
+      // The new result is kept like the first one.
+      await remount();
+      expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(2);
+    });
+
+    test("games written to the database are searched, also while the tab is open", async () => {
+      await firstRun();
+      const more = makeStatsMap();
+      more.set(INITIAL_BOARD_STATE, [statRow("e4", 10), statRow("d4", 14), statRow("c4", 3)]);
+      mocks.fetchBatchStatistics.mockResolvedValue(more);
+      await act(async () => root.unmount());
+      recordDatabaseWrite([cardDb]);
+      root = createRoot(container);
+      await renderTab();
+      await vi.waitFor(() => expect(gaps()).toBe(3));
+
+      mocks.fetchBatchStatistics.mockResolvedValue(makeStatsMap());
+      await act(async () => recordDatabaseWrite([cardDb]));
+      await vi.waitFor(() => expect(gaps()).toBe(2));
+      expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(3);
+    });
+
+    test("a partial file with a paused chapter and no change is not searched again", async () => {
+      const [file] = makeSnapshot().files;
+      const [chapter] = file.chapters;
+      mocks.readRepertoireIndex.mockImplementation(() =>
+        makeSnapshot({
+          partial: true,
+          partialReason: "read-failed",
+          files: [
+            {
+              ...file,
+              partial: true,
+              chapters: [chapter, { ...chapter, chapter: 1, trainingPaused: true }],
+            },
+          ],
+        }),
+      );
+      const before = await firstRun();
+      mocks.refreshRepertoireIndex.mockClear();
+      await remount();
+      expect(mocks.refreshRepertoireIndex).toHaveBeenCalledTimes(1);
+      expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
+      expect(store.get(opponentPreparationAtom)?.files).toBe(before.files);
+    });
+
+    test("an unknown revision is searched again; an index that is not settled is not", async () => {
+      await firstRun();
+      mocks.readRepertoireIndex.mockReturnValue(null);
+      await remount();
+      expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
+      expect(gaps()).toBe(2);
+
+      mocks.readRepertoireIndex.mockReturnValue(answered(null));
+      await remount();
+      await vi.waitFor(() => expect(gaps()).toBe(1));
+      expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(2);
+
+      // Still unknown: nothing tells that the files stayed the same.
+      await remount();
+      await vi.waitFor(() => expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(3));
+    });
+
+    test("a changed linked collection and online games are searched; one that cannot be asked is not", async () => {
+      const online: OnlineGames = {
+        file: onlineDb,
+        accounts: [{ provider: "lichess", username: "DrNykterstein" }],
+        lookup: { kind: "found", player: 99 },
+      };
+      const back = async () => {
+        await act(async () => root.unmount());
+        root = createRoot(container);
+        await renderTab(online);
+      };
+      const collection = (generation: string) => ({ status: "ready", generation });
+      // Each search asks the card's database and the online one.
+      const searches = () => mocks.fetchBatchStatistics.mock.calls.length / 2;
+      mocks.collectionForDatabase.mockImplementation(async (db: DatabaseHandle) =>
+        db.id.id === cardDb.id.id ? collection("g1") : null,
+      );
+      await renderTab(online);
+      await vi.waitFor(() => expect(gaps()).toBe(2));
+      expect(searches()).toBe(1);
+
+      mocks.collectionForDatabase.mockRejectedValue(new Error("busy"));
+      mocks.refreshRepertoireIndex.mockClear();
+      await back();
+      await vi.waitFor(() => expect(mocks.refreshRepertoireIndex).toHaveBeenCalled());
+      expect(searches()).toBe(1);
+
+      mocks.collectionForDatabase.mockImplementation(async (db: DatabaseHandle) =>
+        db.id.id === cardDb.id.id ? collection("g2") : null,
+      );
+      await back();
+      await vi.waitFor(() => expect(searches()).toBe(2));
+
+      await act(async () => root.unmount());
+      recordDatabaseWrite([onlineDb]);
+      root = createRoot(container);
+      await renderTab(online);
+      await vi.waitFor(() => expect(searches()).toBe(3));
+    });
+
+    test("a failed new search leaves a newer result of a quick start", async () => {
+      const before = await firstRun();
+      const search = deferred<Map<string, PositionStats[]>>();
+      mocks.fetchBatchStatistics.mockReturnValue(search.promise);
+      mocks.readRepertoireIndex.mockReturnValue(answered());
+      await remount();
+      await vi.waitFor(() => expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(2));
+      const newer = { ...before, id: "newer", files: [...before.files] };
+      await act(async () => store.set(opponentPreparationAtom, newer));
+      await act(async () => search.reject(new Error("disk")));
+      expect(store.get(opponentPreparationAtom)).toMatchObject({ id: "newer" });
+      expect(gaps()).toBe(2);
+    });
+
+    test("a failed new search says so instead of leaving the outdated result", async () => {
+      await firstRun();
+      mocks.readRepertoireIndex.mockReturnValue(answered());
+      mocks.fetchBatchStatistics.mockRejectedValue(new Error("disk"));
+      await remount();
+      await vi.waitFor(() =>
+        expect(container.querySelector("[data-preparation-search-error]")).not.toBeNull(),
+      );
+      expect(gaps()).toBe(0);
+    });
   });
 
   test("filter carries 3-year startDate by default, includeUnknownResults true, and updates with period selector", async () => {

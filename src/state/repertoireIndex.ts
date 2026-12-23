@@ -141,6 +141,11 @@ export type RepertoireSnapshot = {
     files: readonly IndexedRepertoireFile[];
     partial: boolean;
     partialReason: RepertoirePartialReason | null;
+    /**
+     * Names what the files held when they were read, paused chapters included: two snapshots with
+     * the same signature hold the same chapters. `null` when a file's revision could not be told.
+     */
+    signature: string | null;
 };
 
 type Occurrence = { game: number; path: number[] };
@@ -473,9 +478,21 @@ export function refreshRepertoireIndex(
     return target.refreshing;
 }
 
+/** `RepertoireSnapshot.signature` of the indexed files, in listing order. */
+function signatureOf(files: ReadonlyMap<string, IndexedFile>): string | null {
+    const parts: unknown[] = [];
+    for (const [key, file] of files) {
+        if (file.revision === null) return null;
+        // A game that could not be read before may be readable under the same revision.
+        parts.push([key, file.name, file.revision, file.partial, file.chapters.length]);
+    }
+    return JSON.stringify(parts);
+}
+
 /**
  * Settled snapshot of the indexed repertoire files for `workspace`: each file's `FileMetadata`
- * and workspace key, its indexed chapters and nodes, whether the index is partial, and why.
+ * and workspace key, its indexed chapters and nodes, whether the index is partial and why, and the
+ * signature of what was read.
  * Returns `null` when no workspace is given, another workspace is indexed, or a refresh is still
  * running.
  */
@@ -500,6 +517,7 @@ export function readRepertoireIndex(
         files,
         partial: index.partial,
         partialReason: index.partialReason,
+        signature: signatureOf(index.files),
     };
 }
 

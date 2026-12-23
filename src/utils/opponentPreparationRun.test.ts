@@ -33,6 +33,7 @@ const online = {
 };
 
 const snapshot: RepertoireSnapshot = {
+    signature: "read-1",
     files: [
         {
             workspaceKey: "file-1",

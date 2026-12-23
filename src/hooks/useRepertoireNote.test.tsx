@@ -76,6 +76,7 @@ function makeSnapshot(
   partialReason: RepertoirePartialReason | null = null,
 ): RepertoireSnapshot {
   return {
+    signature: "read-1",
     partial,
     partialReason,
     files: [

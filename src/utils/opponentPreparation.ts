@@ -626,6 +626,8 @@ export type PreparationRunResult =
           period: OpponentPeriod;
           files: readonly IndexedRepertoireFile[];
           partial: boolean;
+          /** `RepertoireSnapshot.signature` of the files read. */
+          repertoireSignature: string | null;
           otbStats: Map<string, PositionStats[]>;
           onlineStats: Map<string, PositionStats[]> | null;
           /** His games of each source; `online` is `null` with the online statistics. */
@@ -662,19 +664,26 @@ export function opponentShortName(name: string | null | undefined): string {
 export function storedPreparation({
     result,
     identity,
+    databases,
     opponentName,
     settings,
+    id = crypto.randomUUID(),
 }: {
     result: Extract<PreparationRunResult, { kind: "ready" }>;
     identity: PreparationIdentity;
+    /** `preparationDatabasesKey` as it was before the search. */
+    databases: string | null;
     opponentName: string;
     /** The settings the search was asked with. */
     settings: PreparationSettings;
+    /** The id of the preparation this one replaces after its inputs changed. */
+    id?: string;
 }): StoredOpponentPreparation {
     const { period: requestedPeriod, ...model } = settings;
     return {
-        id: crypto.randomUUID(),
+        id,
         identityKey: preparationIdentityKey(identity),
+        inputs: { repertoireSignature: result.repertoireSignature, databases },
         cardDatabaseKey: identity.cardDatabaseKey,
         playerId: identity.playerId,
         opponentName,
@@ -817,6 +826,7 @@ export async function runOpponentPreparation({
             period: window,
             files,
             partial: snapshot.partial,
+            repertoireSignature: snapshot.signature,
             otbStats,
             onlineStats,
             games,

@@ -147,6 +147,7 @@ function snapshot(chapters: IndexedRepertoireChapter[], partial = false): Repert
         ],
         partial,
         partialReason: partial ? "bound-reached" : null,
+        signature: "read-1",
     };
 }
 

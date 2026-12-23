@@ -6,17 +6,20 @@ import {
 } from "@/components/panels/practice/useReferenceResolution";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { opponentPreparationAtom, type PreparationReference } from "@/state/atoms";
+import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import { withPreparationModel } from "@/utils/opponentPreparation";
 import { countPreparationReference } from "@/utils/preparationReference";
 
 /**
  * Asks the reference database for the general frequencies of the shown preparation, in the
- * background: lists and training never wait for them. They belong to the preparation and to the
- * reference database as it was asked; a new preparation, another or a changed reference, and an
- * unmount drop a running count. Returns the retry for a failed count; a failed check of the
+ * background: lists and training never wait for them. They belong to the searched `files` of the
+ * preparation and to the reference database as it was asked; a new search, another or a changed
+ * reference, and an unmount drop a running count. Returns the retry for a failed count; a failed check of the
  * database itself repeats by itself and has none.
  */
-export function usePreparationReference(preparationId: string | null): (() => void) | undefined {
+export function usePreparationReference(
+    files: readonly IndexedRepertoireFile[] | null,
+): (() => void) | undefined {
     const atoms = useStore();
     const {
         selectedReference,
@@ -32,10 +35,10 @@ export function usePreparationReference(preparationId: string | null): (() => vo
     const selected = selectedReference !== null;
 
     useEffect(() => {
-        if (preparationId === null) return;
+        if (files === null) return;
         const set = (reference: PreparationReference) => {
             const current = atoms.get(opponentPreparationAtom);
-            if (current?.id !== preparationId) return;
+            if (current?.files !== files) return;
             atoms.set(opponentPreparationAtom, withPreparationModel(current, { reference }));
         };
         if (!selected) {
@@ -61,7 +64,7 @@ export function usePreparationReference(preparationId: string | null): (() => vo
         }
         const source = referenceCountsSource({ referenceDb, referenceKey, currencyGeneration })!;
         const current = atoms.get(opponentPreparationAtom);
-        if (current?.id !== preparationId) return;
+        if (current?.files !== files) return;
         if (current.reference.status === "ready" && current.reference.key === source.key) return;
 
         const controller = new AbortController();
@@ -83,7 +86,7 @@ export function usePreparationReference(preparationId: string | null): (() => vo
         attempt,
         currencyGeneration,
         currencyPending,
-        preparationId,
+        files,
         referenceDb,
         referenceKey,
         selected,

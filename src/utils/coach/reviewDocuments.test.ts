@@ -393,6 +393,7 @@ describe("reviewDocuments (O6)", () => {
         ): RepertoireSnapshot => ({
             partial,
             partialReason: partial ? "read-failed" : null,
+            signature: "read-1",
             files: [
                 {
                     workspaceKey: "ws:white.pgn",

@@ -1428,6 +1428,7 @@ describe("BackgroundReviewer (O7)", () => {
         atomStore.set(fileWorkspaceAtom, workspace);
 
         const hydrated: RepertoireSnapshot = {
+            signature: "read-1",
             files: [],
             partial: false,
             partialReason: null,

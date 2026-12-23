@@ -1156,6 +1156,7 @@ test("O6 opening block looks up the mainline-end opening, hides non-text/empty a
   const ws = { id: { id: "ws-1" }, kind: "fileWorkspace" as const };
   const snapshot: RepertoireSnapshot = {
     partial: false,
+    signature: "read-1",
     partialReason: null,
     files: [
       {

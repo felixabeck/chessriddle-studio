@@ -68,6 +68,7 @@ function fakePreparation(id: string): StoredOpponentPreparation {
     return {
         id,
         identityKey: `key-${id}`,
+        inputs: { repertoireSignature: null, databases: null },
         cardDatabaseKey: "db",
         playerId: 1,
         opponentName: "Opponent",

@@ -153,7 +153,7 @@ function snapshotOf(lines: string[][]): RepertoireSnapshot {
         chapters: [chapter],
         partial: false,
     };
-    return { files: [file], partial: false, partialReason: null };
+    return { files: [file], partial: false, partialReason: null, signature: "read-1" };
 }
 
 function game(over: Partial<NormalizedGame> = {}): NormalizedGame {

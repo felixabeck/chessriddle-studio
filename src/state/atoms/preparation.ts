@@ -33,6 +33,29 @@ export type PreparationIdentity = {
 };
 
 /**
+ * What a preparation was computed from. A kept one whose inputs changed is computed again under the
+ * same identity and id, and is shown until then. `null` where the content could not be told.
+ */
+export type PreparationInputs = {
+    /** `RepertoireSnapshot.signature`, paused chapters included. */
+    repertoireSignature: string | null;
+    /** `preparationDatabasesKey` of the searched databases, read before the search. */
+    databases: string | null;
+};
+
+type DatabaseContentRevision = readonly [generation: string | null, writes: number];
+
+/** The content of the searched databases; `null` when one of them could not be told. */
+export function preparationDatabasesKey(
+    otb: DatabaseContentRevision | null,
+    /** `undefined` without online games. */
+    online: DatabaseContentRevision | null | undefined,
+): string | null {
+    if (otb === null || online === null) return null;
+    return JSON.stringify([otb, online ?? "none"]);
+}
+
+/**
  * The general frequencies of a preparation's positions; only counted ones are used. `key` names
  * the reference database and its state they are asked of; a pending one has none while the
  * database itself is still being checked.
@@ -64,8 +87,10 @@ export function preparationIdentityKey(identity: PreparationIdentity): string {
  * identity replaces it and a webview reload discards it.
  */
 export type StoredOpponentPreparation = {
+    /** Stays when changed inputs are computed again, so open repertoire tabs keep their view. */
     id: string;
     identityKey: string;
+    inputs: PreparationInputs;
     cardDatabaseKey: string;
     playerId: number;
     opponentName: string;
@@ -102,7 +127,10 @@ export type StoredOpponentPreparation = {
     scope: PreparationScope;
     /** How long a training lasts. */
     minutes: PracticeTrainMinutes;
-    /** Repertoire snapshot files this preparation was matched against (reference, not a copy). */
+    /**
+     * Repertoire snapshot files this preparation was matched against (reference, not a copy). Every
+     * search brings its own array, so it also tells one search's result from the next one's.
+     */
     files: readonly IndexedRepertoireFile[];
     partial: boolean;
     onlineFailed: boolean;

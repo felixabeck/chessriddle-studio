@@ -10,6 +10,7 @@ import {
   isCollectionConsumer,
   useCollectionCurrencies,
   useCollectionCurrency,
+  readDatabaseContentRevision,
   useDatabaseContentRevision,
 } from "./linkedCollections";
 
@@ -724,6 +725,26 @@ test("database content revision keys on pending lookup, generation, writes, and 
   await act(async () => focus());
   await flush();
   expect(snapshot().unavailable).toBe(true);
+});
+
+test("the content revision asked once is the hook's, and null while the content is not known", async () => {
+  const file: DatabaseHandle = { id: { id: "content-revision-once" }, kind: "database" };
+  const ask = () => readDatabaseContentRevision(file, new AbortController().signal);
+  mocks.read.mockResolvedValue(null);
+  expect(await ask()).toEqual([null, 0]);
+  mocks.read.mockImplementationOnce(async () => {
+    // Written during the look-up: the answer is the content before it.
+    recordDatabaseWrite([file]);
+    return { ...collection, generation: "g1" };
+  });
+  expect(await ask()).toEqual(["g1", 0]);
+  mocks.read.mockResolvedValue({ ...collection, status: "stale" });
+  expect(await ask()).toBeNull();
+  mocks.read.mockRejectedValue(new Error("metadata unavailable"));
+  expect(await ask()).toBeNull();
+  const stopped = AbortSignal.abort();
+  mocks.read.mockRejectedValue(stopped.reason);
+  await expect(readDatabaseContentRevision(file, stopped)).rejects.toBe(stopped.reason);
 });
 
 test("a chosen database stands for what its collection publishes now, or for nothing while that is unknown", () => {

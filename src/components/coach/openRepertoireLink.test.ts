@@ -80,6 +80,7 @@ function show(files: IndexedRepertoireFile[], partial = false) {
         files,
         partial,
         partialReason: partial ? "bound-reached" : null,
+        signature: "read-1",
     };
     index.readRepertoireIndex.mockReturnValue(snapshot);
 }

@@ -227,6 +227,7 @@ function statRow(move: string, white: number): PositionStats {
 
 function twoChapterSnapshot(): RepertoireSnapshot {
   return {
+    signature: "read-1",
     files: [
       {
         workspaceKey: keyA,

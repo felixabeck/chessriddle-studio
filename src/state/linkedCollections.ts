@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 import type { CollectionDescriptor, DatabaseHandle } from "@/bindings";
-import { useDatabaseWriteRevision } from "@/platform/databaseWrites";
+import { databaseWriteRevision, useDatabaseWriteRevision } from "@/platform/databaseWrites";
 import { tauri } from "@/platform/tauri";
 import { registerCollectionCheck } from "./fileFreshness";
 import { capabilityKey } from "@/utils/pathCapabilities";
@@ -156,4 +156,24 @@ export function useDatabaseContentRevision(file: DatabaseHandle | null | undefin
         [currency.pending, generation, writes],
     );
     return { revision, unavailable };
+}
+
+/**
+ * The same identity for a caller outside React, asked once. `null` when the collection could not be
+ * looked up or is not ready: the content is then not known. Only an abort is thrown.
+ */
+export async function readDatabaseContentRevision(
+    file: DatabaseHandle,
+    signal: AbortSignal,
+): Promise<readonly [generation: string | null, writes: number] | null> {
+    // Before the look-up: a write during it makes this identity an old one.
+    const writes = databaseWriteRevision(file);
+    try {
+        const collection = await tauri.collectionForDatabase(file, { signal });
+        if (collection && collection.status !== "ready") return null;
+        return [collection?.generation ?? null, writes];
+    } catch (error) {
+        if (signal.aborted) throw error;
+        return null;
+    }
 }

@@ -190,7 +190,7 @@ export default function PlayerPreparation({
       ticks: { ...ticks, lines: { ...ticks.lines, [tickKey(line.boardState)]: ticked } },
     });
   const retryReference = usePreparationReference(
-    state.kind === "ready" ? state.preparation.id : null,
+    state.kind === "ready" ? state.preparation.files : null,
   );
 
   const openRow = useCallback(

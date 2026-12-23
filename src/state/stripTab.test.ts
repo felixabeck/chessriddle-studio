@@ -109,6 +109,7 @@ describe("selectStripTab", () => {
         store.set(opponentPreparationAtom, {
             id: "prep-1",
             identityKey: "k",
+            inputs: { repertoireSignature: null, databases: null },
             cardDatabaseKey: "db",
             playerId: 1,
             opponentName: "Opp",

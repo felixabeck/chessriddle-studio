@@ -75,6 +75,7 @@ function chapter(index: number, orientation?: "white" | "black"): IndexedReperto
 
 function indexWith(chapters: IndexedRepertoireChapter[]): RepertoireSnapshot {
     return {
+        signature: "read-1",
         files: [
             {
                 workspaceKey: fileWorkspaceKey(handle),

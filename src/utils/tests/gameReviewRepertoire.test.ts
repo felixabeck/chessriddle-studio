@@ -88,7 +88,7 @@ function makeSnapshot(
     partial = false,
     partialReason: RepertoirePartialReason | null = null,
 ): RepertoireSnapshot {
-    return { files, partial, partialReason };
+    return { files, partial, partialReason, signature: "read-1" };
 }
 
 function makeLichessSession(username: string, alias?: string): Session {

@@ -542,6 +542,34 @@ test("a file whose game reports another revision is partial and read again on th
     expect(second.files[0].chapters).toHaveLength(2);
 });
 
+test("the signature names what was read: it changes with the files' content and is null when a revision is unknown", async () => {
+    const both = [file("Open games", "repertoire", 2), file("Vienna", "repertoire", 1)];
+    const signature = async (entries = both) => {
+        serve(entries);
+        await refreshRepertoireIndex(workspace);
+        return readRepertoireIndex(workspace)!.signature;
+    };
+    // A game cannot be read yet.
+    mocks.readGame.mockImplementationOnce(async () => {
+        throw new Error("busy");
+    });
+    const partly = await signature();
+    const whole = await signature();
+    expect(whole).not.toBeNull();
+    expect(whole).not.toBe(partly);
+    // Nothing changed.
+    expect(await signature()).toBe(whole);
+
+    revisions.Vienna = "r2";
+    const edited = await signature();
+    expect(edited).not.toBe(whole);
+    // A file left the workspace.
+    expect(await signature(both.slice(0, 1))).not.toBe(edited);
+
+    mocks.fileRevision.mockRejectedValue(new Error("no revision"));
+    expect(await signature()).toBeNull();
+});
+
 test("a chapter whose start position cannot be set up is left out alone", async () => {
     games.Mixed = ['[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]\n\n*', "1. e4 e5 *"];
     serve([file("Mixed", "repertoire", 2)]);

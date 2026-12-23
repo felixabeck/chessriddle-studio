@@ -3418,6 +3418,7 @@ describe("opponent preparation notation filtering", () => {
     return {
       id: "prep-1",
       identityKey: "id-1",
+      inputs: { repertoireSignature: null, databases: null },
       cardDatabaseKey: "db-1",
       playerId: 1,
       opponentName: "Karpov",
@@ -4539,6 +4540,7 @@ describe("repertoire view: focus and folding", () => {
     prepState.preparation = {
       id: "prep-1",
       identityKey: "id-1",
+      inputs: { repertoireSignature: null, databases: null },
       cardDatabaseKey: "db-1",
       playerId: 1,
       opponentName: "Karpov",

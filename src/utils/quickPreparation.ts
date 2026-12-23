@@ -4,10 +4,12 @@ import type { ReferenceCountsSource } from "@/components/panels/practice/useRefe
 import {
     opponentLinksAtom,
     opponentPreparationAtom,
+    preparationDatabasesKey,
     type PreparationReference,
     trainingPauseRevisionAtom,
 } from "@/state/atoms";
 import type { PreparationOwner, PreparationSettings } from "@/state/savedPreparations";
+import { readDatabaseContentRevision } from "@/state/linkedCollections";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import {
     type EmptyRepertoireReason,
@@ -123,6 +125,13 @@ export async function quickPreparation({
         const { database, player, online, onlineFailed } = opponent;
         // Read before the repertoire is: a pause during the search makes this result stale.
         const pauseRevision = store.get(trainingPauseRevisionAtom);
+        // Read before the search too: games added during it make this result stale.
+        const databases = preparationDatabasesKey(
+            ...(await Promise.all([
+                readDatabaseContentRevision(database.file, signal),
+                online ? readDatabaseContentRevision(online.file, signal) : undefined,
+            ])),
+        );
         const result = await runOpponentPreparation({
             workspace,
             otb: { file: database.file, playerId: player.id },
@@ -152,6 +161,7 @@ export async function quickPreparation({
                 period: settings.period,
                 pauseRevision,
             },
+            databases,
             opponentName: opponentShortName(owner.playerName),
             settings,
         });
@@ -163,9 +173,9 @@ export async function quickPreparation({
             (late) => {
                 const current = store.get(opponentPreparationAtom);
                 const waiting = current?.reference;
-                // The card may have asked another reference database since.
+                // The card may have searched again or asked another reference database since.
                 if (
-                    current?.id !== found.id ||
+                    current?.files !== found.files ||
                     waiting?.status !== "pending" ||
                     waiting.key !== reference?.key
                 ) {

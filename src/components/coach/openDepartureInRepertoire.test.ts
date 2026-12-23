@@ -102,7 +102,7 @@ function file(name: string, chapters: IndexedRepertoireChapter[]): IndexedRepert
 }
 
 function snapshot(files: IndexedRepertoireFile[], partial = false): RepertoireSnapshot {
-    return { files, partial, partialReason: partial ? "bound-reached" : null };
+    return { files, partial, partialReason: partial ? "bound-reached" : null, signature: "read-1" };
 }
 
 /** A white chapter that plays 1. e4 e5 2. Nf3: it has the position and goes on from it. */

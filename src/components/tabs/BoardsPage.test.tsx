@@ -1597,6 +1597,7 @@ test("BoardsPage passes kind prop reacting to isRepertoireTab, preparation openi
   const makePrep = (id: string): StoredOpponentPreparation => ({
     id,
     identityKey: `k-${id}`,
+    inputs: { repertoireSignature: null, databases: null },
     cardDatabaseKey: "db",
     playerId: 1,
     opponentName: "Opp",

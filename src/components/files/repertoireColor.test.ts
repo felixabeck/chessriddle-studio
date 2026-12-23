@@ -46,7 +46,7 @@ function indexed(overrides: Partial<IndexedRepertoireFile> = {}): IndexedReperto
 
 function serve(files: IndexedRepertoireFile[] | null) {
     index.readRepertoireIndex.mockReturnValue(
-        files === null ? null : { files, partial: false, partialReason: null },
+        files === null ? null : { files, partial: false, partialReason: null, signature: "read-1" },
     );
 }
 

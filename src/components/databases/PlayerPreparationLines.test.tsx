@@ -199,8 +199,17 @@ describe("the lines of a preparation", () => {
   const defences = () => [
     ...container.querySelectorAll<HTMLInputElement>("input[data-preparation-defence]"),
   ];
-  const show = async (files: IndexedRepertoireFile[], games: ReturnType<typeof statsOfGames>) => {
-    mocks.readRepertoireIndex.mockReturnValue({ files, partial: false, partialReason: null });
+  const show = async (
+    files: IndexedRepertoireFile[],
+    games: ReturnType<typeof statsOfGames>,
+    signature = "read-1",
+  ) => {
+    mocks.readRepertoireIndex.mockReturnValue({
+      files,
+      partial: false,
+      partialReason: null,
+      signature,
+    });
     mocks.fetchBatchStatistics.mockResolvedValue(games);
     await act(async () => {
       root.render(
@@ -704,6 +713,29 @@ describe("the lines of a preparation", () => {
       await setReference(referenceOf("ref"));
       expect(status()).toBeUndefined();
       expect(mocks.counts).toHaveLength(1);
+    });
+
+    test("an edited repertoire is counted again, and a late count of the old one is dropped", async () => {
+      mocks.reference = referenceOf("ref");
+      await show(files, games);
+      const { id } = store.get(opponentPreparationAtom)!;
+      await act(async () => mocks.counts[0].resolve(counts));
+      await act(async () => root.render(null));
+
+      const edited = [...files, makeFile("Pirc", black("e4 d6 d4 Nf6"))];
+      await show(edited, games, "read-2");
+      await vi.waitFor(() => expect(mocks.counts).toHaveLength(2));
+      expect(store.get(opponentPreparationAtom)!.id).toBe(id);
+      expect(mocks.counts[1].fens).toContain(at("e4 d6"));
+      expect(status()).toBe("pending");
+
+      await act(async () => root.render(null));
+      await show(files, games, "read-3");
+      await vi.waitFor(() => expect(mocks.counts[1].signal.aborted).toBe(true));
+      await act(async () => mocks.counts[1].resolve(counts));
+      expect(status()).toBe("pending");
+      await act(async () => mocks.counts.at(-1)!.resolve(counts));
+      expect(status()).toBeUndefined();
     });
 
     test("nothing is counted for a preparation that is not shown", async () => {

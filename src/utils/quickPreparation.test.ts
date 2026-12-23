@@ -1,8 +1,10 @@
 import { createStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
+import { databaseWriteRevision, recordDatabaseWrite } from "@/platform/databaseWrites";
 import {
     opponentPreparationAtom,
+    preparationDatabasesKey,
     preparationIdentityKey,
     timedRunLaunchAtom,
     trainingPauseRevisionAtom,
@@ -23,6 +25,7 @@ import { tickKey } from "@/utils/preparationGraph";
 
 const mocks = vi.hoisted(() => ({
     resolveOpponent: vi.fn(),
+    collectionForDatabase: vi.fn(),
     readRepertoireIndex: vi.fn(),
     fetchBatchStatistics: vi.fn(),
     fetchBatchCounts: vi.fn(),
@@ -30,6 +33,15 @@ const mocks = vi.hoisted(() => ({
     document: vi.fn(),
     cardTrainingGames: vi.fn(),
 }));
+vi.mock("@/platform/tauri", async (importOriginal) => {
+    const { tauri } = await importOriginal<typeof import("@/platform/tauri")>();
+    const answers = { collectionForDatabase: mocks.collectionForDatabase };
+    return {
+        tauri: new Proxy(tauri, {
+            get: (target, name) => Reflect.get(name in answers ? answers : target, name),
+        }),
+    };
+});
 vi.mock("@/utils/opponentSource", () => ({ resolveOpponent: mocks.resolveOpponent }));
 vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/state/repertoireIndex")>()),
@@ -109,7 +121,13 @@ describe("a quick preparation", () => {
             online: null,
             onlineFailed: false,
         });
-        mocks.readRepertoireIndex.mockReturnValue({ files, partial: false, partialReason: null });
+        mocks.collectionForDatabase.mockResolvedValue(null);
+        mocks.readRepertoireIndex.mockReturnValue({
+            files,
+            partial: false,
+            partialReason: null,
+            signature: "read-1",
+        });
         mocks.fetchBatchStatistics.mockResolvedValue(
             statsOfGames([{ moves: "e4 c5 Nf3 Nc6", year: 2026, count: 25 }]),
         );
@@ -165,6 +183,35 @@ describe("a quick preparation", () => {
                 positions: [["e4"], ["e4", "c5", "Nf3"]].map((moves) => tickKey(boardAfter(moves))),
             },
         ]);
+    });
+
+    test("keeps what it was computed from, so games added during the search are noticed", async () => {
+        const online: DatabaseHandle = { id: { id: "online" }, kind: "database" };
+        mocks.resolveOpponent.mockResolvedValue({
+            kind: "found",
+            database: { type: "success", filename: "mega.db3", file: mega },
+            player: { id: 7, name: "Pressler, Paul" },
+            online: { file: online, playerId: 9 },
+            onlineFailed: false,
+        });
+        mocks.collectionForDatabase.mockImplementation(async (file: DatabaseHandle) =>
+            file.id.id === "online" ? { status: "ready", generation: "g1" } : null,
+        );
+        const before = databaseWriteRevision(mega);
+        mocks.fetchBatchStatistics.mockImplementationOnce(async () => {
+            recordDatabaseWrite([mega]);
+            return statsOfGames([{ moves: "e4 c5 Nf3 Nc6", year: 2026, count: 25 }]);
+        });
+        await run();
+        expect(store.get(opponentPreparationAtom)?.inputs).toEqual({
+            repertoireSignature: "read-1",
+            databases: preparationDatabasesKey([null, before], ["g1", 0]),
+        });
+
+        // A database that cannot be asked has no known content.
+        mocks.collectionForDatabase.mockRejectedValue(new Error("busy"));
+        await run();
+        expect(store.get(opponentPreparationAtom)?.inputs.databases).toBeNull();
     });
 
     test("uses the general frequencies that come in time and goes without late ones", async () => {
@@ -263,7 +310,9 @@ describe("a quick preparation", () => {
             await late();
             await late();
             expect(pending.map(({ signal }) => signal.aborted)).toEqual([true, true, false]);
-            const other = { ...store.get(opponentPreparationAtom)!, id: "other" };
+            const shown = store.get(opponentPreparationAtom)!;
+            // Every search brings its own files, also one that keeps the preparation's id.
+            const other = { ...shown, files: [...shown.files] };
             store.set(opponentPreparationAtom, other);
             pending[2].finish(new Map());
             await vi.advanceTimersByTimeAsync(0);
