@@ -38053,3 +38053,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** delete (1) to (3) and regenerate the bindings once. Must stay: `stop_engine` for a named search, `release_engine_search`, `kill_engine`, `kill_engines`, the look at the admission after the registration lock, `last_best_moves`, `last_depth`, `nodes`, and the tuple branch in `src/components/boards/EvalListener.tsx`, which both online engines use. The assertions on `last_progress` for a cancelled search should check `last_best_moves` instead. `failed_stop_removes_entry_and_allows_replacement` needs `release_generation`, not `kill_engine`. As the last step move `src-tauri/src/chess.rs:6811-6909` above the test module: it is production code behind 4,800 lines of tests. Do not move the tests.
 * **Proof:** type check and `pnpm bindings:check`; the tests for exact stop, release and kill unchanged. Tests that use the old mode: `src-tauri/src/chess.rs:3611`, `:4738`, `:5122`, `:5834`; `src-tauri/src/engine/process/tests.rs:2002`, `:6461`, `:6585`, `:6608`, `:7245`, `:7395`; `src/utils/engines.controller.test.ts:68`, `:72`; `e2e/engine-gap.spec.ts:345`, `:406`, `:412`.
 * **Decision to supersede:** d-20260927-14, whose reason was that `EngineSelection` stops an engine without a generation. That caller is gone.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The engine rule and the architecture map describe code that has moved or is gone
+
+* **ID:** f-20261223-34 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `.claude/rules/engine-lifecycle.md:2-9`, `:43-56`; `CLAUDE.md:36`; `.claude/skills/push/SKILL.md:514`; `.claude/agents/review-engine-protocol.md:3`, `:43-56`; `CHESS_LOGIC_MAP.md:13-70`, `:94-101`, `:166`, `:181-201`, `:257-271`
+* **Defect:** the mandatory rule cites lines and an expression that no longer exist and tells of a cached answer removed in `97c29addc`. Its paths and the engine review lens leave out `src-tauri/src/game.rs`, although the rule regulates the live game sessions there. The map has wrong files and lines, names `DownloadRegistry`, which does not exist, gives 15 of 29 fields of `AppState`, notebook schema 4 instead of 20 and review cache version 3 instead of 6, and does not describe the three ways an engine search runs.
+* **Benefit:** agents changing the engine loop in `src-tauri/src/game.rs` get the engine rule and lens, and two review lenses stop reading false statements.
+* **Fix direction:** rule: function names instead of line numbers, the cache in the past tense, keep the line on `last_best_moves` (it still holds), add `src-tauri/src/game.rs` in all four places in one commit. Map: cut, do not update: no line numbers, no table of commands per component, no schema numbers. Name modules and types, and add the three search paths: interactive (`WarmEngine`), report and Coach (`AnalysisSession`), live game (`EngineActor`).
+* **Proof:** each named file and symbol is found by a text search. No permanent checker.
+* **Prior art:** f-20261222-71 extended the same four places for `src-tauri/src/pgn/**`.
