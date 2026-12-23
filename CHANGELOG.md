@@ -21,6 +21,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - If a folder is on a network drive that stops responding, only that folder waits now. Before, one request to it also blocked local databases, engines and PGN files until the drive came back. After about 10 seconds Studio reports an error for the folder, and it works again as soon as the drive responds.
 - If your databases, puzzles or engines folder is on a drive that does not respond, you can now choose another folder in the settings.
 
+### Windows
+
+- Windows tools such as winget can now uninstall Studio without opening the uninstall window.
+
 ## 1.17.0
 
 ### Analysis board

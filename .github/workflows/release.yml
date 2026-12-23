@@ -396,6 +396,23 @@ jobs:
           if ($null -eq $protocol) { Write-Host "::error::the chessriddle-studio key is not marked as a URL protocol"; exit 1 }
           if ($command -notmatch 'chessriddle-studio\.exe" "%1"$') { Write-Host "::error::the open command does not pass the link (`"%1`") to the app"; exit 1 }
 
+      # winget runs QuietUninstallString; without it, it opens the uninstaller window
+      # (src-tauri/windows/installer-hooks.nsh). The command is run as registered. It returns before
+      # the removal is done, so the result is polled.
+      - name: Verify the silent uninstall (Windows only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ChessRiddle Studio'
+          $quiet = (Get-Item $key).GetValue('QuietUninstallString')
+          Write-Host "QuietUninstallString: $quiet"
+          if ($quiet -cnotmatch '^"(.+\\uninstall\.exe)" (/S)$') { Write-Host "::error::the installer registers no silent uninstall command"; exit 1 }
+          Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2]
+          $traces = $key, $Matches[1], "$env:LOCALAPPDATA\ChessRiddle Studio\chessriddle-studio.exe", 'HKCU:\Software\Classes\chessriddle-studio'
+          for ($i = 0; $i -lt 60 -and ($traces | Where-Object { Test-Path $_ }); $i++) { Start-Sleep 1 }
+          $left = @($traces | Where-Object { Test-Path $_ })
+          if ($left) { Write-Host "::error::the silent uninstall left behind: $($left -join ', ')"; exit 1 }
+
       # The leg fails unless the application and the application inside the disk image carry
       # exactly one Safari extension that is signed, sandboxed, hardened, of the application's team
       # and version, and that the system accepts as a Safari web extension. The deep verification,
