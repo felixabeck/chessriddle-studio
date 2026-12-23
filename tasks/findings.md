@@ -36398,7 +36398,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### "Move to trash" and "Restore" say the action cannot be undone, although it can
 
-* **ID:** f-20261222-28 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-28 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/files/FileWorkspaceDialogs.tsx:79`; default in `src/components/common/ConfirmModal.tsx:47`
@@ -36406,6 +36406,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** deleting any file or folder in the Library shows "This action cannot be undone." The same sentence is true for Delete permanently and Empty trash, so the warning that matters loses its weight.
 * **Fix direction:** `irreversible={false}` at these two places, and name the trash in the comment on the prop.
 * **Proof:** FilesPage test: the sentence is absent from trash and restore, present for permanent delete and Empty trash. The four `files-trash-durability-*` snapshots change.
+* **Handled (2026-12-23, drain session 18d903d9-8b1d-4ffb-b9dd-34b46219cf67):** fixed in 95036f992. Move to trash and Restore pass `irreversible={false}`; Delete permanently and Empty trash keep the sentence. Two siblings of the same prop were fixed with it: building a reference database says it only when a database is replaced or deleted (`prepare` now returns `irreversible`), and the two dialogs that delete saved versions no longer say it twice (sentence removed from their text in 20 catalogues).
+* **Proof:** new tests in `FilesPage.test.tsx`, `CatalogDownloadCard.test.tsx`, `ReferenceDatabaseCard.test.tsx` and `VersionHistorySetting.test.tsx`; the trash and restore tests fail without the fix. The four `files-trash-durability-*` snapshots were re-recorded in the container. The total bundle ceiling rose with d-20261223-10.
+* **Rejected:** making `irreversible` a required prop. The default warns, so a forgotten flag never hides a real warning.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"e09436884b6fd9626e4f755d3c6c317974c9cfc70e39e535fa6dbda3c93e4ee2","header_sha256":"2bf25a3b2af013a6ff2ded3e07f25b12f1dc72c82caf4d34c98318db01341d67","header_status":"handled","input_sha256":"388a56e7151240071e40cf058318fe894584afd46dea5305176c5ccc9a446635","kind":"mutation-receipt","operation":"9cb533098d2e098017e4e701696ca17e232e670cecf7ea7a072115bf425e2aad","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-28"],"target":"f-20261222-28","v":1} -->
 
 ---
 
