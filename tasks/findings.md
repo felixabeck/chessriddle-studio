@@ -21,7 +21,7 @@ Every `###` entry carries exactly one header line, immediately after its heading
 that check from, so it is run directly — by `$push` on any diff touching `tasks/`, and by any run
 that files an entry. The universal contract — field meanings, ranking rules, why grouping is
 derived — is `~/.claude/references/findings-ledger-contract.md`. Only the vocabulary below is
-En Croissant's own.
+ChessRiddle Studio's own.
 
 * **ID** — `f-YYYYMMDD-nn`, the date the finding was *filed*, sequential within that date. Stable
   forever: commits, handoffs and `tasks/decisions.md` reference it. Never renumber. **The merge
@@ -38,7 +38,7 @@ En Croissant's own.
   A new slug needs a sentence naming the code or observation that establishes the shared cause,
   as required by the universal contract; sharing an Area or file is not enough.
 * **Entry** — initial execution tier chosen by the run that *files* it: `inline` (fix it, no
-  interview) · `lens` (inline plus one named review lens, run on Codex) · `build` (a real design
+  interview) · `lens` (inline plus one named review lens) · `build` (a real design
   question — the interview is the point). Universal rule 6b's three tiers. **When uncertain, write
   `build`.** Revalidate against current evidence before plan review under the universal contract
   and `next-finding` skill. A cluster takes the highest current tier of its members, raised when
@@ -49,7 +49,7 @@ En Croissant's own.
   must contain a `**Recommend:**`, a `**Session:**` and a `**Product impact:**` sub-bullet** —
   `check` fails the park without all four.
   **`Product impact` is the gate on whether the question is Felix's at all:** it names what a
-  user of En Croissant sees, gets, pays or is promised differently depending on the answer. A
+  user of ChessRiddle Studio sees, gets, pays or is promised differently depending on the answer. A
   technical question never parks, however consequential; if that sentence cannot be written
   honestly, decide it, record it in `tasks/decisions.md` and name it in the completion message.
   A *precondition* — waiting on a branch, an issue or a permission — is not a park either and
