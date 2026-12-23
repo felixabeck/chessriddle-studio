@@ -22665,3 +22665,16 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** -
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-23 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"238dfb2d33ad4b09301ae9d8d75f66fa71fcbcc82288e52245194c27ebd313ad","input_sha256":"83e3f1198b219f0f06cfa1a7d4c19925eafec552032eb34624076c19def9dd11","kind":"mutation-receipt","operation":"e1da14f11b6bd4e4023f20c4d0a23355c6127a216e555cdbda0aa7ab48ff02d9","options":{"section":null},"request_id_sha256":null,"results":["d-20261223-19"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-24 — recorded through the decisions lock
+
+### d-20261224-01 — What does the book search match, and which matches does it answer when there are too many?
+
+* **Question:** f-20261223-28 and f-20261223-29: does the book search take over the Coach's rule (d-20261223-18), in which every sign of a plain text counts as a space, and which 200 matches are kept when a book holds more?
+* **Governs:** f-20261223-28, f-20261223-29, `src-tauri/src/book/search.rs`, `src-tauri/src/book/helper.rs`, `src-tauri/src/db/same_game.rs`, `src/components/panels/book/useBookSearch.ts`, `src/components/panels/book/BookSearchBar.tsx`
+* **Chosen:** Letters follow the Coach's rule through the shared `fold_character` (case, accents and apostrophes ignored, ligatures as letters). Every other sign counts as written, with all dashes alike, and a space in the query also finds a dash. The request carries the page the player reads; the matches are collected from there to the end and then from the front, and sorted by page when none was left out. A page the search itself led to while the player was typing is not where they read. The whole book is read even after the bound of 200, so the answer always counts the pages without readable text, blank ones apart.
+* **Rejected:** Signs as spaces, as in the Coach's searches: the book marks every match, and `0-0` would be marked inside "10. 0-0" and `O-O` inside "two only". Stopping at the bound: the count of pages that were not searched would then depend on the word searched for.
+* **Reason:** A word typed on a keyboard finds its printed form without false marks on moves and results. Reading on after the bound costs what a search for a rare word costs, 0.1 to 0.3 s for a usual book and about 1 s for 3,000 pages. Reversal path: `compared` and the page order in `search.rs`.
+* **Supersedes:** d-20261218-26 as to which matches are answered and how letters, apostrophes and dashes are compared; its bound of 200 stays.
+* **Decided by:** Claude Code (Opus 5.6), 2026-12-23 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"f06f7f418437d47a2b9ca9085fca5570c30461080bac0f97c256387fd71cdb0e","input_sha256":"115bc09860f28ae2b778c7b5facc3bb48ecb62ae8f93a3112b27ce0ca7a76828","kind":"mutation-receipt","operation":"169c1e67c9cd83b593f618e51b817304d98cd5b5dfa0ea7dc32cea7f3419c0b8","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-01"],"target":"decisions-ledger","v":1} -->
