@@ -38023,6 +38023,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected:** stopping at the bound of 200: the number of unsearched pages would depend on the word searched for (decision d-20261224-01).
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"5f589f0133cdaba7c993ba54c2b2c248aaf9b34bdbf6d3af752bc7a36bafc881","header_sha256":"aebc9654398614a934ac1db6308f14f4633be39901430b5bef0f073ac086630b","header_status":"handled","input_sha256":"b6f44677900dd392fcf1c38648538d9427d69f9033c0d59a1c414fb4238e539e","kind":"mutation-receipt","operation":"a31230f4b001c820dae05eb5c775a82fb8a578fb86e965561c69af91705f4b39","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-29"],"target":"f-20261223-29","v":1} -->
 
+* **Commit after the rebase:** 744cdb6f5 (the resolution above names it by its hash before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"647f143bea0107f523ed0995c1cb26a796415b1e8bd9c2a8a9d5a2a7646671c7","input_sha256":"7962229abca42bc6400dddca5917b363e8e4ad800ad239eff37327d0d2741d5a","kind":"mutation-receipt","operation":"0598a5f164b29a1d9d417efca5982e22203e67763f726054883a24fa69898b87","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-29"],"target":"f-20261223-29","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
