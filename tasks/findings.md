@@ -37589,7 +37589,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach's game search finds no games for "Reti" or "Grunfeld" typed without accents
 
-* **ID:** f-20261223-05 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-05 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** ce36305e-5889-4956-adee-35923fa01a53
 * **Impact class:** ux
 * **Found by:** review-root-cause (agy) while closing f-20261222-52, confirmed in the source by Claude Code (Opus 5.6), 2026-12-23. Not reproduced in the running app.
@@ -37600,6 +37600,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** fold both sides with `db::same_game::sort_name`, for openings with apostrophes handled as in `src-tauri/src/opening.rs` (`fold_without_apostrophes`, extracted rather than copied). A search text with other punctuation (`%`, `_`, `\`) must keep matching literally, as `PlayerNameWord` in `src-tauri/src/db/queries.rs` does. The stored columns of existing caches need refilling.
 * **Proof:** extend the `find_games` cases in `personal_games.rs` with `grunfeld`, `kings indian` and `muller`; the `%_\` cases stay green; a cache written before the change answers the same.
 * **Related:** f-20261222-52 (same defect in the opening field of the Info panel, handled).
+* **Handled:** 2026-12-23, Claude Code (Opus 5.6), `c873e0d4b`. `find_games` (list and counts by opening) folds the opponent, the opening and the stored names when the search runs, with the opening field's `fold_without_apostrophes`, now shared from `same_game.rs`. A text with a sign such as `%`, `_` or a backslash matches as written. The same defect in `unreviewed_games` is fixed in the renderer through `comparableName`.
+* **Rejected:** refilling folded columns by a migration (d-20261223-17): the counts by opening show the stored name and split it at its colon.
+* **Proof:** the `find_games` and `unreviewed_games` cases fail with the folding switched off and pass with it. Stored columns are unchanged, so a cache written before the change answers the same. Not driven in the running app.
+* **Follow-up:** the notebook search has the same defect and is filed as its own finding.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"e9cf6644db106c53a16b3b28717dcf465043445fa3ca56af9fbee7062204ad5f","header_sha256":"75701741f08729d5261518cd7e5b2b6630a71bfdbb3a4d34e4402ec4b264c454","header_status":"handled","input_sha256":"5bf66204dd986360ae85683218006c0a48351f9821d8709f23540a3d4d8142a5","kind":"mutation-receipt","operation":"43155612089389f80c7444ad52ba9d1b00b645ededf1acfef3063d3e29aa94be","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-05"],"target":"f-20261223-05","v":1} -->
 
 ---
 
