@@ -37469,3 +37469,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** each surviving mutation applied by hand makes a test fail; the next scheduled run's job is green.
 * **Handled (2026-12-23, drain session 040ad03b-aaae-4c30-acf2-d48447872f8a):** fixed in ba9e4a807. Four new tests in `AnnotationEditor.test.tsx` kill eight survivors, each applied by hand turns a named test red. The ninth (`revision - 1`) was equivalent, the counter is now a fresh object. Proof: `FRONTEND_MUTATION_PACKAGE=annotate-comment pnpm mutation:frontend --full` exits 0 locally; the next scheduled run's job is green.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"363f115314f4aaebf915ca2f192cc35cf554e69593d6ff6f96b24c2e5f6dec85","header_sha256":"685cd98c153a3954e09ff1f53b83d4ec5ef306698c86cfa5257102a8471cf6c7","header_status":"handled","input_sha256":"19c5010c4c1af731b1fafabf2209a5e4438f67c92f69107f6c7ef6bf7fc319d9","kind":"mutation-receipt","operation":"16677aeda2646eefe2e3ad30f7d82a1b0398d6edf49bbefcdeb0f219a7e671f4","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-02"],"target":"f-20261223-02","v":1} -->
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The comment editor's formatting buttons do not show the formatting at the caret
+
+* **ID:** f-20261223-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 040ad03b-aaae-4c30-acf2-d48447872f8a
+* **Impact class:** behaviour
+* **Found by:** review-correctness (agy) while closing f-20261223-02, confirmed with a probe by Claude Code (Opus 5.6), 2026-12-23.
+* **Spotted outside diff:** yes
+* **Where:** `src/components/panels/annotation/AnnotationEditor.tsx` (`useEditor` options)
+* **Defect:** `useEditor` does not set `shouldRerenderOnTransaction`, which is off by default in `@tiptap/react` 3. The Mantine buttons read `editor.isActive` only while they are drawn. A change of selection or of the marks to type with writes no comment, so nothing draws them.
+* **Failure scenario:** open a move with the comment "plain **bold** plain" in Annotate and put the caret into the bold word: Bold is not lit. Click Bold in plain text: Bold stays unlit until you type.
+* **Measured:** in `AnnotationEditor.test.tsx`'s setup, `editor.isActive("bold")` is true and the button's `data-active` is null in both cases.
+* **Fix direction:** draw only the toolbar on a transaction (`useEditorState` with the marks' states). `shouldRerenderOnTransaction` would draw the whole panel at every key press; stepping was made smooth on purpose in 0c9bae958, and `refreshToolbar` may become unnecessary.
+* **Proof:** both cases of the failure scenario light and unlight the button; the step tests still see one drawing for a step between positions without a comment.
