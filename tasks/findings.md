@@ -37192,7 +37192,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Six PGN writers repeat the locking sequence by hand, and the copies differ
 
-* **ID:** f-20261222-70 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-70 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two agents found it independently.
 * **Where:** `src-tauri/src/pgn.rs:2660-2688`, `:2842-2875`, `:3712-3727`, `:4349-4370`, `:4703-4738`, `:5090-5130`; `commit_pgn_mutation` at `:3345`
@@ -37200,6 +37200,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Benefit:** a change to the lock order of the code that rewrites users' PGN files is made once instead of six times.
 * **Fix direction:** one shared start of a locked write inside `pgn.rs`: capture binding, practice lock, edit lock, validate, practice recovery, scan, revision check, with an optional rebind, returning both guards. `with_pgn_overwrite_versioned` stays separate, and `mutate_game_core` keeps its own expectation check. Practice recovery before a refusal is intended (`:2432`). Do not cut `pgn/tags.rs` or `pgn/boundary.rs`: that was examined, saves little reading and moves five scan names, the mutation package and the coverage area.
 * **Proof:** existing tests pass; a write or delete whose binding changed while waiting for the lock is refused with no version taken. Control: an unchanged binding still writes and takes a version.
+* **Closed (2026-12-23):** f28cf8513. `begin_pgn_write` is the one start of the transform, move, batch and pause, delete and single-game writers: binding, practice lock, edit lock, binding check, practice recovery, scan of the file as it is after the wait, revision check. A save with a revision is now refused before it takes a version. `with_pgn_overwrite_versioned` stays separate but uses the same lock helper (`KeyedLockLease::hold`), and a Library download for an older revision is refused before its version too. Proof: with the binding check, the revision check, the download check or the scan after the wait taken out, a test fails each time; an unchanged binding still writes and takes a version.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0e3012a53e0cbe9a385a0151760ec08f8f9ac953219dfd3e51049b3f944405e9","header_sha256":"dbab001926cdf487a3529182cdb27c8bff74491d02c1e7503a5195e8f57f76f9","header_status":"handled","input_sha256":"867698c50c91b1a57462860eacd4239f85ff143d98362e735f96c35867e3d77a","kind":"mutation-receipt","operation":"ec86c22112aad666011e0c27ae4941080cb2040687be0d3fc931a53fae680b45","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-70"],"target":"f-20261222-70","v":1} -->
 
 ---
 
