@@ -37652,7 +37652,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### One ChessDB tablebase score on the board blocks session storage and saving of the whole tab
 
-* **ID:** f-20261223-09 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-09 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/utils/chessdb/api.ts:192-211`; `src/components/panels/analysis/engineLines.ts:138-151`; `src/components/boards/EvalListener.tsx:165-178`; `src/state/store/tree.ts:1742-1748`, `:2610-2622`; `src/state/store/tabStorage.ts:235-241`, `:350`, `:1432-1438`, `:1465-1470`; `src/utils/tabs.ts:1361-1371`, `:1563-1574`
@@ -37661,6 +37661,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** give `engineScore` its own schema that accepts every renderer `ScoreValue` type, checked against that type at compile time, plus `.optional().catch(undefined)`, so a view-only value can never refuse a game. `scoreSchema` for `node.score` stays strict. Do not strip the field in `partialize`: that copies the tree on every change and drops the reload behaviour `tabStorage.test.ts:748` pins.
 * **Proof:** `setEngineScore({ value: { type: "dtz", value: 12 }, wdl: null })`, then flush: no failed tab, and the score is read back. Saving a new analysis with such a node succeeds. Controls: the same with `cp`; an infinite `node.score` is still refused. `tabStorage.test.ts:1028-1036` must then expect an infinite `engineScore` to be dropped.
 * **Prior art:** f-20261115-24 introduced `engineScore` without this type. f-20261115-02 is the same refusal from another cause. f-20261111-95 and f-20261112-73 fixed only the display.
+* **Handled (2026-12-23, drain session 1127644c-4ccd-4330-b283-68626a445978):** fixed in 92baae176. `engineScore` has its own schema in `tabStorage.ts` with `cp`, `mate` and `dtz`, plus `.optional().catch(undefined)`; `scoreSchema` for `node.score` stays strict and refuses `dtz` and infinite values. The test table `SCORE_VALUES` is exhaustive over `ScoreValue`, so a new score type fails the type check until it is added, and then the flush test until the schema accepts it. Proof: flush and read-back for all three types, three malformed scores dropped, and `saveToFile` with a `dtz` score; five of these fail with only the source reverted. Not reproduced in the running app. Rejected, as the entry says: stripping the field in `partialize`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"cc1a9070a75ac0ce1e9f0e506e3a2c084e7d677af100fc093a747a72fba29c09","header_sha256":"cd4bd9ff2e2071eeef979ff67a9fa04810b040624d18a0a73a543211ff1ab30f","header_status":"handled","input_sha256":"ed4b22b125361e63ac5d36c95956b8c7d02054b1090da6c2ad98cc5410fb6a18","kind":"mutation-receipt","operation":"1fd40ccb3b37bc37c071d0670de53a39ae740cf015bccc9d44adfc9a120a094c","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-09"],"target":"f-20261223-09","v":1} -->
 
 ---
 
