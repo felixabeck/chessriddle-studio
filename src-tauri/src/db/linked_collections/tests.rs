@@ -11002,7 +11002,7 @@ mod native_tests {
     /// A trashed file that does not answer is not known to be deleted for good.
     #[test]
     fn a_silent_trashed_file_keeps_its_collection() {
-        let mut fixture = Fixture::new();
+        let fixture = Fixture::new();
         let source = fixture.create(
             "games",
             &game(None, "e4 e5", "original"),
