@@ -36922,7 +36922,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The import dialog gives the next database the name and description of the previous file
 
-* **ID:** f-20261222-57 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-57 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/AddDatabase.tsx` (`chooseFile`, submit handler); `src/components/databases/DatabaseLibraryDialogs.tsx:19-27`
@@ -36930,6 +36930,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** import `Kasparov.pgn`, reopen the dialog, pick `Carlsen.pgn`, Convert: the database is called "Kasparov". The same after picking a wrong file first. Common when importing several files in a row; the name can be edited afterwards.
 * **Fix direction:** remember the suggested title and replace it on a pick when the field is empty or still holds that suggestion. Reset the form after a successful conversion unless it was refilled meanwhile; keep it after a failure.
 * **Proof:** pick `First.pgn`, then `Second.pgn`: "Second" wanted, "First" today. Pick, submit, reopen: empty form. Control: a typed title survives a pick.
+* **Closed 2026-12-23:** fixed in 4fb392ca4. The form remembers the suggested title and the next pick replaces it; a typed title stays. The form empties at submit rather than after success, so a dialog reopened during the import does not show the previous description either; a failed or cancelled import puts the values back unless the form was refilled.
+* **Proof:** two new tests in `AddDatabase.test.tsx` (First then Second, typed title, submit, failure, refill during a failure), red without the fix.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1a7bdbe4685a2c90677faf1b921996fe1bbb3e606c22b7e22ceb5e148b6946cf","header_sha256":"bd1ce03376762226b46091ae887b7e035ea4ed797ad6ae67ce78645395b79593","header_status":"handled","input_sha256":"abf22c5772c0105d268490d63c4999de3f0b590d9b4c97ddb147da8e687f8b84","kind":"mutation-receipt","operation":"89e197612f5a144e107b5b7121aae19a6c6d74af7a7e771133415f7baea9a4d9","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-57"],"target":"f-20261222-57","v":1} -->
 
 ---
 
