@@ -4,6 +4,12 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Opening explorer
+
+- In a large local database, the explorer answers positions beyond the first moves faster: it reads only the games that can contain the position instead of every game.
+- The explorer lists its games by the stronger player's rating, the rating it also picks them by. Before, it sorted them by White's rating, so a strong game with the higher-rated player as Black could be many pages down.
+- A game report with "novelty" marking finds the first new move faster in a large reference database.
+
 ### Library
 
 - If a folder is on a network drive that stops responding, only that folder waits now. Before, one request to it also blocked local databases, engines and PGN files until the drive came back. After about 10 seconds Studio reports an error for the folder, and it works again as soon as the drive responds.

@@ -1053,7 +1053,7 @@ pub struct RatingBandScore {
     pub white_expected: f64,
 }
 
-// PGN unknown components sort below known components, as in the SQL sample order.
+// PGN unknown components sort below known components, as in `pgn_date::sort_key_sql`.
 fn date_order_components(date: &str) -> impl Iterator<Item = char> + '_ {
     date.chars()
         .map(|value| if value == '?' { '0' } else { value })
@@ -1498,7 +1498,7 @@ pub async fn search_positions_stats(
 
 #[cfg(test)]
 thread_local! {
-    static BATCH_CANCEL_AFTER_ENTRY: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    static CANCEL_AFTER_ENTRY: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     /// Makes the next scan on this thread replay every game, as it did before signature segments.
     static FULL_SCAN_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// How many positions the last counts request on this thread scanned (`None`: no scan).
@@ -1533,7 +1533,8 @@ fn exact_positions(
     Ok((input_keys, unique))
 }
 
-/// Test-only inputs of one scan, taken from the calling test's thread before the scan starts.
+/// Test-only inputs of one `visit_games` scan, taken from the calling test's thread before the scan
+/// starts.
 #[cfg(test)]
 struct ScanTestHooks {
     instrument: bool,
@@ -1548,7 +1549,7 @@ impl ScanTestHooks {
         Self {
             instrument: SEARCH_POSITION_INSTRUMENT.get(),
             moves_override: SEARCH_ENTRY_MOVES_OVERRIDE.take(),
-            cancel_after: BATCH_CANCEL_AFTER_ENTRY.take(),
+            cancel_after: CANCEL_AFTER_ENTRY.take(),
             full_scan_only: FULL_SCAN_ONLY.take(),
         }
     }
@@ -1560,6 +1561,11 @@ struct SignatureVisits {
     entries: Vec<usize>,
     starts: Vec<usize>,
     queries: Vec<usize>,
+}
+
+/// How many games `visit_games` visits for `listed`.
+fn visit_count(index: &MmapSearchIndex, listed: Option<&SignatureVisits>) -> usize {
+    listed.map_or(index.len(), |visits| visits.entries.len())
 }
 
 impl SignatureVisits {
@@ -1629,6 +1635,67 @@ fn signature_visits(
     Ok(Some(grouped))
 }
 
+/// Runs `visit` in parallel on the games of `listed`, each with the queries it is a candidate for,
+/// or on every game of the index without a candidate list. The first `Err` ends the scan: games
+/// not started by then are not visited.
+fn visit_games<E: Send + From<Error>>(
+    index: &MmapSearchIndex,
+    listed: Option<&SignatureVisits>,
+    cancellation: &CancellationToken,
+    #[cfg(test)] hooks: &ScanTestHooks,
+    visit: impl Fn(&CancellationToken, SearchGameEntryRef<'_>, Option<&[usize]>) -> Result<(), E> + Sync,
+) -> Result<(), E> {
+    #[cfg(test)]
+    let started = AtomicUsize::new(0);
+    let visit =
+        |token: &CancellationToken, entry: SearchGameEntryRef<'_>, candidates: Option<&[usize]>| {
+            #[cfg(test)]
+            let entry = SearchGameEntryRef {
+                moves: hooks.moves_override.unwrap_or(entry.moves),
+                ..entry
+            };
+            #[cfg(test)]
+            if hooks.instrument {
+                PROCESS_ENTRY_CALLS.fetch_add(1, Ordering::SeqCst);
+            }
+            if token.is_cancelled() {
+                return Err(Error::Cancellation.into());
+            }
+            #[cfg(test)]
+            if hooks.cancel_after == Some(started.fetch_add(1, Ordering::Relaxed) + 1) {
+                cancellation.cancel();
+            }
+            visit(token, entry, candidates)
+        };
+    // Per-job child tokens avoid sharing a mutex on every metadata check and on every replayed
+    // move: the replay must receive the child, never the shared token (measured on 11.4M games:
+    // 45-60 s per position with the shared token, 1-2 s without).
+    match listed {
+        Some(visits) => index
+            .par_entries_at(&visits.entries)
+            .map_init(
+                || cancellation.child_token(),
+                |token, (slot, entry)| {
+                    let entry = entry.ok_or_else(|| {
+                        Error::InvalidInput(format!(
+                            "search index has no entry {} listed under a signature",
+                            visits.entries[slot]
+                        ))
+                    })?;
+                    visit(token, entry, Some(visits.queries_of(slot)))
+                },
+            )
+            .try_for_each(|result| result),
+        None => index
+            .par_iter()
+            .map_init(
+                || cancellation.child_token(),
+                |token, entry| visit(token, entry, None),
+            )
+            .try_for_each(|result| result),
+    }
+}
+
 /// Counts the move played from each matched position of `queries` (exact positions), replaying
 /// only the games the index lists under their signatures when that is cheaper
 /// (`signature_visits`), every game otherwise. The result is grouped by query
@@ -1655,31 +1722,14 @@ fn scan_position_stats<R: tauri::Runtime>(
     let matcher = ReplayQueries::new(queries);
     let openings: DashMap<(usize, String), PositionStats> = DashMap::new();
     let processed = AtomicUsize::new(0);
-    let total = listed
-        .as_ref()
-        .map_or(index.len(), |visits| visits.entries.len());
+    let total = visit_count(index, listed.as_ref());
     let progress_error_diagnosed = AtomicBool::new(false);
+    let every_query = (0..queries.len()).collect::<Vec<_>>();
     let visit = |token: &CancellationToken,
                  entry: SearchGameEntryRef<'_>,
-                 queries_of_entry: &[usize]|
+                 queries_of_entry: Option<&[usize]>|
      -> Result<(), Error> {
-        #[cfg(test)]
-        let entry = SearchGameEntryRef {
-            moves: hooks.moves_override.unwrap_or(entry.moves),
-            ..entry
-        };
-        #[cfg(test)]
-        if hooks.instrument {
-            PROCESS_ENTRY_CALLS.fetch_add(1, Ordering::SeqCst);
-        }
-        if token.is_cancelled() {
-            return Err(Error::Cancellation);
-        }
         let count = processed.fetch_add(1, Ordering::Relaxed) + 1;
-        #[cfg(test)]
-        if hooks.cancel_after == Some(count) {
-            cancellation.cancel();
-        }
         report_position_search_progress(
             count,
             total,
@@ -1695,6 +1745,7 @@ fn scan_position_stats<R: tauri::Runtime>(
             return Ok(());
         }
         let candidates = queries_of_entry
+            .unwrap_or(&every_query)
             .iter()
             .copied()
             .filter(|query_index| queries[*query_index].can_reach(entry.pawn_home))
@@ -1716,33 +1767,14 @@ fn scan_position_stats<R: tauri::Runtime>(
         }
         Ok(())
     };
-    match &listed {
-        Some(visits) => index
-            .par_entries_at(&visits.entries)
-            .map_init(
-                || cancellation.child_token(),
-                |token, (slot, entry)| {
-                    let entry = entry.ok_or_else(|| {
-                        Error::InvalidInput(format!(
-                            "search index has no entry {} listed under a signature",
-                            visits.entries[slot]
-                        ))
-                    })?;
-                    visit(token, entry, visits.queries_of(slot))
-                },
-            )
-            .try_for_each(|result| result)?,
-        None => {
-            let every_query = (0..queries.len()).collect::<Vec<_>>();
-            index
-                .par_iter()
-                .map_init(
-                    || cancellation.child_token(),
-                    |token, entry| visit(token, entry, &every_query),
-                )
-                .try_for_each(|result| result)?;
-        }
-    }
+    visit_games(
+        index,
+        listed.as_ref(),
+        cancellation,
+        #[cfg(test)]
+        hooks,
+        visit,
+    )?;
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
@@ -2311,6 +2343,39 @@ fn with_search_index<T>(
     })
 }
 
+/// The preference order of an explorer's sample games: the greatest keys are the samples, and the
+/// list shows them greatest first. One search builds keys of one variant only.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SampleKey {
+    /// The stronger player's rating, then the other's (unrated 0), then the newer id.
+    Elo(i16, i16, i32),
+    /// The date with unknown parts below known ones, undated last, then the newer id.
+    Date(Option<String>, i32),
+}
+
+impl SampleKey {
+    fn new(order: SampleOrder, entry: SearchGameEntryRef<'_>) -> Self {
+        match order {
+            SampleOrder::Elo => Self::Elo(
+                entry.white_elo.max(entry.black_elo),
+                entry.white_elo.min(entry.black_elo),
+                entry.id,
+            ),
+            SampleOrder::Date => Self::Date(
+                super::pgn_date::known(entry.date)
+                    .map(|date| date_order_components(&date).collect()),
+                entry.id,
+            ),
+        }
+    }
+
+    fn game_id(&self) -> i32 {
+        match self {
+            Self::Elo(_, _, id) | Self::Date(_, id) => *id,
+        }
+    }
+}
+
 // Individual Arc handles the closure must own: BlockingGateway::spawn is
 // `'static` and AppState is not Clone. A bundle type was rejected (plan
 // decision D-B).
@@ -2334,9 +2399,7 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
         return Err(Error::Cancellation);
     }
     #[cfg(test)]
-    let instrument = SEARCH_POSITION_INSTRUMENT.get();
-    #[cfg(test)]
-    let moves_override = SEARCH_ENTRY_MOVES_OVERRIDE.take();
+    let hooks = ScanTestHooks::take();
     // Omitted and explicit false are the same query and must share a cache key.
     let mut query = query;
     if query.include_unknown_results == Some(false) {
@@ -2383,10 +2446,7 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
             );
 
             let openings: DashMap<String, PositionStats> = DashMap::new();
-            let date_order = query.sample_order == Some(super::SampleOrder::Date);
-            // The least preferred sample is evicted before the fixed cap is applied.
-            // Elo mode retains the existing selection, including its tie behaviour.
-            type SampleKey = (i16, Option<String>, i32);
+            let sample_order = query.sample_order.unwrap_or(SampleOrder::Elo);
             let top_games: Mutex<BinaryHeap<Reverse<SampleKey>>> =
                 Mutex::new(BinaryHeap::with_capacity(MAX_SAMPLES + 1));
 
@@ -2416,25 +2476,28 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
 
             info!("start search on {}", lease.id);
 
-            let process_entry = |entry: SearchGameEntryRef<'_>,
-                                 entry_cancellation: &CancellationToken|
+            // Without a position every game is visited, as for a query the lists do not cover.
+            let listed = match &parsed_position_query {
+                Some(position_query) => signature_visits(
+                    mmap_index,
+                    std::slice::from_ref(position_query),
+                    cancellation,
+                    #[cfg(test)]
+                    &hooks,
+                )?,
+                None => None,
+            };
+            let total = visit_count(mmap_index, listed.as_ref());
+
+            // The candidate list adds nothing here: there is one query, and it is checked below.
+            let process_entry = |entry_cancellation: &CancellationToken,
+                                 entry: SearchGameEntryRef<'_>,
+                                 _: Option<&[usize]>|
              -> Result<(), Error> {
-                #[cfg(test)]
-                let entry = SearchGameEntryRef {
-                    moves: moves_override.unwrap_or(entry.moves),
-                    ..entry
-                };
-                #[cfg(test)]
-                if instrument {
-                    PROCESS_ENTRY_CALLS.fetch_add(1, Ordering::SeqCst);
-                }
-                if entry_cancellation.is_cancelled() {
-                    return Err(Error::Cancellation);
-                }
                 let index = processed.fetch_add(1, Ordering::Relaxed) + 1;
                 report_position_search_progress(
                     index,
-                    game_count,
+                    total,
                     &app,
                     &lease,
                     "position search",
@@ -2465,28 +2528,15 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
                             position_query,
                             entry_cancellation,
                         )? {
-                            let elo_key = entry.white_elo.max(entry.black_elo);
-                            let key = if date_order {
-                                // Match the SQL ordering below: unknown dates last,
-                                // with unknown components below known components.
-                                let date = super::pgn_date::known(entry.date)
-                                    .map(|date| date_order_components(&date).collect::<String>());
-                                (0, date, entry.id)
-                            } else {
-                                (elo_key, None, entry.id)
-                            };
+                            let key = SampleKey::new(sample_order, entry);
                             let mut heap = top_games.lock().map_err(|_| {
                                 Error::InvalidInput("Sample heap lock poisoned".into())
                             })?;
                             if heap.len() < MAX_SAMPLES {
                                 heap.push(Reverse(key));
-                            } else if let Some(Reverse(minimum)) = heap.peek() {
-                                if (date_order && key > *minimum)
-                                    || (!date_order && elo_key > minimum.0)
-                                {
-                                    heap.pop();
-                                    heap.push(Reverse(key));
-                                }
+                            } else if heap.peek().is_some_and(|Reverse(least)| key > *least) {
+                                heap.pop();
+                                heap.push(Reverse(key));
                             }
                             drop(heap);
 
@@ -2497,32 +2547,33 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
                 Ok(())
             };
 
-            // Per-job child tokens avoid sharing a mutex on every metadata check and on
-            // every replayed move: the replay must receive the child, never the shared token
-            // (measured on 11.4M games: 45-60 s per position with the shared token, 1-2 s without).
-            // Progress lease revocation still cancels the original operation token.
-            mmap_index
-                .par_iter()
-                .map_init(
-                    || cancellation.child_token(),
-                    |entry_cancellation, entry| process_entry(entry, entry_cancellation),
-                )
-                .try_for_each(|result| result)?;
+            // Progress lease revocation cancels the original operation token, which cancels the
+            // per-job child tokens.
+            visit_games(
+                mmap_index,
+                listed.as_ref(),
+                cancellation,
+                #[cfg(test)]
+                &hooks,
+                process_entry,
+            )?;
 
             let openings = collect_openings(openings);
+            // Ascending `Reverse` keys: the preferred sample first.
             let ids: Vec<i32> = top_games
                 .into_inner()
                 .map_err(|_| Error::InvalidInput("Sample heap lock poisoned".into()))?
+                .into_sorted_vec()
                 .into_iter()
-                .map(|Reverse((_, _, id))| id)
+                .map(|Reverse(key)| key.game_id())
                 .collect();
 
             info!("finished search in {:?}", start.elapsed());
 
             let (white_players, black_players) = diesel::alias!(players as white, players as black);
-            let games: Vec<(Game, Player, Player, Event, Site)> =
+            let mut games: Vec<(Game, Player, Player, Event, Site)> =
                 super::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
-                    let query = games::table
+                    games::table
                         .inner_join(
                             white_players.on(games::white_id.eq(white_players.field(players::id))),
                         )
@@ -2531,21 +2582,13 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
                         )
                         .inner_join(events::table.on(games::event_id.eq(events::id)))
                         .inner_join(sites::table.on(games::site_id.eq(sites::id)))
-                        .filter(games::id.eq_any(ids))
-                        .into_boxed();
-                    if date_order {
-                        let date = diesel::dsl::sql::<
-                            diesel::sql_types::Nullable<diesel::sql_types::Text>,
-                        >(&super::pgn_date::sort_key_sql(
-                            r#""Games"."Date""#,
-                        ));
-                        query.order((date.desc(), games::id.desc())).load(db)
-                    } else {
-                        query
-                            .order((games::white_elo.desc(), games::black_elo.desc()))
-                            .load(db)
-                    }
+                        .filter(games::id.eq_any(&ids))
+                        .load(db)
                 })?;
+            // The rows come back in any order; the list shows the order the samples were picked by.
+            let places: HashMap<i32, usize> =
+                ids.iter().enumerate().map(|(at, id)| (*id, at)).collect();
+            games.sort_by_key(|(game, ..)| places.get(&game.id).copied());
             if cancellation.is_cancelled() {
                 return Err(Error::Cancellation);
             }
@@ -2567,6 +2610,69 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
             Ok((openings, normalized_games))
         },
     )
+}
+
+/// Why a presence scan ended before its last game.
+enum PresenceStop {
+    /// The position is present; no further game can change that.
+    Found,
+    Failed(Error),
+}
+
+impl From<Error> for PresenceStop {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// Whether a game of the index reaches `query`, `excluded_game`'s first stored copy not counted.
+/// Visits the games listed under the position's signature, or every game when the lists do not
+/// cover it, and ends at the first game that proves the presence.
+fn position_occurs(
+    index: &MmapSearchIndex,
+    query: &PositionQuery,
+    excluded_game: Option<&ExcludedGame>,
+    cancellation: &CancellationToken,
+    #[cfg(test)] hooks: &ScanTestHooks,
+) -> Result<bool, Error> {
+    let listed = signature_visits(
+        index,
+        std::slice::from_ref(query),
+        cancellation,
+        #[cfg(test)]
+        hooks,
+    )?;
+    let copy_found = AtomicBool::new(false);
+    let scan = visit_games(
+        index,
+        listed.as_ref(),
+        cancellation,
+        #[cfg(test)]
+        hooks,
+        |token, entry, _| {
+            if !query.can_reach(entry.pawn_home)
+                || get_move_after_match(entry.id, entry.moves, &entry.fen, query, token)?.is_none()
+            {
+                return Ok(());
+            }
+            let is_copy = match excluded_game {
+                Some(excluded) => entry_matches_excluded_game(entry, excluded, token)?,
+                None => false,
+            };
+            if is_copy && !copy_found.swap(true, Ordering::Relaxed) {
+                return Ok(());
+            }
+            Err(PresenceStop::Found)
+        },
+    );
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    match scan {
+        Ok(()) => Ok(false),
+        Err(PresenceStop::Found) => Ok(true),
+        Err(PresenceStop::Failed(error)) => Err(error),
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -2621,7 +2727,6 @@ pub(crate) fn is_position_in_db_cancellable(
         database_handle,
         cancellation,
     )?;
-    // Presence checks occurrences. Nonempty explorer statistics prove an occurrence,
     let service = authority.collections()?;
     let admitted = service
         .as_ref()
@@ -2634,58 +2739,19 @@ pub(crate) fn is_position_in_db_cancellable(
     {
         return Err(Error::StaleGame);
     }
-    // but empty statistics can reflect outcome or other filters and cannot prove absence.
-    // Presence therefore uses its own occurrence scan.
-
-    let exists = AtomicBool::new(false);
-    let excluded_copies = AtomicUsize::new(0);
-    let check_entry = |entry: SearchGameEntryRef<'_>,
-                       entry_cancellation: &CancellationToken|
-     -> Result<(), Error> {
-        if entry_cancellation.is_cancelled() {
-            return Err(Error::Cancellation);
-        }
-        try_iter_mainline_move_bytes_cancellable(entry.moves, entry_cancellation)
-            .map_err(|error| invalid_move_stream(entry.id, error))?;
-        if let Some(position_query) = &parsed_position_query {
-            if position_query.can_reach(entry.pawn_home)
-                && get_move_after_match(
-                    entry.id,
-                    entry.moves,
-                    &entry.fen,
-                    position_query,
-                    entry_cancellation,
-                )?
-                .is_some()
-            {
-                if let Some(excluded) = excluded_game {
-                    if entry_matches_excluded_game(entry, excluded, entry_cancellation)? {
-                        if excluded_copies.fetch_add(1, Ordering::Relaxed) >= 1 {
-                            exists.store(true, Ordering::Relaxed);
-                        }
-                    } else {
-                        exists.store(true, Ordering::Relaxed);
-                    }
-                } else {
-                    exists.store(true, Ordering::Relaxed);
-                }
-            }
-        }
-        Ok(())
+    // Presence scans the index itself and never reads the explorer's cached statistics: those can be
+    // empty because of an outcome or another filter, which does not prove absence.
+    let exists = match &parsed_position_query {
+        Some(position_query) => position_occurs(
+            &mmap_index,
+            position_query,
+            excluded_game,
+            cancellation,
+            #[cfg(test)]
+            &ScanTestHooks::take(),
+        )?,
+        None => false,
     };
-
-    // Per-job child tokens: the shared token's mutex would serialise every move check.
-    mmap_index
-        .par_iter()
-        .map_init(
-            || cancellation.child_token(),
-            |entry_cancellation, entry| check_entry(entry, entry_cancellation),
-        )
-        .try_for_each(|result| result)?;
-    if cancellation.is_cancelled() {
-        return Err(Error::Cancellation);
-    }
-    let exists = exists.load(Ordering::Relaxed);
 
     info!("finished search in {:?}", start.elapsed());
 
@@ -3603,7 +3669,7 @@ pub(crate) mod imported_search_tests {
         let (dir, app, handle, _database) = imported_search_database(COUNTS_PGN);
         let state = app.state::<AppState>();
         let cache = counts_cache(dir.path());
-        BATCH_CANCEL_AFTER_ENTRY.set(Some(1));
+        CANCEL_AFTER_ENTRY.set(Some(1));
         let progress = JobProgress::new(app.clone(), "counts-cancel".into()).unwrap();
         let result = search_positions_counts_blocking(
             &state.pgn_path_authority,
@@ -5115,7 +5181,7 @@ mod batch_tests {
             ),
             Err(Error::InvalidInput(_))
         ));
-        BATCH_CANCEL_AFTER_ENTRY.set(Some(1));
+        CANCEL_AFTER_ENTRY.set(Some(1));
         assert!(matches!(
             run_batch(&app, &handle, &fens, &CancellationToken::new()),
             Err(Error::Cancellation)
@@ -5452,7 +5518,7 @@ mod batch_tests {
             run_batch_filtered(&app, &handle, &fens, filter.clone(), &cancelled),
             Err(Error::Cancellation)
         ));
-        BATCH_CANCEL_AFTER_ENTRY.set(Some(1));
+        CANCEL_AFTER_ENTRY.set(Some(1));
         assert!(matches!(
             run_batch_filtered(&app, &handle, &fens, filter, &CancellationToken::new()),
             Err(Error::Cancellation)
@@ -9288,7 +9354,8 @@ mod tests {
     }
 }
 
-/// The signature path of `scan_position_stats` against the pass over every game it replaces.
+/// The scans through the signature lists (statistics, explorer, presence) against the pass over
+/// every game they replace.
 // Unix-only like `mod tests`, whose instrumentation lock it shares.
 #[cfg(all(test, unix))]
 mod signature_scan_tests {
@@ -9604,6 +9671,28 @@ mod signature_scan_tests {
         assert_eq!(mixed, figures(scan(&index, &batch, true, &token).unwrap()));
     }
 
+    /// Opening the index validates every move stream; a presence scan does not read the stream of
+    /// a game its final pawns rule out again.
+    #[test]
+    fn presence_does_not_read_the_moves_of_a_pruned_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("short.ecsi");
+        // Ten plies leave at least six pawns at home; the queried position has none.
+        let entries = (0..5)
+            .map(|id| random_game(id as u64, 10, None, id).0)
+            .collect();
+        SearchIndexChunk { entries }.write_to(&path).unwrap();
+        let index = MmapSearchIndex::open(&path).unwrap();
+        let pruned = PositionQuery::exact_from_fen("4k3/8/8/8/8/8/8/R3K3 w Q - 0 1").unwrap();
+        let malformed: &[u8] = &[crate::db::encoding::NAG_MARKER, 1];
+        let token = CancellationToken::new();
+        SEARCH_ENTRY_MOVES_OVERRIDE.set(Some(malformed));
+        assert!(!occurs(&index, &pruned, None, true, &token).unwrap());
+        // Control: a game that is not ruled out is read.
+        SEARCH_ENTRY_MOVES_OVERRIDE.set(Some(malformed));
+        assert!(occurs(&index, &exact_query(&Chess::default()), None, true, &token).is_err());
+    }
+
     /// A covered position deep in one line replays a few games, not all of them.
     #[test]
     fn a_covered_position_replays_only_the_games_listed_under_its_signature() {
@@ -9713,7 +9802,7 @@ mod signature_scan_tests {
         .unwrap()
         .is_empty());
         assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), 0);
-        BATCH_CANCEL_AFTER_ENTRY.set(Some(1));
+        CANCEL_AFTER_ENTRY.set(Some(1));
         assert!(matches!(
             scan(
                 &index,
@@ -9724,5 +9813,227 @@ mod signature_scan_tests {
             Err(Error::Cancellation)
         ));
         assert!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst) < index.len());
+    }
+
+    fn occurs(
+        index: &MmapSearchIndex,
+        query: &PositionQuery,
+        excluded: Option<&ExcludedGame>,
+        full: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<bool, Error> {
+        FULL_SCAN_ONLY.set(full);
+        position_occurs(index, query, excluded, cancellation, &ScanTestHooks::take())
+    }
+
+    /// Every position the games pass is present and the unreached ones are absent, through the
+    /// lists as through the pass over every game.
+    #[test]
+    fn presence_through_the_lists_agrees_with_the_full_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, positions) = fixture(dir.path(), Vec::new());
+        let queries = queries_of(&positions);
+        let reached = queries.len() - 2;
+        let token = CancellationToken::new();
+        for (at, query) in queries.iter().enumerate() {
+            for full in [false, true] {
+                assert_eq!(
+                    occurs(&index, query, None, full, &token).unwrap(),
+                    at < reached,
+                    "query {at}, full {full}"
+                );
+            }
+        }
+    }
+
+    /// The first game that proves a presence ends the scan, on the pass over every game as well.
+    #[test]
+    fn presence_stops_at_the_first_game_that_proves_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, positions) = fixture(dir.path(), Vec::new());
+        let start = exact_query(&positions[0]);
+        let _instrument = super::tests::SearchInstrument::start();
+        // One worker, so that no other game is in flight when the first is found.
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap();
+        let hooks = ScanTestHooks::take();
+        let token = CancellationToken::new();
+        assert!(pool
+            .install(|| position_occurs(&index, &start, None, &token, &hooks))
+            .unwrap());
+        assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), 1);
+        assert!(!token.is_cancelled(), "a found position is no cancellation");
+    }
+
+    /// An absent position within the signature depth visits only the games listed for it.
+    #[test]
+    fn an_absent_position_visits_only_the_listed_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, _) = fixture(dir.path(), Vec::new());
+        let (_, line) = random_game(2, 14, None, 0);
+        let mut absent = line[14].clone();
+        // The same pawns and pieces, with the kings' castling rights gone: listed, never reached.
+        let mut setup = absent.clone().into_setup(EnPassantMode::Legal);
+        setup.castling_rights = Bitboard::EMPTY;
+        setup.turn = !setup.turn;
+        absent = database_setup_to_chess(setup).unwrap();
+        let query = exact_query(&absent);
+        let token = CancellationToken::new();
+        let listed = index
+            .signature_candidates(
+                super::super::position_signature::signature(absent.board()).key,
+                &token,
+            )
+            .unwrap();
+        let _instrument = super::tests::SearchInstrument::start();
+        assert!(!occurs(&index, &query, None, false, &token).unwrap());
+        assert_eq!(PROCESS_ENTRY_CALLS.swap(0, Ordering::SeqCst), listed.len());
+        assert!(!listed.is_empty() && listed.len() < index.len() / 4);
+        assert!(!occurs(&index, &query, None, true, &token).unwrap());
+        assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), index.len());
+    }
+
+    /// One stored copy of the excluded game does not count, a second one does.
+    #[test]
+    fn presence_excludes_one_copy_through_the_lists() {
+        let token = CancellationToken::new();
+        // A line of its own: no fixture game uses this seed.
+        let (copy, line) = random_game(77, 14, None, 900);
+        let mut start = Chess::default();
+        let moves = copy
+            .moves
+            .iter()
+            .map(|byte| {
+                let played = decode_move(*byte, &start).unwrap();
+                start.play_unchecked(&played);
+                played
+            })
+            .collect();
+        let excluded = ExcludedGame::new(&Chess::default(), moves);
+        let query = exact_query(&line[14]);
+        for (copies, present) in [(1, false), (2, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let stored = (0..copies)
+                .map(|at| random_game(77, 14, None, 900 + at).0)
+                .collect();
+            let (index, _) = fixture(dir.path(), stored);
+            for full in [false, true] {
+                assert!(occurs(&index, &query, None, full, &token).unwrap());
+                assert_eq!(
+                    occurs(&index, &query, Some(&excluded), full, &token).unwrap(),
+                    present,
+                    "{copies} copies, full {full}"
+                );
+            }
+        }
+    }
+
+    /// A presence scan cancelled before it starts or while it runs returns `Cancellation`, also
+    /// when the visited game would prove the presence.
+    #[test]
+    fn a_cancelled_presence_scan_returns_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, _) = fixture(dir.path(), Vec::new());
+        let (_, line) = random_game(2, 14, None, 0);
+        let query = exact_query(&line[14]);
+        for full in [false, true] {
+            let cancelled = CancellationToken::new();
+            cancelled.cancel();
+            assert!(matches!(
+                occurs(&index, &query, None, full, &cancelled),
+                Err(Error::Cancellation)
+            ));
+            CANCEL_AFTER_ENTRY.set(Some(1));
+            assert!(matches!(
+                occurs(&index, &query, None, full, &CancellationToken::new()),
+                Err(Error::Cancellation)
+            ));
+        }
+    }
+
+    const EXPLORER_PGN: &str = "\
+[Event \"A\"]\n[White \"A\"]\n[Black \"B\"]\n[WhiteElo \"2500\"]\n[BlackElo \"2400\"]\n[Result \"1-0\"]\n\n1. d4 d5 2. c4 e6 1-0\n\n\
+[Event \"B\"]\n[White \"C\"]\n[Black \"D\"]\n[WhiteElo \"2300\"]\n[BlackElo \"2800\"]\n[Result \"0-1\"]\n\n1. c4 d5 2. d4 c6 0-1\n\n\
+[Event \"C\"]\n[White \"E\"]\n[Black \"F\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n\n\
+[Event \"D\"]\n[White \"G\"]\n[Black \"H\"]\n[Result \"1-0\"]\n\n1. e4 c5 2. Nf3 d6 1-0\n\n\
+[Event \"E\"]\n[White \"I\"]\n[Black \"J\"]\n[Result \"1/2-1/2\"]\n\n1. e4 e6 2. d4 d5 1/2-1/2\n\n\
+[Event \"F\"]\n[White \"K\"]\n[Black \"L\"]\n[Result \"1-0\"]\n\n1. Nf3 Nf6 2. g3 g6 1-0\n";
+
+    /// The explorer visits only the games listed under an exact position's signature and shows what
+    /// the pass over every game shows; a partial position still visits every game.
+    #[test]
+    fn the_explorer_visits_the_listed_games_and_shows_what_the_full_scan_shows() {
+        let (_dir, app, handle, _path) =
+            imported_search_tests::imported_search_database(EXPLORER_PGN);
+        let state = app.state::<AppState>();
+        let fen = "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2";
+        let _instrument = super::tests::SearchInstrument::start();
+        let run = |query: GameQuery, full: bool| {
+            state.search_cache.clear();
+            FULL_SCAN_ONLY.set(full);
+            let mut result = run_position_search(&app, &handle, query, "explorer-lists").unwrap();
+            result.0.sort_by(|a, b| a.move_.cmp(&b.move_));
+            (
+                PROCESS_ENTRY_CALLS.swap(0, Ordering::SeqCst),
+                serde_json::to_value(&result).unwrap(),
+                result,
+            )
+        };
+        let (visited, listed, result) = run(exact_position_query(fen), false);
+        assert_eq!(visited, 2);
+        assert_eq!(
+            result.0.iter().map(|row| &*row.move_).collect::<Vec<_>>(),
+            ["c6", "e6"]
+        );
+        assert_eq!(result.1.len(), 2);
+        let (visited, full, _) = run(exact_position_query(fen), true);
+        assert_eq!(visited, 6);
+        assert_eq!(listed, full);
+
+        let mut partial = exact_position_query("8/8/8/3p4/2PP4/8/8/8 b - - 0 1");
+        partial.position.as_mut().unwrap().type_ = "partial".into();
+        let (visited, _, result) = run(partial, false);
+        assert_eq!(visited, 6);
+        assert_eq!(result.1.len(), 2);
+    }
+
+    /// Samples are listed by the rating they are picked by, the stronger player's, then the other
+    /// player's, then the newer game; games without ratings come last.
+    #[test]
+    fn samples_are_listed_by_the_stronger_players_rating() {
+        let game = |event: &str, elos: Option<(i32, i32)>| {
+            let ratings = elos.map_or(String::new(), |(white, black)| {
+                format!("[WhiteElo \"{white}\"]\n[BlackElo \"{black}\"]\n")
+            });
+            format!("[Event \"{event}\"]\n[White \"{event} w\"]\n[Black \"{event} b\"]\n{ratings}[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n")
+        };
+        let pgn = [
+            game("unrated", None),
+            game("white stronger", Some((2500, 2400))),
+            game("older tie", Some((2300, 2800))),
+            game("newer tie", Some((2800, 2300))),
+            game("both strong", Some((2700, 2800))),
+        ]
+        .concat();
+        let (_dir, app, handle, _path) = imported_search_tests::imported_search_database(&pgn);
+        let result = run_position_search(
+            &app,
+            &handle,
+            exact_position_query("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"),
+            "sample-order",
+        )
+        .unwrap();
+        assert_eq!(
+            result.1.iter().map(|game| &*game.event).collect::<Vec<_>>(),
+            [
+                "both strong",
+                "newer tie",
+                "older tie",
+                "white stronger",
+                "unrated"
+            ]
+        );
     }
 }

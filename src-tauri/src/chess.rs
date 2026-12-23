@@ -1779,8 +1779,9 @@ fn novelty_excluded_game(positions: &[ReplayedPosition]) -> Option<crate::db::Ex
 /// Returns a prefix of presence flags ending at the first absent position, or
 /// the full length when every position is present. Each element is "this
 /// position is PRESENT in the reference database"; `novelty_outcome` turns the
-/// flags into the report's novelty. A full-index scan per ply is the cost this
-/// offload exists to bound.
+/// flags into the report's novelty. Each lookup scans the reference index: the
+/// games listed under the position's signature, or up to every game, until one
+/// proves the position present.
 // Keep `permit` by value and the `AppState` pieces explicit at this blocking boundary:
 // source scans in `main.rs` assert `OwnedSemaphorePermit` in the signature, and grouping
 // the arguments into a struct would hide the permit and state dependencies.
