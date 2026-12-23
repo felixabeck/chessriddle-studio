@@ -37909,3 +37909,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** return `RemoteHttpRejection { status, authorization_sent }` from `public_body` and `authenticated_body`; the lookup and the notices then work unchanged. Give network failures a class of their own with a new translated sentence in `Common.RemoteRequest.*`, and never pass on the raw `reqwest::Error`, whose text can hold the address with a user name or position. The engine panel must store the translated text, and `HttpError` from ChessDB needs the same mapping. For online engines drop the notice, because the panel shows the failure and Retry; keep it for local engines.
 * **Proof:** the tests at `src-tauri/src/lichess.rs:845-905` expect the typed rejection with status. Renderer: a 429 for the cloud engine shows the rate-limit sentence and no notice. Controls: a 404 from Lichess Cloud stays "no cloud evaluation"; a crash of a local engine still raises its notice. `opponentLookup.test.ts:113-117` passes today only because it feeds a payload the command never sends.
 * **Prior art:** f-20261004-01 and d-20261017-21 to d-20261017-24 built the typed rejection for Chess.com and downloads; f-20261215-05 kept these answers as errors. Extended, not superseded.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### ChessDB scores wait for a second round of requests that only lengthens the shown lines
+
+* **ID:** f-20261223-25 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/chessdb/api.ts:122-173`; `src/components/boards/EvalListener.tsx:572-600`
+* **Defect:** the first answer already holds the moves and scores. They are shown only after the continuation of every shown line has been fetched too.
+* **Failure scenario:** with ChessDB enabled, step to a new position: the score comes after two requests in a row instead of one. A player who steps on earlier sees no score, and one hanging request delays all scores by up to 15 seconds. Every position not yet cached, only for users who added ChessDB. The gain is one round trip.
+* **Fix direction:** let `getBestMoves` hand over a first result with lines of one move and replace it with the full lines later, both through `publishLines` with the same attempt and after `isCurrentAttempt`. The first delivery must not set the progress to 100 %.
+* **Proof:** move list answered, one continuation pending: the scores are shown; when it answers, the same line grows. Controls: an old attempt shows neither; a failed continuation leaves the line of one move.
+* **Prior art:** d-20261029-13 and d-20261029-15 keep the continuations and say nothing about waiting for them.
