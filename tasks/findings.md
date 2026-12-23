@@ -38085,3 +38085,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** an `info string` counts only when no healthy search line (`info` with score or depth, or `bestmove`) came after it. Such a line clears the stored error output too, and the newer of the two remaining candidates wins; that needs a shared order between the two readers. For a timeout, say which wait ran out. Show the exit signal or code beside the reason. No list of known startup texts.
 * **Proof:** actor test: four startup lines, `info depth 1 ... pv e2e4`, end with signal 9: no startup line as reason. Second case: the same, then an error line: that line. Control: "CRITICAL ERROR" directly before the end stays the reason. `terminal_snapshot_selects_info_then_stderr_then_kind` pins the present order and has to change.
 * **Prior art:** f-20261001-07 introduced this reason for "CRITICAL ERROR" lines and did not consider startup lines.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The game report gives "!!" and "!?" to moves whose material was lost whatever was played
+
+* **ID:** f-20261223-36 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The marks were counted in stored reports of real games with a script that repeats the rule; the app itself was not run.
+* **Where:** `src-tauri/src/chess.rs:1852-1991` (`is_sacrifice`, `CaptureSearch`, `sacrifice_flags_blocking`), `:1584-1596`; `src/utils/score.ts:211-253`; `src/utils/gameReview.ts:33-39`, `:361`, `:793-803`
+* **Defect:** the sacrifice flag compares the material before the move with the material after the opponent's best captures. It never asks whether any legal move could have kept that material. Being forced also makes the played move much better than the second choice, which is the condition for "!!".
+* **Failure scenario:** `r2q1r1k/pppb1Nbp/2np1np1/4p3/1P2P3/1QP3P1/P2N1PBP/R1B2RK1 b - - 6 13`: Black is in check from the knight and has two legal moves, both lose material. Rxf7 gets "!!" and becomes a key moment. In stored reports of 363 real games 22 of 64 "!!" and 21 of 132 "!?" are of this kind, about one game in ten. The marks are also written into the PGN.
+* **Fix direction:** when today's test is true, also require a legal move that ends at least 200 above the played one. That can only remove marks. Give this step its own node budget; when it runs out, no mark, as today. Do not raise `REVIEW_RULES_VERSION` for this alone: it sends every stored game through the engine again, which d-20261130-65 avoided. Stored marks can be corrected without the engine: compute the flag again from the moves, drop a false "!?", and turn a false "!!" into "!" or nothing from the stored evaluations. Marks saved in PGN files stay until a new report with "All moves".
+* **Proof:** the position above and `r2q1rk1/ppp2Bpp/2n5/4N3/3P1Pb1/1Q6/PP1N2PP/R4nK1 b - - 0 15` (Kh8) give no sacrifice (both do today). A `judgeReport` case where the only good move out of check gets no "!!". Controls: `bishop_takes_h7_check_is_a_sacrifice`, `an_exchange_sacrifice_is_a_sacrifice` and `report_aligns_sacrifice_flags_with_their_positions` stay green.
+* **Decision to supersede:** the "measured against" part of d-20261122-07, an agent's decision that does not consider unavoidable loss. The thresholds (d-20261122-10) stay.
