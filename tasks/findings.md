@@ -37973,3 +37973,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** use the rule that f-20261223-07 and f-20261223-08 introduced for the Coach instead of a third one, but keep the place of each match, because the book marks it on the page. Other signs must stay, or `1.e4` and `Nf3+` stop matching. Refuse a query that is empty after folding: `match_end` would return its own start and collect 200 empty hits. Combining marks must drop too.
 * **Proof:** extend `a_search_finds_text_across_cases_lines_hyphens_and_ligatures` with the three printed forms searched with plain keys, and a query of two apostrophes that finds nothing. Controls: `philidor` finds nothing, the boxes of "The Lucena" are unchanged, `1.e4` still matches.
 * **Prior art:** same defect as f-20261222-52, f-20261223-05, f-20261223-07 and f-20261223-08, which cover the Coach. d-20261218-26 lists what the book search ignores and does not mention these signs.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### A book search with more than 200 matches jumps to the front of the book and never reaches the later ones
+
+* **ID:** f-20261223-29 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/book/search.rs:19`, `:149-170`; `src/components/panels/book/useBookSearch.ts:21-26`, `:48-50`, `:67-97`; `src/components/panels/book/BookSearchBar.tsx:82-93`
+* **Defect:** matches are collected from page 1 and cut at 200. When all of them lie before the page in view, the view jumps to the first one, and Next only cycles through these 200. Second fault: "This book is a scan" appears only when no page at all has text, so a scan with one digital page answers "No matches".
+* **Failure scenario:** read an endgame book at page 300 and search `rook`: the first pages appear with "1 of more than 200", and page 301 is never reached. Or type `lu`, wait for its result, then finish `lucena`: the search starts from the page the first one jumped to. Every frequent word in a longer book.
+* **Fix direction:** send the page to start from with the request, collect to the end and then from the front; when nothing was cut, sort by page so that "2 of 3" stays as it is. Keep the page on which the search was opened as the start until the player steps to a match or turns a page. Also answer how many pages could not be searched, apart from blank ones, and say so beside the result.
+* **Proof:** 150 matches on page 1, 150 on page 2, one on page 3, asked from page 3: the last one is in the answer. Renderer: page 300 in view, `lu` jumps to page 2, `lucena` has pages 5 and 310: page 310 is shown. One text page and nine picture pages: nine pages are named as not searched. Controls: `a_search_is_cut_at_its_bound_and_says_so`, `a_scanned_book_has_no_text_to_search`, a text book with blank pages shows no notice.
+* **Prior art:** d-20261218-26 chose the bound of 200, not which 200. The bound can stay.
