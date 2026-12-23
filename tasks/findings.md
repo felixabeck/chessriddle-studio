@@ -37016,7 +37016,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Your own tournaments stay missing until a restart after you add your games or a new spelling of your name
 
-* **ID:** f-20261222-61 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-61 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/useOwnTournamentSources.ts:73-86`, `:129-140`; users `src/components/databases/TournamentTable.tsx:208`, `src/components/home/Databases.tsx:223`, `src/components/home/PersonalCard.tsx:325`; contrast `src/components/databases/usePlayerTournamentRows.ts:60`
@@ -37025,6 +37025,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** add each candidate's collection generation (already in the listing) and write revision to the key and use `useSameSubjectSWR`. Read again on the next mount when a database failed.
 * **Proof:** one cache for the whole test: first no player, `recordDatabaseWrite([file])`, then the own player; expect the source. Control: a write to a database that is no candidate starts no lookup.
 * **Prior art:** f-20261114-22 settled this kind of key; this read was not covered.
+* **Fixed (2026-12-23, drain session 0b149c3c):** the own-player lookup in `src/components/databases/useOwnTournamentSources.ts` carries the content of the user's own databases in its key: each linked collection's generation from the listing, and the write revision of the candidate databases. It reads through `useSameSubjectSWR` with the names and databases as the subject, so the tournaments found before stay shown while a changed database is looked up again. A lookup kept with a failed database is read again on the next mount.
+* **Proof:** four tests in `useOwnTournamentSources.test.tsx` over one cache: games added to an own database, with a write to another database as control; the sources stay during the new lookup; a new collection generation; a failed database on the next mount, with a complete answer as control. Each fails when its part of the fix is removed.
+* **Rejected:** retrying a failed database on a timer while the page stays open, because the card names the failure and the next visit reads again. Withholding the rating fill during a new lookup, because the fill run is keyed by the player ids and the native write refuses an older game numbering.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"f52b3170d1926550921a8b55d9aa98ca275cded9ea8ee01b400a632a62345dfc","header_sha256":"455af714c6e2f198d82b8f629cf298779275b1dd81a6fd30845657da3a863996","header_status":"handled","input_sha256":"c53e514fb984b4422f71155c02c88c29e07a76e08f929fa5ff91abebe67d578a","kind":"mutation-receipt","operation":"ce15e61ed8a6c42b9918324dcf5225d73db1a37e73bf2a52ccfb37468f6bece2","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-61"],"target":"f-20261222-61","v":1} -->
 
 ---
 
