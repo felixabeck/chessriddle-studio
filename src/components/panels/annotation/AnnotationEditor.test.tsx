@@ -1497,6 +1497,69 @@ test("the toolbar follows the comment of the move stepped to", async () => {
   expect(bold()).toBeNull();
 });
 
+test("a step draws the toolbar again only for a comment that is or was there", async () => {
+  await mount("");
+  await act(async () => {
+    store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
+    store.getState().setComment("commented");
+    store.getState().goToStart();
+  });
+  // A mark's button asks for its state whenever it is drawn.
+  const isActive = vi.spyOn(editor(), "isActive");
+  const drawsOfStep = async (step: "goToNext" | "goToPrevious") => {
+    isActive.mockClear();
+    await act(async () => store.getState()[step]());
+    return isActive.mock.calls.filter(([mark]) => mark === "bold").length;
+  };
+  const once = await drawsOfStep("goToNext");
+  expect(once).toBeGreaterThan(0);
+  expect(await drawsOfStep("goToNext")).toBe(once);
+  expect(await drawsOfStep("goToNext")).toBe(2 * once);
+  expect(await drawsOfStep("goToPrevious")).toBe(2 * once);
+});
+
+test("a mark switched on in an empty comment does not stay on after a step", async () => {
+  await mount("");
+  await act(async () => {
+    store.getState().makeMoves({ payload: ["e4"] });
+    store.getState().goToStart();
+  });
+  const bold = () =>
+    host.querySelector('[aria-label="RichText.Bold"]')!.getAttribute("data-active");
+  await act(async () => editor().commands.toggleBold());
+  expect(editor().state.storedMarks).toHaveLength(1);
+  await act(async () => store.getState().goToNext());
+  expect(bold()).toBeNull();
+});
+
+test("a step drops the message of the draft that could not be saved", async () => {
+  await mount("stored comment");
+  await act(async () => {
+    store.getState().makeMoves({ payload: ["e4"] });
+    store.getState().goToStart();
+  });
+  await act(async () =>
+    editor().commands.setContent(
+      draftDocument([{ text: "draft", marks: [link("https://x.y", "")] }]),
+    ),
+  );
+  expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  await act(async () => store.getState().goToNext());
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+test("a step that goes nowhere does not take the caret into the next document", async () => {
+  await mount("first document");
+  await focusEditor();
+  await press("Tab", "Tab", true);
+  expect(store.getState().position).toEqual([]);
+  expect(document.activeElement).toBe(editorElement());
+  await act(async () => store.getState().setState(defaultTree()));
+  await flushFocusFrames();
+  expect(editor().getText()).toBe("");
+  expect(document.activeElement).not.toBe(editorElement());
+});
+
 test("the Diagram control marks and unmarks the current position, the start position included", async () => {
   await mount("");
   const control = () =>

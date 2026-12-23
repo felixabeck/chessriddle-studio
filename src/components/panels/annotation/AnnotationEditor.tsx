@@ -18,7 +18,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { useAtomValue } from "jotai";
 import equal from "fast-deep-equal";
 import type { marked } from "marked";
-import { useContext, useEffect, useId, useReducer, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -112,7 +112,8 @@ function AnnotationEditor() {
   const [focused, setFocused] = useState(false);
   const focusDestination = useRef<string | null>(null);
   const loadedField = useRef<{ editor: Editor; field: string } | null>(null);
-  const [, refreshToolbar] = useReducer((revision: number) => revision + 1, 0);
+  // Every new object draws the toolbar again.
+  const [, refreshToolbar] = useState({});
   const keyMap = useAtomValue(keyMapAtom);
 
   const store = useContext(TreeStateContext)!;
@@ -221,7 +222,7 @@ function AnnotationEditor() {
       focusDestination.current = null;
       // Leaving the move any other way also leaves its comment, so typing never lands in the next.
       if (!keepsFocus) editor.view.dom.blur();
-      if (loadComment(editor, comment, keepsFocus)) refreshToolbar();
+      if (loadComment(editor, comment, keepsFocus)) refreshToolbar({});
       setSaveFailed(false);
       return;
     }
