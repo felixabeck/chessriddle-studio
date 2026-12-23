@@ -37855,6 +37855,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a typed native reason, not a match on the English text, and one translated sentence on the settings page, in the list and in the analysis failure: the program file of this engine was replaced or moved, add the engine again. The finding on choosing the program file again would change the last part.
 * **Proof:** `EnginesPage` test: a failure with the replaced reason shows the translated sentence. Control: another failure keeps its own text.
 * **Prior art:** f-20261113-03 made adding the same path again possible and left the old entry alone.
+* **Fix direction (added 2026-12-23, after the decision on f-20261223-22):** the message no longer says "add the engine again". It says that the program file was replaced or moved and offers "Change engine program", which opens the dialog of f-20261223-22 for this engine, on the settings page and in the analysis failure. Do it after that finding or together with it.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"14587a8ef2f8d6e9ecb958d03f298af672860363be11a6423e97f2a0f2cd4a14","input_sha256":"b9056ca794ac6a5205d88e29c6cc8c4627f0f73a986c523277c02752bdbf6312","kind":"mutation-receipt","operation":"2d9a378858b09bdcd4b07947eca526e8fe502c61db5491c6b3a1b258cb72d205","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-21"],"target":"f-20261223-21","v":1} -->
 
 ---
 
