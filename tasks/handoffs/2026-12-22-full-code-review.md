@@ -1,6 +1,6 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. Files and workspace (the pilot) and Database and PGN are finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot), Database and PGN, and Engines and analysis are finished. Continue with the next open area.
 
 ## One area per session
 
@@ -10,7 +10,8 @@ Each session reviews exactly one area, files, pushes, updates the table below an
 
 Between two areas Felix runs a drain. Felix, 2026-12-22: "I just want to start a drain, let it finish everything and then continue the review." So:
 
-- Before freezing HEAD, run `./scripts/findings.py drain-status`. If a drain is running, stop and say so: its fixes would make the frozen copy outdated.
+- Before freezing HEAD, find out whether a drain is running. `./scripts/findings.py drain-status` sees only the checkout it runs in: run it in the main checkout and in every worktree that `git worktree list` shows, and look in the process list for `drain-findings.py` with a `--repo` path of this project. On 2026-12-23 it said "no drain running" in the main checkout while one worked in `chessfable.worktrees/drain`.
+- A running drain is no obstacle when its open findings lie in other areas than the one under review. Felix, 2026-12-23: "Can't we just run the review anyway? Because what you are doing is only reviewing and filing findings and the rain is fixing. So if we pick a different area, then this shouldn't be any problem, right?" Then compare the cited files with the drain's commits and its worktree before filing, and file and push everything in one batch. If its findings touch the area under review, stop and say so.
 - The findings must sort themselves out for the drain, see "Filing for the drain".
 
 ## Mandate
@@ -25,8 +26,8 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | --- | --- |
 | Files and workspace | Done at 1e658387: f-20261222-01 to f-20261222-33 |
 | Database and PGN | Done at 829f4852c: f-20261222-34 to f-20261222-72 |
-| Engines and analysis | Next: `src-tauri/src/engine/`, `chess.rs`, `book/`, `ctg/`; `src/components/engines/`, `src/components/panels/analysis/`, `src/components/boards/EvalListener.tsx`, `src/utils/engines.ts`, `src/utils/chessdb/`, the game report |
-| Game tree and notation | Open |
+| Engines and analysis | Done at 8f7b85b76: f-20261223-09 to f-20261223-36 |
+| Game tree and notation | Next |
 | Coach backend | Open |
 | Coach UI | Open |
 | Training and practice | Open |
@@ -37,6 +38,8 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Pass across all areas | Last: duplicated logic, wrong-way dependencies and inconsistent patterns between areas |
 
 The database area did not open the CSS modules, most test files, or the parts of `src-tauri/src/infra/` that its files call (`inode_ownership.rs`, the registry side of `path_authority/`); the latter belong to the app state area. The Coach's use of databases (`src-tauri/src/coach/personal_databases.rs`, `src/utils/coach/`) was read only where a candidate led there.
+
+The engines area did not open the CSS modules, most e2e specs, or `src/utils/clock.ts` (the arithmetic behind the time strip). It read `src/state/store/tree.ts`, `src/utils/treeReducer.ts` and `src/components/boards/Board.tsx` only where the report, the scores or the engine arrows led there; they belong to the game tree area. In `src-tauri/src/game.rs` it read the engine and opening book parts, not session retirement and shutdown.
 
 ## Method that worked
 
@@ -79,6 +82,14 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - Checkers often corrected the proposed fix. Take the fix from the verdict, not from the candidate.
 - Splitting files rarely pays here: of five structure proposals on `db/mod.rs`, `repository.rs`, `pgn.rs` and `linked_collections.rs`, only a move by job, moves of tests and one shared locking sequence survived.
 - Use: about 6.25 million subagent tokens, 3.7 for finding and 2.55 for checking.
+
+## Lessons from the engines area
+
+- Eight reviewers, 44 candidates, 28 findings: 11 merged (4 of them found twice by different reviewers), 6 dropped (no known case, invisible, or a cut that does not pay), 1 split into a defect and a product question.
+- Small bounded probes with the real Stockfish binaries settled what reading could not: silence after a solved position, a fractional Hash, `bestmove (none)`. Two reviewers who found the same defect also corrected each other's frequency.
+- Two checkers contradicted a reviewer's ledger search. A test that pins a behaviour can rest on an agent's decision that new evidence supersedes.
+- Tell reviewers whether they may send requests to outside services. Two of them sent a few made-up positions to ChessDB unasked.
+- Use: about 5.15 million subagent tokens, 3.2 for finding and 1.95 for checking.
 
 ## Report to Felix after each area
 
