@@ -10,6 +10,7 @@ import { lex } from "@/state/tests/lexPgn";
 import { parsePGN } from "@/utils/chess";
 import {
     candidateFor,
+    comparableName,
     loadSheetGame,
     matchAndLoad,
     MAX_SHEET_CANDIDATES,
@@ -75,6 +76,10 @@ describe("names, days and the player's result (O2)", () => {
         expect(opponentMatches("Berg", "van der Berg, Jan")).toBe(false);
         expect(opponentMatches("Boos", "Prassas, Nikolaos")).toBe(false);
         expect(opponentMatches("2005", "2005")).toBe(false);
+    });
+
+    test("letters that do not decompose are compared as their plain spelling", () => {
+        expect(comparableName("ẞßØŁĐÐÞÆŒıİ Жё")).toBe("ssssolddthaeoeii же");
     });
 
     test("the sheet's day becomes the review date key", () => {

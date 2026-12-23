@@ -34,6 +34,7 @@ import {
     truncateUtf8CodePoints,
 } from "./reviewDocuments";
 import { type ListedOwnGame, listOwnGames } from "./sourceListing";
+import { comparableName } from "./trackingSheet";
 
 type ReviewAtoms = Pick<Atoms, "get" | "set">;
 type UnreviewedGamesCall = Extract<PersonalToolCall, { kind: "unreviewedGames" }>;
@@ -217,6 +218,7 @@ async function unreviewedGames(
     signal: AbortSignal,
 ): Promise<PersonalToolOutcome> {
     const { startDateKey, endDateKey, opponentLower } = request;
+    const wantedOpponent = comparableName(opponentLower ?? "");
     const listing = await ownGamesOfSources(
         atoms,
         (game, side) => {
@@ -224,7 +226,7 @@ async function unreviewedGames(
             if (startDateKey && (dateKey === null || dateKey < startDateKey)) return false;
             if (endDateKey && (dateKey === null || dateKey > endDateKey)) return false;
             const opponent = side === "white" ? game.black : game.white;
-            return !opponentLower || opponent.toLowerCase().includes(opponentLower);
+            return comparableName(opponent).includes(wantedOpponent);
         },
         signal,
     );

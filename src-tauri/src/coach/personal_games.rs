@@ -21,8 +21,8 @@ use super::{
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
         normalized_game_id, GameSheetFilter, GameSheetQuery, NamedGame, NoteFilter, OpeningCounts,
-        ReviewCache, ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult,
-        GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
+        ReviewCache, ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetSearchText,
+        SheetUserResult, GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
     },
 };
 
@@ -78,7 +78,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     },
                     "opponent": {
                         "type": "string",
-                        "description": "Part of the opponent's name (up to 64 characters, any case)."
+                        "description": "Part of the opponent's name (up to 64 characters, any case, \
+                                        with or without accents)."
                     },
                     "color": {
                         "type": "string",
@@ -97,8 +98,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     },
                     "opening": {
                         "type": "string",
-                        "description": "Part of the opening's name (up to 64 characters, any case), \
-                                        or the start of an ECO code such as B9 or C84."
+                        "description": "Part of the opening's name (up to 64 characters, any case, \
+                                        with or without accents and apostrophes), or the start of an ECO code such as B9 or C84."
                     },
                     "limit": {
                         "type": "integer",
@@ -258,11 +259,11 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
             ));
         }
     }
-    let opponent_lower = match args.opponent.as_deref() {
+    let opponent = match args.opponent.as_deref() {
         None => None,
-        Some(raw) => Some(search_text(raw).ok_or_else(|| {
+        Some(raw) => Some(SheetSearchText::new(search_text(raw).ok_or_else(|| {
             error_result("Invalid arguments: opponent must be 1 to 64 characters.")
-        })?),
+        })?)),
     };
     let user_side = match args.color.as_deref() {
         None => None,
@@ -299,12 +300,12 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
             }
         });
     }
-    let (opening_lower, eco) = match args.opening.as_deref() {
+    let (opening, eco) = match args.opening.as_deref() {
         None => (None, None),
         Some(raw) => (
-            Some(search_text(raw).ok_or_else(|| {
+            Some(SheetSearchText::new(search_text(raw).ok_or_else(|| {
                 error_result("Invalid arguments: opening must be 1 to 64 characters.")
-            })?),
+            })?)),
             eco_prefix(raw),
         ),
     };
@@ -324,11 +325,11 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
         rules_version,
         start_date_key,
         end_date_key,
-        opponent_lower,
+        opponent,
         user_side,
         user_result,
         time_classes,
-        opening_lower,
+        opening,
         eco_prefix: eco,
     };
     if by_opening {
@@ -776,7 +777,7 @@ mod tests {
         games[1].opening = Some("Grünfeld Defense".into());
         games[1].eco = Some("D85");
         games[2].result = SheetUserResult::Draw;
-        games[2].opening = None;
+        games[2].opening = Some("King's Indian Defense".into());
         games[2].eco = Some("C84");
         games[3].opening = Some("Queen's Gambit 50%_off \\ line".into());
         games[3].eco = None;
@@ -809,12 +810,25 @@ mod tests {
             // Non-ASCII names in another case.
             (json!({ "opponent": "MÜLLER" }), vec!['1']),
             (json!({ "opponent": "müller" }), vec!['1']),
+            // Accents, apostrophes and hyphens may be left out, or written where the name has none.
+            (json!({ "opponent": "muller" }), vec!['1']),
+            (json!({ "opponent": "Muller Hans" }), vec!['1']),
+            (json!({ "opponent": "muller, hans" }), vec!['1']),
+            (json!({ "opponent": "Mu\u{0308}ller" }), vec!['1']),
+            (json!({ "opponent": "Smíth" }), vec!['2']),
+            (json!({ "opening": "Sicílian Defense: Najdorf" }), vec!['1']),
+            // A text of punctuation alone matches as written, not every game.
+            (json!({ "opponent": "," }), vec!['1']),
+            (json!({ "opening": "-" }), vec![]),
+            (json!({ "opening": "grunfeld" }), vec!['2']),
+            (json!({ "opening": "kings indian" }), vec!['3']),
+            (json!({ "opening": "King’s-Indian" }), vec!['3']),
             (json!({ "color": "black" }), vec!['2']),
             (json!({ "result": "draw" }), vec!['3']),
             (json!({ "result": "loss" }), vec!['2']),
             (json!({ "time_classes": ["rapid", "classical"] }), vec!['2']),
             (json!({ "opening": "GRÜNFELD" }), vec!['2']),
-            // An ECO code (or its start) matches the code; C84 has no name.
+            // An ECO code (or its start) matches the code, which no name holds.
             (json!({ "opening": "C84" }), vec!['3']),
             (json!({ "opening": "b9" }), vec!['1']),
             // %, _ and \ are plain characters, never a pattern.
@@ -822,6 +836,9 @@ mod tests {
             (json!({ "opponent": "%" }), vec!['4']),
             (json!({ "opening": "50%_off \\" }), vec!['4']),
             (json!({ "opponent": "_" }), vec!['4']),
+            // Folding would drop the sign and find the game.
+            (json!({ "opponent": "smith%" }), vec![]),
+            (json!({ "opening": "grunfeld_" }), vec![]),
             (
                 json!({
                     "start_date": "2026-01-01", "end_date": "2026-12-31", "opponent": "smi",

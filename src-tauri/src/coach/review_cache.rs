@@ -16,6 +16,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
+use unicode_normalization::char::is_combining_mark;
 
 #[cfg(test)]
 use crate::coach::sqlite_store::StoreLifecycle;
@@ -26,7 +27,11 @@ use crate::{
         remove_database_files, validate_schema_and_integrity, CoachSqliteStore, OpenExistingError,
         OpenOutcome, StoreOpError, StoreRunError,
     },
-    db::{bound_sqlite::BoundConnection, sqlite_cancellation},
+    db::{
+        bound_sqlite::BoundConnection,
+        same_game::{fold_without_apostrophes, is_apostrophe},
+        sqlite_cancellation,
+    },
     error::Error,
     infra::path_authority::{AppDataDir, AuthorizedDir},
     AppState,
@@ -646,27 +651,64 @@ pub(crate) const MAX_FOUND_GAMES: u32 = 20;
 pub(crate) const MAX_NEWEST_COUNTED: u32 = 500;
 
 /// Which of the games the Coach's tools may see a search takes (step 4b L5), shared by the game
-/// list and the counts by opening (step 7b). Every text is already folded to lower case with
-/// `to_lowercase` by the caller; no character is a pattern.
+/// list and the counts by opening (step 7b).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GameSheetFilter {
     pub(crate) rules_version: u32,
     /// Inclusive `YYYYMMDD` bounds; a game without a date key matches no date bound.
     pub(crate) start_date_key: Option<String>,
     pub(crate) end_date_key: Option<String>,
-    pub(crate) opponent_lower: Option<String>,
+    /// Found anywhere in the opponent's name.
+    pub(crate) opponent: Option<SheetSearchText>,
     pub(crate) user_side: Option<ReviewUserSide>,
     pub(crate) user_result: Option<SheetUserResult>,
     /// Time classes a game must have one of; empty matches every game, including games without a
     /// time class.
     pub(crate) time_classes: Vec<ReviewTimeClass>,
     /// Found anywhere in the opening's name.
-    pub(crate) opening_lower: Option<String>,
+    pub(crate) opening: Option<SheetSearchText>,
     /// Found as the start of the ECO code (upper case), when the opening text has its form.
     pub(crate) eco_prefix: Option<String>,
     /// Only games with, or only games without, a game note (area 1): the analysis keys of the
     /// notes the notebook holds, read once by the caller.
     pub(crate) note: Option<NoteFilter>,
+}
+
+/// A text searched for in a sheet's stored lower-case names. It is folded when the search runs, so
+/// the stored names keep the colon the counts by opening split at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SheetSearchText {
+    lower: String,
+    /// The text without accents, apostrophes and punctuation, so `reti` finds `Réti` and
+    /// `kings indian` finds `King's Indian`. `None` for a text with a character no name spelling
+    /// explains (`%`, `_`, `\`): folding drops it, so such a text matches as written only.
+    folded: Option<String>,
+}
+
+impl SheetSearchText {
+    /// `lower` is already in lower case (`to_lowercase`).
+    pub(crate) fn new(lower: String) -> Self {
+        let folds = lower.chars().all(|character| {
+            character.is_alphanumeric()
+                || character.is_whitespace()
+                || is_combining_mark(character)
+                || is_apostrophe(character)
+                || matches!(character, ',' | ':' | '-')
+        });
+        let folded = folds
+            .then(|| fold_without_apostrophes(&lower))
+            .filter(|folded| !folded.is_empty());
+        Self { lower, folded }
+    }
+
+    /// Whether the text is part of `stored_lower`; no character is a pattern.
+    fn is_in(&self, stored_lower: &str) -> bool {
+        stored_lower.contains(&self.lower)
+            || self
+                .folded
+                .as_ref()
+                .is_some_and(|folded| fold_without_apostrophes(stored_lower).contains(folded))
+    }
 }
 
 /// Which games a search keeps by their game note (area 1).
@@ -844,17 +886,13 @@ const VISIBLE_SHEETS_SQL: &str = "FROM GameSummaries g \
      JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
      WHERE g.State = 'reviewed' AND g.RulesVersion = ?1 AND g.UnseenPasses = 0 \
        AND s.Sheet IS NOT NULL";
-/// The conditions of a [`GameSheetFilter`] over [`VISIBLE_SHEETS_SQL`], with the parameters
-/// [`for_each_filtered_sheet`] binds.
+/// The conditions of a [`GameSheetFilter`] that SQL checks over [`VISIBLE_SHEETS_SQL`], with the
+/// parameters [`for_each_filtered_sheet`] binds; [`SheetNames::fit`] checks the names.
 const SHEET_FILTER_SQL: &str = "AND (?2 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey >= ?2)) \
      AND (?3 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey <= ?3)) \
-     AND (?4 IS NULL OR INSTR(s.OpponentLower, ?4) > 0) \
-     AND (?5 IS NULL OR g.UserSide = ?5) \
-     AND (?6 IS NULL OR s.UserResult = ?6) \
-     AND (?7 = 0 OR g.TimeClass IN (?8, ?9, ?10, ?11)) \
-     AND (?12 IS NULL \
-          OR INSTR(COALESCE(s.OpeningLower, ''), ?12) > 0 \
-          OR (?13 IS NOT NULL AND s.Eco IS NOT NULL AND substr(s.Eco, 1, length(?13)) = ?13))";
+     AND (?4 IS NULL OR g.UserSide = ?4) \
+     AND (?5 IS NULL OR s.UserResult = ?5) \
+     AND (?6 = 0 OR g.TimeClass IN (?7, ?8, ?9, ?10))";
 /// Newest by date, then by source: the order of the reviewed window and of the Coach's tools.
 const NEWEST_FIRST_SQL: &str = "ORDER BY (g.DateKey IS NULL) ASC, g.DateKey DESC, \
      (g.GameTime IS NULL) ASC, g.GameTime DESC, g.SourceId ASC, g.ContentId ASC";
@@ -2300,6 +2338,34 @@ fn validate_sheet_filter(filter: &GameSheetFilter) -> Result<(), ReviewCacheErro
     Ok(())
 }
 
+/// The stored search fields of a sheet that a [`GameSheetFilter`]'s texts are looked up in.
+struct SheetNames {
+    opponent_lower: Option<String>,
+    opening_lower: Option<String>,
+    eco: Option<String>,
+}
+
+impl SheetNames {
+    fn fit(&self, filter: &GameSheetFilter) -> bool {
+        let found = |text: &SheetSearchText, stored: &Option<String>| {
+            stored.as_deref().is_some_and(|stored| text.is_in(stored))
+        };
+        let opponent_fits = filter
+            .opponent
+            .as_ref()
+            .is_none_or(|text| found(text, &self.opponent_lower));
+        let has_eco_prefix = || match (&filter.eco_prefix, &self.eco) {
+            (Some(prefix), Some(eco)) => eco.starts_with(prefix.as_str()),
+            _ => false,
+        };
+        opponent_fits
+            && filter
+                .opening
+                .as_ref()
+                .is_none_or(|text| found(text, &self.opening_lower) || has_eco_prefix())
+    }
+}
+
 /// Runs the search of `filter` over the sheets the Coach's tools see, newest first, selecting
 /// `columns` after `g.ContentId`, and hands `each` the newest row of every content (the same game
 /// in two sources is one game), read by `read`. Checks `cancel` before every row. Returns how many
@@ -2313,18 +2379,17 @@ fn for_each_filtered_sheet<T>(
     mut each: impl FnMut(&str, T),
 ) -> Result<usize, DbOpError> {
     let (tc, tc_filtered) = time_class_slots(&filter.time_classes);
-    // The analysis key comes last, so `read` keeps its column numbers.
+    // The columns the filter itself reads come last, so `read` keeps its column numbers.
     let mut stmt = connection.prepare(&format!(
-        "SELECT g.ContentId, {columns}, s.AnalysisKey \
+        "SELECT g.ContentId, {columns}, s.AnalysisKey, s.OpponentLower, s.OpeningLower, s.Eco \
          {VISIBLE_SHEETS_SQL} {SHEET_FILTER_SQL} {NEWEST_FIRST_SQL}"
     ))?;
-    let key_column = stmt.column_count() - 1;
+    let key_column = stmt.column_count() - 4;
     let rows = stmt.query_map(
         params![
             filter.rules_version,
             filter.start_date_key,
             filter.end_date_key,
-            filter.opponent_lower,
             filter.user_side.map(ReviewUserSide::as_str),
             filter.user_result.map(SheetUserResult::as_str),
             tc_filtered,
@@ -2332,13 +2397,16 @@ fn for_each_filtered_sheet<T>(
             tc[1],
             tc[2],
             tc[3],
-            filter.opening_lower,
-            filter.eco_prefix,
         ],
         |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(key_column)?,
+                SheetNames {
+                    opponent_lower: row.get(key_column + 1)?,
+                    opening_lower: row.get(key_column + 2)?,
+                    eco: row.get(key_column + 3)?,
+                },
                 read(row)?,
             ))
         },
@@ -2348,12 +2416,13 @@ fn for_each_filtered_sheet<T>(
         if cancel.is_cancelled() {
             return Err(DbOpError::Cancelled);
         }
-        let (content_id, analysis_key, value) = row?;
+        let (content_id, analysis_key, names, value) = row?;
         // Filtered before counting, so the total and the limit count only the games kept.
-        if filter
-            .note
-            .as_ref()
-            .is_some_and(|note| !note.keeps(analysis_key.as_deref()))
+        if !names.fit(filter)
+            || filter
+                .note
+                .as_ref()
+                .is_some_and(|note| !note.keeps(analysis_key.as_deref()))
         {
             continue;
         }

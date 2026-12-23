@@ -212,6 +212,19 @@ describe("unreviewed_games", () => {
         expect(text).toContain("1 more are not listed");
     });
 
+    test.each([
+        ["muller", "Müller, Hans"],
+        ["müller", "Muller, Hans"],
+        ["ostergaard", "Østergaard, Jens"],
+        ["lukasz", "Łukasz Kowalski"],
+        ["%", "100% Club"],
+    ])("finds the opponent %s in %s and no other", async (opponentLower, black) => {
+        const wanted = game(1, { black });
+        const atoms = setup([wanted, game(2, { black: "Smith, John" })]);
+        await answer(atoms, list({ opponentLower }));
+        expect(mocks.settled.mock.calls[0][2]).toEqual([await computeGameContentId(wanted)]);
+    });
+
     test("says that automatic review is off, and what keeps every review from running", async () => {
         const atoms = setup([game(1)]);
         atoms.set(backgroundReviewSettingsAtom, {

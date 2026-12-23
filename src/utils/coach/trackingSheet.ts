@@ -28,9 +28,27 @@ import { computeReviewDateKey } from "./reviewDocuments";
 /** Candidates the review offers for one entry at most, newest first. */
 export const MAX_SHEET_CANDIDATES = 5;
 
-/** A name's letters for comparing: lower case, without diacritics, `ß` as `ss`. */
+/** Latin letters that decomposition does not reduce to a base letter, as `transliterate` in
+ * `src-tauri/src/db/same_game.rs` writes them. */
+const PLAIN_LETTERS: Record<string, string> = {
+    ß: "ss",
+    ø: "o",
+    ł: "l",
+    đ: "d",
+    ð: "d",
+    þ: "th",
+    æ: "ae",
+    œ: "oe",
+    ı: "i",
+};
+
+/** A name's letters for comparing: lower case, without diacritics, `ß` as `ss`, `ø` as `o`. */
 export function comparableName(text: string): string {
-    return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/ß/g, "ss");
+    return text
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .toLowerCase()
+        .replace(/\P{ASCII}/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
 }
 
 /** The words of a name, compared as `comparableName`; words without a letter are left out. */

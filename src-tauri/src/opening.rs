@@ -8,7 +8,10 @@ use lazy_static::lazy_static;
 use specta::Type;
 use strsim::{jaro_winkler, sorensen_dice};
 
-use crate::{db::same_game::sort_name, error::Error};
+use crate::{
+    db::same_game::{fold_without_apostrophes, is_apostrophe, sort_name},
+    error::Error,
+};
 
 #[derive(Debug, Clone)]
 struct Opening {
@@ -137,17 +140,6 @@ enum NameMatch {
 
 /// Minimum `sorensen_dice.max(jaro_winkler)` for a fuzzy hit.
 const FUZZY_THRESHOLD: f64 = 0.8;
-
-/// Apostrophes, and the quotes and accents people type or paste in their place.
-fn is_apostrophe(character: char) -> bool {
-    matches!(character, '\'' | '’' | '‘' | 'ʼ' | '`' | '´')
-}
-
-/// The folded text of a query, or of a name as one searches for it: case, accents and
-/// punctuation folded, apostrophes dropped, so `King's` and `Kings` are the same word.
-fn fold_without_apostrophes(text: &str) -> String {
-    sort_name(&text.replace(is_apostrophe, ""))
-}
 
 /// A catalogue name prepared for matching; the original stays in `Opening` for display.
 struct SearchName {

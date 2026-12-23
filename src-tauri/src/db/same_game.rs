@@ -256,6 +256,17 @@ pub(crate) fn sort_name(name: &str) -> String {
     spaced.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Apostrophes, and the quotes and accents people type or paste in their place.
+pub(crate) fn is_apostrophe(character: char) -> bool {
+    matches!(character, '\'' | '’' | '‘' | 'ʼ' | '`' | '´')
+}
+
+/// The folded text of a query, or of a name as one searches for it: case, accents and
+/// punctuation folded, apostrophes dropped, so `King's` and `Kings` are the same word.
+pub(crate) fn fold_without_apostrophes(text: &str) -> String {
+    sort_name(&text.replace(is_apostrophe, ""))
+}
+
 /// The order-independent key of a normalised name: its distinct words, sorted.
 pub(super) fn player_name_key(normalized: &str) -> String {
     let mut tokens: Vec<&str> = normalized.split_whitespace().collect();
