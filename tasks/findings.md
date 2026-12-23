@@ -37629,7 +37629,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach notebook search misses names typed without accents
 
-* **ID:** f-20261223-07 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-07 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
 * **Filed from:** 9a8b9b55-4443-4ad5-bef0-31566d9cd361
 * **Impact class:** ux
 * **Found by:** review-root-cause (agy) while closing f-20261223-05, confirmed in the source by Claude Code (Opus 5.6), 2026-12-23. Not reproduced in the running app.
@@ -37640,3 +37640,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Open question:** The text is prose, not a name. Is it folded when the search runs (as `SheetSearchText` in `src-tauri/src/coach/review_cache.rs` does for names, without a migration), or stored folded with a migration of `SearchText` in a store that is not rebuildable? A search text with other signs must keep matching as written.
 * **Proof:** notebook tests that search entries and game notes for `muller`, `grunfeld` and `kings indian`, and keep the existing `%`, `_` cases green.
 * **Related:** f-20261223-05 (same defect in `find_games` and `unreviewed_games`).
+* **Handled 2026-12-23** (Claude Code, Opus 5.6, drain session): commit `174509b83`. The open question was settled by d-20261223-17 and is recorded for the notebook in d-20261223-18, so the work ran as a direct fix instead of `build`: the text is folded when the search runs, without a migration. `FoldedSearchText` (`src-tauri/src/coach/search_text.rs`, the former `SheetSearchText`) serves the game searches and, through the SQL function `search_text_matches`, all seven notebook queries.
+* **Proof:** `searches_find_words_typed_without_accents_and_apostrophes` searches entries, game notes, the counts, the kind filter and `search_notebook` for `grunfeld`, `Kings Indian` and `muller`; it fails with `INSTR` put back. The `%` and `_` cases stay green. Whole Rust suite: 6,469 passed. Not tried in the running app.
+* **Rejected:** a stored folded copy with a migration (see d-20261223-18).
+* **Follow-up:** the Coach's search in attached files has the same gap and is filed on its own.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"39ea4fefccd5002ede92117d8428e608d09edf968447438fe5fa5cde251b172d","header_sha256":"c4b0dd65fd80c0a170b42a6fb63f970370d947a0e5c624660d9a6e7590c6be83","header_status":"handled","input_sha256":"0e78e5d7d3b4f328d28be185c86ce98c6382e07e9b28091b52222d110139e07b","kind":"mutation-receipt","operation":"e974f131a4a63de660f4342793f99ed97c6e94fc90d1bfd1a4d62cd0425d76bf","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-07"],"target":"f-20261223-07","v":1} -->
