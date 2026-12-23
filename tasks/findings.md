@@ -36707,7 +36707,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The board explorer reads every game of the database for each position, although its index lists the few that can match
 
-* **ID:** f-20261222-44 · **Status:** open · **Area:** db-search · **Root:** search-skips-signature-list · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-44 · **Status:** handled · **Area:** db-search · **Root:** search-skips-signature-list · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two agents found it independently.
 * **Where:** `src-tauri/src/db/search.rs:2357-2615` (full pass at `:2541`), `:1613-1665` (`signature_visits`), `:1673-1795` (`scan_position_stats`, the only user of the list); `src-tauri/src/db/search_index.rs` (`signature_candidates`); `src/components/panels/database/useLocalExplorer.ts:64-98`
@@ -36717,6 +36717,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** one shared visitor, "listed entries or all", for `scan_position_stats` and `search_position_blocking`. Keep the full pass for partial queries, queries without a position and uncovered depths. The progress total is the visited count. Do not merge the per-game bodies by force. Measure before and after.
 * **Proof:** `PROCESS_ENTRY_CALLS` equals the listed games; all games today. Controls: same openings and samples as with `FULL_SCAN_ONLY`; a partial query still visits every game.
 * **Prior art:** f-20261208-05 and d-20261208-07 cover only the statistics scan. Nothing to supersede.
+* **Done 2026-12-23 (drain 8ec43658), aefa0792f, d-20261223-09:** `search_position_blocking`, `scan_position_stats` and the presence scan share `visit_games` (listed games, or every game for partial queries, no position, uncovered depths, or lists over half the games). The progress total is the visited count. Test: an explorer query visits 2 of 6 games with the full scan's answer, a partial query visits 6. On the 12.4M-game reference the statistics scan, which replays games the same way, took 0.78 to 1.71 s over every game and 0.002 to 1.14 s through the lists (20 positions, plies 2 to 24, same totals). The explorer command itself was not timed.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"47644226e9b30c7e5b1247f3416524290031e4a0bd1bce069b025128b5280b66","header_sha256":"f50ceca6b6b74ab619f280b3afddfbeaa3a4bda86af5765ebab3bb44d89fad47","header_status":"handled","input_sha256":"c59b1da5fec64d12f6881d1f99734f0d6fef476e294cf0f5390982e1ad5284ab","kind":"mutation-receipt","operation":"96d64d3a3df8331adf489baf585890b2d317c0c85a31858fd6f7ccf270326e91","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-44"],"target":"f-20261222-44","v":1} -->
 
 ---
 
