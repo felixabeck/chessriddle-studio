@@ -36305,7 +36305,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Setting a repertoire's colour rewrites the whole file once per chapter and can stop halfway
 
-* **ID:** f-20261222-23 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-23 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/utils/fileGameWrite.ts:534` (`writeGamesOrientation`), `src/components/files/useFileWorkspace.ts:499`, `src/components/files/RepertoireColorNotice.tsx:91`; `src-tauri/src/pgn.rs:4923`
@@ -36313,6 +36313,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** converting a 300-chapter course file makes 300 complete rewrites behind a disabled button. If one fails, some chapters have the new colour and others do not; Confirm again repairs it. How slow it feels was not measured.
 * **Fix direction:** one native command that sets the colour for all games in one rewrite and skips games that already match. It must still skip oversized games, and the caller must still read again after an uncertain-durability error.
 * **Proof:** Rust test with three games, one already black: one new revision, that game byte-identical, and an injected failure leaves the file untouched. Renderer test: one call per conversion. Time a 300-chapter file before and after.
+* **Closed (2026-12-23):** ff19b5377. The new command `set_games_orientation` colours all named games in one replacement. Games that already match stay byte for byte, missing and oversized ones are skipped, and a failed write changes nothing. The caller reads the file again after every outcome. Measured in a debug build with 300 chapters of 2.4 MB: 23.8 s before, 0.22 s after. Proof: Rust tests for one replacement, the unchanged black game, an injected failure, a file with a game over 10 MiB, a range with two games and a linked collection; a renderer test for one call per conversion. A refused chapter is now named in the message. Not tried in the running app.
+* **Rejected:** passing a revision or stamps. The callers hold none, and reading them first would not pin more than the lock does.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"88560ebd6b506dbe1377b6285bc131dde6b37b2506da8b8159d5151902374f73","header_sha256":"81c255c86d303fae3fde5fac47567a70991561f2e168649ec5f52c73cc03a0db","header_status":"handled","input_sha256":"570979cef43a0ecfe2dee7bb36073d6c97d73467a8be63e39e82c76e76ced370","kind":"mutation-receipt","operation":"e9d6e12becdf49d921f9d3ff3c2aa43a1556792c59f3c6593060c0fc3c15b6d3","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-23"],"target":"f-20261222-23","v":1} -->
 
 ---
 
