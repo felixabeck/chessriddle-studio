@@ -2,7 +2,7 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.17.0
 
 ### Analysis board
 
@@ -20,6 +20,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - A line from a report that you commented or continued is no longer deleted when you generate a new report.
 - Making moves quickly in a game from your online games no longer ends in "This game changed on disk while you were editing" when nothing else changed it.
 - When a stored game really did change while you were editing, your board now stays open with your version on it. A bar above it offers "Reload from disk" and "Save my version as a new game…". Before, the message replaced the whole board. Autosave waits until you have chosen.
+- The Lichess explorer shows a player's openings again. Before, Studio refused the answers as unreadable. The statistics now appear as soon as Lichess answers, and the list of games below them loads separately.
+- If a PGN file contains a move that cannot be played, the line now ends there, whether it is the main line or a variation. Before, Studio skipped the move and read on from the wrong position, so a line could show moves that were never in it.
 
 ### Opening training
 
@@ -27,6 +29,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - A folder in the Library has a "Train folder" button that trains everything due in it, and a repertoire's page has a "Train" button beside "Open chapter". Both start at once, for the minutes you last chose under "Train openings". Before, "Train" only opened the board, and only one chapter was trained.
 - In a chapter's Practice panel, the button for all its positions is now called "Practice whole chapter". It was called "Practice Full Repertoire" although it never left the chapter. "Train whole repertoire" beside it trains all chapters.
 - The start buttons in the Practice panel are smaller and stand side by side.
+- An opponent preparation stays connected after "Update games". Before, its settings, ticks and progress could no longer be reached.
+- When you come back to a preparation after changing your repertoire, or after new games were added, Studio searches again. Before, a gap you had already closed stayed in the list, and "Train" did not ask the new move.
+- If you remove a linked account of an opponent, the games already downloaded from it are still found until you click "Update games".
 
 ### Coach
 
@@ -35,9 +40,15 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - For English you can choose between six voices, four male and two female, in the bar or under "Coach voice" in the Coach settings. A male voice reads by default where there is one. A voice you have not installed yet shows its download size and takes over only after its download; until then the present one stays. The settings list the installed voices and show the others on request.
 - You can ask the Coach by voice. Click the microphone beside the question field, speak, and click it again or press Enter. Studio writes your question into the field, where you can still change it before you send it.
 - Both run on your computer: neither the answer nor your voice is sent anywhere to be read or written down, and recordings are not kept.
-- Stopping an answer now sends the question that waits for it at once. Before, it came back into the text field. Click "Send now" on the waiting question, or press Enter once more in the empty field; Stop and the Escape key do the same. If no question waits, Stop and Escape only stop the answer.
+- Stopping an answer now sends the question that waits for it at once. Before, it came back into the text field. Click the "Send now" arrow on the waiting question, or press Enter once more in the empty field; Stop and the Escape key do the same. If no question waits, Stop and Escape only stop the answer.
 - The Coach remembers an answer you stopped: your question, what it had written so far, and what it had already looked up or saved. Your next message can simply correct or add to it.
 - In the settings under Coach you choose when answers are read aloud by themselves: never, when you asked by voice, or always. The Coach's voice has its own speed there.
+- Studio now writes finished training into the training log by itself: repertoire practice, ChessRiddle puzzles, offline puzzles, endgames and coordinates, with the time you were active and the number of exercises. Sessions under two minutes are left out. "Log finished practice automatically" on the Training page turns it off.
+- The card for today on the Training page now shows what is due, your repertoire positions and lessons, with a Start button for each. A task can name its trainer: its Start button opens the trainer, and the task shows how much of its time is done, for example "6 of 15 min". This also works without an AI connection.
+- The simple template for a training plan now has four areas: Calculation, Study, Play and Fix. It gives each the same time and explains what belongs in it. If you plan with the Coach, it works out the balance for you and tells you why. A plan you already saved stays as it is.
+- "This week" on the Training page now counts sessions and finished tasks separately.
+- The Coach can change which games count as yours, when you ask it to: it adds or removes one of your player names and switches a source on or off. Because it reads these names and sources for this, the Coach asks you once more to accept its notice.
+- When the Coach rewrites your training plan, areas that keep their name keep their tasks, sessions and materials.
 
 ### Library
 
@@ -50,7 +61,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - When you move your databases, puzzles or engines to another drive, Studio now makes sure the new folder is safely on that drive before it deletes the originals.
 - If such a move is interrupted and the other drive is no longer connected at the next start, your databases, puzzles or engines are available again in the previous folder. Before, Studio kept them locked until the same drive came back. Copies that were already on the other drive stay there; delete them before you move to that folder again.
 - If Studio is ended while it installs an engine or a Coach voice, for example by a power failure, the next start now deletes the half-unpacked files. Before, they stayed in a hidden folder and took up space.
-- "Remove Duplicates" and "Merge Databases" keep two different Lichess or Chess.com games between the same players apart, even when both have the same few moves on the same day. Before, one of them could be removed as a copy.
+- "Remove Duplicates" and merging databases keep two different Lichess or Chess.com games between the same players apart, even when both have the same few moves on the same day. Before, one of them could be removed as a copy.
 - When copies of a game are merged, the game that stays now takes over the site, start time and annotator if only the removed copy had them.
 - "Delete game" in a database now deletes only the game the question names. If the database changed in the meantime, for example through a Library sync, nothing is deleted, Studio says so and reloads the list.
 - A quotation mark inside a PGN tag, as in `[Event "Memorial "V. Petrov""]`, no longer makes the game before it unreadable. The name keeps its quotation marks.
@@ -61,6 +72,28 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Linux: your folders, databases, puzzles and engines stay available when the system gives their disk another internal number, for example with btrfs or after a restart with an external drive connected. Before, Studio treated them as replaced and refused them until you chose the folders again. If that has already happened to you, choose the folders once more.
 - On Linux, a Library folder, database or engine on a FAT32 or exFAT drive, for example a USB stick, now stays usable after you plug the drive in again or restart the computer. Before, you had to choose the folder again each time. A file that was replaced in the meantime still has to be chosen again. If Studio already refuses a file on such a drive, choose it once more.
 - Files and folders you create or export with Studio now get the normal permissions of the folder they are in. In a folder you share with other accounts, for example on a club computer or a server, the others can now open your PGN files, board images, databases and new Library folders. Before, they got "Access denied". Studio's own data and your sign-ins stay private. Files created earlier keep their permissions.
+- A download of your online games no longer stops because you edited one of the stored games. Your edited version stays, and the new games are added.
+- A game you delete from your online games stays deleted. Before, the next download brought it back.
+- If a Chess.com download is interrupted, for example by a lost connection, the months already loaded are kept, and Studio goes on with the next month. Before, it started from the beginning.
+- Your online games stay linked to their account after you restore the Library folder from a backup and choose it again.
+- Large downloads on a slow connection are no longer cut off after an hour.
+- Solving offline puzzles no longer copies the whole puzzle database for each puzzle. The next puzzle comes sooner, and Studio writes far less to your drive.
+- In a database, the player search finds names in any order and without accents: "Magnus Carlsen" and "Muller" now find the player.
+- If you search for games of one opponent and limit the rating, the limit now applies to the opponent and no longer to either player.
+- When you update a downloaded database, it stays your reference database and keeps its place in the comparison, its sorting and the explorer filters for color, date, result, rating and time control. Only a chosen player has to be chosen again.
+- Open lists of a database are now up to date after you delete, renumber or copy games, or after a sync downloads a new version. A selected game stays selected after renumbering, and a selection never points to another game.
+- Your own tournaments now appear without a restart after you add games or another spelling of your name.
+- Finding duplicates in a large PGN file is faster.
+- A repertoire set to Black can be changed to White again under "Edit metadata", and the details beside the list now follow every change to the file.
+- The "Move" dialog in the Library now shows each folder with its path and leaves out the folder the file is already in.
+- When you search the Library, matches inside closed folders are now shown. Shortcuts such as Ctrl+T and Ctrl+W also work while a row of the list has the focus.
+- Linux and macOS: creating, renaming and deleting files now also works on many network drives and other drives that lack some file functions, for example NFS, SMB or NTFS.
+- Studio's window now opens even if a network drive with your files does not answer.
+
+### Accounts and sign-in
+
+- If your browser does not open when you sign in to ChessRiddle, Lichess, ChatGPT or Grok, Studio now shows the link with a "Copy link" button, so you can open it yourself.
+- Linux: the AppImage now opens links and folders with your system's own programs. Before, on some systems, no browser appeared when you signed in.
 
 ## 1.16.0
 
