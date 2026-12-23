@@ -47,6 +47,7 @@ pub(crate) const TEST_DATABASE_VERSION: &str = migrations::CURRENT_DATABASE_VERS
 pub(crate) mod coach_game_details;
 pub(crate) mod coach_game_write;
 pub(crate) mod coach_repertoire;
+pub(crate) mod derived_writes;
 pub(crate) mod encoding;
 mod event_editions;
 mod event_summaries;

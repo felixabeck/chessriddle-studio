@@ -427,6 +427,8 @@ mod command {
             for id in 1..=games {
                 insert_game(db, id, &fools_mate_bytes());
             }
+            // A position search counts games by their result.
+            db.batch_execute("UPDATE Games SET Result = '0-1'")?;
             Ok(())
         })
         .unwrap();
@@ -593,6 +595,302 @@ mod command {
         )
         .unwrap();
         assert!(crate::db::game_patterns::claim_backfill_for_test(target.path()).is_some());
+    }
+
+    const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+    /// How many games `START` occurs in, from a search on its own thread (another tab).
+    fn games_found(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        handle: &DatabaseHandle,
+        build: search::IndexBuild,
+    ) -> Result<i32, Error> {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let token = CancellationToken::new();
+                    let fens = [START.to_owned()];
+                    search::imported_search_tests::run_batch_built(
+                        app, handle, &fens, None, build, &token,
+                    )
+                })
+                .join()
+                .unwrap()
+        })
+        .map(|found| {
+            found[0]
+                .openings
+                .iter()
+                .map(|stats| stats.white + stats.draw + stats.black)
+                .sum()
+        })
+    }
+
+    /// The index file itself was brought up to date: it is valid without anything this process
+    /// remembers, also after the last connection closed.
+    fn assert_index_survives_a_restart(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        handle: &DatabaseHandle,
+        path: &std::path::Path,
+        games: i32,
+    ) {
+        let state = app.state::<AppState>();
+        let carried = &state.search_cache.carried_identities;
+        assert!(!carried.is_carrying(test_target(path).identity()));
+        state.search_cache.clear();
+        state.database_repository.retire_idle_entries_for_test();
+        assert_eq!(
+            games_found(app, handle, search::IndexBuild::Refused).unwrap(),
+            games
+        );
+    }
+
+    /// Seeds a database that needs three batches, builds its index, and runs the backfill with
+    /// `between` called after each stored batch with that batch's number.
+    fn run_between_batches(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        handle: &DatabaseHandle,
+        path: &std::path::Path,
+        token: &CancellationToken,
+        mut between: impl FnMut(u32) + 'static,
+    ) -> (i32, Result<PatternIndexOutcome, Error>) {
+        mount_progress(app);
+        let games = i32::try_from(FILL_BATCH).unwrap() * 2 + 1;
+        seed(app, path, games);
+        assert_eq!(
+            games_found(app, handle, search::IndexBuild::Allowed).unwrap(),
+            games
+        );
+        let mut batch = 0;
+        crate::progress::set_running_progress_override(Some(
+            move |_: &crate::progress::RunningProgressUpdate| {
+                batch += 1;
+                between(batch);
+                None
+            },
+        ));
+        let outcome = run_with(app, handle, "patterns-search", token);
+        crate::progress::clear_running_progress_override();
+        (games, outcome)
+    }
+
+    /// f-20261222-47: a search between the batches, and the first one after a restart, are
+    /// answered from the index that existed before (a refused build proves that none ran).
+    #[test]
+    fn the_search_index_stays_valid_during_and_after_a_backfill() {
+        let (_dir, app, handle, path) = blocking_database_case();
+        let found = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (search_app, search_handle, seen) =
+            (app.clone(), handle.clone(), std::sync::Arc::clone(&found));
+        let (games, outcome) =
+            run_between_batches(&app, &handle, &path, &CancellationToken::new(), move |_| {
+                search_app.state::<AppState>().search_cache.clear();
+                seen.lock().unwrap().push(
+                    games_found(&search_app, &search_handle, search::IndexBuild::Refused).unwrap(),
+                );
+            });
+        assert_eq!(outcome.unwrap().status, PatternIndexStatus::Done);
+        assert_eq!(*found.lock().unwrap(), vec![games; 3]);
+        assert_index_survives_a_restart(&app, &handle, &path, games);
+    }
+
+    #[test]
+    fn a_cancelled_backfill_keeps_the_search_index() {
+        let (_dir, app, handle, path) = blocking_database_case();
+        let token = CancellationToken::new();
+        let cancel = token.clone();
+        let (games, outcome) =
+            run_between_batches(&app, &handle, &path, &token, move |_| cancel.cancel());
+        assert!(matches!(outcome, Err(Error::Cancellation)));
+        let state = app.state::<AppState>();
+        let mut db = state
+            .database_repository
+            .connection(&test_target(&path), None)
+            .unwrap();
+        assert_eq!(
+            pending_game_patterns(&mut db).unwrap(),
+            i64::from(games) - FILL_BATCH
+        );
+        drop(db);
+        assert_index_survives_a_restart(&app, &handle, &path, games);
+    }
+
+    /// A game added between two batches makes the index stale for good; the index built for it
+    /// then stays valid through the batches that follow.
+    #[test]
+    fn a_game_added_during_a_backfill_still_invalidates_the_search_index() {
+        let (_dir, app, handle, path) = blocking_database_case();
+        let answers = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (edit_app, edit_handle, seen) =
+            (app.clone(), handle.clone(), std::sync::Arc::clone(&answers));
+        let (games, outcome) = run_between_batches(
+            &app,
+            &handle,
+            &path,
+            &CancellationToken::new(),
+            move |batch| {
+                let refused = search::IndexBuild::Refused;
+                let mut seen = seen.lock().unwrap();
+                if batch == 1 {
+                    let state = edit_app.state::<AppState>();
+                    insert_db_game_from_reader(
+                        &state.pgn_path_authority,
+                        &state.database_repository,
+                        &state.search_cache,
+                        edit_handle.clone(),
+                        "[Event \"?\"]\n[Result \"0-1\"]\n\n1. f3 e5 2. g4 Qh4# 0-1\n".as_bytes(),
+                        &CancellationToken::new(),
+                    )
+                    .unwrap();
+                    // Before and after the next batch: neither carries the old index over the edit.
+                    seen.push(games_found(&edit_app, &edit_handle, refused).ok());
+                } else if batch == 2 {
+                    seen.push(games_found(&edit_app, &edit_handle, refused).ok());
+                    let build = search::IndexBuild::Allowed;
+                    seen.push(games_found(&edit_app, &edit_handle, build).ok());
+                } else {
+                    seen.push(games_found(&edit_app, &edit_handle, refused).ok());
+                }
+            },
+        );
+        assert_eq!(outcome.unwrap().status, PatternIndexStatus::Done);
+        let with_edit = Some(games + 1);
+        assert_eq!(
+            *answers.lock().unwrap(),
+            vec![None, None, with_edit, with_edit],
+            "refused after the edit, rebuilt, then valid after the last batch"
+        );
+        assert_eq!(
+            games_found(&app, &handle, search::IndexBuild::Refused).ok(),
+            with_edit
+        );
+    }
+
+    /// Seeds one game, builds the index for a file dated an hour ago, so that any later write
+    /// changes the file's time on every file system, and returns the resolved target.
+    fn indexed_an_hour_ago(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        handle: &DatabaseHandle,
+        path: &std::path::Path,
+    ) -> crate::infra::path_authority::DatabaseFileTarget {
+        mount_progress(app);
+        seed(app, path, 1);
+        let state = app.state::<AppState>();
+        let target = test_target(path);
+        let mut db = state.database_repository.connection(&target, None).unwrap();
+        settle_wal(&mut db, target.leaf());
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(SystemTime::now() - std::time::Duration::from_secs(3_600))
+            .unwrap();
+        assert_eq!(
+            games_found(app, handle, search::IndexBuild::Allowed).unwrap(),
+            1
+        );
+        target
+    }
+
+    /// What a process that dies during a backfill leaves: batches whose end was never recorded.
+    #[test]
+    fn a_backfill_that_never_finished_costs_one_index_build() {
+        let (_dir, app, handle, path) = blocking_database_case();
+        let target = indexed_an_hour_ago(&app, &handle, &path);
+        let state = app.state::<AppState>();
+        let token = CancellationToken::new();
+        let mut db = state.database_repository.connection(&target, None).unwrap();
+        crate::db::derived_writes::store_batch(
+            &state.database_repository,
+            &state.search_cache,
+            &target,
+            &mut db,
+            &token,
+            |db| backfill_game_patterns_batch(db, &token),
+        )
+        .unwrap();
+        drop(db);
+        assert!(games_found(&app, &handle, search::IndexBuild::Refused).is_ok());
+        state.search_cache.carried_identities.forget_for_test();
+        assert!(matches!(
+            games_found(&app, &handle, search::IndexBuild::Refused),
+            Err(Error::NotIndexed)
+        ));
+        assert!(games_found(&app, &handle, search::IndexBuild::Allowed).is_ok());
+        assert!(games_found(&app, &handle, search::IndexBuild::Refused).is_ok());
+    }
+
+    /// The game list's count begins before the values are stored and can outlast the run. It keeps
+    /// the batches out of the database file, which changes only once the count has ended.
+    #[test]
+    fn a_reader_that_outlasts_the_backfill_does_not_cost_the_search_index() {
+        let (_dir, app, handle, path) = blocking_database_case();
+        let target = indexed_an_hour_ago(&app, &handle, &path);
+        let state = app.state::<AppState>();
+        let mut reader = state.database_repository.connection(&target, None).unwrap();
+        reader
+            .batch_execute("BEGIN; SELECT COUNT(*) FROM Games;")
+            .unwrap();
+        let written = || std::fs::metadata(&path).unwrap().modified().unwrap();
+        let before = written();
+
+        let outcome = run(&app, &handle, "patterns-reader").unwrap();
+
+        assert_eq!(outcome.status, PatternIndexStatus::Done);
+        assert_eq!(written(), before, "the reader keeps the batch in the WAL");
+        assert!(games_found(&app, &handle, search::IndexBuild::Refused).is_ok());
+        reader.batch_execute("COMMIT;").unwrap();
+        drop(reader);
+        let deadline = std::time::Instant::now() + TEST_STALL_BOUND;
+        while state
+            .search_cache
+            .carried_identities
+            .is_carrying(target.identity())
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the last step never ran"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_ne!(written(), before);
+        assert_index_survives_a_restart(&app, &handle, &path, 1);
+    }
+
+    /// A search that begins while a batch commits waits for it instead of finding a file that
+    /// matches no index.
+    #[cfg(unix)]
+    #[test]
+    fn a_search_during_a_batch_waits_for_it_and_finds_the_index() {
+        let (_dir, app, handle, path) = blocking_database_case();
+        let target = indexed_an_hour_ago(&app, &handle, &path);
+        let state = app.state::<AppState>();
+        let token = CancellationToken::new();
+        let mut db = state.database_repository.connection(&target, None).unwrap();
+        let found = std::thread::scope(|scope| {
+            crate::db::derived_writes::store_batch(
+                &state.database_repository,
+                &state.search_cache,
+                &target,
+                &mut db,
+                &token,
+                |db| {
+                    let waits = state
+                        .search_cache
+                        .carried_identities
+                        .observe_wait(target.identity());
+                    let search =
+                        scope.spawn(|| games_found(&app, &handle, search::IndexBuild::Refused));
+                    waits.recv_timeout(TEST_STALL_BOUND).unwrap();
+                    backfill_game_patterns_batch(db, &token)?;
+                    Ok(search)
+                },
+            )
+            .unwrap()
+            .join()
+            .unwrap()
+        });
+        assert_eq!(found.unwrap(), 1);
     }
 
     #[cfg(unix)]

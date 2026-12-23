@@ -602,9 +602,8 @@ fn probe_database_source(
 ) -> Result<(DatabaseFileTarget, u64, IndexSource), Error> {
     let target = super::resolve_database(authority, handle, PathOperation::DatabaseRead)?;
     let invalidation_snapshot = search_cache.invalidation_snapshot();
-    let db_identity =
-        repository.database_identity_expected(&target, target.identity(), Some(cancellation))?;
-    let expected_source = IndexSource::from_database_identity(&db_identity)?;
+    let expected_source =
+        super::derived_writes::probe_index_source(repository, search_cache, &target, cancellation)?;
     Ok((target, invalidation_snapshot, expected_source))
 }
 

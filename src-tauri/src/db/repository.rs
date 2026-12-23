@@ -1425,7 +1425,7 @@ impl DatabaseRepository {
 
     /// Retires this repository's idle entries, as its building test thread does when it exits;
     /// for a fixture that builds many repositories in one test.
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn retire_idle_entries_for_test(&self) {
         retire_idle_entries(&self.state);
     }

@@ -460,6 +460,8 @@ pub(crate) struct SearchCache {
     /// Position counts that survive a restart, keyed by index identity (`search_positions_counts`).
     pub(crate) position_counts: db::position_counts::PositionCountsStore,
     generation_locks: KeyedLocks<(u64, u64), parking_lot::Mutex<()>>,
+    /// The database identities that stored derived values keep the index valid for.
+    pub(crate) carried_identities: db::derived_writes::CarriedIdentities,
     /// Global invalidation sequence: one atomic, no per-database registry. A load of
     /// another database may skip caching once when any database is invalidated.
     invalidation_counter: AtomicU64,

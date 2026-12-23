@@ -14,6 +14,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - In a large local database, the explorer answers positions beyond the first moves faster: it reads only the games that can contain the position instead of every game.
 - The explorer lists its games by the stronger player's rating, the rating it also picks them by. Before, it sorted them by White's rating, so a strong game with the higher-rated player as Black could be many pages down.
 - A game report with "novelty" marking finds the first new move faster in a large reference database.
+- The first use of a pattern filter in the Games tab no longer makes the explorer prepare the search index again. Before, every search in that database prepared it anew until the filter's values were stored, which could take a minute each time or end in an error.
 
 ### Library
 

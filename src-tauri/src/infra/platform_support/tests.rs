@@ -3599,11 +3599,8 @@ fn search_index_loader_snapshots_only_in_the_attempt_probe() {
     let body = compact(&source[braced_body(source, "fn load_search_index_with_build(")]);
     // The attempt probe is shared with the stored-counts probe of `search_positions_counts`.
     let helper = compact(&source[braced_body(source, "fn probe_database_source(")]);
-    assert_in_order(
-        &helper,
-        &["invalidation_snapshot()", "database_identity_expected("],
-    );
-    for needle in ["invalidation_snapshot()", "database_identity_expected("] {
+    assert_in_order(&helper, &["invalidation_snapshot()", "probe_index_source("]);
+    for needle in ["invalidation_snapshot()", "probe_index_source("] {
         assert_eq!(helper.matches(needle).count(), 1, "{helper}");
         assert_eq!(body.matches(needle).count(), 0, "{body}");
     }

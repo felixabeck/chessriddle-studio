@@ -1165,11 +1165,8 @@ pub(super) fn generate_search_index_locked(
 
     settle_wal(db, target.leaf());
 
-    let source = IndexSource::from_database_identity(&repository.database_identity_expected(
-        target,
-        target.identity(),
-        Some(cancellation),
-    )?)?;
+    let source =
+        derived_writes::reset_index_source(repository, search_cache, target, cancellation)?;
     let outcome = sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
         // A left join, so a game whose event row is missing still reaches the index.
         let rows = games::table

@@ -138,7 +138,7 @@ where
         self.lock.as_ref().expect("lease owns its lock").try_lock()
     }
 
-    // The only consumer is the unix-only search-lock test in `db::search`.
+    // The only consumers are unix-only tests in `db::search` and `db::game_pattern_storage_tests`.
     #[cfg(all(test, unix))]
     pub(crate) fn observe_wait(&self) -> crate::infra::cancellable_lock::LockWaitObserver {
         crate::infra::cancellable_lock::observe_lock_wait(

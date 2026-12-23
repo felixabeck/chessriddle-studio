@@ -172,7 +172,7 @@ pub(crate) fn read_index_source(reader: &mut impl Read) -> io::Result<IndexSourc
     Ok(source)
 }
 
-/// Observed file provenance `(object, length, modified)` for rebinding copied database sidecars.
+/// Observed file provenance `(object, length, modified)` for rebinding database sidecars.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SidecarFileStamp {
     pub(crate) object: (u64, u64),
@@ -180,8 +180,19 @@ pub(crate) struct SidecarFileStamp {
     pub(crate) modified: std::time::SystemTime,
 }
 
-/// Rebinds a copied search index archive's `IndexSource` header to the destination database's
-/// newly observed identity and metadata, copying existing chunks verbatim without rebuilding.
+impl From<&super::repository::DatabaseIdentity> for SidecarFileStamp {
+    fn from(identity: &super::repository::DatabaseIdentity) -> Self {
+        Self {
+            object: identity.object,
+            length: identity.length,
+            modified: identity.modified,
+        }
+    }
+}
+
+/// Rebinds a search index archive's `IndexSource` header to a database's newly observed identity
+/// and metadata (a copied database, or one whose derived values were stored), copying existing
+/// chunks verbatim without rebuilding. The recorded revision stays.
 /// Returns `Ok(true)` when the sidecar matched the source database provenance and was rebound,
 /// or `Ok(false)` when the sidecar is absent, corrupt/truncated/older-version, or stale.
 pub(crate) fn rebind_index_source_at(

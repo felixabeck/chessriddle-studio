@@ -1141,8 +1141,8 @@ pub(crate) fn pending_game_patterns(db: &mut diesel::SqliteConnection) -> Result
 }
 
 /// Stores up to [`FILL_BATCH`] games (and [`FILL_BATCH_BYTES`]) without a current value, in one
-/// transaction: their rows are read, evaluated and written with no other write in between. Returns how many were written; 0
-/// means none is pending.
+/// transaction: their rows are read, evaluated and written with no other write in between. Returns
+/// how many were written; 0 means none is pending.
 pub(crate) fn backfill_game_patterns_batch(
     db: &mut diesel::SqliteConnection,
     cancellation: &tokio_util::sync::CancellationToken,
@@ -1150,7 +1150,6 @@ pub(crate) fn backfill_game_patterns_batch(
     use diesel::prelude::*;
     use diesel::sql_types::BigInt;
 
-    // A savepoint inside the backfill command's write-locked transaction.
     super::write_transaction::write_transaction(db, |db| {
         if cancellation.is_cancelled() {
             return Err(Error::Cancellation);
@@ -1419,8 +1418,8 @@ pub async fn index_game_patterns(
 #[allow(clippy::too_many_arguments)] // The shared stores, the request and the operation's context.
 pub(crate) fn index_game_patterns_blocking<R: tauri::Runtime>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
-    repository: &super::DatabaseRepository,
-    search_cache: &crate::SearchCache,
+    repository: &std::sync::Arc<super::DatabaseRepository>,
+    search_cache: &std::sync::Arc<crate::SearchCache>,
     file: super::DatabaseHandle,
     app: tauri::AppHandle<R>,
     progress_id: String,
@@ -1468,23 +1467,25 @@ pub(crate) fn index_game_patterns_blocking<R: tauri::Runtime>(
     let result = (|| {
         let mut indexed = 0_u32;
         loop {
-            let mut written = 0_u32;
             let batch = repository.with_write_lock_cancellable(&target, cancellation, || {
                 let mut connection =
                     repository.initialization_connection(&target, Some(cancellation))?;
-                super::write_transaction::write_transaction(&mut connection, |db| {
-                    super::bump_revision_in_transaction(db, target.path(), cancellation, |db| {
-                        written = backfill_game_patterns_batch(db, cancellation)?;
-                        Ok(())
-                    })
-                })
+                // Stored values change no game: the revision and the search index stay.
+                super::derived_writes::store_batch(
+                    repository,
+                    search_cache,
+                    &target,
+                    &mut connection,
+                    cancellation,
+                    |db| backfill_game_patterns_batch(db, cancellation),
+                )
             });
-            match super::finish_search_cache_after_transaction(batch, search_cache, &target) {
+            let written = match batch {
                 Err(error) if indexed == 0 && is_read_only_refusal(&error) => {
                     return Ok(not_writable());
                 }
                 result => result?,
-            }
+            };
             if written == 0 {
                 return Ok(PatternIndexOutcome {
                     indexed,
@@ -1509,6 +1510,7 @@ pub(crate) fn index_game_patterns_blocking<R: tauri::Runtime>(
             }
         }
     })();
+    super::derived_writes::finish_batches(authority, repository, search_cache, &file, &target);
     match &progress {
         Some(progress) => {
             crate::progress::complete_preserving_result(result, |state| progress.complete(state))
