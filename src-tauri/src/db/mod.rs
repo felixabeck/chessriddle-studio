@@ -4617,8 +4617,9 @@ mod tests {
         // the owner-orientation inference's read resolution, the rating fill's read and
         // mutation resolutions, the Coach's check of its look-up databases (step 18), and the
         // conversion core's check before its empty-sources return beside the shared writer's,
-        // and the selection writer's read resolution shared by selection export and copy.
-        assert_eq!(production.matches("resolve_database(").count(), 32);
+        // and the selection writer's read resolution shared by selection export and copy, and the
+        // tournament cross table's read resolution.
+        assert_eq!(production.matches("resolve_database(").count(), 33);
         // The conversion core refuses an unwritable target before it returns for no sources.
         let core = production
             .split("pub(crate) fn convert_sources_blocking<")
