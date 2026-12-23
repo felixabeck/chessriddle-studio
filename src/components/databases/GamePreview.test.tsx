@@ -153,6 +153,7 @@ vi.mock("../common/OpeningName", () => ({
 }));
 
 import GamePreviewWrapper from "./GamePreview";
+import { PARSED_GAME_CACHE_CAPACITY } from "./useParsedGame";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -364,6 +365,149 @@ class ReportingResizeObserver {
   unobserve() {}
   disconnect() {}
 }
+
+describe("GamePreview parsed game cache", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let cache: Map<string, object>;
+
+  beforeEach(() => {
+    vi.stubGlobal("ResizeObserver", ReportingResizeObserver);
+    mocks.lexPgn.mockReset();
+    mocks.lexPgn.mockResolvedValue([{ type: "San", value: "e4" }]);
+    cache = new Map();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    mocks.notifyUnlessCancelled.mockReset();
+  });
+
+  type Browsing = { headers?: Partial<GameHeaders>; pinned?: boolean };
+
+  function BrowsingTree({ pgn, headers, pinned }: { pgn: string } & Browsing) {
+    return (
+      <MantineProvider>
+        <SWRConfig value={{ provider: () => cache }}>
+          <div data-preview="browsed">
+            <GamePreviewWrapper pgn={pgn} headers={headers as GameHeaders | undefined} />
+          </div>
+          <div data-preview="pinned">{pinned && <GamePreviewWrapper pgn="pinned" />}</div>
+        </SWRConfig>
+      </MantineProvider>
+    );
+  }
+
+  function shownFen(preview: "browsed" | "pinned") {
+    return container.querySelector<HTMLElement>(
+      `[data-preview='${preview}'] [data-testid='chessground']`,
+    )?.dataset.fen;
+  }
+
+  async function preview(pgn: string, options: Browsing = {}) {
+    await act(async () => root.render(<BrowsingTree pgn={pgn} {...options} />));
+    await vi.waitFor(() => expect(shownFen("browsed")).toBeDefined());
+  }
+
+  test("browsing many games keeps only the most recently opened parsed games", async () => {
+    const opened = PARSED_GAME_CACHE_CAPACITY + 30;
+    for (let game = 1; game <= opened; game++) await preview(`game ${game}`);
+    expect(mocks.lexPgn).toHaveBeenCalledTimes(opened);
+    // Nothing of a previewed game may land in the SWR cache, which never drops an entry.
+    expect(cache.size).toBe(0);
+
+    // The oldest kept game switches back without parsing, and is then the most recent one.
+    const oldestKept = opened - PARSED_GAME_CACHE_CAPACITY + 1;
+    await preview(`game ${oldestKept}`);
+    expect(mocks.lexPgn).toHaveBeenCalledTimes(opened);
+    await preview("one more game");
+    await preview(`game ${oldestKept}`);
+    expect(mocks.lexPgn).toHaveBeenCalledTimes(opened + 1);
+    // The new game pushed out the next oldest, which is parsed and shown again.
+    await preview(`game ${oldestKept + 1}`);
+    expect(mocks.lexPgn).toHaveBeenCalledTimes(opened + 2);
+  });
+
+  test("the same movetext from another initial position is its own game", async () => {
+    await preview("same movetext");
+    await preview("same movetext", {
+      headers: { fen: "rnbqkbnr/pppppppp/8/8/8/8/1PPPPPPP/RNBQKBNR w KQkq - 0 7" },
+    });
+    expect(mocks.lexPgn).toHaveBeenCalledTimes(2);
+    expect(shownFen("browsed")).toContain("1PPPPPPP");
+  });
+
+  test("a preview opened anew shows a recent game without parsing", async () => {
+    await preview("pinned");
+    await preview("other game", { pinned: true });
+    expect(shownFen("pinned")).toBeDefined();
+    expect(mocks.lexPgn).toHaveBeenCalledTimes(2);
+  });
+
+  test("a game another preview still shows stays there after the cache dropped it", async () => {
+    await preview("game 0", { pinned: true });
+    const before = shownFen("pinned");
+    expect(before).toBeDefined();
+    const browsed = PARSED_GAME_CACHE_CAPACITY + 5;
+    for (let game = 1; game <= browsed; game++) await preview(`game ${game}`, { pinned: true });
+    expect(shownFen("pinned")).toBe(before);
+    const gameZeroAndPinned = 2;
+    expect(mocks.lexPgn).toHaveBeenCalledTimes(gameZeroAndPinned + browsed);
+  });
+
+  test("one parse reaches both previews that wait for the same game", async () => {
+    let finish!: (tokens: unknown[]) => void;
+    mocks.lexPgn.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await act(async () => root.render(<BrowsingTree pgn="pinned" pinned />));
+    expect(shownFen("browsed")).toBeUndefined();
+    await act(async () => finish([{ type: "San", value: "e4" }]));
+    await vi.waitFor(() => expect(shownFen("browsed")).toBeDefined());
+    expect(shownFen("pinned")).toBeDefined();
+    expect(mocks.lexPgn).toHaveBeenCalledOnce();
+  });
+
+  test.each(["before", "after"])(
+    "a game left while parsing is parsed again when opened %s the old parse ends",
+    async (reopened) => {
+      let finishFirst!: (tokens: unknown[]) => void;
+      mocks.lexPgn.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)));
+      const endOldParse = () => act(async () => finishFirst([{ type: "San", value: "d4" }]));
+      await act(async () => root.render(<BrowsingTree pgn="slow game" />));
+      await preview("next game");
+      if (reopened === "after") await endOldParse();
+      await preview("slow game");
+      if (reopened === "before") await endOldParse();
+      await preview("next game");
+      await preview("slow game");
+      expect(mocks.lexPgn).toHaveBeenCalledTimes(3);
+      const tree = container
+        .querySelector("[data-preview='browsed'] [data-testid='game-notation']")!
+        .getAttribute("data-root");
+      expect(tree).toContain('"san":"e4"');
+      expect(tree).not.toContain('"san":"d4"');
+    },
+  );
+
+  test("a failed parse is reported once and tried again when the game is next opened", async () => {
+    mocks.lexPgn.mockRejectedValueOnce(new Error("Corrupted PGN header"));
+    await act(async () => root.render(<BrowsingTree pgn="bad game" />));
+    await vi.waitFor(() => expect(mocks.notifyUnlessCancelled).toHaveBeenCalledOnce());
+    // The mocked `t` is a new function on every render, as after a language change.
+    await act(async () =>
+      root.render(<BrowsingTree pgn="bad game" headers={{ event: "Renamed" }} />),
+    );
+    expect(mocks.lexPgn).toHaveBeenCalledOnce();
+    await preview("other game");
+    await preview("bad game");
+    expect(mocks.lexPgn).toHaveBeenCalledTimes(3);
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledOnce();
+  });
+});
 
 describe("GamePreview board sizing", () => {
   let container: HTMLDivElement;

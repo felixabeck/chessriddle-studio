@@ -5,7 +5,6 @@ import { notifications } from "@mantine/notifications";
 import { ArrowUpDown, Copy, Eye, EyeOff } from "lucide-react";
 import { useAtom, useAtomValue } from "jotai";
 import { useContext, useMemo, useRef, useState } from "react";
-import useSWRImmutable from "swr/immutable";
 import { useStore } from "zustand";
 import BoardFrame from "@/components/boards/BoardFrame";
 import { chooserArrows, continuationBrushes } from "@/components/boards/continuationArrows";
@@ -13,8 +12,6 @@ import PointerContextMenu, { type PointerMenuPoint } from "@/components/common/P
 import { useVariationChooser } from "@/components/common/TreeStateContext";
 import { Chessground } from "@/chessground/Chessground";
 import { useTranslation } from "react-i18next";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
 import {
   adaptivePreviewGeometry,
   DatabaseLayoutContext,
@@ -24,7 +21,7 @@ import { hidePreviewMovesAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { formatKeymap } from "@/utils/formatKeymap";
 import { useCopyPgnShortcut } from "@/components/boards/useBoardClipboardShortcuts";
-import { parsePGN, parseStartHeader } from "@/utils/chess";
+import { parseStartHeader } from "@/utils/chess";
 import { writeClipboardText } from "@/utils/clipboard";
 import {
   applyGameEndLoadDefault,
@@ -38,6 +35,7 @@ import MoveControls from "../common/MoveControls";
 import OpeningName from "../common/OpeningName";
 import { TreeStateContext, TreeStateProvider } from "../common/TreeStateContext";
 import classes from "./GridLayout.module.css";
+import { useParsedGame } from "./useParsedGame";
 
 type BoardSide = "white" | "black";
 
@@ -62,24 +60,10 @@ function GamePreviewWrapper({
   headers?: GameHeaders;
   persistOrientation?: PersistPreviewOrientation;
 } & PreviewLayout) {
-  const { t } = useTranslation();
   // Database previews carry flippedTo across games. File previews reset it when the loaded game changes.
   const [flippedTo, setFlippedTo] = useState<BoardSide | null>(null);
   const persistInFlight = useRef(false);
-  const requestKey = [pgn, headers?.fen] as const;
-  const requestOwner = useNativeRequestOwner(requestKey);
-  const { data: parsedGame } = useSWRImmutable(requestKey, async ([p, fen]) => {
-    return await requestOwner!.run(async (signal) => {
-      try {
-        return await parsePGN(p, fen, { signal });
-      } catch (error) {
-        if (!signal.aborted) {
-          notifyUnlessCancelled(t("Common.Error"), error);
-        }
-        throw error;
-      }
-    });
-  });
+  const parsedGame = useParsedGame(pgn, headers?.fen);
 
   // Record identity includes metadata, while the parser cache only needs movetext and FEN.
   // Sort object keys at every level so replacing equivalent headers preserves navigation.
