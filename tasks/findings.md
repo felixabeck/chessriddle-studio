@@ -37558,3 +37558,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** job `e2e (2/3)` is red and `ci:remote:check` refuses every code push. Both tests turn a file into a repertoire. The conversion writes the chosen board colour through `set_games_orientation` before the metadata, and the shared mock commands do not answer it, so the dialog shows the general failure message.
 * **Fix direction:** answer `set_games_orientation` in `pgnFileCommands`, and assert in the database-files test that the colour is written before the metadata.
 * **Proof:** both projects pass in `pnpm test:e2e:container`; job `e2e (2/3)` is green on the pushed commit.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The Coach's game search finds no games for "Reti" or "Grunfeld" typed without accents
+
+* **ID:** f-20261223-05 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** ce36305e-5889-4956-adee-35923fa01a53
+* **Impact class:** ux
+* **Found by:** review-root-cause (agy) while closing f-20261222-52, confirmed in the source by Claude Code (Opus 5.6), 2026-12-23. Not reproduced in the running app.
+* **Spotted outside diff:** yes
+* **Where:** `src-tauri/src/coach/personal_games.rs` `search_text`; `src-tauri/src/coach/review_cache.rs:851-856` (query), `:2172` (`OpponentLower`, `OpeningLower` written)
+* **Defect:** the `opening` and `opponent` filters of `find_games` and the stored columns are only lower-cased, the mechanism f-20261222-52 removed from the opening field.
+* **Failure scenario:** the player asks the Coach for their Reti or Grunfeld games. When the model passes `reti`, `grunfeld` or `kings indian`, `INSTR(OpeningLower, …)` finds nothing in "Réti Opening", "Grünfeld Defense" or "King's Indian Defense", and the Coach answers that there are no such games. `muller` misses an opponent Müller the same way.
+* **Fix direction:** fold both sides with `db::same_game::sort_name`, for openings with apostrophes handled as in `src-tauri/src/opening.rs` (`fold_without_apostrophes`, extracted rather than copied). A search text with other punctuation (`%`, `_`, `\`) must keep matching literally, as `PlayerNameWord` in `src-tauri/src/db/queries.rs` does. The stored columns of existing caches need refilling.
+* **Proof:** extend the `find_games` cases in `personal_games.rs` with `grunfeld`, `kings indian` and `muller`; the `%_\` cases stay green; a cache written before the change answers the same.
+* **Related:** f-20261222-52 (same defect in the opening field of the Info panel, handled).
