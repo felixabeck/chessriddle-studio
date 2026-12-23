@@ -37791,3 +37791,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** when building the map, skip the player's own moves marked as mistakes and everything below them; a move left unmarked elsewhere at the same position still counts. Share the walk with `src/utils/preparationGraph.ts`, which has it twice. When only the marked move is held and it was played, report a deviation with a text that names no repertoire move. Stored summaries keep the old answer until the game is reviewed again.
 * **Proof:** `src/utils/tests/gameReviewRepertoire.test.ts`: position with Nf3 and Qh5 (`mistake: true`), the game plays Qh5: a deviation with `["Nf3"]`. Second case: only the marked move is held. Control: without the flag, followed.
 * **Prior art:** product decision B2 of 2026-12-02 in `docs/context/PRODUCT-DECISIONS.md`: Studio never says that a marked move belongs to the repertoire. d-20261202-79 applies it to practice.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Files and folders attached to an engine cannot be removed, so a moved tablebase folder stops the engine for good
+
+* **ID:** f-20261223-18 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/engines/EngineSettings.tsx:134-156`, `:251-327`; `src/utils/engines.ts:157-161`; `src-tauri/src/engine/types.rs` (`resolve_engine_option_leases`); `src-tauri/src/engine/process/registration.rs:590-605`; `src-tauri/src/infra/path_authority/engine_attachments.rs:175-240`; `src/components/boards/EvalListener.tsx:496-512`
+* **Defect:** picking a folder adds it to the list; no entry can be taken off, and a chosen file is not shown at all. One dead entry refuses every start of the engine, for analysis, reports and games, with the text "I/O failure" or "Conflict".
+* **Failure scenario:** set the Syzygy path, move the tables to another drive, start the analysis: "I/O failure". Pick the new folder: the list now holds the old and the new one, and the engine still does not start. The same after deleting and downloading the tables again to the same path. The only ways out are resetting all options of the engine or deleting the entry under "Edit JSON". Tablebase users are a minority, but for them the failure is total. An unplugged drive works again once it is back.
+* **Fix direction:** one control for files and folders: the attached entries by name, each with a remove button, plus Add for a folder or Replace for a file. Remove one of several through the functional update of the latest record, as `setResourceSetting` does, and do not add the same handle twice. Natively, return a typed failure with the option and display name and translate it. Keep refusing the start: without the tables the engine would silently play weaker. Do not offer the "Debug Log File" option in this control: it can only name an existing file, and on macOS the engine writes into a private copy.
+* **Proof:** `EnginesPage` test: a stored file is shown by name and can be removed; a path with two folders loses exactly the chosen one. Native test: two folders, one deleted, the error names option and folder. Controls: two live folders start; the add and replace tests stay green.
+* **Prior art:** f-20261222-03 made picking the same path again succeed, but the new handle is added beside the dead one. f-20261007-09 covers ids unknown to the registry.
