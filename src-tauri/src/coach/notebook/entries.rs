@@ -592,7 +592,7 @@ pub(super) fn count_notebook_kinds(
         let mut stmt = conn.prepare(
             "SELECT Kind, COUNT(*) FROM Entries \
              WHERE (?1 = 1 OR Archived = 0) \
-               AND (?2 IS NULL OR INSTR(SearchText, ?2) > 0) \
+               AND (?2 IS NULL OR search_text_matches(SearchText, ?2)) \
              GROUP BY Kind",
         )?;
         let rows = stmt.query_map(params![include_archived_flag, search_param], |row| {
@@ -615,7 +615,7 @@ pub(super) fn count_notebook_kinds(
     }
     let game_notes: u32 = conn.query_row(
         "SELECT COUNT(*) FROM GameNotes \
-         WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0)",
+         WHERE (?1 IS NULL OR search_text_matches(SearchText, ?1))",
         params![search_param],
         |row| row.get(0),
     )?;
@@ -679,7 +679,7 @@ impl NotebookStore {
                      FROM Entries \
                      WHERE Kind = ?1 \
                        AND (?2 = 1 OR Archived = 0) \
-                       AND (?3 IS NULL OR INSTR(SearchText, ?3) > 0) \
+                       AND (?3 IS NULL OR search_text_matches(SearchText, ?3)) \
                      ORDER BY InFocus DESC, (GroupName IS NOT NULL) ASC, LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC \
                      LIMIT ?4 OFFSET ?5"
                 );

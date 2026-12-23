@@ -672,6 +672,106 @@ async fn listing_order_paging_totals_counts_groups_and_unicode_search() {
     assert_eq!(found_cyrillic.entries.len(), 1);
 }
 
+#[tokio::test]
+async fn searches_find_words_typed_without_accents_and_apostrophes() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    let mut entry = principle_input("Grünfeld plans");
+    entry.body = "Compare them with the King's Indian.\nTrade the bishop 100% of the time.".into();
+    let entry_id = store.create_entry(entry).await.unwrap().id;
+    store
+        .create_entry(principle_input("King safety"))
+        .await
+        .unwrap();
+    let category_id = store
+        .list_mistake_categories(vec!["Calculation".into()])
+        .await
+        .unwrap()[0]
+        .id
+        .clone();
+    let note_key = sample_analysis_key("a1");
+    let mut note = sample_game_note_input(note_key.clone());
+    note.white = "Müller, Hans".into();
+    note.takeaways[0].category_id = Some(category_id.clone());
+    note.conclusion = "The Grünfeld suits me better than the King's Indian.".into();
+    store.save_game_note(note, EditBase::Replace).await.unwrap();
+
+    for (search, in_entry, in_note) in [
+        ("grunfeld", true, true),
+        ("Kings Indian", true, true),
+        ("king’s-indian", true, true),
+        ("muller", false, true),
+        ("Muller Hans", false, true),
+        // A sign that is no part of a name's spelling keeps the text as written.
+        ("100% of", true, false),
+        ("grunfeld%", false, false),
+        ("grunfeld_plans", false, false),
+        // The end of one line and the start of the next are not one phrase.
+        ("indian trade", false, false),
+    ] {
+        let entries = store
+            .list_entries(NotebookListQuery {
+                search: Some(search.into()),
+                ..default_query(NotebookEntryKind::Principle)
+            })
+            .await
+            .unwrap();
+        let found: Vec<_> = entries.entries.iter().map(|e| e.id.as_str()).collect();
+        let expected_entries = if in_entry {
+            vec![entry_id.as_str()]
+        } else {
+            vec![]
+        };
+        assert_eq!(found, expected_entries, "entries for {search:?}");
+        assert_eq!(entries.total, u32::from(in_entry), "{search:?}");
+        assert_eq!(entries.counts.game_notes, u32::from(in_note), "{search:?}");
+
+        let notes = store
+            .list_game_notes(GameNoteListQuery {
+                include_archived: false,
+                search: Some(search.into()),
+                category_id: None,
+                limit: 50,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            notes.notes.len(),
+            usize::from(in_note),
+            "notes for {search:?}"
+        );
+        assert_eq!(notes.total, u32::from(in_note), "{search:?}");
+
+        // With a kind of mistake the total is counted by a query of its own.
+        let by_kind = store
+            .list_game_notes(GameNoteListQuery {
+                include_archived: false,
+                search: Some(search.into()),
+                category_id: Some(category_id.clone()),
+                limit: 50,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(by_kind.notes.len(), usize::from(in_note), "{search:?}");
+        assert_eq!(by_kind.total, u32::from(in_note), "{search:?}");
+
+        let hits = store
+            .search_notebook_for_coach(Some(search.into()), None, 20)
+            .await
+            .unwrap();
+        let mut found: Vec<_> = hits.iter().map(|hit| hit.id.as_str()).collect();
+        found.sort_unstable();
+        let mut expected = expected_entries;
+        if in_note {
+            expected.push(note_key.as_str());
+        }
+        expected.sort_unstable();
+        assert_eq!(found, expected, "the Coach's hits for {search:?}");
+    }
+}
+
 async fn assert_all_commands_return(store: &Arc<NotebookStore>, expected: NotebookError) {
     assert_eq!(
         store

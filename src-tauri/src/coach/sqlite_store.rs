@@ -19,6 +19,7 @@ use rusqlite::{Connection, OpenFlags};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    coach::search_text::register_search_function,
     db::{
         bound_sqlite::{BoundConnection, BoundDatabase, SqliteMode},
         sqlite_cancellation,
@@ -587,6 +588,8 @@ pub(crate) fn open_bound_connection(
     };
     let connection = Connection::open_with_flags(uri, flags)
         .map_err(|error| format!("sqlite open failed: {error}"))?;
+    register_search_function(&connection)
+        .map_err(|error| format!("search function setup failed: {error}"))?;
     Ok(lifetime.wrap(connection))
 }
 

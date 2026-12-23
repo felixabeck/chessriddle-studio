@@ -16,22 +16,18 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
-use unicode_normalization::char::is_combining_mark;
 
 #[cfg(test)]
 use crate::coach::sqlite_store::StoreLifecycle;
 use crate::{
     coach::personal_game_links::PersonalGameLink,
+    coach::search_text::FoldedSearchText,
     coach::sqlite_store::{
         create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
         remove_database_files, validate_schema_and_integrity, CoachSqliteStore, OpenExistingError,
         OpenOutcome, StoreOpError, StoreRunError,
     },
-    db::{
-        bound_sqlite::BoundConnection,
-        same_game::{fold_without_apostrophes, is_apostrophe},
-        sqlite_cancellation,
-    },
+    db::{bound_sqlite::BoundConnection, sqlite_cancellation},
     error::Error,
     infra::path_authority::{AppDataDir, AuthorizedDir},
     AppState,
@@ -659,56 +655,19 @@ pub(crate) struct GameSheetFilter {
     pub(crate) start_date_key: Option<String>,
     pub(crate) end_date_key: Option<String>,
     /// Found anywhere in the opponent's name.
-    pub(crate) opponent: Option<SheetSearchText>,
+    pub(crate) opponent: Option<FoldedSearchText>,
     pub(crate) user_side: Option<ReviewUserSide>,
     pub(crate) user_result: Option<SheetUserResult>,
     /// Time classes a game must have one of; empty matches every game, including games without a
     /// time class.
     pub(crate) time_classes: Vec<ReviewTimeClass>,
     /// Found anywhere in the opening's name.
-    pub(crate) opening: Option<SheetSearchText>,
+    pub(crate) opening: Option<FoldedSearchText>,
     /// Found as the start of the ECO code (upper case), when the opening text has its form.
     pub(crate) eco_prefix: Option<String>,
     /// Only games with, or only games without, a game note (area 1): the analysis keys of the
     /// notes the notebook holds, read once by the caller.
     pub(crate) note: Option<NoteFilter>,
-}
-
-/// A text searched for in a sheet's stored lower-case names. It is folded when the search runs, so
-/// the stored names keep the colon the counts by opening split at.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SheetSearchText {
-    lower: String,
-    /// The text without accents, apostrophes and punctuation, so `reti` finds `Réti` and
-    /// `kings indian` finds `King's Indian`. `None` for a text with a character no name spelling
-    /// explains (`%`, `_`, `\`): folding drops it, so such a text matches as written only.
-    folded: Option<String>,
-}
-
-impl SheetSearchText {
-    /// `lower` is already in lower case (`to_lowercase`).
-    pub(crate) fn new(lower: String) -> Self {
-        let folds = lower.chars().all(|character| {
-            character.is_alphanumeric()
-                || character.is_whitespace()
-                || is_combining_mark(character)
-                || is_apostrophe(character)
-                || matches!(character, ',' | ':' | '-')
-        });
-        let folded = folds
-            .then(|| fold_without_apostrophes(&lower))
-            .filter(|folded| !folded.is_empty());
-        Self { lower, folded }
-    }
-
-    /// Whether the text is part of `stored_lower`; no character is a pattern.
-    fn is_in(&self, stored_lower: &str) -> bool {
-        stored_lower.contains(&self.lower)
-            || self
-                .folded
-                .as_ref()
-                .is_some_and(|folded| fold_without_apostrophes(stored_lower).contains(folded))
-    }
 }
 
 /// Which games a search keeps by their game note (area 1).
@@ -2347,7 +2306,7 @@ struct SheetNames {
 
 impl SheetNames {
     fn fit(&self, filter: &GameSheetFilter) -> bool {
-        let found = |text: &SheetSearchText, stored: &Option<String>| {
+        let found = |text: &FoldedSearchText, stored: &Option<String>| {
             stored.as_deref().is_some_and(|stored| text.is_in(stored))
         };
         let opponent_fits = filter

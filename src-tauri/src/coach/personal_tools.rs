@@ -139,7 +139,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Text to search for in titles, bodies, groups and game notes. \
+                        "description": "Text to search for in titles, bodies, groups and game notes \
+                                        (any case, with or without accents and apostrophes). \
                                         Leave it out to list the newest items."
                     },
                     "kind": {

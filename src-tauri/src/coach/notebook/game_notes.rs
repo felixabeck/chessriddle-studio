@@ -1049,7 +1049,7 @@ impl NotebookStore {
                 None => counts.game_notes,
                 Some(_) => conn.query_row(
                     "SELECT COUNT(*) FROM GameNotes \
-                     WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0) \
+                     WHERE (?1 IS NULL OR search_text_matches(SearchText, ?1)) \
                      AND (?2 IS NULL OR EXISTS (SELECT 1 FROM GameNoteTakeaways t \
                        WHERE t.AnalysisKey = GameNotes.AnalysisKey AND t.CategoryId = ?2))",
                     params![search_param, category_param],
@@ -1062,7 +1062,7 @@ impl NotebookStore {
             {
                 let mut stmt = conn.prepare(
                     "SELECT AnalysisKey FROM GameNotes \
-                     WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0) \
+                     WHERE (?1 IS NULL OR search_text_matches(SearchText, ?1)) \
                      AND (?4 IS NULL OR EXISTS (SELECT 1 FROM GameNoteTakeaways t \
                        WHERE t.AnalysisKey = GameNotes.AnalysisKey AND t.CategoryId = ?4)) \
                      ORDER BY (DateKey IS NULL) ASC, DateKey DESC, UpdatedAt DESC, AnalysisKey ASC \

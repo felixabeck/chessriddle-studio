@@ -21,9 +21,10 @@ use super::{
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
         normalized_game_id, GameSheetFilter, GameSheetQuery, NamedGame, NoteFilter, OpeningCounts,
-        ReviewCache, ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetSearchText,
-        SheetUserResult, GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
+        ReviewCache, ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult,
+        GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
     },
+    search_text::FoldedSearchText,
 };
 
 pub(crate) const FIND_GAMES: &str = "find_games";
@@ -261,9 +262,9 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
     }
     let opponent = match args.opponent.as_deref() {
         None => None,
-        Some(raw) => Some(SheetSearchText::new(search_text(raw).ok_or_else(|| {
-            error_result("Invalid arguments: opponent must be 1 to 64 characters.")
-        })?)),
+        Some(raw) => Some(FoldedSearchText::new(search_text(raw).ok_or_else(
+            || error_result("Invalid arguments: opponent must be 1 to 64 characters."),
+        )?)),
     };
     let user_side = match args.color.as_deref() {
         None => None,
@@ -303,9 +304,9 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
     let (opening, eco) = match args.opening.as_deref() {
         None => (None, None),
         Some(raw) => (
-            Some(SheetSearchText::new(search_text(raw).ok_or_else(|| {
-                error_result("Invalid arguments: opening must be 1 to 64 characters.")
-            })?)),
+            Some(FoldedSearchText::new(search_text(raw).ok_or_else(
+                || error_result("Invalid arguments: opening must be 1 to 64 characters."),
+            )?)),
             eco_prefix(raw),
         ),
     };

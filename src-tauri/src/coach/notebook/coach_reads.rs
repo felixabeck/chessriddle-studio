@@ -194,7 +194,7 @@ impl NotebookStore {
                         "SELECT Id, Kind, Title, GroupName, Body, Archived, UpdatedAt \
                          FROM Entries \
                          WHERE (?1 IS NULL OR Kind = ?1) \
-                           AND (?2 IS NULL OR INSTR(SearchText, ?2) > 0) \
+                           AND (?2 IS NULL OR search_text_matches(SearchText, ?2)) \
                          ORDER BY Archived ASC, UpdatedAt DESC, Id ASC \
                          LIMIT ?3",
                     )?;
@@ -246,7 +246,7 @@ impl NotebookStore {
                     let mut stmt = conn.prepare(
                         "SELECT AnalysisKey, White, Black, Date, Result, Conclusion, UpdatedAt \
                          FROM GameNotes \
-                         WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0) \
+                         WHERE (?1 IS NULL OR search_text_matches(SearchText, ?1)) \
                          ORDER BY UpdatedAt DESC, AnalysisKey ASC \
                          LIMIT ?2",
                     )?;

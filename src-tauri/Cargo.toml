@@ -32,7 +32,7 @@ pgn-reader = "0.26.0"
 csv = "1.1.6"
 lazy_static = "1.4.0"
 btoi = "0.4.2"
-rusqlite = { version = "0.28.0", features = ["bundled"] }
+rusqlite = { version = "0.28.0", features = ["bundled", "functions"] }
 ctor = "0.2.7"
 errno = "0.3.14"
 bzip2 = "0.4.3"
