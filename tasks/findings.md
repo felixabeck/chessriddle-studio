@@ -37893,3 +37893,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** give `OpeningBookPgnVisitor` the limit and a separate "line complete" state that ignores further moves; do not reuse `skip`, which drops the game. Use a PGN or EPD entry only when the request has no `initial_fen` and no `initial_moves`; otherwise play the given position without the book. The form should say so in words that fit all formats, because it does not know the format.
 * **Proof:** one game of 60 plies with limit 16 gives 16 initial moves (60 today); an illegal move at ply 20 does not matter then. A config with its own FEN and moves comes back unchanged with a PGN and an EPD book. Controls: `pgn_opening_book_is_applied_through_outer_dispatch_from_a_file`, `pgn_opening_book_skips_variations_and_keeps_mainline_moves`; the standard start still draws an entry; a `.bin` book with an own position is unchanged.
 * **Prior art:** f-20261112-89 named the replaced position a separate question and nobody took it up. f-20261112-79 covers variations only.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Failed Lichess requests lose their reason, so a misspelled account name only says "Try again"
+
+* **ID:** f-20261223-24 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/lichess.rs:463-554`; working counterpart `src-tauri/src/chesscom.rs:184-191`; `src-tauri/src/error.rs:852-857`; `src/components/databases/opponentLookup.ts:111-116`; `src/components/home/Accounts.tsx:92-103`; `src/components/boards/EvalListener.tsx:496-511`; `src/components/panels/analysis/BestMoves.tsx:408-423`; `src/platform/http.ts:36-44`
+* **Defect:** both Lichess body readers drop the HTTP status. The interface cannot tell an unknown account, rate limiting, a server failure, an expired sign-in and being offline apart.
+* **Failure scenario:** add an online account for an opponent on Lichess with a misspelled name: "The account could not be looked up. Try again." The messages "Lichess has no account named ..." and "Lichess is limiting requests" exist and can never appear; for Chess.com they work. The own account shows raw English instead. Lichess Cloud and ChessDB show "Engine failed" over raw English plus a notice for each position when offline. Misspelled names and being offline are everyday; how often Lichess limits requests is unknown.
+* **Fix direction:** return `RemoteHttpRejection { status, authorization_sent }` from `public_body` and `authenticated_body`; the lookup and the notices then work unchanged. Give network failures a class of their own with a new translated sentence in `Common.RemoteRequest.*`, and never pass on the raw `reqwest::Error`, whose text can hold the address with a user name or position. The engine panel must store the translated text, and `HttpError` from ChessDB needs the same mapping. For online engines drop the notice, because the panel shows the failure and Retry; keep it for local engines.
+* **Proof:** the tests at `src-tauri/src/lichess.rs:845-905` expect the typed rejection with status. Renderer: a 429 for the cloud engine shows the rate-limit sentence and no notice. Controls: a 404 from Lichess Cloud stays "no cloud evaluation"; a crash of a local engine still raises its notice. `opponentLookup.test.ts:113-117` passes today only because it feeds a payload the command never sends.
+* **Prior art:** f-20261004-01 and d-20261017-21 to d-20261017-24 built the typed rejection for Chess.com and downloads; f-20261215-05 kept these answers as errors. Extended, not superseded.
