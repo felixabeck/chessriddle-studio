@@ -37209,6 +37209,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Closed (2026-12-23):** f28cf8513. `begin_pgn_write` is the one start of the transform, move, batch and pause, delete and single-game writers: binding, practice lock, edit lock, binding check, practice recovery, scan of the file as it is after the wait, revision check. A save with a revision is now refused before it takes a version. `with_pgn_overwrite_versioned` stays separate but uses the same lock helper (`KeyedLockLease::hold`), and a Library download for an older revision is refused before its version too. Proof: with the binding check, the revision check, the download check or the scan after the wait taken out, a test fails each time; an unchanged binding still writes and takes a version.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0e3012a53e0cbe9a385a0151760ec08f8f9ac953219dfd3e51049b3f944405e9","header_sha256":"dbab001926cdf487a3529182cdb27c8bff74491d02c1e7503a5195e8f57f76f9","header_status":"handled","input_sha256":"867698c50c91b1a57462860eacd4239f85ff143d98362e735f96c35867e3d77a","kind":"mutation-receipt","operation":"ec86c22112aad666011e0c27ae4941080cb2040687be0d3fc931a53fae680b45","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-70"],"target":"f-20261222-70","v":1} -->
 
+* **Commit after the rebase:** a266c277a; the hash in the closing note is the one before it.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b4afbc0995944290fd23d46083c3284398f0b32678fd893aff72380566cd0047","input_sha256":"1640245170839057daf59c857c869c1e219e32ba1ad5d86c476c5f9f046a7534","kind":"mutation-receipt","operation":"3543931def4bc1ee14da6b74861d74b67ae3d8b66cf957a0768fb973879fb51a","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-70"],"target":"f-20261222-70","v":1} -->
+
 ---
 
 ## 2026-12-22 — filed through the inbox spool
