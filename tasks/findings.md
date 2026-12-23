@@ -36881,7 +36881,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Opening search finds nothing for "Reti", "Samisch" or "Maroczy" typed without accents
 
-* **ID:** f-20261222-52 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-52 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/opening.rs:141-197`; `src/components/panels/info/FenSearch.tsx:60`; existing folding `src-tauri/src/db/same_game.rs:212-257`
@@ -36890,6 +36890,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** fold query and names with the existing `sort_name`, removing apostrophes first, and precompute the folded names. Keep the original for display. Return no rows when the folded query is empty.
 * **Proof:** extend `a_variation_word_finds_the_openings_that_contain_it` with `reti`, `samisch`, `maroczy bind`, `goring gambit`; `kings indian` must start with a King's Indian. Controls: `Najdorf`, `ragon` not matching Dragon, `Sicilain Defense`, a lone apostrophe gives nothing. A Python port of the matcher over the shipped catalogue showed both results.
 * **Prior art:** f-20261130-12 added word matching and does not mention accents.
+* **Handled (2026-12-23, drain session ce36305e-5889-4956-adee-35923fa01a53, inline):** fixed in cb8f2ffdc. `opening.rs` folds the query and the catalogue names with `db::same_game::sort_name` after removing apostrophes, and keeps the folded names in `SEARCH_NAMES`. A second form with the apostrophe as a word break keeps `kelly` and `hermet` finding `O'Kelly` and `l'Hermet`, which the fix direction alone would have lost. Display names are unchanged.
+  * **Proof:** `cargo test --bins -- opening::` 23 passed, with the named queries and controls, the same rows for `reti`/`Réti` and `grunfeld`/`Grünfeld`, and every kind of apostrophe matching exactly. Not driven in the running app: only the rows returned change, no layout.
+  * **Sibling:** the `find_games` filters of the Coach have the same defect and are filed as their own finding ("The Coach's game search finds no games for "Reti" or "Grunfeld" typed without accents").
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"17e44fe48eedc043f0405f98ee824ccabe17357e9fced5018dea27e27df8f6af","header_sha256":"eb95996ba98a643029ae84f3cd3622cfd75e87eefbb36153c7efdd4957384d07","header_status":"handled","input_sha256":"5ef3d2931344c1a761c432eb5fcb2019b64402127a0834d745ce82905ed54012","kind":"mutation-receipt","operation":"8939023c9978fe6f71b247a2b9dd6405a7e03cb69aa34a74b30e6974062fe22e","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-52"],"target":"f-20261222-52","v":1} -->
 
 ---
 
