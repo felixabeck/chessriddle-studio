@@ -37449,3 +37449,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** `gh run view 51253341615 --log-failed`
 * **CI run:** 51253341615
 * **Repair owner:** 58529fbf-f516-415d-8ff9-133cc7c392b9 on tuxedo-atlas, 2026-12-23T06:09:58Z
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Scheduled Mutation run 51291275720: annotate-comment red with nine survivors in the comment editor's step code
+
+* **ID:** f-20261223-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 040ad03b-aaae-4c30-acf2-d48447872f8a
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, `pnpm ci:remote:check` before the f-20261222-81 push. Same kind as f-20261213-01.
+* **CI run:** 51291275720
+* **Repair owner:** 040ad03b-aaae-4c30-acf2-d48447872f8a on tuxedo-atlas, 2026-12-23T10:15:15Z
+* **First red:** scheduled Mutation run 51291275720 on `465b61f63` (2026-12-23); the last success of the job was 51018215185 on `1ff676774` (2026-12-22).
+* **Where:** `src/components/panels/annotation/AnnotationEditor.tsx` (`isBlank`, `loadComment`, `refreshToolbar`, the reset of `saveFailed` on a step, `navigate`), added by 0c9bae958.
+* **Failure scenario:** `frontend-mutation (annotate-comment)` 98.94 under the threshold of 100: nine survivors at :85, :86 (four), :104, :115, :225 and :247. The daily sweep is red and `ci:remote:check` refuses every push.
+* **Defect:** no test observes that a step between two positions without a comment draws the toolbar only once, that a step drops the message of a refused draft, or that a refused step does not keep the caret in the next document.
+* **Proof:** each surviving mutation applied by hand makes a test fail; the next scheduled run's job is green.
