@@ -22621,3 +22621,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One place covers every read path, with a mechanism the path authority already uses for silent network mounts. Reversal path: remove the `give_back_short_work_permit` call and `RebuildSlots` in `rebuild_index`.
 * **Decided by:** Claude Code (Opus 5.6), drain session 01f73652 (next-finding, lens), 2026-12-23 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c419b84582c145cd3ea59b3e842bfbaf91a87a575c0ba92634c5bae4855555d0","input_sha256":"422e2db4f5a12a85c33f6939ece0f6c8a283bbe51e30c9be3492174b9e43c8e4","kind":"mutation-receipt","operation":"0f45bb222850e094a34a98289a6568387a7ae9c430f35bcc337f21ee0e48d702","options":{"section":null},"request_id_sha256":null,"results":["d-20261223-15"],"target":"decisions-ledger","v":1} -->
+
+### d-20261223-16 — What does the message for a replaced folder say, and where does its English text live?
+
+* **Question:** d-20261003-23 ended every root failure with "Choose another." because both pickers refused the same replaced path. d-20261222-03 removed that refusal and left the sentences. What does the "changed" sentence say now, and how does the longer text fit an entry bundle with 9 B of headroom?
+* **Governs:** f-20261222-76
+* **Chosen:** The four "changed" sentences (Library, databases, engines, puzzles) say that the folder was replaced and offer choosing it again or choosing another, in every language. Missing, unreadable, forbidden and too large folders keep "Choose another." `rootFailureMessage` passes only the key; the English text exists once, in `en-US.json`.
+* **Rejected:** Raising the entry ceiling (the bytes were a second copy of texts the entry already carries, since `i18n.ts` imports `en-US.json` statically). Dropping only the four copies (two styles in one switch).
+* **Reason:** Choosing the same folder again brings the files back, so sending the player elsewhere is wrong. Reversal path: the four keys in `src/translation/*.json`; the `defaultValue` options in `listingFailure.ts`.
+* **Supersedes:** d-20261003-23 as to the "changed" sentence; d-20261222-03 as to "its sentences stand" for that sentence.
+* **Decided by:** Claude Code (Opus 5.6), drain session 4fe86d9a-fa64-47ee-a714-e5c768aa2b91, full auto, 2026-12-23 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"75828856bdc1638d0443df1cad222d6c77a2d482ab711943c6f73f4ca48b21b5","input_sha256":"ba068b023c533cc11621c4b22ab548d42fc3cfb9e98a44a0fef336815634c814","kind":"mutation-receipt","operation":"673da9e81d3ad9efcfc533ef171a6f570b2404639974f75a17b1c7200d766db2","options":{"section":null},"request_id_sha256":null,"results":["d-20261223-16"],"target":"decisions-ledger","v":1} -->
