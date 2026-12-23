@@ -726,6 +726,7 @@
     "Book.Search.PositionOfMore": "{{total}} 件以上のうち {{current}} 件目",
     "Book.Search.Previous": "前の検索結果",
     "Book.Search.Running": "本の中を検索中…",
+    "Book.Search.Unsearched_other": "{{count}} ページは読み取れるテキストがないため、検索されていません。",
     "Book.SelectDiagram": "ダイアグラムを選択",
     "Book.SelectDiagramHint": "枠が付いていないダイアグラムは、ドラッグして囲んでください。",
     "Book.TryAgain": "もう一度試す",

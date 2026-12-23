@@ -17,8 +17,9 @@
 //! * `sharp(n)` → JPEG length (u32) and bytes of the page at [`SHARP_LONG_EDGE`], no diagrams.
 //! * `contents` → entry count (u32), then per entry its level (u8), 1-based page (u32), title
 //!   length (u32) and title (UTF-8).
-//! * `search(query)` → whether hits were left out (u8), whether the book has readable text (u8),
-//!   hit count (u32), then per hit its 1-based page (u32), box count (u8) and boxes (4 × u16).
+//! * `search(query, n)` → whether hits were left out (u8), whether the book has readable text (u8),
+//!   the pages that could not be searched (u32), hit count (u32), then per hit its 1-based page
+//!   (u32), box count (u8) and boxes (4 × u16).
 //! * `region(n, box)` → 0 (no diagram) or 1 followed by one diagram as above.
 //!
 //! The parent trusts nothing of the answer: every length is bounded before allocation and every
@@ -90,8 +91,8 @@ pub(crate) enum Request {
     Sharp(u32),
     /// The book's table of contents.
     Contents,
-    /// Every place of a query checked by [`checked_query`].
-    Search(String),
+    /// The places of a query checked by [`checked_query`], from a 1-based page on.
+    Search(String, u32),
     /// A 1-based page and a box on it in page units.
     Region(u32, PageBox),
 }
@@ -110,8 +111,9 @@ impl Request {
                 out.extend_from_slice(&page.to_le_bytes());
             }
             Self::Contents => out.push(MODE_CONTENTS),
-            Self::Search(query) => {
+            Self::Search(query, from) => {
                 out.push(MODE_SEARCH);
+                out.extend_from_slice(&from.to_le_bytes());
                 out.extend_from_slice(&u16::try_from(query.len()).ok()?.to_le_bytes());
                 out.extend_from_slice(query.as_bytes());
             }
@@ -136,7 +138,7 @@ impl Request {
             Self::Contents => {
                 4 + MAX_OUTLINE_ENTRIES * (CONTENTS_FRAME_BYTES + MAX_OUTLINE_TITLE_BYTES)
             }
-            Self::Search(_) => 1 + 1 + 4 + MAX_HITS * MAX_HIT_WIRE_BYTES,
+            Self::Search(..) => 1 + 1 + 4 + 4 + MAX_HITS * MAX_HIT_WIRE_BYTES,
             Self::Region(..) => 1 + DIAGRAM_WIRE_BYTES,
         }
     }
@@ -187,10 +189,11 @@ fn read_request<R: Read>(reader: &mut R) -> Result<(Request, Vec<u8>), ()> {
         MODE_SHARP => Request::Sharp(read_u32(reader)?),
         MODE_CONTENTS => Request::Contents,
         MODE_SEARCH => {
+            let from = read_u32(reader)?;
             let mut query = vec![0u8; usize::from(read_u16(reader)?)];
             reader.read_exact(&mut query).map_err(drop)?;
             let query = String::from_utf8(query).map_err(drop)?;
-            Request::Search(checked_query(&query).ok_or(())?)
+            Request::Search(checked_query(&query).ok_or(())?, from)
         }
         MODE_REGION => {
             let page = read_u32(reader)?;
@@ -267,9 +270,10 @@ pub(crate) fn answer(request: &Request, bytes: Vec<u8>) -> Result<Vec<u8>, ()> {
             }
             Ok(out)
         }
-        Request::Search(query) => {
-            let found = search(&pdf, query)?;
+        Request::Search(query, from) => {
+            let found = search(&pdf, query, *from)?;
             let mut out = vec![u8::from(found.more), u8::from(found.has_text)];
+            out.extend_from_slice(&found.unsearched_pages.to_le_bytes());
             out.extend_from_slice(&u32::try_from(found.hits.len()).map_err(drop)?.to_le_bytes());
             for hit in found.hits {
                 out.extend_from_slice(&hit.page.to_le_bytes());
@@ -546,6 +550,10 @@ pub(crate) fn parse_search(answer: &[u8]) -> Result<BookSearch, HelperFailure> {
     };
     let more = parse_flag(&mut cursor)?;
     let has_text = parse_flag(&mut cursor)?;
+    let unsearched_pages = cursor.u32()?;
+    if unsearched_pages as usize > MAX_BOOK_PAGES {
+        return Err(HelperFailure::MalformedOutput);
+    }
     let count = parse_count(&mut cursor, MAX_HITS)?;
     let mut hits = Vec::with_capacity(count);
     for _ in 0..count {
@@ -564,6 +572,7 @@ pub(crate) fn parse_search(answer: &[u8]) -> Result<BookSearch, HelperFailure> {
         hits,
         more,
         has_text,
+        unsearched_pages,
     })
 }
 

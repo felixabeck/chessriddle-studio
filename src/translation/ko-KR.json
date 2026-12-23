@@ -726,6 +726,7 @@
     "Book.Search.PositionOfMore": "{{total}}개 이상 중 {{current}}번째",
     "Book.Search.Previous": "이전 결과",
     "Book.Search.Running": "책을 검색하는 중…",
+    "Book.Search.Unsearched_other": "{{count}}페이지는 읽을 수 있는 텍스트가 없어 검색하지 않았습니다.",
     "Book.SelectDiagram": "다이어그램 선택",
     "Book.SelectDiagramHint": "표시되지 않은 다이어그램 주위에 상자를 그리세요.",
     "Book.TryAgain": "다시 시도",

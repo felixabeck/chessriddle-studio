@@ -934,11 +934,12 @@ describe("the Book panel", () => {
         hits: [hit(2), hit(6), hit(6)],
         more: false,
         hasText: true,
+        unsearchedPages: 0,
       });
       await type("rook");
       expect(mocks.bookSearch).not.toHaveBeenCalled();
       await settle();
-      expect(mocks.bookSearch.mock.calls[0]!.slice(0, 2)).toEqual([handle, "rook"]);
+      expect(mocks.bookSearch.mock.calls[0]!.slice(0, 3)).toEqual([handle, "rook", 4]);
       expect(shownPage().bookPage).toBe("6");
       expect(status()).toBe('Book.Search.Position:{"current":2,"total":3}');
       const marks = [...document.querySelectorAll<HTMLElement>('[data-testid="book-mark"]')];
@@ -968,12 +969,103 @@ describe("the Book panel", () => {
       expect(query("book-mark")).toBeNull();
     });
 
+    test("a longer text starts from where the player read, not from where the shorter one led", async () => {
+      mocks.bookInfo.mockResolvedValue(info(400));
+      await show(300, { fit: "page", zoom: 1 });
+      await act(async () => button("Book.Search.Open").click());
+      const answer = (...pages: number[]) =>
+        mocks.bookSearch.mockResolvedValueOnce({
+          hits: pages.map(hit),
+          more: false,
+          hasText: true,
+          unsearchedPages: 0,
+        });
+      const askedFrom = () => mocks.bookSearch.mock.calls.at(-1)![2];
+      answer(2);
+      await type("lu");
+      await settle();
+      expect(shownPage().bookPage).toBe("2");
+      answer(5, 310);
+      await type("lucena");
+      await settle();
+      expect(askedFrom()).toBe(300);
+      expect(shownPage().bookPage).toBe("310");
+      // A page the player turns to is where they read, and so is a match they step to.
+      await act(async () => button("Book.NextPage").click());
+      await draw();
+      answer(5, 320);
+      await type("rook");
+      await settle();
+      expect(askedFrom()).toBe(311);
+      await act(async () => button("Book.Search.Next").click());
+      await draw();
+      expect(shownPage().bookPage).toBe("5");
+      answer(7);
+      await type("rooks");
+      await settle();
+      expect(askedFrom()).toBe(5);
+      expect(shownPage().bookPage).toBe("7");
+      // Opened again, the search starts at the page in view.
+      await act(async () => button("Book.Search.Close").click());
+      await act(async () => button("Book.Search.Open").click());
+      answer(8);
+      await type("pawn");
+      await settle();
+      expect(askedFrom()).toBe(7);
+    });
+
+    test.each([
+      { turn: "Book.PreviousPage", led: 5, current: 4 },
+      // No match lies ahead: on from the front of the book.
+      { turn: "Book.NextPage", led: 2, current: 3 },
+    ])("$turn during a cut search leads to the nearest match", async ({ turn, led, current }) => {
+      await show(6, { fit: "page", zoom: 1 });
+      await act(async () => button("Book.Search.Open").click());
+      let answer!: (found: unknown) => void;
+      mocks.bookSearch.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await type("rook");
+      await settle();
+      for (let turns = 0; turns < 3; turns++) {
+        await act(async () => button(turn).click());
+        await draw();
+      }
+      answer({
+        hits: [hit(7), hit(8), hit(2), hit(5)],
+        more: true,
+        hasText: true,
+        unsearchedPages: 0,
+      });
+      await settle();
+      expect(shownPage().bookPage).toBe(String(led));
+      expect(status()).toBe(`Book.Search.PositionOfMore:{"current":${current},"total":4}`);
+    });
+
+    test("names the pages that hold no text beside the result", async () => {
+      await show(1, { fit: "page", zoom: 1 });
+      await act(async () => button("Book.Search.Open").click());
+      const notice = () => query("book-search-unsearched")?.textContent;
+      const search = async (text: string, found: object) => {
+        mocks.bookSearch.mockResolvedValueOnce({ hits: [], more: false, ...found });
+        await type(text);
+        await settle();
+      };
+      await search("aaa", { hasText: true, unsearchedPages: 9 });
+      expect(status()).toBe("Book.Search.NoHits");
+      expect(notice()).toBe('Book.Search.Unsearched:{"count":9}');
+      await search("bbb", { hasText: true, unsearchedPages: 0 });
+      expect(notice()).toBeUndefined();
+      // A scan says so for the whole book.
+      await search("ccc", { hasText: false, unsearchedPages: 9 });
+      expect(status()).toBe("Book.Search.NoText");
+      expect(notice()).toBeUndefined();
+    });
+
     test("a newer text ends the search before it, whose answer is dropped", async () => {
       await show(1, { fit: "page", zoom: 1 });
       await act(async () => button("Book.Search.Open").click());
       const asked: { signal: AbortSignal; resolve: (found: unknown) => void }[] = [];
       mocks.bookSearch.mockImplementation(
-        (_handle: unknown, _query: string, { signal }: { signal: AbortSignal }) =>
+        (_handle: unknown, _query: string, _from: number, { signal }: { signal: AbortSignal }) =>
           new Promise((resolve) => asked.push({ signal, resolve })),
       );
       await type("ro");
@@ -982,7 +1074,7 @@ describe("the Book panel", () => {
       expect(asked).toHaveLength(1);
       await type("rook");
       expect(asked[0]!.signal.aborted).toBe(true);
-      asked[0]!.resolve({ hits: [hit(9)], more: false, hasText: true });
+      asked[0]!.resolve({ hits: [hit(9)], more: false, hasText: true, unsearchedPages: 0 });
       await settle();
       expect(shownPage().bookPage).toBe("1");
       expect(status()).toBeUndefined();
@@ -994,15 +1086,30 @@ describe("the Book panel", () => {
     test("says when nothing is found, when the book is a scan, when there is more, and why it failed", async () => {
       await show(1, { fit: "page", zoom: 1 });
       await act(async () => button("Book.Search.Open").click());
-      mocks.bookSearch.mockResolvedValueOnce({ hits: [], more: false, hasText: true });
+      mocks.bookSearch.mockResolvedValueOnce({
+        hits: [],
+        more: false,
+        hasText: true,
+        unsearchedPages: 0,
+      });
       await type("aaa");
       await settle();
       expect(status()).toBe("Book.Search.NoHits");
-      mocks.bookSearch.mockResolvedValueOnce({ hits: [], more: false, hasText: false });
+      mocks.bookSearch.mockResolvedValueOnce({
+        hits: [],
+        more: false,
+        hasText: false,
+        unsearchedPages: 0,
+      });
       await type("bbb");
       await settle();
       expect(status()).toBe("Book.Search.NoText");
-      mocks.bookSearch.mockResolvedValueOnce({ hits: [hit(1)], more: true, hasText: true });
+      mocks.bookSearch.mockResolvedValueOnce({
+        hits: [hit(1)],
+        more: true,
+        hasText: true,
+        unsearchedPages: 0,
+      });
       await type("ccc");
       await settle();
       expect(status()).toContain("Book.Search.PositionOfMore");

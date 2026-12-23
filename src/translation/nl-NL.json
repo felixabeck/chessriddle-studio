@@ -743,6 +743,8 @@
     "Book.Search.PositionOfMore": "{{current}} van meer dan {{total}}",
     "Book.Search.Previous": "Vorige treffer",
     "Book.Search.Running": "Het boek wordt doorzocht…",
+    "Book.Search.Unsearched_one": "{{count}} pagina bevat geen leesbare tekst en is niet doorzocht.",
+    "Book.Search.Unsearched_other": "{{count}} pagina's bevatten geen leesbare tekst en zijn niet doorzocht.",
     "Book.SelectDiagram": "Diagram selecteren",
     "Book.SelectDiagramHint": "Teken een kader om een diagram dat niet omlijnd is.",
     "Book.TryAgain": "Opnieuw proberen",

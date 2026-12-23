@@ -743,6 +743,8 @@
     "Book.Search.PositionOfMore": "{{current}} von mehr als {{total}}",
     "Book.Search.Previous": "Vorheriger Treffer",
     "Book.Search.Running": "Das Buch wird durchsucht …",
+    "Book.Search.Unsearched_one": "{{count}} Seite enthält keinen lesbaren Text und wurde nicht durchsucht.",
+    "Book.Search.Unsearched_other": "{{count}} Seiten enthalten keinen lesbaren Text und wurden nicht durchsucht.",
     "Book.SelectDiagram": "Diagramm auswählen",
     "Book.SelectDiagramHint": "Ziehe einen Rahmen um ein Diagramm, das nicht markiert ist.",
     "Book.TryAgain": "Erneut versuchen",

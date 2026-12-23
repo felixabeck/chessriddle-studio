@@ -743,6 +743,8 @@
     "Book.Search.PositionOfMore": "{{total}} से अधिक में से {{current}}",
     "Book.Search.Previous": "पिछला परिणाम",
     "Book.Search.Running": "पुस्तक में खोजा जा रहा है…",
+    "Book.Search.Unsearched_one": "{{count}} पेज में पढ़ने योग्य पाठ नहीं है, इसलिए उसमें खोज नहीं हुई।",
+    "Book.Search.Unsearched_other": "{{count}} पेजों में पढ़ने योग्य पाठ नहीं है, इसलिए उनमें खोज नहीं हुई।",
     "Book.SelectDiagram": "आरेख चुनें",
     "Book.SelectDiagramHint": "जिस आरेख के चारों ओर रेखा नहीं है, उसके चारों ओर बॉक्स बनाएँ।",
     "Book.TryAgain": "फिर कोशिश करें",

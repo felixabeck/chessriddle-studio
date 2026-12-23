@@ -726,6 +726,7 @@
     "Book.Search.PositionOfMore": "第 {{current}} 個，共 {{total}} 個以上",
     "Book.Search.Previous": "上一個相符項目",
     "Book.Search.Running": "正在書中搜尋…",
+    "Book.Search.Unsearched_other": "有 {{count}} 頁沒有可讀取的文字，未被搜尋。",
     "Book.SelectDiagram": "選擇棋圖",
     "Book.SelectDiagramHint": "在未標出的棋圖周圍畫一個框。",
     "Book.TryAgain": "重試",

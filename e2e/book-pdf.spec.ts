@@ -37,7 +37,7 @@ const page: BookPage = {
     diagrams: [{ area: DIAGRAM_AREA, placement: PLACEMENT, confidence: 0.98 }],
 };
 
-function scenario(regions: RegionReading[] = []): MockScenario {
+function scenario(regions: RegionReading[] = [], unsearchedPages = 0): MockScenario {
     return {
         commands: {
             book_open: { result: info },
@@ -58,6 +58,7 @@ function scenario(regions: RegionReading[] = []): MockScenario {
                     ],
                     more: false,
                     hasText: true,
+                    unsearchedPages,
                 },
             },
             book_recognize_region: { outcomes: regions.map((result) => ({ result })) },
@@ -247,6 +248,22 @@ test("Zoom out keeps the corner of a large page in view", async ({ page, mockSce
     const { right, bottom } = await toCorner();
     expect(right).toBeLessThan(2);
     expect(bottom).toBeLessThan(2);
+});
+
+test("a book of which some pages are pictures names them under the search field", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario(scenario([], 9));
+    await openBook(page);
+    const panel = page.getByTestId("book-panel");
+    await panel.getByRole("button", { name: text["Book.Search.Open"], exact: true }).click();
+    const field = panel.getByTestId("book-search-field");
+    await field.fill("pawn");
+    const notice = panel.getByTestId("book-search-unsearched");
+    await expect(notice).toHaveText("9 pages hold no readable text and were not searched.");
+    const [above, below] = [(await field.boundingBox())!, (await notice.boundingBox())!];
+    expect(below.y).toBeGreaterThanOrEqual(above.y + above.height);
 });
 
 test("contents and search lead to a page, and the New Tab page lists the book where it was left", async ({

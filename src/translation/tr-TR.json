@@ -743,6 +743,8 @@
     "Book.Search.PositionOfMore": "{{current}} / {{total}} ve üzeri",
     "Book.Search.Previous": "Önceki eşleşme",
     "Book.Search.Running": "Kitapta aranıyor…",
+    "Book.Search.Unsearched_one": "{{count}} sayfada okunabilir metin yok, bu yüzden aranmadı.",
+    "Book.Search.Unsearched_other": "{{count}} sayfada okunabilir metin yok, bu yüzden aranmadı.",
     "Book.SelectDiagram": "Diyagram seç",
     "Book.SelectDiagramHint": "İşaretlenmemiş bir diyagramın etrafına bir çerçeve çizin.",
     "Book.TryAgain": "Tekrar dene",

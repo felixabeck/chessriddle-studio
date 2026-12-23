@@ -743,6 +743,8 @@
     "Book.Search.PositionOfMore": "{{current}} av mer enn {{total}}",
     "Book.Search.Previous": "Forrige treff",
     "Book.Search.Running": "Søker i boka…",
+    "Book.Search.Unsearched_one": "{{count}} side har ingen lesbar tekst og ble ikke gjennomsøkt.",
+    "Book.Search.Unsearched_other": "{{count}} sider har ingen lesbar tekst og ble ikke gjennomsøkt.",
     "Book.SelectDiagram": "Velg diagram",
     "Book.SelectDiagramHint": "Tegn en ramme rundt et diagram som ikke er markert.",
     "Book.TryAgain": "Prøv igjen",

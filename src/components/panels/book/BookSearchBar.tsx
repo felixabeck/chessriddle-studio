@@ -62,7 +62,21 @@ export function BookSearchBar({ search }: { search: ReturnType<typeof useBookSea
           <X size="1rem" />
         </IconAction>
       </Group>
+      <UnsearchedPages state={state} />
     </Group>
+  );
+}
+
+/** Beside a result of a book of which only some pages have text: how many the search passed over. */
+function UnsearchedPages({ state }: { state: BookSearchState }) {
+  const { t } = useTranslation();
+  if (state.status !== "done" || !state.found.hasText || state.found.unsearchedPages === 0) {
+    return null;
+  }
+  return (
+    <Text size="xs" c="dimmed" w="100%" role="status" data-testid="book-search-unsearched">
+      {t("Book.Search.Unsearched", { count: state.found.unsearchedPages })}
+    </Text>
   );
 }
 

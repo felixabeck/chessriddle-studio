@@ -19,6 +19,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Books
 
 - Studio now finds the diagrams in books scanned on cream or grey paper and diagrams printed in colour. Before, no diagram of such a book had an outline, and "Select diagram" answered that there was none.
+- The search in a book now finds words however they are printed: `Queen's Gambit` with a curved apostrophe, `Grunfeld` for Grünfeld, `Reti` for Réti and `Caro-Kann` with a long dash.
+- A search with more than 200 matches now starts from the page you are reading. Before, it jumped to the front of the book and never reached the later pages.
+- While you type, the search keeps starting from the page where you were reading, also if a shorter text already led to another page.
+- If some pages of a book are pictures without text, the search now says how many it could not search.
 
 ### Library
 

@@ -743,6 +743,8 @@
     "Book.Search.PositionOfMore": "{{current}} of more than {{total}}",
     "Book.Search.Previous": "Previous match",
     "Book.Search.Running": "Searching the book…",
+    "Book.Search.Unsearched_one": "{{count}} page holds no readable text and was not searched.",
+    "Book.Search.Unsearched_other": "{{count}} pages hold no readable text and were not searched.",
     "Book.SelectDiagram": "Select diagram",
     "Book.SelectDiagramHint": "Draw a box around a diagram that is not outlined.",
     "Book.TryAgain": "Try again",

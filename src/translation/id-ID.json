@@ -726,6 +726,7 @@
     "Book.Search.PositionOfMore": "{{current}} dari lebih dari {{total}}",
     "Book.Search.Previous": "Hasil sebelumnya",
     "Book.Search.Running": "Mencari di buku…",
+    "Book.Search.Unsearched_other": "{{count}} halaman tidak berisi teks yang dapat dibaca dan tidak ikut dicari.",
     "Book.SelectDiagram": "Pilih diagram",
     "Book.SelectDiagramHint": "Gambar kotak di sekitar diagram yang belum bergaris tepi.",
     "Book.TryAgain": "Coba lagi",

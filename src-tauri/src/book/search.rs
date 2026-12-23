@@ -1,15 +1,21 @@
 //! Finds a text on the pages of a book. Runs only in the helper child ([`super::helper`]).
 //!
-//! The match ignores case, takes any white space and a line's end as one space, reads the printed
-//! ligatures as their letters, and takes the hyphen at a line's end as there or not, because only
-//! the reader knows whether the word has one ("end-game" or "endgame").
+//! Letters are compared as in the Coach's searches ([`fold_character`]): without regard to case,
+//! accents and apostrophes, a printed ligature as its letters. Every other sign counts as written,
+//! because in a chess book it carries meaning (`1.e4`, `Nf3+`, `0-0`); the dashes are all alike,
+//! and a space in the query also finds one. White space and a line's end are one space. The hyphen
+//! at a line's end counts as there or not, because only the reader knows whether the word has one
+//! ("end-game" or "endgame").
 
 use hayro::{hayro_interpret::InterpreterCache, hayro_syntax::Pdf};
 
 use super::{page_units, BookHit, BookSearch, PageBox};
-use crate::coach::{
-    pdf_text::{read_page_lines, TextLine},
-    scoresheet_pdf::validate_page_contents,
+use crate::{
+    coach::{
+        pdf_text::{read_page_lines, PageStatus, TextLine},
+        scoresheet_pdf::validate_page_contents,
+    },
+    db::same_game::{fold_character, is_apostrophe},
 };
 
 /// Fewest and most characters of a query.
@@ -35,22 +41,35 @@ fn is_hyphen(ch: char) -> bool {
     matches!(ch, '-' | '\u{00AD}' | '\u{2010}' | '\u{2011}')
 }
 
-/// A character as it is compared: lower case, a ligature as its letters, every hyphen alike.
-fn folded(ch: char) -> impl Iterator<Item = char> {
-    let letters = match ch {
-        '\u{FB00}' => "ff",
-        '\u{FB01}' => "fi",
-        '\u{FB02}' => "fl",
-        '\u{FB03}' => "ffi",
-        '\u{FB04}' => "ffl",
-        _ => "",
-    };
-    let single = letters
-        .is_empty()
-        .then_some(if is_hyphen(ch) { '-' } else { ch });
-    letters
-        .chars()
-        .chain(single.into_iter().flat_map(char::to_lowercase))
+fn is_dash(ch: char) -> bool {
+    is_hyphen(ch) || matches!(ch, '\u{2012}'..='\u{2015}' | '\u{2212}')
+}
+
+/// Gives `push` what a character of the query or the page is compared as; nothing for an apostrophe.
+fn compared(ch: char, mut push: impl FnMut(char)) {
+    if is_apostrophe(ch) {
+        return;
+    }
+    fold_character(ch, |ch| {
+        push(if ch.is_whitespace() {
+            ' '
+        } else if is_dash(ch) {
+            '-'
+        } else {
+            ch
+        });
+    });
+}
+
+/// The characters of a query as they are compared, with single spaces and none at the ends; none
+/// at all for a query of apostrophes alone, which finds nothing.
+fn compared_query(query: &str) -> Vec<char> {
+    let mut text = String::new();
+    for ch in query.chars() {
+        compared(ch, |ch| text.push(ch));
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").chars().collect()
 }
 
 /// One compared character and where it stands: its line and its place in the line.
@@ -60,6 +79,19 @@ struct Place {
     at: usize,
     /// A hyphen at a line's end, which a query may leave out.
     optional: bool,
+}
+
+impl Place {
+    fn is(&self, wanted: char) -> bool {
+        self.ch == wanted || (wanted == ' ' && self.ch == '-')
+    }
+}
+
+/// Adds a place, but no second space after a space: an apostrophe between two is dropped.
+fn push_place(places: &mut Vec<Place>, place: Place) {
+    if place.ch != ' ' || places.last().is_none_or(|last| last.ch != ' ') {
+        places.push(place);
+    }
 }
 
 /// The page as one run of compared characters.
@@ -73,20 +105,29 @@ fn places(lines: &[TextLine]) -> Vec<Place> {
             && is_hyphen(text.chars[last].ch)
             && text.chars[last - 1].ch.is_alphabetic();
         for (at, char) in text.chars.iter().enumerate() {
-            out.extend(folded(char.ch).map(|ch| Place {
-                ch,
-                line,
-                at,
-                optional: divided && at == last,
-            }));
+            compared(char.ch, |ch| {
+                let optional = divided && at == last;
+                push_place(
+                    &mut out,
+                    Place {
+                        ch,
+                        line,
+                        at,
+                        optional,
+                    },
+                );
+            });
         }
         if !divided && line + 1 < lines.len() {
-            out.push(Place {
-                ch: ' ',
-                line,
-                at: last,
-                optional: false,
-            });
+            push_place(
+                &mut out,
+                Place {
+                    ch: ' ',
+                    line,
+                    at: last,
+                    optional: false,
+                },
+            );
         }
     }
     out
@@ -97,11 +138,11 @@ fn match_end(places: &[Place], start: usize, query: &[char]) -> Option<usize> {
     let mut at = start;
     for (index, wanted) in query.iter().enumerate() {
         let mut place = places.get(at)?;
-        if place.ch != *wanted && place.optional && index > 0 {
+        if !place.is(*wanted) && place.optional && index > 0 {
             at += 1;
             place = places.get(at)?;
         }
-        if place.ch != *wanted {
+        if !place.is(*wanted) {
             return None;
         }
         at += 1;
@@ -135,45 +176,82 @@ fn areas(lines: &[TextLine], matched: &[Place], page: (f64, f64)) -> Vec<PageBox
         .collect()
 }
 
-/// Every place `query` (checked by [`checked_query`]) stands in the book, in page order. A book of
-/// which no page decodes fails: it is damaged, not a scan without text.
-pub(crate) fn search(pdf: &Pdf, query: &str) -> Result<BookSearch, ()> {
-    let query: Vec<char> = query.chars().flat_map(folded).collect();
+/// Every match of `query` on a page of `lines`, as the boxes it covers.
+fn page_matches<'a>(
+    lines: &'a [TextLine],
+    query: &'a [char],
+    page: (f64, f64),
+) -> impl Iterator<Item = Vec<PageBox>> + 'a {
+    let places = places(lines);
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        while !query.is_empty() && at < places.len() {
+            let start = at;
+            if let Some(end) = match_end(&places, start, query) {
+                at = end;
+                return Some(areas(lines, &places[start..end], page));
+            }
+            at += 1;
+        }
+        None
+    })
+}
+
+/// The places `query` (checked by [`checked_query`]) stands at in the book, read from the 1-based
+/// page `from` to the end and then from the front, so a cut at [`MAX_HITS`] keeps the ones the
+/// player reads next. A book of which no page decodes fails: it is damaged, not a scan without
+/// text. Every page is read even after the cut, because the answer counts the ones without text.
+pub(crate) fn search(pdf: &Pdf, query: &str, from: u32) -> Result<BookSearch, ()> {
+    let query = compared_query(query);
     let mut found = BookSearch {
         hits: Vec::new(),
         more: false,
         has_text: false,
+        unsearched_pages: 0,
     };
     let cache = InterpreterCache::new();
     let mut decoded = false;
-    for (number, page) in (1u32..).zip(pdf.pages().iter()) {
+    let before = usize::try_from(from)
+        .map_err(drop)?
+        .checked_sub(1)
+        .ok_or(())?;
+    let numbered: Vec<_> = (1u32..).zip(pdf.pages().iter()).collect();
+    let (front, rest) = numbered.split_at_checked(before).ok_or(())?;
+    if rest.is_empty() {
+        return Err(());
+    }
+    for &(number, page) in rest.iter().chain(front) {
         if validate_page_contents(page).is_err() {
+            found.unsearched_pages += 1;
             continue;
         }
         decoded = true;
-        let Ok(lines) = read_page_lines(page, &cache) else {
-            continue;
+        let lines = match read_page_lines(page, &cache) {
+            Ok(lines) => lines,
+            Err(PageStatus::Blank) => continue,
+            Err(_) => {
+                found.unsearched_pages += 1;
+                continue;
+            }
         };
         found.has_text = true;
+        if found.more {
+            continue;
+        }
         let (width, height) = page.render_dimensions();
-        let size = (f64::from(width), f64::from(height));
-        let places = places(&lines);
-        let mut at = 0;
-        while at < places.len() {
-            let Some(end) = match_end(&places, at, &query) else {
-                at += 1;
-                continue;
-            };
+        for areas in page_matches(&lines, &query, (f64::from(width), f64::from(height))) {
             if found.hits.len() == MAX_HITS {
                 found.more = true;
-                return Ok(found);
+                break;
             }
             found.hits.push(BookHit {
                 page: number,
-                areas: areas(&lines, &places[at..end], size),
+                areas,
             });
-            at = end;
         }
+    }
+    if !found.more {
+        found.hits.sort_by_key(|hit| hit.page);
     }
     decoded.then_some(found).ok_or(())
 }

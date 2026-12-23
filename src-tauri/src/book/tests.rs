@@ -1280,7 +1280,7 @@ fn requests_round_trip_through_the_childs_reader() {
         Request::Page(7),
         Request::Sharp(9),
         Request::Contents,
-        Request::Search("f\u{fc}r die".into()),
+        Request::Search("f\u{fc}r die".into(), 12),
         Request::Region(3, area),
     ] {
         let bytes = b"%PDF-1.4 body".to_vec();
@@ -1299,10 +1299,11 @@ fn requests_round_trip_through_the_childs_reader() {
     let mut wire = helper::request_header_for_test(&Request::Region(1, bad_box), 1);
     wire.push(b'x');
     assert!(helper::read_request_for_test(&mut wire.as_slice()).is_err());
-    let mut short = helper::request_header_for_test(&Request::Search("x".into()), 1);
+    let mut short = helper::request_header_for_test(&Request::Search("x".into(), 1), 1);
     short.push(b'x');
-    let mut not_text = helper::request_header_for_test(&Request::Search("ab".into()), 1);
-    not_text[3] = 0xFF;
+    let mut not_text = helper::request_header_for_test(&Request::Search("ab".into(), 1), 1);
+    // After the mode, the page and the query's length.
+    not_text[1 + 4 + 2] = 0xFF;
     not_text.push(b'x');
     for wire in [short, not_text] {
         assert!(helper::read_request_for_test(&mut wire.as_slice()).is_err());
@@ -1378,8 +1379,13 @@ fn text_book(pages: &[Vec<u8>], outline: bool) -> Vec<u8> {
 }
 
 fn found(pdf: &[u8], query: &str) -> super::BookSearch {
+    found_from(pdf, query, 1)
+}
+
+fn found_from(pdf: &[u8], query: &str, page: u32) -> super::BookSearch {
     let query = super::search::checked_query(query).expect("query");
-    helper::parse_search(&helper::answer(&Request::Search(query), pdf.to_vec()).unwrap()).unwrap()
+    let answer = helper::answer(&Request::Search(query, page), pdf.to_vec()).unwrap();
+    helper::parse_search(&answer).unwrap()
 }
 
 #[test]
@@ -1443,6 +1449,134 @@ fn a_search_finds_text_across_cases_lines_hyphens_and_ligatures() {
 }
 
 #[test]
+fn a_search_typed_on_a_keyboard_finds_the_printed_signs() {
+    // Printed: Queen’s Gambit, Grünfeld, Réti, Caro–Kann, 1–0.
+    let pdf = text_book(
+        &[text_content(&[
+            (700.0, "The Queen\\222s Gambit and the Gr\\374nfeld"),
+            (686.0, "R\\351ti\\222s plan: 1.e4 c6 is the Caro\\226Kann"),
+            (672.0, "after 12.Nf3+ e5 White won \\(1\\2260\\)"),
+            (658.0, "10. 0\\2260 is one of two only moves"),
+            (644.0, "the \\221 bishop \\222 pair"),
+        ])],
+        false,
+    );
+    let hits = |query: &str| found(&pdf, query).hits.len();
+    for query in [
+        "Queen's Gambit",
+        "queens gambit",
+        "Queen\u{2019}s Gambit",
+        "Grunfeld",
+        "Gr\u{fc}nfeld",
+        "Gru\u{308}nfeld",
+        "Reti",
+        "Caro-Kann",
+        "caro kann",
+        // Signs carry meaning, so they count as written; dashes are alike.
+        "0-0",
+        "1.e4",
+        "Nf3+",
+        "(1-0)",
+        "Reti's plan: 1.e4",
+        // Single quotes that stand apart leave one space.
+        "the bishop pair",
+    ] {
+        assert_eq!(hits(query), 1, "{query:?}");
+    }
+    for query in [
+        "1.d4",
+        "1/e4",
+        "Nf3#",
+        "philidor",
+        "O-O",
+        "''",
+        "' \u{2019}",
+    ] {
+        assert_eq!(hits(query), 0, "{query:?}");
+    }
+    // The box covers the printed word: "Queen’s Gambit" starts after "The ".
+    let areas = &found(&pdf, "queens gambit").hits[0].areas;
+    assert_eq!(areas.len(), 1);
+    assert!(areas[0].x0 > 190 && areas[0].x1 < 370, "{areas:?}");
+}
+
+#[test]
+fn a_cut_search_goes_on_from_the_page_it_was_asked_from() {
+    let line = "rook ".repeat(10);
+    let many: Vec<(f32, &str)> = (0..15)
+        .map(|i| (700.0 - 14.0 * i as f32, line.as_str()))
+        .collect();
+    let pdf = text_book(
+        &[
+            text_content(&many),
+            text_content(&many),
+            text_content(&[(700.0, "rook and pawn")]),
+        ],
+        false,
+    );
+    let pages = |search: &super::BookSearch| {
+        let mut pages: Vec<u32> = search.hits.iter().map(|hit| hit.page).collect();
+        pages.dedup();
+        pages
+    };
+    let cut = found_from(&pdf, "rook", 3);
+    assert!(cut.more);
+    assert_eq!(cut.hits.len(), super::search::MAX_HITS);
+    assert_eq!(pages(&cut), [3, 1, 2]);
+    assert_eq!(pages(&found_from(&pdf, "rook", 2)), [2, 3, 1]);
+    // Nothing left out: in page order, wherever the search started.
+    let whole = text_book(
+        &[
+            text_content(&[(700.0, "rook")]),
+            text_content(&[(700.0, "rook")]),
+        ],
+        false,
+    );
+    let all = found_from(&whole, "rook", 2);
+    assert_eq!((pages(&all), all.more), (vec![1, 2], false));
+    for outside in [0, 3] {
+        let request = Request::Search("rook".into(), outside);
+        assert!(helper::answer(&request, whole.clone()).is_err());
+    }
+}
+
+#[test]
+fn a_search_counts_the_pages_it_could_not_read_but_not_blank_ones() {
+    use crate::coach::pdf_text::tests::{test_pdf, TestPage};
+    let mut pages = vec![TestPage::Lines(&["A rook"])];
+    pages.extend((0..9).map(|_| TestPage::Picture));
+    let half_scan = found(&test_pdf(&pages, &[], false), "rook");
+    assert!(half_scan.has_text);
+    assert_eq!((half_scan.hits.len(), half_scan.unsearched_pages), (1, 9));
+    let damaged = [
+        TestPage::Lines(&["A rook"]),
+        TestPage::Blank,
+        TestPage::Damaged,
+    ];
+    assert_eq!(
+        found(&test_pdf(&damaged, &[], false), "rook").unsearched_pages,
+        1
+    );
+    let blank = [
+        TestPage::Lines(&["A rook"]),
+        TestPage::Blank,
+        TestPage::Lines(&["mate"]),
+    ];
+    assert_eq!(
+        found(&test_pdf(&blank, &[], false), "rook").unsearched_pages,
+        0
+    );
+    // Also after the cut: the picture page follows more hits than are answered.
+    let line = "rook ".repeat(10);
+    let lines = [line.as_str(); 21];
+    let cut = found(
+        &test_pdf(&[TestPage::Lines(&lines), TestPage::Picture], &[], false),
+        "rook",
+    );
+    assert_eq!((cut.more, cut.unsearched_pages), (true, 1));
+}
+
+#[test]
 fn a_search_is_cut_at_its_bound_and_says_so() {
     let line = "rook ".repeat(10);
     let lines: Vec<(f32, &str)> = (0..20)
@@ -1473,7 +1607,7 @@ fn a_search_in_a_book_of_which_no_page_decodes_fails_instead_of_calling_it_a_sca
     use crate::coach::pdf_text::tests::{test_pdf, TestPage};
     let damaged = test_pdf(&[TestPage::Damaged, TestPage::Damaged], &[], false);
     assert!(helper::answer(&Request::Info, damaged.clone()).is_ok());
-    assert!(helper::answer(&Request::Search("rook".into()), damaged).is_err());
+    assert!(helper::answer(&Request::Search("rook".into(), 1), damaged).is_err());
     let partly = test_pdf(
         &[TestPage::Lines(&["A rook"]), TestPage::Damaged],
         &[],
@@ -1520,7 +1654,7 @@ fn malformed_contents_and_search_answers_fail_the_whole_call() {
         );
     }
     let hits = |more: u8, page: u32, area: [u16; 4]| {
-        let mut out = vec![more, 1];
+        let mut out = vec![more, 1, 0, 0, 0, 0];
         out.extend_from_slice(&1u32.to_le_bytes());
         out.extend_from_slice(&page.to_le_bytes());
         out.push(1);
@@ -1530,11 +1664,14 @@ fn malformed_contents_and_search_answers_fail_the_whole_call() {
         out
     };
     assert!(helper::parse_search(&hits(1, 1, [1, 2, 3, 4])).is_ok());
+    let mut too_many_pages = hits(1, 1, [1, 2, 3, 4]);
+    too_many_pages[2..6].copy_from_slice(&(MAX_BOOK_PAGES as u32 + 1).to_le_bytes());
     for answer in [
+        too_many_pages,
         hits(2, 1, [1, 2, 3, 4]),
         hits(0, 0, [1, 2, 3, 4]),
         hits(0, 1, [3, 2, 1, 4]),
-        vec![0, 1, 201, 0, 0, 0],
+        vec![0, 1, 0, 0, 0, 0, 201, 0, 0, 0],
         Vec::new(),
     ] {
         assert_eq!(
@@ -1564,20 +1701,23 @@ async fn an_opened_book_answers_its_contents_and_a_search_through_its_handle() {
     .await
     .unwrap();
     assert_eq!(contents.len(), 2);
-    let search = |query: &'static str| {
+    let search = |query: &'static str, from: u32| {
         search_book(
             &library.helpers,
             library.authority.clone(),
             opened.handle.clone(),
             query,
+            from,
             spec(),
             CancellationToken::new(),
         )
     };
-    assert_eq!(search("lucena").await.unwrap().hits.len(), 1);
-    let refused = search("x").await;
-    assert!(
-        matches!(refused, Err(Error::InvalidInput(_))),
-        "{refused:?}"
-    );
+    assert_eq!(search("lucena", 2).await.unwrap().hits.len(), 1);
+    for (query, from) in [("x", 1), ("lucena", 0)] {
+        let refused = search(query, from).await;
+        assert!(
+            matches!(refused, Err(Error::InvalidInput(_))),
+            "{refused:?}"
+        );
+    }
 }

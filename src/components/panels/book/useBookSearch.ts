@@ -17,12 +17,15 @@ export type BookSearchState =
 
 const IDLE: BookSearchState = { status: "idle" };
 
-/** The first hit on the page in view or after it, so a search goes on from where the player reads. */
+/**
+ * The nearest hit on `page` or after it, else the first in the book, so a search goes on from where
+ * the player reads. The hits of a cut search are not in page order: they begin at the page it was
+ * asked from.
+ */
 function firstFrom(hits: readonly BookHit[], page: number): number {
-    return Math.max(
-        0,
-        hits.findIndex((hit) => hit.page >= page),
-    );
+    const pages = hits.map((hit) => hit.page);
+    const ahead = pages.filter((at) => at >= page);
+    return Math.max(0, pages.indexOf(Math.min(...(ahead.length > 0 ? ahead : pages))));
 }
 
 /**
@@ -44,9 +47,14 @@ export function useBookSearch({
     const [query, setQueryText] = useState("");
     const [state, setState] = useState<BookSearchState>(IDLE);
     const running = useRef<AbortController | null>(null);
-    const page = useRef(pageInView);
+    // Where the player reads: the page they last went to. A page the search itself led to while they
+    // were typing is not one, so a longer text still starts from where they were.
+    const readingAt = useRef(pageInView);
+    const ledTo = useRef<number | null>(null);
     useEffect(() => {
-        page.current = pageInView;
+        if (pageInView === ledTo.current) return;
+        readingAt.current = pageInView;
+        ledTo.current = null;
     }, [pageInView]);
 
     const setQuery = useCallback(
@@ -63,12 +71,16 @@ export function useBookSearch({
             running.current = controller;
             setState({ status: "searching" });
             const timer = window.setTimeout(() => {
-                tauri.bookSearch(handle, wanted, { signal: controller.signal }).then(
+                const options = { signal: controller.signal };
+                tauri.bookSearch(handle, wanted, readingAt.current, options).then(
                     (found) => {
                         if (controller.signal.aborted) return;
-                        const current = firstFrom(found.hits, page.current);
+                        const current = firstFrom(found.hits, readingAt.current);
                         setState({ status: "done", found, current });
-                        if (found.hits[current]) onShow(found.hits[current]);
+                        const hit = found.hits[current];
+                        if (!hit) return;
+                        ledTo.current = hit.page;
+                        onShow(hit);
                     },
                     (error: unknown) => {
                         if (controller.signal.aborted || errorUnlessCancelled(error) === null)
@@ -91,14 +103,21 @@ export function useBookSearch({
             const count = state.found.hits.length;
             const current = (state.current + direction + count) % count;
             setState({ ...state, current });
-            onShow(state.found.hits[current]!);
+            const hit = state.found.hits[current]!;
+            readingAt.current = hit.page;
+            ledTo.current = hit.page;
+            onShow(hit);
         },
         [onShow, state],
     );
     const toggle = useCallback(() => {
         if (opened) setQuery("");
+        else {
+            readingAt.current = pageInView;
+            ledTo.current = null;
+        }
         setOpened(!opened);
-    }, [opened, setQuery]);
+    }, [opened, pageInView, setQuery]);
 
     return { opened, toggle, query, setQuery, state, step };
 }

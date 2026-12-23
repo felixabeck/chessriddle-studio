@@ -1341,11 +1341,11 @@ async bookContents(handle: PdfBookHandle, ticket: string | null) : Promise<Resul
 }
 },
 /**
- * Finds a text on the pages of a book.
+ * Finds a text on the pages of a book, from the page `from` on and then from the front.
  */
-async bookSearch(handle: PdfBookHandle, query: string, ticket: string | null) : Promise<Result<BookSearch, ErrorPayload>> {
+async bookSearch(handle: PdfBookHandle, query: string, from: number, ticket: string | null) : Promise<Result<BookSearch, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("book_search", { handle, query, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("book_search", { handle, query, from, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3925,7 +3925,8 @@ picture: string; diagrams: BookDiagram[] }
  */
 export type BookSearch = { 
 /**
- * In page order.
+ * In page order. When hits were left out, from the page the search started at to the book's
+ * end and then from its front.
  */
 hits: BookHit[]; 
 /**
@@ -3935,7 +3936,11 @@ more: boolean;
 /**
  * Whether any page has text to search; a scanned book has none.
  */
-hasText: boolean }
+hasText: boolean; 
+/**
+ * Pages that could not be searched: pictures without text and damaged ones, not blank ones.
+ */
+unsearchedPages: number }
 /**
  * A stored game open in a tab with unsaved changes, in conflict, or unreadable: the Coach does
  * not write it. A linked game blocks by its file and position whatever the stamp, and by its

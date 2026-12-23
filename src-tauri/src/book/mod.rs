@@ -161,12 +161,15 @@ pub(crate) struct BookHit {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BookSearch {
-    /// In page order.
+    /// In page order. When hits were left out, from the page the search started at to the book's
+    /// end and then from its front.
     pub hits: Vec<BookHit>,
     /// Whether hits were left out.
     pub more: bool,
     /// Whether any page has text to search; a scanned book has none.
     pub has_text: bool,
+    /// Pages that could not be searched: pictures without text and damaged ones, not blank ones.
+    pub unsearched_pages: u32,
 }
 
 /// Limits the book helper children over the process.
@@ -475,22 +478,24 @@ pub(crate) async fn read_contents(
     helper::parse_contents(&answer).map_err(map_helper_failure)
 }
 
-/// Finds a text on the pages of the book.
+/// Finds a text on the pages of the book, from the page `from` on and then from the front.
 pub(crate) async fn search_book(
     helpers: &BookHelpers,
     authority: SharedPathAuthority,
     handle: PdfBookHandle,
     query: &str,
+    from: u32,
     spec: HelperCommandSpec,
     cancellation: CancellationToken,
 ) -> Result<BookSearch, Error> {
+    let from = checked_page(from)?;
     let query = search::checked_query(query)
         .ok_or_else(|| Error::InvalidInput("search text out of range".into()))?;
     let answer = run_book_request(
         helpers,
         authority,
         handle.path_ref().clone(),
-        Request::Search(query),
+        Request::Search(query, from),
         spec,
         cancellation,
     )
@@ -714,12 +719,13 @@ pub(crate) async fn book_contents(
     .await
 }
 
-/// Finds a text on the pages of a book.
+/// Finds a text on the pages of a book, from the page `from` on and then from the front.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn book_search(
     handle: PdfBookHandle,
     query: String,
+    from: u32,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
@@ -730,6 +736,7 @@ pub(crate) async fn book_search(
             call.authority,
             handle,
             &query,
+            from,
             call.spec,
             call.cancellation,
         )

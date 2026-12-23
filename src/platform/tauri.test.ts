@@ -1328,8 +1328,8 @@ test("the book commands and the moves reading forward their own arguments, then 
     expect(mocks.bookRenderSharpPage).toHaveBeenLastCalledWith(handle, 8, "book-ticket");
     await tauri.bookContents(handle, { signal });
     expect(mocks.bookContents).toHaveBeenLastCalledWith(handle, "book-ticket");
-    await tauri.bookSearch(handle, "rook", { signal });
-    expect(mocks.bookSearch).toHaveBeenLastCalledWith(handle, "rook", "book-ticket");
+    await tauri.bookSearch(handle, "rook", 7, { signal });
+    expect(mocks.bookSearch).toHaveBeenLastCalledWith(handle, "rook", 7, "book-ticket");
     await tauri.bookRecognizeRegion(handle, 7, area, { signal });
     expect(mocks.bookRecognizeRegion).toHaveBeenLastCalledWith(handle, 7, area, "book-ticket");
     const input = { connection: "c", model: "m", pages: [], diagram: area, fen: "f" };

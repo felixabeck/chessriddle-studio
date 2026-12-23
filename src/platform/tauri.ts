@@ -408,7 +408,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     bookRenderPage: 2,
     bookRenderSharpPage: 2,
     bookContents: 1,
-    bookSearch: 2,
+    bookSearch: 3,
     bookRecognizeRegion: 3,
 };
 

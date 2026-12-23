@@ -250,10 +250,6 @@ fn fold_characters(characters: impl Iterator<Item = char>) -> String {
     let mut folded = String::with_capacity(characters.size_hint().0);
     let mut gap = false;
     let mut push = |character: char| {
-        // First: some marks (U+0363) also count as letters.
-        if !character.is_ascii() && is_combining_mark(character) {
-            return;
-        }
         if !character.is_alphanumeric() {
             gap = true;
             return;
@@ -265,18 +261,31 @@ fn fold_characters(characters: impl Iterator<Item = char>) -> String {
         folded.push(character);
     };
     for character in characters {
-        if character.is_ascii() {
-            push(character.to_ascii_lowercase());
-            continue;
-        }
-        for lower in std::iter::once(character).default_case_fold() {
-            match transliterate(lower) {
-                Some(text) => text.chars().for_each(&mut push),
-                None => std::iter::once(lower).nfkd().for_each(&mut push),
-            }
-        }
+        fold_character(character, &mut push);
     }
     folded
+}
+
+/// Gives `push` what one character is compared as: its letters and digits in lower case without
+/// accents, a printed ligature as its letters, any other sign as itself.
+#[inline]
+pub(crate) fn fold_character(character: char, mut push: impl FnMut(char)) {
+    if character.is_ascii() {
+        push(character.to_ascii_lowercase());
+        return;
+    }
+    let mut push = |character: char| {
+        // Some marks (U+0363) also count as letters.
+        if character.is_ascii() || !is_combining_mark(character) {
+            push(character);
+        }
+    };
+    for lower in std::iter::once(character).default_case_fold() {
+        match transliterate(lower) {
+            Some(text) => text.chars().for_each(&mut push),
+            None => std::iter::once(lower).nfkd().for_each(&mut push),
+        }
+    }
 }
 
 /// Apostrophes, and the quotes and accents people type or paste in their place.
