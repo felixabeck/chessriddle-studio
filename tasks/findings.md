@@ -38029,6 +38029,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Commit after the rebase:** 744cdb6f5 (the resolution above names it by its hash before the rebase).
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"647f143bea0107f523ed0995c1cb26a796415b1e8bd9c2a8a9d5a2a7646671c7","input_sha256":"7962229abca42bc6400dddca5917b363e8e4ad800ad239eff37327d0d2741d5a","kind":"mutation-receipt","operation":"0598a5f164b29a1d9d417efca5982e22203e67763f726054883a24fa69898b87","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-29"],"target":"f-20261223-29","v":1} -->
 
+* **Published commit:** 3a81536d3, after a second rebase onto e11d53411; the hashes named above are from before it.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"94adfff6ddef0419380f02cef3c7e127529645b8eced1699846d8489bc93040a","input_sha256":"f6b6cbe67885fa90caf54498552f7732b296608e0c56916261a6c82cbe797964","kind":"mutation-receipt","operation":"64d5b4586e98ca41066c9582097befaf0dbfcf646cd6fbe64af7ac6e3a714761","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-29"],"target":"f-20261223-29","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
