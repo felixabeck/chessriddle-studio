@@ -36582,7 +36582,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The Lichess explorer's Player filter always fails, and typing a name sends one request per letter
 
-* **ID:** f-20261222-38 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-38 · **Status:** handled · **Area:** bindings-ipc · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/utils/lichess/api.tsx:145-168`, `:236-250`, `:353-365`; `src/components/panels/database/options/LichessOptionsPanel.tsx:95-105`; `src/components/panels/database/useExplorerColumns.ts:120`, `:286`
@@ -36591,6 +36591,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** remove `averageRating` from the schema and from `PositionData`. Keep the typed text in the field and store the trimmed name after `NAME_SEARCH_DEBOUNCE_MS`, on Enter and on blur, with a functional update so that a rating click made meanwhile survives. Do both together: the first alone exposes the second.
 * **Proof:** `getLichessGames` with a player and a body whose moves carry `averageOpponentRating` and `performance` only: rejects today. Typing letter by letter changes the stored player once. Controls: a `/lichess` body still resolves, a move without `san` is still rejected, a rating click is stored at once.
 * **Prior art:** f-20261112-25 (handled) fixed the body format of the same feature and records no live call; this is an independent cause.
+* **Resolution (2026-12-23):** fixed in 999384cb3. `averageRating` is gone from `positionDataSchema` and `PositionData`. The Player field uses the shared `TextFilterInput`, which gained an optional `debounceMs`: the trimmed name is stored after `NAME_SEARCH_DEBOUNCE_MS`, on Enter, on blur, and when the popover closes, through a functional update. With the old source the player-endpoint test, the letter-by-letter test and the rating-click test fail.
+* **Not checked:** no live call to the `/player` endpoint was made.
+* **Rejected:** a second draft field inside `LichessOptionsPanel` (it would duplicate `TextFilterInput`).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"d2ef106d436b6196eb94c021763402d2e47f315d3bd11094c8f089a316cf21c3","header_sha256":"dde5ece97de60b7c505de044b18e23d3e820ce91ea787aaeb8504c924b252b08","header_status":"handled","input_sha256":"b8f3b72971d0bc9c0a686699e896f23c1b9732d742731870c3df05339ca687ca","kind":"mutation-receipt","operation":"78dc3505e0000360d2d2bee090e7d1b5de749063e04dae6b936110a1cbd16455","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-38"],"target":"f-20261222-38","v":1} -->
 
 ---
 
