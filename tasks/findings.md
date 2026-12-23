@@ -37742,3 +37742,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** renderer: such a position is unavailable in `analysisSearch` and shows the existing "No analysis available" (d-20261021-16 rejected a message of its own). Native: recognise the end of a search by the first word `bestmove` in one shared helper, with an optional move, at the five places above. `wait_bestmove_cancellable`, which must return a move, then needs a typed "no move" error.
 * **Proof:** actor test: search, line `bestmove (none)`, stop returns without waiting; a second case with the line only after `stop`. `analysisSearch` test: the position above with threat on is unavailable. Controls: `bestmove e2e4` still ends a search; an ordinary threat position is still searched.
 * **Prior art:** f-20261001-03 with d-20261021-15 to d-20261021-17 cover positions that are illegal with the turn passed, not legal ones without a move.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Moves added after the end of a game are reviewed as if the players had played them
+
+* **ID:** f-20261223-15 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/treeReducer.ts:272-286` (the boundary); `src/utils/chess.ts:200-215`, `:1280-1354`; `src/state/store/tree.ts:2680-2790`, `:3192-3300`; `src/components/panels/analysis/ReportPanel.tsx:195-197`; `src/components/panels/analysis/ReportModal.tsx:183`, `:222`, `:290`; `src/components/panels/analysis/StoredReviewLoader.tsx:19`; `src/utils/gameReview.ts:456`, `:945-947`; `src/utils/coach/reviewDocuments.ts:300-305`; `src/utils/coach/backgroundReviewer.ts:1299`; `src/utils/coach/gameIdentity.ts:72`; `src-tauri/src/coach/game_note_game.rs:176`
+* **Defect:** a move played at the last position of a finished game continues the main line, which is intended (d-20261105-18). No report code reads the game-end mark, so these moves count as played.
+* **Failure scenario:** open a finished, reviewed game, go to the last move and play on to see why it is lost. The panel says that the game changed since the last report, and the judgement and Practice mistakes go. After Regenerate the added moves count in both sides' accuracy, average loss, mistakes and key moments. Saved like this, the background review stores the same numbers for the Coach. "Outdated" appears on the first such move, so regularly; wrong numbers need a regenerate or a saved tail. Games with result `*` are not affected.
+* **Open question:** how does the report stop at the game end without changing the identity of stored Coach notes and reviews? The report fingerprint is also the persistent note key, computed a second time in Rust, and a note is refused when the two differ.
+* **Fix direction:** one "played main line" helper that stops at `getEffectiveGameEnd`, used for the moves searched, statistics, judgement, key moments, clock use and the fingerprint. All readers by position change together, because `applyDerivedReport` compares list lengths. Then either teach the native side the end mark and accept the old key as a fallback for stored rows, or split the report fingerprint from the note identity. Do not change `getMainLine` in place: `src/components/tabs/ownGameLinks.ts:117-130` and `BoardGame.tsx` need the full line.
+* **Proof:** parse a finished game and append two moves: the review stays current and the statistics do not change. Controls: after `clearGameEnd` all moves count; a game without added moves keeps its key byte for byte; renderer and native key agree for a game with added moves.
+* **Prior art:** d-20261105-17, d-20261105-18 and d-20261124-04 define the end as the played game's boundary and do not mention the report. d-20261129-02 and d-20261209-23 govern the note identity.
