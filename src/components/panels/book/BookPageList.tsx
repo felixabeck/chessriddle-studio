@@ -9,8 +9,12 @@ import {
 } from "react";
 import {
   anchorOf,
+  listPlacedAt,
+  type ListPosition,
+  listScrolledTo,
   PAGE_GAP,
   pageAt,
+  pageInList,
   pageOffsets,
   type PagePlace,
   scrollFor,
@@ -54,7 +58,7 @@ export function BookPageList({
   const pageCount = ratios.length;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [scrollBar, setScrollBar] = useState(0);
-  const [scrollTop, setScrollTop] = useState(0);
+  const [position, setPosition] = useState<ListPosition | null>(null);
   // The list always has its vertical scroll bar, so measuring it once per size is stable.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -71,17 +75,16 @@ export function BookPageList({
     ...sizeAt(pageWidth, ratios[number - 1]),
   });
 
-  const firstVisible = pageWidth > 0 ? pageAt(offsets, scrollTop) : page;
-  const lastVisible = pageWidth > 0 ? pageAt(offsets, scrollTop + Math.max(box.height, 1)) : page;
-  const pageInView = pageWidth > 0 ? pageAt(offsets, scrollTop + box.height / 3) : page;
+  // Until the list is placed in the pages' present size, all that is known is the page itself.
+  const placed = position?.offsets === offsets ? position : null;
+  const firstVisible = placed ? pageAt(offsets, placed.top) : page;
+  const lastVisible = placed ? pageAt(offsets, placed.top + Math.max(box.height, 1)) : page;
+  const pageInView = placed ? pageInList(placed, box.height) : page;
 
   // What stays in place when the pages change their size: the point under the pointer, else the
   // middle of the view's top.
   const zoomAnchor = useRef<ViewAnchor | null>(null);
   const topAnchor = useRef<ViewAnchor>({ page: page, x: 0.5, y: 0, viewX: 0, viewY: 0 });
-  // Turns true in the same update as the first scroll position, so the page in view is never read
-  // from before it.
-  const [placed, setPlaced] = useState(false);
   const placePages = useEffectEvent(() => {
     const scroller = scrollerRef.current;
     if (!scroller || pageWidth <= 0) return;
@@ -90,11 +93,11 @@ export function BookPageList({
     const target = scrollFor(anchor, placeOf(anchor.page));
     scroller.scrollLeft = target.left;
     scroller.scrollTop = target.top;
-    setScrollTop(scroller.scrollTop);
-    setPlaced(true);
+    // Another size is no scrolling: the player stays on the page they were on.
+    setPosition(listPlacedAt(offsets, scroller.scrollTop, box.height, page));
   });
-  // Only a new page size moves the pages.
-  useLayoutEffect(() => placePages(), [offsets]);
+  // A new page size moves the pages, and a higher panel may leave no room to scroll as far.
+  useLayoutEffect(() => placePages(), [offsets, box.height]);
 
   useVisibleBookPages({
     tabId,
@@ -102,8 +105,7 @@ export function BookPageList({
     ratios,
     first: firstVisible,
     last: lastVisible,
-    pageInView,
-    width: pageWidth,
+    width: placed ? pageWidth : 0,
     onUnavailable,
   });
 
@@ -111,8 +113,8 @@ export function BookPageList({
   // so a quit or a crash keeps it. A stored page past the book's end stays as it is while the
   // last page is shown for it.
   useEffect(() => {
-    if (placed && pageInView !== page) onPage(pageInView);
-  }, [page, onPage, pageInView, placed]);
+    if (pageInView !== page) onPage(pageInView);
+  }, [page, onPage, pageInView]);
 
   useBookWheel(scrollerRef, {
     onZoom: (pixels, pointer) => {
@@ -130,15 +132,17 @@ export function BookPageList({
   useImperativeHandle(ref, () => ({
     goTo: (target, area) => {
       const scroller = scrollerRef.current;
-      if (!scroller) return;
+      if (!scroller || pageWidth <= 0) return;
       const place = placeOf(target);
-      if (!area) {
+      if (area) {
+        const { left, top } = scrollToArea(area, place, box);
+        scroller.scrollLeft = left;
+        scroller.scrollTop = top;
+      } else {
         scroller.scrollTop = place.top;
-        return;
       }
-      const { left, top } = scrollToArea(area, place, box);
-      scroller.scrollLeft = left;
-      scroller.scrollTop = top;
+      // Near the end the page may not reach the top, so its number cannot be read from there.
+      setPosition(listPlacedAt(offsets, scroller.scrollTop, box.height, target));
     },
   }));
 
@@ -158,7 +162,7 @@ export function BookPageList({
           { left: scrollLeft, top },
           { x: box.width / 2, y: 0 },
         );
-        setScrollTop(top);
+        setPosition((current) => current && listScrolledTo(current, top));
       }}
       data-testid="book-pages"
       data-fit="width"

@@ -5,19 +5,20 @@
  * never shows a page of the file before. Each page request carries an `AbortSignal`; its answer or
  * error is applied only while the tab still shows the same book and the request is still the one
  * on record. At most [`MAX_CACHED_PAGES`] pages are kept per tab, dropping those furthest from the
- * page in view; pages further than [`KEEP_LOADING_DISTANCE`] from it stop loading. Closing the tab
- * aborts and drops everything (`registerTabDisposer`). Nothing here is persisted.
+ * page asked for; pages further than [`KEEP_LOADING_DISTANCE`] from those in view stop loading.
+ * Closing the tab aborts and drops everything (`registerTabDisposer`). Nothing here is persisted.
  *
  * A page drawn larger than its ordinary picture also gets a sharp one. Sharp pictures are large, so
  * only those [`keepSharpBookPages`] names are kept, and a failed one leaves the ordinary in place.
  */
 import type { BookInfo, BookPage, PdfBookHandle } from "@/bindings";
+import { isMissingOrReplacedFile } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { registerTabDisposer } from "./atoms/tabFamilies";
 
 /** Most rendered pages kept per tab. */
 export const MAX_CACHED_PAGES = 24;
-/** A page further than this from the page in view stops loading. */
+/** A page further than this from the pages in view stops loading. */
 export const KEEP_LOADING_DISTANCE = 3;
 
 export type BookPageEntry =
@@ -169,9 +170,9 @@ export function requestSharpBookPage(tabId: string, handle: PdfBookHandle, page:
     );
 }
 
-function dropSharpBookPages({ sharp }: TabPages, keep: (page: number) => boolean): void {
+function dropSharpBookPages({ sharp }: TabPages, drop: (page: number) => boolean): void {
     for (const [page, entry] of sharp) {
-        if (keep(page)) continue;
+        if (!drop(page)) continue;
         if (entry.status === "loading") entry.controller.abort();
         sharp.delete(page);
     }
@@ -180,22 +181,50 @@ function dropSharpBookPages({ sharp }: TabPages, keep: (page: number) => boolean
 /** Keeps the sharp pictures of pages `from` to `to` and drops all others, loading ones included. */
 export function keepSharpBookPages(tabId: string, from: number, to: number): void {
     const current = pagesByTab.get(tabId);
-    if (current) dropSharpBookPages(current, (page) => page >= from && page <= to);
+    if (current) dropSharpBookPages(current, (page) => page < from || page > to);
 }
 
-/** Stops loading the pages further than [`KEEP_LOADING_DISTANCE`] from `around`. */
-export function abortDistantBookPages(tabId: string, around: number): void {
-    const current = pagesByTab.get(tabId);
-    if (!current) return;
+/** Drops the pages `drop` names, ending the load of those still loading. */
+function dropBookPages(
+    { pages }: TabPages,
+    drop: (page: number, entry: BookPageEntry) => boolean,
+): void {
     let removed = false;
-    for (const [page, entry] of current.pages) {
-        if (entry.status === "loading" && Math.abs(page - around) > KEEP_LOADING_DISTANCE) {
-            entry.controller.abort();
-            current.pages.delete(page);
-            removed = true;
-        }
+    for (const [page, entry] of pages) {
+        if (!drop(page, entry)) continue;
+        if (entry.status === "loading") entry.controller.abort();
+        pages.delete(page);
+        removed = true;
     }
     if (removed) changed();
+}
+
+/** Stops loading the pages further than [`KEEP_LOADING_DISTANCE`] from pages `first` to `last`. */
+export function abortDistantBookPages(tabId: string, first: number, last: number): void {
+    const current = pagesByTab.get(tabId);
+    if (!current) return;
+    dropBookPages(
+        current,
+        (page, entry) =>
+            entry.status === "loading" &&
+            (page < first - KEEP_LOADING_DISTANCE || page > last + KEEP_LOADING_DISTANCE),
+    );
+}
+
+/**
+ * Forgets the pages outside `first` to `last` that failed because the book's file was away, so
+ * they are asked for again when they come into view.
+ */
+export function forgetGoneBookPagesOutside(tabId: string, first: number, last: number): void {
+    const current = pagesByTab.get(tabId);
+    if (!current) return;
+    dropBookPages(
+        current,
+        (page, entry) =>
+            entry.status === "failed" &&
+            (page < first || page > last) &&
+            isMissingOrReplacedFile(entry.error),
+    );
 }
 
 /** Stops every page load of the tab and drops its pages (the panel closed, the tab closed). */
@@ -252,14 +281,6 @@ export function rememberedBookInfo(handle: PdfBookHandle): BookInfo | undefined 
 export function abortBookPageLoads(tabId: string): void {
     const current = pagesByTab.get(tabId);
     if (!current) return;
-    dropSharpBookPages(current, () => false);
-    let removed = false;
-    for (const [page, entry] of current.pages) {
-        if (entry.status === "loading") {
-            entry.controller.abort();
-            current.pages.delete(page);
-            removed = true;
-        }
-    }
-    if (removed) changed();
+    dropSharpBookPages(current, () => true);
+    dropBookPages(current, (_page, entry) => entry.status === "loading");
 }

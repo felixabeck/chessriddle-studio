@@ -14,6 +14,7 @@ import {
     bookPageEntry,
     clearBookPagesForTests,
     disposeBookPages,
+    forgetGoneBookPagesOutside,
     MAX_CACHED_PAGES,
     rememberBookInfo,
     rememberedBookInfo,
@@ -84,12 +85,31 @@ describe("book pages", () => {
         expect(mocks.bookRenderPage).toHaveBeenCalledTimes(2);
     });
 
-    test("loads far from the page in view stop, near ones keep loading", () => {
-        for (const page of [10, 12, 20]) requestBookPage("tab", handle("a"), page);
-        abortDistantBookPages("tab", 11);
-        expect(pending.find((entry) => entry.page === 20)!.signal.aborted).toBe(true);
-        expect(pending.find((entry) => entry.page === 12)!.signal.aborted).toBe(false);
+    test("loads far from the pages in view stop, those in view and near them keep loading", () => {
+        for (const page of [7, 8, 11, 16, 19, 20]) requestBookPage("tab", handle("a"), page);
+        abortDistantBookPages("tab", 11, 16);
+        const stopped = pending.filter((entry) => entry.signal.aborted);
+        expect(stopped.map((entry) => entry.page)).toEqual([7, 20]);
         expect(bookPageEntry("tab", handle("a"), 20)).toBeUndefined();
+        expect(bookPageEntry("tab", handle("a"), 19)?.status).toBe("loading");
+    });
+
+    test("only a page out of view that failed because the file was away is forgotten", async () => {
+        const missing = { tag: "backend-error", category: "missing-resource", message: "gone" };
+        const replaced = { tag: "backend-error", category: "conflict", message: "changed" };
+        const errors = [missing, missing, replaced, new Error("damaged")];
+        for (const [index, error] of errors.entries()) {
+            requestBookPage("tab", handle("a"), index + 1);
+            pending.at(-1)!.reject(error);
+        }
+        requestBookPage("tab", handle("a"), 5);
+        await flush();
+        forgetGoneBookPagesOutside("tab", 2, 2);
+        const statuses = [1, 2, 3, 4, 5].map(
+            (page) => bookPageEntry("tab", handle("a"), page)?.status,
+        );
+        expect(statuses).toEqual([undefined, "failed", undefined, "failed", "loading"]);
+        expect(pending.at(-1)!.signal.aborted).toBe(false);
     });
 
     test(`at most ${MAX_CACHED_PAGES} rendered pages are kept, the furthest dropped first`, async () => {

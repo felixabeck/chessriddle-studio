@@ -111,9 +111,12 @@ function BookReader({
   }, [book.handle, forgetRecentBook, setTab, t, tab.value]);
 
   const onUnavailable = useCallback(() => {
+    // Neither the description nor a failed page outlives this, or the file could come back and the
+    // panel would still call it gone.
     forgetBookInfo(book.handle);
+    disposeBookPages(tab.value);
     setInfoState({ status: "unavailable" });
-  }, [book.handle]);
+  }, [book.handle, tab.value]);
 
   if (infoState.status === "loading") {
     return (

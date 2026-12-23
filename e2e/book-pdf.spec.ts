@@ -159,6 +159,96 @@ test("one whole page at a time: the wheel turns pages, Ctrl with the wheel zooms
     await expect(panel).toHaveScreenshot("book-fit-width.png");
 });
 
+test("low pages in Fit width keep the page jumped to, load down to the last in view, and end at the last", async ({
+    page,
+    mockScenario,
+}) => {
+    // Strips, as the panel here is only about 300 px high: what double pages are in a tall one.
+    const strips: BookInfo = { ...info, pageRatios: Array<number>(30).fill(10) };
+    const base = scenario();
+    await mockScenario({
+        commands: {
+            ...base.commands,
+            book_open: { result: strips },
+            book_info: { result: strips },
+        },
+    });
+    await openBook(page);
+    const panel = page.getByTestId("book-panel");
+    const number = panel.getByTestId("book-page-number");
+    const list = panel.getByTestId("book-pages");
+    await panel.getByRole("button", { name: text["Book.FitWidth"], exact: true }).click();
+    const zoomOut = panel.getByRole("button", { name: text["Book.ZoomOut"], exact: true });
+    while (await zoomOut.isEnabled()) await zoomOut.click();
+    await expect(list).toHaveAttribute("data-fit", "width");
+    const storedPage = async () => (await activeWorkspaceTab(page))?.book?.page;
+
+    // Two frames let the scroll event of the jump itself arrive.
+    const settled = () =>
+        page.evaluate(
+            () =>
+                new Promise<void>((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+                ),
+        );
+    await number.fill("10");
+    await settled();
+    await expect(number).toHaveValue("10");
+    await expect.poll(storedPage).toBe(10);
+    await panel.getByRole("button", { name: text["Book.NextPage"], exact: true }).click();
+    await settled();
+    await expect(number).toHaveValue("11");
+    await panel.getByRole("button", { name: text["Book.PreviousPage"], exact: true }).click();
+    await settled();
+    await expect(number).toHaveValue("10");
+
+    // More pages are in view than are loaded around one page, and each has its picture.
+    const inView = await list.evaluate((element) => {
+        const room = element.getBoundingClientRect();
+        return [...element.querySelectorAll<HTMLElement>("[data-book-page]")]
+            .filter((each) => {
+                const box = each.getBoundingClientRect();
+                return box.bottom > room.top && box.top < room.bottom;
+            })
+            .map((each) => each.dataset.bookPage!);
+    });
+    expect(inView.length).toBeGreaterThan(4);
+    for (const each of inView) {
+        await expect(panel.getByRole("img", { name: `Page ${each}`, exact: true })).toBeVisible();
+    }
+
+    await number.fill("29");
+    await settled();
+    await expect(number).toHaveValue("29");
+    await list.evaluate((element) => element.scrollTo(0, 0));
+    await expect(number).not.toHaveValue("29");
+    await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await expect(number).toHaveValue("30");
+});
+
+test("Zoom out keeps the corner of a large page in view", async ({ page, mockScenario }) => {
+    await mockScenario(scenario());
+    await openBook(page);
+    const panel = page.getByTestId("book-panel");
+    const view = panel.getByTestId("book-pages");
+    const zoomIn = panel.getByRole("button", { name: text["Book.ZoomIn"], exact: true });
+    while (await zoomIn.isEnabled()) await zoomIn.click();
+    await view.evaluate((element) => element.scrollTo(element.scrollWidth, element.scrollHeight));
+    const toCorner = () =>
+        view.evaluate((element) => ({
+            right: element.scrollWidth - element.clientWidth - element.scrollLeft,
+            bottom: element.scrollHeight - element.clientHeight - element.scrollTop,
+        }));
+    await expect.poll(async () => (await toCorner()).bottom).toBeLessThan(2);
+    const width = async () => (await panel.locator("[data-book-page]").boundingBox())!.width;
+    const large = await width();
+    await panel.getByRole("button", { name: text["Book.ZoomOut"], exact: true }).click();
+    await expect.poll(width).toBeLessThan(large);
+    const { right, bottom } = await toCorner();
+    expect(right).toBeLessThan(2);
+    expect(bottom).toBeLessThan(2);
+});
+
 test("contents and search lead to a page, and the New Tab page lists the book where it was left", async ({
     page,
     mockScenario,

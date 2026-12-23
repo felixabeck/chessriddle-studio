@@ -10,6 +10,8 @@ import { MAX_BOOK_ZOOM, MIN_BOOK_ZOOM } from "@/state/bookView";
 export const PAGE_GAP = 8;
 /** Room around a single page, in pixels. */
 export const PAGE_MARGIN = 8;
+/** Scroll positions are whole pixels in some webviews. */
+export const SCROLL_SLACK = 1;
 
 /** What − and + step through. */
 const ZOOM_LEVELS = [MIN_BOOK_ZOOM, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, MAX_BOOK_ZOOM];
@@ -81,6 +83,44 @@ export function pageAt(offsets: readonly number[], y: number): number {
         else high = mid - 1;
     }
     return low + 1;
+}
+
+/** Where the list of pages stands. */
+export interface ListPosition {
+    /** The page offsets `top` was read in; with other ones it says nothing. */
+    offsets: readonly number[];
+    top: number;
+    /** The page the list was brought to, or `null` once the player has scrolled. */
+    page: number | null;
+}
+
+/** The list after it was moved to show `page`, which counts as long as any of it is in view. */
+export function listPlacedAt(
+    offsets: readonly number[],
+    top: number,
+    viewHeight: number,
+    page: number,
+): ListPosition {
+    const inView = page >= pageAt(offsets, top) && page <= pageAt(offsets, top + viewHeight);
+    return { offsets, top, page: inView ? page : null };
+}
+
+/** The list after a scroll event, which the list's own moves send too. */
+export function listScrolledTo(position: ListPosition, top: number): ListPosition {
+    if (Math.abs(top - position.top) <= SCROLL_SLACK) return position;
+    return { offsets: position.offsets, top, page: null };
+}
+
+/**
+ * The page the player is on: the one the list was brought to, and after scrolling the page a third
+ * down the view, or the last one once its end is in view.
+ */
+export function pageInList({ offsets, top, page }: ListPosition, viewHeight: number): number {
+    if (page !== null) return page;
+    const pageCount = offsets.length - 1;
+    const end = offsets[pageCount]! - PAGE_GAP;
+    if (top + viewHeight >= end - SCROLL_SLACK) return pageCount;
+    return pageAt(offsets, top + viewHeight / 3);
 }
 
 /** A page where it stands in the scrolled content. */

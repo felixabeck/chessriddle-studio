@@ -3,7 +3,10 @@ import {
     anchorOf,
     createPageTurner,
     fittedPage,
+    listPlacedAt,
+    listScrolledTo,
     pageAt,
+    pageInList,
     pageOffsets,
     PAGE_GAP,
     scrollFor,
@@ -34,6 +37,42 @@ describe("the book's layout", () => {
         expect(pageAt(offsets, 0)).toBe(1);
         expect(pageAt(offsets, 200 + PAGE_GAP)).toBe(2);
         expect(pageAt(offsets, 9999)).toBe(2);
+    });
+
+    test("a jump to a page makes it the current one, for every page, shape, zoom and height", () => {
+        for (const ratio of [0.5, 0.7, 1.41, 3]) {
+            for (const width of [150, 300, 900, 3600]) {
+                const offsets = pageOffsets(Array<number>(30).fill(ratio), width);
+                for (const height of [200, 700, 1400]) {
+                    const end = Math.max(0, offsets.at(-1)! - height);
+                    for (let page = 1; page <= 30; page++) {
+                        // Whole pixels, and never further than the end: what a browser makes of it.
+                        const top = Math.min(Math.floor(offsets[page - 1]!), end);
+                        const jumped = listPlacedAt(offsets, top, height, page);
+                        expect(pageInList(jumped, height)).toBe(page);
+                    }
+                }
+            }
+        }
+    });
+
+    test("after scrolling, the page a third down is current, and the last one at the list's end", () => {
+        // Ten pages of 100 px with their gaps, in a view of 600 px.
+        const offsets = pageOffsets(Array<number>(10).fill(1), 100);
+        const jumped = listPlacedAt(offsets, 108, 600, 2);
+        // The event of the jump itself, a pixel off in some webviews.
+        expect(listScrolledTo(jumped, 107)).toBe(jumped);
+        const scrolled = listScrolledTo(jumped, 120);
+        expect(pageInList(scrolled, 600)).toBe(3);
+        expect(pageInList(listScrolledTo(scrolled, 460), 600)).toBe(7);
+        expect(pageInList(listScrolledTo(scrolled, 472), 600)).toBe(10);
+    });
+
+    test("a page that a new size moved out of view is not the current one any more", () => {
+        const offsets = pageOffsets(Array<number>(10).fill(1), 100);
+        expect(pageInList(listPlacedAt(offsets, 324, 300, 6), 300)).toBe(6);
+        expect(pageInList(listPlacedAt(offsets, 324, 300, 7), 300)).toBe(4);
+        expect(pageInList(listPlacedAt(offsets, 324, 300, 3), 300)).toBe(4);
     });
 
     test("the point under the pointer stays there when the page grows", () => {

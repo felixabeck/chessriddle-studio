@@ -5,6 +5,7 @@ import {
   fittedPage,
   PAGE_MARGIN,
   type PagePlace,
+  SCROLL_SLACK,
   scrollFor,
   scrollToArea,
   type ViewAnchor,
@@ -15,9 +16,6 @@ import type { BookPagesProps } from "./bookPagesView";
 import { useBookWheel } from "./useBookWheel";
 import { useVisibleBookPages } from "./useVisibleBookPages";
 import classes from "./BookPanel.module.css";
-
-/** Scroll positions are whole pixels in some webviews. */
-const EDGE_SLACK = 1;
 
 /**
  * "Fit page": one whole page, centred. The wheel turns the page; when the player has zoomed in, it
@@ -54,10 +52,16 @@ export function BookSinglePage({
     ratios,
     first: page,
     last: page,
-    pageInView: page,
     width: size.width,
     onUnavailable,
   });
+
+  // Where the page was last scrolled to. When the page gets smaller the browser cuts the scroll
+  // position to the new end, so by the time an effect reads it the old one is gone.
+  const lastScroll = useRef({ left: 0, top: 0 });
+  const rememberScroll = (scroller: HTMLDivElement) => {
+    lastScroll.current = { left: scroller.scrollLeft, top: scroller.scrollTop };
+  };
 
   // A page is entered at its start; turned back by the wheel at its end, and from a search at the
   // place found.
@@ -69,11 +73,12 @@ export function BookSinglePage({
     entry.current = "start";
     if (at === "start" || at === "end") {
       scroller.scrollTop = at === "end" ? scroller.scrollHeight : 0;
-      return;
+    } else {
+      const target = scrollToArea(at, place, box);
+      scroller.scrollLeft = target.left;
+      scroller.scrollTop = target.top;
     }
-    const target = scrollToArea(at, place, box);
-    scroller.scrollLeft = target.left;
-    scroller.scrollTop = target.top;
+    rememberScroll(scroller);
   };
   const enterPage = useEffectEvent(enter);
   // Only another page is entered; a new size of the same one keeps its place below.
@@ -90,21 +95,18 @@ export function BookSinglePage({
     if (!before) {
       // A page wider than the panel is first seen in its middle.
       scroller.scrollLeft = Math.max(0, place.left + place.width / 2 - box.width / 2);
+      rememberScroll(scroller);
       return;
     }
     if (before.page !== page) return;
     const kept =
-      anchor.current ??
-      anchorOf(
-        before,
-        { left: scroller.scrollLeft, top: scroller.scrollTop },
-        { x: before.viewWidth / 2, y: 0 },
-      );
+      anchor.current ?? anchorOf(before, lastScroll.current, { x: before.viewWidth / 2, y: 0 });
     const viewX = anchor.current ? kept.viewX : box.width / 2;
     anchor.current = null;
     const { left, top } = scrollFor({ ...kept, viewX }, place);
     scroller.scrollLeft = left;
     scroller.scrollTop = top;
+    rememberScroll(scroller);
   });
   useLayoutEffect(() => keepPlace(), [page, size.width, size.height]);
   // After every render: a wider panel moves the page without changing its size.
@@ -125,8 +127,8 @@ export function BookSinglePage({
     onWheel: (pixels, event) => {
       const scroller = scrollerRef.current!;
       const edge = {
-        start: scroller.scrollTop <= EDGE_SLACK,
-        end: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - EDGE_SLACK,
+        start: scroller.scrollTop <= SCROLL_SLACK,
+        end: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - SCROLL_SLACK,
       };
       const direction = turner(pixels, edge, event.timeStamp);
       const next = page + direction;
@@ -147,13 +149,14 @@ export function BookSinglePage({
 
   // A fitted page needs no scrolling, and rounding must not bring scroll bars for a pixel.
   const fits =
-    size.width <= box.width - 2 * PAGE_MARGIN + EDGE_SLACK &&
-    size.height <= box.height - 2 * PAGE_MARGIN + EDGE_SLACK;
+    size.width <= box.width - 2 * PAGE_MARGIN + SCROLL_SLACK &&
+    size.height <= box.height - 2 * PAGE_MARGIN + SCROLL_SLACK;
   return (
     <div
       ref={scrollerRef}
       className={classes.scroller}
       style={{ overflow: fits ? "hidden" : "auto" }}
+      onScroll={(event) => rememberScroll(event.currentTarget)}
       data-testid="book-pages"
       data-fit="page"
     >

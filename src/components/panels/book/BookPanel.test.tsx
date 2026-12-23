@@ -264,6 +264,37 @@ describe("the Book panel", () => {
     expect(query("book-unavailable")).not.toBeNull();
   });
 
+  test("a book that is back is shown again when the panel comes back", async () => {
+    mocks.bookInfo.mockResolvedValue(info(1));
+    mocks.bookRenderPage.mockRejectedValueOnce(missing);
+    await show();
+    expect(query("book-unavailable")).not.toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
+    await show();
+    expect(query("book-unavailable")).toBeNull();
+    expect(document.querySelector('[data-book-page="1"] img')).not.toBeNull();
+  });
+
+  test("a page loaded ahead while the file was away is asked for again when the player gets there", async () => {
+    mocks.bookInfo.mockResolvedValue(info(3));
+    let away = true;
+    mocks.bookRenderPage.mockImplementation(async (_handle: unknown, n: number) => {
+      if (away && n === 2) throw missing;
+      return page(n);
+    });
+    await show(1, { fit: "page", zoom: 1 });
+    expect(query("book-panel")).not.toBeNull();
+    const asked = () => mocks.bookRenderPage.mock.calls.filter((call) => call[1] === 2).length;
+    expect(asked()).toBe(1);
+    away = false;
+    mocks.tab.current = { ...mocks.tab.current!, book: { ...mocks.tab.current!.book!, page: 2 } };
+    await draw();
+    expect(asked()).toBe(2);
+    expect(query("book-unavailable")).toBeNull();
+    expect(document.querySelector('[data-book-page="2"] img')).not.toBeNull();
+  });
+
   test("other failures show the message with Try again", async () => {
     mocks.bookInfo.mockRejectedValueOnce(new Error("damaged")).mockResolvedValueOnce(info(2));
     await show();
@@ -451,6 +482,15 @@ describe("the Book panel", () => {
         return true;
       });
     }
+    /** A scroll as the browser makes it: the position, then its event. */
+    async function scrollTo({ left, top }: { left?: number; top?: number }) {
+      await act(async () => {
+        if (left !== undefined) scroller().scrollLeft = left;
+        if (top !== undefined) scroller().scrollTop = top;
+        scroller().dispatchEvent(new Event("scroll"));
+      });
+      await draw();
+    }
     let now = 10_000;
     async function wheel(deltaY: number, init: WheelEventInit = {}, pause = 1000) {
       now += pause;
@@ -550,7 +590,7 @@ describe("the Book panel", () => {
       mocks.tab.current = { ...mocks.tab.current! };
       await draw();
       // The page fits sideways now, so the browser itself goes back to 0.
-      scroller().scrollLeft = 0;
+      await scrollTo({ left: 0 });
       await act(async () => button("Book.ZoomIn").click());
       expect(scroller().scrollLeft).toBe(0);
     });
@@ -580,11 +620,181 @@ describe("the Book panel", () => {
     test("a wheel past the largest zoom leaves nothing behind for the next change", async () => {
       await show(1, { fit: "page", zoom: 4 });
       await wheel(-120, { ctrlKey: true, clientX: 0, clientY: 0 });
-      scroller().scrollLeft = 500;
+      await scrollTo({ left: 500 });
       await act(async () => button("Book.ZoomOut").click());
       // The middle of the view's top, not the pointer's corner, is what stays.
       const middle = (500 + 201 - 8) / (4 * WHOLE.width);
       expect(scroller().scrollLeft).toBeCloseTo(8 + middle * 3 * WHOLE.width - 201, 0);
+    });
+
+    test("smaller zooms keep the place the browser has already scrolled away from", async () => {
+      await show(1, { fit: "page", zoom: 4 });
+      const element = scroller();
+      // As far as the page with its 8 px around it can be scrolled in the panel of 402 x 600.
+      const end = (side: "width" | "height") =>
+        Math.max(0, Number.parseFloat(pages()[0]!.style[side]) + 16 - mocks.box[side]);
+      for (const [name, side] of [
+        ["scrollLeft", "width"],
+        ["scrollTop", "height"],
+      ] as const) {
+        let value = element[name];
+        Object.defineProperty(element, name, {
+          configurable: true,
+          get: () => (value = Math.min(value, end(side))),
+          set: (next: number) => (value = Math.min(Math.max(0, next), end(side))),
+        });
+      }
+      const toCorner = () => [end("width") - element.scrollLeft, end("height") - element.scrollTop];
+      await scrollTo({ left: 10_000, top: 10_000 });
+      expect(toCorner()).toEqual([0, 0]);
+      // Twice without a scroll event between them: the second starts where the first one led.
+      for (const width of ["876px", "730px"]) {
+        await act(async () => button("Book.ZoomOut").click());
+        expect(pages()[0]!.style.width).toBe(width);
+        expect(toCorner()).toEqual([0, 0]);
+      }
+    });
+
+    test("a zoom keeps the place of the zoom before it, and the start of a page just turned to", async () => {
+      await show(1, { fit: "page", zoom: 1.5 });
+      const element = scroller();
+      await scrollTo({ top: 8 + 438 });
+      await act(async () => button("Book.ZoomIn").click());
+      expect(element.scrollTop).toBeCloseTo(8 + 584, 5);
+      await act(async () => button("Book.ZoomIn").click());
+      expect(element.scrollTop).toBeCloseTo(8 + 730, 5);
+      await act(async () => button("Book.NextPage").click());
+      await draw();
+      expect(book().page).toBe(2);
+      expect(element.scrollTop).toBe(0);
+      await act(async () => button("Book.ZoomIn").click());
+      expect(element.scrollTop).toBe(0);
+    });
+
+    describe("low pages in the list", () => {
+      // Double pages: 400 px wide, 283.7 px high with an 8 px gap, so two and a bit are in view.
+      const RATIO = 1.41;
+      const step = 400 / RATIO + 8;
+      const numberField = () => query("book-page-number") as HTMLInputElement;
+
+      /** Lets the list scroll as far as its content goes, in whole pixels, as a browser does. */
+      function scrollLikeABrowser() {
+        const tops = new WeakMap<Element, number>();
+        const inReach = (element: Element, value: number) => {
+          let content = 0;
+          for (const child of element.children) {
+            const { height, marginBottom } = (child as HTMLElement).style;
+            content += Number.parseFloat(height) + (Number.parseFloat(marginBottom) || 0);
+          }
+          const end = Math.max(0, content - mocks.box.height);
+          return Math.floor(Math.min(Math.max(0, value), end));
+        };
+        const write = vi.spyOn(Element.prototype, "scrollTop", "set");
+        const read = vi.spyOn(Element.prototype, "scrollTop", "get");
+        write.mockImplementation(function (this: Element, value: number) {
+          tops.set(this, inReach(this, value));
+        });
+        read.mockImplementation(function (this: Element) {
+          return inReach(this, tops.get(this) ?? 0);
+        });
+        return () => {
+          write.mockRestore();
+          read.mockRestore();
+        };
+      }
+      let restore = () => {};
+      beforeEach(() => {
+        mocks.bookInfo.mockResolvedValue({ ...info(0), pageRatios: Array(30).fill(RATIO) });
+        mocks.box = { width: 402, height: 1000 };
+        restore = scrollLikeABrowser();
+      });
+      afterEach(() => restore());
+
+      /** The event the browser sends after the list moved itself. */
+      const settle = () => scrollTo({});
+      const reopen = async (stored: number) => {
+        act(() => root.unmount());
+        root = createRoot(host);
+        await show(stored);
+        await settle();
+      };
+
+      test("opening at a page, the last ones too, shows its number and stores no other", async () => {
+        for (const stored of [3, 29, 30]) {
+          mocks.setTab.mockClear();
+          await reopen(stored);
+          expect(numberField().value).toBe(String(stored));
+          expect(mocks.setTab).not.toHaveBeenCalled();
+        }
+      });
+
+      test("Next and Previous go one page each, up to the last", async () => {
+        await show(26);
+        await settle();
+        const seen = [];
+        for (const label of [...Array(4).fill("Book.NextPage"), "Book.PreviousPage"]) {
+          await act(async () => button(label).click());
+          await settle();
+          seen.push(book().page);
+        }
+        expect(seen).toEqual([27, 28, 29, 30, 29]);
+      });
+
+      test("scrolling moves on by what is in view, and to the last page at the end", async () => {
+        await show(5);
+        await settle();
+        await scrollTo({ top: 4 * step + 30 });
+        expect(book().page).toBe(6);
+        await scrollTo({ top: 30 * step });
+        expect(book().page).toBe(30);
+      });
+
+      test("another zoom, width or height of the panel is no scrolling and keeps the page", async () => {
+        await show(5);
+        await settle();
+        const kept = async () => {
+          mocks.tab.current = { ...mocks.tab.current! };
+          await draw();
+          await settle();
+          expect(numberField().value).toBe("5");
+        };
+        mocks.setTab.mockClear();
+        for (const label of ["Book.ZoomOut", "Book.ZoomOut", "Book.ZoomIn"]) {
+          await act(async () => button(label).click());
+          await kept();
+        }
+        mocks.box = { width: 302, height: 1000 };
+        await kept();
+        mocks.box = { width: 302, height: 1400 };
+        await kept();
+        expect(book().page).toBe(5);
+      });
+
+      test("a panel made higher near the end, where it must scroll back, keeps the page", async () => {
+        await show(28);
+        await settle();
+        const before = scroller().scrollTop;
+        mocks.box = { width: 402, height: 1400 };
+        mocks.tab.current = { ...mocks.tab.current! };
+        await draw();
+        await settle();
+        expect(scroller().scrollTop).toBeLessThan(before);
+        expect(numberField().value).toBe("28");
+      });
+
+      test("every page in view loads, however many there are", async () => {
+        const stopped: number[] = [];
+        mocks.bookRenderPage.mockImplementation(
+          (_handle: unknown, n: number, { signal }: { signal: AbortSignal }) =>
+            new Promise(() => signal.addEventListener("abort", () => stopped.push(n))),
+        );
+        await show(10, { fit: "width", zoom: 0.5 });
+        await settle();
+        // 200 px wide and 149.8 px high with the gap, so pages 10 to 16 are in view.
+        const asked = mocks.bookRenderPage.mock.calls.map((call) => call[1] as number);
+        expect(asked).toEqual(expect.arrayContaining([10, 11, 12, 13, 14, 15, 16]));
+        expect(stopped).toEqual([]);
+      });
     });
 
     test("the list keeps the zoomed point under the pointer", async () => {
