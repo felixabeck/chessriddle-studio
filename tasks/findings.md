@@ -36805,7 +36805,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### With only an Opponent chosen and colour "Any", the second Elo slider can match the wrong player
 
-* **ID:** f-20261222-50 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-50 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/queries.rs:1101-1150` (`sides_any_elo_band_predicate`), `:1545-1560`; `src/components/databases/GameTable.tsx:319-342`
@@ -36814,6 +36814,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** pass the second player too: the half with White as player also requires `black_id = player2`, the mirror half `white_id = player2`.
 * **Proof:** in `sides_any_elo_ranges_follow_player_orientation` add `player2` with a band he does not meet: 1 today, 0 wanted. Control: his real band gives 1 before and after.
 * **Prior art:** remainder of f-20261101-08, whose fix names only the first player.
+* **Fixed (2026-12-23, drain session df3c0805):** `sides_any_elo_band_predicate` takes the opponent too: the half with White as player also requires `black_id = player2`, the mirror half `white_id = player2`, so each band stays with the side it belongs to. Commit `fix(db-search): keep Elo bands with the chosen opponent and match player names by word`.
+* **Proof:** `sides_any_elo_ranges_follow_player_orientation` asks with only an opponent: a band the opponent does not meet gives no game (1 on the old code), the opponent's own band gives the game before and after. It also covers the first band, and both players chosen.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ce85dfc2cc41ca1d73977653580e327f75016eaccef538b4f14951af5f98f0cc","header_sha256":"130247b26b480a3bea7b2a01c03631841c5e3f24aa11e6d3fdc5ca8cde3a91d3","header_status":"handled","input_sha256":"a0dd5ab6875ccdf194bf710ee72e3ea1df2771f03383858b8d223d54635ad165","kind":"mutation-receipt","operation":"81f2cc93343ee697d3936ed8c019e28c39c22ae9e58a86a2436eb883ae6a6dad","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-50"],"target":"f-20261222-50","v":1} -->
 
 ---
 
