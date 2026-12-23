@@ -37484,7 +37484,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The comment editor's formatting buttons do not show the formatting at the caret
 
-* **ID:** f-20261223-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-03 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 040ad03b-aaae-4c30-acf2-d48447872f8a
 * **Impact class:** behaviour
 * **Found by:** review-correctness (agy) while closing f-20261223-02, confirmed with a probe by Claude Code (Opus 5.6), 2026-12-23.
@@ -37495,3 +37495,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Measured:** in `AnnotationEditor.test.tsx`'s setup, `editor.isActive("bold")` is true and the button's `data-active` is null in both cases.
 * **Fix direction:** draw only the toolbar on a transaction (`useEditorState` with the marks' states). `shouldRerenderOnTransaction` would draw the whole panel at every key press; stepping was made smooth on purpose in 0c9bae958, and `refreshToolbar` may become unnecessary.
 * **Proof:** both cases of the failure scenario light and unlight the button; the step tests still see one drawing for a step between positions without a comment.
+* **Handled (2026-12-23, drain session 56f109a3-4732-4b7c-9b06-924fbb815dbf):** fixed in 528bcf838. The mark buttons sit in `MarkControls` (`AnnotationEditor.tsx`), which reads the five marks through `useEditorState` and is drawn again only when one changes. `loadComment` dispatches an empty transaction after it replaces the state, so `refreshToolbar` and `isBlank` are gone.
+* **Proof:** nine tests of `AnnotationEditor.test.tsx` fail on the old source: each of the five marks lit and unlit by the caret, Bold switched on for the text to come, a rebuilt editor, and the step tests (one drawing between positions without a comment). A temporary probe in the e2e container saw both cases of the failure scenario in Chromium.
+* **Rejected:** `shouldRerenderOnTransaction` draws the whole panel at every key press.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"7926b61c777920f41a656b7766affe69ac0308172527a3227e6e3d6316f69c7b","header_sha256":"55130f81d9157a21f0de193df7899d3e57e592fd7d34b94764a9f102ef4825ab","header_status":"handled","input_sha256":"b6dab1cdce1d34aae3f143d0c7d4b35704ffb0e4bd8d33d001eba618abdaf10e","kind":"mutation-receipt","operation":"3e6a77b8e7c55069cd7479ad9195af46f1295cf25a458b020634bf29a1e268ed","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-03"],"target":"f-20261223-03","v":1} -->
