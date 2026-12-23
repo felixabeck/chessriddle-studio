@@ -37986,7 +37986,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The book search finds nothing for "Queen's Gambit", "Grunfeld" or "Caro-Kann" in typeset books
 
-* **ID:** f-20261223-28 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-28 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/book/search.rs:34-54`, `:96-110`, `:141`, `:174`; shared rule in `src-tauri/src/coach/search_text.rs` (`find_in`, added after the reviewed commit) and `src-tauri/src/db/same_game.rs`
@@ -37995,6 +37995,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** use the rule that f-20261223-07 and f-20261223-08 introduced for the Coach instead of a third one, but keep the place of each match, because the book marks it on the page. Other signs must stay, or `1.e4` and `Nf3+` stop matching. Refuse a query that is empty after folding: `match_end` would return its own start and collect 200 empty hits. Combining marks must drop too.
 * **Proof:** extend `a_search_finds_text_across_cases_lines_hyphens_and_ligatures` with the three printed forms searched with plain keys, and a query of two apostrophes that finds nothing. Controls: `philidor` finds nothing, the boxes of "The Lucena" are unchanged, `1.e4` still matches.
 * **Prior art:** same defect as f-20261222-52, f-20261223-05, f-20261223-07 and f-20261223-08, which cover the Coach. d-20261218-26 lists what the book search ignores and does not mention these signs.
+* **Resolution (2026-12-24):** fixed in 861da8e0d. Letters are compared through `same_game::fold_character`, the character step of the Coach's fold: case, accents, combining marks and apostrophes no longer matter, ligatures count as their letters. All dashes are alike, and a space in the query also finds a dash. Every other sign counts as written. A query of apostrophes alone finds nothing.
+* **Proof:** `a_search_typed_on_a_keyboard_finds_the_printed_signs` (Queen's Gambit, Grunfeld, Reti, Caro-Kann, 1-0 against their printed forms; `1.e4`, `Nf3+` and `0-0` stay exact). The old and new fold are equal for every Unicode character.
+* **Rejected:** every sign as a space, as in the Coach's searches: `0-0` would be marked inside "10. 0-0" and `O-O` inside "two only" (decision d-20261224-01).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"23be4fb242b68129ff96bbd5e132d1dd6ae97800811bfa3fc0dcd195fabc0b55","header_sha256":"b213553a8d9456b8d1a6c42b1ad4146b247abada60f3a76c8a739dc6eddf9e12","header_status":"handled","input_sha256":"6a4627f583423716f6472edb069f47b995367747b5a78eabd76e3335c152c32a","kind":"mutation-receipt","operation":"5a3dd0b5e0a961096773c2a289cd0125d54d6794fd85b16bd6cdb88f66461529","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-28"],"target":"f-20261223-28","v":1} -->
 
 ---
 
