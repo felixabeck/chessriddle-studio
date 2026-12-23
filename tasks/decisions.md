@@ -22592,3 +22592,22 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Found in the pre-commit review and covered by `a_reader_that_outlasts_the_backfill_does_not_cost_the_search_index`. Reversal path: call `rebind_index` once in `finish_batches`.
 * **Decided by:** Claude Code (Opus 5.6), drain 8262bac8, 2026-12-23 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f686709daf4225ef08b027348787e44e180775f3f502e819da132a037430ad69","input_sha256":"2f6ffd43a8e3bf74c256c0a22b4494099d23070a7e014133e023f79dd6ad21ff","kind":"mutation-receipt","operation":"f9208f90a2ba330e9bac60f76e45e4bae570c3b0b3659b68902fc97883ea3bd9","options":{"section":null},"request_id_sha256":null,"results":["d-20261223-12"],"target":"decisions-ledger","v":1} -->
+
+### d-20261223-13 — Which total bundle ceiling holds with the paged tournament card?
+
+* **Question:** Paging the tournament card's games and reading its cross table without moves (f-20261222-64) exceeds the total ceiling of `d-20261223-10` by 187 B. Which ceiling does it ship with?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md, f-20261222-64
+* **Chosen:** Total 5,270,000 B; Entry stays 768,000 B and largest lazy 817,000 B. Base `28f413628`, built in a detached worktree: 767,963 B Entry, 816,506 B largest lazy (`src/routes/index.lazy.tsx`), 5,265,085 B total; candidate: 767,991 B Entry, 816,585 B largest lazy (`src/routes/index.lazy.tsx`), 5,267,187 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +28 B Entry, +79 B largest lazy, +2,102 B total. No library and no string was added.
+* **Rejected:** Fitting under the old ceiling: the base left 1,915 B and the changed chunk hashes alone move every importing chunk by a few gzip bytes. Keeping the unpaged read: a 20,000-game pool loads every game with its moves to show 25 rows.
+* **Reason:** The growth is the one new command in the bindings and the list hook of the card. Reversal path: restore the former ceiling once a smaller production build fits it.
+* **Decided by:** Claude Code (Opus 5.6), drain session dfff7858 (next-finding, lens), 2026-12-23 · **Superseded-by:** -
+
+### d-20261223-14 — How is the tournament card's game list ordered once SQLite pages it?
+
+* **Question:** `d-20261127-25` puts blank rounds last in both directions on the tournament card and leaves the game list on stored text. The card sorted a fully loaded list in the renderer; a page needs the order in SQL. Where does that rule live now?
+* **Governs:** src-tauri/src/db/queries.rs, src/components/databases/useTournamentGames.ts
+* **Chosen:** An optional `blanksLast` on `GameListQuery`, which only the card sets. For the date, round and ply-count sorts it orders blank cells last in both directions and equal games by ascending game number, as the card did. The game list's order is unchanged, so `d-20261127-25` stays in force.
+* **Rejected:** A second paged command for tournament games (a copy of the list's filters, count and paging). Blanks last for every list (reverses `d-20261127-25` for the game list and gives up the walk of `games_date_sort_idx`).
+* **Reason:** One query builder keeps the page, the count and the place of a game consistent. Reversal path: drop the field and its branch in `game_list`; the card then follows the game list's order.
+* **Decided by:** Claude Code (Opus 5.6), drain session dfff7858 (next-finding, lens), 2026-12-23 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":17,"effect_sha256":"a0b6eaf847fa50a197590c1cc2ee10c289cb05c89d35cddda21f6dce845b2d9d","input_sha256":"3b3947bc163b3d303fed986918ad0a2acaeb2ab1dc06ddcb8884ca19f9c88484","kind":"mutation-receipt","operation":"3a5fa2b73179fbb1d3da822b1761a2031be179c11dcad6337606b25989e2b99c","options":{"section":null},"request_id_sha256":null,"results":["d-20261223-13","d-20261223-14"],"target":"decisions-ledger","v":1} -->
