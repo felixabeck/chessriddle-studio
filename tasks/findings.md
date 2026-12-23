@@ -37349,7 +37349,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The message for a replaced folder says "Choose another" although choosing the same folder again now works
 
-* **ID:** f-20261222-76 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-76 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 8705dbdd-cffc-4beb-abfd-8db089b46d0b
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, while fixing f-20261222-03
@@ -37359,6 +37359,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** the Library folder is restored from a backup; the page says "This collection changed. Choose another." The player picks or creates a different folder although choosing the same one again brings everything back.
 * **Fix direction:** "This collection was replaced. Choose it again or choose another." and the same for the other three keys, in every language. The sentences for a missing, unreadable or too large folder stay.
 * **Proof:** the catalogue checks and the listing-failure component tests.
+* **Closed (2026-12-23):** 79c14eb3a, d-20261223-16. The four "changed" sentences say that the folder was replaced and offer choosing it again or choosing another, in all 20 catalogues; the sentences for missing, unreadable, forbidden and too large folders stay. The English copies in `listingFailure.ts` are gone, because the entry bundle already carries `en-US.json` and had no room for both; no limit was raised. Proof: `listingFailure.test.ts` checks the sentences in en-US and en-GB, the interrupted-move sentences included; `async-errors: Files listing changed` and `Databases listing changed` render the German sentences unclipped at 320 px. agy lenses: correctness, root-cause, tests, code-quality, minimalism. Not run in the real app window.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c203537eef12954fb5b1db320cee4c9c5920cf5dabb254f24b74296844d3d991","header_sha256":"221bc2267ff4314ae9014edb40e261bec5a8427593b1d12de46598d42a4516a7","header_status":"handled","input_sha256":"bb99b4f8e8731a4acf391e76a29a373ec1ffc2b192f885c1498e3921993afc7f","kind":"mutation-receipt","operation":"1b30425c0294a2f7804f45a52537cc3713fb1961628f3c59f5ef89c2ee19d675","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-76"],"target":"f-20261222-76","v":1} -->
 
 ---
 
