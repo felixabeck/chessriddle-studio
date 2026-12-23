@@ -37678,3 +37678,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep one pinned `next_search_line` future and `select!` it against a sleep until the next allowed send; when the sleep ends and a result is withheld, publish it with the same generation and progress. Do not drop and create the read again: a line already taken would be lost and the silence limit would restart. A next allowed time plus a "withheld" flag replaces the limiter, and `governor` has no other user. Keep the first result immediate and the limit of five per second. Do this together with the other finding under this Root: fixing only that one makes the frozen result last for ever.
 * **Proof:** scripted engine: complete results for depth 1 to 12 at once, then silence; paused clock, one second later the last payload has depth 12 (5 today). Controls: `interactive_terminal_payload_retains_deepest_set_when_intermediate_events_are_throttled` stays green; a search cancelled while a result is withheld sends nothing.
 * **Prior art:** f-20261111-66 only describes the limiter.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Infinite analysis of a solved position ends after ten minutes as "Engine failed" and the healthy engine is killed
+
+* **ID:** f-20261223-11 · **Status:** open · **Area:** engine-uci · **Root:** infinite-search-expects-output · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The engine behaviour was measured with the real Stockfish binaries; the app side is read from source and not reproduced in the running app. Two agents found it independently.
+* **Where:** `src-tauri/src/engine/types.rs:102`, `:126`; `src-tauri/src/engine/process/actor.rs:1756-1822`, `:1898-1914`, `:353-367`, `:443-450`; `src-tauri/src/chess.rs:934-955`; `src/translation/en-GB.json:3031`
+* **Defect:** every read of a search line has a limit of ten minutes. Stockfish prints its last line within moments when a position is solved and then waits silently for `stop`.
+* **Failure scenario:** Stockfish on, limit Infinite, a position with a short forced mate (`6k1/5ppp/8/8/8/8/8/K2R4 w - - 0 1`), leave the board for ten minutes: "Engine failed", and Retry fails again ten minutes later. The help text promises "The engine keeps analysing until you stop it." Happens every time a solved position stays on the board that long, for example in a lesson or a break. Measured: 200 seconds of silence until the probe sent `stop`. The longest silence in unsolved positions was 60 seconds in nine minutes.
+* **Root evidence:** `process_interactive_search_output` in `src-tauri/src/chess.rs` sends a withheld result only when another line arrives, and the search read in `src-tauri/src/engine/process/actor.rs:1898` treats ten minutes without a line as a failure. Both assume that an engine under `go infinite` keeps printing; Stockfish goes silent once a position is solved.
+* **Fix direction:** do not exempt Infinite: a hung engine would then never end. After the silent interval send `isready` in every mode, go on after `readyok` or any other line, and fail only when neither comes in time. Stockfish answers `isready` during a search in under 1 ms. The search read must swallow this `readyok` and count an outstanding one, so that it cannot release the barrier of the next search and let old lines in.
+* **Proof:** paused clock: `start_search(Infinite)`, one line, silence, the fake engine answers `isready`; after 11 minutes no failure and a normal stop. Controls: the same engine without an answer fails; end of output still fails; a late `readyok` does not release the next search.
+* **Decision to supersede:** the `search` half of d-20260927-15, which kept the limit "because an infinite `go` legitimately streams `info` forever". The measurement contradicts that; its `stop`, `readyok` and `uciok` half stays.
