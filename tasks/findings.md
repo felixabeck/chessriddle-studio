@@ -37422,7 +37422,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A file shown in the Library keeps its old games after Library sync downloads a newer version
 
-* **ID:** f-20261222-83 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-83 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** f9cd1212-6cbc-400d-bd43-d1c713729548
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, while fixing f-20261222-21. Read from source, not reproduced in the running app.
@@ -37432,6 +37432,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `record_write` already receives the file's handle in `LibrarySyncHandle::File`; add the written files to the event as for databases, and call `recordFileWrite` for each after `reconcileWorkspaceListing`, because the number of games can change.
 * **Proof:** Rust: a file download's change event names that file. `useLibrarySyncWrites.test.tsx`: the event raises the revision of that file only, after the listing refresh. `pnpm bindings:check`.
 * **Related:** f-20261222-21 introduced the signal; f-20261222-62 is the same gap for the lists of a database.
+* **Fixed (2026-12-23, drain session c5e838a6):** commit `e408f63ec`. `LibrarySyncChanged` carries `written_files`, and `useLibrarySyncWrites` calls `recordFileWrite` for each after `reconcileWorkspaceListing`, also when that refresh fails.
+* **Same gap, fixed with it:** a download was not named when saving the sync state failed after the write (`record_write` now runs first), and `clear_remote` dropped notices still waiting for the next event when sync was turned off or the folder or account changed, for databases too. They now live in `PendingWrites`, outside `RemoteState`.
+* **Proof:** `second_device_gets_the_file_linked_and_follows_the_other_device_while_idle`, `a_download_names_its_file_also_when_the_sync_state_cannot_be_saved`, `a_download_is_still_named_when_sync_is_turned_off_before_the_next_event` and two cases in `useLibrarySyncWrites.test.tsx`; each was seen red with its part of the fix broken. Not driven in the real app.
+* **Left as it is:** a folder switch followed by a download in the new folder within one 250 ms event interval names only the new folder; the files of both are still named.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"46e59d68125c544e57411fb4de3c281102c05772c7809e14c02eb8901ce3902b","header_sha256":"6706c256a4a52a8836b5892bcdb3cbdbc4ddc485d4c4ec20c2744830bfefd929","header_status":"handled","input_sha256":"190ddc294fdf29e5089cced086f338efdaadc70baf7c0818cb0c83366a593d6f","kind":"mutation-receipt","operation":"c99b685f6bfd2ddb1b5edb3d93b44be15b9ed58809c7a73f27864304a097540b","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-83"],"target":"f-20261222-83","v":1} -->
 
 ---
 
