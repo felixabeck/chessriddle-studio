@@ -36780,7 +36780,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The explorer picks its sample games by the stronger player but lists them by White's rating
 
-* **ID:** f-20261222-48 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-48 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/search.rs:2505` against `:2582`; `src/components/panels/database/GamesTable.tsx:29-66`
@@ -36788,6 +36788,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** large reference database, a position with many rated games: 2620-2860 is listed after every sample with White above 2620, often pages down. No game is missing.
 * **Fix direction:** order by the greater rating, then the other, then the ID, unrated as 0, from one definition shared by selection and list. Mention the changed order in the release notes.
 * **Proof:** 2500-2400 and 2300-2800 at one position: the first leads today, the second afterwards. Controls: date order unchanged, unrated games last.
+* **Done 2026-12-23 (drain 8ec43658), aefa0792f:** `SampleKey` is the one order for picking and listing: greater rating, other rating, newer ID, unrated as 0. The SQL ordering is gone, so the date order comes from the same key; its tests are unchanged and green. Changelog updated.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1fb5eb331b480defb61f05a03d48d6cae71550a3426d3a14fadabbb4df47c669","header_sha256":"8cb3bbf064dc34caf931c2a6f1f8c86c29651e3d2c9990e88702105fb77c6ed3","header_status":"handled","input_sha256":"c31a52f7f7da0be30f9634215302a2e6ae7957cbeec0b064eca3219cb17fcdc7","kind":"mutation-receipt","operation":"169afe3455f056b63b97b9f12533ca20707cc235bc670e93c818735be8ff040b","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-48"],"target":"f-20261222-48","v":1} -->
 
 ---
 
