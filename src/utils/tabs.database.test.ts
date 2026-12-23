@@ -249,6 +249,13 @@ test("explicit draft save inserts once and subsequent edited save updates the re
     );
 });
 
+test("a new analysis with a ChessDB tablebase score on the board can be saved", async () => {
+    const f = fixture();
+    f.store.getState().setEngineScore({ value: { type: "dtz", value: 12 }, wdl: null });
+    expect(await saveToFile(f.args())).toBe("saved");
+    expect(native.insertDbGame).toHaveBeenCalledOnce();
+});
+
 test("linked draft appends at the current file count and adopts the file origin", async () => {
     const f = fixture();
     native.collectionForDatabase.mockResolvedValue({

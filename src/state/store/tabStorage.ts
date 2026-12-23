@@ -232,12 +232,26 @@ export const reviewFactSchema = z.object({
         .max(MAX_GENERATED_ANALYSIS_VARIATION_PLIES),
 });
 
+const cpScoreValueSchema = z.object({ type: z.literal("cp"), value: z.number().finite() });
+const mateScoreValueSchema = z.object({ type: z.literal("mate"), value: z.number().int() });
+const wdlSchema = z
+    .tuple([z.number().finite(), z.number().finite(), z.number().finite()])
+    .nullable();
+
+/** A score that belongs to the game: what native analysis and PGN import can produce. */
 export const scoreSchema = z.object({
+    value: z.discriminatedUnion("type", [cpScoreValueSchema, mateScoreValueSchema]),
+    wdl: wdlSchema,
+});
+
+/** A node's view-only live score: every renderer `ScoreValue`, with ChessDB's tablebase scores. */
+const engineScoreSchema = z.object({
     value: z.discriminatedUnion("type", [
-        z.object({ type: z.literal("cp"), value: z.number().finite() }),
-        z.object({ type: z.literal("mate"), value: z.number().int() }),
+        cpScoreValueSchema,
+        mateScoreValueSchema,
+        z.object({ type: z.literal("dtz"), value: z.number().finite() }),
     ]),
-    wdl: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).nullable(),
+    wdl: wdlSchema,
 });
 
 const reviewJudgementEntrySchema = z.object({
@@ -347,7 +361,8 @@ function createPersistedTreeSchema() {
         children: z.array(z.unknown()).max(MAX_TREE_NODES),
         score: scoreSchema.nullable(),
         depth: z.number().int().nonnegative().nullable(),
-        engineScore: scoreSchema.optional(),
+        // View-only: a malformed one is dropped, never a reason to refuse the game.
+        engineScore: engineScoreSchema.optional().catch(undefined),
         halfMoves: z.number().int().nonnegative(),
         shapes: z.array(shapeSchema).max(MAX_NODE_SHAPES),
         nags: z.array(z.number().int().min(0).max(MAX_NAG)).max(MAX_NODE_NAGS),

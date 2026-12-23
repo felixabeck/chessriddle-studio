@@ -1,4 +1,4 @@
-import type { ScoresheetLayoutBlock } from "@/bindings";
+import type { Score, ScoresheetLayoutBlock, ScoreValue } from "@/bindings";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import { parseUci } from "chessops";
@@ -760,6 +760,50 @@ test("a live engine score survives hydration beside the game's own score", () =>
     });
 });
 
+// Exhaustive over `ScoreValue`: a new score type must be added here and to the stored schema.
+const SCORE_VALUES: { [T in ScoreValue["type"]]: Extract<ScoreValue, { type: T }> } = {
+    cp: { type: "cp", value: 35 },
+    mate: { type: "mate", value: 3 },
+    dtz: { type: "dtz", value: 12 },
+};
+
+test.each(Object.values(SCORE_VALUES))(
+    "a flush keeps the game and its live $type engine score",
+    (value) => {
+        const engineScore: Score = { value, wdl: null };
+        const state = treeWith((tree) => {
+            tree.root.comment = "kept";
+            tree.root.engineScore = engineScore;
+        });
+        storage.write("live-score", { version: TREE_STORAGE_VERSION, state });
+
+        expect(storage.flush({ notify: true })).toEqual([]);
+        expect(persistError.reportPersistError).not.toHaveBeenCalled();
+        expect(new TabStorageRepository().read("live-score")?.state).toMatchObject({
+            root: { comment: "kept", engineScore },
+        });
+    },
+);
+
+test.each([
+    { value: { type: "cp", value: Infinity }, wdl: null },
+    { value: { type: "unknown", value: 1 }, wdl: null },
+    "malformed",
+])("a malformed live engine score is dropped without refusing the game: %j", (engineScore) => {
+    const state = treeWith((tree) => {
+        tree.root.comment = "kept";
+        tree.root.engineScore = engineScore as never;
+    });
+    storage.write("bad-live-score", { version: TREE_STORAGE_VERSION, state });
+
+    expect(storage.flush()).toEqual([]);
+    const stored = new TabStorageRepository().read<ReturnType<typeof defaultTree>>(
+        "bad-live-score",
+    )?.state;
+    expect(stored?.root.comment).toBe("kept");
+    expect(stored?.root.engineScore).toBeUndefined();
+});
+
 test("hydrates legacy child comments by separating unmodeled PGN commands", () => {
     const tree = structuredClone(defaultTree());
     const child = { ...tree.root, children: [], comment: "[%evp 0,34] prose" };
@@ -1025,14 +1069,9 @@ test("rejects every persisted tree type, scalar, and structural boundary", () =>
                 (tree.root.score = { value: { type: "mate", value: 0.5 }, wdl: null } as never),
         ),
     );
+    // The game's own score never takes the renderer-only tablebase type.
     expectSeedRejected(
-        treeWith(
-            (tree) =>
-                (tree.root.engineScore = {
-                    value: { type: "cp", value: Infinity },
-                    wdl: null,
-                } as never),
-        ),
+        treeWith((tree) => (tree.root.score = { value: { type: "dtz", value: 12 }, wdl: null })),
     );
     expectSeedRejected(
         treeWith((tree) => (tree.root.shapes = [{ orig: "xa1", dest: "h8", brush: "" }] as never)),
