@@ -5,8 +5,8 @@
 //! the Coach writes a note for a game it found, the native side derives the same key from the
 //! game itself. The parse mirrors the renderer's `parsePgnTokens` on the tokens of the same lexer:
 //! the root FEN is the start FEN trimmed with an impossible en-passant square dropped
-//! (`normalizeFen`), the main line skips variations, comments and NAGs, an unplayable move is
-//! skipped, and nothing after the game's outcome counts. Takeaways are resolved on that main line
+//! (`normalizeFen`), the main line skips variations, comments and NAGs, and nothing after
+//! the first unplayable move or the game's outcome counts. Takeaways are resolved on that main line
 //! exactly as the renderer's `resolveProposal` and `buildGameNoteSnapshotFromTree` do.
 //! `src/utils/coach/gameNoteKeyCases.json` pins both sides to the same answers.
 
@@ -105,8 +105,9 @@ impl NoteGame {
                 Token::ParenClose => depth = depth.saturating_sub(1),
                 Token::Outcome(_) if depth == 0 => ended = true,
                 Token::San(text) if depth == 0 && !ended => {
-                    if let Some(played) = parse_san_or_uci(&position, text) {
-                        game.push(&mut position, &played);
+                    match parse_san_or_uci(&position, text) {
+                        Some(played) => game.push(&mut position, &played),
+                        None => ended = true,
                     }
                 }
                 _ => {}

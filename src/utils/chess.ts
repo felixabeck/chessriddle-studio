@@ -714,12 +714,25 @@ function innerParsePGN(
     let node = tree.root;
     let prevNode = node;
     let ended = false;
+    // The first move that cannot be played ends its own line, as in the database importer: a later
+    // move would be read from the wrong position. The rest of the line is recorded as loss.
+    let unplayable = false;
     let clocks = 0;
     let evaluations = 0;
     if (halfMoves !== undefined) node.halfMoves = halfMoves;
 
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
+
+        if (unplayable) {
+            if (token.type === "Unparsed") {
+                losses.push("Unparsed content");
+                moveLegalityFailures.push("Unparsed content");
+            } else if (token.type !== "Outcome") {
+                losses.push("Content after unplayable move");
+            }
+            continue;
+        }
 
         if (ended && (token.type !== "Comment" || isVariation)) {
             losses.push("Content after outcome");
@@ -868,6 +881,7 @@ function innerParsePGN(
             if (!move) {
                 losses.push("Unplayable move");
                 moveLegalityFailures.push("Unplayable move");
+                unplayable = true;
                 continue;
             }
             const san = makeSan(pos, move);

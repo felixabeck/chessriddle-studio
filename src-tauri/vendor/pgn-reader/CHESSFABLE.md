@@ -93,6 +93,7 @@ movetext, with skip_movetext and skip_variation unchanged. Line reporting retain
 bytes up to the existing token buffer cap and reports longer lines in successive
 runs without rejecting bytes previously accepted by the reader. Zero-based
 castling now consumes its check/checkmate suffix as part of the SAN callback.
+The null-move spelling `Z0` reaches the SAN callback as San::Null, like `--`.
 Future upgrades must preserve this reporting with the application's lexer
 regressions and the importer default-callback compatibility regression.
 

@@ -594,7 +594,13 @@ trait ReadPgn {
                 }
                 _ => {
                     let token_end = self.find_token_end(1);
-                    if ch > b'9' || ch == b'-' {
+                    if &self.buffer()[..token_end] == b"Z0" {
+                        // ChessBase's spelling of the null move `--`.
+                        visitor.san(SanPlus {
+                            san: San::Null,
+                            suffix: None,
+                        });
+                    } else if ch > b'9' || ch == b'-' {
                         if let Ok(san) = SanPlus::from_ascii(&self.buffer()[..token_end]) {
                             visitor.san(san);
                         } else {

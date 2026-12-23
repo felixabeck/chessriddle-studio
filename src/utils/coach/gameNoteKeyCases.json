@@ -610,7 +610,7 @@
     ]
   },
   {
-    "name": "an unplayable move is skipped",
+    "name": "an unplayable move ends the game",
     "fen": "",
     "moves": "1. e4 e5 2. Ke3 Nc6 3. Nf3 *",
     "tokens": [
@@ -641,20 +641,15 @@
     ],
     "date": "2026.10.29",
     "dateKey": "20261029",
-    "analysisKey": "c4a01856d778e9706bd18082ae3946dfa29e0b487ecb1f718ad514d58d5a6d3e",
+    "analysisKey": "22f2dd60d331d964b4b993e8bc106281bd4ae2bd562510eb25fb762a36a83b1d",
     "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-    "plies": 3,
+    "plies": 2,
     "nativeRefuses": false,
     "takeaways": [
       {
         "moveNumber": 2,
         "side": "white",
-        "resolved": {
-          "movesBefore": 2,
-          "positionFen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
-          "moveSan": "Nf3",
-          "moveLabel": "2. Nf3"
-        }
+        "resolved": null
       }
     ]
   },

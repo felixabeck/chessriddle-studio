@@ -415,6 +415,28 @@ mod tests {
     }
 
     #[test]
+    fn both_null_move_spellings_lex_to_the_same_move() {
+        for notation in ["--", "Z0"] {
+            assert_eq!(
+                lex_pgn_sync(&format!("1. e4 (1. {notation} d5) *")).unwrap(),
+                vec![
+                    Token::San("e4".into()),
+                    Token::ParenOpen,
+                    Token::San("--".into()),
+                    Token::San("d5".into()),
+                    Token::ParenClose,
+                    Token::Outcome("*".into()),
+                ],
+                "{notation}"
+            );
+        }
+        assert_eq!(
+            lex_pgn_sync("1. Z0x *").unwrap(),
+            vec![Token::Unparsed("Z0x".into()), Token::Outcome("*".into()),]
+        );
+    }
+
+    #[test]
     fn ordinary_game_layout_does_not_change_the_token_stream() {
         assert_eq!(
             lex_pgn_sync("[Event \"Layout\"]\r\n\r\n1. Pe4 1... Pe5\r\n2. Nf3 Nc6 *").unwrap(),

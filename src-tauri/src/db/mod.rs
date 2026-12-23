@@ -1425,6 +1425,16 @@ mod lexer {
     }
 
     #[test]
+    fn importer_ends_a_sideline_at_either_null_move_spelling() {
+        let control = parse_importer_pgn(b"1. d4 Nf6 2. c4 e6 3. Nc3 (3. Nf3) Bb4 *").unwrap();
+        for null_move in ["--", "Z0"] {
+            let pgn = format!("1. d4 Nf6 2. c4 e6 3. Nc3 (3. Nf3 {null_move} 4. g3) Bb4 *");
+            let game = parse_importer_pgn(pgn.as_bytes()).unwrap();
+            assert_eq!(game.moves, control.moves, "{null_move}");
+        }
+    }
+
+    #[test]
     fn importer_truncates_mainline_at_an_unplayable_move() {
         let truncated = parse_importer_pgn(
             b"1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Qh8 $2 { lost } Nf6 $1 (4... d6) 5. O-O !? 1-0",

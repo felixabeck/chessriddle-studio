@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { describe, beforeEach, expect, test, vi } from "vitest";
 import { recognizeGameReferences } from "../gameReferences";
 import { parseUci } from "chessops";
 import { INITIAL_FEN, makeFen, parseFen } from "chessops/fen";
@@ -594,38 +594,40 @@ test.each([
         legal: "e7e5",
         san: "e5",
     },
-])(
-    "parsePGN skips illegal UCI at $name and continues from the same position",
-    async ({ fen, illegal, legal, san }) => {
-        mocks.lexPgn.mockResolvedValueOnce(tokens(fen, illegal));
-        const rejected = await parsePGN(`1. ${illegal} *`);
-        expect(rejected.root.fen).toBe(fen);
-        expect(rejected.root.children).toEqual([]);
-        expect(rejected.position).toEqual([]);
+])("parsePGN ends the line at illegal UCI: $name", async ({ fen, illegal, legal, san }) => {
+    mocks.lexPgn.mockResolvedValueOnce(tokens(fen, illegal));
+    const rejected = await parsePGN(`1. ${illegal} *`);
+    expect(rejected.root.fen).toBe(fen);
+    expect(rejected.root.children).toEqual([]);
+    expect(rejected.position).toEqual([]);
 
-        mocks.lexPgn.mockResolvedValueOnce([
-            ...tokens(fen, illegal),
-            { type: "San", value: "not-a-move" },
-            { type: "San", value: legal },
-        ] satisfies Token[]);
-        const continued = await parsePGN(`1. ${illegal} not-a-move ${legal} *`);
-        expect(continued.root.children).toHaveLength(1);
-        expect(continued.root.children[0]).toMatchObject({
-            san,
-            move: parseUci(legal),
-            halfMoves: rejected.root.halfMoves + 1,
-            children: [],
-        });
-    },
-);
+    mocks.lexPgn.mockResolvedValueOnce([
+        ...tokens(fen, illegal),
+        { type: "San", value: "not-a-move" },
+        { type: "San", value: legal },
+    ] satisfies Token[]);
+    const ended = await parsePGN(`1. ${illegal} not-a-move ${legal} *`);
+    expect(ended.root.children).toEqual([]);
+
+    mocks.lexPgn.mockResolvedValueOnce(tokens(fen, legal));
+    const accepted = await parsePGN(`1. ${legal} *`);
+    expect(accepted.root.children).toHaveLength(1);
+    expect(accepted.root.children[0]).toMatchObject({
+        san,
+        move: parseUci(legal),
+        halfMoves: rejected.root.halfMoves + 1,
+        children: [],
+    });
+});
 
 test("parsePGN tests UCI legality at the evolving target rather than the initial root", async () => {
     mocks.lexPgn.mockResolvedValueOnce([
         { type: "San", value: "e2e4" },
-        { type: "San", value: "g1f3" },
         { type: "San", value: "e7e5" },
+        { type: "San", value: "e2e4" },
+        { type: "San", value: "g1f3" },
     ] satisfies Token[]);
-    const tree = await parsePGN("1. e2e4 g1f3 e7e5 *");
+    const tree = await parsePGN("1. e2e4 e7e5 2. e2e4 g1f3 *");
     const first = tree.root.children[0];
     expect(first.san).toBe("e4");
     expect(first.children).toHaveLength(1);
@@ -669,11 +671,11 @@ test("parsePGN normalizes FEN headers to match the root", async () => {
 
 test("parsePGN initialFen override governs legality instead of a conflicting FEN header", async () => {
     const blackFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 23";
-    mocks.lexPgn.mockResolvedValueOnce([
-        ...tokens(INITIAL_FEN, "e2e4"),
-        { type: "San", value: "e7e5" },
-    ] satisfies Token[]);
-    const tree = await parsePGN("1. e2e4 e7e5 *", blackFen);
+    mocks.lexPgn.mockResolvedValueOnce(tokens(INITIAL_FEN, "e2e4"));
+    expect((await parsePGN("1. e2e4 *", blackFen)).root.children).toEqual([]);
+
+    mocks.lexPgn.mockResolvedValueOnce(tokens(INITIAL_FEN, "e7e5"));
+    const tree = await parsePGN("1. e7e5 *", blackFen);
     expect(tree.root.fen).toBe(blackFen);
     expect(tree.headers.fen).toBe(blackFen);
     expect(tree.headers.fen).toBe(tree.root.fen);
@@ -786,19 +788,21 @@ test("parsePGN applies legality independently inside SAN/UCI variations", async 
     mocks.lexPgn.mockResolvedValueOnce([
         { type: "San", value: "e4" },
         { type: "ParenOpen" },
-        { type: "San", value: "e2e5" },
         { type: "San", value: "d2d4" },
         { type: "San", value: "d5" },
+        { type: "San", value: "e2e5" },
+        { type: "San", value: "c4" },
         { type: "ParenClose" },
         { type: "San", value: "e7e5" },
     ] satisfies Token[]);
-    const tree = await parsePGN("1. e4 (1. e2e5 d2d4 d5) e7e5 *");
+    const tree = await parsePGN("1. e4 (1. d2d4 d5 2. e2e5 c4) e7e5 *");
     expect(tree.root.children.map((node) => node.san)).toEqual(["e4", "d4"]);
     expect(tree.root.children[0].children.map((node) => node.san)).toEqual(["e5"]);
     expect(tree.root.children[1].children.map((node) => node.san)).toEqual(["d5"]);
     expect(tree.root.children[1].children[0].fen).toBe(
         "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
     );
+    expect(tree.root.children[1].children[0].children).toEqual([]);
 });
 
 test("lossless NAG round trip preserves every code and multiplicity", async () => {
@@ -1349,14 +1353,14 @@ function san(value: string): Token {
     return { type: "San", value };
 }
 
-const SKIPPED_OPENING_VARIATIONS = [
+const LEADING_VARIATIONS = [
     {
         name: "standard White start",
         fen: INITIAL_FEN,
         first: "d4",
         reply: "d5",
         later: "e4",
-        pgn: "1. e2e5 ({Variation lead} 1. d4 $1 {[%clk 0:00:05] Variation body} d5 $2) e4 *",
+        pgn: "({Variation lead} 1. d4 $1 {[%clk 0:00:05] Variation body} d5 $2) e4 *",
         plies: [1, 2, 1],
         fens: [
             "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
@@ -1375,7 +1379,7 @@ const SKIPPED_OPENING_VARIATIONS = [
         first: "d5",
         reply: "d4",
         later: "e5",
-        pgn: "23... e2e5 ({Variation lead} 23... d5 $1 {[%clk 0:00:05] Variation body} 24. d4 $2) e5 *",
+        pgn: "({Variation lead} 23... d5 $1 {[%clk 0:00:05] Variation body} 24. d4 $2) e5 *",
         plies: [46, 47, 46],
         fens: [
             "rnbqkbnr/ppp1pppp/8/3p4/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 24",
@@ -1390,9 +1394,9 @@ const SKIPPED_OPENING_VARIATIONS = [
     },
 ];
 
-async function parseSkippedOpeningVariation(entry: (typeof SKIPPED_OPENING_VARIATIONS)[number]) {
+async function parseLeadingVariation(entry: (typeof LEADING_VARIATIONS)[number]) {
     mocks.lexPgn.mockResolvedValueOnce([
-        ...tokens(entry.fen, "e2e5"),
+        { type: "Header", value: { tag: "FEN", value: entry.fen } },
         { type: "ParenOpen" },
         comment("Variation lead"),
         san(entry.first),
@@ -1431,10 +1435,10 @@ const PARITY_EXPORT = {
     extraMarkups: false,
 };
 
-test.each(SKIPPED_OPENING_VARIATIONS)(
-    "skipped illegal opening keeps variation counters consistent with legal FENs at $name",
+test.each(LEADING_VARIATIONS)(
+    "variation before the first move keeps variation counters consistent with legal FENs at $name",
     async (entry) => {
-        const { root } = await parseSkippedOpeningVariation(entry);
+        const { root } = await parseLeadingVariation(entry);
         expect(root.fen).toBe(entry.fen);
         expect(root.children.map((node) => node.san)).toEqual([entry.first, entry.later]);
         const first = root.children[0];
@@ -1452,10 +1456,10 @@ test.each(SKIPPED_OPENING_VARIATIONS)(
     },
 );
 
-test.each(SKIPPED_OPENING_VARIATIONS)(
-    "skipped illegal opening exports correct variation move numbers and parity at $name",
+test.each(LEADING_VARIATIONS)(
+    "variation before the first move exports correct variation move numbers and parity at $name",
     async (entry) => {
-        const { root } = await parseSkippedOpeningVariation(entry);
+        const { root } = await parseLeadingVariation(entry);
         const prefix = setupPgnPrefix(entry.fen);
         expect(normalizePgnSpacing(getPGN(root, PARITY_EXPORT))).toBe(prefix + entry.notation);
         expect(normalizePgnSpacing(getPGN(root, { ...PARITY_EXPORT, path: [0, 0] }))).toBe(
@@ -1467,10 +1471,10 @@ test.each(SKIPPED_OPENING_VARIATIONS)(
     },
 );
 
-test.each(SKIPPED_OPENING_VARIATIONS)(
-    "skipped illegal opening retains annotation colours at $name",
+test.each(LEADING_VARIATIONS)(
+    "variation before the first move retains annotation colours at $name",
     async (entry) => {
-        const { root } = await parseSkippedOpeningVariation(entry);
+        const { root } = await parseLeadingVariation(entry);
         const stats = getGameStats(root);
         expect(stats[entry.firstColour].annotations["!"]).toBe(1);
         expect(stats[entry.replyColour].annotations["?"]).toBe(1);
@@ -2533,6 +2537,49 @@ test("parsePgnTokens separates move-legality failures from preservation-only los
         { type: "ParenClose" },
     ]);
     expect(unparsedVariation.moveLegalityFailures).toEqual(["Unparsed content"]);
+});
+
+describe("an unplayable move ends its own line", () => {
+    const movetext = (text: string): Token[] =>
+        text.split(" ").map((word): Token => {
+            if (word === "(") return { type: "ParenOpen" };
+            if (word === ")") return { type: "ParenClose" };
+            if (word === "*") return { type: "Outcome", value: word };
+            if (word.startsWith("{")) return { type: "Comment", value: word.slice(1, -1) };
+            if (word.startsWith("$")) return { type: "Nag", value: word };
+            if (word === "???") return { type: "Unparsed", value: word };
+            return { type: "San", value: word };
+        });
+    const parse = (text: string) => parsePgnTokens(movetext(text));
+    const root = (text: string) => parse(text).tree.root;
+
+    test("a null move that opens a variation leaves no variation", () => {
+        const { tree, losses } = parse("d4 Nf6 c4 e6 Nc3 ( -- d5 ) Bb4 *");
+        expect(tree.root).toEqual(root("d4 Nf6 c4 e6 Nc3 Bb4 *"));
+        expect(losses).toEqual(["Unplayable move", "Content after unplayable move"]);
+    });
+
+    test("a variation keeps the moves before the null move and its parent line goes on", () => {
+        expect(root("d4 Nf6 c4 e6 Nc3 ( Nf3 -- g3 ( g4 ) {idea} $1 ) Bb4 *")).toEqual(
+            root("d4 Nf6 c4 e6 Nc3 ( Nf3 ) Bb4 *"),
+        );
+    });
+
+    test("the main line ends before its unplayable move, with everything that follows as loss", () => {
+        const { tree, losses, moveLegalityFailures } = parse(
+            "e4 e5 Nf5 {typo} $1 ( Nf3 Nc6 * ) Nc6 ??? Bb5 *",
+        );
+        expect(tree.root).toEqual(root("e4 e5 *"));
+        expect(losses.filter((loss) => loss === "Content after unplayable move")).toHaveLength(8);
+        expect(moveLegalityFailures).toEqual(["Unplayable move", "Unparsed content"]);
+    });
+
+    test("a playable variation and a line with unread text keep their moves", () => {
+        const [, d5] = root("d4 Nf6 c4 e6 Nc3 ( d5 ) Bb4 *").children[0].children[0].children[0]
+            .children[0].children;
+        expect(d5.san).toBe("d5");
+        expect(root("e4 ??? e5 *")).toEqual(root("e4 e5 *"));
+    });
 });
 
 test("utf8ByteLength counts 1-byte, 2-byte, 3-byte, 4-byte surrogate pairs, and lone surrogates", () => {
