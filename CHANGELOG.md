@@ -4,6 +4,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Application menu
+
+- The menu behind the ChessRiddle logo is shorter. Three kinds of entries moved into "View": "Toggle Fullscreen", "Hide the header" and the entries for board layouts. "Help" holds the Guide, the Assistant, feedback and About. The Coach entry is gone, because the Coach tab is always beside the menu. The menu bar on macOS is unchanged.
+- The menu is as wide as its longest entry, so entries no longer break onto a second line in a normal window.
+
 ### Opening explorer
 
 - In a large local database, the explorer answers positions beyond the first moves faster: it reads only the games that can contain the position instead of every game.
