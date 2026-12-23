@@ -25,6 +25,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    ops::Range,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -51,6 +52,7 @@ use super::{
     plain,
     scoresheet_photo::MAX_OUTPUT_JPEG_BYTES,
     scoresheet_photo_store::photo_id,
+    search_text::FoldedSearchText,
     sqlite_store::{
         add_missing_column, map_store_run, open_or_recreate_store, CoachSqliteStore, OpenOutcome,
         StoreDomainError, StoreFileSpec, StoreOpError,
@@ -243,40 +245,15 @@ pub(crate) struct MaterialHits {
     pub(crate) more: bool,
 }
 
-/// `text` lowercased character by character with Unicode rules, with the final sigma `ς` folded
-/// to `σ` (the one lowercase form that depends on its context): the one case fold of the file
-/// search, for the query and the parts alike.
-pub(crate) fn fold_case(text: &str) -> String {
-    text.chars().flat_map(folded_char).collect()
-}
-
-fn folded_char(ch: char) -> impl Iterator<Item = char> {
-    ch.to_lowercase()
-        .map(|low| if low == 'ς' { 'σ' } else { low })
-}
-
-/// The text around the first match of `query_lower` (folded by [`fold_case`]) in `text`, matched
-/// without regard to case: `context_chars` characters on each side, white space joined, `…`
+/// The text around the first match of `query` in `text`, found by [`FoldedSearchText::find_in`] and
+/// shown in the original spelling: `context_chars` characters on each side, white space joined, `…`
 /// where the text goes on. `None` without a match.
-pub(crate) fn match_snippet(text: &str, query_lower: &str, context_chars: usize) -> Option<String> {
-    if query_lower.is_empty() || !fold_case(text).contains(query_lower) {
-        return None;
-    }
-    // The lowercase text with, for each of its bytes, the byte offset of the original character
-    // it came from (a character's lowercase form may differ in length).
-    let mut lower = String::with_capacity(text.len());
-    let mut origin = Vec::with_capacity(text.len());
-    for (at, ch) in text.char_indices() {
-        for low in folded_char(ch) {
-            let before = lower.len();
-            lower.push(low);
-            origin.extend(std::iter::repeat_n(at, lower.len() - before));
-        }
-    }
-    let found = lower.find(query_lower)?;
-    let start = origin[found];
-    let last = origin[found + query_lower.len() - 1];
-    let end = last + text[last..].chars().next().map_or(0, char::len_utf8);
+pub(crate) fn match_snippet(
+    text: &str,
+    query: &FoldedSearchText,
+    context_chars: usize,
+) -> Option<String> {
+    let Range { start, end } = query.find_in(text)?;
     let before: String = {
         let mut chars: Vec<char> = text[..start].chars().rev().take(context_chars).collect();
         chars.reverse();
@@ -1239,14 +1216,14 @@ impl MaterialFileStore {
         .await
     }
 
-    /// The parts that contain `query_lower` (folded by [`fold_case`]), in one material or in all,
+    /// The parts that contain `query`, in one material or in all,
     /// at most `max_hits`, each with [`match_snippet`]'s text. Only rows of the materials in `live`
     /// are read, so the rows of a deleted material that wait for the sweep never take a hit's place.
     /// The parts are read row by row; the turn's cancellation or the store's shutdown stops the
     /// scan between two rows.
     pub(crate) async fn search(
         &self,
-        query_lower: String,
+        query: FoldedSearchText,
         material_id: Option<String>,
         live: HashSet<String>,
         max_hits: usize,
@@ -1269,7 +1246,7 @@ impl MaterialFileStore {
                     continue;
                 }
                 let text = row.get_ref(3)?.as_str().map_err(rusqlite::Error::from)?;
-                let Some(snippet) = match_snippet(text, &query_lower, context_chars) else {
+                let Some(snippet) = match_snippet(text, &query, context_chars) else {
                     continue;
                 };
                 if found.hits.len() == max_hits {
@@ -2668,41 +2645,43 @@ mod tests {
 
     // --- The Coach's reads (F8) ---
 
+    fn searched(query: &str) -> FoldedSearchText {
+        FoldedSearchText::new(query.to_lowercase())
+    }
+
     #[test]
-    fn a_snippet_maps_a_case_free_match_back_to_the_original_text() {
-        assert_eq!(
-            match_snippet("Der TURM steht", "turm", 4),
-            Some("Der TURM ste…".into())
-        );
-        assert_eq!(match_snippet("turm", "turm", 120), Some("turm".into()));
-        assert_eq!(match_snippet("no match here", "turm", 120), None);
-        // A character whose lowercase form is longer (İ → i̇) keeps the offsets right.
-        let query = "İstanbul".to_lowercase();
-        assert_eq!(
-            match_snippet("Café İSTANBUL\nopen", &query, 3),
-            Some("…fé İSTANBUL op…".into())
-        );
-        // White space joined; the context is counted in characters.
-        assert_eq!(
-            match_snippet("ää\n\n  rook   lift ööö", "rook lift", 2),
-            None,
-            "the query is matched as written, after the caller joined its own white space"
-        );
-        assert_eq!(
-            match_snippet("ää\n\nrook lift ööö", "rook lift", 2),
-            Some("…rook lift ö…".into())
-        );
-        // A final sigma folds like any other sigma, in the query and in the text.
-        assert_eq!(
-            match_snippet("ΟΔΥΣΣΕΥΣ", &fold_case("Οδυσσευς"), 5),
-            Some("ΟΔΥΣΣΕΥΣ".into())
-        );
-        assert_eq!(
-            match_snippet("ο Οδυσσευς", &fold_case("ΟΔΥΣΣΕΥΣ"), 5),
-            Some("ο Οδυσσευς".into())
-        );
-        // No trailing space when only white space follows the match.
-        assert_eq!(match_snippet("turm\n", "turm", 10), Some("turm".into()));
+    fn a_snippet_shows_the_first_match_in_the_original_spelling() {
+        for (text, query, context, snippet) in [
+            ("Der TURM steht", "turm", 4, "Der TURM ste…"),
+            ("turm", "turm", 120, "turm"),
+            // Characters of several bytes keep the offsets right.
+            ("Café İSTANBUL\nopen", "İstanbul", 3, "…fé İSTANBUL op…"),
+            // White space joined; the context is counted in characters.
+            ("ää\n\n  rook   lift ööö", "rook lift", 2, "…rook lift ö…"),
+            // A final sigma folds like any other sigma, in the query and in the text.
+            ("ΟΔΥΣΣΕΥΣ", "Οδυσσευς", 5, "ΟΔΥΣΣΕΥΣ"),
+            ("ο Οδυσσευς", "ΟΔΥΣΣΕΥΣ", 5, "ο Οδυσσευς"),
+            // The same where a sign (`.`) makes the query match as written only.
+            ("ο Οδυσσευς.", "ΟΔΥΣΣΕΥΣ.", 5, "ο Οδυσσευς."),
+            // No trailing space when only white space follows the match.
+            ("turm\n", "turm", 10, "turm"),
+            ("The Grünfeld Defence", "grunfeld", 4, "The Grünfeld Def…"),
+            (
+                "The King's\nIndian Attack",
+                "Kings Indian",
+                4,
+                "The King's Indian Att…",
+            ),
+            ("The King’s pawn", "King's", 5, "The King’s pawn"),
+            ("The King's pawn", "King’s", 5, "The King's pawn"),
+        ] {
+            assert_eq!(
+                match_snippet(text, &searched(query), context).as_deref(),
+                Some(snippet),
+                "{query:?}"
+            );
+        }
+        assert_eq!(match_snippet("no match here", &searched("turm"), 120), None);
     }
 
     #[tokio::test]
@@ -2754,7 +2733,7 @@ mod tests {
         let found = f
             .files
             .search(
-                "text 2".into(),
+                searched("text 2"),
                 None,
                 HashSet::from([id.clone()]),
                 20,
@@ -2770,7 +2749,7 @@ mod tests {
         let found = f
             .files
             .search(
-                "chapter".into(),
+                searched("chapter"),
                 Some(id.clone()),
                 HashSet::from([id.clone()]),
                 2,
@@ -2947,13 +2926,20 @@ mod tests {
         let filled = started.elapsed();
         let live: HashSet<String> = (0..files).map(|file| format!("m{file:03}")).collect();
         let turn = CancellationToken::new();
-        for query in ["not in any part", "unique needle", "rook belongs"] {
+        for (query, hits) in [
+            ("not in any part", 0),
+            ("1.d4 d5", 0),
+            ("unique needle", 1),
+            ("rook belongs", 20),
+            ("laufer", 20),
+        ] {
             let started = std::time::Instant::now();
             let found = f
                 .files
-                .search(query.into(), None, live.clone(), 20, 120, &turn)
+                .search(searched(query), None, live.clone(), 20, 120, &turn)
                 .await
                 .unwrap();
+            assert_eq!(found.hits.len(), hits, "{query:?}");
             println!(
                 "search {query:?}: {:?}, {} hits, more {}",
                 started.elapsed(),

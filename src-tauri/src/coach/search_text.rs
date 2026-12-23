@@ -1,12 +1,16 @@
 //! The text a player or the Coach searches for in stored lower-case text: names of games and the
 //! notebook's `SearchText`. Both sides are folded when the search runs, so no folded copy is stored.
+//! The search in attached files uses the same rule on the original text ([`FoldedSearchText::find_in`]).
+
+use std::ops::Range;
 
 use rusqlite::{functions::FunctionFlags, types::ValueRef, Connection};
 use unicode_normalization::char::is_combining_mark;
 
 use crate::db::same_game::{fold_without_apostrophes, is_apostrophe};
 
-/// A text searched for in stored lower-case text.
+/// A text searched for in stored lower-case text ([`Self::is_in`]) or in a text in its original
+/// spelling ([`Self::find_in`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FoldedSearchText {
     lower: String,
@@ -43,6 +47,56 @@ impl FoldedSearchText {
                     .any(|line| fold_without_apostrophes(line).contains(folded))
             })
     }
+
+    /// Where the text first occurs in `text`, which is in its original spelling. A folded match
+    /// may cross a line break, which in a file's text is often only the layout of a PDF page; a
+    /// text that matches as written only does not.
+    pub(crate) fn find_in(&self, text: &str) -> Option<Range<usize>> {
+        match &self.folded {
+            Some(folded) => first_match(text, |piece| {
+                fold_without_apostrophes(piece).contains(folded)
+            }),
+            None if self.lower.is_empty() => None,
+            None => {
+                let lower = fold_case(&self.lower);
+                first_match(text, |piece| fold_case(piece).contains(&lower))
+            }
+        }
+    }
+}
+
+/// `text` lowercased character by character with Unicode rules, with the final sigma `ς` folded
+/// to `σ` (the one lowercase form that depends on its context).
+fn fold_case(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|low| if low == 'ς' { 'σ' } else { low })
+        .collect()
+}
+
+/// The place of the first match in `text`, where `holds` says whether a piece contains one. Both
+/// folds work character by character, so a longer piece keeps the matches of a shorter one: the
+/// match ends with the shortest prefix that holds one and starts with its shortest suffix. Bisected
+/// on the fold itself, so no table maps folded text back to the original.
+fn first_match(text: &str, holds: impl Fn(&str) -> bool) -> Option<Range<usize>> {
+    if !holds(text) {
+        return None;
+    }
+    let ends: Vec<usize> = text
+        .char_indices()
+        .map(|(at, character)| at + character.len_utf8())
+        .collect();
+    let end = *ends.get(ends.partition_point(|&end| !holds(&text[..end])))?;
+    let starts: Vec<usize> = text[..end].char_indices().map(|(at, _)| at).collect();
+    let after_start = starts.partition_point(|&start| holds(&text[start..end]));
+    let start = *starts.get(after_start.checked_sub(1)?)?;
+    // The accents of the last letter, when they are characters of their own.
+    let marks: usize = text[end..]
+        .chars()
+        .take_while(|&character| is_combining_mark(character))
+        .map(char::len_utf8)
+        .sum();
+    Some(start..end + marks)
 }
 
 /// Adds the SQL function `search_text_matches(stored_lower, search_lower)` to `connection`:
@@ -99,6 +153,45 @@ mod tests {
     fn a_folded_match_stays_within_one_line() {
         assert!(!finds("king indian", "King\nIndian"));
         assert!(finds("king\nindian", "King\nIndian"));
+    }
+
+    #[test]
+    fn a_match_is_found_at_its_place_in_the_original_spelling() {
+        for (search, text, original) in [
+            ("grunfeld", "ää The Grünfeld (D85), Grunfeld", "Grünfeld"),
+            ("GRÜNFELD", "a Gru\u{0308}nfeld", "Gru\u{0308}nfeld"),
+            (
+                "reti",
+                "by Re\u{0301}ti\u{0301}, 1923",
+                "Re\u{0301}ti\u{0301}",
+            ),
+            ("kings indian", "The King’s-Indian: plans", "King’s-Indian"),
+            ("King's", "a King’s pawn", "King’s"),
+            ("King’s Indian", "the King's\nIndian", "King's\nIndian"),
+            ("strasse", "Hauptstraße 1", "straße"),
+            // Signs that folding drops: as written, without regard to case.
+            ("1.e4 e5", "after 1.E4 E5", "1.E4 E5"),
+            // Also with a final sigma in the search text, and after a character whose lower case
+            // is longer (İ → i̇).
+            ("Οδυσσευς.", "İ ΟΔΥΣΣΕΥΣ.", "ΟΔΥΣΣΕΥΣ."),
+            ("İstanbul.", "in İSTANBUL.", "İSTANBUL."),
+        ] {
+            let place = FoldedSearchText::new(search.to_lowercase()).find_in(text);
+            assert_eq!(
+                place.map(|place| &text[place]),
+                Some(original),
+                "{search:?}"
+            );
+        }
+        for (search, text) in [
+            ("muller%", "Müller"),
+            ("1.e4 e5", "1.e4\ne5"),
+            ("turm", ""),
+            ("", "turm"),
+        ] {
+            let search = FoldedSearchText::new(search.to_lowercase());
+            assert_eq!(search.find_in(text), None, "{search:?}");
+        }
     }
 
     #[test]

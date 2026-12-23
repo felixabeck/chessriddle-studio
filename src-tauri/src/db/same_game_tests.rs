@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
+use caseless::Caseless;
 use tokio_util::sync::CancellationToken;
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::same_game::*;
 
@@ -467,6 +469,36 @@ fn sort_name_folds_case_accents_and_punctuation_but_keeps_word_order() {
     );
     assert_eq!(sort_name("Müller, Hans"), "muller hans");
     assert!(sort_name("Østergaard") < sort_name("Pedersen"));
+}
+
+/// Stored sort names were written by the fold in whole-text steps; the one-pass fold must give
+/// the same text, or sorting and searching stored names would break.
+#[test]
+fn the_one_pass_fold_equals_the_fold_in_whole_text_steps() {
+    let in_steps = |name: &str| {
+        let cased: String = name.chars().default_case_fold().collect();
+        let mut transliterated = String::new();
+        for character in cased.chars() {
+            match transliterate(character) {
+                Some(text) => transliterated.push_str(text),
+                None => transliterated.push(character),
+            }
+        }
+        let spaced: String = transliterated
+            .nfkd()
+            .filter(|c| !is_combining_mark(*c))
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect();
+        spaced.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    for character in '\0'..=char::MAX {
+        // Twice in a row, inside a word and at both ends.
+        let text = format!("{character}a{character}{character}b {character}");
+        assert_eq!(sort_name(&text), in_steps(&text), "{character:?}");
+    }
+    // Marks in an order that decomposition of the whole text sorts.
+    let marks = "a\u{0301}\u{0323}b\u{0323}\u{0301} Å\u{0323}";
+    assert_eq!(sort_name(marks), in_steps(marks));
 }
 
 /// The groups comparing every pair gives, as the website does.

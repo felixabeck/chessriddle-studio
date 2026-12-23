@@ -209,7 +209,7 @@ pub(super) fn settled_player_name(raw: &str) -> Option<String> {
 }
 
 /// Latin letters that compatibility decomposition does not reduce to a base letter.
-fn transliterate(character: char) -> Option<&'static str> {
+pub(super) fn transliterate(character: char) -> Option<&'static str> {
     Some(match character {
         'ø' => "o",
         'ł' => "l",
@@ -240,20 +240,43 @@ pub(super) fn normalize_player_name(raw: &str) -> String {
 /// `normalize_player_name`, but the words kept in their order and no digraph folding, so
 /// "Østergaard" sorts with "O" and ", Gabriel" with "G".
 pub(crate) fn sort_name(name: &str) -> String {
-    let folded: String = name.trim().chars().default_case_fold().collect();
-    let mut transliterated = String::with_capacity(folded.len());
-    for character in folded.chars() {
-        match transliterate(character) {
-            Some(text) => transliterated.push_str(text),
-            None => transliterated.push(character),
+    fold_characters(name.chars())
+}
+
+/// The fold of [`sort_name`], one character at a time: what a character becomes never depends on
+/// its neighbours, so the fold of a prefix is a prefix of the fold. One pass, because the file
+/// search folds up to 512 MiB of text per query.
+fn fold_characters(characters: impl Iterator<Item = char>) -> String {
+    let mut folded = String::with_capacity(characters.size_hint().0);
+    let mut gap = false;
+    let mut push = |character: char| {
+        // First: some marks (U+0363) also count as letters.
+        if !character.is_ascii() && is_combining_mark(character) {
+            return;
+        }
+        if !character.is_alphanumeric() {
+            gap = true;
+            return;
+        }
+        if gap && !folded.is_empty() {
+            folded.push(' ');
+        }
+        gap = false;
+        folded.push(character);
+    };
+    for character in characters {
+        if character.is_ascii() {
+            push(character.to_ascii_lowercase());
+            continue;
+        }
+        for lower in std::iter::once(character).default_case_fold() {
+            match transliterate(lower) {
+                Some(text) => text.chars().for_each(&mut push),
+                None => std::iter::once(lower).nfkd().for_each(&mut push),
+            }
         }
     }
-    let spaced: String = transliterated
-        .nfkd()
-        .filter(|c| !is_combining_mark(*c))
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    spaced.split_whitespace().collect::<Vec<_>>().join(" ")
+    folded
 }
 
 /// Apostrophes, and the quotes and accents people type or paste in their place.
@@ -264,7 +287,7 @@ pub(crate) fn is_apostrophe(character: char) -> bool {
 /// The folded text of a query, or of a name as one searches for it: case, accents and
 /// punctuation folded, apostrophes dropped, so `King's` and `Kings` are the same word.
 pub(crate) fn fold_without_apostrophes(text: &str) -> String {
-    sort_name(&text.replace(is_apostrophe, ""))
+    fold_characters(text.chars().filter(|&character| !is_apostrophe(character)))
 }
 
 /// The order-independent key of a normalised name: its distinct words, sorted.

@@ -17,7 +17,7 @@ use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
     material_file::{
-        fold_case, MaterialFileInfo, MaterialFileKind, MaterialFileStore, MaterialStoreError,
+        MaterialFileInfo, MaterialFileKind, MaterialFileStore, MaterialStoreError,
         MAX_MATERIAL_PARTS,
     },
     notebook::{NotebookStore, MAX_ID_CHARS},
@@ -26,6 +26,7 @@ use super::{
     personal_tools::{bound_tool_result, error_result, map_store_error},
     picture_lessons::{pictures_line, PICTURES_MISSING_LINE},
     plain, prompt,
+    search_text::FoldedSearchText,
 };
 
 pub(crate) const MATERIAL_CONTENTS: &str = "material_contents";
@@ -100,9 +101,9 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: SEARCH_MATERIALS,
-            description: "Find the parts of attached files that contain a text, in any case: in \
-                          one material or in all. Returns up to 20 parts with the text around \
-                          the first match.",
+            description: "Find the parts of attached files that contain a text, whatever its \
+                          case, accents or apostrophes: in one material or in all. Returns up \
+                          to 20 parts with the text around the first match.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -485,7 +486,7 @@ impl MaterialTools {
         let found = match self
             .files
             .search(
-                fold_case(&query),
+                FoldedSearchText::new(query.to_lowercase()),
                 only,
                 titles.keys().cloned().collect(),
                 MAX_SEARCH_HITS,
@@ -955,6 +956,15 @@ mod tests {
             activities,
             vec![PersonalActivity::searching_materials(Some("Openings"))]
         );
+
+        let (folded, _) = call(
+            &mut tools,
+            SEARCH_MATERIALS,
+            json!({ "query": "Türm-in", "material": b }),
+        )
+        .await;
+        let folded = folded.unwrap();
+        assert!(folded.contains("a turm in English text"), "{folded}");
 
         let (none, _) = call(&mut tools, SEARCH_MATERIALS, json!({ "query": "zugzwang" })).await;
         assert!(none
