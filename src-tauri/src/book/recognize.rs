@@ -4,9 +4,13 @@
 //! convolutional network whose weights ship inside the binary. The network and the tile reduction
 //! mirror `scripts/diagram-model/train.py` exactly: three 3×3 convolutions (1→16→32→64 channels,
 //! zero padding 1, ReLU, 2×2 max pooling), a 1024→64 dense layer with ReLU and a 64→13 output
-//! layer. Runs only inside the book helper child (`super::helper`), on pixels of an untrusted page.
+//! layer. The training diagrams have white light squares, so a tinted board is stretched to that
+//! before the reduction. Runs only inside the book helper child (`super::helper`), on pixels of an
+//! untrusted page.
 
 use std::sync::OnceLock;
+
+use super::detect::BoardBox;
 
 /// Side of the grey tile one square is reduced to.
 pub(crate) const TILE: usize = 32;
@@ -267,8 +271,11 @@ fn axis_weights(start: f64, length: f64, size: usize) -> Vec<Vec<(usize, f64)>> 
         .collect()
 }
 
-/// The `TILE × TILE` tile of the box `[x0,x1) × [y0,y1)` in pixels, grey values in 0..=1.
-pub(crate) fn tile(image: &Gray<'_>, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<f32> {
+/// The `TILE × TILE` tile of the box `[x0,x1) × [y0,y1)` in pixels, grey values in 0..=1. The grey
+/// value `light` ([`BoardBox::light`]) and everything lighter becomes white: the network was
+/// trained on diagrams whose light squares are white.
+pub(super) fn tile(image: &Gray<'_>, light: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<f32> {
+    let white = 255.0 * light;
     let wy = axis_weights(y0, y1 - y0, image.height);
     let wx = axis_weights(x0, x1 - x0, image.width);
     let mut out = vec![0.0f32; TILE * TILE];
@@ -278,35 +285,39 @@ pub(crate) fn tile(image: &Gray<'_>, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<
             for &(py, wyv) in row_weights {
                 let row = &image.pixels[py * image.width..(py + 1) * image.width];
                 for &(px, wxv) in column_weights {
-                    sum += f64::from(row[px]) * wyv * wxv;
+                    sum += (f64::from(row[px]) / white).min(1.0) * wyv * wxv;
                 }
             }
-            out[ty * TILE + tx] = (sum / 255.0) as f32;
+            out[ty * TILE + tx] = sum as f32;
         }
     }
     out
 }
 
-/// Reads the board whose 8×8 squares fill the box `[x0,x1) × [y0,y1)` of `image`: the class of
-/// every square (0 empty, 1–6 White P N B R Q K, 7–12 Black p n b r q k; a8 first, rank by rank
-/// from the top of the picture) and the lowest winning-class probability.
+/// Reads the board at `board` on `image`: the class of every square (0 empty, 1–6 White P N B R Q
+/// K, 7–12 Black p n b r q k; a8 first, rank by rank from the top of the picture) and the lowest
+/// winning-class probability.
 pub(crate) fn read_board_classes(
     network: &Network,
     image: &Gray<'_>,
-    x0: f64,
-    y0: f64,
-    x1: f64,
-    y1: f64,
+    board: &BoardBox,
 ) -> ([u8; 64], f32) {
-    let cell_w = (x1 - x0) / 8.0;
-    let cell_h = (y1 - y0) / 8.0;
+    let cell_w = (board.x1 - board.x0) / 8.0;
+    let cell_h = (board.y1 - board.y0) / 8.0;
     let mut confidence = 1.0f32;
     let mut classes = [0u8; 64];
     for (index, slot) in classes.iter_mut().enumerate() {
         let (file, rank_from_top) = (index % 8, index / 8);
-        let left = x0 + file as f64 * cell_w;
-        let top = y0 + rank_from_top as f64 * cell_h;
-        let probabilities = network.classify(&tile(image, left, top, left + cell_w, top + cell_h));
+        let left = board.x0 + file as f64 * cell_w;
+        let top = board.y0 + rank_from_top as f64 * cell_h;
+        let probabilities = network.classify(&tile(
+            image,
+            board.light,
+            left,
+            top,
+            left + cell_w,
+            top + cell_h,
+        ));
         let (class, best) = probabilities.iter().copied().enumerate().fold(
             (0usize, f32::NEG_INFINITY),
             |best, (i, p)| if p > best.1 { (i, p) } else { best },

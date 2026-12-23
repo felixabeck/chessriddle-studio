@@ -346,8 +346,7 @@ fn gray_view(gray: &GrayImage) -> Gray<'_> {
 }
 
 fn write_diagram(out: &mut Vec<u8>, image: &Gray<'_>, network: &Network, board: &BoardBox) {
-    let (classes, confidence) =
-        read_board_classes(network, image, board.x0, board.y0, board.x1, board.y1);
+    let (classes, confidence) = read_board_classes(network, image, board);
     let area = [
         page_units(board.x0, image.width as f64),
         page_units(board.y0, image.height as f64),

@@ -10,7 +10,7 @@ use super::{
     detect::{find_board_in, find_boards, BoardBox, Integral, MAX_DIAGRAMS_PER_PAGE},
     helper::{self, Request},
     open_book, placement_of, read_book_info, read_contents,
-    recognize::{read_board_classes, BadWeights, Gray, Network},
+    recognize::{read_board_classes, tile, BadWeights, Gray, Network, TILE},
     recognize_region, render_page, render_sharp_page, search_book, BookHelpers, PageBox,
     MAX_BOOK_PAGES,
 };
@@ -269,6 +269,11 @@ fn region_and_info_answers_are_checked() {
 // Generated pages
 // ---------------------------------------------------------------------------------------------
 
+/// Tones of the generated pages: a grey dark square, a piece and a word.
+const DARK_SQUARE: u8 = 175;
+const PIECE: u8 = 20;
+const WORD: u8 = 30;
+
 /// Draws a diagram: grey or hatched dark squares, a frame, and round "pieces" on some squares.
 fn draw_board(page: &mut GrayImage, left: u32, top: u32, square: u32, hatched: bool, framed: bool) {
     for rank in 0..8 {
@@ -285,7 +290,7 @@ fn draw_board(page: &mut GrayImage, left: u32, top: u32, square: u32, hatched: b
                             255
                         }
                     } else {
-                        175
+                        DARK_SQUARE
                     };
                     page.put_pixel(
                         left + file * square + x,
@@ -304,7 +309,7 @@ fn draw_board(page: &mut GrayImage, left: u32, top: u32, square: u32, hatched: b
                     for x in cx - radius..cx + radius {
                         let (dx, dy) = (x as i64 - cx as i64, y as i64 - cy as i64);
                         if dx * dx + dy * dy <= (radius * radius) as i64 {
-                            page.put_pixel(x, y, Luma([20]));
+                            page.put_pixel(x, y, Luma([PIECE]));
                         }
                     }
                 }
@@ -333,7 +338,7 @@ fn draw_text(page: &mut GrayImage, top: u32, lines: u32) {
             let word = 20 + (x * 7 + line * 13) % 50;
             for y in y0..y0 + 11 {
                 for dx in 0..word.min(page.width() - 60 - x) {
-                    page.put_pixel(x + dx, y, Luma([30]));
+                    page.put_pixel(x + dx, y, Luma([WORD]));
                 }
             }
             x += word + 9;
@@ -344,6 +349,36 @@ fn draw_text(page: &mut GrayImage, top: u32, lines: u32) {
 fn blank_page() -> GrayImage {
     GrayImage::from_pixel(1448, 2048, Luma([255]))
 }
+
+/// The page with its white turned to the grey `tone` wherever `tinted` holds; ink darkens with it,
+/// as on tinted paper.
+fn with_tint(page: &GrayImage, tone: u8, tinted: impl Fn(u32, u32) -> bool) -> GrayImage {
+    GrayImage::from_fn(page.width(), page.height(), |x, y| {
+        let value = page.get_pixel(x, y).0[0];
+        if !tinted(x, y) {
+            return Luma([value]);
+        }
+        Luma([(u32::from(value) * u32::from(tone) / 255) as u8])
+    })
+}
+
+fn on_paper(page: &GrayImage, paper: u8) -> GrayImage {
+    with_tint(page, paper, |_, _| true)
+}
+
+/// The page with the light squares of the board of `draw_board` at `(left, top)` printed in colour
+/// (`#f0d9b5` is the grey 219).
+fn with_coloured_squares(page: &GrayImage, left: u32, top: u32, square: u32) -> GrayImage {
+    with_tint(page, 219, |x, y| {
+        let inside = |at: u32, start: u32| (start..start + 8 * square).contains(&at);
+        inside(x, left)
+            && inside(y, top)
+            && ((x - left) / square + (y - top) / square).is_multiple_of(2)
+    })
+}
+
+/// Grey values of paper from white to a strong cream.
+const PAPERS: [u8; 4] = [255, 240, 226, 210];
 
 fn view(page: &GrayImage) -> Gray<'_> {
     Gray {
@@ -369,18 +404,149 @@ fn detection_finds_framed_unframed_grey_and_hatched_boards_among_text() {
     draw_text(&mut page, 800, 6);
     draw_board(&mut page, 760, 960, 60, true, false);
     draw_text(&mut page, 1500, 10);
+    let coloured = with_coloured_squares(&with_coloured_squares(&page, 200, 320, 55), 760, 960, 60);
+    let pages = PAPERS
+        .map(|paper| (paper, on_paper(&page, paper)))
+        .into_iter()
+        .chain([(219, coloured)]);
+    for (light, page) in pages {
+        let boards = find_boards(&view(&page));
+        assert_eq!(boards.len(), 2, "{light}: {boards:?}");
+        assert!(
+            close_to(&boards[0], 200.0, 320.0, 440.0),
+            "{light}: {:?}",
+            boards[0]
+        );
+        assert!(
+            close_to(&boards[1], 760.0, 960.0, 480.0),
+            "{light}: {:?}",
+            boards[1]
+        );
+        for board in &boards {
+            let expected = f64::from(light) / 255.0;
+            assert!((board.light - expected).abs() < 0.01, "{light}: {board:?}");
+        }
+    }
+}
+
+/// A scan of a cream sheet that leaves more white margin than sheet: both boards are found, the
+/// small one too, though the sheet as a whole is one shaded area.
+#[test]
+fn boards_on_a_tinted_sheet_inside_a_white_margin_are_found() {
+    let mut page = blank_page();
+    draw_board(&mut page, 400, 400, 55, false, true);
+    draw_board(&mut page, 500, 1000, 30, true, false);
+    let page = with_tint(&page, 215, |x, y| {
+        (200..1200).contains(&x) && (200..1614).contains(&y)
+    });
     let boards = find_boards(&view(&page));
     assert_eq!(boards.len(), 2, "{boards:?}");
-    assert!(close_to(&boards[0], 200.0, 320.0, 440.0), "{:?}", boards[0]);
-    assert!(close_to(&boards[1], 760.0, 960.0, 480.0), "{:?}", boards[1]);
+    assert!(close_to(&boards[0], 400.0, 400.0, 440.0), "{:?}", boards[0]);
+    assert!(
+        close_to(&boards[1], 500.0, 1000.0, 240.0),
+        "{:?}",
+        boards[1]
+    );
+}
+
+/// A large dark picture on a white page is not the page's paper.
+#[test]
+fn a_board_below_a_large_dark_panel_is_found() {
+    let mut page = blank_page();
+    draw_board(&mut page, 400, 1200, 55, false, false);
+    let page = with_tint(&page, 120, |x, y| {
+        (100..1348).contains(&x) && (100..900).contains(&y)
+    });
+    let boards = find_boards(&view(&page));
+    assert_eq!(boards.len(), 1, "{boards:?}");
+    assert!(
+        close_to(&boards[0], 400.0, 1200.0, 440.0),
+        "{:?}",
+        boards[0]
+    );
+}
+
+/// Off-white paper with scan noise: many of its pixels are darker than paper on a white page.
+#[test]
+fn a_board_on_noisy_off_white_paper_is_found() {
+    let mut page = blank_page();
+    draw_board(&mut page, 400, 400, 55, false, true);
+    let mut page = on_paper(&page, 240);
+    for (index, pixel) in page.pixels_mut().enumerate() {
+        let noise = (index * 7919 % 101 % 17) as i16 - 8;
+        pixel.0[0] = (i16::from(pixel.0[0]) + noise).clamp(0, 255) as u8;
+    }
+    let boards = find_boards(&view(&page));
+    assert_eq!(boards.len(), 1, "{boards:?}");
+    assert!(close_to(&boards[0], 400.0, 400.0, 440.0), "{:?}", boards[0]);
+}
+
+/// Pale dark squares count by their share of the light level, on white and on tinted paper: the
+/// grey 234 is 0.08 darker than white and, printed on paper of 200, only 0.067 darker than it.
+#[test]
+fn a_pale_board_is_found_on_tinted_paper_as_on_white() {
+    let mut page = blank_page();
+    draw_board(&mut page, 300, 400, 50, false, false);
+    for pixel in page.pixels_mut().filter(|pixel| pixel.0[0] == DARK_SQUARE) {
+        pixel.0[0] = 234;
+    }
+    // Without its pieces only the pale squares carry the contrast.
+    for pixel in page.pixels_mut().filter(|pixel| pixel.0[0] == PIECE) {
+        pixel.0[0] = 255;
+    }
+    for paper in [255, 200] {
+        let found = find_board_in(&view(&on_paper(&page, paper)), 260.0, 360.0, 760.0, 860.0);
+        assert!(
+            found.is_some_and(|board| close_to(&board, 300.0, 400.0, 400.0)),
+            "{paper}: {found:?}"
+        );
+    }
+}
+
+/// Bars of grey text are plain enough to look like a tint; the lighter cells beside them are not
+/// blank squares of that tint.
+#[test]
+fn a_box_of_grey_text_has_no_board() {
+    let mut page = blank_page();
+    draw_text(&mut page, 80, 8);
+    for ink in [140, 160, 180, 200] {
+        let mut page = page.clone();
+        for pixel in page.pixels_mut().filter(|pixel| pixel.0[0] == WORD) {
+            pixel.0[0] = ink;
+        }
+        assert_eq!(
+            find_board_in(&view(&page), 60.0, 80.0, 700.0, 260.0),
+            None,
+            "text of grey {ink}"
+        );
+    }
+}
+
+/// A grid whose only plain light squares are solid black has no light level: it is not a board.
+#[test]
+fn solid_black_squares_are_no_light_level() {
+    let page = GrayImage::from_fn(400, 400, |x, y| {
+        let (file, rank) = (x / 50, y / 50);
+        let solid = (file + rank) % 2 == 1 || rank < 2 || (rank == 2 && file < 3);
+        Luma([if solid || y % 2 == 0 { 0 } else { 255 }])
+    });
+    assert_eq!(find_board_in(&view(&page), 0.0, 0.0, 400.0, 400.0), None);
 }
 
 #[test]
 fn a_page_of_text_has_no_diagrams() {
     let mut page = blank_page();
     draw_text(&mut page, 80, 80);
-    assert!(find_boards(&view(&page)).is_empty());
-    assert!(find_boards(&view(&blank_page())).is_empty());
+    for paper in PAPERS {
+        assert!(
+            find_boards(&view(&on_paper(&page, paper))).is_empty(),
+            "text on {paper}"
+        );
+        assert!(
+            find_boards(&view(&on_paper(&blank_page(), paper))).is_empty(),
+            "blank {paper}"
+        );
+    }
 }
 
 #[test]
@@ -388,13 +554,29 @@ fn a_box_around_a_board_finds_it_and_a_box_of_text_or_paper_finds_nothing() {
     let mut page = blank_page();
     draw_text(&mut page, 80, 8);
     draw_board(&mut page, 300, 400, 50, false, false);
-    let found = find_board_in(&view(&page), 260.0, 360.0, 760.0, 860.0).expect("board in box");
-    assert!(close_to(&found, 300.0, 400.0, 400.0), "{found:?}");
-    assert_eq!(find_board_in(&view(&page), 60.0, 80.0, 700.0, 260.0), None);
-    assert_eq!(
-        find_board_in(&view(&page), 900.0, 1200.0, 1400.0, 1700.0),
-        None
-    );
+    let coloured = with_coloured_squares(&page, 300, 400, 50);
+    let pages = PAPERS
+        .map(|paper| (format!("paper {paper}"), on_paper(&page, paper)))
+        .into_iter()
+        .chain([("coloured board on white".to_owned(), coloured)]);
+    for (name, page) in pages {
+        let page = view(&page);
+        for (x0, y0, x1, y1) in [(260.0, 360.0, 760.0, 860.0), (300.0, 400.0, 700.0, 800.0)] {
+            let found = find_board_in(&page, x0, y0, x1, y1)
+                .unwrap_or_else(|| panic!("{name}: no board in the box from {x0}"));
+            assert!(close_to(&found, 300.0, 400.0, 400.0), "{name}: {found:?}");
+        }
+        assert_eq!(
+            find_board_in(&page, 60.0, 80.0, 700.0, 260.0),
+            None,
+            "{name}: text"
+        );
+        assert_eq!(
+            find_board_in(&page, 900.0, 1200.0, 1400.0, 1700.0),
+            None,
+            "{name}: paper"
+        );
+    }
 }
 
 #[test]
@@ -465,13 +647,36 @@ fn the_shipped_weights_parse_and_damaged_weights_are_refused() {
     assert_eq!(Network::parse(&not_finite).err(), Some(BadWeights));
 }
 
+/// The recogniser sees a tinted board as the white one it was trained on.
+#[test]
+fn a_tile_is_stretched_to_the_boards_light_level() {
+    let pixels = [51, 102, 204, 255].map(|value| [value; TILE]).concat();
+    let image = Gray {
+        width: TILE,
+        height: 4,
+        pixels: &pixels,
+    };
+    let read = tile(&image, 0.8, 0.0, 0.0, TILE as f64, 4.0);
+    for (row, want) in [(0, 0.25f32), (8, 0.5), (16, 1.0), (24, 1.0)] {
+        for value in &read[row * TILE..(row + 8) * TILE] {
+            assert!((value - want).abs() < 1e-6, "row {row}: {value}");
+        }
+    }
+}
+
 #[test]
 fn reading_a_board_answers_64_classes_and_a_confidence() {
     let mut page = blank_page();
     draw_board(&mut page, 300, 400, 50, false, false);
     let network = Network::shipped().unwrap();
-    let (classes, confidence) =
-        read_board_classes(network, &view(&page), 300.0, 400.0, 700.0, 800.0);
+    let board = BoardBox {
+        x0: 300.0,
+        y0: 400.0,
+        x1: 700.0,
+        y1: 800.0,
+        light: 1.0,
+    };
+    let (classes, confidence) = read_board_classes(network, &view(&page), &board);
     assert!(classes.iter().all(|class| *class <= 12));
     assert!(confidence.is_finite() && (0.0..=1.0).contains(&confidence));
 }
@@ -493,35 +698,68 @@ fn squares_of(placement: &str) -> Vec<char> {
 /// shipped network. The bar is 99 % of the squares and 90 % of the diagrams without an error.
 #[test]
 fn unseen_printed_diagrams_are_found_and_read() {
-    let expected: Vec<(&str, &str)> = include_str!("fixtures/expected.txt")
-        .lines()
-        .map(|line| line.split_once(' ').expect("set and placement"))
-        .collect();
+    assert_sheets_are_read(&unseen_sheets(), 90);
+}
+
+#[test]
+fn unseen_diagrams_on_tinted_paper_are_found_and_read() {
+    assert_sheets_are_read(&unseen_sheets().map(|sheet| on_paper(&sheet, 210)), 90);
+}
+
+/// The boards alone printed in colour on white paper, light and dark squares in a tone of their own.
+/// Their grid can land a pixel beside the one found on white, because the whole board is shaded and
+/// not only its dark squares, and a pixel can cost one square: hence the lower bar for diagrams
+/// without an error.
+#[test]
+fn unseen_diagrams_printed_in_colour_are_found_and_read() {
+    let pages = unseen_sheets().map(|sheet| {
+        let boards = find_boards(&view(&sheet));
+        boards.iter().fold(sheet, |page, board| {
+            let is_square = |x: u32, y: u32, dark: bool| {
+                let on_board = |at: u32, start: f64, end: f64| {
+                    ((f64::from(at) + 0.5 - start) / (end - start) * 8.0).floor()
+                };
+                let file = on_board(x, board.x0, board.x1);
+                let rank = on_board(y, board.y0, board.y1);
+                (0.0..8.0).contains(&file)
+                    && (0.0..8.0).contains(&rank)
+                    && ((file + rank) % 2.0 == 1.0) == dark
+            };
+            let page = with_tint(&page, 219, |x, y| is_square(x, y, false));
+            with_tint(&page, 195, |x, y| is_square(x, y, true))
+        })
+    });
+    assert_sheets_are_read(&pages, 80);
+}
+
+fn unseen_sheets() -> [GrayImage; 3] {
     let sheets: [&[u8]; 3] = [
         include_bytes!("fixtures/sheet-1.png"),
         include_bytes!("fixtures/sheet-2.png"),
         include_bytes!("fixtures/sheet-3.png"),
     ];
+    sheets.map(|sheet| image::load_from_memory(sheet).unwrap().to_luma8())
+}
+
+/// Every diagram of the sheets is found once, 99 % of the squares are read right, and at least
+/// `whole_percent` of the diagrams have no error.
+fn assert_sheets_are_read(pages: &[GrayImage; 3], whole_percent: usize) {
+    let expected: Vec<(&str, &str)> = include_str!("fixtures/expected.txt")
+        .lines()
+        .map(|line| line.split_once(' ').expect("set and placement"))
+        .collect();
     let network = Network::shipped().unwrap();
     let mut read = Vec::new();
-    for sheet in sheets {
-        let page = image::load_from_memory(sheet).unwrap().to_luma8();
+    for page in pages {
         let row_height = f64::from(page.height()) / 3.0;
-        let mut boards = find_boards(&view(&page));
+        let mut boards = find_boards(&view(page));
         // Reading order: the sheet's three rows top to bottom, each left to right.
         boards.sort_by(|a, b| {
             let row = |board: &BoardBox| (((board.y0 + board.y1) / 2.0) / row_height).floor();
             row(a).total_cmp(&row(b)).then(a.x0.total_cmp(&b.x0))
         });
         for board in boards {
-            let (classes, _) = read_board_classes(
-                network,
-                &view(&page),
-                board.x0,
-                board.y0,
-                board.x1,
-                board.y1,
-            );
+            let (classes, _) = read_board_classes(network, &view(page), &board);
             read.push(placement_of(&classes));
         }
     }
@@ -553,7 +791,7 @@ fn unseen_printed_diagrams_are_found_and_read() {
         total * 64
     );
     assert!(
-        right_diagrams * 10 >= total * 9,
+        right_diagrams * 100 >= total * whole_percent,
         "{right_diagrams} of {total} diagrams; {misread:#?}"
     );
 }
@@ -612,12 +850,39 @@ fn page_with_a_board_pdf() -> Vec<u8> {
     let mut page = blank_page();
     draw_text(&mut page, 80, 8);
     draw_board(&mut page, 300, 500, 60, true, true);
+    scanned_pdf(&page)
+}
+
+/// A book of one page that is a picture of `page`, as a scan is.
+fn scanned_pdf(page: &GrayImage) -> Vec<u8> {
     let rgb = RgbImage::from_fn(page.width(), page.height(), |x, y| {
         let value = page.get_pixel(x, y).0[0];
         image::Rgb([value, value, value])
     });
     let jpeg = encode_rgb_jpeg_bounded(&rgb, 8 * 1024 * 1024).unwrap();
     image_page_pdf(&jpeg, (page.width(), page.height()), (595.0, 842.0))
+}
+
+/// The e2e book page scanned on cream paper: the page and a box drawn around its diagram both read
+/// the position exactly, and the picture shown keeps the paper's tone.
+#[test]
+fn a_scan_on_tinted_paper_reads_its_diagram_exactly() {
+    let pdf = include_bytes!("fixtures/book-page.pdf").to_vec();
+    let white = helper::parse_page(&helper::answer(&Request::Page(1), pdf).unwrap()).unwrap();
+    let page = image::load_from_memory(&white.jpeg).unwrap().to_luma8();
+    let scan = scanned_pdf(&on_paper(&page, 215));
+
+    let read =
+        helper::parse_page(&helper::answer(&Request::Page(1), scan.clone()).unwrap()).unwrap();
+    assert_eq!(read.diagrams.len(), 1, "{:?}", read.diagrams);
+    assert_eq!(read.diagrams[0].placement, white.diagrams[0].placement);
+    let shown = image::load_from_memory(&read.jpeg).unwrap().to_luma8();
+    assert!(shown.get_pixel(5, 5).0[0].abs_diff(215) <= 3);
+
+    let area = read.diagrams[0].area;
+    let region = helper::answer(&Request::Region(1, area), scan).unwrap();
+    let region = helper::parse_region(&region).unwrap().expect("a board");
+    assert_eq!(region.placement, white.diagrams[0].placement);
 }
 
 #[test]

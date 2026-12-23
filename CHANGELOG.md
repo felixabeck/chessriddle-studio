@@ -16,6 +16,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - A game report with "novelty" marking finds the first new move faster in a large reference database.
 - The first use of a pattern filter in the Games tab no longer makes the explorer prepare the search index again. Before, every search in that database prepared it anew until the filter's values were stored, which could take a minute each time or end in an error.
 
+### Books
+
+- Studio now finds the diagrams in books scanned on cream or grey paper and diagrams printed in colour. Before, no diagram of such a book had an outline, and "Select diagram" answered that there was none.
+
 ### Library
 
 - If a folder is on a network drive that stops responding, only that folder waits now. Before, one request to it also blocked local databases, engines and PGN files until the drive came back. After about 10 seconds Studio reports an error for the folder, and it works again as soon as the drive responds.
