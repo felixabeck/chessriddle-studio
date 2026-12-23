@@ -38005,3 +38005,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) a jump or the first placing names its page, and that page stays current until the player scrolls away; at the end of the list the last page is current. "The page that covers most of the view" would break the jump to a search match. (2) abort outside the visible range plus a margin, as `keepSharpBookPages` does. (3) keep the last scroll position in a ref, as the list does, and set it wherever the view scrolls itself.
 * **Proof:** unit test over `src/utils/bookLayout.ts`: for several page shapes, zooms and heights, the page after a jump to n is n, the last included. Panel test with page ratio 1.41: opening at page 3 stores no page 4, and the last visible page loads. Playwright: zoom 4, scroll to the end, "Zoom out", the corner is still in view. Controls: "a restored page is shown and kept, also one past the end of a shorter book"; the wheel zoom at the same place.
 * **Prior art:** d-20261218-25 keeps the page per tab and decides only the zoom around the pointer.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### A book that was away for a moment stays "moved, renamed or changed" after it is back
+
+* **ID:** f-20261223-31 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/state/bookPages.ts:112-132`, `:252-265`; `src/components/panels/book/BookPanel.tsx:92`, `:113-116`; `src/components/panels/book/useVisibleBookPages.ts:52`, `:76-85`
+* **Defect:** a page that failed because the file was away stays in the tab's page cache. When the file is back, that entry brings the message up again, although the file can be read.
+* **Failure scenario:** read a book, move its file away, turn pages until the message appears, move the file back, switch the panel and return: the same message. Or the next page is loaded ahead while the file is away and is reported only when the player turns to it later. Rare to occasional; "Open again" with the file dialog solves it.
+* **Fix direction:** call `disposeBookPages(tab.value)` beside `forgetBookInfo` when the book is reported as unavailable, and do not keep a missing or replaced failure of a page that is not in view.
+* **Proof:** as in "a book that went away is not shown from memory when the panel comes back", but with the file readable again after the return: pages expected. Second case: page 2 fails while page 1 is in view, the file comes back, the player turns to page 2. Controls: that test, and "a page that fails retries only on Try again".
