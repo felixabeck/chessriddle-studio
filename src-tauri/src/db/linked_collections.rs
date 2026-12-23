@@ -330,6 +330,13 @@ pub(crate) fn relative_locator(
     })?
 }
 
+/// Whether the workspace's folder is still the one its handle was issued for.
+fn workspace_resolves(authority: &SharedPathAuthority, workspace: &FileWorkspaceHandle) -> bool {
+    authority
+        .with_mut(|authority| authority.workspace_root(workspace, PathOperation::ReadPgn))
+        .is_ok_and(|root| root.is_ok())
+}
+
 pub(crate) fn serialize_locator<S: serde::Serializer>(
     parts: &[OsString],
     serializer: S,
@@ -474,16 +481,45 @@ impl Registry {
         }
     }
 
+    /// The other workspaces whose folder is gone and whose files `listed` continues. Only a listing
+    /// that retired a file's entry hands its storage key on, and only to the file now at the same
+    /// place, so a copy of a Library folder opened beside the original carries none of its keys.
+    /// A workspace that still resolves keeps its records.
+    fn replaced_workspaces(
+        &self,
+        authority: &SharedPathAuthority,
+        workspace: &FileWorkspaceHandle,
+        listed: &[ListedSource],
+    ) -> HashSet<FileWorkspaceHandle> {
+        let keys = listed
+            .iter()
+            .filter_map(|source| source.key.as_deref())
+            .collect::<HashSet<_>>();
+        self.records
+            .iter()
+            .filter(|record| {
+                record.workspace != *workspace
+                    && record.storage_key().is_some_and(|key| keys.contains(key))
+            })
+            .map(|record| record.workspace.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .filter(|other| !workspace_resolves(authority, other))
+            .collect()
+    }
+
     /// Which existing record each listed file continues, decided over the whole listing before
     /// any record moves, so the outcome does not depend on listing order. In turn: the record
-    /// bound to the file's handle; the record of a source renamed outside Studio, whose storage
-    /// key the file inherited (f-20261204-03); the live record at the file's name. A rename is
-    /// kept only where no record that stays put holds the new name, so two live records never
-    /// share a locator, which `load` refuses. `None` leaves the file to a new record.
+    /// bound to the file's handle; the only record whose storage key the file inherited, either of
+    /// this workspace (a source renamed outside Studio, f-20261204-03) or of one of the `replaced`
+    /// ones (f-20261222-75); the live record at the file's name. A record follows a key only where
+    /// no record that stays put holds the file's name, so two live records never share a locator,
+    /// which `load` refuses. `None` leaves the file to a new record.
     fn plan_listed_records(
         &self,
         workspace: &FileWorkspaceHandle,
         listed: &[ListedSource],
+        replaced: &HashSet<FileWorkspaceHandle>,
     ) -> Vec<Option<Uuid>> {
         let live = |record: &&Record| record.workspace == *workspace && !record.is_trashed();
         let mut planned = vec![None; listed.len()];
@@ -504,7 +540,7 @@ impl Registry {
                 .filter(|source| source.key.as_deref() == Some(key))
                 .count()
         };
-        let mut renames = vec![];
+        let mut followed = vec![];
         for (index, source) in listed.iter().enumerate() {
             if planned[index].is_some() {
                 continue;
@@ -515,33 +551,37 @@ impl Registry {
             let candidates = self
                 .records
                 .iter()
-                .filter(live)
+                .filter(|record| {
+                    live(record)
+                        || replaced.contains(&record.workspace)
+                            && !self.pending_destination(record.id)
+                })
                 .filter(|record| {
                     !by_handle.contains_key(&record.id) && record.storage_key() == Some(key)
                 })
                 .collect::<Vec<_>>();
             if let [only] = candidates.as_slice() {
-                renames.push((index, only.id));
+                followed.push((index, only.id));
             }
         }
         loop {
-            let moving = renames.iter().map(|(_, id)| *id).collect::<BTreeSet<_>>();
+            let moving = followed.iter().map(|(_, id)| *id).collect::<BTreeSet<_>>();
             let stays_at = |record: &Record| match by_handle.get(&record.id) {
                 Some(index) => listed[*index].locator.clone(),
                 None => record.locator.clone(),
             };
-            let before = renames.len();
-            renames.retain(|(index, _)| {
+            let before = followed.len();
+            followed.retain(|(index, _)| {
                 !self.records.iter().filter(live).any(|record| {
                     !moving.contains(&record.id) && *stays_at(record) == listed[*index].locator
                 })
             });
-            if renames.len() == before {
+            if followed.len() == before {
                 break;
             }
         }
         let mut taken = by_handle.keys().copied().collect::<BTreeSet<_>>();
-        for (index, id) in renames {
+        for (index, id) in followed {
             planned[index] = Some(id);
             taken.insert(id);
         }
@@ -778,7 +818,13 @@ impl CollectionService {
         let mut handles = HashSet::new();
         let mut locators = HashSet::new();
         for record in &registry.records {
-            if record.workspace != *workspace || record.account.is_none() || record.is_trashed() {
+            if record.account.is_none() {
+                continue;
+            }
+            let own = record.workspace == *workspace;
+            if own && record.is_trashed()
+                || !own && workspace_resolves(authority, &record.workspace)
+            {
                 continue;
             }
             if let Ok(live_locator) = relative_locator(authority, workspace, &record.file) {
@@ -790,19 +836,22 @@ impl CollectionService {
                     locators.insert(live_locator);
                 }
             } else {
-                handles.insert(record.file.clone());
-                if !record.locator.is_empty() {
-                    locators.insert(record.locator.clone());
+                if own {
+                    handles.insert(record.file.clone());
+                    if !record.locator.is_empty() {
+                        locators.insert(record.locator.clone());
+                    }
                 }
-                // Renamed outside Studio and not listed by the collections yet: the file now
-                // carrying the record's key is the account file (f-20261204-03).
-                let renamed = record.storage_key().and_then(|key| {
+                // Renamed outside Studio, or its folder was replaced, and not listed by the
+                // collections yet: the file now carrying the record's key is the account file
+                // (f-20261204-03, f-20261222-75).
+                let successor = record.storage_key().and_then(|key| {
                     authority
                         .with_mut(|authority| authority.live_handle_for_practice_storage_key(key))
                         .ok()?
                         .ok()?
                 });
-                if let Some(file) = renamed.map(FileWorkspaceHandle::new) {
+                if let Some(file) = successor.map(FileWorkspaceHandle::new) {
                     if let Ok(locator) = relative_locator(authority, workspace, &file) {
                         if !crate::file_workspace::is_trash_locator(&locator) && !locator.is_empty()
                         {
@@ -2274,6 +2323,8 @@ impl CollectionService {
     /// Reconcile current workspace metadata through the verified walk under the publication owner.
     /// Locator equality permits replacement. App-renamed handles retain their collection UUID, and
     /// so do files renamed outside Studio, through the storage key their fresh handle inherits.
+    /// The same key brings the collections of a replaced folder into the workspace that now
+    /// stands for it.
     pub(crate) fn reconcile(
         &self,
         authority: &SharedPathAuthority,
@@ -2371,7 +2422,8 @@ impl CollectionService {
                 locator,
             });
         }
-        let planned = registry.plan_listed_records(workspace, &listed);
+        let replaced = registry.replaced_workspaces(authority, workspace, &listed);
+        let planned = registry.plan_listed_records(workspace, &listed, &replaced);
         let mut bound = BTreeSet::new();
         for (index, entry) in entries.into_iter().enumerate() {
             cancellation_check(cancellation)?;
@@ -2477,12 +2529,31 @@ impl CollectionService {
                     Some(registry.records[position].id);
             }
             let record = &mut registry.records[position];
+            let moved = (record.workspace != *workspace).then(|| record.clone());
+            record.workspace = workspace.clone();
             record.locator = locator;
             record.trash_locator.clear();
             record.bind_source(authority, entry.handle);
-            bound.insert(record.id);
             record.purpose = metadata.file_type;
             record.identity = Self::snapshot(record, authority)?.identity.pair();
+            if let Some(prior) = moved {
+                match self.settle_replaced_source(authority, record, &prior, cancellation) {
+                    Ok(()) => {}
+                    Err(Error::Cancellation) => return Err(Error::Cancellation),
+                    // The record stays where it was and gets no second one beside it, so the next
+                    // listing tries again.
+                    Err(error) => {
+                        log::warn!(
+                            "collection {} could not follow its replaced folder yet: {}",
+                            prior.id,
+                            error.diagnostic()
+                        );
+                        *record = prior;
+                        continue;
+                    }
+                }
+            }
+            bound.insert(record.id);
             if is_collection && !registry.inactive_migration_index(registry.records[position].id) {
                 self.ensure_cache(authority, &mut registry.records[position])?;
             }
@@ -2497,6 +2568,74 @@ impl CollectionService {
             self.save(&mut guard, registry)?;
         }
         Ok(())
+    }
+
+    /// `record`, which was `prior`, has just followed its file into the folder that replaced its
+    /// old one. The same content keeps what earlier downloads recorded. Other content, such as an
+    /// older backup, may lack games they delivered, which is no deletion by the user: the account
+    /// is then downloaded from the start again, and `delivered::begin_merge` drops the games of
+    /// the old binding.
+    fn settle_replaced_source(
+        &self,
+        authority: &SharedPathAuthority,
+        record: &mut Record,
+        prior: &Record,
+        cancellation: &CancellationToken,
+    ) -> Result<(), Error> {
+        let digest = digest_file(&mut Self::snapshot(record, authority)?.file, cancellation)?;
+        let published = record
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.published(&digest));
+        if !published {
+            if let Some(pending) = &mut record.pending {
+                pending.clear_preparation();
+            }
+        }
+        if record.account.is_none() {
+            return Ok(());
+        }
+        let same_content = published || self.indexed_digest(record)? == Some(digest);
+        if !same_content {
+            record.coverage_cursor_ms = None;
+            record.coverage_cursor_current = false;
+            record.coverage_cursor_clocks = false;
+        }
+        legacy::rebind(self, record, prior, same_content)
+    }
+
+    /// The digest of the source content the record's index was last built from, `None` without a
+    /// usable index. An index that cannot be read right now is an error. Opened directly: the
+    /// caller holds the registry lock, which an index rebuild takes under its database lock.
+    fn indexed_digest(&self, record: &Record) -> Result<Option<String>, Error> {
+        use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked, SystemIoFailure};
+        let target = match self.target(record) {
+            Ok(target) => target,
+            Err(error) if error.is_missing_entry() => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let digest = super::bound_sqlite::open_bound_rusqlite(
+            &target,
+            super::bound_sqlite::SqliteMode::ReadOnly,
+            "collection index",
+        )?
+        .query_row(
+            "SELECT Value FROM Info WHERE Name='LinkedDigest'",
+            [],
+            |row| row.get(0),
+        );
+        match digest {
+            Ok(digest) => Ok(digest),
+            Err(error) => {
+                log::warn!("collection {} index content is unknown: {error}", record.id);
+                match error.sqlite_error_code() {
+                    Some(DatabaseBusy | DatabaseLocked | SystemIoFailure) => {
+                        Err(Error::Conflict("collection index could not be read".into()))
+                    }
+                    _ => Ok(None),
+                }
+            }
+        }
     }
 
     fn fetch_cursor(record: &Record) -> Option<i64> {
@@ -3067,10 +3206,10 @@ pub(crate) async fn prepare_account_collection(
                     let batches = service.root.ensure_child(OsStr::new("batches"))?;
                     let destination = authority
                         .with_mut(|authority| authority.collection_batch_destination(&batches))??;
-                    let (existing, recovering) = {
+                    let find_existing = || {
                         let mut guard = service.lock(token)?;
                         let registry = CollectionService::state(&mut guard)?;
-                        (
+                        Ok::<_, Error>((
                             registry
                                 .records
                                 .iter()
@@ -3080,8 +3219,18 @@ pub(crate) async fn prepare_account_collection(
                                 .creations
                                 .iter()
                                 .any(|intent| intent.account == account),
-                        )
+                        ))
                     };
+                    let (mut existing, mut recovering) = find_existing()?;
+                    // The Library folder was replaced and not listed since: its files may
+                    // continue the account's collection.
+                    if existing.as_ref().is_some_and(|record| {
+                        record.workspace != workspace
+                            && !workspace_resolves(&authority, &record.workspace)
+                    }) {
+                        service.reconcile(&authority, &workspace, token)?;
+                        (existing, recovering) = find_existing()?;
+                    }
                     let existing = existing.filter(|_| !recovering);
                     if let Some(record) = existing {
                         let pending_batch = service.pending_source(&authority, record.id, token)?;

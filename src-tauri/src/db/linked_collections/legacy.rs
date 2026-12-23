@@ -56,6 +56,33 @@ pub(super) fn binding(record: &Record) -> Result<String, Error> {
         .map_err(|_| Error::StaleGame)
 }
 
+/// Moves the evidence of `prior`'s binding to the record's current one, and with `keep_delivered` the
+/// games earlier downloads delivered. Running it again changes nothing.
+pub(super) fn rebind(
+    service: &CollectionService,
+    record: &Record,
+    prior: &Record,
+    keep_delivered: bool,
+) -> Result<(), Error> {
+    let (prior_binding, binding) = (binding(prior)?, binding(record)?);
+    let mut connection = open(service, record)?;
+    let transaction = connection.transaction().map_err(batch::batch_error)?;
+    let tables: &[&str] = if keep_delivered {
+        &["Evidence", "Delivered"]
+    } else {
+        &["Evidence"]
+    };
+    for table in tables {
+        transaction
+            .execute(
+                &format!("UPDATE {table} SET Binding=?1 WHERE Binding=?2"),
+                [&binding, &prior_binding],
+            )
+            .map_err(batch::batch_error)?;
+    }
+    transaction.commit().map_err(batch::batch_error)
+}
+
 /// Revalidate every assignment against Source and restore its IDs before loading Batch.
 /// Exact unique bytes or unique semantics survive annotations. Invalid evidence is retained.
 pub(super) fn revalidate_source(

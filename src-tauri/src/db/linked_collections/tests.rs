@@ -2645,9 +2645,11 @@ mod native_tests {
         }
     }
 
-    #[tokio::test]
-    async fn migration_original_pre_activation_export_cannot_become_a_second_active_version() {
-        use tauri::Manager;
+    /// A migration that stopped after its real export and before activation: the original's
+    /// collection, the migration and the original's text.
+    fn stopped_before_activation(
+        fixture: &mut Fixture,
+    ) -> (CollectionDescriptor, MigrationIntent, String) {
         struct RefuseActivation {
             registry: PathBuf,
             intent: Uuid,
@@ -2670,7 +2672,6 @@ mod native_tests {
                 Ok(())
             }
         }
-        let mut fixture = Fixture::new();
         let original = game(None, "e4 e5", "prior PGN");
         let source = fixture.create("prior", &original, WorkspaceFileType::Game);
         let prior = fixture.list().pop().unwrap();
@@ -2695,6 +2696,41 @@ mod native_tests {
             "fixture did not reach a real prepared export"
         );
         fixture.restart();
+        (prior, intent, original)
+    }
+
+    /// The prepared export of an unfinished migration belongs to that migration, which still names
+    /// the old folder, so its record does not follow the file into the replaced one.
+    #[test]
+    fn an_unfinished_migration_keeps_its_prepared_collection_in_the_old_folder() {
+        let mut fixture = Fixture::new();
+        let (prior, _, _) = stopped_before_activation(&mut fixture);
+        let prepared = fixture
+            .list()
+            .into_iter()
+            .find(|current| current.id != prior.id)
+            .unwrap();
+        let old = fixture.workspace.clone();
+        let copy = copy_library(&fixture, "copy");
+        register_replacement(&mut fixture, &copy, false);
+        let listed = fixture.list();
+        assert!(listed.iter().any(|current| current.id == prior.id));
+        assert!(listed.iter().all(|current| current.id != prepared.id));
+        let record = fixture
+            .service
+            .record(
+                Uuid::parse_str(&prepared.id).unwrap(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_eq!(record.workspace, old);
+    }
+
+    #[tokio::test]
+    async fn migration_original_pre_activation_export_cannot_become_a_second_active_version() {
+        use tauri::Manager;
+        let mut fixture = Fixture::new();
+        let (prior, intent, original) = stopped_before_activation(&mut fixture);
         let pending = fixture.list();
         assert_eq!(
             pending
@@ -10725,6 +10761,308 @@ mod native_tests {
         assert_batch_complete(&fixture, id);
         overwrite_source(&fixture, &stored);
         assert_eq!(append_download(&fixture, id, "2.pgn", &month).await, 0);
+    }
+
+    /// Replaces the Library folder by a copy of itself with `source` as its source file, the way
+    /// a restored backup does, and registers it through the default-folder button or the picker.
+    fn replace_library(fixture: &mut Fixture, source: &str, default_root: bool) {
+        let copy = copy_library(fixture, "copy");
+        std::fs::write(copy.join("source.pgn"), source).unwrap();
+        register_replacement(fixture, &copy, default_root);
+    }
+
+    fn register_replacement(fixture: &mut Fixture, copy: &Path, default_root: bool) {
+        let library = fixture.directory.path().join("library");
+        std::fs::rename(&library, fixture.directory.path().join("replaced")).unwrap();
+        std::fs::rename(copy, &library).unwrap();
+        let replaced = fixture
+            .state
+            .pgn_path_authority
+            .with_mut(|authority| {
+                if default_root {
+                    let library = library.canonicalize().unwrap();
+                    let identity =
+                        authority::opened_file_identity(&File::open(&library).unwrap()).unwrap();
+                    let expected = authority::VerifiedIdentity::from_pair(identity);
+                    authority
+                        .get_or_create_file_workspace_root(&library, "Library", Some(expected))
+                        .unwrap()
+                } else {
+                    grant_and_promote_library(authority, &library, "Library")
+                }
+            })
+            .unwrap();
+        assert_ne!(replaced, fixture.workspace);
+        fixture.workspace = replaced;
+    }
+
+    fn copy_library(fixture: &Fixture, name: &str) -> PathBuf {
+        let copy = fixture.directory.path().join(name);
+        std::fs::create_dir(&copy).unwrap();
+        for entry in std::fs::read_dir(fixture.directory.path().join("library")).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
+            }
+        }
+        copy
+    }
+
+    fn source_collection(fixture: &Fixture) -> CollectionDescriptor {
+        let mut named = fixture
+            .list()
+            .into_iter()
+            .filter(|collection| collection.name == "source.pgn")
+            .collect::<Vec<_>>();
+        assert_eq!(named.len(), 1);
+        named.pop().unwrap()
+    }
+
+    /// f-20261222-75: the collection, its account, its sync position and its deletions follow the
+    /// file into the folder that replaced the old one.
+    #[tokio::test]
+    async fn a_replaced_library_folder_keeps_the_account_collection() {
+        for default_root in [true, false] {
+            let stored = game(Some("100"), "e4 e5", "stored");
+            let deleted = game(Some("101"), "d4 d5", "deleted");
+            let (mut fixture, id) = account_fixture(&stored);
+            let month = format!("{stored}{deleted}");
+            assert_eq!(append_download(&fixture, id, "1.pgn", &month).await, 1);
+            overwrite_source(&fixture, &stored);
+            fixture.set_coverage_cursor(&id.to_string(), 5_000);
+
+            replace_library(&mut fixture, &stored, default_root);
+            fixture.restart();
+            let current = source_collection(&fixture);
+            assert_eq!(current.id, id.to_string(), "the collection was lost");
+            assert_eq!(current.account.as_ref().unwrap().account, "player");
+            assert_eq!(current.status, CollectionStatus::Ready);
+            assert_eq!(current.fetch_since_ms.as_deref(), Some("5000"));
+            assert_eq!(fixture.rows(&current).len(), 1);
+            fixture.restart();
+            assert_eq!(source_collection(&fixture).id, id.to_string());
+            assert_eq!(
+                append_download(&fixture, id, "2.pgn", &month).await,
+                0,
+                "a deleted game came back with the replaced folder"
+            );
+        }
+    }
+
+    /// An older backup lacks games a later download delivered. They are not deletions, so the
+    /// next download starts from the beginning and brings them back.
+    #[tokio::test]
+    async fn an_older_backup_of_the_library_gets_its_missing_games_back() {
+        let stored = game(Some("100"), "e4 e5", "stored");
+        let later = game(Some("101"), "d4 d5", "downloaded after the backup");
+        let (mut fixture, id) = account_fixture(&stored);
+        let month = format!("{stored}{later}");
+        assert_eq!(append_download(&fixture, id, "1.pgn", &month).await, 1);
+        fixture.set_coverage_cursor(&id.to_string(), 5_000);
+
+        replace_library(&mut fixture, &stored, false);
+        let current = source_collection(&fixture);
+        assert_eq!(current.id, id.to_string());
+        assert_eq!(current.fetch_since_ms, None);
+        assert_eq!(append_download(&fixture, id, "2.pgn", &month).await, 1);
+    }
+
+    /// A legacy game whose ID only the evidence knows is still recognised in an older backup, so
+    /// the full download neither stops nor adds it twice.
+    #[tokio::test]
+    async fn an_older_backup_keeps_the_ids_found_for_legacy_games() {
+        let legacy = game(None, "e4 e5", "legacy copy without an ID");
+        let known = game(Some("100"), "e4 e5", "download");
+        let later = game(Some("101"), "d4 d5", "later");
+        let (mut fixture, id) = account_fixture(&legacy);
+        let month = format!("{known}{later}");
+        assert_eq!(append_download(&fixture, id, "1.pgn", &month).await, 1);
+
+        replace_library(&mut fixture, &legacy, false);
+        assert_eq!(source_collection(&fixture).id, id.to_string());
+        assert_eq!(append_download(&fixture, id, "2.pgn", &month).await, 1);
+    }
+
+    /// A copy of the Library folder opened beside the original takes none of its collections,
+    /// although it is listed first.
+    #[test]
+    fn a_copied_library_folder_leaves_the_collections_with_the_original() {
+        let (mut fixture, id) = account_fixture(&game(Some("100"), "e4 e5", "stored"));
+        let original = fixture.workspace.clone();
+        let copy = copy_library(&fixture, "beside");
+        fixture.workspace = fixture
+            .state
+            .pgn_path_authority
+            .with_mut(|authority| grant_and_promote_library(authority, &copy, "Library"))
+            .unwrap();
+        let copied = source_collection(&fixture);
+        assert_ne!(copied.id, id.to_string());
+        assert_eq!(copied.account, None);
+        fixture.workspace = original;
+        let kept = source_collection(&fixture);
+        assert_eq!(kept.id, id.to_string());
+        assert!(kept.account.is_some());
+        assert_eq!(kept.status, CollectionStatus::Ready);
+    }
+
+    /// A file may carry a collection's key in the listing of another folder that contains the
+    /// Library. While the Library itself still resolves, its collection stays there.
+    #[test]
+    fn a_library_that_still_resolves_keeps_its_collection() {
+        let (fixture, id) = account_fixture(&game(Some("100"), "e4 e5", "stored"));
+        let library = fixture.directory.path().join("library");
+        for extension in ["pgn", "info"] {
+            std::fs::rename(
+                library.join(format!("source.{extension}")),
+                library.join(format!("renamed.{extension}")),
+            )
+            .unwrap();
+        }
+        let outer = fixture
+            .state
+            .pgn_path_authority
+            .with_mut(|authority| {
+                grant_and_promote_library(authority, fixture.directory.path(), "Outer")
+            })
+            .unwrap();
+        let token = CancellationToken::new();
+        let authority = &fixture.state.pgn_path_authority;
+        crate::file_workspace::collect_tree_entries(authority, &outer, &token).unwrap();
+        let (_, excluded) = fixture
+            .service
+            .account_linked_files(authority, &outer, &token)
+            .unwrap();
+        assert!(excluded.is_empty());
+        let listed = fixture
+            .service
+            .reconcile(authority, &outer, &token)
+            .unwrap();
+        assert!(listed.iter().any(|current| current.name == "renamed.pgn"));
+        assert!(listed.iter().all(|current| current.id != id.to_string()));
+        let record = fixture.service.record(id, &token).unwrap();
+        assert_eq!(record.workspace, fixture.workspace);
+    }
+
+    /// While the account's download history or the index cannot be read, the collection waits in
+    /// its old place and gets no second record; the next listing moves it with everything it
+    /// recorded.
+    #[tokio::test]
+    async fn a_replaced_library_folder_waits_for_an_unreadable_database() {
+        for index in [false, true] {
+            let stored = game(Some("100"), "e4 e5", "stored");
+            let deleted = game(Some("101"), "d4 d5", "deleted");
+            let (mut fixture, id) = account_fixture(&stored);
+            let month = format!("{stored}{deleted}");
+            assert_eq!(append_download(&fixture, id, "1.pgn", &month).await, 1);
+            overwrite_source(&fixture, &stored);
+            let token = CancellationToken::new();
+            let before = fixture.service.record(id, &token).unwrap();
+            let busy = if index {
+                // Without other connections the index can leave WAL, where a writer blocks readers.
+                fixture.service.repository.retire_idle_entries_for_test();
+                let target = fixture.service.target(&before).unwrap();
+                let connection = crate::db::bound_sqlite::open_bound_rusqlite(
+                    &target,
+                    crate::db::bound_sqlite::SqliteMode::ReadWrite,
+                    "collection index",
+                )
+                .unwrap();
+                connection
+                    .execute_batch("PRAGMA journal_mode=DELETE")
+                    .unwrap();
+                connection
+            } else {
+                legacy::open(&fixture.service, &before).unwrap()
+            };
+            busy.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+            replace_library(&mut fixture, &stored, false);
+            assert!(fixture
+                .list()
+                .iter()
+                .all(|current| current.name != "source.pgn"));
+            assert_eq!(fixture.registered_ids(), vec![id.to_string()]);
+            assert!(fixture.service.record(id, &token).unwrap() == before);
+
+            busy.execute_batch("ROLLBACK").unwrap();
+            drop(busy);
+            assert_eq!(source_collection(&fixture).id, id.to_string());
+            assert_eq!(append_download(&fixture, id, "2.pgn", &month).await, 0);
+        }
+    }
+
+    /// An append that was published, but not finished, before the folder was replaced is not
+    /// appended again when the copy holds it, and is appended when the copy is older.
+    #[tokio::test]
+    async fn an_unfinished_append_is_judged_by_the_replaced_folder() {
+        let stored = game(Some("100"), "e4 e5", "stored");
+        let added = game(Some("101"), "d4 d5", "added");
+        for copy_holds_the_batch in [true, false] {
+            let mut fixture = Fixture::new();
+            fixture.create("source", &stored, WorkspaceFileType::Game);
+            let id = Uuid::parse_str(&fixture.list().pop().unwrap().id).unwrap();
+            let input = fixture.create("incoming", &added, WorkspaceFileType::Other);
+            *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+                Err(Error::ResourceLimit("index storage".into()))
+            }));
+            let outcome = append_fixture_batch(&fixture, id, input).await.unwrap();
+            assert!(outcome.committed && !outcome.index_ready);
+            *fixture.service.rebuild_hook.lock().unwrap() = None;
+            let published = std::fs::read_to_string(fixture.path("source")).unwrap();
+            assert_eq!(published.matches("[Event ").count(), 2);
+
+            let copy = if copy_holds_the_batch {
+                &published
+            } else {
+                &stored
+            };
+            replace_library(&mut fixture, copy, false);
+            let retry = source_collection(&fixture).pending_batch.unwrap();
+            let outcome = append_fixture_batch(&fixture, id, retry).await.unwrap();
+            assert_eq!(outcome.appended, i32::from(!copy_holds_the_batch));
+            let source = std::fs::read_to_string(fixture.path("source")).unwrap();
+            assert_eq!(source.matches("[Event ").count(), 2);
+            assert_batch_complete(&fixture, id);
+        }
+    }
+
+    /// Before the collections list the replaced folder, an account download and the Library sync
+    /// already treat the file in it as the account's file.
+    #[tokio::test]
+    async fn a_replaced_library_folder_is_recognised_before_its_first_listing() {
+        use tauri::Manager;
+        let stored = game(Some("100"), "e4 e5", "stored");
+        let (mut fixture, id) = account_fixture(&stored);
+        replace_library(&mut fixture, &stored, false);
+        let token = CancellationToken::new();
+        let authority = fixture.state.pgn_path_authority.clone();
+        crate::file_workspace::collect_tree_entries(&authority, &fixture.workspace, &token)
+            .unwrap();
+        let (_, locators) = fixture
+            .service
+            .account_linked_files(&authority, &fixture.workspace, &token)
+            .unwrap();
+        assert_eq!(
+            locators,
+            HashSet::from([vec![OsString::from("source.pgn")]])
+        );
+
+        let app = fixture.app();
+        let prepared = prepare_account_collection(
+            fixture.workspace.clone(),
+            AccountIdentity {
+                provider: "chesscom".into(),
+                account: "player".into(),
+            },
+            None,
+            app.state::<AppState>(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let collection = prepared.collection.unwrap();
+        assert_eq!(collection.id, id.to_string());
+        assert_eq!(collection.status, CollectionStatus::Ready);
     }
 
     #[tokio::test]

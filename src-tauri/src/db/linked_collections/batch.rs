@@ -124,6 +124,11 @@ pub(super) struct PendingBatch {
 }
 
 impl PendingBatch {
+    /// Whether a source with this digest already holds the batch.
+    pub(super) fn published(&self, source_digest: &str) -> bool {
+        self.result_digest.as_deref() == Some(source_digest)
+    }
+
     pub(super) fn clear_preparation(&mut self) {
         self.prepared_generation = None;
         self.result_digest = None;
