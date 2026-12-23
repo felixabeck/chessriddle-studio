@@ -1,5 +1,6 @@
 //! Workspace scanning, revision-gated hashing, name normalisation and 5-pass identity matching (S-3).
 
+use crate::infra::path_authority::{FolderSwitchKind, Place};
 use crate::{
     db::{
         resolve_database,
@@ -353,10 +354,11 @@ pub(crate) fn scan_workspace_blocking(
     token: &CancellationToken,
 ) -> Result<ScanResult, Error> {
     let listing = {
-        let _guard = crate::infra::cancellable_lock::lock_std_cancellable(
+        let _guard = crate::file_workspace::lock_workspace(
+            authority,
             workspace_mutation,
+            &[workspace],
             token,
-            "workspace mutation lock was poisoned",
         )?;
         let (listing, _missing) =
             crate::file_workspace::collect_tree_entries(authority, workspace, token)?;
@@ -401,16 +403,12 @@ pub(crate) fn scan_workspace_blocking(
             (None, None, false, true)
         } else {
             let snapshot = authority
-                .with_mut(|auth| {
+                .with_paths(&[Place::Stored(item.handle.path_ref())], |auth| {
                     auth.ensure_pgn_not_trashed(&item.handle)?;
                     auth.resolve(item.handle.path_ref(), PathOperation::ReadPgn, &[])?
                         .pgn_snapshot()
                 })
-                .and_then(|res| {
-                    res.map_err(|_| {
-                        crate::infra::path_authority::AuthorityUnavailable::Uninitialized
-                    })
-                });
+                .and_then(|snapshot| snapshot);
             match snapshot {
                 Err(_) => (None, None, false, true),
                 Ok(mut snapshot) => {
@@ -525,7 +523,10 @@ fn scan_databases_into(
         return Err(Error::Cancellation);
     }
 
-    let active_root = match authority.with_mut(|auth| auth.active_database_root()) {
+    let active_root = match authority
+        .with_paths(&[Place::ActiveRoot(FolderSwitchKind::Database)], |auth| {
+            auth.active_database_root()
+        }) {
         Ok(Ok(Some(root))) => root,
         Ok(Ok(None)) => return Ok(true),
         Ok(Err(error)) => {
@@ -794,11 +795,12 @@ pub(crate) fn read_candidate_bytes_blocking(
 ) -> Result<CandidateReadOutcome, Error> {
     match handle {
         LibrarySyncHandle::File(file_handle) => {
-            let mut snapshot = authority.with_mut(|auth| {
-                auth.ensure_pgn_not_trashed(file_handle)?;
-                auth.resolve(file_handle.path_ref(), PathOperation::ReadPgn, &[])?
-                    .pgn_snapshot()
-            })??;
+            let mut snapshot =
+                authority.with_paths(&[Place::Stored(file_handle.path_ref())], |auth| {
+                    auth.ensure_pgn_not_trashed(file_handle)?;
+                    auth.resolve(file_handle.path_ref(), PathOperation::ReadPgn, &[])?
+                        .pgn_snapshot()
+                })??;
             if snapshot.revision.size > LIBRARY_MAX_BYTES {
                 return Ok(CandidateReadOutcome::TooLarge);
             }

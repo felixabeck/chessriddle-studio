@@ -1,4 +1,5 @@
 use super::*;
+use crate::infra::path_authority::Place;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
 
@@ -525,11 +526,12 @@ impl CollectionService {
         self.require_active(collection, cancellation)?;
         let staging = self.batch_locks.lease(collection);
         let _staging = staging.lock_cancellable(cancellation)?;
-        let snapshot = authority.with_mut(|authority| {
-            authority
-                .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
-                .pgn_snapshot()
-        })??;
+        let snapshot =
+            authority.with_paths(&[Place::Stored(source.path_ref())], |authority| {
+                authority
+                    .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
+                    .pgn_snapshot()
+            })??;
         let prior = self.record(collection, cancellation)?.pending;
         if let Some(pending) = &prior {
             let leaf = format!("{}-batch.pgn", pending.id);
@@ -637,9 +639,9 @@ impl CollectionService {
             let leaf = format!("{}-batch.pgn", pending.id);
             if Some(entry_identity_at(service.root.descriptor(), OsStr::new(&leaf), false)?) != pending.identity { return Err(Error::Conflict("pending batch ownership cannot be confirmed".into())); }
             let handle = FileWorkspaceHandle::new(service.internal_file(&native_authority, &leaf, vec![PathOperation::ReadPgn])?);
-            let snapshot = native_authority.with_mut(|authority| authority.resolve(handle.path_ref(), PathOperation::ReadPgn, &[])?.pgn_snapshot())??;
+            let snapshot = native_authority.with_paths(&[Place::Stored(handle.path_ref())], |authority| authority.resolve(handle.path_ref(), PathOperation::ReadPgn, &[])?.pgn_snapshot())??;
             let (_, ranges) = pgn::scan_current_blocking(snapshot, &service.pgn_repository, token)?;
-            let snapshot = native_authority.with_mut(|authority| authority.resolve(handle.path_ref(), PathOperation::ReadPgn, &[])?.pgn_snapshot())??;
+            let snapshot = native_authority.with_paths(&[Place::Stored(handle.path_ref())], |authority| authority.resolve(handle.path_ref(), PathOperation::ReadPgn, &[])?.pgn_snapshot())??;
             let current = CollectionService::snapshot(&record, &native_authority)?;
             let generation = pgn::revision_string(&current);
             let already_committed = pending.completed || pending.result_digest.as_ref().map(|expected| digest_file(&mut current.file.try_clone()?, token).map(|actual| actual == *expected)).transpose()?.unwrap_or(false);
@@ -669,9 +671,10 @@ impl CollectionService {
                             return Err(Error::StaleGame);
                         }
                     }
-                    authority.with_mut(|authority| {
-                        authority.confirm_collection_source_durability(&record.file)
-                    })??;
+                    authority
+                        .with_paths(&[Place::Stored(record.file.path_ref())], |authority| {
+                            authority.confirm_collection_source_durability(&record.file)
+                        })??;
                     delivered::confirm(&service, collection, pending.id, token)?;
                     Ok(service
                         .refresh(&authority, collection, token)
@@ -693,9 +696,10 @@ impl CollectionService {
                 durability_confirmed,
             });
         }
-        let resolved = authority.with_mut(|authority| {
-            authority.resolve(record.file.path_ref(), PathOperation::WritePgn, &[])
-        })??;
+        let resolved = authority
+            .with_paths(&[Place::Stored(record.file.path_ref())], |authority| {
+                authority.resolve(record.file.path_ref(), PathOperation::WritePgn, &[])
+            })??;
         let binding = record.binding();
         let batch_snapshot = batch_snapshot
             .ok_or_else(|| Error::Conflict("pending batch has no readable input".into()))?;
@@ -832,7 +836,7 @@ impl CollectionService {
             Err(error) => return Err(error),
         }
         if let Some(owned) = &pending.owned_source {
-            authority.with_mut(|authority| {
+            authority.with_paths(&[Place::Stored(owned.path_ref())], |authority| {
                 authority.forget_collection_batch(owned, &self.root, OsStr::new(&leaf), identity)
             })??;
         }

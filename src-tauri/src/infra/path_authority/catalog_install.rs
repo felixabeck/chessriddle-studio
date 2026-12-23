@@ -329,13 +329,53 @@ impl Reachability {
     }
 }
 
+/// A use of a path, as far as catalog installs are concerned.
+pub(super) struct CatalogContext<'a> {
+    pub(super) path: &'a Path,
+    pub(super) recursive: bool,
+    pub(super) identity: Option<Identity>,
+    /// The volume of the object, or of the folder a missing file would be in.
+    pub(super) volume: Option<u64>,
+}
+
+impl<'a> CatalogContext<'a> {
+    pub(super) fn bound(path: &'a Path, recursive: bool, identity: Identity) -> Self {
+        Self {
+            path,
+            recursive,
+            volume: Some(identity.a),
+            identity: Some(identity),
+        }
+    }
+}
+
+/// Whether `folder` is spelled as an ancestor of `path`, with names that the platform treats as one
+/// counting as equal.
+fn may_be_above(folder: &Path, path: &Path) -> bool {
+    let folded = |path: &Path| -> Vec<Vec<u8>> {
+        path.components()
+            .map(|part| super::folder_switch::fold_leaf_name_for_collision(part.as_os_str()))
+            .collect()
+    };
+    folded(path).starts_with(&folded(folder))
+}
+
 // Workspace ancestors do not own their children. Explicit directory resources do.
 fn reaches(
     record: &CatalogInstall,
     path: &Path,
     recursive: bool,
     bound_identity: Option<&Identity>,
+    volume: Option<u64>,
 ) -> Result<Reachability, Error> {
+    // Nothing on another volume is inside the install, whose inventory never leaves its volume. The
+    // file system is not asked: every resolution comes here, and an engine folder on a mount that
+    // hangs must not hold it. Only a recursive use above the install can still contain it.
+    if volume.is_some_and(|volume| volume != record.identity.a)
+        && !(recursive && may_be_above(path, &target(record)?))
+    {
+        return Ok(Reachability::Disjoint);
+    }
     // Inspection failure requires conservative retention and durable use, but is never
     // positive membership for cleaning refusal. None of these views authorize deletion.
     let physical = filesystem_reaches(
@@ -416,6 +456,11 @@ impl ReachabilityBinding {
     }
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static FILESYSTEM_LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn filesystem_reaches(
     tree: &Path,
     expected_tree: &Identity,
@@ -424,6 +469,8 @@ fn filesystem_reaches(
     recursive: bool,
     bound_identity: Option<&Identity>,
 ) -> Result<Reachability, Error> {
+    #[cfg(test)]
+    FILESYSTEM_LOOKS.set(FILESYSTEM_LOOKS.get() + 1);
     let current = ReachabilityBinding::resolve(path);
     let current_identity = match &current {
         Ok(binding) if binding.existing => identity(&binding.path).map(Some),
@@ -508,6 +555,7 @@ fn entry_reaches(record: &CatalogInstall, entry: &StoredEntry) -> Result<Reachab
         &entry.path.to_path()?,
         entry.target_is_dir && entry.purpose == Some(EntryPurpose::EngineResource),
         Some(&entry.identity),
+        Some(entry.identity.a),
     )
 }
 
@@ -937,7 +985,8 @@ impl PathAuthority {
             // or a different object later occupying the captured file's locator.
             let retained_member = if let Some((target, identity)) = retained_file {
                 let (a, b) = identity.pair();
-                reaches(record, target, false, Some(&Identity { a, b }))? == Reachability::Member
+                reaches(record, target, false, Some(&Identity { a, b }), Some(a))?
+                    == Reachability::Member
             } else {
                 false
             };
@@ -978,7 +1027,12 @@ impl PathAuthority {
         if self.is_engine_root_quiesced((root.identity.a, root.identity.b)) {
             return Err(Error::Conflict("engine folder move is in progress".into()));
         }
-        self.protect_catalog_path(path, false, false, None)?;
+        self.protect_catalog_context(CatalogContext {
+            path,
+            recursive: false,
+            identity: None,
+            volume: Some(root.identity.a),
+        })?;
         let confirmed = self.confirm_catalog_destination(&root, path, None, None, probe)?;
         let directory = probe.filesystem(engine_install_directory(&root))?;
         let leaf = path.file_name().ok_or_else(invalid_record)?;
@@ -1112,9 +1166,14 @@ impl PathAuthority {
     ) -> Result<(), Error> {
         if let Some((target, identity)) = retained_file {
             let (a, b) = identity.pair();
-            self.protect_catalog_path(target, false, false, Some(&Identity { a, b }))?;
+            self.protect_catalog_context(CatalogContext::bound(target, false, Identity { a, b }))?;
         } else {
-            self.protect_catalog_path(path, false, false, None)?;
+            self.protect_catalog_context(CatalogContext {
+                path,
+                recursive: false,
+                identity: None,
+                volume: Some(root.identity.a),
+            })?;
         }
         if self.confirm_catalog_destination(
             root,
@@ -1193,25 +1252,29 @@ impl PathAuthority {
         }
     }
 
-    pub(super) fn protect_catalog_path(
+    /// A use that no child process gets.
+    pub(super) fn protect_catalog_context(
         &mut self,
-        path: &Path,
-        recursive: bool,
-        child_use: bool,
-        bound_identity: Option<&Identity>,
+        used: CatalogContext<'_>,
     ) -> Result<(), Error> {
-        self.protect_catalog_contexts(&[(path, recursive, bound_identity.cloned())], child_use)
+        self.protect_catalog_contexts(&[used], false)
     }
 
     pub(super) fn protect_catalog_contexts(
         &mut self,
-        contexts: &[(&Path, bool, Option<Identity>)],
+        contexts: &[CatalogContext<'_>],
         child_use: bool,
     ) -> Result<(), Error> {
         let mut affected = BTreeSet::new();
         for (id, record) in &self.catalog_installs {
-            for (path, recursive, binding) in contexts {
-                let relation = reaches(record, path, *recursive, binding.as_ref())?;
+            for used in contexts {
+                let relation = reaches(
+                    record,
+                    used.path,
+                    used.recursive,
+                    used.identity.as_ref(),
+                    used.volume,
+                )?;
                 if record.cleaning && relation == Reachability::Member {
                     return Err(Error::Conflict(
                         "catalog install cleanup is in progress".into(),
@@ -1224,16 +1287,16 @@ impl PathAuthority {
         }
         if child_use {
             let mut uses = self.catalog_uses.clone();
-            for (path, recursive, binding) in contexts {
-                let binding = binding.as_ref().ok_or_else(|| {
+            for used in contexts {
+                let binding = used.identity.as_ref().ok_or_else(|| {
                     Error::Conflict("resolved child use has no terminal binding".into())
                 })?;
                 let scope = uses
-                    .entry((path.to_path_buf(), binding.a, binding.b))
+                    .entry((used.path.to_path_buf(), binding.a, binding.b))
                     .or_default()
                     .entry(self.catalog_session.clone())
                     .or_default();
-                *scope |= *recursive;
+                *scope |= used.recursive;
             }
             let mut records = self.catalog_installs.clone();
             for id in &affected {
@@ -1320,7 +1383,7 @@ impl PathAuthority {
         for ((used, a, b), sessions) in &self.catalog_uses {
             let binding = Identity { a: *a, b: *b };
             for (session, recursive) in sessions {
-                if reaches(&record, used, *recursive, Some(&binding))?.protects() {
+                if reaches(&record, used, *recursive, Some(&binding), Some(*a))?.protects() {
                     record.users.insert(session.clone());
                 }
             }
@@ -1391,6 +1454,13 @@ impl PathAuthority {
         let mut failures = Vec::new();
         for id in self.catalog_installs.keys().cloned().collect::<Vec<_>>() {
             let record = self.catalog_installs[&id].clone();
+            // The next start decides about an install whose volume does not answer.
+            if self.persistent.values().any(|entry| {
+                entry.stored.identity.a == record.identity.a
+                    && self.startup_check_is_outstanding(&entry.stored.id.id)
+            }) {
+                continue;
+            }
             if self
                 .completion_resources
                 .values()
@@ -1417,7 +1487,7 @@ impl PathAuthority {
             'uses: for ((path, a, b), sessions) in &self.catalog_uses {
                 let binding = Identity { a: *a, b: *b };
                 for recursive in sessions.values() {
-                    if reaches(&record, path, *recursive, Some(&binding))?.protects() {
+                    if reaches(&record, path, *recursive, Some(&binding), Some(*a))?.protects() {
                         live = true;
                         break 'uses;
                     }
@@ -4950,6 +5020,7 @@ mod tests {
                                 path,
                                 sessions[&origin],
                                 Some(&Identity { a: *a, b: *b }),
+                                Some(*a),
                             )
                             .unwrap()
                                 == Reachability::Disjoint
@@ -5234,6 +5305,45 @@ mod tests {
         assert_eq!(f.authority.catalog_installs.len(), 2);
     }
 
+    #[test]
+    fn a_folder_is_above_a_path_in_every_spelling_of_the_platform() {
+        let above = |folder: &str, path: &str| may_be_above(Path::new(folder), Path::new(path));
+        assert!(above("/disk/engines", "/disk/engines/mount/engine"));
+        assert!(!above("/disk/engines", "/disk/engines-2/engine"));
+        assert!(!above("/disk/engines/mount", "/disk/engines"));
+        assert_eq!(
+            above("/disk/ENGINES", "/disk/engines/mount"),
+            cfg!(any(windows, target_os = "macos"))
+        );
+    }
+
+    /// f-20261222-81: every resolution asks how its file relates to each install, so the answer for
+    /// another volume must not need the install's folder.
+    #[tokio::test]
+    async fn a_file_on_another_volume_is_disjoint_without_a_look_at_the_install() {
+        let mut f = Fixture::new();
+        f.install("engine");
+        let record = f.authority.catalog_installs.values().next().unwrap();
+        let inside = target(record).unwrap().join("new-file");
+        fs::write(&inside, b"added").unwrap();
+        let mut binding = identity(&inside).unwrap();
+        let relation = |path: &Path, recursive, binding: &Identity| {
+            reaches(record, path, recursive, Some(binding), Some(binding.a)).unwrap()
+        };
+        assert_eq!(relation(&inside, false, &binding), Reachability::Member);
+        binding.a ^= 1;
+        let looks = FILESYSTEM_LOOKS.get();
+        assert_eq!(relation(&inside, false, &binding), Reachability::Disjoint);
+        // A file that does not exist yet has only the volume of its folder.
+        assert_eq!(
+            reaches(record, &inside, false, None, Some(binding.a)).unwrap(),
+            Reachability::Disjoint
+        );
+        assert_eq!(FILESYSTEM_LOOKS.get(), looks);
+        // A folder on another volume can still have the install's volume mounted below it.
+        assert_ne!(relation(&f.root, true, &binding), Reachability::Disjoint);
+    }
+
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn catalog_install_context1_node_exclusion_still_preserves_changed_inventory() {
@@ -5259,7 +5369,7 @@ mod tests {
         fs::hard_link(&path, &added).unwrap();
         fs::remove_file(&path).unwrap();
         assert_eq!(
-            reaches(record, &path, false, Some(&binding)).unwrap(),
+            reaches(record, &path, false, Some(&binding), Some(binding.a)).unwrap(),
             Reachability::Disjoint
         );
         finish_session(f.authority).await;

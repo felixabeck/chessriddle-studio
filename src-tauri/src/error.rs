@@ -741,6 +741,12 @@ impl Error {
         matches!(self, Self::Io(error) if is_missing_entry_io(error))
     }
 
+    /// The path did not answer in time. That says nothing about the file: it is neither gone nor
+    /// replaced.
+    pub(crate) fn is_unanswered(&self) -> bool {
+        matches!(self.unlabelled(), Self::Io(error) if error.kind() == std::io::ErrorKind::TimedOut)
+    }
+
     pub(crate) fn with_root_failure(self, reason: RootFailure) -> Self {
         if self.root_failure().is_some() {
             return self;

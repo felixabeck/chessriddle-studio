@@ -4,6 +4,7 @@
 //! opaque [`FileWorkspaceHandle`] values plus safe display metadata; it never receives an OS
 //! path or sends one back for a PGN operation.
 
+use crate::infra::path_authority::Place;
 use crate::{
     error::{CommittedRemoval, Error, ErrorCategory},
     infra::blocking::BLOCKING_GATEWAY,
@@ -203,15 +204,12 @@ fn list_trash(
     cursor: Option<TrashCursor>,
     cancellation: &CancellationToken,
 ) -> Result<WorkspaceTrashPage, Error> {
-    let _guard = lock_std_cancellable(
-        mutation,
-        cancellation,
-        "workspace mutation lock was poisoned",
-    )?;
+    let _guard = lock_workspace(authority, mutation, &[workspace], cancellation)?;
     let root = directory_target(authority, workspace)?;
-    let snapshot = authority.with_mut(|authority| {
-        authority.trash_listing_snapshot(workspace, OsStr::new(TRASH_DIRECTORY))
-    })??;
+    let snapshot = authority
+        .with_paths(&[Place::Stored(workspace.path_ref())], |authority| {
+            authority.trash_listing_snapshot(workspace, OsStr::new(TRASH_DIRECTORY))
+        })??;
     let mut page = WorkspaceTrashPage {
         items: Vec::new(),
         older_count: 0,
@@ -847,15 +845,38 @@ fn workspace_root(
     pgn_path_authority: &SharedPathAuthority,
     workspace: &FileWorkspaceHandle,
 ) -> Result<PathBuf, Error> {
-    pgn_path_authority
-        .with_mut(|authority| authority.workspace_root(workspace, PathOperation::ReadPgn))?
+    pgn_path_authority.with_paths(&[Place::Stored(workspace.path_ref())], |authority| {
+        authority.workspace_root(workspace, PathOperation::ReadPgn)
+    })?
+}
+
+/// Locks the Library for one operation on `entries`. They answer first: while a folder does not, the
+/// lock stays free for the other Library folders.
+pub(crate) fn lock_workspace<'a>(
+    authority: &SharedPathAuthority,
+    workspace_mutation: &'a Mutex<()>,
+    entries: &[&FileWorkspaceHandle],
+    cancellation: &CancellationToken,
+) -> Result<std::sync::MutexGuard<'a, ()>, Error> {
+    let places: Vec<_> = entries
+        .iter()
+        .map(|entry| Place::Stored(entry.path_ref()))
+        .collect();
+    authority.with_paths_cancellable(&places, cancellation, |_| ())?;
+    lock_std_cancellable(
+        workspace_mutation,
+        cancellation,
+        "workspace mutation lock was poisoned",
+    )
 }
 
 fn mutation_target(
     pgn_path_authority: &SharedPathAuthority,
     entry: &FileWorkspaceHandle,
 ) -> Result<WorkspaceMutationTarget, Error> {
-    pgn_path_authority.with_mut(|authority| authority.workspace_mutation_target(entry))?
+    pgn_path_authority.with_paths(&[Place::Stored(entry.path_ref())], |authority| {
+        authority.workspace_mutation_target(entry)
+    })?
 }
 
 /// A directory whose own entry the operation never changes: the root, a creation parent, a move
@@ -864,7 +885,9 @@ fn directory_target(
     pgn_path_authority: &SharedPathAuthority,
     directory: &FileWorkspaceHandle,
 ) -> Result<WorkspaceMutationTarget, Error> {
-    pgn_path_authority.with_mut(|authority| authority.workspace_directory_target(directory))?
+    pgn_path_authority.with_paths(&[Place::Stored(directory.path_ref())], |authority| {
+        authority.workspace_directory_target(directory)
+    })?
 }
 
 fn durability_uncertainty(
@@ -1016,10 +1039,11 @@ pub(crate) fn write_workspace_file_metadata_blocking(
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
     let metadata_bytes = serialize_metadata(&metadata)?;
-    let _guard = lock_std_cancellable(
+    let _guard = lock_workspace(
+        pgn_path_authority,
         workspace_mutation,
+        &[&workspace, &entry],
         cancellation,
-        "workspace mutation lock was poisoned",
     )?;
     let root = directory_target(pgn_path_authority, &workspace)?;
     let source = mutation_target(pgn_path_authority, &entry)?;
@@ -1135,7 +1159,7 @@ fn register_created_entry(
             hook();
         }
     });
-    pgn_path_authority.with_mut(|authority| {
+    pgn_path_authority.with_paths(&[Place::Stored(workspace.path_ref())], |authority| {
         authority.register_workspace_child_observed_with_parent(
             workspace,
             &components,
@@ -1180,10 +1204,11 @@ pub(crate) fn apply_folder_picker_start<B: FolderPickerStart>(
 pub(crate) fn resolve_folder_picker_start<R: tauri::Runtime>(
     authority: &SharedPathAuthority,
     app: &tauri::AppHandle<R>,
+    place: Option<Place<'_>>,
     resolve: impl FnOnce(&mut PathAuthority, &DefaultDirLookups<'_>) -> Option<PathBuf>,
 ) -> Option<PathBuf> {
     authority
-        .with_mut(|authority| {
+        .with_paths(place.as_slice(), |authority| {
             let home = || crate::infra::path_authority::HomeDir::for_app(app);
             let app_data = || AppDataDir::for_app(app);
             resolve(authority, &DefaultDirLookups::new(&home, &app_data))
@@ -1197,11 +1222,12 @@ pub(crate) fn seed_folder_picker<B: FolderPickerStart, R: tauri::Runtime>(
     builder: B,
     authority: &SharedPathAuthority,
     app: &tauri::AppHandle<R>,
+    place: Option<Place<'_>>,
     resolve: impl FnOnce(&mut PathAuthority, &DefaultDirLookups<'_>) -> Option<PathBuf>,
 ) -> B {
     apply_folder_picker_start(
         builder,
-        resolve_folder_picker_start(authority, app, resolve),
+        resolve_folder_picker_start(authority, app, place, resolve),
     )
 }
 
@@ -1254,6 +1280,7 @@ mod folder_shell_tests {
             RecordingPicker { directory: None },
             &authority,
             app.handle(),
+            None,
             |_, _| Some(start.clone()),
         );
         assert_eq!(seeded.directory.as_deref(), Some(start.as_path()));
@@ -1261,6 +1288,7 @@ mod folder_shell_tests {
             RecordingPicker { directory: None },
             &authority,
             app.handle(),
+            None,
             |_, _| None,
         );
         assert_eq!(unseeded.directory, None);
@@ -1880,13 +1908,16 @@ pub(crate) fn collect_tree_entries(
         Ok(result)
     }
 
-    let (root, snapshot) = pgn_path_authority.with_mut(|path_authority| {
-        let root =
-            path_authority.capability_directory(workspace.path_ref(), PathOperation::ReadPgn)?;
-        let snapshot =
-            path_authority.workspace_listing_snapshot(workspace, OsStr::new(TRASH_DIRECTORY))?;
-        Ok::<_, Error>((root, snapshot))
-    })??;
+    let (root, snapshot) = pgn_path_authority.with_paths(
+        &[Place::Stored(workspace.path_ref())],
+        |path_authority| {
+            let root = path_authority
+                .capability_directory(workspace.path_ref(), PathOperation::ReadPgn)?;
+            let snapshot = path_authority
+                .workspace_listing_snapshot(workspace, OsStr::new(TRASH_DIRECTORY))?;
+            Ok::<_, Error>((root, snapshot))
+        },
+    )??;
     let staged = walk(&root, Vec::new(), 0, token, &mut 0)?;
     let mut preparation = Preparation {
         missing: Vec::new(),
@@ -1894,7 +1925,7 @@ pub(crate) fn collect_tree_entries(
         unread: Vec::new(),
         retained_paths: Vec::new(),
     };
-    pgn_path_authority.with_mut(|path_authority| {
+    pgn_path_authority.with_paths(&[Place::Stored(workspace.path_ref())], |path_authority| {
         let entries = prepare_staged(
             staged,
             path_authority,
@@ -1994,7 +2025,9 @@ fn get_file_folder_status_blocking(
     workspace: &FileWorkspaceHandle,
     lookups: &DefaultDirLookups<'_>,
 ) -> Result<FolderStatus, Error> {
-    pgn_path_authority.with_mut(|authority| authority.file_folder_status(workspace, lookups))?
+    pgn_path_authority.with_paths(&[Place::Stored(workspace.path_ref())], |authority| {
+        authority.file_folder_status(workspace, lookups)
+    })?
 }
 
 /// Native get-or-create of the default PGN collection folder. The renderer writer is the
@@ -2022,7 +2055,7 @@ fn get_default_file_workspace_blocking(
     pgn_path_authority: &SharedPathAuthority,
     lookups: &DefaultDirLookups<'_>,
 ) -> Result<FileWorkspaceDescriptor, Error> {
-    pgn_path_authority.with_mut(|authority| {
+    pgn_path_authority.with_paths_unasked(|authority| {
         let authorized_dir = crate::infra::path_authority::resolve_visible_default_dir(
             lookups,
             crate::infra::path_authority::VisibleDefaultKind::Pgn,
@@ -2062,8 +2095,10 @@ fn open_file_workspace_blocking(
     workspace: &FileWorkspaceHandle,
     opener: impl FnOnce(&Path) -> Result<(), tauri_plugin_opener::Error>,
 ) -> Result<(), Error> {
-    let path =
-        pgn_path_authority.with_mut(|authority| authority.file_folder_open_path(workspace))??;
+    let path = pgn_path_authority
+        .with_paths(&[Place::Stored(workspace.path_ref())], |authority| {
+            authority.file_folder_open_path(workspace)
+        })??;
     open_resolved_folder(&path, opener)
 }
 
@@ -2082,6 +2117,9 @@ pub async fn issue_file_workspace(
             app.dialog().file(),
             &picker_authority,
             &app,
+            workspace
+                .as_ref()
+                .map(|workspace| Place::Stored(workspace.path_ref())),
             |authority, _| authority.file_folder_open_path(workspace.as_ref()?).ok(),
         )
         .blocking_pick_folder()
@@ -2107,7 +2145,7 @@ fn issue_file_workspace_blocking(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "PGN collection".into());
-    pgn_path_authority.with_mut(|authority| {
+    pgn_path_authority.with_paths(&[Place::Picked(&path)], |authority| {
         let temporary = authority.grant_dialog_operations(
             &path,
             display_name.clone(),
@@ -2184,9 +2222,12 @@ pub(crate) async fn list_file_workspace_core(
             }
             let count = async {
                 let resolved = {
-                    authority_arc.with_mut(|authority| {
-                        authority.resolve(handle.path_ref(), PathOperation::ReadPgn, &[])
-                    })??
+                    authority_arc.with_paths(
+                        &[Place::Stored(handle.path_ref())],
+                        |authority| {
+                            authority.resolve(handle.path_ref(), PathOperation::ReadPgn, &[])
+                        },
+                    )??
                 };
                 pgn::count_pgn_games_core(resolved, cancellation, repository).await
             }
@@ -2773,10 +2814,15 @@ pub(crate) fn create_owned_workspace_file_blocking(
         CreatedFileContent::Stream { source, size } => (None, Some((source, size))),
     };
     let metadata_bytes = serialize_metadata(&metadata)?;
-    let _guard = lock_std_cancellable(
+    let mut entries = vec![&workspace, &parent];
+    if let Some(WorkspaceFileContent::Copy { source, .. }) = &content {
+        entries.push(source);
+    }
+    let _guard = lock_workspace(
+        pgn_path_authority,
         workspace_mutation,
+        &entries,
         cancellation,
-        "workspace mutation lock was poisoned",
     )?;
     let root = directory_target(pgn_path_authority, &workspace)?;
     let parent_target = directory_target(pgn_path_authority, &parent)?;
@@ -2805,9 +2851,10 @@ pub(crate) fn create_owned_workspace_file_blocking(
         | Some(WorkspaceFileContent::Games { .. }) => None,
         Some(WorkspaceFileContent::Copy { source, revision }) => {
             let resolved = {
-                pgn_path_authority.with_mut(|authority| {
-                    authority.resolve(source.path_ref(), PathOperation::ReadPgn, &[])
-                })??
+                pgn_path_authority
+                    .with_paths(&[Place::Stored(source.path_ref())], |authority| {
+                        authority.resolve(source.path_ref(), PathOperation::ReadPgn, &[])
+                    })??
             };
             let snapshot = resolved.pgn_snapshot()?;
             if pgn::revision_string(&snapshot) != revision.as_str() {
@@ -3090,10 +3137,11 @@ fn create_workspace_directory_inner(
     workspace_mutation: &Mutex<()>,
     cancellation: &CancellationToken,
 ) -> Result<WorkspaceEntry, Error> {
-    let _guard = lock_std_cancellable(
+    let _guard = lock_workspace(
+        pgn_path_authority,
         workspace_mutation,
+        &[&workspace, &parent],
         cancellation,
-        "workspace mutation lock was poisoned",
     )?;
     let root = directory_target(pgn_path_authority, &workspace)?;
     let parent_target = directory_target(pgn_path_authority, &parent)?;
@@ -3202,10 +3250,11 @@ fn move_workspace_entry_blocking(
     workspace_mutation: &Mutex<()>,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
-    let _guard = lock_std_cancellable(
+    let _guard = lock_workspace(
+        pgn_path_authority,
         workspace_mutation,
+        &[&workspace, &entry, &target_directory],
         cancellation,
-        "workspace mutation lock was poisoned",
     )?;
     let root = directory_target(pgn_path_authority, &workspace)?;
     let source = mutation_target(pgn_path_authority, &entry)?;
@@ -3294,10 +3343,11 @@ pub(crate) fn rename_workspace_file_blocking(
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
     let metadata_bytes = serialize_metadata(&metadata)?;
-    let _guard = lock_std_cancellable(
+    let _guard = lock_workspace(
+        pgn_path_authority,
         workspace_mutation,
+        &[&workspace, &entry],
         cancellation,
-        "workspace mutation lock was poisoned",
     )?;
     let root = directory_target(pgn_path_authority, &workspace)?;
     let source = mutation_target(pgn_path_authority, &entry)?;
@@ -3407,10 +3457,11 @@ pub(crate) fn trash_entry(
     entry: &FileWorkspaceHandle,
     cancellation: &CancellationToken,
 ) -> Result<TrashItemId, Error> {
-    let _guard = lock_std_cancellable(
+    let _guard = lock_workspace(
+        pgn_path_authority,
         workspace_mutation,
+        &[workspace, entry],
         cancellation,
-        "workspace mutation lock was poisoned",
     )?;
     let root = directory_target(pgn_path_authority, workspace)?;
     let source = mutation_target(pgn_path_authority, entry)?;
@@ -3614,10 +3665,11 @@ fn restore_trash_item(
     item: &TrashItemId,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
-    let _guard = lock_std_cancellable(
+    let _guard = lock_workspace(
+        pgn_path_authority,
         workspace_mutation,
+        &[workspace],
         cancellation,
-        "workspace mutation lock was poisoned",
     )?;
     let root = directory_target(pgn_path_authority, workspace)?;
     let source = trash_item_target(&root, item, true, cancellation)?;
@@ -3748,18 +3800,14 @@ fn remove_trash_blocking(
 ) -> (Vec<PathRef>, Result<CommittedRemoval, Error>) {
     let mut executables = Vec::new();
     let result = (|| {
-        let _guard = lock_std_cancellable(
-            workspace_mutation,
-            cancellation,
-            "workspace mutation lock was poisoned",
-        )?;
+        let _guard = lock_workspace(authority, workspace_mutation, &[workspace], cancellation)?;
         let root = directory_target(authority, workspace)?;
         let trash = match open_trash_directory(root.directory()?, OsStr::new(TRASH_DIRECTORY), true)
         {
             Ok(trash) => trash,
             Err(error) if error.is_missing_entry() && item.is_none() => {
                 let registry = authority
-                    .with_mut(|authority| {
+                    .with_paths_unasked(|authority| {
                         authority.remove_workspace_path(
                             &root.path().join(TRASH_DIRECTORY),
                             true,
@@ -3851,7 +3899,7 @@ fn remove_trash_blocking(
         }
         if item.is_none() {
             let registry = authority
-                .with_mut(|authority| {
+                .with_paths_unasked(|authority| {
                     authority.remove_workspace_path(
                         &root.path().join(TRASH_DIRECTORY),
                         true,
@@ -4019,7 +4067,7 @@ fn remove_trash_bucket(
             });
         }
     }
-    let registry = authority.with_mut(|authority| {
+    let registry = authority.with_paths_unasked(|authority| {
         authority.remove_workspace_path(path, true, WorkspaceRemovalStatus::Complete, executables)
     })?;
     let mut removal = CommittedRemoval::new(count, failure);
@@ -4068,7 +4116,7 @@ fn remove_workspace_target(
         WorkspaceRemovalStatus::Complete
     };
     let registry_result = (|| {
-        authority.with_mut(|authority| {
+        authority.with_paths_unasked(|authority| {
             authority.remove_workspace_path(
                 source.path(),
                 source.is_dir,

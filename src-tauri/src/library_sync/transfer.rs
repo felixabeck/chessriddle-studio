@@ -1,6 +1,7 @@
 //! Getting a website version onto this device: checking a download and writing it into a PGN
 //! file or a game database, in place (a pull) or as a new item (Get, "Keep both").
 
+use crate::infra::path_authority::Place;
 use crate::{
     db::{
         import::{check_download_pgn, import_download_into_scratch, DownloadImportError},
@@ -214,10 +215,12 @@ pub(crate) fn apply_database_download_blocking(
         Err(DownloadImportError::Failed(Error::Cancellation)) => return Err(Error::Cancellation),
         Err(error) => return Ok(TransferOutcome::Failed(check_problem(error))),
     };
-    let key = context.authority.with_mut(|authority| {
-        authority.database_file_target(file, PathOperation::DatabaseRead)?;
-        authority.practice_storage_key(file.path_ref())
-    })??;
+    let key = context
+        .authority
+        .with_paths(&[Place::Stored(file.path_ref())], |authority| {
+            authority.database_file_target(file, PathOperation::DatabaseRead)?;
+            authority.practice_storage_key(file.path_ref())
+        })??;
     match replace_database_in_place_blocking(
         store,
         &context.database_repository,

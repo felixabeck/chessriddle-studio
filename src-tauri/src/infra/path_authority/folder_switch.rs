@@ -1717,12 +1717,33 @@ impl PathAuthority {
         false
     }
 
+    /// The registered engine files, for [`SharedPathAuthority::wait_for_answers`].
+    pub(crate) fn engine_refs(&self) -> Vec<PathRef> {
+        self.persistent
+            .values()
+            .filter(|entry| {
+                entry.stored.operations.iter().any(|operation| {
+                    matches!(
+                        operation,
+                        PathOperation::EngineExecute
+                            | PathOperation::EngineConfigure
+                            | PathOperation::EngineResourceRead
+                    )
+                })
+            })
+            .map(|entry| entry.stored.id.clone())
+            .collect()
+    }
+
+    /// `silent` names the entries that do not answer.
+    ///
     /// Collects all registered engine executable/configure and resource `PathRef`s currently
     /// residing under `source_identity` (matched by live ancestor directory identity).
     pub(crate) fn collect_engine_refs_under_root(
         &self,
         source_identity: (u64, u64),
-    ) -> (HashSet<PathRef>, HashSet<PathRef>) {
+        silent: &[PathRef],
+    ) -> Result<(HashSet<PathRef>, HashSet<PathRef>), Error> {
         let mut executable_refs = HashSet::new();
         let mut resource_refs = HashSet::new();
         for entry in self.persistent.values() {
@@ -1739,12 +1760,17 @@ impl PathAuthority {
             if !is_exec && !is_resource {
                 continue;
             }
-            // An entry on another volume than the source is not below it. While its check has no
-            // result, looking would only risk holding startup.
-            if entry.stored.identity.a != source_identity.0
-                && self.startup_check_is_outstanding(&entry.stored.id.id)
+            if silent.contains(&entry.stored.id)
+                || self.startup_check_is_outstanding(&entry.stored.id.id)
             {
-                continue;
+                // An entry on another volume than the source is not below it. One on the same volume
+                // may be a running engine, which must not be overlooked.
+                if entry.stored.identity.a != source_identity.0 {
+                    continue;
+                }
+                if silent.contains(&entry.stored.id) {
+                    return Err(does_not_answer());
+                }
             }
             if let Ok(entry_path) = entry.stored.path.to_path() {
                 if relative_from_ancestor_identity(
@@ -1763,7 +1789,7 @@ impl PathAuthority {
                 }
             }
         }
-        (executable_refs, resource_refs)
+        Ok((executable_refs, resource_refs))
     }
 
     pub(crate) fn journal_path(&self, kind: FolderSwitchKind) -> PathBuf {
@@ -1828,7 +1854,10 @@ impl PathAuthority {
                 continue;
             }
             let engine_descendants = if kind == FolderSwitchKind::Engine {
-                let (mut execs, resources) = self.collect_engine_refs_under_root(legacy_identity);
+                // No entry is named as silent, so nothing is refused.
+                let (mut execs, resources) = self
+                    .collect_engine_refs_under_root(legacy_identity, &[])
+                    .unwrap_or_default();
                 execs.extend(resources);
                 execs
             } else {
@@ -2126,7 +2155,7 @@ impl PathAuthority {
     }
 
     /// Evaluates choosing `target_path` for `kind`. Returns `Ok(None)` when the target was
-    /// immediately activated (empty/unusable/missing/same source), or `Ok(Some((grant, display_name, item_count)))`
+    /// immediately activated (empty/unusable/missing/silent/same source), or `Ok(Some((grant, display_name, item_count)))`
     /// when movable content exists and the user must choose Move / Use new folder only / Cancel.
     pub(crate) fn choose_folder_switch(
         &mut self,
@@ -2134,6 +2163,7 @@ impl PathAuthority {
         target_path: &Path,
         target_display_name: String,
         target_expected_identity: Option<VerifiedIdentity>,
+        silent: &[PathRef],
     ) -> Result<Option<(FolderSwitchGrant, String, u32)>, Error> {
         // InterruptedMove ALWAYS takes precedence over every other result, including Activated.
         if self.has_unresolved_journal(kind) {
@@ -2144,6 +2174,8 @@ impl PathAuthority {
 
         let active_id = self.active_root_id_for_kind(kind);
         let source_resolved = match active_id {
+            // A folder that does not answer is as unusable as a missing one.
+            Some(ref id) if silent.contains(id) => None,
             Some(ref id) => match self.resolve_active_root(Some(id.clone()), kind.root_operation())
             {
                 Ok(Some(valid_id)) => Some(valid_id),
@@ -2710,7 +2742,7 @@ pub(crate) fn execute_folder_move_blocking(
     probe_writable(target_dir.as_file())
         .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::TargetUnwritable))?;
 
-    let plan = authority.with_mut(|auth| {
+    let plan = authority.with_paths(&[Place::ActiveRoot(prepared.kind)], |auth| {
         auth.enumerate_movable_for_kind(
             prepared.kind,
             source_dir.as_file(),
@@ -2974,7 +3006,7 @@ pub(crate) fn execute_folder_move_blocking(
         }
     }
     let copied_from = (journal.mode == TransferMode::Copy).then(|| source_dir.as_file());
-    let commit_result = authority.with_mut(|auth| {
+    let commit_result = authority.with_paths_unasked(|auth| {
         auth.commit_folder_move(grant, prepared, &journal.items, copied_from, lookups)
     })?;
 
@@ -3008,7 +3040,7 @@ pub(crate) fn execute_folder_move_blocking(
             error.diagnostic()
         );
     }
-    if let Ok(Ok(updated)) = authority.with_mut(|auth| {
+    if let Ok(Ok(updated)) = authority.with_paths_unasked(|auth| {
         auth.remove_journal_file(prepared.kind);
         let updated = auth.folder_status_for_kind(prepared.kind, lookups)?;
         if let Some(grant) = grant {

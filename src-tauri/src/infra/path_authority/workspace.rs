@@ -294,6 +294,8 @@ impl PathAuthority {
                 "workspace does not permit this operation".into(),
             ));
         }
+        #[cfg(test)]
+        self.assert_named(&entry.stored);
         let acquired = acquire_stored_target(
             &entry.stored,
             AcquireShape::Root,

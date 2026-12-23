@@ -6,6 +6,7 @@
 //! unpacks the picked archive) into a private folder in the database root, and the format's reader
 //! ([`chessbase_reader`], [`scid_reader`]) reads only that copy, through [`pgn_stream`].
 
+use crate::infra::path_authority::{FolderSwitchKind, Place};
 use std::path::{Path, PathBuf};
 
 use tauri::Manager;
@@ -125,7 +126,7 @@ pub(crate) fn grant_import_source(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Database".into());
-    authority.with_mut(|authority| {
+    authority.with_paths(&[Place::Picked(&path)], |authority| {
         let grant = authority.grant_dialog(
             &path,
             display_name.clone(),
@@ -242,15 +243,21 @@ pub(crate) fn open_import(
         return Ok(None);
     };
     let kind = import_kind(Path::new(&name)).ok_or(Error::ChessBaseDatabase)?;
-    let (source, root) = authority.with_mut(|authority| -> Result<_, Error> {
-        let source = authority
-            .resolve(handle.path_ref(), PathOperation::ReadDatabaseSet, &[])?
-            .into_database_set_source()?;
-        let (directory, path) = authority.database_root_for_staging()?.ok_or_else(|| {
-            Error::InvalidInput("no database folder is set for the import".into())
-        })?;
-        Ok((source, StagingRoot { directory, path }))
-    })??;
+    let (source, root) = authority.with_paths(
+        &[
+            Place::Stored(handle.path_ref()),
+            Place::ActiveRoot(FolderSwitchKind::Database),
+        ],
+        |authority| -> Result<_, Error> {
+            let source = authority
+                .resolve(handle.path_ref(), PathOperation::ReadDatabaseSet, &[])?
+                .into_database_set_source()?;
+            let (directory, path) = authority.database_root_for_staging()?.ok_or_else(|| {
+                Error::InvalidInput("no database folder is set for the import".into())
+            })?;
+            Ok((source, StagingRoot { directory, path }))
+        },
+    )??;
     preparing(&name);
     let reader: Box<dyn std::io::Read + Send> = match kind {
         ImportKind::Database(set) => {

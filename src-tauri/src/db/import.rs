@@ -1,6 +1,7 @@
 //! PGN import, account import and search-index generation commands.
 
 use super::*;
+use crate::infra::path_authority::Place;
 
 #[tauri::command]
 #[specta::specta]
@@ -990,16 +991,19 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
                     cancellation_check(cancellation)?;
                     let uncompressed: Box<dyn std::io::Read + Send> = match source {
                         ImportSource::Workspace(file_handle) => {
-                            let file = authority.with_mut(|authority| {
-                                context.display_name =
-                                    Some(authority.display_name(file_handle.path_ref())?);
-                                let resolved = authority.resolve(
-                                    file_handle.path_ref(),
-                                    PathOperation::ReadPgn,
-                                    &[],
-                                )?;
-                                resolved.into_read_file()
-                            })??;
+                            let file = authority.with_paths(
+                                &[Place::Stored(file_handle.path_ref())],
+                                |authority| {
+                                    context.display_name =
+                                        Some(authority.display_name(file_handle.path_ref())?);
+                                    let resolved = authority.resolve(
+                                        file_handle.path_ref(),
+                                        PathOperation::ReadPgn,
+                                        &[],
+                                    )?;
+                                    resolved.into_read_file()
+                                },
+                            )??;
                             decompressing_reader(context.display_name.as_deref(), file)?
                         }
                         ImportSource::Staged { name, reader } => {

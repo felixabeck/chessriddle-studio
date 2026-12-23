@@ -1,5 +1,6 @@
 //! Account collections: creating the file, preparing a download and its coverage cursor.
 use super::*;
+use crate::infra::path_authority::Place;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn record_download_receipt(
@@ -109,8 +110,9 @@ pub(crate) async fn prepare_account_collection(
                     let display_account = account.account.clone();
                     let account = account.validate()?;
                     let batches = service.root.ensure_child(OsStr::new("batches"))?;
-                    let destination = authority
-                        .with_mut(|authority| authority.collection_batch_destination(&batches))??;
+                    let destination = authority.with_paths_unasked(|authority| {
+                        authority.collection_batch_destination(&batches)
+                    })??;
                     let find_existing = || {
                         let mut guard = service.lock(token)?;
                         let registry = CollectionService::state(&mut guard)?;
@@ -344,6 +346,7 @@ impl CollectionService {
         workspace: &FileWorkspaceHandle,
         cancellation: &CancellationToken,
     ) -> Result<(HashSet<FileWorkspaceHandle>, HashSet<Vec<OsString>>), Error> {
+        self.wait_for_records(authority, workspace, cancellation)?;
         let mut guard = self.lock(cancellation)?;
         let registry = Self::state(&mut guard)?;
         let mut handles = HashSet::new();
@@ -412,7 +415,7 @@ impl CollectionService {
         if let Some(error) = RECORD_DOWNLOAD_FAILURE.take(&(provider.into(), account.into())) {
             return Err(error);
         }
-        let path = authority.with_mut(|authority| {
+        let path = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
             authority.workspace_entry_path(&file, PathOperation::ReadPgn)
         })??;
         if path.parent() != Some(self.root.path().join("batches").as_path()) {
@@ -423,7 +426,7 @@ impl CollectionService {
             account: account.into(),
         }
         .validate()?;
-        let snapshot = authority.with_mut(|authority| {
+        let snapshot = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
             authority
                 .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
                 .pgn_snapshot()
@@ -469,7 +472,7 @@ impl CollectionService {
             coverage_holds,
             coverage_floor_ms,
         );
-        let current = authority.with_mut(|authority| {
+        let current = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
             authority
                 .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
                 .pgn_snapshot()
@@ -531,10 +534,11 @@ impl CollectionService {
         let Some(file) = file else {
             return Ok(None);
         };
-        let _guard = crate::infra::cancellable_lock::lock_std_cancellable(
+        let _guard = crate::file_workspace::lock_workspace(
+            authority,
             workspace_mutation,
+            &[workspace, &file],
             cancellation,
-            "workspace mutation lock was poisoned",
         )?;
         let metadata = crate::file_workspace::create_missing_workspace_file_metadata(
             authority,
@@ -584,8 +588,10 @@ impl CollectionService {
             return Ok(None);
         };
         let filename = crate::file_workspace::pgn_name(name)?;
-        let target =
-            authority.with_mut(|authority| authority.workspace_directory_target(workspace))??;
+        let target = authority
+            .with_paths(&[Place::Stored(workspace.path_ref())], |authority| {
+                authority.workspace_directory_target(workspace)
+            })??;
         let locator: Vec<OsString> = folder
             .iter()
             .map(OsString::from)
@@ -617,16 +623,17 @@ impl CollectionService {
                 "migration destination ownership cannot be confirmed".into(),
             ));
         }
-        let file = authority.with_mut(|authority| {
-            authority.register_workspace_child_observed_with_parent(
-                workspace,
-                &locator,
-                name,
-                authority::IdentityBinding::from_pairs(identity, parent_identity),
-                false,
-                PathOperation::WritePgn,
-            )
-        })??;
+        let file =
+            authority.with_paths(&[Place::Stored(workspace.path_ref())], |authority| {
+                authority.register_workspace_child_observed_with_parent(
+                    workspace,
+                    &locator,
+                    name,
+                    authority::IdentityBinding::from_pairs(identity, parent_identity),
+                    false,
+                    PathOperation::WritePgn,
+                )
+            })??;
         Ok(Some(file))
     }
 

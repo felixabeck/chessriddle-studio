@@ -283,52 +283,13 @@ fn rebind_legacy_entry(entry: &mut Entry) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Condvar;
+    use crate::infra::path_authority::answering::tests::{HangingCheck, PATIENCE};
     use std::time::Instant;
-
-    /// Long enough for a loaded machine, and short enough that a test cannot hang.
-    const PATIENCE: Duration = Duration::from_secs(30);
 
     #[cfg(target_os = "macos")]
     const NO_LAUNCH_ROOT: LaunchRootArgument = None;
     #[cfg(not(target_os = "macos"))]
     const NO_LAUNCH_ROOT: LaunchRootArgument = ();
-
-    /// Makes the check of one entry hang, as on a mount whose server is gone, until the release.
-    struct HangingCheck(Arc<(Mutex<bool>, Condvar)>);
-
-    impl HangingCheck {
-        fn on(hanging: &str) -> Self {
-            let released = Arc::new((Mutex::new(false), Condvar::new()));
-            let (hanging, gate) = (hanging.to_owned(), Arc::clone(&released));
-            REFRESH_ENTRY_HOOK.with(|slot| {
-                *slot.borrow_mut() = Some(Arc::new(move |id| {
-                    if id == hanging {
-                        let (released, changed) = &*gate;
-                        let _released = changed
-                            .wait_timeout_while(released.lock().unwrap(), PATIENCE, |released| {
-                                !*released
-                            })
-                            .unwrap();
-                    }
-                }));
-            });
-            Self(released)
-        }
-
-        fn release(&self) {
-            let (released, changed) = &*self.0;
-            *released.lock().unwrap() = true;
-            changed.notify_all();
-        }
-    }
-
-    impl Drop for HangingCheck {
-        fn drop(&mut self) {
-            REFRESH_ENTRY_HOOK.with(|slot| *slot.borrow_mut() = None);
-            self.release();
-        }
-    }
 
     struct Stored {
         dir: tempfile::TempDir,
@@ -528,11 +489,27 @@ mod tests {
             .unwrap();
         stored.change(&elsewhere, |entry| entry.identity.a ^= 1);
         let source = (folder.a, folder.b);
-        let found = |authority: &PathAuthority| authority.collect_engine_refs_under_root(source).0;
+        let found = |authority: &PathAuthority| {
+            authority
+                .collect_engine_refs_under_root(source, &[])
+                .unwrap()
+                .0
+        };
         assert_eq!(
             found(&stored.authority),
             std::collections::HashSet::from([elsewhere.clone(), here.clone()])
         );
+        // Asked and silent: elsewhere it is not below the folder, here it may be a running engine.
+        let silent = |id: &PathRef| {
+            stored
+                .authority
+                .collect_engine_refs_under_root(source, std::slice::from_ref(id))
+        };
+        assert_eq!(
+            silent(&elsewhere).unwrap().0,
+            std::collections::HashSet::from([here.clone()])
+        );
+        assert!(silent(&here).is_err_and(|error| error.is_unanswered()));
 
         let check = HangingCheck::on(&elsewhere.id);
         let (_dir, authority) = stored.start();

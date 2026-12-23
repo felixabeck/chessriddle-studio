@@ -10943,6 +10943,120 @@ mod native_tests {
         assert_eq!(record.workspace, fixture.workspace);
     }
 
+    /// f-20261222-81: a Library that does not answer is not gone. Its collection stays there while
+    /// a folder that lists the same file is read, and nobody else waits for it.
+    #[test]
+    fn a_silent_library_keeps_its_collection_and_holds_no_other() {
+        use authority::HangingCheck;
+        let (fixture, id) = account_fixture(&game(Some("100"), "e4 e5", "stored"));
+        let token = CancellationToken::new();
+        let record = fixture.service.record(id, &token).unwrap();
+        let library = fixture.directory.path().join("library");
+        for extension in ["pgn", "info"] {
+            std::fs::rename(
+                library.join(format!("source.{extension}")),
+                library.join(format!("renamed.{extension}")),
+            )
+            .unwrap();
+        }
+        let shared = fixture
+            .state
+            .pgn_path_authority
+            .clone()
+            .with_answer_limit(Duration::from_secs(2));
+        let outer = shared
+            .with_mut(|authority| {
+                grant_and_promote_library(authority, fixture.directory.path(), "Outer")
+            })
+            .unwrap();
+        let hanging = [record.workspace.clone(), record.file.clone()];
+        let check =
+            HangingCheck::on_all(move |id| hanging.iter().any(|silent| silent.path_ref().id == id));
+        shared.hang(&check);
+
+        let listed = std::thread::scope(|scope| {
+            let listing = scope.spawn(|| fixture.service.reconcile(&shared, &outer, &token));
+            check.wait_until_asked();
+            // The listing waits now, and holds nothing.
+            assert!(fixture.state.workspace_mutation.try_lock().is_ok());
+            let database = record.database.as_ref().unwrap();
+            fixture
+                .service
+                .guard_database(database, PathOperation::DatabaseRead)
+                .unwrap();
+            assert!(!listing.is_finished());
+            listing.join().unwrap().unwrap()
+        });
+        assert!(listed.iter().any(|current| current.name == "renamed.pgn"));
+        assert!(listed.iter().all(|current| current.id != id.to_string()));
+        let kept = fixture.service.record(id, &token).unwrap();
+        assert_eq!(kept.workspace, record.workspace);
+        assert_eq!(kept.file, record.file);
+        assert_eq!(kept.storage_key(), record.storage_key());
+        assert!(matches!(
+            fixture.service.reconcile(&shared, &record.workspace, &token),
+            Err(error) if error.is_unanswered()
+        ));
+    }
+
+    /// A trashed file that does not answer is not known to be deleted for good.
+    #[test]
+    fn a_silent_trashed_file_keeps_its_collection() {
+        let mut fixture = Fixture::new();
+        let source = fixture.create(
+            "games",
+            &game(None, "e4 e5", "original"),
+            WorkspaceFileType::Game,
+        );
+        let id = Uuid::parse_str(&fixture.list().remove(0).id).unwrap();
+        fixture.trash(&source);
+        fixture.list();
+        let token = CancellationToken::new();
+        let record = fixture.service.record(id, &token).unwrap();
+        assert!(record.is_trashed());
+        let trashed = record
+            .trash_locator
+            .iter()
+            .fold(fixture.directory.path().join("library"), |path, leaf| {
+                path.join(leaf)
+            });
+        std::fs::remove_file(trashed).unwrap();
+        let shared = fixture
+            .state
+            .pgn_path_authority
+            .clone()
+            .with_answer_limit(Duration::from_millis(300));
+        let clean = || {
+            fixture
+                .service
+                .remove_trashed_records(&shared, &fixture.workspace, &token)
+                .unwrap();
+            fixture.service.record(id, &token).is_ok()
+        };
+        let check = authority::HangingCheck::on(&record.file.path_ref().id);
+        shared.forget_answers();
+        assert!(clean(), "a silent file counted as deleted");
+        drop(check);
+        shared.forget_answers();
+        assert!(!clean(), "the deleted file kept its collection");
+    }
+
+    /// Only the file is silent. Its collection is neither stale nor bound to another file.
+    #[test]
+    fn a_silent_file_does_not_make_its_collection_stale() {
+        let (fixture, id) = account_fixture(&game(Some("100"), "e4 e5", "stored"));
+        let token = CancellationToken::new();
+        let record = fixture.service.record(id, &token).unwrap();
+        let shared = fixture
+            .state
+            .pgn_path_authority
+            .clone()
+            .with_answer_limit(Duration::from_millis(300));
+        let _check = authority::HangingCheck::on(&record.file.path_ref().id);
+        let current = fixture.service.current_record(&shared, id, &token);
+        assert!(current.is_err_and(|error| error.is_unanswered()));
+    }
+
     /// While the account's download history or the index cannot be read, the collection waits in
     /// its old place and gets no second record; the next listing moves it with everything it
     /// recorded.

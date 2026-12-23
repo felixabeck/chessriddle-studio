@@ -7960,6 +7960,69 @@ async fn application_id_retirement_reaches_in_flight_game_launch_resolution() {
     assert_eq!(supervisor.spawn_attempts.load(Ordering::SeqCst), 0);
 }
 
+/// f-20261222-81: neither closing the tab of an engine on a mount that hangs nor cancelling the
+/// operation that starts it waits for the mount.
+#[tokio::test]
+async fn a_cancelled_launch_stops_waiting_for_a_silent_path() {
+    for retire in [true, false] {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("engine");
+        std::fs::write(&path, b"engine").unwrap();
+        let mut authority = PathAuthority::open_for_engine_test(directory.path()).unwrap();
+        let engine = authority.register_engine_file(&path, "engine").unwrap();
+        let authority = crate::infra::path_authority::SharedPathAuthority::installed(authority)
+            .with_answer_limit(Duration::from_secs(60));
+        let check = Arc::new(crate::infra::path_authority::HangingCheck::on(
+            &engine.id.id,
+        ));
+        authority.hang(&check);
+        let supervisor = EngineSupervisor::default();
+        let key = EngineKey::game("silent-game", 1, "white", "silent-engine").unwrap();
+        let operation = CancellationToken::new();
+        let admission = supervisor
+            .admit_for_operation(
+                key,
+                "silent-engine".into(),
+                engine.id.clone(),
+                operation.clone(),
+            )
+            .await
+            .unwrap();
+        let asked = Arc::clone(&check);
+        let launch = resolve_launch(
+            authority,
+            engine,
+            PathOperation::EngineExecute,
+            &[],
+            &admission,
+        );
+        let stop = async {
+            tokio::task::spawn_blocking(move || asked.wait_until_asked())
+                .await
+                .unwrap();
+            if retire {
+                supervisor
+                    .retire_engine("silent-engine".into())
+                    .await
+                    .unwrap();
+            } else {
+                operation.cancel();
+            }
+        };
+        let (launched, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::join!(launch, stop)
+        })
+        .await
+        .expect("the launch waited for the silent path");
+        match launched {
+            Err(Error::EngineRetired) => assert!(retire),
+            Err(Error::Cancellation) => assert!(!retire),
+            Err(error) => panic!("{error:?}"),
+            Ok(_) => panic!("the launch went on"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn application_id_retirement_rejection_keeps_actor_cleanup_failure() {
     let supervisor = Arc::new(EngineSupervisor::default());

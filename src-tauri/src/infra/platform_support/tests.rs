@@ -793,7 +793,8 @@ byte-identical.
 use super::*;
 use crate::infra::blocking::source_scan::{
     ascii_ident, attribute_lines_before, body_from_opening, braced_body, compact,
-    is_test_cfg_attribute, named_items, normalise, production_region, string_literals, Literals,
+    enclosing_function, for_each_production_region, normalise, out_of_line_test_module_paths,
+    rust_source_paths, string_literals, Literals,
 };
 use std::{
     ffi::{OsStr, OsString},
@@ -2764,23 +2765,6 @@ fn module_declarations(file: &str) -> &'static [(&'static str, &'static str)] {
     }
 }
 
-fn rust_source_paths() -> Vec<std::path::PathBuf> {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-    let mut paths = Vec::new();
-    let mut stack = vec![std::path::PathBuf::from(root)];
-    while let Some(path) = stack.pop() {
-        let metadata = std::fs::metadata(&path).unwrap();
-        if metadata.is_dir() {
-            for entry in std::fs::read_dir(path).unwrap() {
-                stack.push(entry.unwrap().path());
-            }
-        } else if path.extension().and_then(|extension| extension.to_str()) == Some("rs") {
-            paths.push(path);
-        }
-    }
-    paths
-}
-
 fn body_at(source: &str, start: usize) -> Range<usize> {
     let normalised = normalise(source, Literals::Blank);
     let opening = normalised[start..]
@@ -2925,22 +2909,6 @@ fn check_scope_and_modules(file: &str, source: &str, item_start: usize, errors: 
     }
 }
 
-fn for_each_production_region(mut visit: impl FnMut(&str, &str, &str)) {
-    let test_only = out_of_line_test_module_paths();
-    for path in rust_source_paths() {
-        // An out-of-line test module (`#[cfg(test)] mod x;`, including the verifier file itself)
-        // is test code as a whole, exactly like the inline bodies `production_region` blanks.
-        if test_only.contains(&path) {
-            continue;
-        }
-        let source = std::fs::read_to_string(&path).unwrap();
-        let key = file_key(&path);
-        let production = production_region(&source);
-        let normalised = normalise(&production, Literals::Blank);
-        visit(&key, &production, &normalised);
-    }
-}
-
 #[test]
 fn refusal_subject_is_pinned_whole() {
     const EXPECTED: &str = concat!(
@@ -3059,7 +3027,7 @@ fn production_refusal_inventory_matches_rows() {
                 ));
                 continue;
             };
-            let Some(function) = enclosing_function_name(source, start) else {
+            let Some(function) = enclosing_function(source, start).map(|(_, name)| name) else {
                 errors.push(format!(
                     "refusal inventory: {key}:{line}: refusal call outside a named function"
                 ));
@@ -3143,57 +3111,6 @@ fn refusal_wording_has_one_production_source() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
-/// Every source file compiled only as part of a test module declared out of line
-/// (`#[cfg(test)] mod name;`), plus the files of that module's own submodules. A declaration
-/// whose file cannot be found panics, so a renamed test module cannot silently turn back into
-/// scanned production code.
-fn out_of_line_test_module_paths() -> std::collections::HashSet<std::path::PathBuf> {
-    let paths = rust_source_paths();
-    let mut roots = Vec::new();
-    for path in &paths {
-        let source = std::fs::read_to_string(path).unwrap();
-        let normalised = normalise(&source, Literals::Blank);
-        for (start, name, end) in named_items(&normalised, "mod") {
-            let next = normalised[end..].trim_start().as_bytes().first().copied();
-            if next != Some(b';')
-                || !attribute_lines_before(&source, start)
-                    .iter()
-                    .any(|attribute| is_test_cfg_attribute(attribute))
-            {
-                continue;
-            }
-            let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap();
-            let parent = path.parent().unwrap();
-            let directory = if matches!(stem, "mod" | "main" | "lib") {
-                parent.to_path_buf()
-            } else {
-                parent.join(stem)
-            };
-            let file = directory.join(format!("{name}.rs"));
-            let nested = directory.join(name).join("mod.rs");
-            let declared = if file.is_file() {
-                file
-            } else if nested.is_file() {
-                nested
-            } else {
-                panic!(
-                    "{}: test module `{name}` has no source file",
-                    path.display()
-                );
-            };
-            roots.push((declared, directory.join(name)));
-        }
-    }
-    paths
-        .into_iter()
-        .filter(|path| {
-            roots
-                .iter()
-                .any(|(file, subtree)| path == file || path.starts_with(subtree))
-        })
-        .collect()
-}
-
 #[test]
 fn out_of_line_test_modules_are_classified_and_production_files_are_not() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -3268,48 +3185,6 @@ fn path_authority_test_source_files_match_production_directory_and_disk_bytes() 
         expected_production,
         "path_authority::test_source_files::production_source() must equal the production regions of PRODUCTION_FILES joined by newline"
     );
-}
-
-/// The `src`-relative slash-joined key of a scanned path, so the two expected files can be
-/// named the same way `source_for` names them on every host.
-fn file_key(path: &std::path::Path) -> String {
-    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .components()
-        .map(|component| component.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-/// The nearest preceding `fn <name>` whose brace region contains `call`, or `None` when
-/// `call` is a function's own declaration. A `fn` whose opening brace follows the call cannot
-/// enclose it; a `fn` that closed before the call is skipped in favour of the next outer one,
-/// so a call is never attributed to an unrelated earlier function.
-fn enclosing_function_name(source: &str, call: usize) -> Option<String> {
-    let normalised = normalise(source, Literals::Blank);
-    named_items(&normalised[..call], "fn")
-        .into_iter()
-        .filter_map(|(_, name, end)| {
-            let mut parentheses = 0_i32;
-            let mut brackets = 0_i32;
-            let opening = normalised.as_bytes()[end..].iter().position(|byte| {
-                match byte {
-                    b'(' => parentheses += 1,
-                    b')' => parentheses -= 1,
-                    b'[' => brackets += 1,
-                    b']' => brackets -= 1,
-                    _ => {}
-                }
-                parentheses == 0 && brackets == 0 && matches!(byte, b'{' | b';')
-            })? + end;
-            if normalised.as_bytes()[opening] != b'{' || opening >= call {
-                return None;
-            }
-            let body = body_from_opening(&normalised, opening).expect("unterminated source body");
-            body.contains(&call).then(|| name.to_owned())
-        })
-        .next_back()
 }
 
 /// The half of `check_helper` that pins the *shape* of a helper: exactly one declaration of

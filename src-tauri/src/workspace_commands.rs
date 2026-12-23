@@ -1,3 +1,4 @@
+use crate::infra::path_authority::{FolderSwitchKind, Place};
 #[cfg(test)]
 use std::sync::{Arc, Barrier, Mutex, OnceLock};
 use std::{ffi::OsStr, io::Write, path::PathBuf};
@@ -129,7 +130,7 @@ pub(crate) fn issue_pgn_workspace_blocking(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "PGN".into());
-    authority.with_mut(|authority| {
+    authority.with_paths(&[Place::Picked(&path)], |authority| {
         let grant = authority.grant_dialog_operations(
             &path,
             display_name.clone(),
@@ -229,7 +230,9 @@ fn issue_pgn_export_destination_blocking(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "PGN export".into());
-    authority.with_mut(|authority| authority.create_pgn_export_destination(&path, display_name))?
+    authority.with_paths(&[Place::Picked(&path)], |authority| {
+        authority.create_pgn_export_destination(&path, display_name)
+    })?
 }
 
 pub(crate) async fn save_native_export(
@@ -347,7 +350,7 @@ fn issue_download_destination_blocking(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Download destination".into());
-    authority.with_mut(|authority| {
+    authority.with_paths(&[Place::Picked(&path)], |authority| {
         let grant = authority.grant_dialog(
             &path,
             display_name.clone(),
@@ -421,6 +424,7 @@ pub async fn issue_database_workspace(
             app.dialog().file(),
             &picker_authority,
             &app,
+            Some(Place::ActiveRoot(FolderSwitchKind::Database)),
             |authority, lookup| authority.database_folder_open_path(lookup).ok(),
         )
         .blocking_pick_folder()
@@ -446,8 +450,23 @@ pub(crate) fn choose_workspace_choice<D>(
     expected_identity: Option<crate::infra::path_authority::VerifiedIdentity>,
     describe_active: impl FnOnce(&mut crate::infra::path_authority::PathAuthority) -> Result<D, Error>,
 ) -> Result<crate::infra::path_authority::WorkspaceChoice<D>, Error> {
-    authority.with_mut(|authority| {
-        match authority.choose_folder_switch(kind, target_path, display_name, expected_identity)? {
+    // The user must be able to leave a folder that does not answer.
+    let silent = authority.wait_for_answers(
+        &[Place::ActiveRoot(kind)],
+        &tokio_util::sync::CancellationToken::new(),
+    )?;
+    let mut places = vec![Place::Picked(target_path)];
+    if silent.is_empty() {
+        places.push(Place::ActiveRoot(kind));
+    }
+    authority.with_paths(&places, |authority| {
+        match authority.choose_folder_switch(
+            kind,
+            target_path,
+            display_name,
+            expected_identity,
+            &silent,
+        )? {
             Some((grant, display_name, item_count)) => {
                 Ok(crate::infra::path_authority::WorkspaceChoice::Pending {
                     grant,
@@ -644,8 +663,9 @@ fn sweep_database_atomic_orphans_blocking(
         return;
     }
     let root_dir = match authority
-        .with_mut(|authority| authority.open_database_root_for_mutation(root))
-        .map_err(Error::from)
+        .with_paths(&[Place::Stored(root.path_ref())], |authority| {
+            authority.open_database_root_for_mutation(root)
+        })
         .and_then(|result| result)
     {
         Ok(dir) => dir,
@@ -733,13 +753,16 @@ fn get_database_workspace_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
 ) -> Result<crate::infra::path_authority::DatabaseRootDescriptor, Error> {
-    authority.with_mut(|authority| {
-        if let Some(root) = authority.active_database_root()? {
-            return authority.database_root_descriptor(root);
-        }
-        let root = get_default_database_workspace(authority, lookups)?;
-        authority.database_root_descriptor(root)
-    })?
+    authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Database)],
+        |authority| {
+            if let Some(root) = authority.active_database_root()? {
+                return authority.database_root_descriptor(root);
+            }
+            let root = get_default_database_workspace(authority, lookups)?;
+            authority.database_root_descriptor(root)
+        },
+    )?
 }
 
 /// The active database root, or the default one created now (a fresh installation where the
@@ -748,10 +771,13 @@ pub(crate) fn ensure_database_root_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
 ) -> Result<crate::infra::path_authority::DatabaseRootHandle, Error> {
-    authority.with_mut(|authority| match authority.active_database_root()? {
-        Some(root) => Ok(root),
-        None => get_default_database_workspace(authority, lookups),
-    })?
+    authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Database)],
+        |authority| match authority.active_database_root()? {
+            Some(root) => Ok(root),
+            None => get_default_database_workspace(authority, lookups),
+        },
+    )?
 }
 
 pub(crate) fn get_default_database_workspace(
@@ -817,7 +843,7 @@ pub(crate) fn list_workspace_databases_blocking(
     cancellation: &tokio_util::sync::CancellationToken,
 ) -> Result<crate::infra::path_authority::DatabaseListing, Error> {
     let result = (|| {
-        authority.with_mut(|authority| {
+        authority.with_paths(&[Place::Stored(root.path_ref())], |authority| {
             authority.list_database_children_cancellable(&root, cancellation)
         })?
     })();
@@ -867,7 +893,14 @@ pub(crate) fn create_workspace_database_blocking(
     }
     // The folder is found or created in the same authority section as the database, so the
     // database is never created in a folder another operation just moved away.
-    authority.with_mut(|authority| {
+    let mut places = vec![
+        Place::Stored(root.path_ref()),
+        Place::ActiveRoot(FolderSwitchKind::Database),
+    ];
+    if let crate::infra::path_authority::DatabaseCreateTarget::Folder { folder } = &target {
+        places.push(Place::Stored(folder.path_ref()));
+    }
+    authority.with_paths(&places, |authority| {
         let folder = authority.database_create_folder(&root, &target)?;
         authority.create_database_child(&root, folder.as_ref(), std::ffi::OsStr::new(&filename))
     })?
@@ -899,7 +932,9 @@ fn database_download_destination_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     root: crate::infra::path_authority::DatabaseRootHandle,
 ) -> Result<crate::infra::path_authority::PathRef, Error> {
-    authority.with_mut(|authority| authority.database_download_destination(&root))?
+    authority.with_paths(&[Place::Stored(root.path_ref())], |authority| {
+        authority.database_download_destination(&root)
+    })?
 }
 
 #[tauri::command]
@@ -928,6 +963,7 @@ pub async fn issue_engine_workspace(
             app.dialog().file(),
             &picker_authority,
             &app,
+            Some(Place::ActiveRoot(FolderSwitchKind::Engine)),
             |authority, lookup| authority.engine_folder_open_path(lookup).ok(),
         )
         .blocking_pick_folder()
@@ -1052,7 +1088,10 @@ pub async fn apply_folder_switch(
             "apply_folder_switch",
             move || {
                 crate::infra::path_authority::with_app_default_lookups(&app, |lookups| {
-                    authority.with_mut(|auth| auth.apply_folder_switch_use_only(&grant, lookups))?
+                    authority.with_paths(
+                        &[Place::ActiveRoot(grant.kind), Place::Stored(&grant.id)],
+                        |auth| auth.apply_folder_switch_use_only(&grant, lookups),
+                    )?
                 })
             },
         )
@@ -1139,11 +1178,21 @@ pub(crate) async fn execute_quiesced_folder_move<R: tauri::Runtime>(
     let (engine_root_guard, engine_guard) =
         if prepared.kind == crate::infra::path_authority::FolderSwitchKind::Engine {
             let root_identity = prepared.source_identity;
-            let (root_guard, executable_refs, resource_refs) = authority.with_mut(|auth| {
-                let guard = auth.quiesce_engine_root(root_identity);
-                let (execs, resources) = auth.collect_engine_refs_under_root(root_identity);
-                (guard, execs, resources)
-            })?;
+            let authority = authority.clone();
+            let stop = cancellation.clone();
+            let (root_guard, (executable_refs, resource_refs)) = BLOCKING_GATEWAY
+                .spawn(move || {
+                    let (guard, engines) = authority.with_mut(|auth| {
+                        (auth.quiesce_engine_root(root_identity), auth.engine_refs())
+                    })?;
+                    let places: Vec<_> = engines.iter().map(Place::Stored).collect();
+                    let silent = authority.wait_for_answers(&places, &stop)?;
+                    let refs = authority.with_paths_unasked(|auth| {
+                        auth.collect_engine_refs_under_root(root_identity, &silent)
+                    })??;
+                    Ok((guard, refs))
+                })
+                .await?;
             let supervisor_guard = state
                 .engine_supervisor
                 .quiesce_executables(executable_refs, resource_refs)
@@ -1486,23 +1535,26 @@ fn get_engine_workspace_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
 ) -> Result<crate::infra::path_authority::EngineRootDescriptor, Error> {
-    authority.with_mut(|authority| {
-        if let Some(root) = authority.active_engine_root()? {
-            return authority.engine_root_descriptor(root);
-        }
-        let authorized_dir = crate::infra::path_authority::resolve_visible_default_dir(
-            lookups,
-            crate::infra::path_authority::VisibleDefaultKind::Engines,
-        )
-        .map_err(Error::label_root_failure)?;
-        let root = authority.get_or_create_engine_root(
-            authorized_dir.path(),
-            "Engines",
-            Some(authorized_dir.identity()),
-        )?;
-        authority.set_active_engine_root(&root)?;
-        authority.engine_root_descriptor(root)
-    })?
+    authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Engine)],
+        |authority| {
+            if let Some(root) = authority.active_engine_root()? {
+                return authority.engine_root_descriptor(root);
+            }
+            let authorized_dir = crate::infra::path_authority::resolve_visible_default_dir(
+                lookups,
+                crate::infra::path_authority::VisibleDefaultKind::Engines,
+            )
+            .map_err(Error::label_root_failure)?;
+            let root = authority.get_or_create_engine_root(
+                authorized_dir.path(),
+                "Engines",
+                Some(authorized_dir.identity()),
+            )?;
+            authority.set_active_engine_root(&root)?;
+            authority.engine_root_descriptor(root)
+        },
+    )?
 }
 
 #[tauri::command]
@@ -1539,7 +1591,9 @@ fn issue_engine_binary_blocking(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Engine".into());
-    authority.with_mut(|authority| authority.register_engine_file(&path, label))?
+    authority.with_paths(&[Place::Picked(&path)], |authority| {
+        authority.register_engine_file(&path, label)
+    })?
 }
 
 /// Native-only resource picker for UCI file/directory options.  The dialog
@@ -1584,7 +1638,7 @@ fn issue_engine_resource_blocking(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Engine resource".into());
-    authority.with_mut(|authority| {
+    authority.with_paths(&[Place::Picked(&path)], |authority| {
         let grant = authority.grant_dialog(
             &path,
             label.clone(),
@@ -1670,7 +1724,7 @@ fn issue_engine_image_blocking<R: tauri::Runtime>(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Engine image".into());
     let (issuance_lease, grant) = {
-        authority.with_mut(|authority| {
+        authority.with_paths(&[Place::Picked(&path)], |authority| {
             let issuance_lease = authority.begin_engine_image_issuance()?;
             let grant = authority.grant_dialog(
                 &path,
@@ -1718,7 +1772,7 @@ fn issue_engine_image_blocking<R: tauri::Runtime>(
             );
         }
     }
-    match authority.with_mut(|authority| {
+    match authority.with_paths_unasked(|authority| {
         match authority.register_engine_image(&image_dir, leaf, installed, display_name) {
             Ok(handle) => Ok(handle),
             Err(error) => Err(engine_image_error_after_cleanup(
@@ -1858,7 +1912,9 @@ fn issue_opening_book_blocking(
     if crate::ctg::is_book_name(OsStr::new(&label)) {
         return admit_chessbase_book(authority, path, label);
     }
-    authority.with_mut(|authority| authority.register_opening_book(&path, label))?
+    authority.with_paths(&[Place::Picked(&path)], |authority| {
+        authority.register_opening_book(&path, label)
+    })?
 }
 
 /// The explorer's book picker shows ChessBase books only (GTK filters are case-sensitive).
@@ -1938,7 +1994,7 @@ fn admit_chessbase_book(
     label: String,
 ) -> Result<crate::infra::path_authority::OpeningBookHandle, Error> {
     use crate::infra::path_authority::{PathClass, PathOperation, PICKER_DIALOG_GRANT_TTL};
-    let grant = authority.with_mut(|authority| {
+    let grant = authority.with_paths(&[Place::Picked(&path)], |authority| {
         authority.grant_dialog(
             &path,
             label.clone(),
@@ -1950,10 +2006,12 @@ fn admit_chessbase_book(
         )
     })??;
     let admit = || {
-        crate::ctg::open_book(
-            authority.with_mut(|authority| authority.opening_book_source(&grant))??,
-        )?;
-        authority.with_mut(|authority| authority.promote_opening_book(&grant, label))?
+        crate::ctg::open_book(authority.with_paths(&[Place::Stored(&grant)], |authority| {
+            authority.opening_book_source(&grant)
+        })??)?;
+        authority.with_paths(&[Place::Stored(&grant)], |authority| {
+            authority.promote_opening_book(&grant, label)
+        })?
     };
     let admitted = admit();
     if admitted.is_err() {
@@ -2035,7 +2093,10 @@ fn get_database_folder_status_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
 ) -> Result<crate::infra::path_authority::FolderStatus, Error> {
-    authority.with_mut(|authority| authority.database_folder_status(lookups))?
+    authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Database)],
+        |authority| authority.database_folder_status(lookups),
+    )?
 }
 
 #[tauri::command]
@@ -2065,7 +2126,10 @@ fn get_engine_folder_status_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
 ) -> Result<crate::infra::path_authority::FolderStatus, Error> {
-    authority.with_mut(|authority| authority.engine_folder_status(lookups))?
+    authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Engine)],
+        |authority| authority.engine_folder_status(lookups),
+    )?
 }
 
 #[tauri::command]
@@ -2102,7 +2166,10 @@ fn open_database_workspace_blocking(
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
     opener: impl FnOnce(&std::path::Path) -> Result<(), tauri_plugin_opener::Error>,
 ) -> Result<(), Error> {
-    let path = authority.with_mut(|authority| authority.database_folder_open_path(lookups))??;
+    let path = authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Database)],
+        |authority| authority.database_folder_open_path(lookups),
+    )??;
     open_resolved_folder(&path, opener)
 }
 
@@ -2137,7 +2204,10 @@ fn open_engine_workspace_blocking(
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
     opener: impl FnOnce(&std::path::Path) -> Result<(), tauri_plugin_opener::Error>,
 ) -> Result<(), Error> {
-    let path = authority.with_mut(|authority| authority.engine_folder_open_path(lookups))??;
+    let path = authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Engine)],
+        |authority| authority.engine_folder_open_path(lookups),
+    )??;
     open_resolved_folder(&path, opener)
 }
 
@@ -2163,6 +2233,46 @@ mod tests {
             format!("{}.pgn", "棋".repeat(PGN_EXPORT_NAME_MAX_BYTES / 3))
         );
         assert!(name.len() <= 255, "{}", name.len());
+    }
+
+    /// f-20261222-81: the current folder is on a mount that hangs, and the user picks a local one.
+    #[test]
+    fn a_silent_folder_can_be_left_for_another() {
+        use crate::infra::path_authority::{HangingCheck, PathAuthority, SharedPathAuthority};
+        let directory = tempfile::tempdir().unwrap();
+        let folder = |name: &str| {
+            let path = directory.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            path
+        };
+        let (silent, local) = (folder("silent"), folder("local"));
+        std::fs::write(silent.join("games.db3"), b"games").unwrap();
+        let authority = SharedPathAuthority::installed(
+            PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap(),
+        )
+        .with_answer_limit(std::time::Duration::from_millis(300));
+        issue_database_workspace_blocking(&authority, silent).unwrap();
+        let active = || {
+            authority
+                .with_mut(|authority| authority.active_root_id_for_kind(FolderSwitchKind::Database))
+                .unwrap()
+                .unwrap()
+        };
+        let old = active();
+        // While the folder answers, its content is offered for the move.
+        assert!(matches!(
+            issue_database_workspace_blocking(&authority, local.clone()).unwrap(),
+            crate::infra::path_authority::WorkspaceChoice::Pending { .. }
+        ));
+        authority.forget_answers();
+
+        let check = HangingCheck::on(&old.id);
+        assert!(matches!(
+            issue_database_workspace_blocking(&authority, local).unwrap(),
+            crate::infra::path_authority::WorkspaceChoice::Activated { .. }
+        ));
+        assert_ne!(active(), old);
+        drop(check);
     }
 
     #[test]
@@ -2680,7 +2790,7 @@ mod tests {
             .expect("install through the descriptor");
         let after_install = &body[install_at..];
         assert!(
-            after_install.contains("match authority.with_mut(|authority|"),
+            after_install.contains("match authority.with_paths_unasked(|authority|"),
             "{after_install}"
         );
         let unavailable = after_install

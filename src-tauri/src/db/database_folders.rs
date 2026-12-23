@@ -8,6 +8,7 @@
 //! pauses every database below the folder (pools, search index readers, validation scans),
 //! because Windows refuses to rename a directory while a file below it is open.
 
+use crate::infra::path_authority::{FolderSwitchKind, Place};
 use std::ffi::{OsStr, OsString};
 
 use super::*;
@@ -102,6 +103,13 @@ pub async fn create_database_folder(
     .await
 }
 
+/// What `PathAuthority::database_tree_directory` touches for `folder`.
+fn folder_places(folder: Option<&DatabaseFolderHandle>) -> Vec<Place<'_>> {
+    let mut places = vec![Place::ActiveRoot(FolderSwitchKind::Database)];
+    places.extend(folder.map(|folder| Place::Stored(folder.path_ref())));
+    places
+}
+
 pub(crate) fn create_database_folder_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     parent: Option<DatabaseFolderHandle>,
@@ -112,7 +120,7 @@ pub(crate) fn create_database_folder_blocking(
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    authority.with_mut(|authority| {
+    authority.with_paths(&folder_places(parent.as_ref()), |authority| {
         let parent =
             authority.database_tree_directory(parent.as_ref(), PathOperation::DatabaseCreate)?;
         require_folder_depth(&parent)?;
@@ -175,8 +183,9 @@ fn relocate_folder_blocking(
     target: FolderTarget,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
-    let (path, identity) =
-        authority.with_mut(|authority| authority.database_folder_location(folder))??;
+    let (path, identity) = authority.with_paths(&folder_places(Some(folder)), |authority| {
+        authority.database_folder_location(folder)
+    })??;
     let old_leaf = leaf_of(&path)?;
     let source_parent = crate::infra::fs::open_parent_no_follow(&path)?;
     let folder_directory = crate::infra::fs::open_directory_at(&source_parent, &old_leaf, false)?;
@@ -189,9 +198,11 @@ fn relocate_folder_blocking(
     drop(folder_directory);
     if let FolderTarget::Into(destination) = &target {
         // A cheap refusal before pausing anything; checked again under the lock below.
-        let destination = authority.with_mut(|authority| {
-            authority.database_tree_directory(destination.as_ref(), PathOperation::DatabaseCreate)
-        })??;
+        let destination =
+            authority.with_paths(&folder_places(destination.as_ref()), |authority| {
+                authority
+                    .database_tree_directory(destination.as_ref(), PathOperation::DatabaseCreate)
+            })??;
         if scope.covers_parent(destination.identity) {
             return Err(Error::InvalidInput(
                 "a database folder cannot move into itself".into(),
@@ -208,7 +219,11 @@ fn relocate_folder_blocking(
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    authority.with_mut(|authority| {
+    let mut places = folder_places(Some(folder));
+    if let FolderTarget::Into(destination) = &target {
+        places.extend(folder_places(destination.as_ref()));
+    }
+    authority.with_paths(&places, |authority| {
         let (destination_directory, destination_path, new_leaf) = match &target {
             FolderTarget::Rename(name) => {
                 let new_leaf = validate_folder_name(name)?;
@@ -363,7 +378,7 @@ pub(crate) fn delete_database_folder_blocking(
     folder: &DatabaseFolderHandle,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
-    authority.with_mut(|authority| {
+    authority.with_paths(&folder_places(Some(folder)), |authority| {
         let (path, identity) = authority.database_folder_location(folder)?;
         let leaf = leaf_of(&path)?;
         let parent = crate::infra::fs::open_parent_no_follow(&path)?;
@@ -471,7 +486,7 @@ fn move_database_blocking(
     let source_parent_identity =
         crate::infra::path_authority::opened_file_identity(target.parent())?;
     let destination_identity = authority
-        .with_mut(|authority| {
+        .with_paths(&folder_places(destination), |authority| {
             authority.database_tree_directory(destination, PathOperation::DatabaseCreate)
         })??
         .identity;
@@ -482,7 +497,9 @@ fn move_database_blocking(
     search_cache.invalidate_database(&target);
     let moved = repository.move_exclusive_cancellable(&target, cancellation, || {
         guard_database_mutation(authority, handle, PathOperation::DatabaseMutate)?;
-        authority.with_mut(|authority| {
+        let mut places = folder_places(destination);
+        places.push(Place::Stored(handle.path_ref()));
+        authority.with_paths(&places, |authority| {
             let destination =
                 authority.database_tree_directory(destination, PathOperation::DatabaseCreate)?;
             let leaf = target.leaf().to_os_string();

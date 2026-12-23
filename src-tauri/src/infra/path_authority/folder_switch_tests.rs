@@ -73,7 +73,13 @@ fn same_volume_move_preserves_path_refs_and_foreign_files_stay() {
 
     let pending = authority
         .with_mut(|auth| {
-            auth.choose_folder_switch(FolderSwitchKind::Database, &target, "dst-dbs".into(), None)
+            auth.choose_folder_switch(
+                FolderSwitchKind::Database,
+                &target,
+                "dst-dbs".into(),
+                None,
+                &[],
+            )
         })
         .unwrap()
         .unwrap();
@@ -159,6 +165,7 @@ fn volume_identity_decides_rename_vs_copy_and_exdev_falls_back_to_copy() {
                 &target,
                 "dst-exdev".into(),
                 None,
+                &[],
             )
         })
         .unwrap()
@@ -243,7 +250,13 @@ fn copy_mode_verifies_and_rebinds_ecsi_and_integrity_headers() {
 
     let (grant, _, _) = authority
         .with_mut(|auth| {
-            auth.choose_folder_switch(FolderSwitchKind::Database, &target, "dst-copy".into(), None)
+            auth.choose_folder_switch(
+                FolderSwitchKind::Database,
+                &target,
+                "dst-copy".into(),
+                None,
+                &[],
+            )
         })
         .unwrap()
         .unwrap()
@@ -364,6 +377,7 @@ fn sidecar_rebind_followed_by_commit_failure_rolls_back_completely() {
                 &target,
                 "dst-rebind-fail".into(),
                 None,
+                &[],
             )
         })
         .unwrap()
@@ -466,6 +480,7 @@ fn mismatched_or_corrupt_source_sidecar_is_not_rebound_on_move() {
                 &target,
                 "dst-stale".into(),
                 None,
+                &[],
             )
         })
         .unwrap()
@@ -561,6 +576,7 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
                 &nested_child,
                 "child".into(),
                 None,
+                &[],
             )
         })
         .unwrap()
@@ -589,7 +605,13 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
     // 2. Nested folder (source inside target)
     let (outer_grant, _, _) = authority
         .with_mut(|auth| {
-            auth.choose_folder_switch(FolderSwitchKind::Database, &outer, "outer".into(), None)
+            auth.choose_folder_switch(
+                FolderSwitchKind::Database,
+                &outer,
+                "outer".into(),
+                None,
+                &[],
+            )
         })
         .unwrap()
         .unwrap()
@@ -617,7 +639,13 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
     fs::write(target.join("a.db3"), b"existing").unwrap();
     let (col_grant, _, _) = authority
         .with_mut(|auth| {
-            auth.choose_folder_switch(FolderSwitchKind::Database, &target, "target".into(), None)
+            auth.choose_folder_switch(
+                FolderSwitchKind::Database,
+                &target,
+                "target".into(),
+                None,
+                &[],
+            )
         })
         .unwrap()
         .unwrap()
@@ -688,6 +716,7 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
                         &ro_target,
                         "ro-target".into(),
                         None,
+                        &[],
                     )
                 })
                 .unwrap()
@@ -766,7 +795,13 @@ fn symlink_inside_moved_tree_is_refused() {
 
     let err = authority
         .with_mut(|auth| {
-            auth.choose_folder_switch(FolderSwitchKind::Database, &target, "dst-link".into(), None)
+            auth.choose_folder_switch(
+                FolderSwitchKind::Database,
+                &target,
+                "dst-link".into(),
+                None,
+                &[],
+            )
         })
         .unwrap()
         .unwrap_err();
@@ -805,7 +840,13 @@ fn transfer_failure_rolls_back_and_rollback_failure_returns_closed_reason() {
     // 1. Journal-write failure touches nothing
     let (grant, _, _) = authority
         .with_mut(|auth| {
-            auth.choose_folder_switch(FolderSwitchKind::Database, &target, "dst-fail".into(), None)
+            auth.choose_folder_switch(
+                FolderSwitchKind::Database,
+                &target,
+                "dst-fail".into(),
+                None,
+                &[],
+            )
         })
         .unwrap()
         .unwrap()
@@ -1005,7 +1046,13 @@ fn copy_mode_mid_copy_failure_and_crash_after_creation_leave_target_clean() {
 
     let (grant, _, _) = authority
         .with_mut(|auth| {
-            auth.choose_folder_switch(FolderSwitchKind::Database, &target, "dst-mid".into(), None)
+            auth.choose_folder_switch(
+                FolderSwitchKind::Database,
+                &target,
+                "dst-mid".into(),
+                None,
+                &[],
+            )
         })
         .unwrap()
         .unwrap()
@@ -1189,9 +1236,15 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
     ))
     .unwrap();
     assert_eq!(
-        auth.choose_folder_switch(FolderSwitchKind::Database, &target, "dst-rec".into(), None)
-            .unwrap_err()
-            .folder_switch_failure(),
+        auth.choose_folder_switch(
+            FolderSwitchKind::Database,
+            &target,
+            "dst-rec".into(),
+            None,
+            &[]
+        )
+        .unwrap_err()
+        .folder_switch_failure(),
         Some(FolderSwitchFailure::InterruptedMove)
     );
     assert_eq!(
@@ -1257,9 +1310,15 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
     assert!(auth.has_unresolved_journal(FolderSwitchKind::Database));
     fs::remove_dir_all(&source).unwrap();
     assert_eq!(
-        auth.choose_folder_switch(FolderSwitchKind::Database, &target, "dst-rec".into(), None)
-            .unwrap_err()
-            .folder_switch_failure(),
+        auth.choose_folder_switch(
+            FolderSwitchKind::Database,
+            &target,
+            "dst-rec".into(),
+            None,
+            &[]
+        )
+        .unwrap_err()
+        .folder_switch_failure(),
         Some(FolderSwitchFailure::InterruptedMove)
     );
 }
@@ -1297,6 +1356,7 @@ fn post_commit_cleanup_failure_serves_the_new_folder_and_keeps_the_originals() {
                 &target,
                 "dst-cleanup".into(),
                 None,
+                &[],
             )
         })
         .unwrap()
@@ -1368,6 +1428,7 @@ fn use_only_reproves_both_source_and_target_identities() {
             &target_b,
             "target-b".into(),
             None,
+            &[],
         )
         .unwrap()
         .expect("Pending");
@@ -1394,6 +1455,7 @@ fn use_only_reproves_both_source_and_target_identities() {
             &target_b,
             "target-b".into(),
             None,
+            &[],
         )
         .unwrap()
         .expect("Pending");
@@ -1442,7 +1504,12 @@ fn engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses()
             let bin_resolved =
                 auth.resolve(handle.path_ref(), PathOperation::EngineExecute, &[])?;
             let bin_path = bin_resolved.target().unwrap().to_path_buf();
-            auth.protect_catalog_path(&bin_path, false, false, None)?;
+            auth.protect_catalog_context(CatalogContext {
+                path: &bin_path,
+                recursive: false,
+                identity: None,
+                volume: None,
+            })?;
             Ok::<_, Error>((root, handle))
         })
         .unwrap()
@@ -1458,7 +1525,13 @@ fn engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses()
         symlink(&outside, &bad_link).unwrap();
         let err = authority
             .with_mut(|auth| {
-                auth.choose_folder_switch(FolderSwitchKind::Engine, &target, "dst-eng".into(), None)
+                auth.choose_folder_switch(
+                    FolderSwitchKind::Engine,
+                    &target,
+                    "dst-eng".into(),
+                    None,
+                    &[],
+                )
             })
             .unwrap()
             .unwrap_err();
@@ -1472,7 +1545,13 @@ fn engine_kind_move_copies_catalog_install_verifies_inventory_and_rebases_uses()
     // Mid-tree copy failure leaves target clean.
     let (grant, _, count) = authority
         .with_mut(|auth| {
-            auth.choose_folder_switch(FolderSwitchKind::Engine, &target, "dst-eng".into(), None)
+            auth.choose_folder_switch(
+                FolderSwitchKind::Engine,
+                &target,
+                "dst-eng".into(),
+                None,
+                &[],
+            )
         })
         .unwrap()
         .unwrap()
@@ -1673,6 +1752,7 @@ fn descendant_matching_by_identity_works_with_variant_root_spelling() {
                 &target,
                 "dst-variant".into(),
                 None,
+                &[],
             )
         })
         .unwrap()
@@ -4131,6 +4211,7 @@ async fn startup_migration_preserves_unrelated_active_read_while_interactive_mov
                 &custom_target,
                 "interactive-target-dbs".into(),
                 None,
+                &[],
             )
         })
         .unwrap()
@@ -4296,6 +4377,7 @@ async fn startup_migration_ignores_unrelated_downloads_and_migrates_second_kind_
                 &custom_target,
                 "interactive-busy-dbs".into(),
                 None,
+                &[],
             )
         })
         .unwrap()
@@ -4403,6 +4485,7 @@ impl NestedDatabases {
                     &self.target,
                     "dst".into(),
                     None,
+                    &[],
                 )
             })
             .unwrap()
@@ -4840,6 +4923,7 @@ impl EngineMove {
                     &self.target,
                     "dst-eng".into(),
                     None,
+                    &[],
                 )
             })
             .unwrap()

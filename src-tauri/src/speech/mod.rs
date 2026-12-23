@@ -17,6 +17,7 @@ pub(crate) mod store;
 mod tempo;
 
 use crate::error::Error;
+use crate::infra::path_authority::Place;
 use crate::infra::path_authority::{
     ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir,
 };
@@ -81,7 +82,7 @@ pub async fn speech_install(
     let root = crate::infra::blocking::BLOCKING_GATEWAY
         .spawn(move || {
             let directory = speech_directory(&root_app)?;
-            authority.with_mut(|authority| authority.speech_root(&directory))?
+            authority.with_paths_unasked(|authority| authority.speech_root(&directory))?
         })
         .await?;
     let executable =
@@ -178,17 +179,20 @@ fn helper_launch(
 ) -> Result<helper::HelperLaunch, Error> {
     let root = state
         .pgn_path_authority
-        .with_mut(|authority| authority.speech_root(directory))??;
-    let resolved = state.pgn_path_authority.with_mut(|authority| {
-        authority.resolve(
-            &root,
-            crate::infra::path_authority::PathOperation::SpeechExecute,
-            &[
-                std::ffi::OsString::from(helper.directory_name()),
-                std::ffi::OsString::from(HELPER_EXECUTABLE),
-            ],
-        )
-    })??;
+        .with_paths_unasked(|authority| authority.speech_root(directory))??;
+    let resolved =
+        state
+            .pgn_path_authority
+            .with_paths(&[Place::Stored(&root)], |authority| {
+                authority.resolve(
+                    &root,
+                    crate::infra::path_authority::PathOperation::SpeechExecute,
+                    &[
+                        std::ffi::OsString::from(helper.directory_name()),
+                        std::ffi::OsString::from(HELPER_EXECUTABLE),
+                    ],
+                )
+            })??;
     let executable = resolved
         .target()
         .ok_or_else(|| Error::InvalidInput("the speech helper is not installed".into()))?

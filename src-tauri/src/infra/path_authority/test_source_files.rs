@@ -8,6 +8,10 @@ use std::sync::OnceLock;
 pub(crate) const PRODUCTION_FILES: &[(&str, &str)] = &[
     ("infra/path_authority/mod.rs", include_str!("mod.rs")),
     (
+        "infra/path_authority/answering.rs",
+        include_str!("answering.rs"),
+    ),
+    (
         "infra/path_authority/catalog_install.rs",
         include_str!("catalog_install.rs"),
     ),

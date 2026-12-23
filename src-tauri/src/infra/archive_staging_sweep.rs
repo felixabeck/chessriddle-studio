@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::error::Error;
 use crate::infra::blocking::BLOCKING_GATEWAY;
 use crate::infra::path_authority::{
-    open_existing_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, FolderSwitchKind,
+    open_existing_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, FolderSwitchKind, Place,
     SharedPathAuthority,
 };
 use crate::infra::staging_folders::{sweep_leftovers, ARCHIVE_STAGING_PREFIX};
@@ -88,8 +88,10 @@ fn sweep_speech(app_data: &AppDataDir, cancellation: &CancellationToken) {
 
 fn sweep_engines(authority: &SharedPathAuthority, cancellation: &CancellationToken) {
     let opener = authority
-        .with_mut(|authority| authority.engine_folder_for_sweep())
-        .map_err(Error::from)
+        .with_paths(
+            &[Place::ActiveRoot(FolderSwitchKind::Engine)],
+            |authority| authority.engine_folder_for_sweep(),
+        )
         .and_then(|result| result);
     let engines = match opener {
         // The authority's lock, which every command needs, is released here.

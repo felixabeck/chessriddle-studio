@@ -1,3 +1,4 @@
+use crate::infra::path_authority::Place;
 #[cfg(test)]
 use std::fs::File;
 use std::{
@@ -29,21 +30,25 @@ pub(crate) fn resolve_pgn(
 ) -> Result<crate::infra::path_authority::ResolvedPath, Error> {
     state
         .pgn_path_authority
-        .with_mut(|authority| authority.resolve(file.path_ref(), operation, &[]))?
+        .with_paths(&[Place::Stored(file.path_ref())], |authority| {
+            authority.resolve(file.path_ref(), operation, &[])
+        })?
 }
 
 fn resolve_readable_pgn(
     state: &AppState,
     file: &crate::infra::path_authority::FileWorkspaceHandle,
 ) -> Result<crate::infra::path_authority::ResolvedPath, Error> {
-    state.pgn_path_authority.with_mut(|authority| {
-        authority.ensure_pgn_not_trashed(file)?;
-        authority.resolve(
-            file.path_ref(),
-            crate::infra::path_authority::PathOperation::ReadPgn,
-            &[],
-        )
-    })?
+    state
+        .pgn_path_authority
+        .with_paths(&[Place::Stored(file.path_ref())], |authority| {
+            authority.ensure_pgn_not_trashed(file)?;
+            authority.resolve(
+                file.path_ref(),
+                crate::infra::path_authority::PathOperation::ReadPgn,
+                &[],
+            )
+        })?
 }
 
 #[derive(Clone)]
@@ -128,13 +133,14 @@ impl PgnCapabilityRebind {
     }
 
     fn resolve_read(&self) -> Result<crate::infra::path_authority::ResolvedPath, Error> {
-        self.authority.with_mut(|authority| {
-            authority.resolve(
-                &self.path_ref,
-                crate::infra::path_authority::PathOperation::ReadPgn,
-                &[],
-            )
-        })?
+        self.authority
+            .with_paths(&[Place::Stored(&self.path_ref)], |authority| {
+                authority.resolve(
+                    &self.path_ref,
+                    crate::infra::path_authority::PathOperation::ReadPgn,
+                    &[],
+                )
+            })?
     }
 
     /// Resolves the PGN for practice publication recovery.
@@ -148,9 +154,10 @@ impl PgnCapabilityRebind {
         #[cfg(not(windows))]
         const PRACTICE_RECOVERY_OPERATION: crate::infra::path_authority::PathOperation =
             crate::infra::path_authority::PathOperation::ReadPgn;
-        self.authority.with_mut(|authority| {
-            authority.resolve(&self.path_ref, PRACTICE_RECOVERY_OPERATION, &[])
-        })?
+        self.authority
+            .with_paths(&[Place::Stored(&self.path_ref)], |authority| {
+                authority.resolve(&self.path_ref, PRACTICE_RECOVERY_OPERATION, &[])
+            })?
     }
 
     fn practice_storage_key(&self) -> Result<String, Error> {
@@ -2973,7 +2980,7 @@ pub(crate) async fn replace_pgn_with_download(
     bytes: Vec<u8>,
     cancellation: CancellationToken,
 ) -> Result<(), Error> {
-    let resolved = authority.with_mut(|authority| {
+    let resolved = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
         authority.resolve(
             file.path_ref(),
             crate::infra::path_authority::PathOperation::WritePgn,
@@ -2996,13 +3003,14 @@ pub(crate) async fn replace_pgn_with_download(
                     #[cfg(test)]
                     let _injector_guard =
                         atomic_injector.map(crate::infra::fs::install_test_atomic_file_injector);
-                    let mut target = authority.with_mut(|authority| {
-                        authority.resolve(
-                            &path_ref,
-                            crate::infra::path_authority::PathOperation::WritePgn,
-                            &[],
-                        )
-                    })??;
+                    let mut target =
+                        authority.with_paths(&[Place::Stored(&path_ref)], |authority| {
+                            authority.resolve(
+                                &path_ref,
+                                crate::infra::path_authority::PathOperation::WritePgn,
+                                &[],
+                            )
+                        })??;
                     let snapshot = target.pgn_snapshot()?;
                     if revision_string(&snapshot) != expected_revision {
                         return Err(Error::StaleGame);
@@ -3106,7 +3114,7 @@ pub(crate) fn export_pgn_file_blocking(
     destination: &crate::infra::path_authority::FileWorkspaceHandle,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
-    let source = authority.with_mut(|authority| {
+    let source = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
         authority.ensure_pgn_not_trashed(file)?;
         authority
             .resolve(
@@ -3154,15 +3162,16 @@ impl<'a> PgnExportTarget<'a> {
         authority: &'a crate::infra::path_authority::SharedPathAuthority,
         destination: &'a crate::infra::path_authority::FileWorkspaceHandle,
     ) -> Result<Self, Error> {
-        let (resolved, snapshot) = authority.with_mut(|authority| {
-            let resolved = authority.resolve(
-                destination.path_ref(),
-                crate::infra::path_authority::PathOperation::WritePgn,
-                &[],
-            )?;
-            let snapshot = resolved.pgn_snapshot()?;
-            Ok::<_, Error>((resolved, snapshot))
-        })??;
+        let (resolved, snapshot) =
+            authority.with_paths(&[Place::Stored(destination.path_ref())], |authority| {
+                let resolved = authority.resolve(
+                    destination.path_ref(),
+                    crate::infra::path_authority::PathOperation::WritePgn,
+                    &[],
+                )?;
+                let snapshot = resolved.pgn_snapshot()?;
+                Ok::<_, Error>((resolved, snapshot))
+            })??;
         if authority
             .collections()?
             .map(|service| service.contains_source(destination))

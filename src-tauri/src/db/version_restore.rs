@@ -10,6 +10,7 @@ use super::{
     bound_sqlite::{open_bound_rusqlite, SqliteMode},
     content_validation, guard_database_mutation, DatabaseRepository,
 };
+use crate::infra::path_authority::Place;
 use crate::{
     error::Error,
     infra::path_authority::{
@@ -187,9 +188,9 @@ pub(crate) fn replace_database_in_place_blocking(
     copy: impl FnOnce(&DatabaseFileTarget) -> Result<(), Error>,
 ) -> Result<(), DatabaseRestoreError> {
     guard_database_mutation(authority, file, PathOperation::DatabaseMutate)?;
-    let target = authority
-        .with_mut(|authority| authority.database_file_target(file, PathOperation::DatabaseMutate))
-        .map_err(Error::from)??;
+    let target = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
+        authority.database_file_target(file, PathOperation::DatabaseMutate)
+    })??;
     // Background validation scans read the file outside the pool; they finish and no new one
     // starts while the replacement writes, exactly as for a delete or move.
     let _validation = content_validation::begin_delete(repository, target.path(), cancellation)
@@ -361,11 +362,9 @@ pub(crate) fn create_filled_database_blocking(
         authority, root, filename, target,
     )?;
     let filled = (|| {
-        let created = authority
-            .with_mut(|authority| {
-                authority.database_file_target(&file, PathOperation::DatabaseMutate)
-            })
-            .map_err(Error::from)??;
+        let created = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
+            authority.database_file_target(&file, PathOperation::DatabaseMutate)
+        })??;
         fill(&created)
     })();
     if let Err(error) = filled {

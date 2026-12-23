@@ -371,8 +371,9 @@ pub async fn issue_endgame_table_download_destination(
                 &app_data,
                 crate::infra::path_authority::AppOwnedDefaultRoot::EndgameTables,
             )?;
-            authority
-                .with_mut(|authority| authority.endgame_tables_download_destination(&directory))?
+            authority.with_paths_unasked(|authority| {
+                authority.endgame_tables_download_destination(&directory)
+            })?
         },
     )
     .await

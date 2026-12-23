@@ -10,6 +10,7 @@
 //! for a single board picture), and
 //! re-encodes as JPEG from pixels (stripping all metadata, including camera location).
 
+use crate::infra::path_authority::Place;
 use std::{
     collections::HashMap,
     io::Cursor,
@@ -345,7 +346,7 @@ fn grant_image_path(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Scoresheet photo".into());
-    authority.with_mut(|authority| {
+    authority.with_paths(&[Place::Picked(path)], |authority| {
         authority.grant_dialog(
             path,
             display_name,

@@ -1386,7 +1386,7 @@ pub(crate) async fn reconcile_startup_path_owners_core(
                 });
             let keeps_storage_key =
                 |key: &str| tracked.as_ref().is_none_or(|tracked| tracked.contains(key));
-            authority.with_mut(|authority| {
+            authority.with_paths_unasked(|authority| {
                 crate::infra::path_authority::require_durable(
                     authority.reconcile_startup_owners(owners, &keeps_storage_key)?,
                 )?;
@@ -1425,7 +1425,7 @@ async fn reconcile_engine_attachments(
         &state.operations,
         "reconcile_engine_attachments",
         move || {
-            authority.with_mut(|authority| {
+            authority.with_paths_unasked(|authority| {
                 authority.reconcile_engine_attachments(action)?;
                 if startup {
                     let image_dir = crate::infra::path_authority::ensure_app_owned_default_dir(
@@ -1804,7 +1804,7 @@ async fn shutdown_engine_attachments(app: tauri::AppHandle) -> Result<(), Error>
     BLOCKING_GATEWAY
         .spawn(move || {
             let app_data = crate::infra::path_authority::AppDataDir::for_app(&app)?;
-            authority.with_mut(|authority| {
+            authority.with_paths_unasked(|authority| {
                 let image_dir = crate::infra::path_authority::ensure_app_owned_default_dir(
                     &app_data,
                     crate::infra::path_authority::AppOwnedDefaultRoot::EngineImages,
@@ -6709,7 +6709,12 @@ mod blocking_offload_scans {
                 }
             }
 
-            for acquisition in [".lock(", ".with_mut(", ".with_mut_cancellable("] {
+            for acquisition in [
+                ".lock(",
+                ".with_mut(",
+                ".with_mut_cancellable(",
+                ".with_paths",
+            ] {
                 let mut search_from = 0;
                 while let Some(rel) = body[search_from..].find(acquisition) {
                     let i = search_from + rel;

@@ -1,5 +1,6 @@
 #[cfg(test)]
 use crate::infra::path_authority::PathAuthority;
+use crate::infra::path_authority::Place;
 #[cfg(test)]
 use crate::progress::ProgressUpdateHook;
 #[cfg(all(test, unix))]
@@ -366,8 +367,9 @@ pub(crate) fn resolve_database(
         collections.guard_database(handle, operation)?;
         collections.ensure_database(authority, handle)?;
     }
-    let target =
-        authority.with_mut(|authority| authority.database_file_target(handle, operation))??;
+    let target = authority.with_paths(&[Place::Stored(handle.path_ref())], |authority| {
+        authority.database_file_target(handle, operation)
+    })??;
     if let Some(collections) = authority.collections()? {
         collections.guard_database_target(handle, operation, target.identity())?;
     }
@@ -525,8 +527,9 @@ fn guard_database_mutation(
 ) -> Result<(), Error> {
     if let Some(collections) = authority.collections()? {
         collections.guard_database(file, operation)?;
-        let target =
-            authority.with_mut(|authority| authority.database_file_target(file, operation))??;
+        let target = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
+            authority.database_file_target(file, operation)
+        })??;
         collections.guard_database_target(file, operation, target.identity())?;
     }
     Ok(())

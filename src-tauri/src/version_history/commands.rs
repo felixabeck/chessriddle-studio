@@ -3,6 +3,7 @@
 //! the boundary.
 
 use super::store::{StoredVersion, VersionKind, VersionReason, VersionStore};
+use crate::infra::path_authority::Place;
 use crate::{
     db::version_restore::{
         copy_database_version_blocking, restore_database_version_blocking, DatabaseRestoreError,
@@ -138,14 +139,14 @@ fn store(state: &AppState) -> Result<Arc<VersionStore>, Error> {
 }
 
 fn file_key(authority: &SharedPathAuthority, file: &FileWorkspaceHandle) -> Result<String, Error> {
-    authority.with_mut(|authority| {
+    authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
         authority.resolve(file.path_ref(), PathOperation::ReadPgn, &[])?;
         authority.practice_storage_key(file.path_ref())
     })?
 }
 
 fn database_key(authority: &SharedPathAuthority, file: &DatabaseHandle) -> Result<String, Error> {
-    authority.with_mut(|authority| {
+    authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
         authority.database_file_target(file, PathOperation::DatabaseRead)?;
         authority.practice_storage_key(file.path_ref())
     })?

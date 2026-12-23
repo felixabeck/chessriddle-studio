@@ -1,5 +1,6 @@
 //! Edits of a whole collection: reorder, metadata, another source file, a rebuilt index.
 use super::*;
+use crate::infra::path_authority::Place;
 
 /// Rewrites the PGN file of the linked index `file` with its games in `order` (a renumber of a
 /// linked collection), then rebuilds the index, whose numbers follow the file. Text before the
@@ -31,9 +32,10 @@ pub(crate) async fn reorder_linked_collection(
         ids,
         source: _,
     } = listed;
-    let resolved = authority.with_mut(|authority| {
-        authority.resolve(record.file.path_ref(), PathOperation::WritePgn, &[])
-    })??;
+    let resolved = authority
+        .with_paths(&[Place::Stored(record.file.path_ref())], |authority| {
+            authority.resolve(record.file.path_ref(), PathOperation::WritePgn, &[])
+        })??;
     pgn::transform_file_core(
         resolved,
         generation,
@@ -136,9 +138,10 @@ pub(crate) async fn edit_linked_collection(
                     prepared_service.record(id, token)
                 })
                 .await?;
-            let resolved = authority.with_mut(|authority| {
-                authority.resolve(record.file.path_ref(), PathOperation::WritePgn, &[])
-            })??;
+            let resolved = authority
+                .with_paths(&[Place::Stored(record.file.path_ref())], |authority| {
+                    authority.resolve(record.file.path_ref(), PathOperation::WritePgn, &[])
+                })??;
             let expected_generation = generation.clone();
             pgn::transform_file_core(
                 resolved,

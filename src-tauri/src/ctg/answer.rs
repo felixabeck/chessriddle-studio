@@ -1,5 +1,6 @@
 //! What the explorer shows of a ChessBase opening book for one position.
 
+use crate::infra::path_authority::Place;
 use serde::Serialize;
 use shakmaty::{fen::Fen, san::SanPlus};
 use specta::Type;
@@ -68,8 +69,9 @@ pub(crate) fn read_opening_book_blocking(
     let Ok(position) = database_setup_to_chess(fen.parse::<Fen>()?.into_setup()) else {
         return Ok(OpeningBookPosition::default());
     };
-    let source =
-        authority.with_mut(|authority| authority.opening_book_source(book.path_ref()))??;
+    let source = authority.with_paths(&[Place::Stored(book.path_ref())], |authority| {
+        authority.opening_book_source(book.path_ref())
+    })??;
     let Some(found) = open_book(source)?.lookup(&position)? else {
         return Ok(OpeningBookPosition::default());
     };

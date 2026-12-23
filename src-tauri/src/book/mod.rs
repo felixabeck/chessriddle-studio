@@ -16,6 +16,7 @@ pub(crate) mod search;
 #[cfg(test)]
 mod tests;
 
+use crate::infra::path_authority::Place;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use serde::{Deserialize, Serialize};
@@ -272,7 +273,7 @@ pub(crate) async fn open_book(
     let grant_authority = authority.clone();
     let grant = BLOCKING_GATEWAY
         .spawn(move || {
-            grant_authority.with_mut(|authority| {
+            grant_authority.with_paths(&[Place::Picked(&grant_path)], |authority| {
                 authority.grant_dialog(
                     &grant_path,
                     grant_title,
@@ -300,9 +301,10 @@ pub(crate) async fn open_book(
     let finish = move |answer: Result<Vec<u8>, Error>| -> Result<BookInfo, Error> {
         let result = answer.and_then(|answer| {
             let sizes = helper::parse_info(&answer).map_err(map_helper_failure)?;
-            let handle = promote_authority.with_mut(|authority| {
-                authority.promote_pdf_book(&promote_grant, promote_title.clone())
-            })??;
+            let handle = promote_authority
+                .with_paths(&[Place::Stored(&promote_grant)], |authority| {
+                    authority.promote_pdf_book(&promote_grant, promote_title.clone())
+                })??;
             Ok(BookInfo {
                 handle,
                 title: promote_title,
@@ -338,8 +340,10 @@ pub(crate) async fn read_book_info(
     .await?;
     let sizes = helper::parse_info(&answer).map_err(map_helper_failure)?;
     // The stored name is already the file's stem (`display_title` at the promotion).
-    let title =
-        title_authority.with_mut(|authority| authority.display_name(title_handle.path_ref()))??;
+    let title = title_authority
+        .with_paths(&[Place::Stored(title_handle.path_ref())], |authority| {
+            authority.display_name(title_handle.path_ref())
+        })??;
     Ok(BookInfo {
         handle,
         title,

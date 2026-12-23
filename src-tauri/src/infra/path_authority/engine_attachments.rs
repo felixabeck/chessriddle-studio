@@ -104,14 +104,18 @@ impl PathAuthority {
             None,
             RegistrationDoor::PickerSelection,
         )?;
-        let registered = self
+        let stored = &self
             .persistent
             .get(&commit.id.id)
             .ok_or_else(|| Error::Conflict("registered engine authority disappeared".into()))?
-            .stored
-            .path
-            .to_path()?;
-        self.protect_catalog_path(&registered, false, false, None)?;
+            .stored;
+        let (registered, volume) = (stored.path.to_path()?, stored.identity.a);
+        self.protect_catalog_context(CatalogContext {
+            path: &registered,
+            recursive: false,
+            identity: None,
+            volume: Some(volume),
+        })?;
         Ok(keep_adopted_handle(
             commit.durability,
             EngineHandle::new(commit.id),
@@ -1046,7 +1050,9 @@ pub(crate) fn image_reader_for(
     path: &PathRef,
     max_bytes: usize,
 ) -> Result<(VerifiedFile, u64), Error> {
-    authority.with_mut(|authority| authority.open_image_path(path, max_bytes))?
+    authority.with_paths(&[Place::Stored(path)], |authority| {
+        authority.open_image_path(path, max_bytes)
+    })?
 }
 
 /// Takes the process-wide authority lock only long enough to open and bound a picked document's
@@ -1056,7 +1062,9 @@ pub(crate) fn document_reader_for(
     path: &PathRef,
     max_bytes: usize,
 ) -> Result<(VerifiedFile, u64), Error> {
-    authority.with_mut(|authority| authority.open_document_path(path, max_bytes))?
+    authority.with_paths(&[Place::Stored(path)], |authority| {
+        authority.open_document_path(path, max_bytes)
+    })?
 }
 
 /// Takes the process-wide authority lock only long enough to open and bound a chess book's
@@ -1066,7 +1074,9 @@ pub(crate) fn pdf_book_reader_for(
     path: &PathRef,
     max_bytes: usize,
 ) -> Result<(VerifiedFile, u64), Error> {
-    authority.with_mut(|authority| authority.open_pdf_book_path(path, max_bytes))?
+    authority.with_paths(&[Place::Stored(path)], |authority| {
+        authority.open_pdf_book_path(path, max_bytes)
+    })?
 }
 
 /// Consumes a picked document's no-follow descriptor like [`read_verified_image_bytes`], and
@@ -1117,7 +1127,9 @@ pub(crate) fn engine_image_reader_for(
     image: &EngineImageHandle,
     max_bytes: usize,
 ) -> Result<(VerifiedFile, u64), Error> {
-    authority.with_mut(|authority| authority.open_engine_image(image, max_bytes))?
+    authority.with_paths(&[Place::Stored(image.path_ref())], |authority| {
+        authority.open_engine_image(image, max_bytes)
+    })?
 }
 
 /// Consumes the no-follow descriptor. `declared` is capped before it sizes the allocation, and

@@ -1,6 +1,7 @@
 //! Actor registration and launch: pending actors, registration guards, launch resolution, option leases and shutdown aggregation.
 
 use super::*;
+use crate::infra::path_authority::Place;
 
 pub(super) async fn reject_actor(
     pending: &Arc<PendingActor>,
@@ -569,69 +570,94 @@ pub(crate) async fn resolve_launch(
     let error_key = key.clone();
     let error_engine_id = engine_id.clone();
     let options = options.to_vec();
+    // Ends the wait for a path that does not answer on every way a launch is cancelled.
+    let stop = admission.admission.cancel_token.child_token();
+    let stop_with_operation = stop.clone();
+    let operation_stop = admission.operation_cancellation();
     #[cfg(all(test, unix))]
     let resolution_trace = crate::infra::path_authority::take_engine_resolution_trace_for_worker();
-    let result = BLOCKING_GATEWAY
-        .spawn(move || {
-            #[cfg(all(test, unix))]
-            let _resolution_trace_guard =
-                crate::infra::path_authority::install_engine_resolution_trace_for_worker(
-                    resolution_trace,
-                );
-            let is_cancelled = || {
-                admission_cancelled.load(Ordering::SeqCst)
-                    || operation_cancellation
-                        .as_ref()
-                        .is_some_and(CancellationToken::is_cancelled)
-            };
-            if is_cancelled() {
-                return Ok(Err(PinFailure::Primary(Error::Cancellation)));
-            }
-            let (executable, mut resolved) = authority.with_mut(|authority| {
+    let launch = BLOCKING_GATEWAY.spawn(move || {
+        #[cfg(all(test, unix))]
+        let _resolution_trace_guard =
+            crate::infra::path_authority::install_engine_resolution_trace_for_worker(
+                resolution_trace,
+            );
+        let is_cancelled = || {
+            admission_cancelled.load(Ordering::SeqCst)
+                || operation_cancellation
+                    .as_ref()
+                    .is_some_and(CancellationToken::is_cancelled)
+        };
+        if is_cancelled() {
+            return Ok(Err(PinFailure::Primary(Error::Cancellation)));
+        }
+        let options = effective_engine_options(&options);
+        let mut places = vec![Place::Stored(engine.path_ref())];
+        places.extend(option_places(&options));
+        let (executable, mut resolved) =
+            match authority.with_paths_cancellable(&places, &stop, |authority| {
                 let executable = authority.engine_executable(&engine, operation)?;
                 let resolved = resolve_engine_option_leases(authority, &options)?;
                 Ok::<_, Error>((executable, resolved))
-            })??;
-            if is_cancelled() {
-                return Ok(Err(PinFailure::Primary(Error::Cancellation)));
-            }
-            #[cfg(all(test, unix))]
-            ENGINE_LAUNCH_RESOLUTION_HOOKS.run(&key);
-            let option_leases = resolved
-                .iter()
-                .flat_map(|option| option.resources.iter().cloned())
-                .collect();
-            let executable = executable.with_resource_leases(option_leases);
-            #[cfg(target_os = "macos")]
-            let (executable, reclaim_failures) = {
-                let mut executable = executable;
-                let reclaim_failures =
-                    match pin_engine_launch(&mut executable, &key, &engine_id, &is_cancelled) {
-                        Ok(reclaim_failures) => reclaim_failures,
-                        Err(failure) => return Ok(Err(failure)),
-                    };
-                (executable, reclaim_failures)
+            }) {
+                Err(error) if matches!(error, Error::Cancellation) || is_cancelled() => {
+                    return Ok(Err(PinFailure::Primary(Error::Cancellation)))
+                }
+                launch => launch??,
             };
-            #[cfg(all(test, target_os = "macos"))]
-            if ENGINE_LAUNCH_VALUE_FAILURES.take(&key).is_some() {
-                return Ok(Err(PinFailure::Primary(Error::Conflict(
-                    "injected engine launch value construction failure".into(),
-                ))));
+        if is_cancelled() {
+            return Ok(Err(PinFailure::Primary(Error::Cancellation)));
+        }
+        #[cfg(all(test, unix))]
+        ENGINE_LAUNCH_RESOLUTION_HOOKS.run(&key);
+        let option_leases = resolved
+            .iter()
+            .flat_map(|option| option.resources.iter().cloned())
+            .collect();
+        let executable = executable.with_resource_leases(option_leases);
+        #[cfg(target_os = "macos")]
+        let (executable, reclaim_failures) = {
+            let mut executable = executable;
+            let reclaim_failures =
+                match pin_engine_launch(&mut executable, &key, &engine_id, &is_cancelled) {
+                    Ok(reclaim_failures) => reclaim_failures,
+                    Err(failure) => return Ok(Err(failure)),
+                };
+            (executable, reclaim_failures)
+        };
+        #[cfg(all(test, target_os = "macos"))]
+        if ENGINE_LAUNCH_VALUE_FAILURES.take(&key).is_some() {
+            return Ok(Err(PinFailure::Primary(Error::Conflict(
+                "injected engine launch value construction failure".into(),
+            ))));
+        }
+        #[cfg(all(test, target_os = "macos"))]
+        ENGINE_LAUNCH_POST_PIN_HOOKS.run(&key);
+        #[cfg(not(target_os = "macos"))]
+        let reclaim_failures = Vec::new();
+        for option in &mut resolved {
+            option.refresh_resource_values()?;
+        }
+        Ok(Ok(LaunchResult {
+            executable,
+            resolved,
+            reclaim_failures,
+        }))
+    });
+    tokio::pin!(launch);
+    let result = tokio::select! {
+        biased;
+        result = &mut launch => result,
+        () = async {
+            match operation_stop {
+                Some(operation) => operation.cancelled().await,
+                None => std::future::pending().await,
             }
-            #[cfg(all(test, target_os = "macos"))]
-            ENGINE_LAUNCH_POST_PIN_HOOKS.run(&key);
-            #[cfg(not(target_os = "macos"))]
-            let reclaim_failures = Vec::new();
-            for option in &mut resolved {
-                option.refresh_resource_values()?;
-            }
-            Ok(Ok(LaunchResult {
-                executable,
-                resolved,
-                reclaim_failures,
-            }))
-        })
-        .await?;
+        } => {
+            stop_with_operation.cancel();
+            launch.await
+        }
+    }?;
     let result = result.map_err(|failure| {
         let error = failure.into_error(&error_key, &error_engine_id);
         // Only a bare cancellation can take the admission's semantic reason. A launch
@@ -666,7 +692,11 @@ pub(crate) async fn resolve_option_leases(
             if cancellation.is_cancelled() {
                 return Err(Error::Cancellation);
             }
-            authority.with_mut(|authority| resolve_engine_option_leases(authority, &options))?
+            let options = effective_engine_options(&options);
+            let places: Vec<_> = option_places(&options).collect();
+            authority.with_paths_cancellable(&places, &cancellation, |authority| {
+                resolve_engine_option_leases(authority, &options)
+            })?
         })
         .await
 }

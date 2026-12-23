@@ -1,7 +1,8 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio_util::sync::CancellationToken;
 
+use super::answering::{Answers, Asked, Place};
 use super::{PathAuthority, PathRef, PgnSnapshot, ResolvedPath};
 use crate::error::Error;
 use crate::infra::{fs::AtomicInstalledFile, inode_ownership::OwnedFile};
@@ -11,6 +12,7 @@ use crate::infra::{fs::AtomicInstalledFile, inode_ownership::OwnedFile};
 #[derive(Clone)]
 pub struct SharedPathAuthority {
     inner: Arc<Mutex<Option<PathAuthority>>>,
+    answers: Answers,
     collections: Arc<Mutex<Option<Arc<crate::db::linked_collections::CollectionService>>>>,
 }
 
@@ -63,6 +65,7 @@ impl SharedPathAuthority {
     pub fn uninitialized() -> Self {
         Self {
             inner: Arc::new(Mutex::new(None)),
+            answers: Answers::new(),
             collections: Arc::new(Mutex::new(None)),
         }
     }
@@ -76,6 +79,8 @@ impl SharedPathAuthority {
         Ok(())
     }
 
+    /// For sections that touch no file; [`Self::with_paths`] is for the others.
+    ///
     /// Returns typed unavailability without invoking the closure on failure.
     /// Holds the authority guard exactly for the closure's execution.
     pub fn with_mut<T>(
@@ -89,6 +94,21 @@ impl SharedPathAuthority {
         let authority = guard.as_mut().ok_or(AuthorityUnavailable::Uninitialized)?;
         authority.adopt_late_checks();
         Ok(access(authority))
+    }
+
+    /// For sections that touch files without asking first. That is right only
+    /// * in Studio's own folders and the home folder, which Studio cannot run without,
+    /// * right after work on the same files, where a refusal would leave the registry behind the
+    ///   files,
+    /// * where the caller asked with [`Self::wait_for_answers`] or the section skips what does not
+    ///   answer.
+    ///
+    /// `path_authority::section_tests` pins every use.
+    pub(crate) fn with_paths_unasked<T>(
+        &self,
+        access: impl FnOnce(&mut PathAuthority) -> T,
+    ) -> Result<T, AuthorityUnavailable> {
+        self.with_mut(access)
     }
 
     /// Returns outer `Err(Error::Cancellation)` when cancellation is observed while waiting.
@@ -112,6 +132,98 @@ impl SharedPathAuthority {
         };
         authority.adopt_late_checks();
         Ok(Ok(access(authority)))
+    }
+
+    /// Runs a section that touches the files at `places`. It starts once all of them answer, so a
+    /// mount that hangs stops only the callers that need it: they wait without the lock, for a
+    /// bounded time.
+    ///
+    /// The section still proves every entry itself, under the lock. One that was removed, rebound
+    /// or moved during the wait is refused there.
+    pub(crate) fn with_paths<T>(
+        &self,
+        places: &[Place<'_>],
+        access: impl FnOnce(&mut PathAuthority) -> T,
+    ) -> Result<T, Error> {
+        self.when_answered(places, None, access)
+    }
+
+    /// As [`Self::with_paths`], and ends with [`Error::Cancellation`] when cancelled while waiting.
+    pub(crate) fn with_paths_cancellable<T>(
+        &self,
+        places: &[Place<'_>],
+        cancellation: &CancellationToken,
+        access: impl FnOnce(&mut PathAuthority) -> T,
+    ) -> Result<T, Error> {
+        self.when_answered(places, Some(cancellation), access)
+    }
+
+    fn when_answered<T>(
+        &self,
+        places: &[Place<'_>],
+        cancellation: Option<&CancellationToken>,
+        access: impl FnOnce(&mut PathAuthority) -> T,
+    ) -> Result<T, Error> {
+        let deadline = self.answers.deadline();
+        let mut asked = self.whereabouts(places, cancellation)?;
+        loop {
+            self.answers.all(&asked, deadline, cancellation)?;
+            let mut guard = self.lock(cancellation)?;
+            let authority = guard.as_mut().ok_or(AuthorityUnavailable::Uninitialized)?;
+            authority.adopt_late_checks();
+            let now = authority.whereabouts(places);
+            if now == asked {
+                #[cfg(test)]
+                authority.name_places(places, &now);
+                let result = access(authority);
+                #[cfg(test)]
+                authority.name_nothing();
+                return Ok(result);
+            }
+            asked = now;
+        }
+    }
+
+    /// Asks for `places` before the caller takes a lock that others need, and returns those that do
+    /// not answer. Under that lock, a section that names one of them then fails at once.
+    pub(crate) fn wait_for_answers(
+        &self,
+        places: &[Place<'_>],
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<PathRef>, Error> {
+        let asked = self.whereabouts(places, Some(cancellation))?;
+        let silent = self
+            .answers
+            .silent(asked, self.answers.deadline(), cancellation)?;
+        Ok(silent.into_iter().filter_map(Asked::into_id).collect())
+    }
+
+    fn whereabouts(
+        &self,
+        places: &[Place<'_>],
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<Vec<Asked>, Error> {
+        let mut guard = self.lock(cancellation)?;
+        let authority = guard.as_mut().ok_or(AuthorityUnavailable::Uninitialized)?;
+        authority.adopt_late_checks();
+        Ok(authority.whereabouts(places))
+    }
+
+    fn lock(
+        &self,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<MutexGuard<'_, Option<PathAuthority>>, Error> {
+        match cancellation {
+            Some(cancellation) => crate::infra::cancellable_lock::lock_std_cancellable(
+                &self.inner,
+                cancellation,
+                AuthorityUnavailable::Poisoned.message(),
+            ),
+            None => self
+                .inner
+                .lock()
+                .map_err(|_| AuthorityUnavailable::Poisoned.into()),
+        }
     }
 
     /// Replaces the PGN file of `file` and moves the handle to the installed file as one step for
@@ -164,8 +276,32 @@ impl SharedPathAuthority {
     pub(crate) fn installed(authority: PathAuthority) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Some(authority))),
+            answers: Answers::new(),
             collections: Arc::new(Mutex::new(None)),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_answer_limit(mut self, limit: std::time::Duration) -> Self {
+        self.answers = Answers::with_limit(limit);
+        self
+    }
+
+    /// Makes questions hang on every thread, until the check is released or dropped.
+    #[cfg(test)]
+    pub(crate) fn hang(&self, check: &super::answering::tests::HangingCheck) {
+        self.answers.hang(check);
+    }
+
+    /// Lets the running questions end, and makes every path be asked again.
+    #[cfg(test)]
+    pub(crate) fn forget_answers(&self) {
+        self.answers.forget();
+    }
+
+    #[cfg(test)]
+    pub(super) fn running_questions(&self) -> usize {
+        self.answers.running()
     }
 
     /// Really poisons the mutex by panicking inside a held guard on a scoped thread.

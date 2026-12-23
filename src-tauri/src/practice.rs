@@ -4,6 +4,7 @@
 //! wrappers run these functions in the blocking gateway without changing the store's locking or
 //! error semantics.
 
+use crate::infra::path_authority::Place;
 use crate::{
     error::{DurabilityStage, Error},
     infra::{blocking::BLOCKING_GATEWAY, fs::DirectoryEntryKind, path_authority::AuthorizedDir},
@@ -3700,13 +3701,11 @@ pub(crate) fn authorize_practice_command(
     file_id: &str,
     requires_read_pgn: bool,
 ) -> Result<String, Error> {
-    authority.with_mut(|authority| {
-        authority.authorize_practice_deck(
-            &crate::infra::path_authority::PathRef {
-                id: file_id.to_owned(),
-            },
-            requires_read_pgn,
-        )
+    let file = crate::infra::path_authority::PathRef {
+        id: file_id.to_owned(),
+    };
+    authority.with_paths(&[Place::Stored(&file)], |authority| {
+        authority.authorize_practice_deck(&file, requires_read_pgn)
     })?
 }
 

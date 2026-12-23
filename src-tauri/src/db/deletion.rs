@@ -1,6 +1,7 @@
 //! Database file deletion and duplicate/empty game removal commands.
 
 use super::*;
+use crate::infra::path_authority::Place;
 
 #[tauri::command]
 #[specta::specta]
@@ -42,7 +43,7 @@ pub(crate) fn delete_database_blocking(
     let (target, absent) = match resolve_database(authority, &file, PathOperation::DatabaseMutate) {
         Ok(target) => (target, false),
         Err(error) if error.is_missing_entry() => {
-            match authority.with_mut(|authority| {
+            match authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
                 authority.recover_database_deletion(&file, error, cancellation)
             })?? {
                 DatabaseDeleteRecovery::Absent(target) => (target, true),
@@ -99,7 +100,11 @@ pub(crate) fn delete_database_blocking(
     };
     committed_removal.record(unlink_result, "database lease release", target.path());
 
-    let registry_result = (|| authority.with_mut(|authority| authority.remove_database(&file))?)();
+    let registry_result = (|| {
+        authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
+            authority.remove_database(&file)
+        })?
+    })();
     committed_removal.record(registry_result, "database registry cleanup", target.path());
     committed_removal.finish()
 }

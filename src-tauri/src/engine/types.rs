@@ -3,6 +3,7 @@ use specta::Type;
 use std::time::Duration;
 
 use super::GAME_ENGINE_KEY_PREFIX;
+use crate::infra::path_authority::Place;
 use crate::{
     error::Error,
     infra::path_authority::{EngineResourceHandle, EngineResourceHandleKind},
@@ -263,6 +264,17 @@ pub(crate) fn effective_engine_options(options: &[EngineOption]) -> Vec<EngineOp
         }
     }
     effective
+}
+
+/// The resources [`resolve_engine_option_leases`] touches for effective `options`.
+pub(crate) fn option_places(options: &[EngineOption]) -> impl Iterator<Item = Place<'_>> {
+    options
+        .iter()
+        .flat_map(|option| match option {
+            EngineOption::Resource { resources, .. } => resources.as_slice(),
+            EngineOption::String { .. } => &[],
+        })
+        .map(|resource| Place::Stored(resource.path_ref()))
 }
 
 pub(crate) fn resolve_engine_option_leases(

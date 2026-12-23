@@ -1,5 +1,6 @@
 //! Linking an independent database to a PGN file, and restoring its archive.
 use super::*;
+use crate::infra::path_authority::Place;
 
 #[tauri::command]
 #[specta::specta]
@@ -91,12 +92,19 @@ pub(crate) async fn migrate_linked_collection(
                         let source_revision = source
                             .as_ref()
                             .map(|source| {
-                                authority.with_mut(|authority| {
-                                    authority
-                                        .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
-                                        .pgn_snapshot()
-                                        .map(|snapshot| pgn::revision_string(&snapshot))
-                                })?
+                                authority.with_paths(
+                                    &[Place::Stored(source.path_ref())],
+                                    |authority| {
+                                        authority
+                                            .resolve(
+                                                source.path_ref(),
+                                                PathOperation::ReadPgn,
+                                                &[],
+                                            )?
+                                            .pgn_snapshot()
+                                            .map(|snapshot| pgn::revision_string(&snapshot))
+                                    },
+                                )?
                             })
                             .transpose()?;
                         let intent = MigrationIntent {
@@ -245,9 +253,10 @@ impl CollectionService {
         if matches!(intent.choice, MigrationChoice::Decline) {
             return Err(Error::Cancellation);
         }
-        let source_target = authority.with_mut(|authority| {
-            authority.database_file_target(&intent.database, PathOperation::DatabaseRead)
-        })??;
+        let source_target =
+            authority.with_paths(&[Place::Stored(intent.database.path_ref())], |authority| {
+                authority.database_file_target(&intent.database, PathOperation::DatabaseRead)
+            })??;
         self.repository
             .with_write_lock_cancellable(&source_target, cancellation, || {
                 let mut rebind = intent
@@ -256,11 +265,14 @@ impl CollectionService {
                     .map(|source| pgn::PgnCapabilityRebind::new(authority.clone(), source));
                 let owner = if let (Some(rebind), Some(source)) = (&mut rebind, &intent.source) {
                     rebind.capture_binding()?;
-                    let snapshot = authority.with_mut(|authority| {
-                        authority
-                            .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
-                            .pgn_snapshot()
-                    })??;
+                    let snapshot = authority.with_paths(
+                        &[Place::Stored(source.path_ref())],
+                        |authority| {
+                            authority
+                                .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
+                                .pgn_snapshot()
+                        },
+                    )??;
                     Some(rebind.edit_lock(&self.pgn_repository, snapshot.identity)?)
                 } else {
                     None
@@ -316,11 +328,12 @@ impl CollectionService {
             source_target.identity(),
         )?;
         if let Some(source) = &intent.source {
-            let selected = authority.with_mut(|authority| {
-                authority
-                    .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
-                    .pgn_snapshot()
-            })??;
+            let selected =
+                authority.with_paths(&[Place::Stored(source.path_ref())], |authority| {
+                    authority
+                        .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
+                        .pgn_snapshot()
+                })??;
             let registry = Self::state(&mut *self.lock(cancellation)?)?.clone();
             let original_id = registry
                 .source_binding(authority, source, selected.identity.pair())
@@ -370,12 +383,13 @@ impl CollectionService {
             return Err(Error::StaleGame);
         }
         if let Some(file) = &intent.source {
-            let revision = authority.with_mut(|authority| {
-                authority
-                    .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
-                    .pgn_snapshot()
-                    .map(|snapshot| pgn::revision_string(&snapshot))
-            })??;
+            let revision =
+                authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
+                    authority
+                        .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
+                        .pgn_snapshot()
+                        .map(|snapshot| pgn::revision_string(&snapshot))
+                })??;
             if intent.source_revision.as_ref() != Some(&revision) {
                 return Err(Error::StaleGame);
             }
@@ -429,11 +443,14 @@ impl CollectionService {
                 if entry_identity_at(self.root.descriptor(), OsStr::new(&source_archive), false)
                     .is_err_and(|error| error.is_missing_entry())
                 {
-                    let snapshot = authority.with_mut(|authority| {
-                        authority
-                            .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
-                            .pgn_snapshot()
-                    })??;
+                    let snapshot = authority.with_paths(
+                        &[Place::Stored(source.path_ref())],
+                        |authority| {
+                            authority
+                                .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
+                                .pgn_snapshot()
+                        },
+                    )??;
                     let mut source = snapshot.file;
                     let size = source.metadata()?.len();
                     let installed = atomic_create_at_identified(
@@ -498,12 +515,13 @@ impl CollectionService {
                     &export_leaf,
                     vec![PathOperation::ReadPgn],
                 )?);
-                let revision = authority.with_mut(|authority| {
-                    authority
-                        .resolve(handle.path_ref(), PathOperation::ReadPgn, &[])?
-                        .pgn_snapshot()
-                        .map(|snapshot| pgn::revision_string(&snapshot))
-                })??;
+                let revision =
+                    authority.with_paths(&[Place::Stored(handle.path_ref())], |authority| {
+                        authority
+                            .resolve(handle.path_ref(), PathOperation::ReadPgn, &[])?
+                            .pgn_snapshot()
+                            .map(|snapshot| pgn::revision_string(&snapshot))
+                    })??;
                 let mut owned_intent = intent.clone();
                 let mut owner = |identity| {
                     owned_intent.destination_identity = Some(identity);
@@ -546,11 +564,12 @@ impl CollectionService {
             return Err(Error::StaleGame);
         }
         if let Some(source) = &intent.source {
-            let current = authority.with_mut(|authority| {
-                authority
-                    .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
-                    .pgn_snapshot()
-            })??;
+            let current =
+                authority.with_paths(&[Place::Stored(source.path_ref())], |authority| {
+                    authority
+                        .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
+                        .pgn_snapshot()
+                })??;
             if intent.source_revision.as_ref() != Some(&pgn::revision_string(&current)) {
                 return Err(Error::StaleGame);
             }
@@ -579,7 +598,7 @@ impl CollectionService {
                 cancellation,
             )?;
         }
-        let snapshot = authority.with_mut(|authority| {
+        let snapshot = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
             authority
                 .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
                 .pgn_snapshot()
@@ -588,14 +607,16 @@ impl CollectionService {
         if let Some(binding) = source_binding {
             binding.validate_binding()?;
         }
+        self.wait_for_records(authority, &intent.workspace, cancellation)?;
         let mut guard = self.lock(cancellation)?;
         let mut registry = Self::state(&mut guard)?.clone();
         if let (Some(binding), Some(source)) = (source_binding, &intent.source) {
-            let current = authority.with_mut(|authority| {
-                authority
-                    .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
-                    .pgn_snapshot()
-            })??;
+            let current =
+                authority.with_paths(&[Place::Stored(source.path_ref())], |authority| {
+                    authority
+                        .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
+                        .pgn_snapshot()
+                })??;
             if registry.source_binding(authority, source, current.identity.pair())
                 != *binding.captured_binding()?
                 || intent.source_revision.as_ref() != Some(&pgn::revision_string(&current))
@@ -649,11 +670,12 @@ impl CollectionService {
             if let Some(source) = &intent.source {
                 let original_metadata =
                     selected_metadata(&listing.entries, source).ok_or(Error::StaleGame)?;
-                let original_snapshot = authority.with_mut(|authority| {
-                    authority
-                        .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
-                        .pgn_snapshot()
-                })??;
+                let original_snapshot =
+                    authority.with_paths(&[Place::Stored(source.path_ref())], |authority| {
+                        authority
+                            .resolve(source.path_ref(), PathOperation::ReadPgn, &[])?
+                            .pgn_snapshot()
+                    })??;
                 let original_locator = relative_locator(authority, &intent.workspace, source)?;
                 let original_id = registry
                     .source_binding(authority, source, original_snapshot.identity.pair())

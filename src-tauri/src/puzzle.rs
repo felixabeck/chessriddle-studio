@@ -1,3 +1,4 @@
+use crate::infra::path_authority::{FolderSwitchKind, Place};
 use std::{
     collections::VecDeque,
     convert::TryFrom,
@@ -141,7 +142,9 @@ pub(crate) fn resolve_puzzle_with_authority(
     file: &crate::infra::path_authority::PathRef,
     operation: crate::infra::path_authority::PathOperation,
 ) -> Result<crate::infra::path_authority::ResolvedPath, Error> {
-    authority.with_mut(|authority| authority.resolve(file, operation, &[]))?
+    authority.with_paths(&[Place::Stored(file)], |authority| {
+        authority.resolve(file, operation, &[])
+    })?
 }
 
 fn load_puzzles(
@@ -378,25 +381,28 @@ fn active_or_default_puzzle_workspace(
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
     authority: &crate::infra::path_authority::SharedPathAuthority,
 ) -> Result<crate::infra::path_authority::PuzzleRootDescriptor, Error> {
-    authority.with_mut(|authority| {
-        if let Some(workspace) = authority.active_puzzle_root()? {
-            return Ok(workspace);
-        }
-        let authorized_dir = crate::infra::path_authority::resolve_visible_default_dir(
-            lookups,
-            crate::infra::path_authority::VisibleDefaultKind::Puzzles,
-        )
-        .map_err(Error::label_root_failure)?;
-        let root = authority.get_or_create_puzzle_root(
-            authorized_dir.path(),
-            "Puzzles",
-            Some(authorized_dir.identity()),
-        )?;
-        authority.set_active_puzzle_root(&root)?;
-        authority
-            .active_puzzle_root()?
-            .ok_or_else(|| Error::Conflict("new puzzle workspace became unavailable".into()))
-    })?
+    authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Puzzle)],
+        |authority| {
+            if let Some(workspace) = authority.active_puzzle_root()? {
+                return Ok(workspace);
+            }
+            let authorized_dir = crate::infra::path_authority::resolve_visible_default_dir(
+                lookups,
+                crate::infra::path_authority::VisibleDefaultKind::Puzzles,
+            )
+            .map_err(Error::label_root_failure)?;
+            let root = authority.get_or_create_puzzle_root(
+                authorized_dir.path(),
+                "Puzzles",
+                Some(authorized_dir.identity()),
+            )?;
+            authority.set_active_puzzle_root(&root)?;
+            authority
+                .active_puzzle_root()?
+                .ok_or_else(|| Error::Conflict("new puzzle workspace became unavailable".into()))
+        },
+    )?
 }
 
 #[tauri::command]
@@ -425,6 +431,7 @@ pub async fn issue_puzzle_workspace(
             app.dialog().file(),
             &picker_authority,
             &app,
+            Some(Place::ActiveRoot(FolderSwitchKind::Puzzle)),
             |authority, lookup| authority.puzzle_folder_open_path(lookup).ok(),
         )
         .blocking_pick_folder()
@@ -579,7 +586,10 @@ fn get_puzzle_folder_status_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
 ) -> Result<crate::infra::path_authority::FolderStatus, Error> {
-    authority.with_mut(|authority| authority.puzzle_folder_status(lookups))?
+    authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Puzzle)],
+        |authority| authority.puzzle_folder_status(lookups),
+    )?
 }
 
 #[tauri::command]
@@ -613,7 +623,10 @@ fn open_puzzle_workspace_blocking(
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
     opener: impl FnOnce(&Path) -> Result<(), tauri_plugin_opener::Error>,
 ) -> Result<(), Error> {
-    let path = authority.with_mut(|authority| authority.puzzle_folder_open_path(lookups))??;
+    let path = authority.with_paths(
+        &[Place::ActiveRoot(FolderSwitchKind::Puzzle)],
+        |authority| authority.puzzle_folder_open_path(lookups),
+    )??;
     open_resolved_folder(&path, opener)
 }
 
@@ -643,7 +656,9 @@ fn issue_puzzle_download_destination_blocking<R: tauri::Runtime>(
     let workspace = crate::infra::path_authority::with_app_default_lookups(&app, |lookups| {
         active_or_default_puzzle_workspace(lookups, authority)
     })?;
-    authority.with_mut(|authority| authority.puzzle_download_destination(&workspace.root))?
+    authority.with_paths(&[Place::Stored(workspace.root.path_ref())], |authority| {
+        authority.puzzle_download_destination(&workspace.root)
+    })?
 }
 
 #[tauri::command]
@@ -710,9 +725,10 @@ fn list_puzzle_databases_blocking<R: tauri::Runtime>(
     let workspace = crate::infra::path_authority::with_app_default_lookups(app, |lookups| {
         active_or_default_puzzle_workspace(lookups, authority)
     })?;
-    let result = authority.with_mut(|authority| {
-        authority.list_puzzle_children_cancellable(&workspace.root, cancellation)
-    })?;
+    let result = authority
+        .with_paths(&[Place::Stored(workspace.root.path_ref())], |authority| {
+            authority.list_puzzle_children_cancellable(&workspace.root, cancellation)
+        })?;
     result.map_err(|error| {
         crate::infra::path_authority::probe_listing_root_failure(
             authority,
@@ -838,8 +854,9 @@ fn delete_puzzle_database_blocking(
         Err(error) => return Err(error),
     };
     let registry_result = authority
-        .with_mut(|authority| authority.remove_puzzle_database(file))
-        .map_err(Error::from)
+        .with_paths(&[Place::Stored(file)], |authority| {
+            authority.remove_puzzle_database(file)
+        })
         .and_then(|result| result);
     committed_removal.record(registry_result, "puzzle database registry cleanup", &path);
     Ok((committed_removal, path))

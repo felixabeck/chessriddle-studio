@@ -3,6 +3,7 @@ use super::*;
 use crate::file_workspace::{
     WorkspaceEntry, WorkspaceEntryKind, WorkspaceFileType, WorkspaceListing,
 };
+use crate::infra::path_authority::Place;
 use crate::infra::{
     fs::{
         atomic_create_at_identified, atomic_replace_at, create_regular_at, entry_identity_at,
@@ -272,23 +273,33 @@ pub(crate) fn relative_locator(
     workspace: &FileWorkspaceHandle,
     file: &FileWorkspaceHandle,
 ) -> Result<Vec<OsString>, Error> {
-    authority.with_mut(|authority| {
-        let root = authority.workspace_root(workspace, PathOperation::ReadPgn)?;
-        let path = authority.workspace_entry_path(file, PathOperation::ReadPgn)?;
-        Ok(path
-            .strip_prefix(root)
-            .map_err(|_| Error::StaleGame)?
-            .components()
-            .map(|part| part.as_os_str().to_os_string())
-            .collect())
-    })?
+    authority.with_paths(
+        &[
+            Place::Stored(workspace.path_ref()),
+            Place::Stored(file.path_ref()),
+        ],
+        |authority| {
+            let root = authority.workspace_root(workspace, PathOperation::ReadPgn)?;
+            let path = authority.workspace_entry_path(file, PathOperation::ReadPgn)?;
+            Ok(path
+                .strip_prefix(root)
+                .map_err(|_| Error::StaleGame)?
+                .components()
+                .map(|part| part.as_os_str().to_os_string())
+                .collect())
+        },
+    )?
 }
 
-/// Whether the workspace's folder is still the one its handle was issued for.
+/// Whether the workspace's folder is still the one its handle was issued for. A folder that does not
+/// answer is not gone.
 fn workspace_resolves(authority: &SharedPathAuthority, workspace: &FileWorkspaceHandle) -> bool {
     authority
-        .with_mut(|authority| authority.workspace_root(workspace, PathOperation::ReadPgn))
-        .is_ok_and(|root| root.is_ok())
+        .with_paths(&[Place::Stored(workspace.path_ref())], |authority| {
+            authority.workspace_root(workspace, PathOperation::ReadPgn)
+        })
+        .and_then(|root| root)
+        .map_or_else(|error| error.is_unanswered(), |_| true)
 }
 
 pub(crate) fn serialize_locator<S: serde::Serializer>(
@@ -362,12 +373,13 @@ impl Registry {
             let identity = if let Some(identity) = source_identity {
                 identity
             } else {
-                let identity = authority.with_mut(|authority| {
-                    authority
-                        .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
-                        .pgn_snapshot()
-                        .map(|snapshot| snapshot.identity.pair())
-                })??;
+                let identity =
+                    authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
+                        authority
+                            .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
+                            .pgn_snapshot()
+                            .map(|snapshot| snapshot.identity.pair())
+                    })??;
                 source_identity = Some(identity);
                 identity
             };
@@ -778,7 +790,7 @@ impl CollectionService {
         authority: &SharedPathAuthority,
         file: &FileWorkspaceHandle,
     ) -> Result<Option<SourceBinding>, Error> {
-        let selected = authority.with_mut(|authority| {
+        let selected = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
             authority
                 .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
                 .pgn_snapshot()
@@ -936,8 +948,10 @@ impl CollectionService {
             .collect::<Vec<_>>();
         for record in records {
             let absent = || {
-                if relative_locator(authority, workspace, &record.file).is_ok() {
-                    return Ok(false);
+                match relative_locator(authority, workspace, &record.file) {
+                    Ok(_) => return Ok(false),
+                    Err(error) if error.is_unanswered() => return Ok(false),
+                    Err(_) => {}
                 }
                 crate::file_workspace::workspace_locator_exists(
                     authority,
@@ -1096,7 +1110,7 @@ impl CollectionService {
         file: &FileWorkspaceHandle,
         cancellation: &CancellationToken,
     ) -> Result<(), Error> {
-        let snapshot = authority.with_mut(|authority| {
+        let snapshot = authority.with_paths(&[Place::Stored(file.path_ref())], |authority| {
             authority
                 .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
                 .pgn_snapshot()
@@ -1173,7 +1187,7 @@ impl CollectionService {
         operations: Vec<PathOperation>,
     ) -> Result<authority::PathRef, Error> {
         let identity = entry_identity_at(self.root.descriptor(), OsStr::new(leaf), false)?;
-        let commit = authority.with_mut(|authority| {
+        let commit = authority.with_paths_unasked(|authority| {
             authority.get_or_create_persistent_file_verified(
                 &self.root.path().join(leaf),
                 leaf,
@@ -1388,7 +1402,7 @@ impl CollectionService {
         if relative_locator(authority, &record.workspace, &record.file)? != record.locator {
             return Err(Error::StaleGame);
         }
-        authority.with_mut(|authority| {
+        authority.with_paths(&[Place::Stored(record.file.path_ref())], |authority| {
             authority
                 .resolve(record.file.path_ref(), PathOperation::ReadPgn, &[])?
                 .pgn_snapshot()
@@ -1415,7 +1429,7 @@ impl CollectionService {
             file.sync_all()?;
             crate::infra::fs::sync_file(self.root.descriptor())?;
         }
-        let database = authority.with_mut(|authority| {
+        let database = authority.with_paths_unasked(|authority| {
             authority.acquire_collection_cache(
                 &self.root,
                 record.id,
@@ -1476,6 +1490,7 @@ impl CollectionService {
         Error,
     > {
         self.maintain(cancellation)?;
+        self.wait_for_records(authority, workspace, cancellation)?;
         let workspace_guard = crate::infra::cancellable_lock::lock_std_cancellable(
             &self.workspace_mutation,
             cancellation,
@@ -1499,6 +1514,27 @@ impl CollectionService {
             .map(|record| self.describe(authority, record, cancellation))
             .collect::<Result<_, _>>()?;
         Ok((listing, missing, collections))
+    }
+
+    /// Asks for the files and folders of every record before a lock that all databases need is
+    /// taken. Only `workspace` has to answer.
+    fn wait_for_records(
+        &self,
+        authority: &SharedPathAuthority,
+        workspace: &FileWorkspaceHandle,
+        cancellation: &CancellationToken,
+    ) -> Result<(), Error> {
+        let records = Self::state(&mut *self.lock(cancellation)?)?.records.clone();
+        let mut places = vec![Place::Stored(workspace.path_ref())];
+        for record in &records {
+            places.push(Place::Stored(record.workspace.path_ref()));
+            places.push(Place::Stored(record.file.path_ref()));
+        }
+        let silent = authority.wait_for_answers(&places, cancellation)?;
+        if silent.contains(workspace.path_ref()) {
+            return Err(crate::infra::path_authority::does_not_answer());
+        }
+        Ok(())
     }
 
     fn reconcile_owned(
@@ -1928,7 +1964,10 @@ impl CollectionService {
         if record.source_is_trashed(authority) {
             return Err(Error::StaleGame);
         }
-        if Self::snapshot(&record, authority).is_err() {
+        if let Err(error) = Self::snapshot(&record, authority) {
+            if error.is_unanswered() {
+                return Err(error);
+            }
             let captured = record.binding();
             let (listing, _) = crate::file_workspace::collect_tree_entries(
                 authority,

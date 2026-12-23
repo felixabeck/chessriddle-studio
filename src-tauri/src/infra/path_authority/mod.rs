@@ -45,6 +45,7 @@ use tokio_util::sync::CancellationToken;
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
+mod answering;
 mod catalog_install;
 mod creation;
 mod database_tree;
@@ -63,6 +64,10 @@ mod registry_load;
 mod shared;
 mod startup_checks;
 mod workspace;
+#[cfg(test)]
+pub(crate) use answering::tests::HangingCheck;
+pub(crate) use answering::{does_not_answer, Place};
+use catalog_install::CatalogContext;
 use creation::Creation;
 pub(crate) use database_tree::DatabaseTreeDirectory;
 use dialogs::DialogGrant;
@@ -144,20 +149,24 @@ fn probe_root_failure(
         return original;
     }
     let probe = (|| {
-        let directory = match authority.with_mut_cancellable(cancellation, |authority| {
-            if cancellation.is_cancelled() {
-                return Err(Error::Cancellation);
-            }
-            if engine {
-                authority.engine_probe_directory(root, operation)
-            } else {
-                authority.capability_directory(root, operation).map(Some)
-            }
-        })? {
+        let directory =
+            authority.with_paths_cancellable(&[Place::Stored(root)], cancellation, |authority| {
+                if cancellation.is_cancelled() {
+                    return Err(Error::Cancellation);
+                }
+                if engine {
+                    authority.engine_probe_directory(root, operation)
+                } else {
+                    authority.capability_directory(root, operation).map(Some)
+                }
+            });
+        let directory = match directory {
             Ok(directory) => match directory? {
                 Some(directory) => directory,
                 None => return Ok(()),
             },
+            Err(Error::Cancellation) => return Err(Error::Cancellation),
+            // The original error stands when the root cannot be examined.
             Err(_) => return Ok(()),
         };
         directory.entries(cancellation, &mut |_| false)?;
@@ -205,7 +214,9 @@ pub(crate) fn with_engine_root_probe<T>(
     use_root: impl FnOnce(&mut PathAuthority, &mut EngineRootProbe) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let mut probe = EngineRootProbe::default();
-    let result = authority.with_mut(|authority| use_root(authority, &mut probe))?;
+    let result = authority.with_paths(&[Place::Stored(root)], |authority| {
+        use_root(authority, &mut probe)
+    })?;
     result.map_err(|error| {
         if probe.failed {
             probe_root_failure(authority, root, operation, error, cancellation, true)
@@ -3675,7 +3686,7 @@ pub(crate) async fn activate_download_artifact_runtime(
     crate::infra::blocking::BLOCKING_GATEWAY
         .spawn(move || {
             let prepared = {
-                authority.with_mut(|auth| {
+                authority.with_paths_unasked(|auth| {
                     auth.mark_download_artifact_committed(
                         &reservation,
                         installed_identity,
@@ -3685,7 +3696,7 @@ pub(crate) async fn activate_download_artifact_runtime(
                 })??
             };
             let verified = prepared.verify()?;
-            authority.with_mut(|auth| auth.commit_download_artifact(verified))?
+            authority.with_paths_unasked(|auth| auth.commit_download_artifact(verified))?
         })
         .await
 }
@@ -4700,6 +4711,9 @@ pub struct PathAuthority {
     unread: registry_load::UnreadRecords,
     registry_set_aside: bool,
     startup_checks: Option<startup_checks::StartupChecks>,
+    /// What the running section named, see `assert_named`.
+    #[cfg(test)]
+    named: Option<Vec<PathBuf>>,
     attachments_sealed: bool,
     registry_durability_pending: bool,
     active_image_issuances: Arc<ActiveImageIssuances>,
@@ -6038,6 +6052,8 @@ impl PathAuthority {
                 "path capability does not permit this operation".into(),
             ));
         }
+        #[cfg(test)]
+        self.assert_named(&entry.stored);
         let engine_root = is_engine_root_use(&entry.stored, operation);
         let root_error = |error: Error| {
             if engine_root {
@@ -6142,7 +6158,17 @@ impl PathAuthority {
                     }
                 }
                 .map(|(a, b)| Identity { a, b });
-                let mut contexts = vec![(target, recursive, terminal)];
+                let volume = match &terminal {
+                    Some(terminal) => Some(terminal.a),
+                    // A missing file will be on the volume of its folder.
+                    None => resolved.parent_identity().ok().map(|(a, _)| a),
+                };
+                let mut contexts = vec![CatalogContext {
+                    path: target,
+                    recursive,
+                    identity: terminal,
+                    volume,
+                }];
                 if child_use
                     && resolved.is_regular_file()
                     && operation != PathOperation::EngineResourceRead
@@ -6153,7 +6179,7 @@ impl PathAuthority {
                     let cwd = target.parent().ok_or_else(|| {
                         Error::Conflict("resolved executable has no working directory".into())
                     })?;
-                    contexts.push((cwd, false, Some(Identity { a, b })));
+                    contexts.push(CatalogContext::bound(cwd, false, Identity { a, b }));
                 }
                 self.protect_catalog_contexts(&contexts, child_use)?;
             }
@@ -6713,6 +6739,8 @@ impl PathAuthority {
                 "workspace entry does not permit this operation".into(),
             ));
         }
+        #[cfg(test)]
+        self.assert_named(&entry.stored);
         Ok(entry)
     }
 }
@@ -6884,6 +6912,9 @@ pub(crate) mod portable_tests;
 
 #[cfg(test)]
 pub(crate) mod test_source_files;
+
+#[cfg(test)]
+mod section_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 mod fat_drive_tests;

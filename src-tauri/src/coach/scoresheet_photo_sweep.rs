@@ -30,6 +30,7 @@
 //! not know keeps only the reference; if every Studio-known copy is deleted or moved away, the
 //! photo is removed after the 24-hour grace period.
 
+use crate::infra::path_authority::Place;
 use std::{
     collections::HashSet,
     ffi::OsStr,
@@ -435,10 +436,10 @@ fn run_sweep(
     for workspace in &snapshot.pgn_workspaces {
         check_cancelled(SweepLocation::LibraryPgn, cancellation)?;
         let dir = authority
-            .with_mut(|auth| auth.open_pgn_workspace_for_sweep(workspace))
-            .map_err(|error| {
-                SweepAbort::from_error(SweepLocation::LibraryPgn, &Error::from(error))
-            })?
+            .with_paths(&[Place::Stored(workspace.path_ref())], |auth| {
+                auth.open_pgn_workspace_for_sweep(workspace)
+            })
+            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?
             .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
         scan_pgn_directory_tree(
             dir.descriptor(),
@@ -457,7 +458,7 @@ fn run_sweep(
     for handle in &snapshot.pgn_files {
         check_cancelled(SweepLocation::RegisteredPgn, cancellation)?;
         let opened = authority
-            .with_mut(|auth| {
+            .with_paths(&[Place::Stored(handle.path_ref())], |auth| {
                 match auth
                     .resolve(handle.path_ref(), PathOperation::ReadPgn, &[])
                     .and_then(|resolved| resolved.pgn_snapshot())
@@ -473,9 +474,7 @@ fn run_sweep(
                     },
                 }
             })
-            .map_err(|error| {
-                SweepAbort::from_error(SweepLocation::RegisteredPgn, &Error::from(error))
-            })?
+            .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?
             .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?;
         let Some(pgn) = opened else {
             missing_registered_files += 1;
@@ -533,10 +532,10 @@ fn run_sweep(
     for root in &snapshot.database_roots {
         check_cancelled(SweepLocation::LibraryDatabase, cancellation)?;
         let dir = authority
-            .with_mut(|auth| auth.open_database_root_for_sweep(root))
-            .map_err(|error| {
-                SweepAbort::from_error(SweepLocation::LibraryDatabase, &Error::from(error))
-            })?
+            .with_paths(&[Place::Stored(root.path_ref())], |auth| {
+                auth.open_database_root_for_sweep(root)
+            })
+            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?
             .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
         if visited_db_roots.insert(dir.identity()) {
             scan_database_directory(
@@ -554,8 +553,8 @@ fn run_sweep(
     for handle in &snapshot.database_files {
         check_cancelled(SweepLocation::RegisteredDatabase, cancellation)?;
         let opened = authority
-            .with_mut(
-                |auth| match auth.database_file_target(handle, PathOperation::DatabaseRead) {
+            .with_paths(&[Place::Stored(handle.path_ref())], |auth| {
+                match auth.database_file_target(handle, PathOperation::DatabaseRead) {
                     Ok(target) => Ok(Some(target)),
                     Err(error) => match auth
                         .registered_file_is_absent(handle.path_ref(), PathOperation::DatabaseRead)
@@ -563,11 +562,9 @@ fn run_sweep(
                         Ok(true) => Ok(None),
                         Ok(false) | Err(_) => Err(error),
                     },
-                },
-            )
-            .map_err(|error| {
-                SweepAbort::from_error(SweepLocation::RegisteredDatabase, &Error::from(error))
-            })?
+                }
+            })
+            .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredDatabase, &error))?
             .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredDatabase, &error))?;
         let Some(target) = opened else {
             missing_registered_files += 1;

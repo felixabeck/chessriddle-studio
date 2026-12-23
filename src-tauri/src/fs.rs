@@ -1,3 +1,4 @@
+use crate::infra::path_authority::Place;
 #[cfg(test)]
 use std::ffi::OsStr;
 use std::{
@@ -1598,43 +1599,51 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
     // visible progress. No failed setup may leave a running progress entry.
     let filename = std::ffi::OsString::from(filename);
     let (op, resolved) = {
-        state.pgn_path_authority.with_mut(|authority| {
-            let operations = authority.download_operations(&destination)?;
-            let op = OpClass::from_operations(&operations)?;
-            if op.payload_format() != PayloadFormat::PlainFile {
-                return Err(Error::InvalidInput(
-                    "Payload download requires a plain-file operation".into(),
-                ));
-            }
-            match integrity {
-                Some(integrity) => validate_integrity(op, url, integrity)?,
-                None => validate_artifact_integrity(op, url, None)?,
-            }
-            let resolved = authority.resolve(
-                &destination,
-                crate::infra::path_authority::PathOperation::DownloadFile,
-                std::slice::from_ref(&filename),
-            )?;
-            if op == OpClass::EndgameTables
-                && filename
-                    .to_str()
-                    .and_then(crate::endgame::service::downloaded_set_id)
-                    .is_none()
-            {
-                return Err(Error::InvalidInput(
-                    "an endgame table set is named by its set id".into(),
-                ));
-            }
-            if matches!(op, OpClass::Db | OpClass::PuzzleDb | OpClass::EndgameTables)
-                && !resolved.names_missing_leaf()
-            {
-                return Err(Error::Conflict(
-                    crate::error::WORKSPACE_FILE_NAME_TAKEN.into(),
-                ));
-            }
-            refuse_database_leaf_in_folders(op, authority, &destination, &filename, &cancellation)?;
-            Ok::<_, Error>((op, resolved))
-        })??
+        state
+            .pgn_path_authority
+            .with_paths(&[Place::Stored(&destination)], |authority| {
+                let operations = authority.download_operations(&destination)?;
+                let op = OpClass::from_operations(&operations)?;
+                if op.payload_format() != PayloadFormat::PlainFile {
+                    return Err(Error::InvalidInput(
+                        "Payload download requires a plain-file operation".into(),
+                    ));
+                }
+                match integrity {
+                    Some(integrity) => validate_integrity(op, url, integrity)?,
+                    None => validate_artifact_integrity(op, url, None)?,
+                }
+                let resolved = authority.resolve(
+                    &destination,
+                    crate::infra::path_authority::PathOperation::DownloadFile,
+                    std::slice::from_ref(&filename),
+                )?;
+                if op == OpClass::EndgameTables
+                    && filename
+                        .to_str()
+                        .and_then(crate::endgame::service::downloaded_set_id)
+                        .is_none()
+                {
+                    return Err(Error::InvalidInput(
+                        "an endgame table set is named by its set id".into(),
+                    ));
+                }
+                if matches!(op, OpClass::Db | OpClass::PuzzleDb | OpClass::EndgameTables)
+                    && !resolved.names_missing_leaf()
+                {
+                    return Err(Error::Conflict(
+                        crate::error::WORKSPACE_FILE_NAME_TAKEN.into(),
+                    ));
+                }
+                refuse_database_leaf_in_folders(
+                    op,
+                    authority,
+                    &destination,
+                    &filename,
+                    &cancellation,
+                )?;
+                Ok::<_, Error>((op, resolved))
+            })??
     };
     let mut staged_file = tempfile::tempfile().map_err(|error| Error::Io(Box::new(error)))?;
     if cancellation.is_cancelled() {
@@ -1788,15 +1797,17 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
             }
         };
         let reservation_result = (|| {
-            state.pgn_path_authority.with_mut(|authority| {
-                authority.reserve_download_artifact(
-                    &destination,
-                    filename.clone(),
-                    payload,
-                    filename.to_string_lossy().into_owned(),
-                    vec![crate::infra::path_authority::PathOperation::ReadPgn],
-                )
-            })?
+            state
+                .pgn_path_authority
+                .with_paths(&[Place::Stored(&destination)], |authority| {
+                    authority.reserve_download_artifact(
+                        &destination,
+                        filename.clone(),
+                        payload,
+                        filename.to_string_lossy().into_owned(),
+                        vec![crate::infra::path_authority::PathOperation::ReadPgn],
+                    )
+                })?
         })();
         match reservation_result {
             Ok(reservation) => Some(reservation),
@@ -1810,9 +1821,17 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
     };
     // A database of that name may have appeared in a folder while the bytes were downloaded.
     let leaf_check = (|| {
-        state.pgn_path_authority.with_mut(|authority| {
-            refuse_database_leaf_in_folders(op, authority, &destination, &filename, &cancellation)
-        })?
+        state
+            .pgn_path_authority
+            .with_paths(&[Place::Stored(&destination)], |authority| {
+                refuse_database_leaf_in_folders(
+                    op,
+                    authority,
+                    &destination,
+                    &filename,
+                    &cancellation,
+                )
+            })?
     })();
     if let Err(error) = leaf_check {
         report_error(&error);
@@ -1942,22 +1961,28 @@ pub(crate) async fn install_staged_pgn_artifact(
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    let resolved = state.pgn_path_authority.with_mut(|authority| {
-        authority.resolve(
-            &destination,
-            crate::infra::path_authority::PathOperation::DownloadFile,
-            std::slice::from_ref(&filename),
-        )
-    })??;
-    let reservation = state.pgn_path_authority.with_mut(|authority| {
-        authority.reserve_download_artifact(
-            &destination,
-            filename.clone(),
-            payload,
-            filename.to_string_lossy().into_owned(),
-            vec![crate::infra::path_authority::PathOperation::ReadPgn],
-        )
-    })??;
+    let resolved =
+        state
+            .pgn_path_authority
+            .with_paths(&[Place::Stored(&destination)], |authority| {
+                authority.resolve(
+                    &destination,
+                    crate::infra::path_authority::PathOperation::DownloadFile,
+                    std::slice::from_ref(&filename),
+                )
+            })??;
+    let reservation =
+        state
+            .pgn_path_authority
+            .with_paths(&[Place::Stored(&destination)], |authority| {
+                authority.reserve_download_artifact(
+                    &destination,
+                    filename.clone(),
+                    payload,
+                    filename.to_string_lossy().into_owned(),
+                    vec![crate::infra::path_authority::PathOperation::ReadPgn],
+                )
+            })??;
     let installation_reservation = reservation.clone();
     let commit_gate = commit_gate.cloned();
     let install = crate::infra::blocking::BLOCKING_GATEWAY
@@ -3051,7 +3076,7 @@ async fn install_speech_archive_core<R: tauri::Runtime>(
     let leaf = std::ffi::OsString::from(directory);
     let (op, resolved) = crate::infra::blocking::BLOCKING_GATEWAY
         .spawn(move || {
-            authority.with_mut(|authority| {
+            authority.with_paths(&[Place::Stored(&root)], |authority| {
                 let operations = authority.download_operations(&root)?;
                 let op = OpClass::from_operations(&operations)?;
                 if op != OpClass::Speech {
@@ -3851,7 +3876,9 @@ fn file_exists_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     file: crate::infra::path_authority::PathRef,
 ) -> Result<bool, Error> {
-    authority.with_mut(|authority| file_exists_with_authority(authority, &file))?
+    authority.with_paths(&[Place::Stored(&file)], |authority| {
+        file_exists_with_authority(authority, &file)
+    })?
 }
 
 fn resolve_engine_binary_for_inspection(

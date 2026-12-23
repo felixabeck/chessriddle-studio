@@ -1,5 +1,6 @@
 #[cfg(test)]
 use crate::infra::path_authority::PathAuthority;
+use crate::infra::path_authority::Place;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom},
@@ -2817,8 +2818,10 @@ async fn apply_opening_book(
         });
     };
 
-    let snapshot =
-        authority.with_mut(|authority| authority.opening_book_descriptor(&opening_book.book))??;
+    let snapshot = authority.with_paths(
+        &[Place::Stored(opening_book.book.path_ref())],
+        |authority| authority.opening_book_descriptor(&opening_book.book),
+    )??;
     let max_ply = opening_book.max_ply.max(1);
 
     let cancellation = CancellationToken::new();

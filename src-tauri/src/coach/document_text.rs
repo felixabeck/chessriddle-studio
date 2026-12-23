@@ -12,6 +12,7 @@
 //! drawings show is not part of the conversion: only the import asks for it
 //! ([`super::document_pictures::read_pictures`]).
 
+use crate::infra::path_authority::Place;
 use std::{
     future::Future,
     io::{BufReader, Cursor, Read},
@@ -245,7 +246,7 @@ pub(crate) fn grant_document_path(
     path: &Path,
     name: &str,
 ) -> Result<PathRef, crate::error::Error> {
-    authority.with_mut(|authority| {
+    authority.with_paths(&[Place::Picked(path)], |authority| {
         authority.grant_dialog(
             path,
             name.to_owned(),

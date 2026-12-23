@@ -489,6 +489,132 @@ pub(crate) mod source_scan {
         attribute == compact("#[cfg(test)]") || attribute.starts_with("#[cfg(all(test,")
     }
 
+    /// The start and name of the nearest preceding `fn <name>` whose brace region contains `call`, or `None` when
+    /// `call` is a function's own declaration. A `fn` whose opening brace follows the call cannot
+    /// enclose it; a `fn` that closed before the call is skipped in favour of the next outer one,
+    /// so a call is never attributed to an unrelated earlier function.
+    pub(crate) fn enclosing_function(source: &str, call: usize) -> Option<(usize, String)> {
+        let normalised = normalise(source, Literals::Blank);
+        named_items(&normalised[..call], "fn")
+            .into_iter()
+            .filter_map(|(start, name, end)| {
+                let mut parentheses = 0_i32;
+                let mut brackets = 0_i32;
+                let opening = normalised.as_bytes()[end..].iter().position(|byte| {
+                    match byte {
+                        b'(' => parentheses += 1,
+                        b')' => parentheses -= 1,
+                        b'[' => brackets += 1,
+                        b']' => brackets -= 1,
+                        _ => {}
+                    }
+                    parentheses == 0 && brackets == 0 && matches!(byte, b'{' | b';')
+                })? + end;
+                if normalised.as_bytes()[opening] != b'{' || opening >= call {
+                    return None;
+                }
+                let body =
+                    body_from_opening(&normalised, opening).expect("unterminated source body");
+                body.contains(&call).then(|| (start, name.to_owned()))
+            })
+            .next_back()
+    }
+
+    pub(crate) fn rust_source_paths() -> Vec<std::path::PathBuf> {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let mut paths = Vec::new();
+        let mut stack = vec![std::path::PathBuf::from(root)];
+        while let Some(path) = stack.pop() {
+            let metadata = std::fs::metadata(&path).unwrap();
+            if metadata.is_dir() {
+                for entry in std::fs::read_dir(path).unwrap() {
+                    stack.push(entry.unwrap().path());
+                }
+            } else if path.extension().and_then(|extension| extension.to_str()) == Some("rs") {
+                paths.push(path);
+            }
+        }
+        paths
+    }
+
+    pub(crate) fn for_each_production_region(mut visit: impl FnMut(&str, &str, &str)) {
+        let test_only = out_of_line_test_module_paths();
+        for path in rust_source_paths() {
+            // An out-of-line test module (`#[cfg(test)] mod x;`, including the verifier file itself)
+            // is test code as a whole, exactly like the inline bodies `production_region` blanks.
+            if test_only.contains(&path) {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            let key = file_key(&path);
+            let production = production_region(&source);
+            let normalised = normalise(&production, Literals::Blank);
+            visit(&key, &production, &normalised);
+        }
+    }
+
+    /// Every source file compiled only as part of a test module declared out of line
+    /// (`#[cfg(test)] mod name;`), plus the files of that module's own submodules. A declaration
+    /// whose file cannot be found panics, so a renamed test module cannot silently turn back into
+    /// scanned production code.
+    pub(crate) fn out_of_line_test_module_paths() -> std::collections::HashSet<std::path::PathBuf> {
+        let paths = rust_source_paths();
+        let mut roots = Vec::new();
+        for path in &paths {
+            let source = std::fs::read_to_string(path).unwrap();
+            let normalised = normalise(&source, Literals::Blank);
+            for (start, name, end) in named_items(&normalised, "mod") {
+                let next = normalised[end..].trim_start().as_bytes().first().copied();
+                if next != Some(b';')
+                    || !attribute_lines_before(&source, start)
+                        .iter()
+                        .any(|attribute| is_test_cfg_attribute(attribute))
+                {
+                    continue;
+                }
+                let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap();
+                let parent = path.parent().unwrap();
+                let directory = if matches!(stem, "mod" | "main" | "lib") {
+                    parent.to_path_buf()
+                } else {
+                    parent.join(stem)
+                };
+                let file = directory.join(format!("{name}.rs"));
+                let nested = directory.join(name).join("mod.rs");
+                let declared = if file.is_file() {
+                    file
+                } else if nested.is_file() {
+                    nested
+                } else {
+                    panic!(
+                        "{}: test module `{name}` has no source file",
+                        path.display()
+                    );
+                };
+                roots.push((declared, directory.join(name)));
+            }
+        }
+        paths
+            .into_iter()
+            .filter(|path| {
+                roots
+                    .iter()
+                    .any(|(file, subtree)| path == file || path.starts_with(subtree))
+            })
+            .collect()
+    }
+
+    /// The `src`-relative slash-joined key of a scanned path, the same on every host.
+    pub(crate) fn file_key(path: &std::path::Path) -> String {
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+        path.strip_prefix(root)
+            .unwrap_or(path)
+            .components()
+            .map(|component| component.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
     /// Blank only the braced bodies of inline test modules; retain every production byte's offset.
     pub(crate) fn production_region(source: &str) -> String {
         let normalised = normalise(source, Literals::Blank);
@@ -738,6 +864,35 @@ fn map_join<R>(
     }
 }
 
+std::thread_local! {
+    /// The permit of the gateway work this thread runs.
+    static RUNNING_PERMIT: std::cell::RefCell<Option<OwnedSemaphorePermit>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Holds the permit until the work ends or gives it back, also when the work panics.
+struct PermitGuard;
+
+impl PermitGuard {
+    fn hold(permit: OwnedSemaphorePermit) -> Self {
+        RUNNING_PERMIT.with(|slot| *slot.borrow_mut() = Some(permit));
+        Self
+    }
+}
+
+impl Drop for PermitGuard {
+    fn drop(&mut self) {
+        give_back_permit();
+    }
+}
+
+/// Lets other work run while this thread waits for something that may never come, such as a
+/// network mount whose server is gone. The work then finishes without a permit: taking a new one
+/// could wait for work that waits for a lock this thread holds.
+pub(crate) fn give_back_permit() {
+    drop(RUNNING_PERMIT.with(|slot| slot.borrow_mut().take()));
+}
+
 async fn dispatch<F, R>(permit: OwnedSemaphorePermit, f: F) -> Result<R, Error>
 where
     F: FnOnce() -> Result<R, Error> + Send + 'static,
@@ -747,7 +902,7 @@ where
     let injectors = CapturedInjectors::capture();
 
     let handle = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
+        let _permit = PermitGuard::hold(permit);
         #[cfg(test)]
         let _injector_guard = injectors.install();
         catch_unwind(AssertUnwindSafe(f))
@@ -785,7 +940,7 @@ impl BlockingGateway {
     }
 
     /// Runs admitted work to completion even if the awaiting future is dropped. The blocking
-    /// worker owns the capacity permit until the closure actually exits.
+    /// worker owns the capacity permit until the closure exits or calls [`give_back_permit`].
     pub async fn spawn<F, R>(&self, f: F) -> Result<R, Error>
     where
         F: FnOnce() -> Result<R, Error> + Send + 'static,
@@ -800,7 +955,7 @@ impl BlockingGateway {
     }
 
     /// Derives an operation-local child token and cancels it when the awaiting future is dropped.
-    /// Once admitted, the worker owns its permit and its true result wins any cancellation race;
+    /// Once admitted, the worker owns its permit as in [`Self::spawn`] and its true result wins any cancellation race;
     /// callers supply the cooperative checkpoints that decide when work can stop safely.
     pub async fn spawn_cancellable<F, R>(
         &self,

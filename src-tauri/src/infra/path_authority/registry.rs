@@ -193,6 +193,8 @@ impl PathAuthority {
             unread,
             registry_set_aside: set_aside,
             startup_checks: None,
+            #[cfg(test)]
+            named: None,
             attachments_sealed: false,
             registry_durability_pending: false,
             active_image_issuances: Arc::new(ActiveImageIssuances::new()),
@@ -220,6 +222,10 @@ impl PathAuthority {
         }
     }
     pub(super) fn refresh_persistent_id(&mut self, id: &PathRef) {
+        #[cfg(test)]
+        if let Some(entry) = self.persistent.get(&id.id) {
+            self.assert_named(&entry.stored);
+        }
         if let Some(entry) = self.persistent.get_mut(&id.id) {
             refresh_entry(entry);
         }
