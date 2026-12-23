@@ -37775,3 +37775,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** disable Generate and Regenerate in Read with the existing text `Repertoire.Mode.SwitchToEdit`, as `src/components/boards/BoardControls.tsx:398` does, and let the shortcut only show the panel. Give a notice when `applyReport` returns false for a current run on an unchanged game.
 * **Proof:** component test in Read: button disabled, shortcut opens no dialog. Second test: switch to Read while the analysis is pending, resolve it, expect a notice. Control: in Edit the report is applied without a notice.
 * **Prior art:** f-20261212-11 demands that controls that cannot act in Read are disabled with the reason; this panel was missed.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The game report says "You followed your repertoire" for a move the repertoire marks as a mistake
+
+* **ID:** f-20261223-17 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/gameReviewRepertoire.ts:121-197`; `src/components/panels/analysis/OpeningBlock.tsx`; mark set in `src/state/chapterScan.ts:78`; existing rule in `src/utils/preparationGraph.ts:139-145`, `:451-460`; also read by `src/utils/coach/reviewDocuments.ts:566` and `src/utils/coach/gameSheet.ts:199`
+* **Defect:** the comparison of a game with the repertoire does not read the `mistake` flag of `?`, `??` and `?!` moves. Preparation and practice already leave out such moves and everything below them.
+* **Failure scenario:** a White repertoire holds 5.Nf3 and a "why not" line 5.Qh5? with its refutation. The player plays 5.Qh5 in a game: the report says the repertoire was followed, and the Coach gets the same. After 5.Bc4 it reads "your repertoire has Nf3, Qh5". Regular for players who keep such lines, never for others.
+* **Fix direction:** when building the map, skip the player's own moves marked as mistakes and everything below them; a move left unmarked elsewhere at the same position still counts. Share the walk with `src/utils/preparationGraph.ts`, which has it twice. When only the marked move is held and it was played, report a deviation with a text that names no repertoire move. Stored summaries keep the old answer until the game is reviewed again.
+* **Proof:** `src/utils/tests/gameReviewRepertoire.test.ts`: position with Nf3 and Qh5 (`mistake: true`), the game plays Qh5: a deviation with `["Nf3"]`. Second case: only the marked move is held. Control: without the flag, followed.
+* **Prior art:** product decision B2 of 2026-12-02 in `docs/context/PRODUCT-DECISIONS.md`: Studio never says that a marked move belongs to the repertoire. d-20261202-79 applies it to practice.
