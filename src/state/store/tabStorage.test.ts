@@ -3265,7 +3265,8 @@ test.each(["notRequested", "found", "notFound", "unavailable"] as const)(
         };
         sessionStorage.setItem(`summary-${novelty}`, JSON.stringify(tree));
         const read = storage.read(`summary-${novelty}`)?.state as ReturnType<typeof defaultTree>;
-        expect(read.report.summary).toEqual({ ...storedSummary, novelty });
+        // Strict: an absent optional field stays absent instead of becoming an undefined one.
+        expect(read.report.summary).toStrictEqual({ ...storedSummary, novelty });
     },
 );
 
