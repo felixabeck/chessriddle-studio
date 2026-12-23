@@ -36643,7 +36643,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### "Update games" cuts an online-only opponent off from the saved preparation
 
-* **ID:** f-20261222-41 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-41 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/state/savedPreparations.ts:34`, `:133-158`; `src/components/databases/usePreparationSettings.ts:35-71`; `src/components/databases/opponentImport.ts:209`, `:242`; `src/utils/opponentSource.ts:99-103`; `src/utils/startPreparationRun.ts:111`; `src/components/panels/practice/openSavedPreparation.ts:25`, `:77`; `src/state/playerNameLinks.ts:29-47`
@@ -36652,6 +36652,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** let `ownerKey` use `opponentLinkIdOfFile(database)` when there is one, and let `resolveOpponent` map an opponent file name to the current database of that link. This also heals entries orphaned today. Where an old and a new entry share an owner, this schema must keep the newest; `parseUniqueEntries` keeps the first. Precedent: `lookupSourceOf` in `src/state/coachLookup.ts:78`.
 * **Proof:** save an entry under `opponentDatabaseFilename(id, "aaaaaaaa")` with the link now on another suffix: `findSavedPreparation` and `resolveOpponent` must both succeed. Controls: two ordinary names and two link ids stay separate owners; a missing link still gives `database-missing`.
 * **Prior art:** d-20261220-09 chose the file name without mentioning that opponent files are replaced; extend it. d-20261203-17 already uses the link id for the Coach.
+* **Done (2026-12-23, "keep a preparation and its player through Update games"):** `ownerKey` uses `opponentLinkIdOfFile(database)` when there is one, `resolveOpponent` maps an old opponent file name to the link's current database, and the schema keeps the last of several entries with one owner, which also heals entries orphaned before.
+* **Proof:** the finding's proof and controls are in `src/state/savedPreparations.test.ts` and `src/utils/opponentSource.test.ts`; the proofs fail with the fix removed.
+* **Rejected alternative:** rewriting the stored entries during the import, because it does not reach entries that are orphaned already.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"bc37f4a4363a66a13939937a19790b66eac6be2441cb51ece59064ed2062f0ba","header_sha256":"c0c3d5a08152cf72147fa32dbf177f547483dc73934db345e90e47a933b579c2","header_status":"handled","input_sha256":"6b4fa8fc51d99429546c951c330811e5072d1d443fcc60c6018a0662ba73fc3a","kind":"mutation-receipt","operation":"558e23471e1f322aadc05b3acd15228b855875a42feaded97777dd7ccb376132","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-41"],"target":"f-20261222-41","v":1} -->
 
 ---
 
