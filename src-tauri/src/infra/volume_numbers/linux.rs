@@ -74,9 +74,9 @@ pub(crate) fn is_stand_in(inode: u64) -> bool {
 }
 
 /// `None` before [`initialize`].
-fn with_numbers<T>(mut read: impl FnMut(&mut VolumeNumbers) -> T) -> Option<T> {
+fn with_numbers<T>(read: impl Fn(&mut VolumeNumbers) -> T) -> Option<T> {
     #[cfg(test)]
-    if let Some(value) = test_support::with_numbers(&mut read) {
+    if let Some(value) = test_support::with_numbers(&read) {
         return Some(value);
     }
     lock().as_mut().map(read)
