@@ -50,7 +50,11 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@/platform/native", () => ({ platform: vi.fn(() => "linux") }));
 vi.mock("@tiptap/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tiptap/react")>();
-  return { ...actual, useEditor: vi.fn(actual.useEditor) };
+  return {
+    ...actual,
+    useEditor: vi.fn(actual.useEditor),
+    useEditorState: vi.fn(actual.useEditorState),
+  };
 });
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -1483,13 +1487,15 @@ test("after a step an edit is written to the move shown, and undo stops at its o
   expect(store.getState().root.children[0].comment).toBe("first draft");
 });
 
+const markButton = (label: string) =>
+  host.querySelector<HTMLButtonElement>(`[aria-label="RichText.${label}"]`)!;
+
 test("the toolbar follows the comment of the move stepped to", async () => {
   await mount("**bold**");
   await act(async () => {
     store.getState().makeMoves({ payload: ["e4"] });
   });
-  const bold = () =>
-    host.querySelector('[aria-label="RichText.Bold"]')!.getAttribute("data-active");
+  const bold = () => markButton("Bold").getAttribute("data-active");
   expect(bold()).toBeNull();
   await act(async () => store.getState().goToStart());
   expect(bold()).toBe("true");
@@ -1497,25 +1503,87 @@ test("the toolbar follows the comment of the move stepped to", async () => {
   expect(bold()).toBeNull();
 });
 
-test("a step draws the toolbar again only for a comment that is or was there", async () => {
+/** How often the action draws the panel and the mark buttons; each calls its hook once. */
+async function drawsOf(action: () => void) {
+  const panel = vi.mocked(tiptap.useEditor).mock.calls;
+  const marks = vi.mocked(tiptap.useEditorState).mock.calls;
+  const before = [panel.length, marks.length];
+  await act(async () => action());
+  return { panel: panel.length - before[0], marks: marks.length - before[1] };
+}
+
+test("a step draws the mark buttons once, and again only when their marks change", async () => {
   await mount("");
   await act(async () => {
-    store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
-    store.getState().setComment("commented");
+    store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6"] });
+    store.getState().setComment("**bold**");
+    store.getState().goToPrevious();
+    store.getState().setComment("plain");
     store.getState().goToStart();
   });
-  // A mark's button asks for its state whenever it is drawn.
-  const isActive = vi.spyOn(editor(), "isActive");
-  const drawsOfStep = async (step: "goToNext" | "goToPrevious") => {
-    isActive.mockClear();
-    await act(async () => store.getState()[step]());
-    return isActive.mock.calls.filter(([mark]) => mark === "bold").length;
-  };
-  const once = await drawsOfStep("goToNext");
-  expect(once).toBeGreaterThan(0);
-  expect(await drawsOfStep("goToNext")).toBe(once);
-  expect(await drawsOfStep("goToNext")).toBe(2 * once);
-  expect(await drawsOfStep("goToPrevious")).toBe(2 * once);
+  // Every drawing of the panel draws them too. The panel's own calls can be one too many: React
+  // may call it again without drawing it, before it drops the unchanged `saveFailed`.
+  const marksDrawnByStep = async () => (await drawsOf(() => store.getState().goToNext())).marks;
+  expect(await marksDrawnByStep()).toBe(1);
+  expect(await marksDrawnByStep()).toBe(1);
+  expect(await marksDrawnByStep()).toBe(1);
+  expect(editor().getText()).toBe("plain");
+  expect(await marksDrawnByStep()).toBe(2);
+  expect(markButton("Bold").getAttribute("data-active")).toBe("true");
+});
+
+test.each([
+  ["Bold", "**mark**"],
+  ["Italic", "*mark*"],
+  ["Underline", "++mark++"],
+  ["Strike", "~~mark~~"],
+  ["Link", "[mark](https://x.y)"],
+])("%s is lit while the caret is in its mark", async (label, source) => {
+  await mount(`plain ${source} plain`);
+  expect(editor().getText()).toBe("plain mark plain");
+  const lit = () =>
+    ["Bold", "Italic", "Underline", "Strike", "Link"].filter(
+      (name) => markButton(name).getAttribute("data-active") === "true",
+    );
+  expect(lit()).toEqual([]);
+  expect(await drawsOf(() => editor().commands.setTextSelection(9))).toEqual({
+    panel: 0,
+    marks: 1,
+  });
+  expect(lit()).toEqual([label]);
+  // Within the same mark nothing is drawn.
+  expect(await drawsOf(() => editor().commands.setTextSelection(10))).toEqual({
+    panel: 0,
+    marks: 0,
+  });
+  await act(async () => editor().commands.setTextSelection(2));
+  expect(lit()).toEqual([]);
+  expect(writeComment).not.toHaveBeenCalled();
+});
+
+test("a mark's button is lit as soon as it is switched on for the text to come", async () => {
+  await mount("plain");
+  const bold = markButton("Bold");
+  await act(async () => bold.click());
+  expect(bold.getAttribute("data-active")).toBe("true");
+  await act(async () => bold.click());
+  expect(bold.getAttribute("data-active")).toBeNull();
+  expect(writeComment).not.toHaveBeenCalled();
+});
+
+test("the mark buttons follow the editor that a new locale builds", async () => {
+  await mount("plain **mark** plain");
+  await act(async () => editor().commands.setTextSelection(9));
+  expect(markButton("Bold").getAttribute("data-active")).toBe("true");
+  i18nState.language = "de-DE";
+  await rerender();
+  const bold = () => host.querySelector('[aria-label="de-DE:RichText.Bold"]')!;
+  // The new editor's caret is at the start.
+  expect(bold().getAttribute("data-active")).toBeNull();
+  await act(async () => editor().commands.setTextSelection(9));
+  expect(bold().getAttribute("data-active")).toBe("true");
+  await act(async () => editor().commands.setTextSelection(2));
+  expect(bold().getAttribute("data-active")).toBeNull();
 });
 
 test("a mark switched on in an empty comment does not stay on after a step", async () => {
@@ -1524,10 +1592,10 @@ test("a mark switched on in an empty comment does not stay on after a step", asy
     store.getState().makeMoves({ payload: ["e4"] });
     store.getState().goToStart();
   });
-  const bold = () =>
-    host.querySelector('[aria-label="RichText.Bold"]')!.getAttribute("data-active");
+  const bold = () => markButton("Bold").getAttribute("data-active");
   await act(async () => editor().commands.toggleBold());
   expect(editor().state.storedMarks).toHaveLength(1);
+  expect(bold()).toBe("true");
   await act(async () => store.getState().goToNext());
   expect(bold()).toBeNull();
 });

@@ -13,6 +13,7 @@ import {
   type JSONContent,
   type MarkdownParseResult,
   useEditor,
+  useEditorState,
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useAtomValue } from "jotai";
@@ -81,27 +82,56 @@ export { parseNotationComment } from "@/utils/commentNotation";
 // take the content's inline inset so they never touch the border.
 const FRAME_INSET = { px: "md", pb: "xs" } as const;
 
-/** Without text or marks to type with, so the toolbar shows nothing as active. */
-function isBlank({ doc, storedMarks }: EditorState): boolean {
-  return doc.textContent === "" && !storedMarks?.length;
-}
-
 /**
  * Shows another comment in the same editor, with a fresh selection and undo history, as if the
  * editor were new. Building an editor for every move took most of a step through a game in
- * WebKitGTK. Emits no update, so nothing is written. Returns whether the toolbar's
- * active marks may have changed.
+ * WebKitGTK. Emits no update, so nothing is written.
  */
-function loadComment(editor: Editor, comment: string, caretAtEnd: boolean): boolean {
-  const before = editor.state;
+function loadComment(editor: Editor, comment: string, caretAtEnd: boolean) {
   const doc = createDocument(comment ? editor.markdown!.parse(comment) : null, editor.schema);
   const after = EditorState.create({
     doc,
     selection: caretAtEnd ? Selection.atEnd(doc) : undefined,
-    plugins: before.plugins,
+    plugins: editor.state.plugins,
   });
   editor.view.updateState(after);
-  return !isBlank(before) || !isBlank(after);
+  // Replacing the state is no transaction. An empty one tells `MarkControls` about it.
+  editor.view.dispatch(after.tr);
+}
+
+/**
+ * The buttons for the marks at the caret or switched on for the text to come. A transaction
+ * draws them again only when one of these marks changes, and never draws the whole panel.
+ */
+function MarkControls({ editor }: { editor: Editor }) {
+  const active = useEditorState({
+    editor,
+    selector: () => ({
+      bold: editor.isActive("bold"),
+      italic: editor.isActive("italic"),
+      underline: editor.isActive("underline"),
+      strike: editor.isActive("strike"),
+      link: editor.isActive("link"),
+    }),
+  });
+  return (
+    <>
+      <RichTextEditor.ControlsGroup>
+        <RichTextEditor.Bold active={active.bold} />
+        <RichTextEditor.Italic active={active.italic} />
+        <RichTextEditor.Underline active={active.underline} />
+        <RichTextEditor.Strikethrough active={active.strike} />
+        <RichTextEditor.ClearFormatting />
+      </RichTextEditor.ControlsGroup>
+
+      <RichTextEditor.ControlsGroup>
+        {/* Mantine ignores this value and asks the editor. Without the changed prop, the React
+            compiler would reuse the drawn button. */}
+        <RichTextEditor.Link active={active.link} />
+        <RichTextEditor.Unlink />
+      </RichTextEditor.ControlsGroup>
+    </>
+  );
 }
 
 function AnnotationEditor() {
@@ -112,8 +142,6 @@ function AnnotationEditor() {
   const [focused, setFocused] = useState(false);
   const focusDestination = useRef<string | null>(null);
   const loadedField = useRef<{ editor: Editor; field: string } | null>(null);
-  // Every new object draws the toolbar again.
-  const [, refreshToolbar] = useState({});
   const keyMap = useAtomValue(keyMapAtom);
 
   const store = useContext(TreeStateContext)!;
@@ -222,7 +250,7 @@ function AnnotationEditor() {
       focusDestination.current = null;
       // Leaving the move any other way also leaves its comment, so typing never lands in the next.
       if (!keepsFocus) editor.view.dom.blur();
-      if (loadComment(editor, comment, keepsFocus)) refreshToolbar({});
+      loadComment(editor, comment, keepsFocus);
       setSaveFailed(false);
       return;
     }
@@ -279,18 +307,7 @@ function AnnotationEditor() {
       }}
     >
       <RichTextEditor.Toolbar>
-        <RichTextEditor.ControlsGroup>
-          <RichTextEditor.Bold />
-          <RichTextEditor.Italic />
-          <RichTextEditor.Underline />
-          <RichTextEditor.Strikethrough />
-          <RichTextEditor.ClearFormatting />
-        </RichTextEditor.ControlsGroup>
-
-        <RichTextEditor.ControlsGroup>
-          <RichTextEditor.Link />
-          <RichTextEditor.Unlink />
-        </RichTextEditor.ControlsGroup>
+        {editor && <MarkControls editor={editor} />}
 
         {/* In the toolbar, so the editor keeps its height in a short panel. */}
         <RichTextEditor.ControlsGroup>
