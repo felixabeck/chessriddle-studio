@@ -1014,6 +1014,29 @@ describe("the Book panel", () => {
       expect(askedFrom()).toBe(7);
     });
 
+    test("in the list too, a longer text starts from where the player read", async () => {
+      mocks.bookInfo.mockResolvedValue(info(400));
+      await show(300, LIST);
+      await act(async () => button("Book.Search.Open").click());
+      const search = async (text: string, page: number) => {
+        mocks.bookSearch.mockResolvedValueOnce({
+          hits: [hit(page)],
+          more: false,
+          hasText: true,
+          unsearchedPages: 0,
+        });
+        await type(text);
+        await settle();
+        expect(mocks.tab.current!.book!.page).toBe(page);
+        return mocks.bookSearch.mock.calls.at(-1)![2];
+      };
+      expect(await search("lu", 2)).toBe(300);
+      expect(await search("lucena", 310)).toBe(300);
+      await act(async () => button("Book.NextPage").click());
+      await draw();
+      expect(await search("rook", 320)).toBe(311);
+    });
+
     test.each([
       { turn: "Book.PreviousPage", led: 5, current: 4 },
       // No match lies ahead: on from the front of the book.
