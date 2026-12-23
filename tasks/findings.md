@@ -37116,7 +37116,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Selecting a tournament loads all of its games with moves, even behind a hidden tab
 
-* **ID:** f-20261222-64 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-64 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/utils/db.ts:899-912`; `src/components/databases/TournamentCard.tsx:94-143`, `:163-188`, `:389`; `src-tauri/src/db/queries.rs:1653`, `:1812`, `:2013-2060`, `:2400-2470`; `src/components/databases/DatabaseView.tsx:268-276`
@@ -37125,6 +37125,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** page the games table natively. Give the cross table a read without moves, only while it is shown, and run neither while the Tournaments tab is hidden. Keep blank rounds last (d-20261127-25) and the reselect after a delete, which works on the full order.
 * **Proof:** selecting a tournament asks for one page; no read while the tab is hidden; the cross-table read carries no moves. Control: the cross table still covers every game and opens one.
 * **Prior art:** f-20261010-03 changed only the visible page, f-20261215-09 only a player's list.
+* **Done (2026-12-23, "read a tournament's games by the page, and only while they are shown"):** the card's games table asks the native list for one page (`get_games` with `blanksLast`, d-20261223-14), "All" loads chunks of 100 like the other lists. The cross table has its own read, `get_tournament_cross_table_games`, which selects no moves; a result opens its game by game number. Neither runs while the Tournaments tab or its own sub-tab is hidden, and a write re-reads only what is shown. The rows stay on screen during that read, and the game above a deleted one is selected by its place, also across a page boundary. A failed read is now shown in the card, for the games with Retry, instead of a toast.
+* **Proof:** `src/components/databases/TournamentCard.test.tsx` (one page per selection, nothing read while hidden, cross table complete and opening its game, reselect after a delete), `src/components/databases/useDatabaseListQuery.test.tsx` (`enabled`, `revision`), `src-tauri/src/db/tournament_cross_table_tests.rs` (every game without its moves, blank cells last in both directions and across pages), `e2e/player-tournaments.spec.ts` with unchanged snapshots. The size of an answer was not measured in the running app.
+* **Rejected alternatives:** a second paged command for tournament games; a cross table computed in Rust (the renderer's table stays the one implementation).
+* **Known limit:** the cross table of a pool still reads all its games, without moves, while it is open.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"d3ff0f5d1a94811dc018db12de33a5dc39b6e0c22384b993f888ccf7eb5e0797","header_sha256":"8a79ab3069842e5da87d19b22857814146521caa2343c2acb3ed1fc2cafc4962","header_status":"handled","input_sha256":"f7c252b375680790f6b6855374ea93845c97bb5a8bf572b8098b1c1365949be2","kind":"mutation-receipt","operation":"d599175eb0cae61182ae3e7e26ed596ef8b526c0d9e48b95c3b9c47ed1154959","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-64"],"target":"f-20261222-64","v":1} -->
 
 ---
 
