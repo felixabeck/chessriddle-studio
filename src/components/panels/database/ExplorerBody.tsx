@@ -25,19 +25,66 @@ import GamesTable from "./GamesTable";
 import NoDatabaseWarning from "./NoDatabaseWarning";
 import OpeningsTable from "./OpeningsTable";
 import SearchIndexNotice from "./SearchIndexNotice";
-import type { ExplorerColumns, OpeningData, StatsColumn } from "./useExplorerColumns";
-import type { OnlineExplorerResult } from "./useOnlineExplorer";
+import type { ExplorerColumns, GamesColumn, OpeningData, StatsColumn } from "./useExplorerColumns";
+import { type OnlineExplorerResult, useExplorerGames } from "./useOnlineExplorer";
 
 const KEY_STEP_REM = 1;
 
-function failedGameLabels(failures: OnlineExplorerResult["gameFailures"]): string {
+function failedGameLabels(failures: ReturnType<typeof useExplorerGames>["failures"]): string {
+  return failures
+    .map(({ item }) => {
+      const names = [item.white.name.trim(), item.black.name.trim()].filter(Boolean);
+      return names.join(" - ") || item.id;
+    })
+    .join(", ");
+}
+
+function SourceAlert({ name, error }: { name: string; error: string }) {
   return (
-    failures
-      ?.map(({ item }) => {
-        const names = [item.white.name.trim(), item.black.name.trim()].filter(Boolean);
-        return names.join(" - ") || item.id;
-      })
-      .join(", ") ?? ""
+    <Alert color="danger" style={{ flexShrink: 0 }}>
+      {`${name}: ${error}`}
+    </Alert>
+  );
+}
+
+/** The games a Lichess answer lists. Mounted only while they are on screen, which loads them. */
+function ExplorerGames({
+  name,
+  explorer,
+  targetFen,
+}: {
+  name: string;
+  explorer: OnlineExplorerResult;
+  targetFen: string | undefined;
+}) {
+  const { t } = useTranslation();
+  const { games, failures, loading, error } = useExplorerGames(explorer);
+  if (error !== undefined) return <SourceAlert name={name} error={error} />;
+  const failedGames = failedGameLabels(failures);
+  return (
+    <>
+      {failures.length > 0 && (
+        <Alert color="warning" style={{ flexShrink: 0 }}>
+          {games.length > 0
+            ? t("Board.Database.GamesIncomplete", {
+                defaultValue: "Could not load these games: {{games}}",
+                games: failedGames,
+              })
+            : t("Board.Database.GamesFailed", {
+                defaultValue: "Could not load games: {{games}}",
+                games: failedGames,
+              })}
+        </Alert>
+      )}
+      {(failures.length === 0 || games.length > 0) && (
+        <GamesTable
+          games={games}
+          loading={explorer.loading || loading}
+          databasePath={null}
+          targetFen={targetFen}
+        />
+      )}
+    </>
   );
 }
 
@@ -105,11 +152,6 @@ export default function ExplorerBody({
   const openingData: OpeningData | undefined = primaryColumn?.explorer;
   const isLoading = primaryColumn?.explorer.loading ?? false;
 
-  const sourceAlert = (source: StatsColumn) => (
-    <Alert key={source.column} color="danger" style={{ flexShrink: 0 }}>
-      {`${source.name}: ${source.explorer.error}`}
-    </Alert>
-  );
   const signInNotice = (
     <Alert color="warning" style={{ flexShrink: 0 }}>
       {t("Board.Database.ExplorerAuthRequired1")}{" "}
@@ -118,36 +160,23 @@ export default function ExplorerBody({
     </Alert>
   );
 
-  const gamesView = (source: StatsColumn) => {
+  const gamesView = (source: GamesColumn) => {
     if (source.kind === "online" && !explorerHandle) return signInNotice;
-    if (source.explorer.error !== undefined) return sourceAlert(source);
-    const failures = source.explorer.gameFailures;
-    const hasGameFailures = (failures?.length ?? 0) > 0;
-    const failedGames = failedGameLabels(failures);
+    if (source.explorer.error !== undefined) {
+      return <SourceAlert name={source.name} error={source.explorer.error} />;
+    }
+    if (source.kind === "online") {
+      return (
+        <ExplorerGames name={source.name} explorer={source.explorer} targetFen={gamesTargetFen} />
+      );
+    }
     return (
-      <>
-        {hasGameFailures && (
-          <Alert color="warning" style={{ flexShrink: 0 }}>
-            {source.explorer.games.length
-              ? t("Board.Database.GamesIncomplete", {
-                  defaultValue: "Could not load these games: {{games}}",
-                  games: failedGames,
-                })
-              : t("Board.Database.GamesFailed", {
-                  defaultValue: "Could not load games: {{games}}",
-                  games: failedGames,
-                })}
-          </Alert>
-        )}
-        {(!hasGameFailures || !!source.explorer.games.length) && (
-          <GamesTable
-            games={source.explorer.games}
-            loading={source.explorer.loading}
-            databasePath={source.database}
-            targetFen={gamesTargetFen}
-          />
-        )}
-      </>
+      <GamesTable
+        games={source.explorer.games}
+        loading={source.explorer.loading}
+        databasePath={source.database}
+        targetFen={gamesTargetFen}
+      />
     );
   };
 
@@ -217,7 +246,7 @@ export default function ExplorerBody({
       </>
     ) : oneGamesColumnAmongSeveralStats && gamesFrom ? (
       gamesView(gamesFrom)
-    ) : primaryColumn ? (
+    ) : primaryColumn && primaryColumn.kind !== "book" ? (
       gamesView(primaryColumn)
     ) : null;
 
@@ -244,7 +273,9 @@ export default function ExplorerBody({
                 {statsSources ? (
                   <>
                     {missingOnlineAuth && signInNotice}
-                    {failedColumns.map(sourceAlert)}
+                    {failedColumns.map(({ column, name, explorer }) => (
+                      <SourceAlert key={column} name={name} error={explorer.error!} />
+                    ))}
                     {answeringColumns.length > 0 && (
                       <OpeningsTable
                         openings={primaryColumn?.explorer.openings ?? []}

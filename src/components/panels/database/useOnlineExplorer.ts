@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr/immutable";
 import type { NormalizedGame } from "@/bindings";
@@ -10,27 +11,18 @@ import {
     getLichessGames,
     getMasterGames,
     type PositionData,
+    type PositionGames,
 } from "@/utils/lichess/api";
 import type { LichessGamesOptions, MasterGamesOptions } from "@/utils/lichess/explorer";
 
-export async function fetchOnlineOpening<T>(
-    fetcher: (fen: string, options: T, handle: string) => Promise<PositionData>,
-    fen: string,
-    options: T,
-    handle: string,
-    signal?: AbortSignal,
-) {
-    const data = await fetcher(fen, options, handle);
-    if (signal?.aborted) {
-        throw new DOMException("Cancellation", "AbortError");
-    }
+/** An explorer answer's statistics and the games it lists, top games first, each once. */
+export function onlineOpening(data: PositionData) {
     const seen = new Set<string>();
-    const games = [...(data.topGames ?? []), ...(data.recentGames ?? [])].filter((game) => {
+    const listedGames = [...(data.topGames ?? []), ...(data.recentGames ?? [])].filter((game) => {
         if (seen.has(game.id)) return false;
         seen.add(game.id);
         return true;
     });
-    const normalized = await convertToNormalized(games, { signal });
     return {
         openings: data.moves.map((move) => ({
             move: move.san,
@@ -39,24 +31,33 @@ export async function fetchOnlineOpening<T>(
             draw: move.draws,
         })),
         total: { move: "", white: data.white, black: data.black, draw: data.draws },
-        games: normalized.games,
-        gameFailures: normalized.failures,
+        listedGames,
     };
 }
 
+type OnlineExplorerRequest = {
+    type: ExplorerOnlineSource;
+    options: LichessGamesOptions | MasterGamesOptions;
+    fen: string;
+    handle: string;
+};
+
 export type OnlineExplorerResult = {
+    /** What was asked, or null when nothing is. */
+    request: OnlineExplorerRequest | null;
     openings: Opening[];
     total: Opening | undefined;
-    games: NormalizedGame[];
-    gameFailures: Awaited<ReturnType<typeof convertToNormalized>>["failures"] | undefined;
+    /** The games the answer lists; `useExplorerGames` loads them. */
+    listedGames: PositionGames;
     loading: boolean;
     error: string | undefined;
 };
 
 /**
- * One Lichess column's request. Identified by its source, stored filter options, position and
- * account handle; a superseded or unmounted request delivers nothing. There is no request without
- * a signed-in account, and a failed request is not retried by itself.
+ * One Lichess column's statistics. Identified by its source, stored filter options, position and
+ * account handle, so an answer reaches only the position it was asked for; one that arrives after
+ * the position was left is kept for the return. There is no request without a signed-in account,
+ * and a failed request is not retried by itself.
  */
 export function useOnlineExplorer(
     source: ExplorerOnlineSource,
@@ -66,38 +67,62 @@ export function useOnlineExplorer(
     enabled: boolean,
 ): OnlineExplorerResult {
     const { t } = useTranslation();
-    const key = enabled && handle ? ({ type: source, options, fen, handle } as const) : null;
-    const owner = useNativeRequestOwner(key);
+    const key: OnlineExplorerRequest | null =
+        enabled && handle ? { type: source, options, fen, handle } : null;
     const { data, isLoading, error } = useSWR(
         key,
-        () =>
-            owner!.run((signal) =>
+        async () =>
+            onlineOpening(
                 source === "lch_all"
-                    ? fetchOnlineOpening(
-                          getLichessGames,
-                          fen,
-                          options as LichessGamesOptions,
-                          handle!,
-                          signal,
-                      )
-                    : fetchOnlineOpening(
-                          getMasterGames,
-                          fen,
-                          options as MasterGamesOptions,
-                          handle!,
-                          signal,
-                      ),
+                    ? await getLichessGames(fen, options as LichessGamesOptions, handle!)
+                    : await getMasterGames(fen, options as MasterGamesOptions, handle!),
             ),
-        {
-            shouldRetryOnError: false,
-        },
+        { shouldRetryOnError: false },
     );
     return {
+        request: key,
         openings: data?.openings ?? [],
         total: data?.total,
-        games: data?.games ?? [],
-        gameFailures: data?.gameFailures,
+        listedGames: data?.listedGames ?? [],
         loading: Boolean(key) && isLoading,
         error: inlineFailureMessage(error, undefined, t("Board.Database.ExplorerLoadError")),
+    };
+}
+
+const NO_GAMES: NormalizedGame[] = [];
+
+/**
+ * Loads the games an explorer answer lists, one after another, in the listed order. Only a games
+ * table on screen mounts this. Unmounting it or listing other games stops the chain after the
+ * game being loaded. The games belong to their explorer request, so a game that failed is asked
+ * for again at the next position that lists it.
+ */
+export function useExplorerGames({
+    request,
+    listedGames,
+}: Pick<OnlineExplorerResult, "request" | "listedGames">) {
+    const { t } = useTranslation();
+    const key =
+        request && listedGames.length > 0
+            ? ({ type: "lichess-explorer-games", request } as const)
+            : null;
+    const owner = useNativeRequestOwner(key);
+    const { data, isLoading, error, mutate } = useSWR(
+        key,
+        () => owner!.run((signal) => convertToNormalized(listedGames, { signal })),
+        { shouldRetryOnError: false },
+    );
+    const message = inlineFailureMessage(error, undefined, t("Board.Database.ExplorerLoadError"));
+    // A table that returns while its stopped chain is still ending joins that chain and receives
+    // its cancellation, so it has to ask again.
+    const joinedCancelled = data === undefined && error !== undefined && message === undefined;
+    useEffect(() => {
+        if (joinedCancelled) void mutate();
+    }, [joinedCancelled, mutate]);
+    return {
+        games: data?.games ?? NO_GAMES,
+        failures: data?.failures ?? [],
+        loading: key !== null && (isLoading || joinedCancelled),
+        error: message,
     };
 }

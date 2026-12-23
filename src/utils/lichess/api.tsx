@@ -151,7 +151,6 @@ const positionDataSchema = z
       z.object({
         uci: z.string(),
         san: z.string(),
-        averageRating: z.number(),
         white: z.number(),
         black: z.number(),
         draws: z.number(),
@@ -185,7 +184,8 @@ export async function parseNativeJsonLogged<T>(
   }
 }
 
-type PositionGames = {
+/** The games an explorer answer lists for its position, without their moves. */
+export type PositionGames = {
   uci: string;
   id: string;
   winner: string | null;
@@ -239,7 +239,6 @@ export type PositionData = {
   moves: {
     uci: string;
     san: string;
-    averageRating: number;
     white: number;
     black: number;
     draws: number;

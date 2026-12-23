@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     logError: vi.fn(),
     getPublicLichessJson: vi.fn(),
     getAuthenticatedLichessAccount: vi.fn(),
+    getAuthenticatedLichessExplorer: vi.fn(),
     lexPgn: vi.fn(),
     releaseDownload: vi.fn(),
     withDownloadTicket: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("@/platform/tauri", async () => {
             downloadLichessGames: mocks.downloadLichessGames,
             getPublicLichessJson: mocks.getPublicLichessJson,
             getAuthenticatedLichessAccount: mocks.getAuthenticatedLichessAccount,
+            getAuthenticatedLichessExplorer: mocks.getAuthenticatedLichessExplorer,
             lexPgn: mocks.lexPgn,
         },
         withDownloadTicket: mocks.withDownloadTicket,
@@ -37,6 +39,7 @@ vi.mock("@/platform/tauri", async () => {
 
 import {
     convertToNormalized,
+    getLichessGames,
     downloadLichess,
     getBestMoves,
     getLichessAccount,
@@ -398,6 +401,39 @@ describe("getLichessAccount", () => {
         expect(mocks.getPublicLichessJson).not.toHaveBeenCalled();
         expect(mocks.getAuthenticatedLichessAccount).not.toHaveBeenCalled();
         expect(mocks.logError).not.toHaveBeenCalled();
+    });
+});
+
+describe("getLichessGames", () => {
+    const move = { uci: "e2e4", san: "e4", white: 3, draws: 1, black: 2 };
+    const answer = (moves: object[]) =>
+        JSON.stringify({ white: 3, draws: 1, black: 2, moves, recentGames: [] });
+
+    test.each([
+        {
+            endpoint: "player",
+            player: "DrNykterstein",
+            // The fields the player explorer documents for a move; it sends no averageRating.
+            row: { ...move, averageOpponentRating: 2700, performance: 2850, game: null },
+        },
+        { endpoint: "lichess", player: undefined, row: { ...move, averageRating: 2200 } },
+    ])("accepts the move rows of the $endpoint endpoint", async ({ endpoint, player, row }) => {
+        mocks.getAuthenticatedLichessExplorer.mockReset().mockResolvedValue(answer([row]));
+        const data = await getLichessGames(INITIAL_FEN, { color: "white", player }, "handle");
+        expect(data.moves).toMatchObject([move]);
+        expect(mocks.getAuthenticatedLichessExplorer).toHaveBeenCalledExactlyOnceWith(
+            "handle",
+            endpoint,
+            expect.any(String),
+        );
+    });
+
+    test("rejects a move without its SAN", async () => {
+        const { san: _san, ...row } = move;
+        mocks.getAuthenticatedLichessExplorer.mockReset().mockResolvedValue(answer([row]));
+        await expect(getLichessGames(INITIAL_FEN, { color: "white" }, "handle")).rejects.toThrow(
+            "Lichess returned an invalid response",
+        );
     });
 });
 

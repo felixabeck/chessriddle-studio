@@ -49,7 +49,7 @@ import { installInlineComputedStyleStub } from "@/tests/computedStyle";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import type { SupportedLocale } from "@/i18n";
 import { formatNumber } from "@/utils/format";
-import { getLichessGames, getMasterGames, type PositionData } from "@/utils/lichess/api";
+import type { PositionData } from "@/utils/lichess/api";
 import { savePublicSessions } from "@/utils/session";
 
 const mocks = vi.hoisted(() => ({
@@ -144,7 +144,7 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 
 import PanelArea, { PanelAreaChromeContext } from "@/components/boards/PanelArea";
 import DatabasePanel from "./DatabasePanel";
-import { fetchOnlineOpening } from "./useOnlineExplorer";
+import { onlineOpening } from "./useOnlineExplorer";
 import { playersComparisonOf } from "@/state/explorerPlayers";
 import type { ComparisonSource, PlayersComparison } from "@/utils/pathCapabilities";
 
@@ -263,7 +263,7 @@ describe("DatabasePanel", () => {
     white: 100,
     black: 80,
     draws: 20,
-    moves: [{ uci: "e2e4", san: "e4", averageRating: 2000, white: 50, black: 40, draws: 10 }],
+    moves: [{ uci: "e2e4", san: "e4", white: 50, black: 40, draws: 10 }],
     topGames: [
       {
         id: "g0",
@@ -327,152 +327,10 @@ describe("DatabasePanel", () => {
       ],
       expectedGames: [topGame, recentGame],
     },
-  ])("lch_all: $scenario", async ({ topGames, recentGames, expectedGames }) => {
+  ])("the listed games: $scenario", ({ topGames, recentGames, expectedGames }) => {
     const data: PositionData = { ...mockExplorerData, topGames, recentGames };
-    mocks.getLichessGames.mockResolvedValue(data);
-    mocks.getPublicLichessJson.mockImplementation(async ({ game_id }: { game_id: string }) => {
-      const game = expectedGames.find((game) => game.id === game_id)!;
-      return `[White "${game.white.name}"]\n[Black "${game.black.name}"]\n\n1. e4 e5 *`;
-    });
-    mocks.lexPgn.mockImplementation(async (pgn: string) =>
-      [...pgn.matchAll(/\[(White|Black) "([^"]*)"\]/g)].map(([, tag, value]) => ({
-        type: "Header",
-        value: { tag, value },
-      })),
-    );
-
-    const result = await fetchOnlineOpening(
-      getLichessGames,
-      "startpos",
-      { color: "white" },
-      "token-1",
-    );
-
-    expect(result.games.map(({ id, white, black }) => ({ id, white, black }))).toEqual(
-      expectedGames.map((game, id) => ({ id, white: game.white.name, black: game.black.name })),
-    );
-    expect(mocks.getPublicLichessJson.mock.calls.map(([query]) => query.game_id)).toEqual(
-      expectedGames.map((game) => game.id),
-    );
-    expect(result.gameFailures).toEqual([]);
+    expect(onlineOpening(data).listedGames).toEqual(expectedGames);
   });
-
-  test("lch_all: checkpoint 1 stops after explorer fetch before normalization when signal is aborted", async () => {
-    const controller = new AbortController();
-    mocks.getLichessGames.mockImplementation(async () => {
-      controller.abort();
-      return mockExplorerData;
-    });
-
-    const promise = fetchOnlineOpening(
-      getLichessGames,
-      "startpos",
-      {} as any,
-      "token-1",
-      controller.signal,
-    );
-
-    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
-    expect(mocks.getPublicLichessJson).not.toHaveBeenCalled();
-    expect(mocks.lexPgn).not.toHaveBeenCalled();
-    expect(mocks.logError).not.toHaveBeenCalled();
-  });
-
-  test("lch_all: cancellation during lexing rejects without diagnostic and publishes no partial results", async () => {
-    const controller = new AbortController();
-    mocks.getLichessGames.mockResolvedValue(mockExplorerData);
-    mocks.getPublicLichessJson.mockResolvedValue(`[White "W"]\n[Black "B"]\n\n1. e4 e5 *`);
-
-    mocks.lexPgn.mockImplementation(async () => {
-      controller.abort();
-      throw cancellationError();
-    });
-
-    const promise = fetchOnlineOpening(
-      getLichessGames,
-      "startpos",
-      {} as any,
-      "token-1",
-      controller.signal,
-    );
-
-    await expect(promise).rejects.toThrow("Cancellation");
-    expect(mocks.logError).not.toHaveBeenCalled();
-  });
-
-  test("lch_master: checkpoint 1 stops after explorer fetch before normalization when signal is aborted", async () => {
-    const controller = new AbortController();
-    mocks.getMasterGames.mockImplementation(async () => {
-      controller.abort();
-      return mockExplorerData;
-    });
-
-    const promise = fetchOnlineOpening(
-      getMasterGames,
-      "startpos",
-      {} as any,
-      "token-1",
-      controller.signal,
-    );
-
-    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
-    expect(mocks.getPublicLichessJson).not.toHaveBeenCalled();
-    expect(mocks.lexPgn).not.toHaveBeenCalled();
-    expect(mocks.logError).not.toHaveBeenCalled();
-  });
-
-  test("lch_master: cancellation during lexing rejects without diagnostic and publishes no partial results", async () => {
-    const controller = new AbortController();
-    mocks.getMasterGames.mockResolvedValue(mockExplorerData);
-    mocks.getPublicLichessJson.mockResolvedValue(`[White "W"]\n[Black "B"]\n\n1. e4 e5 *`);
-
-    mocks.lexPgn.mockImplementation(async () => {
-      controller.abort();
-      throw cancellationError();
-    });
-
-    const promise = fetchOnlineOpening(
-      getMasterGames,
-      "startpos",
-      {} as any,
-      "token-1",
-      controller.signal,
-    );
-
-    await expect(promise).rejects.toThrow("Cancellation");
-    expect(mocks.logError).not.toHaveBeenCalled();
-  });
-
-  test.each(["lch_all", "lch_master"] as const)(
-    "%s: ordinary failure retains siblings, openings and failure metadata",
-    async (type) => {
-      (type === "lch_all" ? mocks.getLichessGames : mocks.getMasterGames).mockResolvedValue(
-        mockExplorerData,
-      );
-      mocks.getPublicLichessJson.mockImplementation(async ({ game_id }: { game_id: string }) => {
-        if (game_id === "g0") throw new Error("Connection failed");
-        return `[White "W1"]\n[Black "B1"]\n\n1. d4 d5 *`;
-      });
-      mocks.lexPgn.mockResolvedValue([]);
-
-      const result = await fetchOnlineOpening(
-        type === "lch_all" ? getLichessGames : getMasterGames,
-        "startpos",
-        {} as any,
-        "token-1",
-      );
-
-      expect(result.openings).toEqual([{ move: "e4", white: 50, black: 40, draw: 10 }]);
-      // The position total is the response's top-level counts, not the move-row sum.
-      expect(result.total).toEqual({ move: "", white: 100, black: 80, draw: 20 });
-      expect(result.games).toHaveLength(1);
-      expect(result.games[0].id).toBe(1);
-      expect(result.gameFailures).toHaveLength(1);
-      expect(result.gameFailures![0].item.id).toBe("g0");
-      expect(mocks.logError).toHaveBeenCalledOnce();
-      expect(mocks.logError).toHaveBeenCalledWith(expect.stringContaining("item 0 failed"));
-    },
-  );
 
   const validSession = {
     lichess: {
@@ -579,6 +437,7 @@ describe("DatabasePanel", () => {
     data = mockExplorerData,
     rejectedIds = ["g0"],
     diagnostic = "sample-fetch-diagnostic",
+    loadGame = async () => `[White "W1"]\n[Black "B1"]\n\n1. d4 d5 *`,
   ) {
     const store = createJotaiStore();
     store.set(tabsAtom, [validTab]);
@@ -588,7 +447,7 @@ describe("DatabasePanel", () => {
     mocks.getLichessGames.mockResolvedValue(data);
     mocks.getPublicLichessJson.mockImplementation(async ({ game_id }: { game_id: string }) => {
       if (rejectedIds.includes(game_id)) throw new Error(diagnostic);
-      return `[White "W1"]\n[Black "B1"]\n\n1. d4 d5 *`;
+      return loadGame();
     });
     mocks.lexPgn.mockResolvedValue([
       { type: "Header", value: { tag: "White", value: "W1" } },
@@ -663,6 +522,52 @@ describe("DatabasePanel", () => {
       expect(stats.textContent?.includes("e4") ?? false).toBe(moves.length > 0);
     },
   );
+
+  test("the statistics show while the listed games are still loading", async () => {
+    mocks.getPublicLichessJson.mockReset();
+    const pending = deferred<string>();
+    const store = await mountExplorer(mockExplorerData, [], undefined, () => pending.promise);
+    expect(store.get(explorerGamesCollapsedAtom)).toBe(false);
+    expectTotal(200);
+    expect(regionPanel("stats").textContent).toContain("e4");
+    expect(regionPanel("games").textContent).not.toContain("W1");
+    // The table is loading, not empty.
+    expect(regionPanel("games").querySelector("table")).not.toBeNull();
+    expect(
+      regionPanel("games").querySelector(".mantine-datatable-empty-state[data-active]"),
+    ).toBeNull();
+    await act(async () => pending.resolve(`[White "W1"]\n[Black "B1"]\n\n1. d4 d5 *`));
+    await vi.waitFor(() => expect(regionPanel("games").textContent).toContain("W1"));
+  });
+
+  test("a folded games section loads no game until it is opened", async () => {
+    localStorage.setItem(EXPLORER_GAMES_COLLAPSED_KEY, "true");
+    const store = await mountExplorer(mockExplorerData, []);
+    expectTotal(200);
+    expect(mocks.getPublicLichessJson).not.toHaveBeenCalled();
+    await act(async () => store.set(explorerGamesCollapsedAtom, false));
+    await vi.waitFor(() => expect(regionPanel("games").textContent).toContain("W1"));
+    expect(mocks.getPublicLichessJson.mock.calls.map(([query]) => query.game_id)).toEqual([
+      "g0",
+      "g1",
+    ]);
+  });
+
+  test("games that fail as a whole are named by their source and leave the statistics", async () => {
+    const normalize = vi
+      .spyOn(await import("@/utils/collectSequential"), "collectSequential")
+      .mockRejectedValue(new Error("whole-chain-diagnostic"));
+    try {
+      await mountExplorer(mockExplorerData, []);
+      expect(regionPanel("games").querySelector('[role="alert"]')?.textContent).toMatch(
+        /^Board\.Database\.LichessAll: /,
+      );
+      expect(regionPanel("games").querySelector("table")).toBeNull();
+      expectTotal(200);
+    } finally {
+      normalize.mockRestore();
+    }
+  });
 
   test("mounted all failed: names every game without an empty games table or raw diagnostic", async () => {
     const diagnostic = "all-fetch-private-diagnostic";
@@ -3562,7 +3467,7 @@ describe("DatabasePanel", () => {
         white: 10,
         black: 5,
         draws: 5,
-        moves: [{ uci: "d2d4", san: "d4", averageRating: 2200, white: 8, black: 1, draws: 1 }],
+        moves: [{ uci: "d2d4", san: "d4", white: 8, black: 1, draws: 1 }],
       };
       mocks.getMasterGames.mockResolvedValue(masters);
       localStorage.setItem("comparison-database", JSON.stringify("lch_master"));
@@ -3731,6 +3636,9 @@ describe("DatabasePanel", () => {
           (label) => label.textContent,
         ),
       ).toEqual(["Saved reference", "Board.Database.LichessAll"]);
+      // Lichess has answered, but its games are not on screen yet.
+      await vi.waitFor(() => expect(mocks.getLichessGames).toHaveBeenCalled());
+      expect(mocks.getPublicLichessJson).not.toHaveBeenCalled();
       await act(async () => choices[1].click());
       expect(store.get(explorerGamesSourceFamily(tabId))).toBe("comparison");
       await vi.waitFor(() => expect(panel.textContent).toContain("Board.Database.GamesIncomplete"));

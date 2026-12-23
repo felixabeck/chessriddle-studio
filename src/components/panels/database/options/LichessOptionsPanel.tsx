@@ -1,4 +1,4 @@
-import { SimpleGrid, Stack, TextInput } from "@mantine/core";
+import { SimpleGrid, Stack } from "@mantine/core";
 import {
   UltraBulletIcon,
   BulletIcon,
@@ -13,7 +13,9 @@ import { match } from "ts-pattern";
 import ToggleButtonGroup, {
   type ToggleButtonGroupOption,
 } from "@/components/common/ToggleButtonGroup";
+import { TextFilterInput } from "@/components/databases/TextFilterInput";
 import { lichessOptionsAtom } from "@/state/atoms";
+import { NAME_SEARCH_DEBOUNCE_MS } from "@/utils/db";
 import { capitalize } from "@/utils/format";
 import type { LichessGameSpeed, LichessRating } from "@/utils/lichess/explorer";
 import { ExplorerDateRange, FILTER_LABEL_PROPS, PlaysAsControl } from "./filterControls";
@@ -92,12 +94,14 @@ const LichessOptionsPanel = () => {
   return (
     <Stack justify="flex-start">
       <SimpleGrid cols={2}>
-        <TextInput
+        <TextFilterInput
           label={t("Board.Database.Local.Player")}
           labelProps={FILTER_LABEL_PROPS}
           placeholder={t("Home.Accounts.Username")}
-          value={options.player ?? ""}
-          onChange={(e) => setOptions({ ...options, player: e.currentTarget.value })}
+          value={options.player}
+          debounceMs={NAME_SEARCH_DEBOUNCE_MS}
+          // A delayed commit must keep a filter changed while the name was being typed.
+          onCommit={(player) => setOptions((current) => ({ ...current, player }))}
         />
         <PlaysAsControl
           value={options.color}

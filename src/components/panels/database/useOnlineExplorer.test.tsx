@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ExplorerOnlineSource } from "@/state/atoms";
 import type { LichessGamesOptions, MasterGamesOptions } from "@/utils/lichess/explorer";
 import { DEFAULT_LICHESS_OPTIONS, DEFAULT_MASTER_OPTIONS } from "@/state/atoms";
-import { useOnlineExplorer } from "./useOnlineExplorer";
+import type { PositionGames } from "@/utils/lichess/api";
+import { useOnlineExplorer, useExplorerGames } from "./useOnlineExplorer";
 
 const mocks = vi.hoisted(() => ({
   getLichessGames: vi.fn(),
@@ -28,7 +29,7 @@ const position = {
   white: 100,
   black: 80,
   draws: 20,
-  moves: [{ uci: "e2e4", san: "e4", averageRating: 2000, white: 50, black: 40, draws: 10 }],
+  moves: [{ uci: "e2e4", san: "e4", white: 50, black: 40, draws: 10 }],
 };
 
 function deferred<T>() {
@@ -134,24 +135,96 @@ test("a new position supersedes the previous request and its late answer is not 
   expect(container.textContent).not.toContain("stale");
 });
 
-test("unmounting aborts the in-flight request", async () => {
-  const pending = deferred<{ games: []; failures: [] }>();
+const listed = (...ids: string[]): PositionGames =>
+  ids.map((id) => ({
+    id,
+    uci: "e2e4",
+    winner: null,
+    speed: "blitz",
+    mode: "rated",
+    white: { name: `W-${id}`, rating: 2200 },
+    black: { name: `B-${id}`, rating: 2200 },
+    year: 2024,
+    month: "01",
+  }));
+
+const requestAt = (fen: string) => ({
+  type: "lch_all" as const,
+  options: DEFAULT_LICHESS_OPTIONS,
+  fen,
+  handle: "token",
+});
+
+function GamesConsumer({ games, fen }: { games: PositionGames; fen: string }) {
+  const result = useExplorerGames({ request: requestAt(fen), listedGames: games });
+  return <span data-games="">{JSON.stringify(result)}</span>;
+}
+
+async function renderGames(games: PositionGames | null, fen = "start") {
+  await act(async () =>
+    root.render(
+      <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+        {games && <GamesConsumer games={games} fen={fen} />}
+      </SWRConfig>,
+    ),
+  );
+}
+
+const shownGames = () => JSON.parse(container.querySelector("[data-games]")!.textContent!);
+
+test("the statistics answer loads no game", async () => {
+  mocks.getLichessGames.mockResolvedValue({ ...position, topGames: listed("a", "b") });
+  await render([{ key: "one" }]);
+  expect(resultOf()).toMatchObject({ loading: false, listedGames: [{ id: "a" }, { id: "b" }] });
+  expect(mocks.convertToNormalized).not.toHaveBeenCalled();
+});
+
+test("an answer that lists no games asks for none", async () => {
+  await renderGames([]);
+  expect(mocks.convertToNormalized).not.toHaveBeenCalled();
+  expect(shownGames()).toEqual({ games: [], failures: [], loading: false });
+});
+
+test("a game that failed is asked for again at the next position that lists it", async () => {
+  const [game] = listed("a");
+  mocks.convertToNormalized.mockResolvedValueOnce({
+    games: [],
+    failures: [{ item: game, index: 0, failure: {} }],
+  });
+  await renderGames([game]);
+  expect(shownGames().failures).toHaveLength(1);
+  await renderGames([game], "next");
+  expect(mocks.convertToNormalized).toHaveBeenCalledTimes(2);
+  expect(shownGames().failures).toEqual([]);
+});
+
+test("closing the games table stops the running chain", async () => {
   let signal: AbortSignal | undefined;
   mocks.convertToNormalized.mockImplementation((_games, opts?: { signal?: AbortSignal }) => {
     signal = opts?.signal;
-    return pending.promise;
+    return new Promise(() => undefined);
   });
-  await render([{ key: "one" }]);
-  await act(async () => {});
-  expect(mocks.getLichessGames).toHaveBeenCalledOnce();
-  expect(signal).toBeDefined();
-  expect(signal!.aborted).toBe(false);
-  await render([]);
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(signal!.aborted).toBe(true);
-  expect(container.textContent).toBe("");
+  await renderGames(listed("a"));
+  expect(signal?.aborted).toBe(false);
+  expect(shownGames().loading).toBe(true);
+  await renderGames(null);
+  expect(signal?.aborted).toBe(true);
+});
+
+test("a games table reopened while its stopped chain is still ending loads the games again", async () => {
+  const ending = deferred<never>();
+  mocks.convertToNormalized
+    .mockReturnValueOnce(ending.promise)
+    .mockResolvedValueOnce({ games: [{ id: 0 }], failures: [] });
+  await renderGames(listed("a"));
+  await renderGames(null);
+  await renderGames(listed("a"));
+  expect(mocks.convertToNormalized).toHaveBeenCalledOnce();
+  await act(async () => ending.reject(new DOMException("Cancellation", "AbortError")));
+  await vi.waitFor(() =>
+    expect(shownGames()).toEqual({ games: [{ id: 0 }], failures: [], loading: false }),
+  );
+  expect(mocks.convertToNormalized).toHaveBeenCalledTimes(2);
 });
 
 test("changing options starts a new request and a late answer for the old options is not shown", async () => {

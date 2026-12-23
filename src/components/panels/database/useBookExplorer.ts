@@ -34,7 +34,7 @@ async function fetchBookOpening(book: ExplorerBook, fen: string) {
 
 /**
  * One ChessBase book column's request, identified by book and position; a superseded or unmounted
- * request delivers nothing, and a failed one is not retried by itself. A book holds no games.
+ * request delivers nothing, and a failed one is not retried by itself.
  */
 export function useBookExplorer(book: ExplorerBook | null, fen: string, enabled: boolean) {
     const { t } = useTranslation();
@@ -49,7 +49,6 @@ export function useBookExplorer(book: ExplorerBook | null, fen: string, enabled:
     return {
         openings: data?.openings ?? [],
         total: data?.total,
-        games: [],
         loading: Boolean(key) && isLoading,
         error:
             message !== undefined && isMissingOrReplacedFile(error)

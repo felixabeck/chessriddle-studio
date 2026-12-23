@@ -59,7 +59,7 @@ afterEach(async () => {
   container.remove();
 });
 
-test("gives the position's own figures as the total and no games", async () => {
+test("gives the position's own figures as the total", async () => {
   readOpeningBook.mockResolvedValue(answer("e4"));
   await render("start");
   expect(readOpeningBook).toHaveBeenCalledExactlyOnceWith(book.handle, "start");
@@ -76,7 +76,6 @@ test("gives the position's own figures as the total and no games", async () => {
       },
     ],
     total: { move: "", white: 6, draw: 3, black: 2, average_rating: 2400 },
-    games: [],
     loading: false,
   });
 });

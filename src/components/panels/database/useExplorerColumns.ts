@@ -53,18 +53,26 @@ export type OpeningData = {
      * ended in the position, so their move rows undercount it.
      */
     total?: Opening;
-    games: NormalizedGame[];
-    gameFailures?: OnlineExplorerResult["gameFailures"];
+    loading: boolean;
+    error: string | undefined;
 };
 
 /** One shown statistics column: its identity, title, kind, answer and database. */
 export type StatsColumn = {
     column: ExplorerColumnId;
     name: string;
-    kind: "local" | "online" | "book";
-    explorer: OpeningData & { loading: boolean; error: string | undefined };
-    database: DatabaseHandle | null;
-};
+} & (
+    | {
+          kind: "local";
+          explorer: OpeningData & { games: NormalizedGame[] };
+          database: DatabaseHandle;
+      }
+    | { kind: "online"; explorer: OnlineExplorerResult; database: null }
+    | { kind: "book"; explorer: OpeningData; database: null }
+);
+
+/** A column whose source has games to list; a ChessBase book stores statistics only. */
+export type GamesColumn = Exclude<StatsColumn, { kind: "book" }>;
 
 /** Follows a linked collection that publishes a new database in place of `selected`. */
 export function useCollectionDatabase(
@@ -374,8 +382,7 @@ export function useExplorerColumns() {
     const statsSources = shownColumns.length > 1 ? shownColumns : null;
 
     const gamesColumns = [primaryColumn, comparisonColumn].filter(
-        (column): column is StatsColumn => {
-            // A ChessBase book stores statistics, not games.
+        (column): column is GamesColumn => {
             if (!column || column.kind === "book") return false;
             return !(statsUnavailable && column.kind === "online");
         },
