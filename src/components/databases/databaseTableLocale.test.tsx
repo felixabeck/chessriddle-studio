@@ -12,6 +12,7 @@ import OpeningsTable from "@/components/panels/database/OpeningsTable";
 import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { capabilityKey } from "@/utils/pathCapabilities";
 import { catalogueI18n } from "@/tests/catalogues";
 import { supportedLocales } from "@/i18n";
 import type { SuccessDatabaseInfo } from "@/utils/db";
@@ -41,11 +42,12 @@ vi.mock("@/state/linkedCollections", async (importOriginal) => {
 });
 vi.mock("swr", async (original) => ({
   ...(await original<typeof import("swr")>()),
-  default: (key: readonly unknown[]) => ({
-    data: {
+  // A null key is a list that is not shown.
+  default: (key: readonly unknown[] | null) => ({
+    data: key && {
       data: mocks.empty
         ? []
-        : key[0] === "games"
+        : key[0] === "games" || key[0] === "tournament-games"
           ? [game]
           : key[0] === "players"
             ? [{ id: 1, name: "Alice", elo: 1800, game_count: 15 }]
@@ -66,7 +68,13 @@ vi.mock("swr", async (original) => ({
   }),
 }));
 vi.mock("swr/immutable", () => ({
-  default: () => ({ data: mocks.empty ? [] : [game], isLoading: false }),
+  default: (key: unknown) => ({
+    data:
+      key === null
+        ? undefined
+        : { subject: `${capabilityKey(file)}:${tournament.id}`, answer: mocks.empty ? [] : [game] },
+    isLoading: false,
+  }),
 }));
 vi.mock("./PlayerSearchInput", () => ({ PlayerSearchInput: () => null }));
 vi.mock("./SideInput", () => ({ SideInput: () => null }));
@@ -121,6 +129,8 @@ beforeEach(async () => {
   sessionStorage.clear();
   resetViewStore(viewStore);
   viewStore.getState().setDatabase({ file, title: "Fixture" } as SuccessDatabaseInfo);
+  // The tournament card reads its games only while its tab is shown.
+  viewStore.getState().setActiveTab("tournaments");
   jotai = createStore();
   treeStore = createTreeStore();
   locale = await catalogueI18n("de-DE");

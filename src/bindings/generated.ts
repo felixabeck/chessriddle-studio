@@ -2528,6 +2528,14 @@ async getTournaments(file: DatabaseHandle, query: TournamentQuery, ticket: strin
     else return { status: "error", error: e  as any };
 }
 },
+async getTournamentCrossTableGames(file: DatabaseHandle, tournamentId: number, ticket: string | null) : Promise<Result<CrossTableGame[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_tournament_cross_table_games", { file, tournamentId, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getPlayerTournaments(file: DatabaseHandle, playerIds: number[], ticket: string | null) : Promise<Result<PlayerTournament[], ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_player_tournaments", { file, playerIds, ticket }) };
@@ -4446,6 +4454,7 @@ export type CreateTrainingTasksInput = { date: string; title: string; minutes: n
  * The trainer whose finished sessions count toward the task (#21).
  */
 activity?: PracticeSurface | null }
+export type CrossTableGame = { id: number; white_id: number; white: string; white_elo: number | null; black_id: number; black: string; black_elo: number | null; date: string | null; round: string | null; result: Outcome }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
  * The player's highest positive rating among that day's games; `None` when every game of
@@ -4773,7 +4782,12 @@ comment?: string | null;
 /**
  * The time controls a game must carry, by the site it was played on.
  */
-siteTimeControls?: SiteTimeControls | null }
+siteTimeControls?: SiteTimeControls | null; 
+/**
+ * Sorted by date, round or ply count, games whose cell is blank come last in both
+ * directions, and equal games stay in ascending game-number order. Other sorts ignore it.
+ */
+blanksLast?: boolean | null }
 export type GameMove = { uci: string; san: string; fenAfter: string; 
 /**
  * The mover's remaining clock after this move, including the increment.

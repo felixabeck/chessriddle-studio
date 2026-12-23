@@ -54,6 +54,8 @@ type ProbeProps = {
   query?: TestQuery;
   mode?: ListDisplayMode;
   generation?: string;
+  revision?: string;
+  enabled?: boolean;
   debounceMs?: number;
   fetchPage: (
     file: DatabaseHandle,
@@ -74,6 +76,8 @@ function Probe(props: ProbeProps) {
     query: props.query ?? makeQuery(),
     mode: props.mode ?? "all",
     generation: props.generation,
+    revision: props.revision,
+    enabled: props.enabled,
     debounceMs: props.debounceMs,
     fetchPage: props.fetchPage,
   });
@@ -1014,3 +1018,102 @@ test("reload aborts a first read in flight and shows the new read's answer", asy
   expect(latest.count).toBe(3);
   expect(latest.error).toBeUndefined();
 });
+
+test("a disabled list aborts its read, reads nothing, and reads once it is enabled", async () => {
+  const signals: AbortSignal[] = [];
+  const fetchPage = vi.fn(
+    (_file: DatabaseHandle, _query: TestQuery, { signal }: { signal: AbortSignal }) =>
+      new Promise<QueryResponse<Row[]>>((_resolve, reject) => {
+        signals.push(signal);
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("Cancellation", "AbortError")),
+        );
+      }),
+  );
+  const query = makeQuery();
+  await mount({ fetchPage, query, mode: "paged" });
+  expect(signals).toHaveLength(1);
+  await mount({ fetchPage, query, mode: "paged", enabled: false });
+  expect(signals[0]!.aborted).toBe(true);
+  expect(latest).toMatchObject({ records: [], hasData: false, isLoading: false });
+  expect(latest.error).toBeUndefined();
+
+  const rows = vi.fn(async () => ({ data: makeRows(1, 3), count: 3 }));
+  await mount({ fetchPage: rows, query, mode: "paged", enabled: false });
+  expect(rows).not.toHaveBeenCalled();
+  await mount({ fetchPage: rows, query, mode: "paged", enabled: true });
+  expect(rows).toHaveBeenCalledOnce();
+  expect(latest.records).toHaveLength(3);
+});
+
+test("a new revision reads the list again without moving its scroll position", async () => {
+  const onScrollTo = vi.fn();
+  const fetchPage = vi.fn(async () => ({ data: makeRows(1, 25), count: 200 }));
+  const query = makeQuery();
+  const props = { fetchPage, query, mode: "paged", onScrollTo } as const;
+  await mount({ ...props, revision: "1" });
+  expect(fetchPage).toHaveBeenCalledOnce();
+  onScrollTo.mockClear();
+
+  await mount({ ...props, revision: "2" });
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  expect(onScrollTo).not.toHaveBeenCalled();
+
+  // Shown again with the same content: neither a read nor a jump.
+  await mount({ ...props, revision: "2", enabled: false });
+  await mount({ ...props, revision: "2" });
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  expect(latest.records).toHaveLength(25);
+  expect(onScrollTo).not.toHaveBeenCalled();
+});
+
+test("disabling an All-mode list aborts the chunk in flight and loads no further one", async () => {
+  const chunkSignals: AbortSignal[] = [];
+  const fetchPage = vi.fn(
+    async (_file: DatabaseHandle, query: TestQuery, { signal }: { signal: AbortSignal }) => {
+      if (query.options.page === 1)
+        return { data: makeRows(1, ALL_RECORDS_CHUNK_SIZE), count: 300 };
+      chunkSignals.push(signal);
+      return await new Promise<QueryResponse<Row[]>>((_resolve, reject) =>
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("Cancellation", "AbortError")),
+        ),
+      );
+    },
+  );
+  const query = makeQuery();
+  await mount({ fetchPage, query, mode: "all" });
+  await act(async () => latest.loadMore());
+  expect(chunkSignals).toHaveLength(1);
+  await mount({ fetchPage, query, mode: "all", enabled: false });
+  expect(chunkSignals[0]!.aborted).toBe(true);
+  await act(async () => latest.loadMore());
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  expect(latest).toMatchObject({ records: [], hasMore: false, isLoadingMore: false });
+});
+
+test.each(["focus", "online"])(
+  "a list with a revision is not read again on the window's %s event",
+  async (event) => {
+    vi.useFakeTimers();
+    const fetchPage = vi.fn(async () => ({ data: makeRows(1, 25), count: 200 }));
+    const query = makeQuery();
+    const fire = async () => {
+      // Past SWR's deduping interval, which would swallow the event's read.
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      await act(async () => {
+        window.dispatchEvent(new Event(event));
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+    };
+    await mount({ fetchPage, query, mode: "paged", revision: "1" });
+    await fire();
+    expect(fetchPage).toHaveBeenCalledOnce();
+
+    // Control: without a revision the same event reads again.
+    await mount({ fetchPage, query, mode: "paged" });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    await fire();
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+  },
+);

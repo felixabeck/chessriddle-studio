@@ -1,4 +1,4 @@
-import type { NormalizedGame } from "@/bindings";
+import type { CrossTableGame } from "@/bindings";
 import { fidePerformanceRating } from "@/utils/fideRating";
 import { dateOrderKey } from "@/utils/pgnDate";
 
@@ -14,7 +14,7 @@ const UNKNOWN_ROUND = "?";
 
 /** One game from one player's side. */
 export type CrossTableResult = {
-    game: NormalizedGame;
+    game: CrossTableGame;
     opponentId: number;
     white: boolean;
     /** `null` for a game without a result. */
@@ -56,7 +56,7 @@ const NO_CELLS: CrossTableRow["cells"] = new Map();
 
 type Standing = Omit<CrossTableRow, "rank" | "cells"> & { results: CrossTableResult[] };
 
-function whiteScore(result: NormalizedGame["result"]): CrossTableResult["score"] {
+function whiteScore(result: CrossTableGame["result"]): CrossTableResult["score"] {
     if (result === "1-0") return 1;
     if (result === "0-1") return 0;
     return result === "1/2-1/2" ? 0.5 : null;
@@ -77,7 +77,7 @@ function compareNumbers(a: number[], b: number[]): number {
 }
 
 /** Playing order: date, then round, then the order in the database. */
-function inPlayingOrder(games: readonly NormalizedGame[]): NormalizedGame[] {
+function inPlayingOrder(games: readonly CrossTableGame[]): CrossTableGame[] {
     return games
         .map((game) => ({
             game,
@@ -93,9 +93,9 @@ function inPlayingOrder(games: readonly NormalizedGame[]): NormalizedGame[] {
         .map(({ game }) => game);
 }
 
-function collectStandings(games: readonly NormalizedGame[]): Standing[] {
+function collectStandings(games: readonly CrossTableGame[]): Standing[] {
     const players = new Map<number, Standing>();
-    const add = (game: NormalizedGame, white: boolean) => {
+    const add = (game: CrossTableGame, white: boolean) => {
         const playerId = white ? game.white_id : game.black_id;
         let player = players.get(playerId);
         if (!player) {
@@ -201,7 +201,7 @@ type Candidate = {
 
 /** The layouts that suit these games, best first; the first one that fits is used. */
 function candidateLayouts(
-    games: readonly NormalizedGame[],
+    games: readonly CrossTableGame[],
     standings: readonly Standing[],
 ): Candidate[] {
     const candidates: Candidate[] = [];
@@ -233,7 +233,7 @@ function candidateLayouts(
  * The cross table of one tournament's games. Players are ranked by points; ties go to the higher
  * Sonneborn-Berger score in a grid and to the higher performance otherwise, then by name.
  */
-export function buildCrossTable(games: readonly NormalizedGame[]): CrossTable {
+export function buildCrossTable(games: readonly CrossTableGame[]): CrossTable {
     const ordered = inPlayingOrder(games);
     const standings = collectStandings(ordered);
 

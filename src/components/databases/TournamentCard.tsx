@@ -1,26 +1,23 @@
 import { Box, Button, Group, Paper, Stack, Tabs, Text, useMantineTheme } from "@mantine/core";
 import { Eye, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { DataTable, type DataTableSortStatus } from "mantine-datatable";
-import { type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import useSWRImmutable from "swr/immutable";
 import { useStore } from "zustand";
-import type { DatabaseHandle, Event, NormalizedGame } from "@/bindings";
+import type { CrossTableGame, DatabaseHandle, Event, GameSort, NormalizedGame } from "@/bindings";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import { gameRowActivation } from "@/components/common/gameOpen";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
+import { inlineFailureMessage } from "@/components/files/notifyError";
+import { tauri } from "@/platform/tauri";
 import { useDatabaseContentRevision } from "@/state/linkedCollections";
 import type {
   DatabaseViewStore,
   ListDisplayMode,
   RecordsPerPageChoice,
 } from "@/state/store/database";
-import { getTournamentGames } from "@/utils/db";
-import { dateOrderKey } from "@/utils/pgnDate";
-import { capabilityKey } from "@/utils/pathCapabilities";
+import { foundDatabaseGame } from "@/utils/db";
 import { DatabaseListFooter, DEFAULT_PAGE_SIZE } from "./DatabaseListFooter";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { dateColumn, displayedRound, numericColumn, tableScrollAreaProps } from "./databaseColumns";
@@ -28,48 +25,18 @@ import { EditGameDataModal } from "./EditGameDataModal";
 import { getAdjacentRecordId } from "./pageSelection";
 import PlayerRatingCell from "./PlayerRatingCell";
 import classes from "./styles.module.css";
-import { ALL_RECORDS_MAX_ROWS } from "./useDatabaseListQuery";
 import { useDeleteDatabaseGame } from "./useDeleteDatabaseGame";
 import { useEditGameData } from "./useEditGameData";
+import { useCrossTableGames, useTournamentGameList } from "./useTournamentGames";
 import { TournamentCrossTable } from "./TournamentCrossTable";
 import { tournamentLabel } from "./tournamentLabel";
 import { useWindowedTableRows } from "./useWindowedTableRows";
 
-const NO_GAMES: readonly NormalizedGame[] = [];
-
-type TournamentGameSortKey = "date" | "ply_count" | "round";
-
-function tournamentSortKey(accessor: string): TournamentGameSortKey {
-  if (accessor === "ply_count" || accessor === "round") return accessor;
-  return "date";
-}
-
-function tournamentSortValue(
-  game: NormalizedGame,
-  key: TournamentGameSortKey,
-): string | number | null {
-  // A date that is no date (`NaN-NaN-NaN`, `????.??.??`) sorts last, like a missing one.
-  if (key === "date") return dateOrderKey(game.date) || null;
-  if (key === "round") return displayedRound(game.round) || null;
-  return game[key] ?? null;
-}
-
-function compareTournamentGames(
-  a: NormalizedGame,
-  b: NormalizedGame,
-  key: TournamentGameSortKey,
-  direction: "asc" | "desc",
-): number {
-  const left = tournamentSortValue(a, key);
-  const right = tournamentSortValue(b, key);
-  if (left === right) return 0;
-  if (left === null) return 1;
-  if (right === null) return -1;
-
-  const order =
-    typeof left === "number" && typeof right === "number" ? left - right : left < right ? -1 : 1;
-  return direction === "asc" ? order : -order;
-}
+const gameSortByAccessor: Record<string, GameSort> = {
+  date: "date",
+  round: "round",
+  ply_count: "plyCount",
+};
 
 function TournamentCard({ tournament, file }: { tournament: Event; file: DatabaseHandle }) {
   const { t } = useTranslation();
@@ -87,69 +54,53 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
     game: record,
     database: file,
   }));
+  const crossTableOpen = useOpenDatabaseGame(async ({ id }: CrossTableGame) => ({
+    game: foundDatabaseGame(await tauri.getDbGame(file, id, null)),
+    database: file,
+  }));
   const [mode, setMode] = useState<ListDisplayMode>("paged");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
-  const { revision, unavailable } = useDatabaseContentRevision(file);
-  const requestKey =
-    revision && !unavailable
-      ? (["tournament-games", file, tournament.id, ...revision] as const)
-      : null;
-  const requestOwner = useNativeRequestOwner(requestKey);
-
-  const {
-    data: loadedGames,
-    error,
-    isLoading,
-  } = useSWRImmutable(requestKey, ([_key, file, id]) =>
-    requestOwner!.run(async (signal) => (await getTournamentGames(file, id, signal)).data),
-  );
-  // While a write's re-read runs, the card keeps showing this tournament's last loaded games, so
-  // its page and scroll position survive an edit or a delete.
-  const fileKey = capabilityKey(file);
-  const lastLoaded = useRef<{ fileKey: string; games: NormalizedGame[] } | null>(null);
-  useEffect(() => {
-    if (loadedGames) lastLoaded.current = { fileKey, games: loadedGames };
-  }, [fileKey, loadedGames]);
-  const games =
-    loadedGames ??
-    (!error && lastLoaded.current?.fileKey === fileKey ? lastLoaded.current.games : undefined);
-
-  useEffect(() => {
-    if (error) notifyUnlessCancelled(t("Common.Error"), error);
-  }, [error, t]);
-
   const [sort, setSort] = useState<DataTableSortStatus<NormalizedGame>>({
     columnAccessor: "date",
     direction: "asc",
   });
+  const { revision, unavailable } = useDatabaseContentRevision(file);
+  const content = revision && !unavailable ? `${revision[0] ?? ""}:${revision[1]}` : null;
 
-  const key = tournamentSortKey(String(sort.columnAccessor));
-  const sortedGames = useMemo(
-    () =>
-      games ? [...games].sort((a, b) => compareTournamentGames(a, b, key, sort.direction)) : [],
-    [games, key, sort.direction],
-  );
+  const { list, settled, records, total } = useTournamentGameList({
+    file,
+    tournamentId: tournament.id,
+    mode,
+    page,
+    pageSize,
+    sort: gameSortByAccessor[String(sort.columnAccessor)] ?? "date",
+    direction: sort.direction,
+    content,
+    shown: tournamentsTabShown && tournamentsActiveTab === "games",
+  });
+  const crossTable = useCrossTableGames({
+    file,
+    tournamentId: tournament.id,
+    content,
+    shown: tournamentsTabShown && tournamentsActiveTab === "leaderboard",
+  });
+  const { scrollViewportRef } = list;
 
-  const lastPage = Math.max(1, Math.ceil(sortedGames.length / pageSize));
   useEffect(() => {
+    if (total === undefined) return;
+    const lastPage = Math.max(1, Math.ceil(total / pageSize));
     setPage((currentPage) => Math.min(currentPage, lastPage));
-  }, [lastPage]);
+  }, [pageSize, total]);
 
-  const displayedGames =
-    mode === "all"
-      ? sortedGames.slice(0, ALL_RECORDS_MAX_ROWS)
-      : sortedGames.slice((page - 1) * pageSize, page * pageSize);
-  const boundReachedWithMore = mode === "all" && sortedGames.length > ALL_RECORDS_MAX_ROWS;
   const windowing = useWindowedTableRows({
-    records: displayedGames,
+    records,
     enabled: mode === "all",
     scrollViewportRef,
     resetKey: `${mode}:${String(sort.columnAccessor)}:${sort.direction}`,
   });
 
-  const selectedGame = displayedGames.find((game) => game.id === selectedGameId);
+  const selectedGame = records.find((game) => game.id === selectedGameId);
   const { editTarget, openEditModal, closeEditModal } = useEditGameData({
     file,
     selectedGame,
@@ -162,30 +113,38 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   // delete returns (the command records its write first), so the pending reselect is state.
   const [reselectAfterDelete, setReselectAfterDelete] = useState<{
     index: number;
-    staleGames: NormalizedGame[];
+    staleRecords: NormalizedGame[];
   } | null>(null);
+  const firstIndex = mode === "paged" ? (page - 1) * pageSize : 0;
   const deletion = useDeleteDatabaseGame({
     onDeleted: (_file, gameId) => {
-      const index = sortedGames.findIndex((game) => game.id === gameId);
-      if (games && index >= 0) {
-        setReselectAfterDelete({ index: Math.max(index - 1, 0), staleGames: games });
+      const row = records.findIndex((game) => game.id === gameId);
+      if (row >= 0) {
+        setReselectAfterDelete({
+          index: Math.max(firstIndex + row - 1, 0),
+          staleRecords: records,
+        });
       }
     },
   });
   useEffect(() => {
     if (!reselectAfterDelete) return;
     // A failed re-read ends the wait; the selection stays as it was.
-    if (error) {
+    if (list.error !== undefined) {
       setReselectAfterDelete(null);
       return;
     }
-    if (!games || games === reselectAfterDelete.staleGames) return;
+    if (!settled || records === reselectAfterDelete.staleRecords) return;
+    const index = Math.max(Math.min(reselectAfterDelete.index, (total ?? 0) - 1), 0);
+    const targetPage = Math.floor(index / pageSize) + 1;
+    if (mode === "paged" && targetPage !== page) {
+      // The game is on another page; its read brings this effect back.
+      setPage(targetPage);
+      return;
+    }
     setReselectAfterDelete(null);
-    const index = Math.min(reselectAfterDelete.index, sortedGames.length - 1);
-    const target = sortedGames[index];
-    setSelectedGameId(target?.id);
-    if (target && mode === "paged") setPage(Math.floor(index / pageSize) + 1);
-  }, [error, games, mode, pageSize, reselectAfterDelete, sortedGames]);
+    setSelectedGameId(records[index - firstIndex]?.id);
+  }, [firstIndex, list.error, mode, page, pageSize, records, reselectAfterDelete, settled, total]);
 
   useEffect(() => {
     const id = focusRowId.current;
@@ -204,31 +163,22 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   const handleRowKeyDown = (game: NormalizedGame, event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
-    const id = getAdjacentRecordId(displayedGames, game.id, event.key === "ArrowUp" ? -1 : 1);
+    const id = getAdjacentRecordId(records, game.id, event.key === "ArrowUp" ? -1 : 1);
     if (id === undefined) return;
     setSelectedGameId(id);
     focusRowId.current = id;
-    const index = displayedGames.findIndex((candidate) => candidate.id === id);
+    const index = records.findIndex((candidate) => candidate.id === id);
     if (index >= 0) windowing.scrollToIndex(index);
   };
 
-  const handleSortStatusChange = (nextSort: DataTableSortStatus<NormalizedGame>) => {
-    setSort(nextSort);
-    if (mode !== "all") {
-      scrollViewportRef.current?.scrollTo?.({ top: 0 });
-    }
-  };
-
   const handleRecordsPerPageChange = (choice: RecordsPerPageChoice) => {
+    setPage(1);
     if (choice === "all") {
       setMode("all");
-      setPage(1);
       return;
     }
-    scrollViewportRef.current?.scrollTo?.({ top: 0 });
     setMode("paged");
     setPageSize(choice);
-    setPage(1);
   };
 
   return (
@@ -280,7 +230,7 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
               <Box style={{ flex: 1, minHeight: 0 }}>
                 <DataTable<NormalizedGame>
                   height={mode === "all" ? "100%" : undefined}
-                  fetching={isLoading || revision === null}
+                  fetching={list.isLoading || revision === null}
                   withTableBorder
                   highlightOnHover
                   scrollViewportRef={scrollViewportRef}
@@ -288,7 +238,8 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
                   records={windowing.visibleRecords}
                   rowFactory={windowing.rowFactory}
                   sortStatus={sort}
-                  onSortStatusChange={handleSortStatusChange}
+                  onSortStatusChange={setSort}
+                  onScrollToBottom={mode === "all" ? list.loadMore : undefined}
                   onRowClick={({ record }) => setSelectedGameId(record.id)}
                   customRowAttributes={(game) => {
                     const activation = gameRowActivation(game, gameOpen.activate);
@@ -371,19 +322,25 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
                       sortable: true,
                     },
                   ]}
-                  noRecordsText={t("Databases.Game.NoGamesFound")}
+                  noRecordsText={
+                    inlineFailureMessage(list.error, "database", t("Databases.LoadError.Title")) ??
+                    t("Databases.Game.NoGamesFound")
+                  }
                 />
               </Box>
               <DatabaseListFooter
                 mode={mode}
                 page={page}
                 recordsPerPage={pageSize}
-                shownCount={displayedGames.length}
-                totalRecords={games !== undefined && !error ? sortedGames.length : undefined}
-                isLoading={isLoading || revision === null}
-                boundReachedWithMore={boundReachedWithMore}
+                shownCount={records.length}
+                totalRecords={total}
+                isLoading={list.isLoading || revision === null}
+                isLoadingMore={list.isLoadingMore}
+                error={list.error}
+                boundReachedWithMore={list.boundReachedWithMore}
                 onPageChange={setPage}
                 onRecordsPerPageChange={handleRecordsPerPageChange}
+                onRetry={list.retry}
               />
             </Tabs.Panel>
             <Tabs.Panel
@@ -393,10 +350,15 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
             >
               <Box style={{ flex: 1, minHeight: 0 }}>
                 <TournamentCrossTable
-                  games={games ?? NO_GAMES}
-                  fetching={isLoading || revision === null}
+                  games={crossTable.games}
+                  fetching={crossTable.isLoading || revision === null}
+                  failure={inlineFailureMessage(
+                    crossTable.error,
+                    "database",
+                    t("Databases.LoadError.Title"),
+                  )}
                   resetKey={tournament.id}
-                  onOpen={(game) => void gameOpen.activate(game)}
+                  onOpen={(game) => void crossTableOpen.activate(game)}
                 />
               </Box>
             </Tabs.Panel>

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { NormalizedGame } from "@/bindings";
+import type { CrossTableGame } from "@/bindings";
 import { buildCrossTable, type CrossTableRow } from "./tournamentCrossTableData";
 
 let nextId = 1;
@@ -12,9 +12,9 @@ const idOf = (name: string) => {
 function game(
     white: string,
     black: string,
-    result: NormalizedGame["result"],
-    extra: Partial<NormalizedGame> = {},
-): NormalizedGame {
+    result: CrossTableGame["result"],
+    extra: Partial<CrossTableGame> = {},
+): CrossTableGame {
     return {
         id: nextId++,
         white,
@@ -23,7 +23,7 @@ function game(
         black_id: idOf(black),
         result,
         ...extra,
-    } as NormalizedGame;
+    } as CrossTableGame;
 }
 
 const draw = "1/2-1/2";

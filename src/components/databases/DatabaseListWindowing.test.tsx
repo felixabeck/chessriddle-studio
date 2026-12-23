@@ -23,7 +23,6 @@ const mocks = vi.hoisted(() => ({
   getGames: vi.fn(),
   getPlayers: vi.fn(),
   getTournaments: vi.fn(),
-  getTournamentGames: vi.fn(),
   navigate: vi.fn(),
 }));
 
@@ -37,15 +36,7 @@ vi.mock("@/platform/tauri", async (original) => {
       getGames: mocks.getGames,
       getPlayers: mocks.getPlayers,
       getTournaments: mocks.getTournaments,
-      getTournamentGames: mocks.getTournamentGames,
     },
-  };
-});
-vi.mock("@/utils/db", async (original) => {
-  const actual = await original<typeof import("@/utils/db")>();
-  return {
-    ...actual,
-    getTournamentGames: mocks.getTournamentGames,
   };
 });
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
@@ -216,9 +207,13 @@ test.each([
   },
 );
 
-test("CR-4: unmocked TournamentCard in All mode bounds rendered tbody rows while holding 150 games", async () => {
+test("CR-4: unmocked TournamentCard in All mode bounds rendered tbody rows while holding 100 of 150 games", async () => {
   const allGames = makeGames(150);
-  mocks.getTournamentGames.mockResolvedValue({ data: allGames });
+  mocks.getGames.mockImplementation(async (_file, { options }) => ({
+    data: allGames.slice((options.page - 1) * options.pageSize, options.page * options.pageSize),
+    count: options.skipCount ? null : allGames.length,
+  }));
+  viewStore.getState().setActiveTab("tournaments");
   const tournament = makeTournaments(1)[0];
 
   await act(async () => {
@@ -250,7 +245,7 @@ test("CR-4: unmocked TournamentCard in All mode bounds rendered tbody rows while
   )!;
   await act(async () => allItem.click());
 
-  expect(host.textContent).toContain("Showing 150 of 150");
+  await vi.waitFor(() => expect(host.textContent).toContain("Showing 100 of 150"));
   const rows = gamesBody().querySelectorAll("tr");
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThanOrEqual(INITIAL_WINDOW_ROWS + 2);

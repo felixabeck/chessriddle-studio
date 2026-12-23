@@ -49,7 +49,7 @@ import type {
     OpenedLinkedGame,
 } from "@/bindings";
 import { databaseGameToTree, seedDatabaseOrientation } from "./databaseGameTree";
-import { databaseHandleKey } from "./db";
+import { databaseHandleKey, foundDatabaseGame } from "./db";
 import { getFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import type { Workspace } from "@/state/workspace";
 import { gameSignature } from "@/state/gameSignature";
@@ -884,13 +884,7 @@ export async function seedDatabaseGame({
         game?.linked ? { locator: game.linked, signature: gameSignature(game) } : null,
         ...readOptions,
     );
-    if (current.kind === "missing") {
-        throw {
-            category: "not-found",
-            message: i18n.t("Databases.Game.NoLongerExists"),
-        } satisfies AppError;
-    }
-    const stored = current.game;
+    const stored = foundDatabaseGame(current);
     const { origin: seededOrigin, linked } = await storedGameOrigin(origin, stored, signal);
     let tree = presetTree;
     if (linked) {

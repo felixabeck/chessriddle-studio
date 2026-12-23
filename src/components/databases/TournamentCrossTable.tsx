@@ -2,7 +2,7 @@ import { Text, UnstyledButton } from "@mantine/core";
 import { DataTable, type DataTableColumn } from "mantine-datatable";
 import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { NormalizedGame } from "@/bindings";
+import type { CrossTableGame } from "@/bindings";
 import { formatNumber } from "@/utils/format";
 import {
   buildCrossTable,
@@ -24,7 +24,7 @@ function ResultButton({
   result: CrossTableResult;
   layout: CrossTableLayout;
   opponentRank: number | undefined;
-  onOpen: (game: NormalizedGame) => void;
+  onOpen: (game: CrossTableGame) => void;
 }) {
   const { t } = useTranslation();
   const { game, white, score } = result;
@@ -60,14 +60,17 @@ function ResultButton({
 export function TournamentCrossTable({
   games,
   fetching,
+  failure,
   resetKey,
   onOpen,
 }: {
-  games: readonly NormalizedGame[];
+  games: readonly CrossTableGame[];
   fetching: boolean;
+  /** Why the games could not be read; shown in place of the empty table's text. */
+  failure?: string;
   /** Changes with the tournament, so its table starts at the top. */
   resetKey: string | number;
-  onOpen: (game: NormalizedGame) => void;
+  onOpen: (game: CrossTableGame) => void;
 }) {
   const { t, i18n } = useTranslation();
   const scrollViewportRef = useRef<HTMLDivElement | null>(null);
@@ -184,7 +187,7 @@ export function TournamentCrossTable({
           render: ({ performance }) => formatRating(performance),
         },
       ]}
-      noRecordsText={t("Databases.Player.NoPlayersFound")}
+      noRecordsText={failure ?? t("Databases.Player.NoPlayersFound")}
     />
   );
 }

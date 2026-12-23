@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { NormalizedGame } from "@/bindings";
+import type { CrossTableGame } from "@/bindings";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { TournamentCrossTable } from "./TournamentCrossTable";
@@ -33,7 +33,7 @@ const game = (
   id: number,
   white: number,
   black: number,
-  result: NormalizedGame["result"],
+  result: CrossTableGame["result"],
   round: string,
 ) =>
   ({
@@ -45,15 +45,21 @@ const game = (
     result,
     round,
     date: "2026.04.01",
-  }) as NormalizedGame;
+  }) as CrossTableGame;
 
-async function render(games: NormalizedGame[], onOpen = vi.fn()) {
+async function render(games: CrossTableGame[], onOpen = vi.fn(), failure?: string) {
   const i18n = await catalogueI18n("de-DE");
   await act(async () =>
     root.render(
       <I18nextProvider i18n={i18n}>
         <MantineProvider>
-          <TournamentCrossTable games={games} fetching={false} resetKey={1} onOpen={onOpen} />
+          <TournamentCrossTable
+            games={games}
+            fetching={false}
+            failure={failure}
+            resetKey={1}
+            onOpen={onOpen}
+          />
         </MantineProvider>
       </I18nextProvider>,
     ),
@@ -142,4 +148,12 @@ test("a large pool shows standings and renders only the rows near the view", asy
   const rows = rowTexts();
   expect(rows[0].slice(0, 2)).toEqual(["1Ann", "200/200"]);
   expect(rows.length).toBeLessThan(100);
+});
+
+test("games that could not be read show the failure instead of an empty tournament", async () => {
+  await render([], vi.fn(), "Datenbank nicht lesbar");
+  expect(host.textContent).toContain("Datenbank nicht lesbar");
+  expect(host.textContent).not.toContain("Keine Spieler gefunden");
+  await render([]);
+  expect(host.textContent).toContain("Keine Spieler gefunden");
 });

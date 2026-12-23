@@ -251,6 +251,11 @@ pub struct GameListQuery {
     #[serde(default)]
     #[specta(optional)]
     pub site_time_controls: Option<SiteTimeControls>,
+    /// Sorted by date, round or ply count, games whose cell is blank come last in both
+    /// directions, and equal games stay in ascending game-number order. Other sorts ignore it.
+    #[serde(default)]
+    #[specta(optional)]
+    pub blanks_last: Option<bool>,
 }
 
 /// Verbatim `TimeControl` values to keep, by the site of the game: sites draw the line between
@@ -337,6 +342,7 @@ impl From<GameListQuery> for GameQuery {
             annotator: query.annotator,
             comment: query.comment,
             site_time_controls: query.site_time_controls,
+            blanks_last: query.blanks_last,
             ..Self::default()
         }
     }
@@ -391,6 +397,9 @@ pub struct GameQuery {
     /// The time controls a game must carry, by site. `None` applies no filter.
     #[specta(optional)]
     pub site_time_controls: Option<SiteTimeControls>,
+    /// Game list only: see `GameListQuery::blanks_last`.
+    #[specta(optional)]
+    pub blanks_last: Option<bool>,
     /// Position search only: the time classes a game must count as (`db::time_class`); at
     /// least one. `None` applies no filter.
     #[specta(optional)]
@@ -1761,43 +1770,65 @@ fn game_list(
         }
         let date_key = pgn_date::sort_key_sql("Games.Date");
         let date_sort_key = || diesel::dsl::sql::<Nullable<Text>>(&date_key);
-        sql_query = match query_options.sort {
-            GameSort::Id => match query_options.direction {
-                SortDirection::Asc => sql_query.order(games::id.asc()),
-                SortDirection::Desc => sql_query.order(games::id.desc()),
-            },
-            // A date that is no date (`NaN-NaN-NaN`, `????.??.??`) follows every dated game
-            // descending and leads ascending. The key is `games_date_sort_idx`'s expression, so
-            // pages walk that index on a large database.
-            GameSort::Date => order_by_then_id!(date_sort_key(), games::time),
-            // This sort is always newest first, independently of the legacy direction option: the
-            // Date sort descending.
-            GameSort::Newest => sql_query.order((
-                date_sort_key().desc(),
-                games::time.desc(),
-                games::id.desc(),
-            )),
-            GameSort::WhiteElo => order_by_then_id!(games::white_elo),
-            GameSort::BlackElo => order_by_then_id!(games::black_elo),
-            GameSort::PlyCount => order_by_then_id!(games::ply_count),
-            // games_result_idx already holds (Result, ID) in order.
-            GameSort::Result => order_by_then_id!(games::result),
-            GameSort::White => order_by_then_id!(
-                white_players.field(players::name),
-                white_players.field(players::id)
-            ),
-            GameSort::Black => order_by_then_id!(
-                black_players.field(players::name),
-                black_players.field(players::id)
-            ),
-            GameSort::Event => order_by_then_id!(events::name, events::year, events::id),
-            GameSort::Site => order_by_then_id!(sites::name, sites::id),
-            GameSort::Round => order_by_then_id!(games::round),
-            // By length; controls of one length (3+3 and 5+0) stay in groups by their tag.
-            GameSort::TimeControl => order_by_then_id!(
-                time_class::time_control_seconds(games::time_control),
-                games::time_control
-            ),
+        // The key of a sort that can put blank cells last, NULL where the cell is blank.
+        let blank_as_null = if query.blanks_last == Some(true) {
+            match query_options.sort {
+                GameSort::Date => Some(date_key.as_str()),
+                GameSort::Round => Some("NULLIF(NULLIF(Games.Round, ''), '?')"),
+                GameSort::PlyCount => Some("Games.PlyCount"),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        sql_query = if let Some(key) = blank_as_null {
+            let direction = match query_options.direction {
+                SortDirection::Asc => "ASC",
+                SortDirection::Desc => "DESC",
+            };
+            sql_query.order((
+                diesel::dsl::sql::<Nullable<Text>>(&format!("{key} {direction} NULLS LAST")),
+                games::id.asc(),
+            ))
+        } else {
+            match query_options.sort {
+                GameSort::Id => match query_options.direction {
+                    SortDirection::Asc => sql_query.order(games::id.asc()),
+                    SortDirection::Desc => sql_query.order(games::id.desc()),
+                },
+                // A date that is no date (`NaN-NaN-NaN`, `????.??.??`) follows every dated game
+                // descending and leads ascending. The key is `games_date_sort_idx`'s expression, so
+                // pages walk that index on a large database.
+                GameSort::Date => order_by_then_id!(date_sort_key(), games::time),
+                // This sort is always newest first, independently of the legacy direction option: the
+                // Date sort descending.
+                GameSort::Newest => sql_query.order((
+                    date_sort_key().desc(),
+                    games::time.desc(),
+                    games::id.desc(),
+                )),
+                GameSort::WhiteElo => order_by_then_id!(games::white_elo),
+                GameSort::BlackElo => order_by_then_id!(games::black_elo),
+                GameSort::PlyCount => order_by_then_id!(games::ply_count),
+                // games_result_idx already holds (Result, ID) in order.
+                GameSort::Result => order_by_then_id!(games::result),
+                GameSort::White => order_by_then_id!(
+                    white_players.field(players::name),
+                    white_players.field(players::id)
+                ),
+                GameSort::Black => order_by_then_id!(
+                    black_players.field(players::name),
+                    black_players.field(players::id)
+                ),
+                GameSort::Event => order_by_then_id!(events::name, events::year, events::id),
+                GameSort::Site => order_by_then_id!(sites::name, sites::id),
+                GameSort::Round => order_by_then_id!(games::round),
+                // By length; controls of one length (3+3 and 5+0) stay in groups by their tag.
+                GameSort::TimeControl => order_by_then_id!(
+                    time_class::time_control_seconds(games::time_control),
+                    games::time_control
+                ),
+            }
         };
         if let Some(target) = position_of {
             // Any other sort walks the ordered list. On a very large database that can take

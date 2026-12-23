@@ -1,16 +1,24 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { SWRConfig, useSWRConfig } from "swr";
+import { SWRConfig } from "swr";
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { DatabaseHandle, NormalizedGame, Event as Tournament } from "@/bindings";
+import type {
+  CrossTableGame,
+  DatabaseHandle,
+  GameListQuery,
+  NormalizedGame,
+  Event as Tournament,
+} from "@/bindings";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { INITIAL_WINDOW_ROWS } from "./useWindowedTableRows";
-import { formatNumber } from "@/utils/format";
 
 const mocks = vi.hoisted(() => ({
+  /** Answers every game of the tournament; `nativePage` cuts the requested page out of it. */
   getTournamentGames: vi.fn(),
+  getCrossTableGames: vi.fn(),
+  getDbGame: vi.fn(),
   deleteDbGame: vi.fn(),
   editLinkedCollection: vi.fn(),
   notify: vi.fn(),
@@ -55,13 +63,19 @@ vi.mock("@/platform/tauri", async (original) => {
     tauri: {
       ...actual.tauri,
       deleteDbGame: mocks.deleteDbGame,
+      getTournamentCrossTableGames: mocks.getCrossTableGames,
+      getDbGame: mocks.getDbGame,
       editLinkedCollection: mocks.editLinkedCollection,
     },
   };
 });
 vi.mock("@/utils/db", async (original) => ({
   ...(await original<typeof import("@/utils/db")>()),
-  getTournamentGames: mocks.getTournamentGames,
+  query_games: async (
+    database: DatabaseHandle,
+    query: GameListQuery,
+    options?: { signal?: AbortSignal },
+  ) => nativePage(await mocks.getTournamentGames(database, query, options?.signal), query),
 }));
 vi.mock("@/components/files/notifyError", async (original) => ({
   ...(await original<typeof import("@/components/files/notifyError")>()),
@@ -83,16 +97,18 @@ vi.mock("./TournamentCrossTable", () => ({
   TournamentCrossTable: ({
     games,
     fetching,
+    failure,
     resetKey,
     onOpen,
   }: {
-    games: readonly NormalizedGame[];
+    games: readonly CrossTableGame[];
     fetching: boolean;
+    failure?: string;
     resetKey: string | number;
-    onOpen: (game: NormalizedGame) => void;
+    onOpen: (game: CrossTableGame) => void;
   }) => (
     <button type="button" data-testid="cross-table" onClick={() => onOpen(games.at(-1)!)}>
-      {JSON.stringify({ games: games.length, fetching, resetKey })}
+      {JSON.stringify({ games: games.length, fetching, failure, resetKey })}
     </button>
   ),
 }));
@@ -133,22 +149,26 @@ vi.mock("mantine-datatable", () => ({
     records,
     columns,
     onSortStatusChange,
+    onScrollToBottom,
     scrollViewportRef,
     rowFactory,
     height,
     onRowClick,
     customRowAttributes,
     rowClassName,
+    noRecordsText,
   }: {
     records: Record[];
     columns?: { accessor: string; render?: (game: Record) => ReactNode }[];
     onSortStatusChange: (sort: { columnAccessor: string; direction: "asc" | "desc" }) => void;
+    onScrollToBottom?: () => void;
     scrollViewportRef?: { current: HTMLDivElement | null };
     rowFactory?: unknown;
     height?: string | number;
     onRowClick?: (row: { record: Record }) => void;
     customRowAttributes?: (record: Record) => object;
     rowClassName?: (record: Record) => string;
+    noRecordsText?: string;
   }) => {
     mocks.gamesRowFactory = rowFactory;
     mocks.gamesHeight = height;
@@ -170,6 +190,7 @@ vi.mock("mantine-datatable", () => ({
           }
         }}
       >
+        {records.length === 0 && <p data-testid="no-games">{noRecordsText}</p>}
         <table data-testid="games">
           <tbody>
             {records.map((game) => (
@@ -185,11 +206,8 @@ vi.mock("mantine-datatable", () => ({
             ))}
           </tbody>
         </table>
-        <button
-          type="button"
-          onClick={() => onSortStatusChange({ columnAccessor: "date", direction: "asc" })}
-        >
-          Sort date ascending
+        <button type="button" onClick={() => onScrollToBottom?.()}>
+          Scroll to bottom
         </button>
         <button
           type="button"
@@ -335,6 +353,24 @@ vi.mock("@mantine/core", () => {
 
 import TournamentCard from "./TournamentCard";
 
+/** The page the native list answers: sorted, equal games by game number, with the whole count. */
+function nativePage({ data }: { data: readonly NormalizedGame[] }, { options }: GameListQuery) {
+  const { sort, direction, page, pageSize, skipCount } = options!;
+  const sign = direction === "asc" ? 1 : -1;
+  const sortKey = (game: NormalizedGame) =>
+    sort === "plyCount"
+      ? (game.ply_count ?? 0)
+      : ((sort === "date" ? game.date : game.round) ?? "");
+  const rows = [...data].sort((left, right) => {
+    const [a, b] = [sortKey(left), sortKey(right)];
+    return sign * (a < b ? -1 : a > b ? 1 : 0) || left.id - right.id;
+  });
+  return {
+    data: rows.slice((page! - 1) * pageSize!, page! * pageSize!),
+    count: skipCount ? null : rows.length,
+  };
+}
+
 const tournament = {
   id: 7,
   name: "Candidates",
@@ -350,13 +386,6 @@ const file = (id: string): DatabaseHandle => ({ id: { id }, kind: "database" });
 let root: Root;
 let container: HTMLDivElement;
 const cache = new Map();
-let refreshGames: () => Promise<unknown>;
-
-function TestCard({ database }: { database: DatabaseHandle }) {
-  const { mutate } = useSWRConfig();
-  refreshGames = () => mutate((key) => Array.isArray(key) && key[0] === "tournament-games");
-  return <TournamentCard tournament={tournament} file={database} />;
-}
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -368,6 +397,7 @@ beforeEach(() => {
   mocks.scrollTop = 0;
   mocks.databaseTab = "tournaments";
   mocks.tournamentsTab = "games";
+  mocks.getCrossTableGames.mockResolvedValue([]);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -384,7 +414,7 @@ async function render(database: DatabaseHandle) {
     root.render(
       <SWRConfig value={{ provider: () => cache }}>
         <DatabaseViewStateContext.Provider value={{} as never}>
-          <TestCard database={database} />
+          <TournamentCard tournament={tournament} file={database} />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
     ),
@@ -425,29 +455,87 @@ test("Show in game list opens the Games tab on this tournament", async () => {
   expect(mocks.showTournamentGames).toHaveBeenCalledExactlyOnceWith(tournament.id);
 });
 
-test("TournamentCard surfaces a genuine lookup failure", async () => {
-  const failure = new Error("tournament lookup failed");
-  mocks.getTournamentGames.mockRejectedValue(failure);
+test("TournamentCard shows a genuine lookup failure and reads again on Retry", async () => {
+  mocks.getTournamentGames.mockRejectedValueOnce(new Error("tournament lookup failed"));
   await render(file("failed"));
-  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith("Common.Error", failure));
+  await vi.waitFor(() => expect(failureShown()).toBe(true));
+  // In the table as well as in the footer, which offers Retry: no "no games found".
+  expect(container.querySelector('[data-testid="no-games"]')?.textContent).toBe(
+    "Databases.LoadError.Title",
+  );
+  expect(mocks.notify).not.toHaveBeenCalled();
+  mocks.getTournamentGames.mockResolvedValue({ data: games(3) });
+  await click("Common.Retry");
+  await vi.waitFor(() => expectPage(1, 25, ids(1, 3), 3));
+  expect(failureShown()).toBe(false);
+});
+
+test("a hidden card reads nothing, and reads what the write changed once it is shown", async () => {
+  mocks.databaseTab = "games";
+  mocks.getTournamentGames.mockResolvedValue({ data: games(3) });
+  const database = file("hidden");
+  await render(database);
+  await act(async () => recordDatabaseWrite([database]));
+  expect(mocks.getTournamentGames).not.toHaveBeenCalled();
+  expect(mocks.getCrossTableGames).not.toHaveBeenCalled();
+
+  mocks.databaseTab = "tournaments";
+  await render(database);
+  await vi.waitFor(() => expectPage(1, 25, ids(1, 3), 3));
+  expect(mocks.getTournamentGames).toHaveBeenCalledOnce();
+
+  // Hidden and shown again without a write: the loaded page is still the current one.
+  mocks.databaseTab = "games";
+  await render(database);
+  mocks.databaseTab = "tournaments";
+  await render(database);
+  expectPage(1, 25, ids(1, 3), 3);
+  expect(mocks.getTournamentGames).toHaveBeenCalledOnce();
+
+  mocks.databaseTab = "games";
+  await render(database);
+  await act(async () => recordDatabaseWrite([database]));
+  expect(mocks.getTournamentGames).toHaveBeenCalledOnce();
+  mocks.databaseTab = "tournaments";
+  await render(database);
+  await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledTimes(2));
+});
+
+test("selecting a tournament asks for one page, and another page for that page", async () => {
+  await renderGames();
+  expect(mocks.getTournamentGames).toHaveBeenCalledExactlyOnceWith(
+    file("pagination"),
+    {
+      tournamentId: tournament.id,
+      blanksLast: true,
+      options: { sort: "date", direction: "asc", page: 1, pageSize: 25, skipCount: false },
+    },
+    expect.any(AbortSignal),
+  );
+  await click("Next page");
+  await vi.waitFor(() => expectPage(2, 25, ids(26, 50)));
+  expect(mocks.getTournamentGames).toHaveBeenCalledTimes(2);
+  expect(mocks.getTournamentGames.mock.lastCall?.[1].options).toMatchObject({
+    page: 2,
+    pageSize: 25,
+  });
 });
 
 test("TournamentCard omits the All-mode count line while games are unloaded or failed", async () => {
-  // Pending fetch (games === undefined): no count line in All mode.
-  mocks.getTournamentGames.mockReturnValueOnce(new Promise(() => {}));
+  // Pending read: no count line in All mode.
+  mocks.getTournamentGames.mockReturnValue(new Promise(() => {}));
   await render(file("pending-all"));
   await click("Common.All");
   expect(container.textContent).not.toContain("Showing ");
 
-  // Failed fetch: keeps failure notification and omits "Showing 0 of 0".
-  const failure = new Error("tournament fetch failed");
-  mocks.getTournamentGames.mockRejectedValueOnce(failure);
+  // Failed read: shows the failure and omits "Showing 0 of 0".
+  mocks.getTournamentGames.mockRejectedValue(new Error("tournament fetch failed"));
   await render(file("failed-all"));
-  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith("Common.Error", failure));
+  await vi.waitFor(() => expect(failureShown()).toBe(true));
   expect(container.textContent).not.toContain("Showing ");
 
   // Successful empty fetch: count is genuinely 0 -> shows "Showing 0 of 0".
-  mocks.getTournamentGames.mockResolvedValueOnce({ data: [] });
+  mocks.getTournamentGames.mockResolvedValue({ data: [] });
   await render(file("empty-all"));
   await vi.waitFor(() => expect(container.textContent).toContain("Showing 0 of 0"));
 });
@@ -471,18 +559,15 @@ test("TournamentCard omits the All-mode count line when a refresh fails over loa
     fen: "",
     moves: "",
   }));
-  mocks.getTournamentGames.mockResolvedValueOnce({ data: loaded });
+  mocks.getTournamentGames.mockResolvedValue({ data: loaded });
   await render(file("stale-all"));
   await click("Common.All");
   await vi.waitFor(() => expect(container.textContent).toContain("Showing 3 of 3"));
 
-  // The failed revalidation keeps the stale games cached; the footer must not count them.
-  const failure = new Error("tournament refresh failed");
-  mocks.getTournamentGames.mockRejectedValueOnce(failure);
-  await act(async () => {
-    await refreshGames().catch(() => undefined);
-  });
-  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith("Common.Error", failure));
+  // The rows of before the write are gone with the failed read; the footer must not count them.
+  mocks.getTournamentGames.mockRejectedValueOnce(new Error("tournament refresh failed"));
+  await act(async () => recordDatabaseWrite([file("stale-all")]));
+  await vi.waitFor(() => expect(failureShown()).toBe(true));
   expect(container.textContent).not.toContain("Showing ");
 });
 
@@ -556,6 +641,8 @@ function games(count = 60): NormalizedGame[] {
   }).reverse();
 }
 
+const failureShown = () => container.textContent!.includes("Databases.LoadError.Title");
+
 async function click(label: string) {
   const button = Array.from(container.querySelectorAll("button")).find(
     (element) => element.textContent === label,
@@ -586,20 +673,140 @@ async function renderGames() {
   await vi.waitFor(() => expectPage(1, 25, ids(1, 25)));
 }
 
-test("the cross table gets every game of the tournament, not one page, and opens one", async () => {
+const crossTableGame = (id: number): CrossTableGame => ({
+  id,
+  white: `White ${id}`,
+  white_id: id,
+  white_elo: null,
+  black: `Black ${id}`,
+  black_id: id + 100,
+  black_elo: null,
+  date: null,
+  round: null,
+  result: "1-0",
+});
+
+test("the cross table reads every game of the tournament only while it is shown, and opens one", async () => {
   const crossTable = () =>
     container.querySelector<HTMLButtonElement>('[data-testid="cross-table"]')!;
   const shown = () => JSON.parse(crossTable().textContent!);
+  const database = file("pagination");
+  mocks.getCrossTableGames.mockResolvedValue(ids(1, 60).map(crossTableGame));
   mocks.pending = true;
-  await render(file("pagination"));
+  await render(database);
   expect(shown()).toEqual({ games: 0, fetching: true, resetKey: tournament.id });
   mocks.pending = false;
   await renderGames();
-  expect(shown()).toEqual({ games: 60, fetching: false, resetKey: tournament.id });
+  expect(mocks.getCrossTableGames).not.toHaveBeenCalled();
+
+  mocks.tournamentsTab = "leaderboard";
+  await render(database);
+  await vi.waitFor(() =>
+    expect(shown()).toEqual({ games: 60, fetching: false, resetKey: tournament.id }),
+  );
+  expect(mocks.getCrossTableGames).toHaveBeenCalledExactlyOnceWith(database, tournament.id, {
+    signal: expect.any(AbortSignal),
+  });
+  // The games list is hidden now: a write re-reads the cross table alone.
+  await act(async () => recordDatabaseWrite([database]));
+  await vi.waitFor(() => expect(mocks.getCrossTableGames).toHaveBeenCalledTimes(2));
+  expect(mocks.getTournamentGames).toHaveBeenCalledOnce();
+
+  const [stored] = games(60);
+  mocks.getDbGame.mockResolvedValue({ kind: "found", game: stored });
   await act(async () => crossTable().click());
   await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledOnce());
-  // The fixture's last game is game 1; the first would be 60.
-  expect(mocks.createTab.mock.calls[0][0].gameOrigin).toMatchObject({ gameId: 1 });
+  expect(mocks.getDbGame).toHaveBeenCalledExactlyOnceWith(database, 60, null);
+  expect(mocks.createTab.mock.calls[0][0].gameOrigin).toMatchObject({ gameId: 60 });
+});
+
+test("a cross-table game that is gone is reported and opens no tab", async () => {
+  mocks.tournamentsTab = "leaderboard";
+  mocks.getCrossTableGames.mockResolvedValue([crossTableGame(5)]);
+  mocks.getDbGame.mockResolvedValue({ kind: "missing" });
+  await render(file("cross-gone"));
+  const crossTable = container.querySelector<HTMLButtonElement>('[data-testid="cross-table"]')!;
+  await vi.waitFor(() => expect(crossTable.textContent).toContain('"games":1'));
+  await act(async () => crossTable.click());
+  await vi.waitFor(() =>
+    expect(mocks.notify).toHaveBeenCalledWith(
+      "Common.Error",
+      expect.objectContaining({ category: "not-found" }),
+    ),
+  );
+  expect(mocks.createTab).not.toHaveBeenCalled();
+});
+
+const crossTableShown = () =>
+  JSON.parse(container.querySelector('[data-testid="cross-table"]')!.textContent!);
+
+test("a hidden cross table reads nothing and aborts its read, whichever tab hides it", async () => {
+  mocks.tournamentsTab = "leaderboard";
+  mocks.databaseTab = "games";
+  const database = file("cross-hidden");
+  await render(database);
+  await act(async () => recordDatabaseWrite([database]));
+  expect(mocks.getCrossTableGames).not.toHaveBeenCalled();
+
+  // Its own sub-tab hides it as well.
+  mocks.databaseTab = "tournaments";
+  mocks.tournamentsTab = "games";
+  mocks.getTournamentGames.mockResolvedValue({ data: [] });
+  await render(database);
+  await act(async () => recordDatabaseWrite([database]));
+  expect(mocks.getCrossTableGames).not.toHaveBeenCalled();
+  mocks.tournamentsTab = "leaderboard";
+  mocks.getTournamentGames.mockClear();
+
+  const signals: AbortSignal[] = [];
+  mocks.getCrossTableGames.mockImplementation(
+    (_file: unknown, _id: unknown, { signal }: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        signals.push(signal);
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("Cancellation", "AbortError")),
+        );
+      }),
+  );
+  mocks.pending = true;
+  await render(database);
+  // Shown, but the database's content is not known yet.
+  expect(signals).toHaveLength(0);
+  mocks.pending = false;
+  await render(database);
+  await vi.waitFor(() => expect(signals).toHaveLength(1));
+  mocks.databaseTab = "games";
+  await render(database);
+  await vi.waitFor(() => expect(signals[0].aborted).toBe(true));
+  expect(crossTableShown().failure).toBeUndefined();
+  expect(mocks.getTournamentGames).not.toHaveBeenCalled();
+});
+
+test("the cross table keeps its games while a write's re-read runs and shows a failed one", async () => {
+  mocks.tournamentsTab = "leaderboard";
+  mocks.getCrossTableGames.mockResolvedValue(ids(1, 6).map(crossTableGame));
+  const database = file("cross-reread");
+  await render(database);
+  await vi.waitFor(() => expect(crossTableShown().games).toBe(6));
+
+  let fail!: (cause: Error) => void;
+  mocks.getCrossTableGames.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+  await act(async () => recordDatabaseWrite([database]));
+  await vi.waitFor(() => expect(mocks.getCrossTableGames).toHaveBeenCalledTimes(2));
+  expect(crossTableShown()).toMatchObject({ games: 6, fetching: true });
+  await act(async () => fail(new Error("cross table failed")));
+  expect(crossTableShown()).toMatchObject({ games: 0, failure: "Databases.LoadError.Title" });
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+test("another database's cross table never shows the last one's games", async () => {
+  mocks.tournamentsTab = "leaderboard";
+  mocks.getCrossTableGames.mockResolvedValue(ids(1, 6).map(crossTableGame));
+  await render(file("cross-first"));
+  await vi.waitFor(() => expect(crossTableShown().games).toBe(6));
+  mocks.getCrossTableGames.mockReturnValue(new Promise(() => {}));
+  await render(file("cross-other"));
+  expect(crossTableShown()).toMatchObject({ games: 0, fetching: true });
 });
 
 test("page size 10 displays games 11–20 on the second page", async () => {
@@ -637,78 +844,53 @@ test("sorting orders the games before selecting the displayed page", async () =>
   expectPage(2, 10, ids(41, 50).reverse());
 });
 
-test("All mode passes bounded height and windowed rows/rowFactory, scrolls to top on mode change, and caps at 10,000 with notice only when rows exceed the bound", async () => {
+test("All mode passes bounded height and windowed rows/rowFactory and scrolls to top on mode change", async () => {
   await renderGames();
   expect(mocks.gamesRowFactory).toBeUndefined();
   expect(mocks.gamesHeight).toBeUndefined();
   mocks.scrollTop = 500;
-  mocks.scrollTo.mockClear();
 
   await click("Common.All");
-  expect(mocks.scrollTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ top: 0 }));
+  await vi.waitFor(() => expect(container.textContent).toContain("Showing 60 of 60"));
   expect(mocks.scrollTop).toBe(0);
-  expect(container.querySelector('[data-testid="games"] tbody tr')?.textContent).toBe("White 1");
+  expect(gameRows()[0]?.textContent).toBe("White 1");
   expect(mocks.gamesHeight).toBe("100%");
   expect(mocks.gamesRowFactory).toBeTypeOf("function");
-  expect(container.querySelectorAll('[data-testid="games"] tbody tr')).toHaveLength(
-    INITIAL_WINDOW_ROWS,
-  );
-  expect(container.textContent).toContain("Showing 60 of 60");
+  expect(gameRows()).toHaveLength(INITIAL_WINDOW_ROWS);
   expect(container.textContent).not.toContain("Databases.List.BoundReached");
 
   mocks.scrollTop = 500;
-  mocks.scrollTo.mockClear();
   await click("25");
-  expect(mocks.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0 });
   expect(mocks.scrollTop).toBe(0);
   expect(mocks.gamesHeight).toBeUndefined();
   expect(mocks.gamesRowFactory).toBeUndefined();
   expectPage(1, 25, ids(1, 25));
+});
 
-  const manyGames = (count: number): NormalizedGame[] =>
-    Array.from({ length: count }, (_, index) => ({
-      id: index + 1,
-      white: "Alice",
-      white_id: 1,
-      black: "Bob",
-      black_id: 2,
-      date: "2026-01-01",
-      ply_count: index + 1,
-      result: "1-0",
-      event: "Candidates",
-      event_id: tournament.id,
-      site: "Test",
-      site_id: 1,
-      fen: "",
-      moves: "",
-    }));
-
-  // Exact bound (10,000 rows): windowed DOM, footer reports 10,000, no bound notice.
-  mocks.getTournamentGames.mockResolvedValue({ data: manyGames(10_000) });
-  await act(async () => {
-    await refreshGames();
-  });
+test("All mode loads further games at the end of the list and keeps them through a write", async () => {
+  const database = file("all-chunks");
+  mocks.getTournamentGames.mockResolvedValue({ data: games(250) });
+  await render(database);
   await click("Common.All");
-  expect(container.querySelectorAll('[data-testid="games"] tbody tr')).toHaveLength(
-    INITIAL_WINDOW_ROWS,
-  );
-  expect(container.textContent).toContain(
-    `Showing ${formatNumber(10_000)} of ${formatNumber(10_000)}`,
-  );
-  expect(container.textContent).not.toContain("Databases.List.BoundReached");
+  await vi.waitFor(() => expect(container.textContent).toContain("Showing 100 of 250"));
+  await click("Scroll to bottom");
+  await vi.waitFor(() => expect(container.textContent).toContain("Showing 200 of 250"));
+  mocks.scrollTop = 5_000;
 
-  // Exceeding bound (10,001 rows): capped at 10,000 and shows bound notice.
-  mocks.getTournamentGames.mockResolvedValue({ data: manyGames(10_001) });
-  await act(async () => {
-    await refreshGames();
-  });
-  expect(container.querySelectorAll('[data-testid="games"] tbody tr')).toHaveLength(
-    INITIAL_WINDOW_ROWS,
+  // The rows stay until as many are loaded again, so the list never shrinks under the reader.
+  const shown = new Set<string | undefined>();
+  const observer = new MutationObserver(() =>
+    shown.add(/Showing \d+ of \d+/.exec(container.textContent!)?.[0]),
   );
-  expect(container.textContent).toContain(
-    `Showing ${formatNumber(10_000)} of ${formatNumber(10_001)}`,
-  );
-  expect(container.textContent).toContain("Databases.List.BoundReached");
+  observer.observe(container, { childList: true, characterData: true, subtree: true });
+  mocks.getTournamentGames.mockClear();
+  mocks.getTournamentGames.mockResolvedValue({ data: games(249) });
+  await act(async () => recordDatabaseWrite([database]));
+  await vi.waitFor(() => expect(container.textContent).toContain("Showing 200 of 249"));
+  observer.disconnect();
+  expect([...shown]).toEqual(["Showing 200 of 249"]);
+  expect(mocks.getTournamentGames).toHaveBeenCalledTimes(2);
+  expect(mocks.scrollTop).toBe(5_000);
 });
 
 test("changing sort in TournamentCard resets the game list scroll viewport to the top", async () => {
@@ -718,50 +900,26 @@ test("changing sort in TournamentCard resets the game list scroll viewport to th
   mocks.scrollTo.mockClear();
 
   await click("Sort plies descending");
-  expect(mocks.scrollTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ top: 0 }));
   expect(mocks.scrollTop).toBe(0);
   expect(container.querySelector('[data-testid="games"] tbody tr')?.textContent).toBe("White 60");
 });
 
 test.each([
-  { button: "Sort date ascending", expected: [5, 3, 1, 4, 2] },
-  { button: "Sort plies descending", expected: [4, 1, 5, 3, 2] },
-  { button: "Sort round ascending", expected: [4, 5, 3, 2, 1] },
-  { button: "Sort round descending", expected: [5, 4, 3, 2, 1] },
+  { button: "Sort plies descending", sort: "plyCount", direction: "desc" },
+  { button: "Sort round ascending", sort: "round", direction: "asc" },
+  { button: "Sort round descending", sort: "round", direction: "desc" },
 ])(
-  "$button preserves payload order for tied games and keeps missing values last",
-  async ({ button, expected }) => {
-    const dates = ["2026.01.02", "2026.01.03", "2026.01.02", "", "2026.01.02"];
-    const plies = [40, 60, 40, null, 60];
-    const rounds = ["2", "1", "?", "", null];
-    const payload = games(5).map((game, index) => ({
-      ...game,
-      date: dates[index],
-      ply_count: plies[index],
-      round: rounds[index],
-    }));
-    mocks.getTournamentGames.mockResolvedValue({ data: payload });
-    await render(file("tied-games"));
-    await vi.waitFor(() =>
-      expect(container.querySelectorAll('[data-testid="games"] tbody tr')).toHaveLength(5),
-    );
-    if (button === "Sort date ascending") expectPage(1, 25, expected, 5);
+  "$button asks the native list for that order with blanks last",
+  async ({ button, sort, direction }) => {
+    await renderGames();
     await click(button);
-    expectPage(1, 25, expected, 5);
+    await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledTimes(2));
+    expect(mocks.getTournamentGames.mock.lastCall?.[1]).toMatchObject({
+      blanksLast: true,
+      options: { sort, direction, page: 1 },
+    });
   },
 );
-
-test("sorting frozen tournament games preserves the cached array order", async () => {
-  const frozenGames = Object.freeze(games(60));
-  const originalIds = frozenGames.map((game) => game.id);
-  mocks.getTournamentGames.mockResolvedValue({ data: frozenGames });
-  await render(file("frozen-games"));
-  await vi.waitFor(() => expectPage(1, 25, ids(1, 25)));
-  expect(container.querySelector('[data-testid="games"]')).not.toBeNull();
-  await click("Sort plies descending");
-  expectPage(1, 25, ids(36, 60).reverse());
-  expect(frozenGames.map((game) => game.id)).toEqual(originalIds);
-});
 
 test.each([
   { count: 40, page: 2, displayed: ids(26, 40) },
@@ -774,9 +932,7 @@ test.each([
     await click("Next page");
     expectPage(3, 25, ids(51, 60));
     mocks.getTournamentGames.mockResolvedValue({ data: games(count) });
-    await act(async () => {
-      await refreshGames();
-    });
+    await act(async () => recordDatabaseWrite([file("pagination")]));
     await vi.waitFor(() => expectPage(page, 25, displayed, count));
   },
 );
@@ -1069,10 +1225,11 @@ test("a write's re-read keeps the page and its rows on screen until the new game
   await click("Next page");
   expectPage(2, 25, ids(26, 50));
   let answer!: (value: { data: NormalizedGame[] }) => void;
+  mocks.getTournamentGames.mockClear();
   mocks.getTournamentGames.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
   // An edit of game data records a write to the database.
   await act(async () => recordDatabaseWrite([file("pagination")]));
-  await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledOnce());
   expectPage(2, 25, ids(26, 50));
   await act(async () => answer({ data: games() }));
   expectPage(2, 25, ids(26, 50));
@@ -1104,13 +1261,48 @@ test("a failed re-read after a delete drops the pending reselect", async () => {
   deleteFromNative(games());
   await render(file("pagination"));
   await vi.waitFor(() => expectPage(1, 25, ids(1, 25)));
-  const failure = new Error("re-read failed");
-  mocks.getTournamentGames.mockRejectedValueOnce(failure);
+  mocks.getTournamentGames.mockRejectedValueOnce(new Error("re-read failed"));
   await deleteRow(10);
-  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith("Common.Error", failure));
+  await vi.waitFor(() => expect(failureShown()).toBe(true));
   // A later successful read does not select the game above the deleted one after all.
   await act(async () => recordDatabaseWrite([file("pagination")]));
   await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledTimes(3));
   await vi.waitFor(() => expectPage(1, 25, [...ids(1, 9), ...ids(11, 26)], 59));
   expect(selectedRowText()).toBeUndefined();
+});
+
+test("in All mode a delete keeps the loaded games and selects the game above", async () => {
+  deleteFromNative(games(250));
+  await render(file("all-delete"));
+  await click("Common.All");
+  await click("Scroll to bottom");
+  await vi.waitFor(() => expect(container.textContent).toContain("Showing 200 of 250"));
+  await deleteRow(INITIAL_WINDOW_ROWS);
+  await vi.waitFor(() => expect(container.textContent).toContain("Showing 200 of 249"));
+  expect(selectedRowText()).toContain(`White ${INITIAL_WINDOW_ROWS - 1}`);
+});
+
+test("in All mode a cancelled chunk of a write's re-read is not asked for again in a loop", async () => {
+  const database = file("all-cancelled");
+  mocks.getTournamentGames.mockResolvedValue({ data: games(250) });
+  await render(database);
+  await click("Common.All");
+  await click("Scroll to bottom");
+  await vi.waitFor(() => expect(container.textContent).toContain("Showing 200 of 250"));
+
+  let chunks = 0;
+  mocks.getTournamentGames.mockImplementation(async (_file: unknown, query: GameListQuery) => {
+    if (query.options!.page === 1) return { data: games(250) };
+    chunks += 1;
+    // Bounded, so that a loop fails the assertion instead of hanging the run.
+    if (chunks < 20) throw new DOMException("Cancellation", "AbortError");
+    return { data: games(250) };
+  });
+  await act(async () => recordDatabaseWrite([database]));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(chunks).toBe(1);
+  // The rows stay, and reaching the end of the list asks again.
+  expect(container.textContent).toContain("Showing 200 of 250");
+  await click("Scroll to bottom");
+  expect(chunks).toBe(2);
 });

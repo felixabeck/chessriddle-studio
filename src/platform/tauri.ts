@@ -302,6 +302,7 @@ type NativeReadCommandName =
     | "getAdjacentGame"
     | "getPlayers"
     | "getTournaments"
+    | "getTournamentCrossTableGames"
     | "getPlayerTournaments"
     | "getPlayerEloGames"
     | "listWorkspaceDatabases"
@@ -372,6 +373,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     getAdjacentGame: 2,
     getPlayers: 2,
     getTournaments: 2,
+    getTournamentCrossTableGames: 2,
     getPlayerTournaments: 2,
     getPlayerEloGames: 4,
     listWorkspaceDatabases: 1,

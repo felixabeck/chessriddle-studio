@@ -9,7 +9,17 @@ import type { ListDisplayMode } from "@/state/store/database";
 export const ALL_RECORDS_CHUNK_SIZE = 100;
 export const ALL_RECORDS_MAX_ROWS = 10_000;
 
-export type DatabaseListKind = "games" | "players" | "tournaments";
+/**
+ * `refreshDatabaseGameQueries` re-reads the first three after a write; "tournament-games" re-reads
+ * itself through its `revision`.
+ */
+export type DatabaseListKind = "games" | "players" | "tournaments" | "tournament-games";
+
+const NO_REVALIDATION = {
+    revalidateIfStale: false,
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+} as const;
 
 type QueryWithOptions = { options?: QueryOptions<unknown> | null };
 
@@ -61,7 +71,10 @@ export type DatabaseListQueryResult<R> = {
     records: R[];
     /** The display mode that `records` belong to (follows the debounced snapshot when debounced). */
     recordsMode: ListDisplayMode;
-    /** Serialized identity of the active query/file/mode/generation; changes on sort/filter/mode resets. */
+    /**
+     * Serialized identity of the current read: query, file, mode, generation and revision. Changes
+     * on sort/filter/mode resets and with a new revision, and names no read while disabled.
+     */
     identity: string;
     count: number | null | undefined;
     isLoading: boolean;
@@ -85,15 +98,18 @@ export type DatabaseListQueryResult<R> = {
 };
 
 /**
- * Shared owner for Library database list queries (games, players, tournaments) in both paged
- * and continuous "All" modes.
+ * Shared owner for Library database list queries (games, players, tournaments, one
+ * tournament's games) in both paged and continuous "All" modes.
  *
- * - Keeps the first page / first chunk as an SWR entry matching `refreshDatabaseGameQueries`'s
- *   key shape (`[kind, file, ...]`), with `shouldRetryOnError: false`.
+ * - Keeps the first page / first chunk as an SWR entry keyed `[kind, file, ...]`, the shape by
+ *   which `refreshDatabaseGameQueries` finds its lists, with `shouldRetryOnError: false`.
  * - Runs both first-chunk and later-chunk requests through `useNativeRequestOwner` so unmount,
  *   identity changes, and first-chunk revalidations abort in-flight work.
  * - Uses a monotonic load epoch so a later chunk (result or rejection) from an older epoch is
  *   dropped even if the underlying request ignores abort.
+ * - With `enabled` false nothing is read and a read in flight is aborted.
+ * - A `revision` names the database content the list shows: a new one reads the list again without
+ *   moving its scroll position, and an unchanged one is never read twice.
  */
 export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWithOptions>({
     kind,
@@ -101,6 +117,8 @@ export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWi
     query,
     mode,
     generation,
+    revision,
+    enabled = true,
     debounceMs = 0,
     fetchPage,
 }: {
@@ -109,6 +127,8 @@ export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWi
     query: Q;
     mode: ListDisplayMode;
     generation?: string;
+    revision?: string;
+    enabled?: boolean;
     debounceMs?: number;
     fetchPage: (
         file: DatabaseHandle,
@@ -126,7 +146,7 @@ export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWi
         [active],
     );
 
-    const requestKey = useMemo(() => {
+    const viewKey = useMemo(() => {
         if (active.mode === "all") {
             return generation
                 ? ([kind, file, effectiveFirstQuery, "all", generation] as const)
@@ -137,9 +157,16 @@ export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWi
             : ([kind, file, effectiveFirstQuery] as const);
     }, [kind, file, effectiveFirstQuery, active.mode, generation]);
 
+    const requestKey = useMemo(() => {
+        if (!enabled) return null;
+        return revision === undefined ? viewKey : ([...viewKey, revision] as const);
+    }, [enabled, revision, viewKey]);
+
     const identity = useMemo(() => unstable_serialize(requestKey), [requestKey]);
+    const viewIdentity = useMemo(() => unstable_serialize(viewKey), [viewKey]);
     const laterOwnerKey = useMemo(
-        () => (active.mode === "all" ? ([requestKey, "chunks"] as const) : null),
+        () =>
+            requestKey !== null && active.mode === "all" ? ([requestKey, "chunks"] as const) : null,
         [active.mode, requestKey],
     );
 
@@ -199,25 +226,28 @@ export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWi
                 fetchPage(file, effectiveFirstQuery, { signal }),
             );
         },
-        { shouldRetryOnError: false },
+        { shouldRetryOnError: false, ...(revision === undefined ? {} : NO_REVALIDATION) },
     );
 
     const prevIdentityRef = useRef(identity);
+    const prevViewIdentityRef = useRef(viewIdentity);
     const prevDataRef = useRef(data);
 
     useEffect(() => {
         const identityChanged = prevIdentityRef.current !== identity;
+        const viewChanged = prevViewIdentityRef.current !== viewIdentity;
         const dataChanged = prevDataRef.current !== data;
         if (!identityChanged && !dataChanged) return;
         prevIdentityRef.current = identity;
+        prevViewIdentityRef.current = viewIdentity;
         prevDataRef.current = data;
         identityRef.current = identity;
         const nextEpoch = beginNewEpoch();
         clearExtraState(identity, data, nextEpoch);
-        if (identityChanged && active.mode !== "all") {
+        if (viewChanged && active.mode !== "all") {
             scrollViewportRef.current?.scrollTo?.({ top: 0 });
         }
-    }, [identity, data, active.mode, beginNewEpoch, clearExtraState]);
+    }, [identity, viewIdentity, data, active.mode, beginNewEpoch, clearExtraState]);
 
     useEffect(
         () => () => {

@@ -14,6 +14,7 @@ import type {
     DatabaseHandle,
     DatabaseRootHandle,
     DatabaseUnreadKind,
+    DbGameLookup,
     GameListQuery,
     NormalizedGame,
     Player,
@@ -29,7 +30,12 @@ import { capabilityKey } from "@/utils/pathCapabilities";
 import { collectSequential } from "@/utils/collectSequential";
 import { dateOrderKey } from "@/utils/pgnDate";
 import { loadSignedCatalog } from "@/utils/signedCatalog";
-import { logFailureSafely, normalizeError, safeFailureContext } from "@/platform/errors";
+import {
+    type AppError,
+    logFailureSafely,
+    normalizeError,
+    safeFailureContext,
+} from "@/platform/errors";
 import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import { fileWorkspaceAtom } from "@/state/atoms";
@@ -896,19 +902,15 @@ export function getEffectiveLocalPlayer(
         : null;
 }
 
-export async function getTournamentGames(file: DatabaseHandle, id: number, signal?: AbortSignal) {
-    return await query_games(
-        file,
-        {
-            options: {
-                direction: "asc",
-                sort: "id",
-                skipCount: true,
-            },
-            tournamentId: id,
-        },
-        { signal },
-    );
+/** The game a lookup by game number found; a missing one is a failure with its own message. */
+export function foundDatabaseGame(lookup: DbGameLookup): NormalizedGame {
+    if (lookup.kind === "missing") {
+        throw {
+            category: "not-found",
+            message: i18n.t("Databases.Game.NoLongerExists"),
+        } satisfies AppError;
+    }
+    return lookup.game;
 }
 
 /**

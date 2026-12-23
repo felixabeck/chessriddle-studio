@@ -218,6 +218,7 @@ for (const { name, games, columns, snapshot } of [
             commands: {
                 ...commands,
                 get_games: { result: { data: games, count: games.length } },
+                get_tournament_cross_table_games: { result: games },
                 get_db_game: { databaseGames: games },
             },
         });

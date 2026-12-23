@@ -75,14 +75,15 @@ export function useDatabaseGameOpener() {
 
 /** A surface's single-flight open handle for its rows and buttons, reporting failures as toasts. */
 export function useOpenDatabaseGame<T>(
-    target: (value: T) => DatabaseGameTarget,
+    target: (value: T) => DatabaseGameTarget | Promise<DatabaseGameTarget>,
     options: Pick<OpenOptions, "fromPreview" | "onOpened"> = {},
 ) {
     const { t } = useTranslation();
     const open = useDatabaseGameOpener();
     const onError = (error: unknown) => notifyUnlessCancelled(t("Common.Error"), error);
     return useGameOpen(
-        (value: T) => runTabCreation({ create: () => open(target(value), options), onError }),
+        (value: T) =>
+            runTabCreation({ create: async () => open(await target(value), options), onError }),
         onError,
     );
 }

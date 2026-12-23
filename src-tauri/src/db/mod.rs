@@ -23,6 +23,7 @@ mod player_tournaments;
 mod queries;
 mod renumber;
 pub(crate) mod same_game;
+mod tournament_cross_table;
 pub use self::deletion::*;
 pub use self::export::*;
 pub use self::game_selection::*;
@@ -33,6 +34,10 @@ pub use self::player_statistics::*;
 pub use self::player_tournaments::*;
 pub use self::queries::*;
 pub use self::renumber::*;
+pub use self::tournament_cross_table::*;
+/// How many rows a loop over database rows passes between two cancellation checks.
+const CANCELLATION_CHECK_INTERVAL: usize = 1024;
+
 mod content_validation;
 pub(crate) use content_validation::rebind_stamp_at;
 #[cfg(test)]
@@ -1707,6 +1712,8 @@ mod event_summary_tests;
 mod player_elo_fill_tests;
 #[cfg(test)]
 mod player_tournaments_tests;
+#[cfg(test)]
+mod tournament_cross_table_tests;
 
 #[cfg(test)]
 mod coach_game_details_tests;
@@ -4557,6 +4564,7 @@ mod tests {
             include_str!("queries.rs"),
             include_str!("player_statistics.rs"),
             include_str!("player_tournaments.rs"),
+            include_str!("tournament_cross_table.rs"),
             include_str!("player_elo_fill.rs"),
             include_str!("deletion.rs"),
             include_str!("export.rs"),
@@ -6595,6 +6603,24 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn commands_resolve_with_their_own_operation_read_permits_get_tournament_cross_table_games() {
+        let (_dir, app, handle, _database) =
+            schema_database_case("games", vec![PathOperation::DatabaseRead]);
+        let state = app.state::<AppState>();
+        assert!(recorded_result(PathOperation::DatabaseRead, || {
+            get_tournament_cross_table_games_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle,
+                1,
+                &CancellationToken::new(),
+            )
+        })
+        .is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn commands_resolve_with_their_own_operation_read_permits_get_player_tournaments() {
         let (_dir, app, handle, _database) =
             schema_database_case("games", vec![PathOperation::DatabaseRead]);
@@ -7032,6 +7058,25 @@ mod tests {
                         name: None,
                         id: None,
                     },
+                    &CancellationToken::new(),
+                )
+                .map(|_| ())
+            },
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn commands_resolve_with_their_own_operation_create_refuses_get_tournament_cross_table_games() {
+        assert_refused_operation(
+            PathOperation::DatabaseCreate,
+            PathOperation::DatabaseRead,
+            |_, app, handle| {
+                get_tournament_cross_table_games_blocking(
+                    &app.state::<AppState>().pgn_path_authority,
+                    &app.state::<AppState>().database_repository,
+                    handle,
+                    1,
                     &CancellationToken::new(),
                 )
                 .map(|_| ())
@@ -13808,6 +13853,23 @@ mod tests {
                     name: None,
                     id: None,
                 },
+                token,
+            )
+        });
+    }
+
+    #[test]
+    fn get_tournament_cross_table_games_production_core_cancels_during_real_sql_without_publication(
+    ) {
+        let (_dir, app, handle, database) = blocking_database_case();
+        insert_named_game(&app, &database, "White", "Black", "Event", "Site");
+        let state = app.state::<AppState>();
+        assert_cancelled_during_real_sql(|token| {
+            get_tournament_cross_table_games_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle,
+                1,
                 token,
             )
         });

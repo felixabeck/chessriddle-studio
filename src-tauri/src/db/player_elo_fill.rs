@@ -21,9 +21,6 @@ pub const MAX_ELO_FILLS: usize = 5_000;
 /// Lichess gives every game its own `Site` URL, so one page can name thousands of sites.
 pub(super) const NAME_LOOKUP_CHUNK: usize = 1_000;
 
-/// How many game rows (read) or fills (written) pass between two cancellation checks.
-const CANCELLATION_CHECK_INTERVAL: usize = 1024;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum EloSide {

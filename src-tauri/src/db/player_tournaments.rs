@@ -14,9 +14,6 @@ use std::collections::BTreeSet;
 /// renderer passes every match and never truncates.
 pub const MAX_PLAYER_TOURNAMENT_IDS: usize = 256;
 
-/// How many joined game rows pass between two cancellation checks inside the row loop.
-const CANCELLATION_CHECK_INTERVAL: usize = 1024;
-
 #[derive(Debug, Clone, Serialize, Type, PartialEq)]
 pub struct PlayerTournament {
     pub id: i32,
