@@ -37862,7 +37862,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### An own engine whose program file was replaced has to be added again and loses its settings
 
-* **ID:** f-20261223-22 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261223-22 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/engines/EngineSettings.tsx:485-547`; `src/state/engineCompletions.ts:104-160`; `src/utils/engines.ts:489-505`; `src-tauri/src/infra/path_authority/engine_attachments.rs:90-123`
@@ -37877,6 +37877,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Recommend:** A. The strongest case against it: one more button on a page with many options, for something that happens a few times a year and only to users with their own engines.
   * **Product impact:** decides whether users with their own engine keep its settings after an update of its program or start over.
   * **Session:** 236a23df-fd04-4bf4-8893-aaf9f09b25d7
+* **Decision made:** Yes, inside the existing dialog instead of as a new button: "Upgrade from catalog" on the settings page of a local engine becomes "Change engine program" and offers the catalog builds and "Choose a file from this computer". The entry keeps everything the new program supports, its name changes only if the user never edited it, the clear error message links to the dialog, and Studio always asks for the file. — Felix: Felix, 2026-12-23, in chat: "Do everything as you recommend.", after asking for a second look at the question. Reason in the recommendation accepted: a newer version of an own engine, or a replaced program file, no longer means setting the engine up again, and the page gets no extra button. The strongest argument against it, that few people need it, was stated.
 
 ---
 
