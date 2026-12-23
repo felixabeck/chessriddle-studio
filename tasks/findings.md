@@ -36320,6 +36320,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Rejected:** passing a revision or stamps. The callers hold none, and reading them first would not pin more than the lock does.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"88560ebd6b506dbe1377b6285bc131dde6b37b2506da8b8159d5151902374f73","header_sha256":"81c255c86d303fae3fde5fac47567a70991561f2e168649ec5f52c73cc03a0db","header_status":"handled","input_sha256":"570979cef43a0ecfe2dee7bb36073d6c97d73467a8be63e39e82c76e76ced370","kind":"mutation-receipt","operation":"e9d6e12becdf49d921f9d3ff3c2aa43a1556792c59f3c6593060c0fc3c15b6d3","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-23"],"target":"f-20261222-23","v":1} -->
 
+* **Commit after the rebase:** e551dbbaa; the hash in the closing note is the one before it.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"40d6449f207647a79ef79c2be4f807229f0735a7fa20ce4f7c1f5e607e992181","input_sha256":"7c690aba46963a5d824be974f09a0dc1b927f6907066e075dac8239864cb37f4","kind":"mutation-receipt","operation":"ec43d4853e3db79d0d1a25032f5ed6ca8a2f265f7bf3845537225b88c22f685d","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-23"],"target":"f-20261222-23","v":1} -->
+
 ---
 
 ## 2026-12-22 — filed through the inbox spool
