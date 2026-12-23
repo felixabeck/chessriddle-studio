@@ -38116,3 +38116,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** when today's test is true, also require a legal move that ends at least 200 above the played one. That can only remove marks. Give this step its own node budget; when it runs out, no mark, as today. Do not raise `REVIEW_RULES_VERSION` for this alone: it sends every stored game through the engine again, which d-20261130-65 avoided. Stored marks can be corrected without the engine: compute the flag again from the moves, drop a false "!?", and turn a false "!!" into "!" or nothing from the stored evaluations. Marks saved in PGN files stay until a new report with "All moves".
 * **Proof:** the position above and `r2q1rk1/ppp2Bpp/2n5/4N3/3P1Pb1/1Q6/PP1N2PP/R4nK1 b - - 0 15` (Kh8) give no sacrifice (both do today). A `judgeReport` case where the only good move out of check gets no "!!". Controls: `bishop_takes_h7_check_is_a_sacrifice`, `an_exchange_sacrifice_is_a_sacrifice` and `report_aligns_sacrifice_flags_with_their_positions` stay green.
 * **Decision to supersede:** the "measured against" part of d-20261122-07, an agent's decision that does not consider unavoidable loss. The thresholds (d-20261122-10) stay.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The Coach's search in attached files misses words typed without accents
+
+* **ID:** f-20261223-08 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** b2505a25-0c94-4ff4-8745-c0791621c174
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6) while fixing f-20261223-07, read in the source, 2026-12-23. Not reproduced in the running app.
+* **Spotted outside diff:** yes
+* **Where:** `src-tauri/src/coach/material_file.rs` (`fold_case`, `match_snippet`, `MaterialFileStore::search`), `src-tauri/src/coach/personal_materials.rs` (`run_search`)
+* **Defect:** `search_materials` folds only the case of the query and of the parts, so accents, apostrophes and hyphens must be written exactly as in the file.
+* **Failure scenario:** a player attaches a PDF about the Grünfeld or the King's Indian; the Coach passes `grunfeld`, `Kings Indian` or `King's` with the other apostrophe sign to `search_materials` and is told that no part holds the text.
+* **Open question:** how a match in folded text gives back its place in the original, since `match_snippet` maps every byte of the folded text to the original character and folding drops characters and joins spaces; and what folding costs over a store of up to 507 MiB of text, whose scan with case folding took 1.30 s (`docs/coach.md`).
+* **Proof:** `match_snippet` tests for `grunfeld`, `kings indian` and both apostrophe signs that check the snippet's original spelling, the final-sigma cases stay green, and a measured full scan.
+* **Related:** f-20261223-07 (same defect in the notebook search), f-20261223-05 (the game searches).
