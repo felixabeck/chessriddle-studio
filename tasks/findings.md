@@ -37420,3 +37420,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `record_write` already receives the file's handle in `LibrarySyncHandle::File`; add the written files to the event as for databases, and call `recordFileWrite` for each after `reconcileWorkspaceListing`, because the number of games can change.
 * **Proof:** Rust: a file download's change event names that file. `useLibrarySyncWrites.test.tsx`: the event raises the revision of that file only, after the listing refresh. `pnpm bindings:check`.
 * **Related:** f-20261222-21 introduced the signal; f-20261222-62 is the same gap for the lists of a database.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261223-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 7509114d-0582-472d-a63b-816e9261adf7
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `rust-macos-test`.
+* **Defect:** failed jobs: `rust-macos-test` (first red run 51253341615 on `ecf4af3b84bbbc1c0e1811f9a93f30e42342af40`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/51253341615
+* **Proof:** `gh run view 51253341615 --log-failed`
+* **CI run:** 51253341615
+* **Repair owner:** 58529fbf-f516-415d-8ff9-133cc7c392b9 on tuxedo-atlas, 2026-12-23T06:09:58Z
