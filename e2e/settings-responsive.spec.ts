@@ -45,7 +45,11 @@ test("settings-responsive: preserves keyboard focus at narrow 200% font scale", 
     await expect(page.getByRole("menuitem", { name: "New Tab", exact: true })).toBeFocused();
     await page.keyboard.press("End");
     await expect(page.getByRole("menuitem", { name: "Exit", exact: true })).toBeFocused();
-    await page.keyboard.press("Home");
+    // Exit, then up past the divider: Help, whose list the right arrow opens.
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("menuitem", { name: "Help", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("menuitem", { name: "Guide", exact: true })).toBeFocused();
     const aboutItem = page.getByRole("menuitem", { name: "About", exact: true });
     for (let i = 0; i < 20; i++) {
         if (await aboutItem.evaluate((item) => item === document.activeElement)) break;

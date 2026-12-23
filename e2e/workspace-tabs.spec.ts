@@ -20,6 +20,7 @@ import {
     seedBoardLayouts,
     waitForFontsSettled,
 } from "./fixtures";
+import { scoresheetPhotoCommands } from "./scoresheetPhotoImport";
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 import { getBoardState } from "../src/utils/treeReducer";
 import { createEmptyCard } from "ts-fsrs";
@@ -2302,4 +2303,70 @@ test.describe("Hindi labels", () => {
             "pixels of the title cut off",
         ).toBeLessThanOrEqual(3);
     });
+});
+
+test("application menu: one line per entry, View and Help open beside it", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    // With AI available the menu is at its fullest: Game from Photo shows.
+    await mockScenario({ commands: scoresheetPhotoCommands() });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Application menu", exact: true }).click();
+    const root = page.getByRole("menu", { name: "Application menu", exact: true });
+    await expect(root.getByRole("menuitem", { name: /^Game from Photo/ })).toBeVisible();
+    await expect(root.getByRole("menuitem", { name: "Coach", exact: true })).toHaveCount(0);
+    const heights = await root
+        .getByRole("menuitem")
+        .evaluateAll((items) =>
+            items.map((item) => Math.round(item.getBoundingClientRect().height)),
+        );
+    expect(new Set(heights).size, `entry heights ${heights.join(", ")}`).toBe(1);
+
+    for (const name of ["View", "Help"]) {
+        const entry = root.getByRole("menuitem", { name, exact: true });
+        await entry.hover();
+        const list = page.getByRole("menu", { name, exact: true });
+        await expect(list).toBeVisible();
+        // Only one list stays open, and it lies outside the menu, not clipped by its scroll box.
+        await expect(page.getByRole("menu")).toHaveCount(2);
+        const rootBox = (await root.boundingBox())!;
+        const listBox = (await list.boundingBox())!;
+        expect(listBox.x).toBeGreaterThanOrEqual(rootBox.x + rootBox.width - 8);
+        const last = list.getByRole("menuitem").last();
+        expect(
+            await last.evaluate((item) => {
+                const box = item.getBoundingClientRect();
+                return item.contains(
+                    document.elementFromPoint(box.right - 4, box.top + box.height / 2),
+                );
+            }),
+            `${name} is reachable to its right edge`,
+        ).toBe(true);
+    }
+    await expect(page).toHaveScreenshot("application-menu-help.png");
+    await assertNoHorizontalOverflow();
+});
+
+test("application menu: a language with long labels widens the menu instead of wrapping", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.addInitScript(() => localStorage.setItem("i18nextLng", "pt-PT"));
+    await mockScenario({ commands: scoresheetPhotoCommands() });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Menu da aplicação", exact: true }).click();
+    const root = page.getByRole("menu", { name: "Menu da aplicação", exact: true });
+    await expect(root.getByRole("menuitem", { name: /^Partida a partir de foto/ })).toBeVisible();
+    const heights = await root
+        .getByRole("menuitem")
+        .evaluateAll((items) =>
+            items.map((item) => Math.round(item.getBoundingClientRect().height)),
+        );
+    expect(new Set(heights).size, `entry heights ${heights.join(", ")}`).toBe(1);
+    // Wider than the 16rem minimum, which this label does not fit.
+    expect((await root.boundingBox())!.width).toBeGreaterThan(256);
 });

@@ -44,6 +44,7 @@ test("focus mode: the shortcut hides the header, the board takes its height, the
     await page.mouse.move(700, 2);
     await expect(header).toBeInViewport();
     await menuButton.click();
+    await page.getByRole("menuitem", { name: "View", exact: true }).hover();
     const showHeader = page.getByRole("menuitem", { name: "Show the header" });
     // The open menu keeps the header shown while the pointer is on the menu below it.
     await showHeader.hover();

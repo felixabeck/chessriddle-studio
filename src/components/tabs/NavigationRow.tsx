@@ -10,10 +10,13 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { getCurrentWebviewWindow } from "@/platform/native";
 import {
+  AppWindow,
   BookmarkPlus,
   Camera,
   Castle,
   ChevronDown,
+  ChevronRight,
+  CircleQuestionMark,
   Database,
   FolderOpen,
   LayoutGrid,
@@ -51,7 +54,12 @@ import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { IconAction } from "@/components/common/IconAction";
 import PointerContextMenu from "@/components/common/PointerContextMenu";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
-import { bindWindowControls, watchMaximized, type MenuAction } from "@/routes/-appMenu";
+import {
+  bindWindowControls,
+  watchMaximized,
+  type InAppMenuEntry,
+  type MenuSubmenu,
+} from "@/routes/-appMenu";
 import { backgroundReviewStateAtom } from "@/state/atoms/backgroundReviewState";
 import type { PageTab } from "@/state/pageTabs";
 import { databaseTabsAtom, type DatabaseTabRecord } from "@/state/pageTabs";
@@ -148,7 +156,6 @@ const IN_APP_MENU_ICONS: Record<string, typeof SettingsIcon> = {
   save: Save,
   save_to: Database,
   print: Printer,
-  coach: AiChatIcon,
   accounts: PersonIcon,
   engines: EngineIcon,
   settings: SettingsIcon,
@@ -157,6 +164,8 @@ const IN_APP_MENU_ICONS: Record<string, typeof SettingsIcon> = {
   save_layout_as: BookmarkPlus,
   manage_layouts: LayoutGrid,
   show_tabs: PanelTop,
+  view: AppWindow,
+  help: CircleQuestionMark,
   guide: GuideIcon,
   assistant: AiChatIcon,
   send_feedback: FeedbackIcon,
@@ -252,20 +261,67 @@ function DatabaseTabs({
   });
 }
 
-function MenuItems({ options }: { options: MenuAction[] }) {
+function menuEntryIcon(id: string | undefined) {
+  const Icon = id ? IN_APP_MENU_ICONS[id] : undefined;
+  return Icon ? (
+    <Icon size="0.875rem" color="var(--mantine-color-dimmed)" aria-hidden />
+  ) : undefined;
+}
+
+function Submenu({ entry, compact }: { entry: MenuSubmenu; compact: boolean }) {
+  return (
+    <Menu.Sub
+      // Fixed, so the scrolling menu around it does not cut it off.
+      floatingStrategy="fixed"
+      closeDelay={100}
+      offset={2}
+      shadow="md"
+      // A narrow window has no room beside the menu; below its entry the list never opens
+      // under the pointer that is about to click the entry.
+      position={compact ? "bottom-start" : "right-start"}
+      middlewares={{ flip: true, shift: compact ? true : { crossAxis: true } }}
+    >
+      <Menu.Sub.Target>
+        <Menu.Sub.Item
+          fz="0.8rem"
+          aria-label={entry.label}
+          leftSection={menuEntryIcon(entry.id)}
+          rightSection={
+            <ChevronRight size="0.875rem" color="var(--mantine-color-dimmed)" aria-hidden />
+          }
+          onClick={(event) => {
+            // Mantine opens a submenu only on hover and with the right arrow. Enter, Space and
+            // assistive technology arrive as a click without a pointer (detail 0), a tap can
+            // arrive without a hover: both take the arrow's route. A list the pointer already
+            // opened stays as it is.
+            const expanded = event.currentTarget.getAttribute("aria-expanded") === "true";
+            if (expanded && event.detail !== 0) return;
+            event.currentTarget.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+            );
+          }}
+        >
+          {entry.label}
+        </Menu.Sub.Item>
+      </Menu.Sub.Target>
+      <Menu.Sub.Dropdown className={cx(classes.menuDropdown, compact && classes.compactMenu)}>
+        <MenuItems options={entry.options} compact={compact} />
+      </Menu.Sub.Dropdown>
+    </Menu.Sub>
+  );
+}
+
+function MenuItems({ options, compact }: { options: InAppMenuEntry[]; compact: boolean }) {
   return options.map((option, i) => {
     if (option.kind === "separator") return <Menu.Divider key={i} />;
-    const Icon = option.id ? IN_APP_MENU_ICONS[option.id] : undefined;
+    if (option.kind === "submenu")
+      return <Submenu key={option.id} entry={option} compact={compact} />;
     return (
       <Menu.Item
         fz="0.8rem"
         key={option.id ?? option.label}
         aria-label={option.label}
-        leftSection={
-          Icon ? (
-            <Icon size="0.875rem" color="var(--mantine-color-dimmed)" aria-hidden />
-          ) : undefined
-        }
+        leftSection={menuEntryIcon(option.id)}
         rightSection={
           option.shortcut && (
             <Text size="xs" c="dimmed">
@@ -292,7 +348,7 @@ export default function NavigationRow({
   personalCoachOpened = false,
   onTogglePersonalCoach,
 }: {
-  menuActions: MenuAction[];
+  menuActions: InAppMenuEntry[];
   showWindowControls?: boolean;
   onSendFeedback: () => void;
   showAssistant?: boolean;
@@ -512,7 +568,8 @@ export default function NavigationRow({
         }}
         offset={2}
         shadow="md"
-        width={compact ? "min(12.5rem, calc(100vw - 8px))" : "12.5rem"}
+        // A label and its shortcut share one line in every language.
+        width="max-content"
         position="bottom-start"
         transitionProps={{ duration: 0 }}
         withinPortal
@@ -540,8 +597,10 @@ export default function NavigationRow({
             <ChevronDown size="0.75rem" aria-hidden />
           </button>
         </Menu.Target>
-        <Menu.Dropdown className={cx(classes.menuDropdown, compact && classes.compactMenu)}>
-          <MenuItems options={menuActions} />
+        <Menu.Dropdown
+          className={cx(classes.menuDropdown, classes.rootMenu, compact && classes.compactMenu)}
+        >
+          <MenuItems options={menuActions} compact={compact} />
         </Menu.Dropdown>
       </Menu>
       <div className={classes.scrollGroup}>

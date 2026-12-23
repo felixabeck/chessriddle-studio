@@ -16,6 +16,16 @@ export type MenuItemAction = {
 
 export type MenuAction = MenuItemAction | MenuSeparator;
 
+/** An entry of the in-app menu that opens its own list. */
+export type MenuSubmenu = {
+    kind: "submenu";
+    id: string;
+    label: string;
+    options: MenuItemAction[];
+};
+
+export type InAppMenuEntry = MenuAction | MenuSubmenu;
+
 export type MenuGroup = {
     label: string;
     options: MenuAction[];
@@ -108,6 +118,35 @@ function viewMenuOptions(
                   },
               ]
             : []),
+    ];
+}
+
+/** The Help entries, shared by the macOS Help menu and the in-app menu. */
+function helpMenuOptions({
+    t,
+    showAssistant = false,
+    callbacks,
+}: Pick<AppMenuArgs, "t" | "showAssistant" | "callbacks">): MenuItemAction[] {
+    return [
+        {
+            label: t("Menu.Help.Guide"),
+            id: "guide",
+            action: callbacks.openGuide,
+        },
+        ...(showAssistant
+            ? [
+                  {
+                      label: t("Menu.Help.Assistant"),
+                      id: "assistant",
+                      action: callbacks.openAssistant,
+                  },
+              ]
+            : []),
+        {
+            label: t("Menu.Help.SendFeedback"),
+            id: "send_feedback",
+            action: callbacks.sendFeedback,
+        },
     ];
 }
 
@@ -219,7 +258,6 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
     const {
         t,
         isMacOS,
-        showAssistant = false,
         showBoardLayouts = false,
         showBoardTabsItem = false,
         focusMode,
@@ -320,36 +358,21 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
         {
             label: t("Menu.Help"),
             options: [
-                {
-                    label: t("Menu.Help.Guide"),
-                    id: "guide",
-                    action: callbacks.openGuide,
-                },
-                ...(showAssistant
-                    ? [
-                          {
-                              label: t("Menu.Help.Assistant"),
-                              id: "assistant",
-                              action: callbacks.openAssistant,
-                          },
-                      ]
-                    : []),
-                {
-                    label: t("Menu.Help.SendFeedback"),
-                    id: "send_feedback",
-                    action: callbacks.sendFeedback,
-                },
+                ...helpMenuOptions(args),
                 ...(!isMacOS ? [{ kind: "separator" as const }, aboutOption] : []),
             ],
         },
     ];
 }
 
-export function buildInAppMenuItems(args: AppMenuArgs): MenuAction[] {
+/**
+ * The in-app menu. Library and Coach are pinned in the navigation row beside it, so it lists
+ * neither; View and Help open as submenus, which keeps its length the same on every tab.
+ */
+export function buildInAppMenuItems(args: AppMenuArgs): InAppMenuEntry[] {
     const {
         t,
         isMacOS,
-        showAssistant = false,
         showBoardLayouts = false,
         showBoardTabsItem = false,
         focusMode,
@@ -358,11 +381,6 @@ export function buildInAppMenuItems(args: AppMenuArgs): MenuAction[] {
     return [
         ...fileMenuOptions(args),
         { kind: "separator" },
-        {
-            label: t("SideBar.Coach"),
-            id: "coach",
-            action: callbacks.openCoach,
-        },
         {
             label: t("SideBar.Accounts"),
             id: "accounts",
@@ -379,31 +397,31 @@ export function buildInAppMenuItems(args: AppMenuArgs): MenuAction[] {
             action: callbacks.openSettings,
         },
         { kind: "separator" },
-        ...viewMenuOptions(t, isMacOS, focusMode, callbacks, showBoardLayouts, showBoardTabsItem),
-        { kind: "separator" },
         {
-            label: t("Menu.Help.Guide"),
-            id: "guide",
-            action: callbacks.openGuide,
-        },
-        ...(showAssistant
-            ? [
-                  {
-                      label: t("Menu.Help.Assistant"),
-                      id: "assistant",
-                      action: callbacks.openAssistant,
-                  },
-              ]
-            : []),
-        {
-            label: t("Menu.Help.SendFeedback"),
-            id: "send_feedback",
-            action: callbacks.sendFeedback,
+            kind: "submenu",
+            label: t("Menu.View"),
+            id: "view",
+            options: viewMenuOptions(
+                t,
+                isMacOS,
+                focusMode,
+                callbacks,
+                showBoardLayouts,
+                showBoardTabsItem,
+            ),
         },
         {
-            label: t("Menu.Help.About"),
-            id: "about",
-            action: callbacks.about,
+            kind: "submenu",
+            label: t("Menu.Help"),
+            id: "help",
+            options: [
+                ...helpMenuOptions(args),
+                {
+                    label: t("Menu.Help.About"),
+                    id: "about",
+                    action: callbacks.about,
+                },
+            ],
         },
         ...(!isMacOS
             ? [

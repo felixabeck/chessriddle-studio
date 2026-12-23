@@ -2,7 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { FeedbackType } from "@/bindings";
-import type { AppMenuCallbacks, MenuAction } from "./-appMenu";
+import type { AppMenuCallbacks, InAppMenuEntry } from "./-appMenu";
 import { focusedDialogButton, press } from "@/tests/keyboard";
 
 const mocks = vi.hoisted(() => ({
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   windowFocus: vi.fn(),
   pgnFileDrag: vi.fn(),
   lastCallbacks: null as AppMenuCallbacks | null,
-  lastInAppMenuItems: null as MenuAction[] | null,
+  lastInAppMenuItems: null as InAppMenuEntry[] | null,
   pathname: "/",
   lastNewAnalysisShortcut: null as string | null,
   lastFeedbackProps: null as {
@@ -322,8 +322,12 @@ test("Game from photo follows AI features, the keymap and dialog keyboard owners
   const root = createRoot(host);
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const ids = () =>
-    (mocks.lastInAppMenuItems ?? []).flatMap((item) =>
-      "kind" in item || !item.id ? [] : [item.id],
+    (mocks.lastInAppMenuItems ?? []).flatMap((entry) =>
+      entry.kind === "separator"
+        ? []
+        : entry.kind === "submenu"
+          ? entry.options.map((option) => option.id)
+          : [entry.id],
     );
   const entry = () =>
     (mocks.lastInAppMenuItems ?? []).find(
@@ -1065,8 +1069,12 @@ test("View layout entries appear only on the boards route with an analysis tab, 
     gameOrigin: { kind: "none" as const },
   };
   const menuIds = () =>
-    (mocks.lastInAppMenuItems ?? []).flatMap((item) =>
-      "kind" in item || !item.id ? [] : [item.id],
+    (mocks.lastInAppMenuItems ?? []).flatMap((entry) =>
+      entry.kind === "separator"
+        ? []
+        : entry.kind === "submenu"
+          ? entry.options.map((option) => option.id)
+          : [entry.id],
     );
 
   // On `/` with an analysis tab: both entries are present and trigger board commands.

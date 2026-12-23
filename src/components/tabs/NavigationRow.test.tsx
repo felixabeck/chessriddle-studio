@@ -25,7 +25,7 @@ import {
 import { boardTabId, boardTabPanelId } from "./boardTabDom";
 import { installBoardFocusReturn } from "@/utils/boardFocus";
 import classes from "./NavigationRow.module.css";
-import { buildInAppMenuItems, type MenuAction } from "@/routes/-appMenu";
+import { buildInAppMenuItems, type InAppMenuEntry } from "@/routes/-appMenu";
 import { TabCommandsProvider, useTabCommands } from "./TabCommands";
 import NavigationRow from "./NavigationRow";
 
@@ -232,7 +232,7 @@ async function renderRow({
 }: {
   path?: string;
   showWindowControls?: boolean;
-  menuActions?: MenuAction[];
+  menuActions?: InAppMenuEntry[];
   onSendFeedback?: () => void;
   showAssistant?: boolean;
   assistantOpened?: boolean;
@@ -262,17 +262,30 @@ async function renderRow({
         { id: "settings", label: "SideBar.Settings", action: () => undefined },
         { kind: "separator" },
         {
-          id: "toggle_fullscreen",
-          label: "Menu.View.Fullscreen",
-          action: () => undefined,
-          shortcut: "F11",
+          kind: "submenu",
+          id: "view",
+          label: "Menu.View",
+          options: [
+            {
+              id: "toggle_fullscreen",
+              label: "Menu.View.Fullscreen",
+              action: () => undefined,
+              shortcut: "F11",
+            },
+          ],
+        },
+        {
+          kind: "submenu",
+          id: "help",
+          label: "Menu.Help",
+          options: [
+            { id: "send_feedback", label: "Menu.Help.SendFeedback", action: () => undefined },
+            { id: "about", label: "Menu.Help.About", action: () => undefined },
+          ],
         },
         { kind: "separator" },
-        { id: "send_feedback", label: "Menu.Help.SendFeedback", action: () => undefined },
-        { id: "about", label: "Menu.Help.About", action: () => undefined },
-        { kind: "separator" },
         { id: "exit", label: "Menu.File.Exit", action: () => undefined },
-      ] satisfies MenuAction[]);
+      ] satisfies InAppMenuEntry[]);
     return (
       <NavigationRow
         menuActions={actions}
@@ -575,7 +588,7 @@ test("middle click closes an inactive page tab without showing it", async () => 
   expect(router.state.location.pathname).toBe("/");
 });
 
-test("the flat menu lists the in-app entries in order with shortcuts", async () => {
+test("the menu lists the in-app entries in order with shortcuts", async () => {
   await renderRow();
   await act(async () => {
     host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!.click();
@@ -591,9 +604,8 @@ test("the flat menu lists the in-app entries in order with shortcuts", async () 
     "SideBar.Accounts",
     "SideBar.Engines",
     "SideBar.Settings",
-    "Menu.View.FullscreenF11",
-    "Menu.Help.SendFeedback",
-    "Menu.Help.About",
+    "Menu.View",
+    "Menu.Help",
     "Menu.File.Exit",
   ]);
 });
@@ -1286,6 +1298,87 @@ test("the guide page tab shows with its label and closing it returns to the prev
   expect(readPageTabs(sessionStorage)).toEqual([]);
 });
 
+function menuItem(label: string) {
+  return document.querySelector<HTMLElement>(`[role="menuitem"][aria-label="${label}"]`)!;
+}
+
+test("a submenu opens from the keyboard, returns with the left arrow, and closes the menu on choosing", async () => {
+  const about = vi.fn();
+  await renderRow({
+    menuActions: [
+      { id: "new_tab", label: "New Tab" },
+      {
+        kind: "submenu",
+        id: "help",
+        label: "Help",
+        options: [
+          { id: "guide", label: "Guide" },
+          { id: "about", label: "About", action: about },
+        ],
+      },
+    ],
+  });
+  await act(async () => {
+    host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!.click();
+  });
+  await vi.waitFor(() => expect(document.activeElement).toBe(menuItem("New Tab")));
+  expect(menuItem("Guide")).toBeNull();
+  expect(menuItem("Help").getAttribute("aria-haspopup")).toBe("menu");
+
+  const press = (key: string) =>
+    act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+  await press("ArrowDown");
+  expect(document.activeElement).toBe(menuItem("Help"));
+  // Enter and Space reach a button as a click without a pointer.
+  await act(async () => menuItem("Help").click());
+  await vi.waitFor(() => expect(document.activeElement).toBe(menuItem("Guide")));
+  expect(menuItem("Help").getAttribute("aria-expanded")).toBe("true");
+
+  await press("ArrowLeft");
+  await vi.waitFor(() => expect(document.activeElement).toBe(menuItem("Help")));
+  await vi.waitFor(() => expect(menuItem("Guide")).toBeNull());
+
+  await press("ArrowRight");
+  await vi.waitFor(() => expect(document.activeElement).toBe(menuItem("Guide")));
+  await press("ArrowDown");
+  expect(document.activeElement).toBe(menuItem("About"));
+  await act(async () => menuItem("About").click());
+  expect(about).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+});
+
+test("a tap opens a submenu even when no hover came first", async () => {
+  await renderRow();
+  await act(async () => {
+    host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!.click();
+  });
+  await vi.waitFor(() => expect(menuItem("Menu.Help")).not.toBeNull());
+  await act(async () => {
+    menuItem("Menu.Help").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  await vi.waitFor(() => expect(menuItem("Menu.Help.About")).not.toBeNull());
+});
+
+test("a click on a submenu that hover already opened keeps the focus out of its list", async () => {
+  await renderRow();
+  await act(async () => {
+    host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!.click();
+  });
+  await vi.waitFor(() => expect(document.activeElement).toBe(menuItem("Menu.File.NewTab")));
+  await act(async () => {
+    menuItem("Menu.Help").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(menuItem("Menu.Help").getAttribute("aria-expanded")).toBe("true"));
+  await act(async () => {
+    menuItem("Menu.Help").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  // Mantine moves the focus into a list 16 ms after the right arrow opened it.
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(document.activeElement).toBe(menuItem("Menu.File.NewTab"));
+});
+
 test("every in-app menu item has a muted 14px aria-hidden icon and keeps its accessible name", async () => {
   const actions = buildInAppMenuItems({
     t: (key) => key,
@@ -1327,8 +1420,13 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
     },
   });
 
-  const itemActions = actions.filter(
-    (action): action is Exclude<MenuAction, { kind: "separator" }> => !("kind" in action),
+  // In document order: an open submenu's list sits right after its entry.
+  const itemActions = actions.flatMap((entry) =>
+    entry.kind === "separator"
+      ? []
+      : entry.kind === "submenu"
+        ? [entry, ...entry.options]
+        : [entry],
   );
   for (const action of itemActions) {
     expect(action.id).toBeTruthy();
@@ -1337,6 +1435,10 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
   await renderRow({ menuActions: actions });
   await act(async () => {
     host!.querySelector<HTMLButtonElement>('[aria-label="Menu.Application.Menu"]')!.click();
+  });
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+  await act(async () => {
+    for (const label of ["Menu.View", "Menu.Help"]) menuItem(label).click();
   });
   await vi.waitFor(() => {
     expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(itemActions.length);
@@ -1355,7 +1457,6 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
     save: "lucide-save",
     save_to: "lucide-database",
     print: "lucide-printer",
-    coach: "lucide-messages-square",
     accounts: "lucide-user",
     engines: "lucide-brain",
     settings: "lucide-settings",
@@ -1364,6 +1465,8 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
     save_layout_as: "lucide-bookmark-plus",
     manage_layouts: "lucide-layout-grid",
     show_tabs: "lucide-panel-top",
+    view: "lucide-app-window",
+    help: "lucide-circle-question-mark",
     guide: "lucide-info",
     assistant: "lucide-messages-square",
     send_feedback: "lucide-message-square-plus",

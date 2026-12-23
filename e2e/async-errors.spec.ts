@@ -707,8 +707,8 @@ async function setTitleBarFontScale(page: Page, scale: 100 | 200) {
     return slider;
 }
 
-async function assertMenuPanelsFit(page: Page) {
-    for (const panel of await page.getByRole("menu").all()) {
+async function assertMenuPanelsFit(page: Page, panels = page.getByRole("menu")) {
+    for (const panel of await panels.all()) {
         const box = (await panel.boundingBox())!;
         const viewport = page.viewportSize()!;
         expect(box.x).toBeGreaterThanOrEqual(0);
@@ -762,12 +762,9 @@ async function assertCompactTitleBar(page: Page, controls = true) {
     return target;
 }
 
-async function assertFlatMenu(page: Page) {
-    for (const name of ["Neuer Tab", "Einstellungen", "Vollbild", "Über", "Beenden"]) {
-        const item = page.getByRole("menuitem", {
-            name,
-            exact: name === "Vollbild" ? false : true,
-        });
+async function assertRootMenu(page: Page) {
+    for (const name of ["Neuer Tab", "Einstellungen", "Ansicht", "Hilfe", "Beenden"]) {
+        const item = page.getByRole("menuitem", { name, exact: true });
         await expect(item).toBeVisible();
         await assertNothingClipped(item);
     }
@@ -801,19 +798,38 @@ test("compact title-bar: mouse actions and German popup geometry at 320px / 200%
     await page.goto("/library");
     const target = await assertCompactTitleBar(page);
     await target.click();
-    await assertFlatMenu(page);
+    await assertRootMenu(page);
     await capture("compact-menu-root");
     await expect(page).toHaveScreenshot("compact-menu-root.png", { fullPage: true });
-    for (const [action, command] of [
-        ["Beenden", "plugin:window|destroy"],
-        ["Vollbild", "plugin:window|set_fullscreen"],
-        ["Über", null],
+    for (const [submenu, action, command] of [
+        [null, "Beenden", "plugin:window|destroy"],
+        ["Ansicht", "Vollbild", "plugin:window|set_fullscreen"],
+        ["Hilfe", "Über", null],
     ] as const) {
-        if (action !== "Beenden") await target.click();
+        if (submenu) {
+            await target.click();
+            const entry = page.getByRole("menuitem", { name: submenu, exact: true });
+            // A click on the entry only opens its list: nothing may open under the pointer.
+            await entry.click();
+            const list = page.getByRole("menu", { name: submenu, exact: true });
+            await expect(list).toBeVisible();
+            const entryBox = (await entry.boundingBox())!;
+            const listBox = (await list.boundingBox())!;
+            expect(
+                listBox.y >= entryBox.y + entryBox.height ||
+                    listBox.y + listBox.height <= entryBox.y,
+                `${submenu} opens above or below its entry`,
+            ).toBe(true);
+        }
         const option = page.getByRole("menuitem", { name: action, exact: action !== "Vollbild" });
         await expect(option).toBeVisible();
         await option.hover();
-        await assertMenuPanelsFit(page);
+        // Measuring scrolls each entry into view. Scrolling the root would move the open list
+        // away from the pointer and close it, so only that list is measured here.
+        await assertMenuPanelsFit(
+            page,
+            submenu ? page.getByRole("menu", { name: submenu, exact: true }) : undefined,
+        );
         await capture(`compact-menu-${action}`);
         await option.click();
         await expect(page.getByRole("menu")).toHaveCount(0);
@@ -834,6 +850,18 @@ test("compact title-bar: mouse actions and German popup geometry at 320px / 200%
     await assertNoHorizontalOverflow();
     await assertPageNotClipped(page);
 });
+
+async function openSubmenuByKeyboard(page: Page, name: string) {
+    const entry = page.getByRole("menuitem", { name, exact: true });
+    for (let i = 0; i < 20; i++) {
+        if (await entry.evaluate((item) => item === document.activeElement)) break;
+        await page.keyboard.press("ArrowDown");
+    }
+    await expect(entry).toBeFocused();
+    await page.keyboard.press("Enter");
+    const list = page.getByRole("menu", { name, exact: true });
+    await expect(list.getByRole("menuitem").first()).toBeFocused();
+}
 
 test("compact title-bar: all groups and actions by keyboard", async ({
     page,
@@ -870,6 +898,7 @@ test("compact title-bar: all groups and actions by keyboard", async ({
     await target.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Neuer Tab", exact: true })).toBeFocused();
+    await openSubmenuByKeyboard(page, "Ansicht");
     const fullscreen = page.getByRole("menuitem", { name: /^Vollbild/ });
     for (let i = 0; i < 20; i++) {
         if (await fullscreen.evaluate((item) => item === document.activeElement)) break;
@@ -891,6 +920,7 @@ test("compact title-bar: all groups and actions by keyboard", async ({
     await target.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Neuer Tab", exact: true })).toBeFocused();
+    await openSubmenuByKeyboard(page, "Hilfe");
     const about = page.getByRole("menuitem", { name: "Über", exact: true });
     for (let i = 0; i < 20; i++) {
         if (await about.evaluate((item) => item === document.activeElement)) break;
@@ -914,8 +944,7 @@ test("compact title-bar: all groups and actions by keyboard", async ({
     await target.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Neuer Tab", exact: true })).toBeFocused();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowRight");
+    await openSubmenuByKeyboard(page, "Hilfe");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(target).toBeFocused();
@@ -1021,7 +1050,7 @@ test("compact title-bar: failed Custom installation preserves native decorations
     await expect(page.locator(".mantine-Notification-root")).toHaveCount(0);
     const target = await assertCompactTitleBar(page, false);
     await target.click();
-    await assertFlatMenu(page);
+    await assertRootMenu(page);
     await capture("compact-menu-no-controls");
     await page.keyboard.press("Escape");
     await expect(target).toBeFocused();

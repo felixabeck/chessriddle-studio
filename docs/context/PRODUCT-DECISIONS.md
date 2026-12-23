@@ -278,6 +278,8 @@ finding ids and date.
   Settings stay open as tabs until closed").
 - **Later state (noted 2026-11-27):** the File menu item "Save to file or database" was renamed
   to "Save a copy…" ("2026-11-27 — Save-to of the current game updates it; copy is named a copy").
+- **Later state (noted 2026-12-23):** View and Help are submenus of the menu button, and Coach left
+  the menu ("2026-12-23 — The application menu groups View and Help").
 - **Date:** 2026-11-20.
 
 ## 2026-11-21 — Accounts, Engines and Settings stay open as tabs until closed
@@ -2159,3 +2161,23 @@ finding ids and date.
   evaluation anyway because I don't expect the engine to show anything sensible in the fraction of
   a second. So my only goal is to go through the game smoothly".
 - **Date:** 2026-12-22.
+
+## 2026-12-23 — The application menu groups View and Help
+
+- **Question:** Felix, on a screenshot of the menu with 19 entries: "Are you sure that this is
+  necessary or right to give such a long drop down menu? Or can some of those maybe be grouped
+  together or displayed differently?"
+- **Choice (Felix, 2026-12-23, accepting the recommendation):** The menu keeps New, Open, Save,
+  Print, Accounts, Engines, Settings and Exit as direct entries. Full screen, Hide the header and the
+  board layout entries move into a View submenu; Guide, Assistant, Send feedback and About into a
+  Help submenu. Coach leaves the menu, because its pinned tab stands beside it. The menu is wider, so
+  an entry and its shortcut fit on one line. The macOS menu bar stays as it is.
+- **Felix's words (verbatim, 2026-12-23):** "Do everything as you recommend."
+- **Ruled out:** Grouping the file entries (the main reason to open the menu); a submenu for
+  Accounts, Engines and Settings (the menu is their normal way in); separate File, View and Help
+  buttons in the row.
+- **Supersedes in part:** the 2026-11-20 entry's flat list of menu entries. Send feedback keeps its
+  button in the row, one click away.
+- **Decided by the implementing session (not Felix's words):** the icons; in a narrow window a
+  submenu opens below its entry instead of beside it.
+- **Date:** 2026-12-23.

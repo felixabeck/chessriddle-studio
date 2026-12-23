@@ -1,4 +1,10 @@
-import { expect, scrollbarFreeScreenshot, test, waitForTransitionsSettled } from "./fixtures";
+import {
+    expect,
+    openApplicationSubmenu,
+    scrollbarFreeScreenshot,
+    test,
+    waitForTransitionsSettled,
+} from "./fixtures";
 import { HELP_TOPIC_ORDER } from "../src/components/assistant/topics/order";
 
 test("Help menu opens the Guide without an AI connection, switches topics, and follows links", async ({
@@ -24,7 +30,7 @@ test("Help menu opens the Guide without an AI connection, switches topics, and f
     // No AI connection or Coach availability is needed to reach the Guide.
     await expect(page.getByRole("button", { name: "Assistant", exact: true })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Application menu", exact: true }).click();
+    await openApplicationSubmenu(page, "Help");
     await expect(page.getByRole("menuitem", { name: "Assistant", exact: true })).toHaveCount(0);
 
     const guideItem = page.getByRole("menuitem", { name: "Guide", exact: true });

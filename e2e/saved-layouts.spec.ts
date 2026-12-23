@@ -1,14 +1,14 @@
 import type { Locator, Page } from "@playwright/test";
 import {
     assertNothingClipped,
-    chooseApplicationMenuItem,
+    chooseApplicationSubmenuItem,
     expect,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     gameOpeningFixture,
     goToSettings,
     gotoPreservingStorage,
-    openApplicationMenu,
+    openApplicationSubmenu,
     pgnFileCommands,
     preserveStorageForReload,
     scrollbarFreeScreenshot,
@@ -136,7 +136,7 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     await page.getByRole("link", { name: "Library", exact: true }).click();
     await expect(page).toHaveURL("/library");
     // Off the boards route, the Application menu does not include board layout entries.
-    await openApplicationMenu(page);
+    await openApplicationSubmenu(page, "View");
     const appMenu = page.getByRole("menu", { name: "Application menu", exact: true });
     await expect(appMenu).toBeVisible();
     await expect(appMenu.getByRole("menuitem", { name: "Settings", exact: true })).toBeVisible();
@@ -193,7 +193,7 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     await page.keyboard.press("Escape");
     await expect(gameMenu).toHaveCount(0);
 
-    await chooseApplicationMenuItem(page, "Layouts…");
+    await chooseApplicationSubmenuItem(page, "View", "Layouts…");
     const manageDialog = page.getByRole("dialog", { name: "Board layouts", exact: true });
     await expect(manageDialog).toBeVisible();
     await assertAccessible();
@@ -243,7 +243,7 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     // 5. Save with a case-insensitive duplicate name via View → Save layout as… prompts to replace.
     await page.getByRole("button", { name: "Hide the tabs" }).click();
     await expect(page.locator("[data-board-tab-list]")).toBeHidden();
-    await chooseApplicationMenuItem(page, "Save layout as…");
+    await chooseApplicationSubmenuItem(page, "View", "Save layout as…");
     await expect(saveDialog).toBeVisible();
     await saveDialog.getByRole("textbox", { name: "Layout name", exact: true }).fill("study setup");
     await saveDialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -267,14 +267,14 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(gameMenu).toHaveCount(0);
-    await chooseApplicationMenuItem(page, "Show the tabs");
+    await chooseApplicationSubmenuItem(page, "View", "Show the tabs");
     await expect(page.locator("[data-board-tab-list]")).toBeVisible();
     await page.getByRole("button", { name: "More actions", exact: true }).click();
     await expect(
         gameMenu.getByRole("menuitem", { name: "Show the tabs", exact: true }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await openApplicationMenu(page);
+    await openApplicationSubmenu(page, "View");
     await expect(appMenu.getByRole("menuitem", { name: "Show the tabs", exact: true })).toHaveCount(
         0,
     );
@@ -302,7 +302,7 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     await expect(page.locator('[data-engine-window="layout-e2e-engine"]')).toBeVisible();
 
     // 7. Rename and delete the saved layout in View → Layouts…, then test Reset keeps saved layouts.
-    await chooseApplicationMenuItem(page, "Layouts…");
+    await chooseApplicationSubmenuItem(page, "View", "Layouts…");
     await expect(manageDialog).toBeVisible();
     await savedRow.getByRole("button", { name: "Rename", exact: true }).click();
     const renameInput = manageDialog.getByRole("textbox", { name: "Layout name", exact: true });
@@ -311,7 +311,7 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     await expect(savedRow).toContainText("Tournament prep");
 
     await preserveStorageForReload(page);
-    await chooseApplicationMenuItem(page, "Layouts…");
+    await chooseApplicationSubmenuItem(page, "View", "Layouts…");
     await expect(manageDialog.locator(`[data-layout-id="${savedId}"]`)).toContainText(
         "Tournament prep",
     );
@@ -345,7 +345,7 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     await expect(page).toHaveURL("/");
     await expect(page.locator('[data-panel-area="report"]')).toBeVisible();
 
-    await chooseApplicationMenuItem(page, "Layouts…");
+    await chooseApplicationSubmenuItem(page, "View", "Layouts…");
     await expect(manageDialog).toBeVisible();
     await manageDialog
         .locator(`[data-layout-id="${savedId}"]`)
@@ -448,7 +448,7 @@ test("saved-layouts: narrow save and manage layout dialogs fit without overflow"
 }) => {
     await openFreshAnalysisBoard(page, "stacked");
 
-    await chooseApplicationMenuItem(page, "Save layout as…");
+    await chooseApplicationSubmenuItem(page, "View", "Save layout as…");
     const saveDialog = page.getByRole("dialog", { name: "Save layout as", exact: true });
     await expect(saveDialog).toBeVisible();
     await assertNoHorizontalOverflow();
@@ -465,7 +465,7 @@ test("saved-layouts: narrow save and manage layout dialogs fit without overflow"
     await saveDialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(saveDialog).toHaveCount(0);
 
-    await chooseApplicationMenuItem(page, "Layouts…");
+    await chooseApplicationSubmenuItem(page, "View", "Layouts…");
     const manageDialog = page.getByRole("dialog", { name: "Board layouts", exact: true });
     await expect(manageDialog).toBeVisible();
     const savedName = manageDialog.getByText(longLayoutName, { exact: true });

@@ -13,7 +13,8 @@ import {
     wantNativeDecorations,
     wantRealMenu,
     type AppMenuCallbacks,
-    type MenuAction,
+    type InAppMenuEntry,
+    type MenuItemAction,
     type MenuGroup,
     type MenuHandle,
     type NativeMenuResource,
@@ -76,21 +77,30 @@ function callbacks(overrides: Partial<AppMenuCallbacks> = {}): AppMenuCallbacks 
 
 const t = (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key;
 
-function idsOfItems(items: MenuAction[]): string[] {
-    return items.flatMap((option) =>
-        "kind" in option && option.kind === "separator" ? [] : option.id ? [option.id] : [],
+/** The actions of an in-app menu in reading order, those of a submenu in its place. */
+function actionsOf(items: InAppMenuEntry[]): MenuItemAction[] {
+    return items.flatMap((entry) =>
+        entry.kind === "separator" ? [] : entry.kind === "submenu" ? entry.options : [entry],
     );
 }
 
-function item(items: MenuAction[], id: string) {
-    const found = items.find(
-        (option) => !("kind" in option && option.kind === "separator") && option.id === id,
-    );
-    if (!found || "kind" in found) throw new Error(`missing ${id}`);
+function idsOfItems(items: InAppMenuEntry[]): string[] {
+    return actionsOf(items).flatMap((entry) => (entry.id ? [entry.id] : []));
+}
+
+function submenuIds(items: InAppMenuEntry[], id: string): string[] {
+    const found = items.find((entry) => entry.kind === "submenu" && entry.id === id);
+    if (found?.kind !== "submenu") throw new Error(`missing submenu ${id}`);
+    return idsOfItems(found.options);
+}
+
+function item(items: InAppMenuEntry[], id: string): MenuItemAction {
+    const found = actionsOf(items).find((entry) => entry.id === id);
+    if (!found) throw new Error(`missing ${id}`);
     return found;
 }
 
-test("the in-app menu is flat, omits the Advanced entries, and drops Exit on macOS", () => {
+test("the in-app menu groups View and Help, leaves the pinned Coach to the row, and drops Exit on macOS", () => {
     const actions = callbacks();
     const linux = buildInAppMenuItems({
         t,
@@ -103,7 +113,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
-    expect(linux.map((option) => ("kind" in option ? "|" : option.id))).toEqual([
+    expect(linux.map((entry) => (entry.kind === "separator" ? "|" : entry.id))).toEqual([
         "new_tab",
         "new_analysis",
         "open_file",
@@ -113,20 +123,17 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "save_to",
         "print",
         "|",
-        "coach",
         "accounts",
         "engines",
         "settings",
         "|",
-        "toggle_fullscreen",
-        "toggle_focus_mode",
-        "|",
-        "guide",
-        "send_feedback",
-        "about",
+        "view",
+        "help",
         "|",
         "exit",
     ]);
+    expect(submenuIds(linux, "view")).toEqual(["toggle_fullscreen", "toggle_focus_mode"]);
+    expect(submenuIds(linux, "help")).toEqual(["guide", "send_feedback", "about"]);
     expect(idsOfItems(linux)).toEqual([
         "new_tab",
         "new_analysis",
@@ -135,7 +142,6 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "save",
         "save_to",
         "print",
-        "coach",
         "accounts",
         "engines",
         "settings",
@@ -161,9 +167,9 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
     expect(item(linux, "engines").action).toBe(actions.openEngines);
     expect(item(linux, "settings").action).toBe(actions.openSettings);
     expect(item(linux, "exit").action).toBe(actions.exit);
-    expect(linux.some((option) => "id" in option && option.id === "reload")).toBe(false);
-    expect(linux.some((option) => "id" in option && option.id === "clear_saved_data")).toBe(false);
-    expect(linux.some((option) => "id" in option && option.id === "logs")).toBe(false);
+    expect(idsOfItems(linux)).not.toContain("reload");
+    expect(idsOfItems(linux)).not.toContain("clear_saved_data");
+    expect(idsOfItems(linux)).not.toContain("logs");
 
     const mac = buildInAppMenuItems({
         t,
@@ -184,7 +190,6 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "save",
         "save_to",
         "print",
-        "coach",
         "accounts",
         "engines",
         "settings",
@@ -1103,6 +1108,15 @@ test("View menu and in-app menu offer Show the tabs only on the board with its t
         showBoardLayouts: true,
         showBoardTabsItem: true,
     });
+    // The board's entries lengthen the View submenu, never the menu itself.
+    expect(inApp).toHaveLength(buildInAppMenuItems({ ...base, isMacOS: false }).length);
+    expect(submenuIds(inApp, "view")).toEqual([
+        "toggle_fullscreen",
+        "toggle_focus_mode",
+        "save_layout_as",
+        "manage_layouts",
+        "show_tabs",
+    ]);
     item(inApp, "show_tabs").action?.();
     expect(shown).toBe(2);
 });

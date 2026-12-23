@@ -960,6 +960,25 @@ export async function chooseApplicationMenuItem(page: Page, name: string | RegEx
     await page.getByRole("menuitem", { name, exact: typeof name === "string" }).click();
 }
 
+/** Opens the application menu's View or Help list, whose entries only exist while it is open. */
+export async function openApplicationSubmenu(page: Page, submenu: string) {
+    await openApplicationMenu(page);
+    await page.getByRole("menuitem", { name: submenu, exact: true }).hover();
+    await expect(page.getByRole("menu", { name: submenu, exact: true })).toBeVisible();
+}
+
+export async function chooseApplicationSubmenuItem(
+    page: Page,
+    submenu: string,
+    name: string | RegExp,
+) {
+    await openApplicationSubmenu(page, submenu);
+    await page
+        .getByRole("menu", { name: submenu, exact: true })
+        .getByRole("menuitem", { name, exact: typeof name === "string" })
+        .click();
+}
+
 export async function chooseBoardMoreAction(page: Page, name: string | RegExp) {
     const more = page.getByRole("button", { name: "More actions", exact: true });
     const menu = page.getByRole("menu");
