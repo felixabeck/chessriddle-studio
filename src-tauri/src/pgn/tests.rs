@@ -7449,6 +7449,208 @@ async fn set_training_paused_pauses_every_game_and_keeps_paused_ones_byte_for_by
     assert_eq!(again.revision, Some(fresh));
 }
 
+/// Counts the file replacements of a PGN write, or fails each before it lands.
+#[derive(Default)]
+struct RenameProbe {
+    fail: bool,
+    renames: AtomicUsize,
+}
+
+impl RenameProbe {
+    fn failing() -> Self {
+        Self {
+            fail: true,
+            ..Self::default()
+        }
+    }
+}
+
+impl crate::infra::fs::AtomicWriterInjector for RenameProbe {
+    fn inject(&self, point: crate::infra::fs::AtomicFileFaultPoint) -> io::Result<()> {
+        if point == crate::infra::fs::AtomicFileFaultPoint::Rename {
+            self.renames.fetch_add(1, Ordering::SeqCst);
+            if self.fail {
+                return Err(io::Error::other("injected crash before rename"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn set_games_orientation_colors_the_named_games_in_one_write() {
+    use crate::db::BoardOrientation;
+    let original: &[u8] = b"[Event \"A\"]\n[Orientation \"white\"]\n\n1. e4 c5 *\n\n[Orientation \"black\"]\n[Event \"B\"]\n\n1. e4 c6 *\n\n[Event \"C\"]\n\n1. d4 *\n\n[Event \"D\"]\n\n1. c4 *\n";
+    let (dir, path, app, handle) = batch_test_setup(original);
+    let state = app.state::<AppState>();
+    let versions = state.pgn_repository.open_test_version_history(dir.path());
+    let original_games = scan_games(Cursor::new(original)).unwrap();
+    let original_game = |index: usize| {
+        &original[original_games[index].start as usize..original_games[index].end as usize]
+    };
+
+    // A failed replacement leaves the file as it was.
+    state
+        .pgn_repository
+        .set_atomic_file_injector(Some(Arc::new(RenameProbe::failing())))
+        .unwrap();
+    set_games_orientation(
+        handle.clone(),
+        vec![0, 1, 2],
+        BoardOrientation::Black,
+        app.state(),
+    )
+    .await
+    .expect_err("injected failure");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    assert_eq!(versions.summaries().unwrap()[0].version_count, 1);
+
+    let probe = Arc::new(RenameProbe::default());
+    state
+        .pgn_repository
+        .set_atomic_file_injector(Some(probe.clone()))
+        .unwrap();
+
+    // Game 9 is not in the file.
+    set_games_orientation(
+        handle.clone(),
+        vec![0, 1, 2, 9],
+        BoardOrientation::Black,
+        app.state(),
+    )
+    .await
+    .unwrap();
+    let written = std::fs::read(&path).unwrap();
+    let ranges = scan_games(Cursor::new(&written)).unwrap();
+    assert_eq!(ranges.len(), 4);
+    let game = |index: usize| &written[ranges[index].start as usize..ranges[index].end as usize];
+    for index in [0, 2] {
+        let text = String::from_utf8_lossy(game(index));
+        assert_eq!(text.matches("[Orientation ").count(), 1, "{text}");
+        assert!(text.contains("[Orientation \"black\"]"), "{text}");
+    }
+    assert_eq!(game(1), original_game(1), "a black game is kept as it is");
+    assert_eq!(
+        String::from_utf8_lossy(game(3)).trim_end(),
+        String::from_utf8_lossy(original_game(3)).trim_end(),
+        "a game that is not named keeps its text"
+    );
+    assert_eq!(
+        probe.renames.load(Ordering::SeqCst),
+        2,
+        "one replacement of the file and one of the path registry, however many games change"
+    );
+
+    // Nothing is left to change, so nothing is written.
+    let (settled, _) = fresh_revision_and_stamps(&path);
+    set_games_orientation(
+        handle,
+        vec![2, 1, 0, 0],
+        BoardOrientation::Black,
+        app.state(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(fresh_revision_and_stamps(&path).0, settled);
+    assert_eq!(probe.renames.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn set_games_orientation_accepts_a_file_whose_only_open_game_is_too_large() {
+    use crate::db::BoardOrientation;
+    let content = format!(
+        "[Event \"A\"]\n[Orientation \"white\"]\n\n1. e4 *\n\n[Event \"Large\"]\n\n{{{}}} *\n",
+        "words \n".repeat(MAX_PGN_BYTES / 7 + 1)
+    );
+    let (_dir, path, app, handle) = batch_test_setup(content.as_bytes());
+    let color =
+        |orientation| set_games_orientation(handle.clone(), vec![0, 1], orientation, app.state());
+    color(BoardOrientation::White)
+        .await
+        .expect("nothing to change");
+    assert!(std::fs::read(&path).unwrap() == content.as_bytes());
+    color(BoardOrientation::Black)
+        .await
+        .expect("one small game");
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(written.matches("[Orientation \"black\"]").count(), 1);
+}
+
+#[test]
+fn an_orientation_rewrite_refuses_a_range_that_holds_two_games() {
+    let bytes = b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n".to_vec();
+    let size = bytes.len() as u64;
+    let refused = prepare_orientation(
+        &mut Cursor::new(bytes),
+        &[GameRange {
+            start: 0,
+            end: size,
+        }],
+        size,
+        &[0],
+        crate::db::BoardOrientation::White,
+        &CancellationToken::new(),
+    );
+    assert!(matches!(
+        refused,
+        Err(Error::PgnBatch(PgnBatchRefusal {
+            game: 0,
+            reason: PgnBatchRefusalReason::SeveralGames
+        }))
+    ));
+}
+
+#[test]
+fn an_orientation_rewrite_keeps_the_error_of_a_range_it_cannot_parse() {
+    let bytes = b"[Event \"never closed".to_vec();
+    let size = bytes.len() as u64;
+    let refused = prepare_orientation(
+        &mut Cursor::new(bytes),
+        &[GameRange {
+            start: 0,
+            end: size,
+        }],
+        size,
+        &[0],
+        crate::db::BoardOrientation::White,
+        &CancellationToken::new(),
+    );
+    assert!(matches!(refused, Err(Error::Io(_))));
+}
+
+#[test]
+fn an_orientation_rewrite_skips_a_game_too_large_to_read() {
+    use crate::db::BoardOrientation;
+    let small = "[Event \"A\"]\n\n1. e4 *\n\n";
+    let large = format!(
+        "[Event \"Large\"]\n\n{{{}}} *\n",
+        "words \n".repeat(MAX_PGN_BYTES / 7 + 1)
+    );
+    let mut source = Cursor::new(format!("{small}{large}").into_bytes());
+    let ranges = scan_games(&mut source).expect("scan");
+    assert_eq!(ranges.len(), 2);
+    let size = source.get_ref().len() as u64;
+    let prepare = |source: &mut Cursor<Vec<u8>>, named: &[u32]| {
+        prepare_orientation(
+            source,
+            &ranges,
+            size,
+            named,
+            BoardOrientation::White,
+            &CancellationToken::new(),
+        )
+        .expect("prepare")
+    };
+    assert!(prepare(&mut source, &[1]).is_none());
+    let mut prepared = prepare(&mut source, &[0, 1]).expect("the small game changes");
+    let mut written = String::new();
+    let file = prepared.assembled.as_file_mut();
+    file.seek(SeekFrom::Start(0)).unwrap();
+    file.read_to_string(&mut written).unwrap();
+    assert_eq!(written.matches("[Orientation \"white\"]").count(), 1);
+    assert!(written.ends_with(&large));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn set_training_paused_resumes_named_games_and_refuses_stale_ones_without_writing() {
     let original: &[u8] = b"[Event \"A\"]\n[Training \"paused\"]\n\n1. e4 c5 *\n\n[Event \"B\"]\n[Training \"paused\"]\n\n1. e4 c6 *\n";
@@ -7969,25 +8171,13 @@ async fn apply_pgn_batch_handles_no_trailing_newline_header_only_interior_single
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn apply_pgn_batch_crash_before_rename_leaves_original_intact() {
-    use crate::infra::fs::{AtomicFileFaultPoint, AtomicWriterInjector};
-
-    struct FailRename;
-    impl AtomicWriterInjector for FailRename {
-        fn inject(&self, point: AtomicFileFaultPoint) -> io::Result<()> {
-            if point == AtomicFileFaultPoint::Rename {
-                return Err(io::Error::other("injected crash before rename"));
-            }
-            Ok(())
-        }
-    }
-
     let original = b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n";
     let (_dir, path, app, handle) = batch_test_setup(original);
     let state = app.state::<AppState>();
     let (revision, stamps) = fresh_revision_and_stamps(&path);
     state
         .pgn_repository
-        .set_atomic_file_injector(Some(Arc::new(FailRename)))
+        .set_atomic_file_injector(Some(Arc::new(RenameProbe::failing())))
         .unwrap();
 
     let err = run_test_batch(

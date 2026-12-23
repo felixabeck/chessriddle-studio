@@ -182,7 +182,7 @@ describe("RepertoireColorNotice", () => {
 
     const close = document.querySelector<HTMLButtonElement>(".mantine-Modal-close")!;
     await act(async () => close.click());
-    // Chapters written before the failure already carry the color.
+    // The file may have been saved although the write failed.
     expect(onColored).toHaveBeenCalledTimes(1);
   });
 

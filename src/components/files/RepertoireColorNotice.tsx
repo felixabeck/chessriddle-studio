@@ -48,8 +48,8 @@ export function uncoloredRepertoires(
 /**
  * Names each repertoire file whose chapters lack a color and offers the color choice of the
  * Library's Edit metadata dialog. Only the chapters without a color are written. `onColored` runs
- * after a successful write, and when the dialog closes after a failed one, because chapters written
- * before the failure already carry the color, so the caller reads the files again.
+ * after a successful write, and when the dialog closes after a failed one, because the file may have
+ * been saved although the write failed, so the caller reads the files again.
  */
 export function RepertoireColorNotice({
   repertoires,
@@ -64,8 +64,8 @@ export function RepertoireColorNotice({
   const [color, setColor] = useState<RepertoireColor>("white");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // A failed write may have colored some chapters already; closing then reads the files again.
-  const [partlyWritten, setPartlyWritten] = useState(false);
+  // A failed write may still have saved the file; closing then reads the files again.
+  const [mayBeWritten, setMayBeWritten] = useState(false);
 
   if (repertoires.length === 0) return null;
 
@@ -73,11 +73,11 @@ export function RepertoireColorNotice({
     setTarget(repertoire);
     setColor(repertoire.suggested);
     setError(null);
-    setPartlyWritten(false);
+    setMayBeWritten(false);
   };
   const close = () => {
     setTarget(null);
-    if (partlyWritten) onColored();
+    if (mayBeWritten) onColored();
   };
   const save = async () => {
     if (!target || pending) return;
@@ -94,7 +94,7 @@ export function RepertoireColorNotice({
     } catch (cause) {
       const failure = normalizeError(cause);
       if (failure.category === "cancelled") return;
-      setPartlyWritten(true);
+      setMayBeWritten(true);
       setError(
         failure.backendCategory === "stale-game"
           ? t("Files.LineSection.Stale")

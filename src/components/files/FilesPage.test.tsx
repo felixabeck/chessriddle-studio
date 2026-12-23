@@ -24,9 +24,8 @@ const mocks = vi.hoisted(() => ({
   createWorkspaceDirectory: vi.fn(),
   renameWorkspaceFile: vi.fn(),
   writeWorkspaceFileMetadata: vi.fn(),
-  readGame: vi.fn(),
   sharedColor: vi.fn(),
-  setGameOrientation: vi.fn(),
+  setGamesOrientation: vi.fn(),
   issueFileWorkspace: vi.fn(),
   setWorkspace: vi.fn(),
   setWorkspaceDisplayName: vi.fn(),
@@ -84,8 +83,7 @@ vi.mock("@/platform/tauri", async () => {
       createWorkspaceDirectory: mocks.createWorkspaceDirectory,
       renameWorkspaceFile: mocks.renameWorkspaceFile,
       writeWorkspaceFileMetadata: mocks.writeWorkspaceFileMetadata,
-      readGame: mocks.readGame,
-      setGameOrientation: mocks.setGameOrientation,
+      setGamesOrientation: mocks.setGamesOrientation,
       issueFileWorkspace: mocks.issueFileWorkspace,
     },
   };
@@ -1366,8 +1364,7 @@ beforeEach(async () => {
   mocks.renameWorkspaceFile.mockResolvedValue(undefined);
   mocks.writeWorkspaceFileMetadata.mockResolvedValue(undefined);
   mocks.sharedColor.mockResolvedValue("white");
-  mocks.readGame.mockResolvedValue({ pgn: "*", stamp: "stamp", revision: "rev", present: true });
-  mocks.setGameOrientation.mockResolvedValue({ stamp: "stamp2", revision: "rev2" });
+  mocks.setGamesOrientation.mockResolvedValue(undefined);
   sessionStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
@@ -2345,36 +2342,12 @@ describe("metadata and rename submissions", () => {
       );
       setDialogType("repertoire");
       await act(async () => dialogButton("Confirm").click());
-      expect(mocks.readGame).toHaveBeenCalledTimes(2);
-      expect(mocks.readGame).toHaveBeenNthCalledWith(1, entry.handle, 0, undefined);
-      expect(mocks.readGame).toHaveBeenNthCalledWith(2, entry.handle, 1, undefined);
-      expect(mocks.setGameOrientation).toHaveBeenCalledTimes(2);
-      expect(mocks.setGameOrientation).toHaveBeenNthCalledWith(
-        1,
+      expect(mocks.setGamesOrientation).toHaveBeenCalledExactlyOnceWith(
         entry.handle,
-        0,
+        [0, 1],
         "white",
-        "stamp",
-        "rev",
       );
-      expect(mocks.setGameOrientation).toHaveBeenNthCalledWith(
-        2,
-        entry.handle,
-        1,
-        "white",
-        "stamp",
-        "rev",
-      );
-      expect(mocks.readGame.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.setGameOrientation.mock.invocationCallOrder[0],
-      );
-      expect(mocks.setGameOrientation.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.readGame.mock.invocationCallOrder[1],
-      );
-      expect(mocks.readGame.mock.invocationCallOrder[1]).toBeLessThan(
-        mocks.setGameOrientation.mock.invocationCallOrder[1],
-      );
-      expect(mocks.setGameOrientation.mock.invocationCallOrder[1]).toBeLessThan(
+      expect(mocks.setGamesOrientation.mock.invocationCallOrder[0]).toBeLessThan(
         mocks.writeWorkspaceFileMetadata.mock.invocationCallOrder[0],
       );
       expect(mocks.writeWorkspaceFileMetadata).toHaveBeenCalledOnce();
@@ -2408,42 +2381,21 @@ describe("metadata and rename submissions", () => {
     expect(colorButton("black")?.getAttribute("aria-pressed")).toBe("false");
   });
 
-  test("picking Black when converting to repertoire writes black sequentially and skips absent or oversized games", async () => {
+  test("picking Black when converting to repertoire writes black to every game in one write", async () => {
     mocks.data = [{ ...entry, numGames: 4 }, destination];
     await rerender();
-    mocks.readGame
-      .mockResolvedValueOnce({ pgn: "*", stamp: "s0", revision: "r0", present: true })
-      .mockRejectedValueOnce(commandError("resource-limit", "too large"))
-      .mockResolvedValueOnce({ pgn: "*", stamp: "s2", revision: "r2", present: false })
-      .mockResolvedValueOnce({ pgn: "*", stamp: "s3", revision: "r3", present: true });
     click("Select sample file");
     click("Files.EditMetadata");
     setDialogType("repertoire");
     await act(async () => colorButton("black")!.click());
     await act(async () => dialogButton("Confirm").click());
 
-    expect(mocks.readGame).toHaveBeenCalledTimes(4);
-    expect(mocks.setGameOrientation).toHaveBeenCalledTimes(2);
-    expect(mocks.setGameOrientation).toHaveBeenNthCalledWith(
-      1,
+    expect(mocks.setGamesOrientation).toHaveBeenCalledExactlyOnceWith(
       entry.handle,
-      0,
+      [0, 1, 2, 3],
       "black",
-      "s0",
-      "r0",
     );
-    expect(mocks.setGameOrientation).toHaveBeenNthCalledWith(
-      2,
-      entry.handle,
-      3,
-      "black",
-      "s3",
-      "r3",
-    );
-    expect(mocks.setGameOrientation.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.readGame.mock.invocationCallOrder[1],
-    );
-    expect(mocks.setGameOrientation.mock.invocationCallOrder[1]).toBeLessThan(
+    expect(mocks.setGamesOrientation.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.writeWorkspaceFileMetadata.mock.invocationCallOrder[0],
     );
     expect(mocks.writeWorkspaceFileMetadata).toHaveBeenCalledWith(workspace, entry.handle, {
@@ -2459,8 +2411,7 @@ describe("metadata and rename submissions", () => {
     click("Files.EditMetadata");
     setDialogType("repertoire");
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.readGame).not.toHaveBeenCalled();
-    expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+    expect(mocks.setGamesOrientation).not.toHaveBeenCalled();
     expect(mocks.writeWorkspaceFileMetadata).toHaveBeenCalledWith(workspace, entry.handle, {
       type: "repertoire",
       tags: [],
@@ -2477,10 +2428,11 @@ describe("metadata and rename submissions", () => {
     expect(colorButton("black")?.getAttribute("aria-pressed")).toBe("true");
     await act(async () => colorButton("white")!.click());
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.setGameOrientation.mock.calls.map((call) => call.slice(1, 3))).toEqual([
-      [0, "white"],
-      [1, "white"],
-    ]);
+    expect(mocks.setGamesOrientation).toHaveBeenCalledExactlyOnceWith(
+      entry.handle,
+      [0, 1],
+      "white",
+    );
     expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
     expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -2500,7 +2452,7 @@ describe("metadata and rename submissions", () => {
       expect(colorButton("white")?.getAttribute("aria-pressed")).toBe("false");
       expect(colorButton("black")?.getAttribute("aria-pressed")).toBe("false");
       await act(async () => dialogButton("Confirm").click());
-      expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+      expect(mocks.setGamesOrientation).not.toHaveBeenCalled();
       expect(container.querySelector('[role="dialog"]')).toBeNull();
     },
   );
@@ -2531,8 +2483,7 @@ describe("metadata and rename submissions", () => {
     await settle();
     expect(colorButton("black")?.getAttribute("aria-pressed")).toBe("true");
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.readGame).not.toHaveBeenCalled();
-    expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+    expect(mocks.setGamesOrientation).not.toHaveBeenCalled();
     expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
     expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
@@ -2546,23 +2497,10 @@ describe("metadata and rename submissions", () => {
     click("Files.EditMetadata");
     await act(async () => colorButton("black")!.click());
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.readGame).toHaveBeenCalledTimes(2);
-    expect(mocks.setGameOrientation).toHaveBeenCalledTimes(2);
-    expect(mocks.setGameOrientation).toHaveBeenNthCalledWith(
-      1,
+    expect(mocks.setGamesOrientation).toHaveBeenCalledExactlyOnceWith(
       entry.handle,
-      0,
+      [0, 1],
       "black",
-      "stamp",
-      "rev",
-    );
-    expect(mocks.setGameOrientation).toHaveBeenNthCalledWith(
-      2,
-      entry.handle,
-      1,
-      "black",
-      "stamp",
-      "rev",
     );
     expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
     expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
@@ -2589,8 +2527,7 @@ describe("metadata and rename submissions", () => {
     click("Files.EditMetadata");
     setDialogType("repertoire");
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.readGame).not.toHaveBeenCalled();
-    expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+    expect(mocks.setGamesOrientation).not.toHaveBeenCalled();
     expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
     expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
@@ -2622,8 +2559,7 @@ describe("metadata and rename submissions", () => {
     click("Files.EditMetadata");
     await act(async () => colorButton("black")!.click());
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.readGame).not.toHaveBeenCalled();
-    expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+    expect(mocks.setGamesOrientation).not.toHaveBeenCalled();
     expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
     expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
@@ -2644,8 +2580,7 @@ describe("metadata and rename submissions", () => {
     expect(colorButton("white")).toBeNull();
     expect(colorButton("black")).toBeNull();
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.readGame).not.toHaveBeenCalled();
-    expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+    expect(mocks.setGamesOrientation).not.toHaveBeenCalled();
     expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.writeWorkspaceFileMetadata).toHaveBeenCalledExactlyOnceWith(
       workspace,
@@ -2667,15 +2602,14 @@ describe("metadata and rename submissions", () => {
     expect(colorButton("white")).toBeNull();
     expect(colorButton("black")).toBeNull();
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.readGame).not.toHaveBeenCalled();
-    expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+    expect(mocks.setGamesOrientation).not.toHaveBeenCalled();
     expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
     expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
     expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  test("converting to repertoire while renaming writes orientation sequentially then renames with original tags", async () => {
+  test("converting to repertoire while renaming writes orientation then renames with original tags", async () => {
     mocks.data = [{ ...entry, metadata: { type: "game", tags: ["original", "tag"] } }, destination];
     await rerender();
     click("Select sample file");
@@ -2685,34 +2619,12 @@ describe("metadata and rename submissions", () => {
     await act(async () => colorButton("black")!.click());
     await act(async () => dialogButton("Confirm").click());
 
-    expect(mocks.readGame).toHaveBeenCalledTimes(2);
-    expect(mocks.setGameOrientation).toHaveBeenCalledTimes(2);
-    expect(mocks.setGameOrientation).toHaveBeenNthCalledWith(
-      1,
+    expect(mocks.setGamesOrientation).toHaveBeenCalledExactlyOnceWith(
       entry.handle,
-      0,
+      [0, 1],
       "black",
-      "stamp",
-      "rev",
     );
-    expect(mocks.setGameOrientation).toHaveBeenNthCalledWith(
-      2,
-      entry.handle,
-      1,
-      "black",
-      "stamp",
-      "rev",
-    );
-    expect(mocks.readGame.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.setGameOrientation.mock.invocationCallOrder[0],
-    );
-    expect(mocks.setGameOrientation.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.readGame.mock.invocationCallOrder[1],
-    );
-    expect(mocks.readGame.mock.invocationCallOrder[1]).toBeLessThan(
-      mocks.setGameOrientation.mock.invocationCallOrder[1],
-    );
-    expect(mocks.setGameOrientation.mock.invocationCallOrder[1]).toBeLessThan(
+    expect(mocks.setGamesOrientation.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.renameWorkspaceFile.mock.invocationCallOrder[0],
     );
     expect(mocks.renameWorkspaceFile).toHaveBeenCalledExactlyOnceWith(
@@ -2730,13 +2642,13 @@ describe("metadata and rename submissions", () => {
   });
 
   test("orientation write rejection skips metadata, keeps dialog open, and surfaces error", async () => {
-    mocks.setGameOrientation.mockRejectedValueOnce(commandError("io", "private diagnostic"));
+    mocks.setGamesOrientation.mockRejectedValueOnce(commandError("io", "private diagnostic"));
     click("Select sample file");
     click("Files.EditMetadata");
     setDialogType("repertoire");
     await act(async () => colorButton("black")!.click());
     await act(async () => dialogButton("Confirm").click());
-    expect(mocks.setGameOrientation).toHaveBeenCalledOnce();
+    expect(mocks.setGamesOrientation).toHaveBeenCalledOnce();
     expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
     expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
@@ -2772,8 +2684,7 @@ describe("metadata and rename submissions", () => {
       await act(async () => dialogButton("Confirm").click());
       expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
       expect(mocks.writeWorkspaceFileMetadata).not.toHaveBeenCalled();
-      expect(mocks.readGame).not.toHaveBeenCalled();
-      expect(mocks.setGameOrientation).not.toHaveBeenCalled();
+      expect(mocks.setGamesOrientation).not.toHaveBeenCalled();
       expect(mocks.mutate).not.toHaveBeenCalled();
       expect(container.querySelector('[role="dialog"]')).toBeNull();
       expect(mocks.recentFiles[0]).toMatchObject({

@@ -5723,6 +5723,16 @@ mod native_tests {
             .await,
             Err(Error::StaleGame)
         ));
+        assert!(matches!(
+            pgn::set_games_orientation(
+                file.clone(),
+                vec![0],
+                crate::db::BoardOrientation::Black,
+                app.state::<AppState>()
+            )
+            .await,
+            Err(Error::StaleGame)
+        ));
         for operation in [PathOperation::DatabaseCreate, PathOperation::DatabaseMutate] {
             assert!(resolve_database(
                 &fixture.state.pgn_path_authority,

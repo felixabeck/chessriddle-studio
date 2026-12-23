@@ -25,15 +25,22 @@ const mocks = vi.hoisted(() => ({
     scanBlockingTabs: vi.fn(),
     applyFileBatch: vi.fn(),
     deleteGame: vi.fn(),
-    readFileGame: vi.fn(),
-    setFileGameOrientation: vi.fn(),
+    setGamesOrientation: vi.fn(),
+    withFileWrite: vi.fn(),
     document: null as unknown,
 }));
 
 vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs }));
 vi.mock("@/platform/tauri", async (original) => {
     const actual = await original<typeof import("@/platform/tauri")>();
-    return { ...actual, tauri: { ...actual.tauri, deleteGame: mocks.deleteGame } };
+    return {
+        ...actual,
+        tauri: {
+            ...actual.tauri,
+            deleteGame: mocks.deleteGame,
+            setGamesOrientation: mocks.setGamesOrientation,
+        },
+    };
 });
 vi.mock("@/state/repertoireDocument", async (original) => ({
     ...(await original<typeof import("@/state/repertoireDocument")>()),
@@ -43,12 +50,15 @@ vi.mock("@/state/repertoireDocument", async (original) => ({
         release: () => undefined,
     }),
 }));
-vi.mock("@/utils/files", async (original) => ({
-    ...(await original<typeof import("@/utils/files")>()),
-    applyFileBatch: mocks.applyFileBatch,
-    readFileGame: mocks.readFileGame,
-    setFileGameOrientation: mocks.setFileGameOrientation,
-}));
+vi.mock("@/utils/files", async (original) => {
+    const actual = await original<typeof import("@/utils/files")>();
+    mocks.withFileWrite.mockImplementation(actual.withFileWrite);
+    return {
+        ...actual,
+        applyFileBatch: mocks.applyFileBatch,
+        withFileWrite: mocks.withFileWrite,
+    };
+});
 const handle: FileWorkspaceHandle = { id: { id: "file" }, kind: "fileWorkspace" };
 
 function tab(gameNumber: number): Tab {
@@ -60,24 +70,24 @@ function tab(gameNumber: number): Tab {
     } as Tab;
 }
 
-test("writeGamesOrientation tells the file's views once, when the run ended, and only if it wrote", async () => {
+test("writeGamesOrientation colors all games in one write and tells the file's views once", async () => {
     const colored: FileWorkspaceHandle = { id: { id: "colored" }, kind: "fileWorkspace" };
-    const present = { pgn: "*", stamp: "s", revision: "r", present: true };
     const during: number[] = [];
-    mocks.readFileGame.mockResolvedValue(present);
-    mocks.setFileGameOrientation.mockImplementation(async () => {
+    mocks.setGamesOrientation.mockImplementation(async () => {
         during.push(fileWriteRevision(colored));
     });
-    await writeGamesOrientation(colored, [0, 1], "black");
-    expect(during).toEqual([0, 0]);
+    await writeGamesOrientation(colored, new Set([0, 1, 4]), "black");
+    expect(mocks.setGamesOrientation).toHaveBeenCalledExactlyOnceWith(colored, [0, 1, 4], "black");
+    expect(during).toEqual([0]);
+    expect(mocks.withFileWrite).toHaveBeenCalledExactlyOnceWith(colored, expect.any(Function));
     expect(fileWriteRevision(colored)).toBe(1);
 
-    mocks.readFileGame.mockResolvedValueOnce({ ...present, present: false });
-    await writeGamesOrientation(colored, [0], "black");
+    await writeGamesOrientation(colored, [], "black");
+    expect(mocks.setGamesOrientation).toHaveBeenCalledOnce();
     expect(fileWriteRevision(colored)).toBe(1);
 
-    const failure = new Error("disk full");
-    mocks.setFileGameOrientation.mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure);
+    const failure = new Error("the write failed");
+    mocks.setGamesOrientation.mockRejectedValueOnce(failure);
     await expect(writeGamesOrientation(colored, [0, 1], "black")).rejects.toBe(failure);
     expect(fileWriteRevision(colored)).toBe(2);
 });

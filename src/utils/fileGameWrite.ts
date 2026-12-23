@@ -12,7 +12,6 @@ import {
     type DocumentBound,
     type RepertoireDocument,
 } from "@/state/repertoireDocument";
-import { readFileGame, setFileGameOrientation } from "@/utils/files";
 import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
 import { invalidateFileStructureCaches, markFileTabsFreshness } from "@/state/fileStructureEffects";
 import { setFileFreshness } from "@/state/fileFreshness";
@@ -523,32 +522,22 @@ export function firstBlockedFileGame(
 }
 
 /**
- * Writes `color` as the `Orientation` tag of each of `games` in `handle`, in order. A game that is
- * no longer present, is omitted as too large, or exceeds the read limit is skipped; any other
- * failure stops the run and is thrown. Open views of the file read it again once the run ended.
+ * Writes `color` as the `Orientation` tag of each of `games` in `handle`, in one write of the
+ * file: a failed write changes no game, unless its error says that the file may have been saved.
+ * A game that already has the color, is no longer present or is too large to read is skipped.
+ * Open views of the file read it again afterwards, also after a failure.
  */
 export async function writeGamesOrientation(
     handle: FileWorkspaceHandle,
     games: Iterable<number>,
     color: "white" | "black",
 ): Promise<void> {
-    let attempted = false;
+    const named = Array.from(games);
+    if (named.length === 0) return;
     try {
-        for (const index of games) {
-            let game: Awaited<ReturnType<typeof readFileGame>>;
-            try {
-                game = await readFileGame(handle, index);
-            } catch (cause) {
-                if (normalizeError(cause).backendCategory === "resource-limit") continue;
-                throw cause;
-            }
-            if (!game.present || game.omission) continue;
-            attempted = true;
-            await setFileGameOrientation(handle, index, color, game.stamp, game.revision);
-        }
+        await withFileWrite(handle, () => tauri.setGamesOrientation(handle, named, color));
     } finally {
-        // A failed run may have written some games already.
-        if (attempted) recordFileWrite(handle);
+        recordFileWrite(handle);
     }
 }
 

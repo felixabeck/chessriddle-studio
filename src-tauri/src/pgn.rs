@@ -511,7 +511,7 @@ impl PgnRepository {
 
     /// Opens a version history under `app_data` for a test and saves this repository's versions
     /// there.
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn open_test_version_history(
         &self,
         app_data: &std::path::Path,
@@ -3802,14 +3802,7 @@ fn prepare_move(
         if index == 0 && bytes.windows(2).any(|pair| pair == b"\r\n") {
             eol = b"\r\n";
         }
-        let text = crate::db::decode_pgn_lines(&bytes);
-        headings.push(
-            opening_tag_pairs(&text)
-                .into_iter()
-                .rev()
-                .find(|tag| &text[tag.name.clone()] == "Section")
-                .map(|tag| text.as_bytes()[tag.value].to_vec()),
-        );
+        headings.push(last_opening_tag_value(&bytes, "Section").map(String::into_bytes));
     }
     let (order, owners) = move_tokens(&headings, movement)?;
     let changed_at = |index: usize| {
@@ -4539,12 +4532,16 @@ pub async fn apply_pgn_batch(
 }
 
 async fn read_pinned_batch_result(
+    basis: &RewriteBasis,
     resolved: &crate::infra::path_authority::ResolvedPath,
     rebind: &PgnCapabilityRebind,
     key: &CacheKey,
     games: &Arc<[GameRange]>,
     cancellation: &CancellationToken,
 ) -> Result<PgnBatchResult, Error> {
+    if matches!(basis, RewriteBasis::Current) {
+        return Ok(NOT_READ_BACK);
+    }
     rebind.validate_binding()?;
     let current = resolved.pgn_snapshot()?;
     if snapshot_key(&current) != *key {
@@ -4578,7 +4575,7 @@ async fn apply_pgn_batch_core(
         return rewrite_pgn_file(
             lease,
             resolved,
-            revision,
+            RewriteBasis::Revision(revision),
             repository,
             rebind,
             "apply_pgn_batch",
@@ -4592,7 +4589,7 @@ async fn apply_pgn_batch_core(
     rewrite_pgn_file(
         lease,
         resolved,
-        revision,
+        RewriteBasis::Revision(revision),
         repository,
         rebind,
         "apply_pgn_batch",
@@ -4601,7 +4598,21 @@ async fn apply_pgn_batch_core(
     .await
 }
 
-/// Builds a whole file's replacement from its current games at the pinned revision; `None` when
+/// What the caller of a whole-file rewrite knows about the file.
+enum RewriteBasis {
+    /// It read the file at this revision. The file must still be there, and the caller gets the
+    /// new revision and stamps back.
+    Revision(String),
+    /// It holds no revision or stamps: the file is rewritten as it is now and none are read back.
+    Current,
+}
+
+const NOT_READ_BACK: PgnBatchResult = PgnBatchResult {
+    revision: None,
+    stamps: None,
+};
+
+/// Builds a whole file's replacement from its current games once the file is locked; `None` when
 /// the result would equal the file, so nothing is written.
 type PrepareRewrite = Box<
     dyn FnOnce(
@@ -4614,13 +4625,14 @@ type PrepareRewrite = Box<
 >;
 
 /// Replaces a PGN file in one atomic write under the practice and edit locks, after checking
-/// that it is still at `revision` and taking a version of it; returns the new revision and
-/// stamps, or the pinned ones when `prepare` is absent or changes nothing. A readback that fails
-/// after the write returns `None` for both: the write happened and the caller refreshes.
+/// `basis` and taking a version of it. For a caller with a revision it returns the new revision
+/// and stamps, or the file's present ones when `prepare` is absent or changes nothing. A readback
+/// that fails after the write returns `None` for both: the write happened and the caller
+/// refreshes.
 async fn rewrite_pgn_file(
     lease: OperationLease,
     resolved: crate::infra::path_authority::ResolvedPath,
-    revision: String,
+    basis: RewriteBasis,
     repository: PgnRepository,
     mut rebind: PgnCapabilityRebind,
     operation_name: &'static str,
@@ -4628,18 +4640,30 @@ async fn rewrite_pgn_file(
 ) -> Result<PgnBatchResult, Error> {
     let cancellation = lease.token();
     crate::infra::operations::run_native_operation(lease, operation_name, async move {
+        let expected_revision = match &basis {
+            RewriteBasis::Revision(revision) => Some(revision.as_str()),
+            RewriteBasis::Current => None,
+        };
         let locked = begin_pgn_write(
             &resolved,
             &repository,
             Some(&mut rebind),
-            Some(&revision),
+            expected_revision,
             &cancellation,
         )
         .await?;
         let (key, games) = (locked.key, locked.games);
         let count = games.len();
         let Some(prepare) = prepare else {
-            return read_pinned_batch_result(&resolved, &rebind, &key, &games, &cancellation).await;
+            return read_pinned_batch_result(
+                &basis,
+                &resolved,
+                &rebind,
+                &key,
+                &games,
+                &cancellation,
+            )
+            .await;
         };
         capture_pgn_version(&repository, Some(&rebind), &resolved, count, &cancellation).await;
         let prepare_snapshot = resolved.pgn_snapshot()?;
@@ -4655,7 +4679,15 @@ async fn rewrite_pgn_file(
             })
             .await?;
         let Some(prepared) = prepared else {
-            return read_pinned_batch_result(&resolved, &rebind, &key, &games, &cancellation).await;
+            return read_pinned_batch_result(
+                &basis,
+                &resolved,
+                &rebind,
+                &key,
+                &games,
+                &cancellation,
+            )
+            .await;
         };
         let practice = repository.practice_file(Some(&rebind))?;
         let pending_id = if !prepared.deleted.is_empty() {
@@ -4710,6 +4742,9 @@ async fn rewrite_pgn_file(
         )
         .await?;
 
+        if matches!(basis, RewriteBasis::Current) {
+            return Ok(NOT_READ_BACK);
+        }
         let (revision, stamps) = match readback_capability.resolve_read() {
             Ok(readback_path) => match readback_path.pgn_snapshot() {
                 Ok(readback_snapshot) => {
@@ -4761,20 +4796,24 @@ pub struct GameStampRef {
 const TRAINING_TAG: &str = "Training";
 const TRAINING_PAUSED: &str = "paused";
 
-/// Whether a game's opening tags pause its training: the last `Training` tag decides, its value
-/// trimmed and compared ignoring ASCII case, as the renderer reads it.
-fn training_paused_in(pgn: &[u8]) -> bool {
+/// The tag that names the side a chapter is trained from.
+const ORIENTATION_TAG: &str = "Orientation";
+
+/// The value, as written, of the last opening tag called `name`: the one the renderer reads.
+fn last_opening_tag_value(pgn: &[u8], name: &str) -> Option<String> {
     let text = crate::db::decode_pgn_lines(pgn);
     let text: &str = &text;
     opening_tag_pairs(text)
         .into_iter()
-        .rev()
-        .find(|tag| &text[tag.name.clone()] == TRAINING_TAG)
-        .is_some_and(|tag| {
-            text[tag.value.clone()]
-                .trim()
-                .eq_ignore_ascii_case(TRAINING_PAUSED)
-        })
+        .rfind(|tag| &text[tag.name.clone()] == name)
+        .map(|tag| text[tag.value].to_owned())
+}
+
+/// Whether a game's opening tags pause its training: the value of its `Training` tag, trimmed and
+/// compared ignoring ASCII case, as the renderer reads it.
+fn training_paused_in(pgn: &[u8]) -> bool {
+    last_opening_tag_value(pgn, TRAINING_TAG)
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case(TRAINING_PAUSED))
 }
 
 /// Pauses or resumes the training of the named games, or of every game when `games` is absent,
@@ -4816,7 +4855,7 @@ async fn set_training_paused_core(
     rewrite_pgn_file(
         lease,
         resolved,
-        revision,
+        RewriteBasis::Revision(revision),
         repository,
         rebind,
         "set_training_paused",
@@ -4866,18 +4905,37 @@ fn prepare_training_pause(
             targeted
         }
     };
+    let value = paused.then_some(TRAINING_PAUSED.as_bytes());
+    prepare_tag_rewrite(
+        source,
+        games,
+        file_size,
+        &targeted,
+        |bytes| training_paused_in(bytes) == paused,
+        &move |pgn: &[u8]| edit_tag_pair(pgn, TRAINING_TAG, value),
+        cancellation,
+    )
+}
+
+/// The file with `edit` applied to each of the `targeted` games that is not `settled` yet; every
+/// other game is copied unchanged. `None` when all of them are settled.
+fn prepare_tag_rewrite(
+    source: &mut (impl Read + Seek),
+    games: &[GameRange],
+    file_size: u64,
+    targeted: &[usize],
+    settled: impl Fn(&[u8]) -> bool,
+    edit: &GameTextEdit,
+    cancellation: &CancellationToken,
+) -> Result<Option<PreparedBatch>, Error> {
+    let count = games.len();
     let mut edited = std::collections::HashSet::new();
-    for index in targeted {
+    for &index in targeted {
         let bytes = read_range_bytes(source, games[index], cancellation)?;
-        if bytes.is_empty() || training_paused_in(&bytes) == paused {
+        if bytes.is_empty() || settled(&bytes) {
             continue;
         }
-        if refuse_multi_game_range(&bytes).is_err() {
-            return Err(Error::PgnBatch(PgnBatchRefusal {
-                game: u32::try_from(index).unwrap_or(u32::MAX),
-                reason: PgnBatchRefusalReason::SeveralGames,
-            }));
-        }
+        refuse_multi_game_range(&bytes).map_err(|error| several_games_refusal(error, index))?;
         edited.insert(index);
     }
     if edited.is_empty() {
@@ -4887,8 +4945,6 @@ fn prepare_training_pause(
     let original_digest = streamed_digest(source, cancellation)?;
     let eol = detect_first_eol(source, cancellation)?;
     let prefix_end = games.first().map_or(file_size, |first| first.start);
-    let value = paused.then_some(TRAINING_PAUSED.as_bytes());
-    let edit = move |pgn: &[u8]| edit_tag_pair(pgn, TRAINING_TAG, value);
     let segments: Vec<_> = games
         .iter()
         .enumerate()
@@ -4898,7 +4954,7 @@ fn prepare_training_pause(
                 AssembleSegment::Edited {
                     game_id,
                     range,
-                    edit: &edit,
+                    edit,
                 }
             } else {
                 AssembleSegment::Keep {
@@ -4919,6 +4975,72 @@ fn prepare_training_pause(
         original_digest,
         output_digest,
     }))
+}
+
+/// Writes `orientation` as the colour of the named games in one write of the file as it is now. A
+/// game that already has it is kept byte for byte; one that is no longer in the file or is too
+/// large to read is skipped. When none is left nothing is written. A named game whose range holds
+/// several games refuses the whole write.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_games_orientation(
+    file: crate::infra::path_authority::FileWorkspaceHandle,
+    games: Vec<u32>,
+    orientation: crate::db::BoardOrientation,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), Error> {
+    let lease = state.operations.accept("set_games_orientation")?;
+    refuse_positional_collection_write(&state, &file)?;
+    let resolved = resolve_pgn(
+        &state,
+        &file,
+        crate::infra::path_authority::PathOperation::WritePgn,
+    )?;
+    let repository = state.pgn_repository.clone();
+    let rebind = PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &file);
+    let prepare: PrepareRewrite = Box::new(move |source, ranges, file_size, token| {
+        prepare_orientation(source, ranges, file_size, &games, orientation, token)
+    });
+    rewrite_pgn_file(
+        lease,
+        resolved,
+        RewriteBasis::Current,
+        repository,
+        rebind,
+        "set_games_orientation",
+        Some(prepare),
+    )
+    .await
+    .map(|_| ())
+}
+
+fn prepare_orientation(
+    source: &mut (impl Read + Seek),
+    games: &[GameRange],
+    file_size: u64,
+    named: &[u32],
+    orientation: crate::db::BoardOrientation,
+    cancellation: &CancellationToken,
+) -> Result<Option<PreparedBatch>, Error> {
+    let mut targeted = Vec::with_capacity(named.len().min(games.len()));
+    for index in named.iter().filter_map(|&n| usize::try_from(n).ok()) {
+        let Some(range) = games.get(index) else {
+            continue;
+        };
+        if range.byte_len()? <= MAX_PGN_BYTES as u64 {
+            targeted.push(index);
+        }
+    }
+    let value = orientation.as_pgn();
+    prepare_tag_rewrite(
+        source,
+        games,
+        file_size,
+        &targeted,
+        |bytes| last_opening_tag_value(bytes, ORIENTATION_TAG).as_deref() == Some(value),
+        &move |pgn: &[u8]| edit_tag_pair(pgn, ORIENTATION_TAG, Some(value.as_bytes())),
+        cancellation,
+    )
 }
 
 #[tauri::command]
@@ -5036,8 +5158,8 @@ pub async fn delete_game_core(
     .await
 }
 
-/// A delete of one game refuses a range that holds several games with the same typed refusal a
-/// batch delete gives, so every game-list delete names the game the same way (f-20261212-07).
+/// Turns the refusal of a range that holds several games into the typed one a batch gives, which
+/// names the game; any other error stays as it is (f-20261212-07).
 fn several_games_refusal(error: Error, n: usize) -> Error {
     match (&error, u32::try_from(n)) {
         (Error::InvalidInput(message), Ok(game)) if message == MORE_THAN_ONE_GAME => {
@@ -5280,7 +5402,7 @@ impl TagEdit {
                 edit_tag_pair(pgn, "Section", value.as_deref().map(str::as_bytes))
             }
             Self::Orientation(orientation) => {
-                edit_tag_pair(pgn, "Orientation", Some(orientation.as_pgn().as_bytes()))
+                edit_tag_pair(pgn, ORIENTATION_TAG, Some(orientation.as_pgn().as_bytes()))
             }
             Self::Names(names) => {
                 let mut edited = pgn.to_vec();
@@ -5294,11 +5416,7 @@ impl TagEdit {
                     };
                     let name = escaped_game_name(name)?;
                     if let Some(id_tag) = fide_id_tag_name(tag) {
-                        let text = crate::db::decode_pgn_lines(&edited);
-                        let stored = opening_tag_pairs(&text)
-                            .into_iter()
-                            .rfind(|pair| &text[pair.name.clone()] == tag)
-                            .map(|pair| text[pair.value].to_owned());
+                        let stored = last_opening_tag_value(&edited, tag);
                         if names_another_player(stored.as_deref(), &name) {
                             edited = edit_tag_pair(&edited, id_tag, None)?;
                         }

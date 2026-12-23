@@ -404,4 +404,8 @@ test.each([
     expect(pgnBatchRefusalMessage({ game: 2, reason }, translator.t, inRepertoire)).toContain(
         "Chapter 3",
     );
+    // Coloring a repertoire's chapters is the one Library mutation refused this way.
+    expect(filesMutationErrorMessage(refused, "fallback", translator.t)).toBe(
+        pgnBatchRefusalMessage({ game: 2, reason }, translator.t, inRepertoire),
+    );
 });

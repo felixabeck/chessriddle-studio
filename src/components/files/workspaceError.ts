@@ -33,6 +33,8 @@ export function filesMutationErrorMessage(error: unknown, fallback: string, t: T
     if (isOperationAndCleanup(error) || failure.nameTaken === true)
         return workspaceErrorMessage(error, fallback, t);
     if (failure.category === "cancelled") return "";
+    // A Library mutation meets this only when it colors a repertoire's chapters.
+    if (failure.pgnBatch) return pgnBatchRefusalMessage(failure.pgnBatch, t, { repertoire: true });
     const databaseTreeRefusal = databaseTreeRefusalMessage(error, t);
     if (databaseTreeRefusal) return databaseTreeRefusal;
     if (failure.backendCategory === "resource-limit")

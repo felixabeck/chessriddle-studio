@@ -2394,6 +2394,20 @@ async setGameOrientation(file: FileWorkspaceHandle, n: number, orientation: Boar
 }
 },
 /**
+ * Writes `orientation` as the colour of the named games in one write of the file as it is now. A
+ * game that already has it is kept byte for byte; one that is no longer in the file or is too
+ * large to read is skipped. When none is left nothing is written. A named game whose range holds
+ * several games refuses the whole write.
+ */
+async setGamesOrientation(file: FileWorkspaceHandle, games: number[], orientation: BoardOrientation) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_games_orientation", { file, games, orientation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Renames one game from a game list, without opening it.
  */
 async setGameNames(file: FileWorkspaceHandle, n: number, names: GameNamesEdit, stamp: string, revision: string) : Promise<Result<WriteStamp, ErrorPayload>> {
