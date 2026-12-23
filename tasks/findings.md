@@ -37580,3 +37580,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** fold both sides with `db::same_game::sort_name`, for openings with apostrophes handled as in `src-tauri/src/opening.rs` (`fold_without_apostrophes`, extracted rather than copied). A search text with other punctuation (`%`, `_`, `\`) must keep matching literally, as `PlayerNameWord` in `src-tauri/src/db/queries.rs` does. The stored columns of existing caches need refilling.
 * **Proof:** extend the `find_games` cases in `personal_games.rs` with `grunfeld`, `kings indian` and `muller`; the `%_\` cases stay green; a cache written before the change answers the same.
 * **Related:** f-20261222-52 (same defect in the opening field of the Info panel, handled).
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Five database commands repeat the same ticketed conversion shell
+
+* **ID:** f-20261223-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** 2bacbfd4-18b2-4d0d-8ee9-4915573ce9cc
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, `review-minimalism` lens on the fix for f-20261222-58.
+* **Where:** `convert_pgn_command_core` in `src-tauri/src/db/import.rs`, `merge_databases` in `src-tauri/src/db/merge.rs`, `copy_games_to_database` in `src-tauri/src/db/game_selection.rs`, `index_game_patterns` in `src-tauri/src/db/game_patterns.rs`, `delete_duplicated_games_command_core` in `src-tauri/src/db/deletion.rs`
+* **Defect:** each repeats about 30 lines: wait for a reserved Database migration, claim the conversion ticket or accept an operation, clone the three stores, and run the blocking function on `DATABASE_SCAN_BLOCKING_GATEWAY`. Behaviour is correct today.
+* **Failure scenario:** a change to the ticket, migration-gate or gateway contract has to be made in five places, and each new ticketed command adds a sixth copy plus its own assertions in `src-tauri/src/main.rs`.
+* **Open question:** how one shared runner is recognised by the source-scan tests in `src-tauri/src/main.rs` (`every_tauri_command_waits_for_migration_gate_before_claim_or_is_allowlisted`, `phase4_accepted_command_inventory_reaches_one_native_owner`, `s4_database_commands_offload_through_named_blocking_functions`), which today read the gate, the claim and the gateway call out of each command's own body.
+* **Fix direction:** one runner in `src-tauri/src/db/mod.rs` that takes the ticket, owner, name and blocking closure; the scans check the runner once and each command's call of it.
+* **Proof:** the scans fail when the runner claims before it waits, and when a command bypasses the runner; the cancellation tests stay green.
