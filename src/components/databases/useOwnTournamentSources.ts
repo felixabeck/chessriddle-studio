@@ -1,10 +1,11 @@
 import { useAtomValue } from "jotai";
-import { useMemo } from "react";
-import useSWRImmutable from "swr/immutable";
+import { useEffect, useMemo, useRef } from "react";
 import type { DatabaseHandle } from "@/bindings";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
+import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
+import { useDatabaseWritesRevision } from "@/platform/databaseWrites";
 import { errorUnlessCancelled, failureUnlessCancelled } from "@/platform/errors";
 import { effectiveOwnNamesAtom, ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
 import { normalizeOwnName } from "@/state/ownGamesIdentity";
@@ -90,8 +91,10 @@ export async function lookUpOwnSources(
 /**
  * The databases holding the user's own games — the Coach's own-games identity: connected
  * accounts not switched off and sources marked by hand — with the ids of the players there whose
- * name is one of the user's names. Keyed by the names and the databases, so a changed identity
- * discards an earlier lookup by key, never by arrival order.
+ * name is one of the user's names. The names and the databases are the subject: another identity
+ * discards an earlier lookup. The content of those databases is in the key too, so a changed one is
+ * looked up again while the sources found before stay. A lookup with a failed database is repeated
+ * on the next mount.
  */
 export function useOwnTournamentSources(): {
     data: OwnTournamentSources | undefined;
@@ -102,8 +105,11 @@ export function useOwnTournamentSources(): {
     const ownNames = useAtomValue(effectiveOwnNamesAtom);
     const { data: listing, error: listingError } = useDatabaseList();
 
-    const candidates = useMemo<Candidate[] | undefined>(() => {
+    const candidates = useMemo<(Candidate & { generation: string | null })[] | undefined>(() => {
         if (!listing) return undefined;
+        const generations = new Map(
+            listing.collections?.map(({ id, generation }) => [id, generation]),
+        );
         return resolveGameSourceCatalog({
             collectionsSupported: listing.collections !== undefined,
             collections: listing.collections ?? [],
@@ -119,6 +125,10 @@ export function useOwnTournamentSources(): {
                           title: item.databaseTitle ?? item.title,
                           // A linked collection's database is its search index.
                           writable: item.markedSource.kind !== "collection",
+                          generation:
+                              item.markedSource.kind === "collection"
+                                  ? (generations.get(item.markedSource.id) ?? null)
+                                  : null,
                       },
                   ]
                 : [],
@@ -126,18 +136,30 @@ export function useOwnTournamentSources(): {
     }, [listing, sessions, identity]);
 
     const names = useMemo(() => [...ownNames].sort(), [ownNames]);
+    const writes = useDatabaseWritesRevision(candidates?.map(({ file }) => file) ?? []);
+    const subject = JSON.stringify([
+        names,
+        candidates?.map(({ file, title }) => [databaseHandleKey(file), title]),
+    ]);
     const key =
         candidates === undefined || names.length === 0
             ? null
             : ([
                   "own-tournament-sources",
-                  names,
-                  candidates.map(({ file, title }) => [databaseHandleKey(file), title]),
+                  subject,
+                  candidates.map(({ generation }) => generation),
+                  writes,
               ] as const);
     const owner = useNativeRequestOwner(key);
-    const { data, error } = useSWRImmutable(key, () =>
+    const { data, error, reread } = useSameSubjectSWR(key, subject, () =>
         owner!.run((signal) => lookUpOwnSources(candidates ?? [], new Set(names), signal)),
     );
+    // Only an answer kept from an earlier mount is there on the first render.
+    const atMount = useRef({ data, reread });
+    useEffect(() => {
+        const { data: kept, reread: readAgain } = atMount.current;
+        if (kept && kept.failed.length > 0) readAgain();
+    }, []);
     // A listing error matters only while there is no lookup result; a failed revalidation keeps the
     // last listing and never discards sources already found.
     const failure =

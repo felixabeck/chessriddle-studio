@@ -1,9 +1,10 @@
 import { createStore, Provider } from "jotai";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, Player } from "@/bindings";
+import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
 import {
   lookUpOwnSources,
@@ -328,6 +329,131 @@ describe("useOwnTournamentSources", () => {
     expect(seen.at(-1)).toEqual({
       sources: [{ file: fileA, playerIds: [2], databaseTitle: "Mine", writable: true }],
       failed: [],
+    });
+  });
+
+  describe("with one cache for the whole session", () => {
+    const own = (id: number, file = fileA, writable = true) => ({
+      sources: [{ file, playerIds: [id], databaseTitle: "Mine", writable }],
+      failed: [],
+    });
+    let cache: Map<string, object>;
+    let store: ReturnType<typeof createStore>;
+
+    beforeEach(() => {
+      cache = new Map();
+      store = ownStore();
+    });
+
+    async function render(page: ReactNode) {
+      await act(async () => {
+        root.render(
+          <SWRConfig value={{ provider: () => cache }}>
+            <Provider store={store}>{page}</Provider>
+          </SWRConfig>,
+        );
+      });
+      await settle();
+    }
+    const show = () => render(<Probe />);
+    /** Unmounts the hook; the session's cache stays. */
+    const leave = () => render(null);
+
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+    test("games added to an own database are looked up, and a write elsewhere starts nothing", async () => {
+      mocks.query_players.mockResolvedValue(players());
+      await show();
+      expect(seen.at(-1)).toEqual({ sources: [], failed: [] });
+      expect(mocks.query_players).toHaveBeenCalledOnce();
+
+      mocks.query_players.mockResolvedValue(players([1, "Beck, Felix"]));
+      await act(async () => recordDatabaseWrite([fileB]));
+      await settle();
+      expect(mocks.query_players).toHaveBeenCalledOnce();
+
+      await act(async () => recordDatabaseWrite([fileA]));
+      await settle();
+      expect(mocks.query_players).toHaveBeenCalledTimes(2);
+      expect(seen.at(-1)).toEqual(own(1));
+    });
+
+    test("the sources found before stay while a written database is looked up again", async () => {
+      mocks.query_players.mockResolvedValue(players([1, "Beck, Felix"]));
+      await show();
+      let answer!: (found: ReturnType<typeof players>) => void;
+      mocks.query_players.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      seen.length = 0;
+      await act(async () => recordDatabaseWrite([fileA]));
+      await settle();
+      expect(mocks.query_players).toHaveBeenCalledTimes(2);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((data) => JSON.stringify(data) === JSON.stringify(own(1)))).toBe(true);
+
+      await act(async () => answer(players([1, "Beck, Felix"], [2, "Felix Beck"])));
+      await settle();
+      expect(seen.at(-1)).toMatchObject({ sources: [{ playerIds: [1, 2] }] });
+    });
+
+    test("a linked collection is looked up again when its generation changes", async () => {
+      const listingAt = (generation: string) => ({
+        databases: [],
+        unread: [],
+        collections: [
+          {
+            id: "col-1",
+            name: "Mine",
+            database: fileB,
+            account: null,
+            status: "ready",
+            generation,
+          },
+        ],
+      });
+      store.set(ownGamesIdentityAtom, {
+        names: ["Felix Beck"],
+        sources: [{ kind: "collection", id: "col-1" }],
+        excluded: [],
+      });
+      mocks.listing = listingAt("1");
+      mocks.query_players.mockResolvedValue(players([4, "Felix Beck"]));
+      await show();
+      expect(seen.at(-1)).toEqual(own(4, fileB, false));
+
+      mocks.listing = listingAt("1");
+      await show();
+      expect(mocks.query_players).toHaveBeenCalledOnce();
+
+      let answer!: (found: ReturnType<typeof players>) => void;
+      mocks.query_players.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      mocks.listing = listingAt("2");
+      await show();
+      expect(mocks.query_players).toHaveBeenCalledTimes(2);
+      // The sources found before stay until the new answer arrives.
+      expect(seen.at(-1)).toEqual(own(4, fileB, false));
+      await act(async () => answer(players([5, "Felix Beck"])));
+      await settle();
+      expect(seen.at(-1)).toEqual(own(5, fileB, false));
+    });
+
+    test("a failed database is read again on the next mount, a complete answer is kept", async () => {
+      mocks.query_players.mockRejectedValue(new Error("database is locked"));
+      await show();
+      expect(seen.at(-1)).toMatchObject({ sources: [], failed: [{ title: "Mine" }] });
+      expect(mocks.query_players).toHaveBeenCalledOnce();
+
+      mocks.query_players.mockResolvedValue(players([1, "Beck, Felix"]));
+      await leave();
+      await show();
+      expect(mocks.query_players).toHaveBeenCalledTimes(2);
+      expect(seen.at(-1)).toEqual(own(1));
+
+      await leave();
+      await show();
+      expect(mocks.query_players).toHaveBeenCalledTimes(2);
     });
   });
 
