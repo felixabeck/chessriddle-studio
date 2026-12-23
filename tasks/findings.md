@@ -38037,3 +38037,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** find a vertical band free of characters over many lines before lines are built, then read the columns one after the other. Two features depend on the result: check with the real book named in d-20261201-21 and with a two-column one.
 * **Proof:** `src-tauri/src/book/tests.rs`, a two-column page with equal and with shifted line heights: `endgame` gives one match with two boxes in the left column, `end-black` across the gap gives none. Controls: the single-column test, a table row stays one line, a full-width heading comes first, the tests of `src-tauri/src/coach/pdf_text.rs`.
 * **Prior art:** d-20261201-21 reports the limit for the Coach's reading, only for columns with equal line heights; no option was weighed. d-20261218-26 promises that a search takes line ends as one space.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Remove what earlier engine search designs left behind: a stop without a search, a result that is always empty, unused fields
+
+* **ID:** f-20261223-33 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/chess.rs:53-58`, `:651-669`, `:885-967`, `:6811-6909`; `src-tauri/src/engine/process/supervisor.rs:1188-1365`; `src/utils/engines.ts:330-366`, `:442-445`; `src/components/boards/EvalListener.tsx:583-599`; `src/components/panels/analysis/EngineSettingsForm.tsx`; `src/state/atoms/analysis.ts:30-37`; `src/utils/chess.ts:57-64`; `src/utils/format.ts:193`
+* **Defect:** the callers went away, their interfaces stayed. (1) No production code stops an engine without naming the search since `ac464d4c9`, but `stop_or_release` still carries that second mode. (2) `get_best_moves` declares progress and lines but can only answer nothing; `last_progress` and `running` are dead. (3) Leftovers in the renderer: the props `color` and `gameMode` of `EngineSettingsForm` with the `color` of the three sliders, two re-exports in `src/utils/engines.ts`, a second `BestMoves` interface, `formatNodes`, and two terminal fields nobody compares.
+* **Benefit:** one branch less in the most delicate function of the engine supervisor, and no second result channel without a position or generation for the next reader to check.
+* **Fix direction:** delete (1) to (3) and regenerate the bindings once. Must stay: `stop_engine` for a named search, `release_engine_search`, `kill_engine`, `kill_engines`, the look at the admission after the registration lock, `last_best_moves`, `last_depth`, `nodes`, and the tuple branch in `src/components/boards/EvalListener.tsx`, which both online engines use. The assertions on `last_progress` for a cancelled search should check `last_best_moves` instead. `failed_stop_removes_entry_and_allows_replacement` needs `release_generation`, not `kill_engine`. As the last step move `src-tauri/src/chess.rs:6811-6909` above the test module: it is production code behind 4,800 lines of tests. Do not move the tests.
+* **Proof:** type check and `pnpm bindings:check`; the tests for exact stop, release and kill unchanged. Tests that use the old mode: `src-tauri/src/chess.rs:3611`, `:4738`, `:5122`, `:5834`; `src-tauri/src/engine/process/tests.rs:2002`, `:6461`, `:6585`, `:6608`, `:7245`, `:7395`; `src/utils/engines.controller.test.ts:68`, `:72`; `e2e/engine-gap.spec.ts:345`, `:406`, `:412`.
+* **Decision to supersede:** d-20260927-14, whose reason was that `EngineSelection` stops an engine without a generation. That caller is gone.
