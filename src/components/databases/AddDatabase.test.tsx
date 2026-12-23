@@ -504,7 +504,7 @@ test("keeps a cancelled database download destination silent", async () => {
 });
 
 test.each(["convert", "download"] as const)(
-  "%s root acquisition uses the database sentence and preserves unlabelled errors",
+  "%s root acquisition uses the database message and preserves unlabelled errors",
   async (surface) => {
     if (surface === "download") mocks.defaultDatabases = [manifestDb];
     const { setOpened } = await renderAddDatabase();
@@ -538,9 +538,7 @@ test.each(["convert", "download"] as const)(
       expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
         color: "danger",
         title: "Common.Error",
-        message: labelled
-          ? "This database folder is no longer available. Choose another."
-          : "native failure",
+        message: labelled ? "Databases.LoadError.RootMissing" : "native failure",
       });
       // A submitted import hands its progress to the Library row at once; a
       // catalog download card keeps the dialog open.

@@ -591,9 +591,7 @@ test.each([true, false])(
     expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
       color: "danger",
       title: "Common.Error",
-      message: labelled
-        ? "This database folder is no longer available. Choose another."
-        : "native failure",
+      message: labelled ? "Databases.LoadError.RootMissing" : "native failure",
     });
   },
 );

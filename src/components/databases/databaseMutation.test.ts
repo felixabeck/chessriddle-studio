@@ -143,7 +143,7 @@ describe("database conversion refresh outcome", () => {
         expect(notify).toHaveBeenCalledExactlyOnceWith({
             color: "danger",
             title: "Common.Error",
-            message: "This database folder is no longer available. Choose another.",
+            message: "Databases.LoadError.RootMissing",
         });
     });
 
@@ -811,7 +811,7 @@ describe("saveDbGameHeaders", () => {
         expect(notify).toHaveBeenCalledExactlyOnceWith({
             color: "danger",
             title: "Databases.Game.SavedRefreshFailed",
-            message: "This database folder is no longer available. Choose another.",
+            message: "Databases.LoadError.RootMissing",
         });
     });
 

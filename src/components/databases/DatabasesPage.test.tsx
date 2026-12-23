@@ -430,7 +430,7 @@ afterEach(async () => {
 
 describe("listing failure copy and state", () => {
   test.each([
-    ["changed", "This database folder changed. Choose another."],
+    ["changed", "This database folder was replaced. Choose it again or choose another."],
     ["missing", "This database folder is no longer available. Choose another."],
     ["unusable", "This database folder cannot be opened. Choose another."],
     [
@@ -663,14 +663,14 @@ describe("database folder recovery", () => {
       expect(mocks.getDatabaseWorkspace).toHaveBeenCalledTimes(calls);
     },
   );
-  test("changed picker rejection uses the changed sentence and does not relist", async () => {
+  test("changed picker rejection notifies the changed message and does not relist", async () => {
     await failedListing();
     mocks.issueDatabaseWorkspace.mockRejectedValueOnce(failure("changed", "conflict"));
     await clickChoose();
     expect(mocks.notify).toHaveBeenCalledWith({
       color: "danger",
       title: "Error",
-      message: "This database folder changed. Choose another.",
+      message: "Databases.LoadError.Changed",
     });
     expect(mocks.getDatabaseWorkspace).toHaveBeenCalledOnce();
   });

@@ -61,10 +61,7 @@ test.each(["labelled", "unlabelled"])("handles %s workspace open rejection", asy
   expect(native.notify).toHaveBeenCalledExactlyOnceWith({
     color: "danger",
     title: "Common.Error",
-    message:
-      outcome === "labelled"
-        ? "This engine folder is no longer available. Choose another in Settings."
-        : "native failure",
+    message: outcome === "labelled" ? "Engines.LoadError.RootMissing" : "native failure",
   });
 });
 

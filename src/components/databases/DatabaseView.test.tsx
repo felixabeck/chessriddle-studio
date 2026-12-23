@@ -554,7 +554,7 @@ test.each([
   },
   {
     error: { category: "not-found", message: "missing root", rootFailure: "missing" },
-    message: "This database folder is no longer available. Choose another.",
+    message: "Databases.LoadError.RootMissing",
   },
 ])(
   "database listing failure shows an alert with $message and retry",

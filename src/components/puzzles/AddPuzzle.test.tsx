@@ -416,7 +416,7 @@ test("keeps the fetch error for other catalog failures", async () => {
 });
 
 test.each(["picker", "destination"] as const)(
-  "%s root refusal shows the puzzle sentence",
+  "%s root refusal shows the puzzle message",
   async (surface) => {
     const failure = {
       tag: "backend-error",
@@ -434,7 +434,7 @@ test.each(["picker", "destination"] as const)(
     expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
       color: "danger",
       title: "Common.Error",
-      message: "This puzzle folder is no longer available. Choose another in Settings.",
+      message: "Puzzle.LoadError.RootMissing",
     });
     expect(actions.publish).not.toHaveBeenCalled();
     expect(actions.setOpened).not.toHaveBeenCalled();

@@ -28,111 +28,48 @@ export function rootFailureMessage(
     switch (domain) {
         case "database":
             messages = {
-                changed: t("Databases.LoadError.Changed", {
-                    defaultValue: "This database folder changed. Choose another.",
-                }),
-                missing: t("Databases.LoadError.RootMissing", {
-                    defaultValue: "This database folder is no longer available. Choose another.",
-                }),
-                unusable: t("Databases.LoadError.Unusable", {
-                    defaultValue: "This database folder cannot be opened. Choose another.",
-                }),
-                permission: t("Databases.LoadError.RootPermission", {
-                    defaultValue:
-                        "ChessRiddle Studio is not allowed to read this database folder. Choose another.",
-                }),
-                "too-large": t("Databases.LoadError.TooLarge", {
-                    defaultValue: "This database folder is too large to list. Choose another.",
-                }),
-                "interrupted-move": t("Databases.LoadError.InterruptedMove", {
-                    defaultValue:
-                        "A database folder move was interrupted. ChessRiddle Studio will finish it on the next start.",
-                }),
+                changed: t("Databases.LoadError.Changed"),
+                missing: t("Databases.LoadError.RootMissing"),
+                unusable: t("Databases.LoadError.Unusable"),
+                permission: t("Databases.LoadError.RootPermission"),
+                "too-large": t("Databases.LoadError.TooLarge"),
+                "interrupted-move": t("Databases.LoadError.InterruptedMove"),
             };
             break;
         case "puzzle":
             messages = {
-                changed: t("Puzzle.LoadError.Changed", {
-                    defaultValue: "This puzzle folder changed. Choose another in Settings.",
-                }),
-                missing: t("Puzzle.LoadError.RootMissing", {
-                    defaultValue:
-                        "This puzzle folder is no longer available. Choose another in Settings.",
-                }),
-                unusable: t("Puzzle.LoadError.Unusable", {
-                    defaultValue:
-                        "This puzzle folder cannot be opened. Choose another in Settings.",
-                }),
-                permission: t("Puzzle.LoadError.RootPermission", {
-                    defaultValue:
-                        "ChessRiddle Studio is not allowed to read this puzzle folder. Choose another in Settings.",
-                }),
-                "interrupted-move": t("Puzzle.LoadError.InterruptedMove", {
-                    defaultValue:
-                        "A puzzle folder move was interrupted. ChessRiddle Studio will finish it on the next start.",
-                }),
+                changed: t("Puzzle.LoadError.Changed"),
+                missing: t("Puzzle.LoadError.RootMissing"),
+                unusable: t("Puzzle.LoadError.Unusable"),
+                permission: t("Puzzle.LoadError.RootPermission"),
+                "interrupted-move": t("Puzzle.LoadError.InterruptedMove"),
             };
             break;
         case "engine":
             messages = {
-                changed: t("Engines.LoadError.Changed", {
-                    defaultValue: "This engine folder changed. Choose another in Settings.",
-                }),
-                missing: t("Engines.LoadError.RootMissing", {
-                    defaultValue:
-                        "This engine folder is no longer available. Choose another in Settings.",
-                }),
-                unusable: t("Engines.LoadError.Unusable", {
-                    defaultValue:
-                        "This engine folder cannot be opened. Choose another in Settings.",
-                }),
-                permission: t("Engines.LoadError.RootPermission", {
-                    defaultValue:
-                        "ChessRiddle Studio is not allowed to read this engine folder. Choose another in Settings.",
-                }),
-                "interrupted-move": t("Engines.LoadError.InterruptedMove", {
-                    defaultValue:
-                        "An engine folder move was interrupted. ChessRiddle Studio will finish it on the next start.",
-                }),
+                changed: t("Engines.LoadError.Changed"),
+                missing: t("Engines.LoadError.RootMissing"),
+                unusable: t("Engines.LoadError.Unusable"),
+                permission: t("Engines.LoadError.RootPermission"),
+                "interrupted-move": t("Engines.LoadError.InterruptedMove"),
             };
             break;
         case "tableSet":
             // The endgame tables live in an app-owned folder: there is no other folder to choose.
             messages = {
-                changed: t("Endgames.TableSet.LoadError.Changed", {
-                    defaultValue:
-                        "The endgame tables folder changed during the download. Try again.",
-                }),
-                missing: t("Endgames.TableSet.LoadError.Missing", {
-                    defaultValue: "The endgame tables folder is no longer available. Try again.",
-                }),
-                unusable: t("Endgames.TableSet.LoadError.Unusable", {
-                    defaultValue: "The endgame tables folder cannot be opened. Try again.",
-                }),
-                permission: t("Endgames.TableSet.LoadError.Permission", {
-                    defaultValue:
-                        "ChessRiddle Studio is not allowed to write the endgame tables folder.",
-                }),
+                changed: t("Endgames.TableSet.LoadError.Changed"),
+                missing: t("Endgames.TableSet.LoadError.Missing"),
+                unusable: t("Endgames.TableSet.LoadError.Unusable"),
+                permission: t("Endgames.TableSet.LoadError.Permission"),
             };
             break;
         case "files":
             messages = {
-                changed: t("Files.LoadFailed.Changed", {
-                    defaultValue: "This collection changed. Choose another.",
-                }),
-                missing: t("Files.LoadFailed.Missing", {
-                    defaultValue: "This collection is no longer available. Choose another.",
-                }),
-                unusable: t("Files.LoadFailed.Unusable", {
-                    defaultValue: "This collection cannot be opened. Choose another.",
-                }),
-                permission: t("Files.LoadFailed.Permission", {
-                    defaultValue:
-                        "ChessRiddle Studio is not allowed to read this collection. Choose another.",
-                }),
-                "too-large": t("Files.LoadFailed.TooLarge", {
-                    defaultValue: "This collection is too large to list. Choose another.",
-                }),
+                changed: t("Files.LoadFailed.Changed"),
+                missing: t("Files.LoadFailed.Missing"),
+                unusable: t("Files.LoadFailed.Unusable"),
+                permission: t("Files.LoadFailed.Permission"),
+                "too-large": t("Files.LoadFailed.TooLarge"),
             };
     }
     return messages[label];

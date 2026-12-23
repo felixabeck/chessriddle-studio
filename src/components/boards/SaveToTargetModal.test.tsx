@@ -242,10 +242,10 @@ test("unmount during a pending save still announces success and skips late close
 });
 
 test.each([
-  ["missing", "This database folder is no longer available. Choose another."],
-  ["permission", "ChessRiddle Studio is not allowed to read this database folder. Choose another."],
-  ["changed", "This database folder changed. Choose another."],
-  ["too-large", "This database folder is too large to list. Choose another."],
+  ["missing", "Databases.LoadError.RootMissing"],
+  ["permission", "Databases.LoadError.RootPermission"],
+  ["changed", "Databases.LoadError.Changed"],
+  ["too-large", "Databases.LoadError.TooLarge"],
 ] as const)(
   "shows Library recovery guidance for a typed %s listing failure",
   async (rootFailure, message) => {
@@ -389,9 +389,7 @@ test("a files listing failure uses files-domain copy and still saves a selected 
   mockDatabases([standaloneDatabase]);
   vi.mocked(saveToDatabase).mockResolvedValue("saved");
   await renderModal(vi.fn(), workspace);
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-    "This collection is no longer available. Choose another.",
-  );
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Files.LoadFailed.Missing");
   expect(host.textContent).not.toContain("private diagnostic");
   expect(host.querySelector("input")?.disabled).toBe(false);
   await chooseOption("Standalone");
@@ -411,9 +409,7 @@ test("a database listing failure still saves a selected file", async () => {
   });
   vi.mocked(saveToLibraryFile).mockResolvedValue("saved");
   await renderModal(vi.fn(), workspace);
-  expect(host.textContent).toContain(
-    "This database folder is no longer available. Choose another.",
-  );
+  expect(host.textContent).toContain("Databases.LoadError.RootMissing");
   await chooseOption("Caro Kann");
   expect(saveButton().disabled).toBe(false);
   await act(async () => saveButton().click());

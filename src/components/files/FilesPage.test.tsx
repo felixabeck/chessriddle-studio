@@ -2253,12 +2253,12 @@ describe("move controller", () => {
 
 describe("listing failures", () => {
   test.each([
-    ["changed", "This collection changed. Choose another."],
-    ["missing", "This collection is no longer available. Choose another."],
-    ["unusable", "This collection cannot be opened. Choose another."],
-    ["permission", "ChessRiddle Studio is not allowed to read this collection. Choose another."],
-    ["too-large", "This collection is too large to list. Choose another."],
-  ])("%s renders its sentence and offers another folder", async (rootFailure, sentence) => {
+    ["changed", "Files.LoadFailed.Changed"],
+    ["missing", "Files.LoadFailed.Missing"],
+    ["unusable", "Files.LoadFailed.Unusable"],
+    ["permission", "Files.LoadFailed.Permission"],
+    ["too-large", "Files.LoadFailed.TooLarge"],
+  ])("%s renders its message and offers another folder", async (rootFailure, messageKey) => {
     mocks.error = {
       tag: "backend-error",
       category: "io",
@@ -2266,7 +2266,7 @@ describe("listing failures", () => {
       rootFailure,
     };
     await rerender();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(sentence);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(messageKey);
     mocks.issueFileWorkspace.mockResolvedValueOnce({ handle: workspace, displayName: "Games" });
     click("Choose folder");
     await settle();
@@ -2294,7 +2294,7 @@ describe("listing failures", () => {
     expect(container.querySelector('[data-testid="tree"]') !== null).toBe(cached);
     expect(container.textContent?.includes("Loading PGN files…")).toBe(!cached);
   });
-  test("changed picker refusal notifies the changed sentence and does not mutate", async () => {
+  test("changed picker refusal notifies the changed message and does not mutate", async () => {
     mocks.issueFileWorkspace.mockRejectedValueOnce({
       tag: "backend-error",
       category: "conflict",
@@ -2307,7 +2307,7 @@ describe("listing failures", () => {
     expect(mocks.notify).toHaveBeenCalledWith({
       color: "danger",
       title: "Common.Error",
-      message: "This collection changed. Choose another.",
+      message: "Files.LoadFailed.Changed",
     });
     expect(mocks.setWorkspace).not.toHaveBeenCalled();
     expect(mocks.setWorkspaceDisplayName).not.toHaveBeenCalled();

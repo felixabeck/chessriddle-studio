@@ -2854,7 +2854,7 @@ test("theme completion stays silent for the exact Cancellation message", async (
   expect(mocks.notificationShow).not.toHaveBeenCalled();
 });
 
-test("theme completion reports the puzzle-domain missing-root sentence", async () => {
+test("theme completion reports the puzzle-domain missing-root message", async () => {
   const completion = deferred<string[]>();
   mocks.getThemesForPuzzle.mockReturnValueOnce(completion.promise);
   const atoms = await renderPriorPuzzle([puzzleRow()], 0, ["e4"]);
@@ -2875,7 +2875,7 @@ test("theme completion reports the puzzle-domain missing-root sentence", async (
 
   expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
     title: "Common.Error",
-    message: "This puzzle folder is no longer available. Choose another in Settings.",
+    message: "Puzzle.LoadError.RootMissing",
     color: "danger",
   });
 });
@@ -5312,9 +5312,7 @@ test.each(["workspace", "listing"] as const)(
         expect(mocks.notificationShow).toHaveBeenCalledWith({
           color: "danger",
           title: "Common.Error",
-          message: labelled
-            ? "This puzzle folder is no longer available. Choose another in Settings."
-            : "native failure",
+          message: labelled ? "Puzzle.LoadError.RootMissing" : "native failure",
         }),
       );
       expect(document.querySelector('[data-testid="puzzle-database-count"]')?.textContent).toBe(
@@ -5376,9 +5374,7 @@ test.each(["permission", "child", "cancellation"] as const)(
                 color: "danger",
                 title: "Common.Error",
                 message:
-                  outcome === "permission"
-                    ? "ChessRiddle Studio is not allowed to read this puzzle folder. Choose another in Settings."
-                    : "I/O failure",
+                  outcome === "permission" ? "Puzzle.LoadError.RootPermission" : "I/O failure",
               },
             ],
           ],
@@ -5994,7 +5990,7 @@ test("database deletion stays silent for the exact Cancellation message", async 
   expect(document.querySelector('[data-testid="confirm-delete"]')).not.toBeNull();
 });
 
-test("database deletion reports the puzzle-domain missing-root sentence", async () => {
+test("database deletion reports the puzzle-domain missing-root message", async () => {
   mocks.deletePuzzleDatabase.mockRejectedValue(
     new TauriCommandError({
       tag: "backend-error",
@@ -6010,7 +6006,7 @@ test("database deletion reports the puzzle-domain missing-root sentence", async 
   expect(mocks.deletePuzzleDatabase).toHaveBeenCalledExactlyOnceWith(selectedDb);
   expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
     title: "Common.Error",
-    message: "This puzzle folder is no longer available. Choose another in Settings.",
+    message: "Puzzle.LoadError.RootMissing",
     color: "danger",
   });
 });

@@ -460,11 +460,11 @@ test("runUnlessCancelled notifies a real failure and does not return a value", a
 });
 
 test.each([
-    ["database", "This database folder is no longer available. Choose another."],
-    ["puzzle", "This puzzle folder is no longer available. Choose another in Settings."],
-    ["engine", "This engine folder is no longer available. Choose another in Settings."],
-    ["files", "This collection is no longer available. Choose another."],
-] as const)("%s notifies its root sentence through both entry points", async (domain, message) => {
+    ["database", "Databases.LoadError.RootMissing"],
+    ["puzzle", "Puzzle.LoadError.RootMissing"],
+    ["engine", "Engines.LoadError.RootMissing"],
+    ["files", "Files.LoadFailed.Missing"],
+] as const)("%s notifies its root message through both entry points", async (domain, message) => {
     const error = {
         tag: "backend-error",
         category: "io",

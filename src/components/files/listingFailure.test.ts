@@ -97,15 +97,18 @@ const keys = [
     "Databases.LoadError.Unusable",
     "Databases.LoadError.RootPermission",
     "Databases.LoadError.TooLarge",
+    "Databases.LoadError.InterruptedMove",
     "Databases.ChooseFolder",
     "Puzzle.LoadError.Changed",
     "Puzzle.LoadError.RootMissing",
     "Puzzle.LoadError.Unusable",
     "Puzzle.LoadError.RootPermission",
+    "Puzzle.LoadError.InterruptedMove",
     "Engines.LoadError.Changed",
     "Engines.LoadError.RootMissing",
     "Engines.LoadError.Unusable",
     "Engines.LoadError.RootPermission",
+    "Engines.LoadError.InterruptedMove",
     "Endgames.TableSet.LoadError.Changed",
     "Endgames.TableSet.LoadError.Missing",
     "Endgames.TableSet.LoadError.Unusable",
@@ -136,17 +139,21 @@ test.each(catalogues)(
     },
 );
 
-test.each(["database", "puzzle", "engine", "files"] as const)(
-    "%s maps every supported label and leaves fallback presentation to the caller",
-    async (domain) => {
-        const i18n = await catalogueI18n("en-US");
+test.each(
+    (["en-US", "en-GB"] as const).flatMap((locale) =>
+        (["database", "puzzle", "engine", "files"] as const).map(
+            (domain) => [domain, locale] as const,
+        ),
+    ),
+)(
+    "%s maps every supported label in %s and leaves fallback presentation to the caller",
+    async (domain, locale) => {
+        const i18n = await catalogueI18n(locale);
         const folder = domain === "files" ? "collection" : `${domain} folder`;
-        const recovery =
-            domain === "puzzle" || domain === "engine"
-                ? "Choose another in Settings."
-                : "Choose another.";
+        const another = `another${domain === "puzzle" || domain === "engine" ? " in Settings" : ""}.`;
+        const recovery = `Choose ${another}`;
         for (const [rootFailure, sentence] of [
-            ["changed", `This ${folder} changed. ${recovery}`],
+            ["changed", `This ${folder} was replaced. Choose it again or choose ${another}`],
             ["missing", `This ${folder} is no longer available. ${recovery}`],
             ["unusable", `This ${folder} cannot be opened. ${recovery}`],
             ["permission", `ChessRiddle Studio is not allowed to read this ${folder}. ${recovery}`],
@@ -155,6 +162,12 @@ test.each(["database", "puzzle", "engine", "files"] as const)(
                 domain === "database" || domain === "files"
                     ? `This ${folder} is too large to list. ${recovery}`
                     : undefined,
+            ],
+            [
+                "interrupted-move",
+                domain === "files"
+                    ? undefined
+                    : `${domain === "engine" ? "An" : "A"} ${folder} move was interrupted. ChessRiddle Studio will finish it on the next start.`,
             ],
         ] as const) {
             expect(
