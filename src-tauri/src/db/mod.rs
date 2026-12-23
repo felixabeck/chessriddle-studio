@@ -10661,6 +10661,112 @@ mod tests {
     }
 
     #[test]
+    fn player_name_searches_match_every_word_in_any_order_without_accents() -> Result<(), Error> {
+        let (_dir, app, handle, database) = blocking_database_case();
+        let names = [
+            "Carlsen, Magnus",
+            "Müller, Karsten",
+            "Vachier-Lagrave, Maxime",
+            "Magnusson, Per",
+        ];
+        for name in names {
+            insert_named_game(&app, &database, name, "Opponent", "Event", "Site");
+        }
+        let anonymous = insert_named_game(&app, &database, "Unknown", "Opponent", "Event", "Site");
+        let state = app.state::<AppState>();
+        let player_query = |text: &str| PlayerQuery {
+            name: Some(text.into()),
+            name_match: None,
+            range: None,
+            options: QueryOptions {
+                page: None,
+                page_size: None,
+                sort: PlayerSort::Name,
+                direction: SortDirection::Asc,
+                skip_count: false,
+            },
+        };
+        for (text, expected) in [
+            ("Magnus Carlsen", &["Carlsen, Magnus"][..]),
+            ("Carlsen Magnus", &["Carlsen, Magnus"]),
+            ("Carlsen, Magnus", &["Carlsen, Magnus"]),
+            ("carlsen,magnus", &["Carlsen, Magnus"]),
+            ("magnus", &["Carlsen, Magnus", "Magnusson, Per"]),
+            ("Muller", &["Müller, Karsten"]),
+            ("MÜLLER", &["Müller, Karsten"]),
+            ("Mu\u{308}ller", &["Müller, Karsten"]),
+            ("karsten muller", &["Müller, Karsten"]),
+            ("maxime vachier-lagrave", &["Vachier-Lagrave, Maxime"]),
+            // Punctuation is matched as written, not as a gap between words.
+            ("mu%er", &[]),
+            ("Lagrave-Vachier", &[]),
+            // A lone combining mark folds to nothing and must not match every name.
+            ("\u{301}", &[]),
+            ("Carlsen Karsten", &[]),
+        ] {
+            let players = get_players_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle.clone(),
+                player_query(text),
+                &CancellationToken::new(),
+            )?;
+            let found: Vec<_> = players
+                .data
+                .iter()
+                .filter_map(|player| player.name.as_deref())
+                .collect();
+            assert_eq!(found, expected, "players for {text:?}");
+            assert_eq!(players.count, Some(expected.len() as i32), "{text:?}");
+
+            let games = get_games_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle.clone(),
+                GameQuery {
+                    player_name: Some(text.into()),
+                    ..GameQuery::new()
+                },
+                &CancellationToken::new(),
+            )?;
+            assert_eq!(
+                games.count,
+                Some(expected.len() as i32),
+                "games for {text:?}"
+            );
+        }
+        // Text without a word lists every named player.
+        for text in ["", " ", " , \t\n"] {
+            let players = get_players_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle.clone(),
+                player_query(text),
+                &CancellationToken::new(),
+            )?;
+            // The four names and their shared opponent; the Unknown player stays hidden.
+            assert_eq!(players.count, Some(5), "{text:?}");
+            assert_eq!(players.data.len(), 5, "{text:?}");
+        }
+        // The Unknown player, who has no folded name, stays findable in the game list.
+        let unknown = get_games_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            handle.clone(),
+            GameQuery {
+                player_name: Some("unknown".into()),
+                ..GameQuery::new()
+            },
+            &CancellationToken::new(),
+        )?;
+        assert_eq!(
+            unknown.data.iter().map(|game| game.id).collect::<Vec<_>>(),
+            vec![anonymous]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn tournament_name_search_treats_like_wildcards_literally() -> Result<(), Error> {
         let (_dir, app, handle, database) = blocking_database_case();
         for name in ["50%", "a_b", "axb", "other", "back\\slash"] {
@@ -11310,7 +11416,7 @@ mod tests {
         let player1_at_800_vs_2750 = get_games_blocking(
             &state.pgn_path_authority,
             &state.database_repository,
-            handle,
+            handle.clone(),
             GameQuery {
                 player1: Some(low_id),
                 sides: Some(Sides::Any),
@@ -11323,6 +11429,41 @@ mod tests {
         .unwrap();
         assert_eq!(player1_at_800_vs_2750.count, Some(0));
         assert!(player1_at_800_vs_2750.data.is_empty());
+
+        // Only the opponent is chosen: the second band is the opponent's, never the other side's.
+        let opponent_list = |player1, range1, range2| {
+            let response = get_games_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle.clone(),
+                GameQuery {
+                    player1,
+                    player2: Some(mid_id),
+                    sides: Some(Sides::Any),
+                    range1,
+                    range2,
+                    ..GameQuery::new()
+                },
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert_eq!(response.count, Some(response.data.len() as i32));
+            response.data.iter().map(|game| game.id).collect::<Vec<_>>()
+        };
+        let mid_band = Some((1400, 1600));
+        let high_band = Some((2700, 3000));
+        assert_eq!(opponent_list(None, None, high_band), Vec::<i32>::new());
+        assert_eq!(opponent_list(None, None, mid_band), vec![high_vs_mid]);
+        assert_eq!(opponent_list(None, mid_band, None), Vec::<i32>::new());
+        assert_eq!(opponent_list(None, high_band, None), vec![high_vs_mid]);
+        assert_eq!(
+            opponent_list(Some(high_id), high_band, mid_band),
+            vec![high_vs_mid]
+        );
+        assert_eq!(
+            opponent_list(Some(high_id), mid_band, high_band),
+            Vec::<i32>::new()
+        );
     }
 
     #[test]

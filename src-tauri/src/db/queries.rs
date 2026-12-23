@@ -7,6 +7,7 @@ use diesel::{
     expression::{AsExpression, SqlLiteral, UncheckedBind},
     sql_types::Bool,
 };
+use unicode_normalization::char::is_combining_mark;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Type)]
 pub enum Sides {
@@ -93,7 +94,7 @@ pub(super) fn like_contains_pattern(normalized: &str) -> String {
     pattern
 }
 
-// Player-name searches accept at most 16 tokens of 128 Unicode characters each.
+// The game list's player filter accepts at most 16 tokens of 128 Unicode characters each.
 // Reject excess input rather than silently dropping part of the predicate.
 pub(super) const MAX_PLAYER_NAME_TOKENS: usize = 16;
 pub(super) const MAX_PLAYER_NAME_TOKEN_CHARS: usize = 128;
@@ -105,23 +106,72 @@ fn name_words(query: &str) -> impl Iterator<Item = &str> {
         .filter(|token| !token.is_empty())
 }
 
-pub(super) fn player_name_patterns(query: &str) -> Result<Vec<String>, Error> {
-    let mut patterns = Vec::new();
-    for token in name_words(query) {
-        if patterns.len() == MAX_PLAYER_NAME_TOKENS {
-            return Err(Error::InvalidInput(format!(
-                "player name query must contain at most {MAX_PLAYER_NAME_TOKENS} tokens"
-            )));
+/// One word of a player-name search as a condition on `Players`.
+struct PlayerNameWord {
+    /// The SQL text compared with `pattern`.
+    column: &'static str,
+    pattern: String,
+}
+
+type PlayerNameFilter =
+    SqlLiteral<Bool, UncheckedBind<SqlLiteral<Bool>, <String as AsExpression<Text>>::Expression>>;
+
+impl PlayerNameWord {
+    /// A word of letters, digits and combining marks matches the folded name, so "Muller" finds
+    /// "Müller". A word with any other character matches the name as written, because folding
+    /// drops punctuation.
+    fn new(word: &str) -> Self {
+        let folds = word
+            .chars()
+            .all(|character| character.is_alphanumeric() || is_combining_mark(character));
+        let folded = if folds {
+            same_game::sort_name(word)
+        } else {
+            String::new()
+        };
+        if folded.is_empty() {
+            Self {
+                column: "normalized_name(Name)",
+                pattern: like_contains_pattern(&name_identity::normalize_name(word)),
+            }
+        } else {
+            Self {
+                // The Unknown player has no folded name.
+                column: "COALESCE(SortName, normalized_name(Name))",
+                pattern: like_contains_pattern(&folded),
+            }
         }
-        if token.chars().take(MAX_PLAYER_NAME_TOKEN_CHARS + 1).count() > MAX_PLAYER_NAME_TOKEN_CHARS
-        {
-            return Err(Error::InvalidInput(format!(
-                "player name tokens must contain at most {MAX_PLAYER_NAME_TOKEN_CHARS} characters"
-            )));
-        }
-        patterns.push(like_contains_pattern(&name_identity::normalize_name(token)));
     }
-    Ok(patterns)
+
+    /// The condition, for a query whose innermost table is `Players`.
+    fn filter(&self) -> PlayerNameFilter {
+        diesel::dsl::sql::<Bool>(&format!("({} LIKE ", self.column))
+            .bind::<Text, _>(self.pattern.clone())
+            .sql(" ESCAPE '\\')")
+    }
+}
+
+/// The words a player's name must all contain, in any order.
+fn player_name_words(query: &str) -> Vec<PlayerNameWord> {
+    name_words(query).map(PlayerNameWord::new).collect()
+}
+
+/// `player_name_words` for the game list's player filter: refuses more than
+/// `MAX_PLAYER_NAME_TOKENS` words or a word over `MAX_PLAYER_NAME_TOKEN_CHARS`.
+fn bounded_player_name_words(query: &str) -> Result<Vec<PlayerNameWord>, Error> {
+    if name_words(query).take(MAX_PLAYER_NAME_TOKENS + 1).count() > MAX_PLAYER_NAME_TOKENS {
+        return Err(Error::InvalidInput(format!(
+            "player name query must contain at most {MAX_PLAYER_NAME_TOKENS} tokens"
+        )));
+    }
+    if name_words(query).any(|word| {
+        word.chars().take(MAX_PLAYER_NAME_TOKEN_CHARS + 1).count() > MAX_PLAYER_NAME_TOKEN_CHARS
+    }) {
+        return Err(Error::InvalidInput(format!(
+            "player name tokens must contain at most {MAX_PLAYER_NAME_TOKEN_CHARS} characters"
+        )));
+    }
+    Ok(player_name_words(query))
 }
 
 pub(super) fn pagination_limit_offset(
@@ -1098,8 +1148,11 @@ where
     }
 }
 
+/// The rating bands of a list whose player and opponent may have either colour: each band applies
+/// to the side its player has, so a chosen player or opponent decides which side that is.
 pub(super) fn sides_any_elo_band_predicate<QS>(
     player1: Option<i32>,
+    player2: Option<i32>,
     range1: Option<(i32, i32)>,
     range2: Option<(i32, i32)>,
 ) -> Option<EloBandExpr<QS>>
@@ -1114,38 +1167,32 @@ where
         return None;
     }
 
-    let white_as_player = {
-        let mut terms: Vec<EloBandExpr<QS>> = Vec::new();
-        if let Some(range) = range1 {
-            terms.push(elo_band(games::white_elo, range));
-        }
-        if let Some(range) = range2 {
-            terms.push(elo_band(games::black_elo, range));
-        }
-        let band = terms
+    // The bands when the player has White, and when the player has Black.
+    let mut bands_if_white: Vec<EloBandExpr<QS>> = Vec::new();
+    let mut bands_if_black: Vec<EloBandExpr<QS>> = Vec::new();
+    if let Some(range) = range1 {
+        bands_if_white.push(elo_band(games::white_elo, range));
+        bands_if_black.push(elo_band(games::black_elo, range));
+    }
+    if let Some(range) = range2 {
+        bands_if_white.push(elo_band(games::black_elo, range));
+        bands_if_black.push(elo_band(games::white_elo, range));
+    }
+    let conjunction = |bands: Vec<EloBandExpr<QS>>| {
+        bands
             .into_iter()
-            .reduce(|acc, term| Box::new(acc.and(term)) as EloBandExpr<QS>)?;
-        match player1 {
-            Some(id) => Box::new(band.and(games::white_id.eq(id))) as EloBandExpr<QS>,
-            None => band,
-        }
+            .reduce(|acc, band| Box::new(acc.and(band)) as EloBandExpr<QS>)
     };
-    let black_as_player = {
-        let mut terms: Vec<EloBandExpr<QS>> = Vec::new();
-        if let Some(range) = range1 {
-            terms.push(elo_band(games::black_elo, range));
-        }
-        if let Some(range) = range2 {
-            terms.push(elo_band(games::white_elo, range));
-        }
-        let band = terms
-            .into_iter()
-            .reduce(|acc, term| Box::new(acc.and(term)) as EloBandExpr<QS>)?;
-        match player1 {
-            Some(id) => Box::new(band.and(games::black_id.eq(id))) as EloBandExpr<QS>,
-            None => band,
-        }
-    };
+    let mut white_as_player = conjunction(bands_if_white)?;
+    let mut black_as_player = conjunction(bands_if_black)?;
+    if let Some(id) = player1 {
+        white_as_player = Box::new(white_as_player.and(games::white_id.eq(id)));
+        black_as_player = Box::new(black_as_player.and(games::black_id.eq(id)));
+    }
+    if let Some(id) = player2 {
+        white_as_player = Box::new(white_as_player.and(games::black_id.eq(id)));
+        black_as_player = Box::new(black_as_player.and(games::white_id.eq(id)));
+    }
     Some(Box::new(white_as_player.or(black_as_player)))
 }
 
@@ -1458,10 +1505,10 @@ fn game_list(
     let content_filters = content_filters(&query)?;
     db.transaction::<_, Error, _>(|db| {
         let query_options = query.options.clone().unwrap_or_default();
-        let name_patterns = query
+        let player_words = query
             .player_name
             .as_deref()
-            .map(player_name_patterns)
+            .map(bounded_player_name_words)
             .transpose()?;
 
         // The count, the page and the position share one filter set.
@@ -1485,14 +1532,9 @@ fn game_list(
                     Some(GameIdBound::Below(id)) => filtered = filtered.filter(games::id.lt(id)),
                     None => {}
                 }
-                for pattern in name_patterns.iter().flatten() {
-                    let matching_players = players::table
-                        .filter(
-                            name_identity::normalized_name(players::name)
-                                .like(pattern.clone())
-                                .escape('\\'),
-                        )
-                        .select(players::id);
+                for word in player_words.iter().flatten() {
+                    let matching_players =
+                        players::table.filter(word.filter()).select(players::id);
                     filtered = filtered.filter(
                         games::white_id
                             .eq_any(matching_players.clone())
@@ -1553,9 +1595,12 @@ fn game_list(
                                 games::white_id.eq(player2).or(games::black_id.eq(player2)),
                             );
                         }
-                        if let Some(predicate) =
-                            sides_any_elo_band_predicate(query.player1, query.range1, query.range2)
-                        {
+                        if let Some(predicate) = sides_any_elo_band_predicate(
+                            query.player1,
+                            query.player2,
+                            query.range1,
+                            query.range2,
+                        ) {
                             filtered = filtered.filter(predicate);
                         }
                     }
@@ -2227,37 +2272,35 @@ pub(super) fn get_players_blocking(
         }
 
         if let Some(name) = query.name {
-            if name.is_empty() && !matches!(query.name_match, Some(PlayerNameMatch::Exact)) {
+            let conditions = match query.name_match {
+                Some(PlayerNameMatch::Exact) => {
+                    vec![diesel::dsl::sql::<Bool>("normalized_name(Name) = ")
+                        .bind::<Text, _>(name_identity::normalize_name(&name))
+                        .sql("")]
+                }
+                _ => player_name_words(&name)
+                    .iter()
+                    .map(PlayerNameWord::filter)
+                    .collect(),
+            };
+            if conditions.is_empty() {
                 sql_query = sql_query.filter(players::name.is_not_null());
                 count_query = count_query.filter(players::name.is_not_null());
             } else {
                 count_with_rows = !query.options.skip_count;
-                let (predicate, value, escape) = match query.name_match {
-                    Some(PlayerNameMatch::Exact) => (
-                        "normalized_name(Name) = ",
-                        name_identity::normalize_name(&name),
-                        "",
-                    ),
-                    _ => (
-                        "normalized_name(Name) LIKE ",
-                        like_contains_pattern(&name_identity::normalize_name(&name)),
-                        " ESCAPE '\\'",
-                    ),
-                };
-                let name_filter = diesel::dsl::sql::<diesel::sql_types::Bool>(predicate)
-                    .bind::<diesel::sql_types::Text, _>(value)
-                    .sql(escape);
-                // Resolve matching IDs through the narrow Name projection before sorting.
-                // Otherwise SQLite scans the entire game-count index even for one match.
-                let matching_players = diesel::alias!(players as matching_players);
+            }
+            // Resolve matching IDs in a subquery on the names before sorting.
+            // Otherwise SQLite scans the entire game-count index even for one match.
+            let matching_players = diesel::alias!(players as matching_players);
+            for condition in conditions {
                 sql_query = sql_query.filter(
                     players::id.eq_any(
                         matching_players
                             .select(matching_players.field(players::id))
-                            .filter(name_filter.clone()),
+                            .filter(condition.clone()),
                     ),
                 );
-                count_query = count_query.filter(name_filter);
+                count_query = count_query.filter(condition);
             }
         }
 
