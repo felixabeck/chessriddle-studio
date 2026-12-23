@@ -36997,7 +36997,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### "Remove Duplicates" on a large database locks the window without progress, cancel or a result
 
-* **ID:** f-20261222-58 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-58 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/deletion.rs:610-623`; `src-tauri/src/db/same_game/pass.rs` (`clean_database`); `src/components/databases/DatabaseLibraryDetail.tsx` (`cleanUp`); `src/components/library/gameCleanup.tsx`
@@ -37006,6 +37006,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** close the dialog on confirm and run it as a Library conversion row with ticket, `Cleaning` progress and Cancel, and return the removed count. Keep `GameCleanupConfirm` working for linked collections.
 * **Proof:** cancelling through the ticket rolls back and progress arrives; the dialog closes on confirm and the row appears. Control: a small database still refreshes its count.
 * **Prior art:** d-20261124-14 (close the import dialog at submit so that the row shows progress) is the precedent.
+* **Closed 2026-12-23:** fixed by the commit `fix(databases): run Remove Duplicates as a Library row with progress, Cancel and a result`. Confirming closes the dialog at once; the removal runs as a Library conversion row with a ticket, `Cleaning` progress and Cancel, also shown in an open view of the database. The command returns the number of games removed and a notification names it; the database's open lists are reloaded. A failed list reload now offers the Library's Retry, as after an import. `GameCleanupConfirm` is unchanged for linked collections and for Remove Empty Games.
+* **Proof:** `delete_duplicated_games_reports_its_steps_and_the_games_removed` and `delete_duplicated_games_ticket_cancellation_rolls_back_games_and_revision` (cancel after the pass, before the commit); renderer tests for the successful, failed and cancelled removal, the closing dialog and the refreshed count; e2e "Remove Duplicates closes its confirmation and shows its progress and result". Awaiting the removal in the confirmation again turns the dialog test red. The duration on a database with millions of games was not measured.
+* **Rejected:** writing the conversion pipeline out a second time; it is shared with the game copy in `databaseWriteConversion.ts`. The command shell repeated in five Rust commands is filed as its own finding.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"e3d6da88edc2d54f76166cdfd8d39aefb1e4a99b9d4612780aefd77d0f59f383","header_sha256":"5806326505ea5f5324d3548850b41634bce0fe8d43c9b057730837fd6a84b040","header_status":"handled","input_sha256":"d9325881a6733288e63e5ef11c441d02cc5e08041e8756e777e142bdace110cf","kind":"mutation-receipt","operation":"16e95849d77a75345efe4a9c2d241d62a79e56a0f4792dfe24563d3c8d4ce023","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-58"],"target":"f-20261222-58","v":1} -->
 
 ---
 
