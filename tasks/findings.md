@@ -36779,7 +36779,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Storing pattern values makes the search index stale again after every 2,000 games
 
-* **ID:** f-20261222-47 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-47 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/game_patterns.rs:989`, `:1420-1520`; `src-tauri/src/db/mod.rs:392-436`; `src-tauri/src/db/search.rs:453-600`, `:2331`; `src/components/databases/useGamePatternIndex.ts:60-100`
@@ -36789,6 +36789,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** pattern values are derived data and should not invalidate the index. Skipping the revision alone is not enough, because the index source also holds file length and time. Design needed, for example one revision at the end plus rebinding the sidecar, with the same last step after a cancel or crash. One transaction for the whole run is not an option.
 * **Proof:** more than two batches, a search between them: one generation per search or an error today. Control: a real game edit at the same point still invalidates.
 * **Decision to supersede:** the part of d-20261215-06 that says the sidecar is rebuilt once. Its storage design stays.
+* **Entry revalidated 2026-12-23 (drain 8262bac8): build -> lens.** Read at 4519d2848: the open question has one answer in the existing code, in one area. Pattern values change no field of the index (`SearchIndexGameRecord` reads none), so the revision stays, and what remains is the file's length and time, which only a WAL checkpoint inside the write lock changes. The backfill can therefore pair the identity the index was built for with the one after each batch (memory, for the run), and `rebind_index_source_at` already rewrites a sidecar's source for the last step. Proof: a backfill of more than two batches with a search between them, a cancelled run, and a real edit as control.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"f1977327c60a61909c123289ed46ebbf2350c04ca0784ef0519ce51063d43cc0","header_sha256":"4a65ae799be20b3215360e0ce4d5edf362ae1327c7d23a63b119100429e5e43f","header_status":"open","input_sha256":"f464a8330ae20b44077762e172aee8fee40775f93cf585a68972ebebfa342bf9","kind":"mutation-receipt","operation":"8e6036001b8c9d15d7be10045f68c8e2eaf8292976665dad41fe0c43503a0f94","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-47"],"target":"f-20261222-47","v":1} -->
 
 ---
 
