@@ -38020,3 +38020,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** read a book, move its file away, turn pages until the message appears, move the file back, switch the panel and return: the same message. Or the next page is loaded ahead while the file is away and is reported only when the player turns to it later. Rare to occasional; "Open again" with the file dialog solves it.
 * **Fix direction:** call `disposeBookPages(tab.value)` beside `forgetBookInfo` when the book is reported as unavailable, and do not keep a missing or replaced failure of a page that is not in view.
 * **Proof:** as in "a book that went away is not shown from memory when the panel comes back", but with the file readable again after the return: pages expected. Second case: page 2 fails while page 1 is in view, the file comes back, the player turns to page 2. Controls: that test, and "a page that fails retries only on Try again".
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### In two-column books the search misses phrases and divided words that run over a line's end
+
+* **ID:** f-20261223-32 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, with both functions recalculated in a small script; not reproduced in the running app.
+* **Where:** `src-tauri/src/coach/pdf_text.rs:395-418`; `src-tauri/src/book/search.rs:66-93`
+* **Defect:** lines are ordered by height over the whole page width. On a page with two columns, the line after a line end belongs to the other column, so a phrase or divided word is not joined. This also holds when the columns do not share line heights. The Coach reads attached PDFs through the same code and gets the columns mixed.
+* **Failure scenario:** a book set in two columns with "the rook end-" / "game with the Lucena" / "position": `endgame` and `Lucena position` miss this place. Every wrapped phrase and divided word in such books and magazines; the answer is incomplete, seldom empty.
+* **Open question:** how is the gap between two columns told from the gaps of a table or a move list, so that tables, move lists and full-width headings keep their order?
+* **Fix direction:** find a vertical band free of characters over many lines before lines are built, then read the columns one after the other. Two features depend on the result: check with the real book named in d-20261201-21 and with a two-column one.
+* **Proof:** `src-tauri/src/book/tests.rs`, a two-column page with equal and with shifted line heights: `endgame` gives one match with two boxes in the left column, `end-black` across the gap gives none. Controls: the single-column test, a table row stays one line, a full-width heading comes first, the tests of `src-tauri/src/coach/pdf_text.rs`.
+* **Prior art:** d-20261201-21 reports the limit for the Coach's reading, only for columns with equal line heights; no option was weighed. d-20261218-26 promises that a search takes line ends as one space.
