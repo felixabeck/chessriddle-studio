@@ -37214,7 +37214,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### `linked_collections.rs` holds six jobs in 5,167 lines of production code; split it by job
 
-* **ID:** f-20261222-72 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-72 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/linked_collections.rs`; pins `src-tauri/src/infra/platform_support/tests.rs:2620-2631`, `:2778`; `src-tauri/src/main.rs:2078-2092`
@@ -37222,6 +37222,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** move only, by job: `accounts.rs`, `migration.rs`, `edits.rs`, `reads.rs`, `index_rows.rs`, `provider_identity.rs`, with the registry core, `source_storage_key` and `internal_file` in the parent. `recent_game_id`, `qualify_games`, `linked_metadata` and `read_snapshot` need `pub(in crate::db)` plus a re-export. The three scan rows and `source_for` must follow and fail loudly; coverage lists and globs need no change. After f-20261222-05, which changes this file.
 * **Proof:** same tests, a sorted-line comparison shows only visibility, module headers and imports, bindings unchanged; renaming one moved scan function turns the scan red.
 * **Prior art:** same kind as f-20261111-84 and f-20261219-13. f-20261119-18 and f-20261219-12 were rejected as pure moves; those files had about 1,600 lines.
+* **Closed (2026-12-23):** 981384b5b, together with f-20261222-75, which changed the same file. `linked_collections.rs` went from 5,314 to 2,213 lines; `accounts.rs`, `migration.rs`, `edits.rs`, `reads.rs`, `index_rows.rs` and `provider_identity.rs` hold the six jobs. The parent re-exports them by glob, so no caller and no command path changed. Proof: a comparison of all production lines without visibility and imports loses none; 872 related tests pass; renaming the moved `migrate_linked_collection` turns `phase_f_removed_rows_have_one_ungated_definition_without_refusals` red. Grok lenses approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"a05e32aeab06910628893ca2b0d880362eca4e51bc2a00c3756c6c803965865e","header_sha256":"b1058a69df979e31e9c140a993e4f3029a219e747aeef859ecfa5e0a98c93d0d","header_status":"handled","input_sha256":"36072bdc2b836ea3443fce609582258df51754b28c9a24be5391e7c7f575b60c","kind":"mutation-receipt","operation":"a0adcb03d62a408df83c9b1c925a22cf4918a838b94cfb0ddf1f292687685376","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-72"],"target":"f-20261222-72","v":1} -->
 
 ---
 
