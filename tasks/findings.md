@@ -37759,3 +37759,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one "played main line" helper that stops at `getEffectiveGameEnd`, used for the moves searched, statistics, judgement, key moments, clock use and the fingerprint. All readers by position change together, because `applyDerivedReport` compares list lengths. Then either teach the native side the end mark and accept the old key as a fallback for stored rows, or split the report fingerprint from the note identity. Do not change `getMainLine` in place: `src/components/tabs/ownGameLinks.ts:117-130` and `BoardGame.tsx` need the full line.
 * **Proof:** parse a finished game and append two moves: the review stays current and the statistics do not change. Controls: after `clearGameEnd` all moves count; a game without added moves keeps its key byte for byte; renderer and native key agree for a game with added moves.
 * **Prior art:** d-20261105-17, d-20261105-18 and d-20261124-04 define the end as the played game's boundary and do not mention the report. d-20261129-02 and d-20261209-23 govern the note identity.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### A report started on a repertoire in Read mode runs to the end and is then dropped without a word
+
+* **ID:** f-20261223-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/panels/analysis/ReportPanel.tsx:425-520`; `src/components/panels/analysis/ReportModal.tsx:316`; `src/components/boards/BoardAnalysis.tsx:504-531`, `:664-673`; `src/state/store/tree.ts:2112-2192`
+* **Defect:** a repertoire's tree tab opens in Read. The Report panel does not check the mode, but the store refuses `applyReport` in Read, and the dialog ignores the refusal.
+* **Failure scenario:** open a repertoire, choose Report and run the analysis. The progress runs through, then the button is back: no marks, no message, nothing stored. The same happens when a run starts in Edit and the user clicks Done before it ends. A report on a repertoire is unusual, but in the default mode it fails every time.
+* **Fix direction:** disable Generate and Regenerate in Read with the existing text `Repertoire.Mode.SwitchToEdit`, as `src/components/boards/BoardControls.tsx:398` does, and let the shortcut only show the panel. Give a notice when `applyReport` returns false for a current run on an unchanged game.
+* **Proof:** component test in Read: button disabled, shortcut opens no dialog. Second test: switch to Read while the analysis is pending, resolve it, expect a notice. Control: in Edit the report is applied without a notice.
+* **Prior art:** f-20261212-11 demands that controls that cannot act in Read are disabled with the reason; this panel was missed.
