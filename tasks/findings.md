@@ -37622,3 +37622,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Open question:** how one shared runner is recognised by the source-scan tests in `src-tauri/src/main.rs` (`every_tauri_command_waits_for_migration_gate_before_claim_or_is_allowlisted`, `phase4_accepted_command_inventory_reaches_one_native_owner`, `s4_database_commands_offload_through_named_blocking_functions`), which today read the gate, the claim and the gateway call out of each command's own body.
 * **Fix direction:** one runner in `src-tauri/src/db/mod.rs` that takes the ticket, owner, name and blocking closure; the scans check the runner once and each command's call of it.
 * **Proof:** the scans fail when the runner claims before it waits, and when a command bypasses the runner; the cancellation tests stay green.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The Coach notebook search misses names typed without accents
+
+* **ID:** f-20261223-07 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** 9a8b9b55-4443-4ad5-bef0-31566d9cd361
+* **Impact class:** ux
+* **Found by:** review-root-cause (agy) while closing f-20261223-05, confirmed in the source by Claude Code (Opus 5.6), 2026-12-23. Not reproduced in the running app.
+* **Spotted outside diff:** yes
+* **Where:** `src-tauri/src/coach/notebook/entries.rs` (`normalize_search`, `build_search_text`), `src-tauri/src/coach/notebook/game_notes.rs` (`build_game_note_search_text`), `src-tauri/src/coach/notebook/coach_reads.rs` (`search_notebook`)
+* **Defect:** the stored `SearchText` of entries and game notes and the search text are only lower-cased and compared with `INSTR`.
+* **Failure scenario:** a game note about a game against Müller, or an entry about the Grünfeld or the King's Indian, is not found when the player types `muller`, `grunfeld` or `kings indian` in the notebook search, nor when the Coach passes those words to `search_notebook`.
+* **Open question:** The text is prose, not a name. Is it folded when the search runs (as `SheetSearchText` in `src-tauri/src/coach/review_cache.rs` does for names, without a migration), or stored folded with a migration of `SearchText` in a store that is not rebuildable? A search text with other signs must keep matching as written.
+* **Proof:** notebook tests that search entries and game notes for `muller`, `grunfeld` and `kings indian`, and keep the existing `%`, `_` cases green.
+* **Related:** f-20261223-05 (same defect in `find_games` and `unreviewed_games`).
