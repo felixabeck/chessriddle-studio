@@ -43,7 +43,7 @@ const STORED_VARIANTS = new Set([
     "fromposition",
 ]);
 
-/** The URL forms `provider_game_id` in `src-tauri/src/db/linked_collections.rs` reads. */
+/** The URL forms `provider_game_id` in `src-tauri/src/db/linked_collections/provider_identity.rs` reads. */
 const LICHESS_GAME_SITE =
     /^https:\/\/lichess\.org\/(?:game\/)?([a-zA-Z0-9]{8})(?:\/(?:white|black))?$/;
 

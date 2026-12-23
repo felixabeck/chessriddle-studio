@@ -2538,15 +2538,15 @@ fn phase_f_removed_rows_have_one_ungated_definition_without_refusals() {
             ("pgn.rs", "pub async fn apply_pgn_batch("),
             ("db/export.rs", "pub async fn export_to_pgn("),
             (
-                "db/linked_collections.rs",
+                "db/linked_collections/migration.rs",
                 "pub(crate) async fn migrate_linked_collection(",
             ),
             (
-                "db/linked_collections.rs",
+                "db/linked_collections/edits.rs",
                 "pub(crate) async fn edit_linked_collection(",
             ),
             (
-                "db/linked_collections.rs",
+                "db/linked_collections/edits.rs",
                 "pub(crate) async fn reselect_linked_collection(",
             ),
             (
@@ -2695,8 +2695,11 @@ fn source_for(file: &str) -> &'static str {
         "db/player_statistics.rs" => include_str!("../../db/player_statistics.rs"),
         "db/deletion.rs" => include_str!("../../db/deletion.rs"),
         "db/export.rs" => include_str!("../../db/export.rs"),
-        "db/linked_collections.rs" => include_str!("../../db/linked_collections.rs"),
         "db/linked_collections/batch.rs" => include_str!("../../db/linked_collections/batch.rs"),
+        "db/linked_collections/edits.rs" => include_str!("../../db/linked_collections/edits.rs"),
+        "db/linked_collections/migration.rs" => {
+            include_str!("../../db/linked_collections/migration.rs")
+        }
         "file_workspace.rs" => include_str!("../../file_workspace.rs"),
         "pgn.rs" => include_str!("../../pgn.rs"),
         "pgn/tests.rs" => include_str!("../../pgn/tests.rs"),
@@ -2742,14 +2745,20 @@ fn module_declarations(file: &str) -> &'static [(&'static str, &'static str)] {
         "db/import.rs" => &[("main.rs", "mod db;"), ("db/mod.rs", "mod import;")],
         "db/deletion.rs" => &[("main.rs", "mod db;"), ("db/mod.rs", "mod deletion;")],
         "db/export.rs" => &[("main.rs", "mod db;"), ("db/mod.rs", "mod export;")],
-        "db/linked_collections.rs" => &[
-            ("main.rs", "mod db;"),
-            ("db/mod.rs", "pub(crate) mod linked_collections;"),
-        ],
         "db/linked_collections/batch.rs" => &[
             ("main.rs", "mod db;"),
             ("db/mod.rs", "pub(crate) mod linked_collections;"),
             ("db/linked_collections.rs", "pub(crate) mod batch;"),
+        ],
+        "db/linked_collections/edits.rs" => &[
+            ("main.rs", "mod db;"),
+            ("db/mod.rs", "pub(crate) mod linked_collections;"),
+            ("db/linked_collections.rs", "mod edits;"),
+        ],
+        "db/linked_collections/migration.rs" => &[
+            ("main.rs", "mod db;"),
+            ("db/mod.rs", "pub(crate) mod linked_collections;"),
+            ("db/linked_collections.rs", "mod migration;"),
         ],
         other => panic!("unknown module declaration chain for {other}"),
     }
