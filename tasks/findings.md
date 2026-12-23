@@ -37470,6 +37470,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Handled (2026-12-23, drain session 040ad03b-aaae-4c30-acf2-d48447872f8a):** fixed in ba9e4a807. Four new tests in `AnnotationEditor.test.tsx` kill eight survivors, each applied by hand turns a named test red. The ninth (`revision - 1`) was equivalent, the counter is now a fresh object. Proof: `FRONTEND_MUTATION_PACKAGE=annotate-comment pnpm mutation:frontend --full` exits 0 locally; the next scheduled run's job is green.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"363f115314f4aaebf915ca2f192cc35cf554e69593d6ff6f96b24c2e5f6dec85","header_sha256":"685cd98c153a3954e09ff1f53b83d4ec5ef306698c86cfa5257102a8471cf6c7","header_status":"handled","input_sha256":"19c5010c4c1af731b1fafabf2209a5e4438f67c92f69107f6c7ef6bf7fc319d9","kind":"mutation-receipt","operation":"16677aeda2646eefe2e3ad30f7d82a1b0398d6edf49bbefcdeb0f219a7e671f4","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-02"],"target":"f-20261223-02","v":1} -->
 
+* **Second package of the same run (2026-12-23):** `frontend-mutation (workspace-storage)` ended 99.95 with one survivor, `tabStorage.ts:280` (`lines !== undefined` replaced by `true`), after this entry was closed. Repaired in f59388039: the novelty cases of `tabStorage.test.ts` compare strictly, and four of them fail with the mutation applied.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2f07bfe4d5412246accc4cde47a2f1853deb19c2e0db5b4df08bd3a855767cb6","input_sha256":"63093bbaac338ef1a737a9f3faf9b5d4c9acb567febdce091736266e6366f57d","kind":"mutation-receipt","operation":"2ffaac2df702f57226dc41110328faab2b1ca6c28a2d4abb0b03af736a79e8b9","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-02"],"target":"f-20261223-02","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
