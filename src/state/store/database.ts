@@ -89,11 +89,22 @@ export interface DatabaseViewStore {
      * when the write is refused (reported), so it never repeats.
      */
     retargetDatabase: (database: DatabaseHandle) => void;
+    /**
+     * The open database's whole content was replaced (a Library sync download, a restored
+     * version), which numbers its games, players and tournaments anew: clears the view's ids and
+     * names, and its in-memory reveal, selection and return state. Published even when the write
+     * is refused.
+     */
+    forgetDatabaseIds: () => void;
     setActiveTab: (mode: DatabaseViewStore["activeTab"]) => boolean;
 
     setGamesQuery: (filter: GameListQuery) => boolean;
     setGamesRecordsPerPage: (choice: RecordsPerPageChoice) => boolean;
-    setGamesSelectedGameId: (gameId?: number) => boolean;
+    /**
+     * Selects a row. `failOpen` is for a number that stopped naming the selected game (a delete, a
+     * renumber): it must not stay selected when the write is refused.
+     */
+    setGamesSelectedGameId: (gameId?: number, mode?: CommitMode) => boolean;
     toggleGamesOpenedSettings: () => boolean;
     /**
      * Opens the Games tab on one tournament's games: every other filter is cleared, sort and page
@@ -658,6 +669,18 @@ export type DatabaseViewStoreApi = Omit<StoreApi<DatabaseViewStore>, "setState">
     setState: DatabaseViewSetState;
 };
 
+/** Clears every id of the database a view holds, with the names shown for them. */
+function clearDatabaseIds(state: Draft<DatabaseViewStore>) {
+    state.games.selectedGameId = undefined;
+    state.games.query.tournamentId = undefined;
+    state.games.query.player1 = undefined;
+    state.games.query.player2 = undefined;
+    state.players.selectedPlayer = undefined;
+    state.players.selectedPlayerName = undefined;
+    state.tournaments.selectedTournament = undefined;
+    state.tournaments.selectedTournamentName = undefined;
+}
+
 /**
  * One database tab's view. Every change of the stored part is written through `save` before it is
  * published (d-20261028-01): a refused write is not published and the action returns false. The
@@ -727,17 +750,14 @@ export function createDatabaseViewStore({
                 admit(
                     (state) => {
                         state.database = undefined;
-                        state.games.selectedGameId = undefined;
-                        state.games.query.tournamentId = undefined;
-                        state.games.query.player1 = undefined;
-                        state.games.query.player2 = undefined;
-                        state.players.selectedPlayer = undefined;
-                        state.players.selectedPlayerName = undefined;
-                        state.tournaments.selectedTournament = undefined;
-                        state.tournaments.selectedTournamentName = undefined;
+                        clearDatabaseIds(state);
                     },
                     { database, mode: "failOpen" },
                 );
+            },
+            forgetDatabaseIds: () => {
+                forgetDatabaseTabTransients(id);
+                admit(clearDatabaseIds, { mode: "failOpen" });
             },
             setDatabaseRevision: (database: SuccessDatabaseInfo) => {
                 // A rebuilt linked collection numbers its games anew: selected numbers would name
@@ -799,10 +819,13 @@ export function createDatabaseViewStore({
                     applyRecordsPerPage(state.games, defaultGamesQueryOptions, choice);
                     state.games.selectedGameId = undefined;
                 }),
-            setGamesSelectedGameId: (gameId) =>
-                admit((state) => {
-                    state.games.selectedGameId = gameId;
-                }),
+            setGamesSelectedGameId: (gameId, mode) =>
+                admit(
+                    (state) => {
+                        state.games.selectedGameId = gameId;
+                    },
+                    { mode },
+                ),
             toggleGamesOpenedSettings: () =>
                 admit((state) => {
                     state.games.isFilterExpanded = !state.games.isFilterExpanded;

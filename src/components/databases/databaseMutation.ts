@@ -134,6 +134,30 @@ export async function refreshDatabaseGameQueriesOrNotify(args: {
     }
 }
 
+/**
+ * Reloads what shows `databases` after games were written into them: the database list (`refresh`),
+ * then those databases' game, player and tournament lists, also when the list reload fails. That
+ * failure is thrown; a failed reload of the others is notified under `refreshFailedTitle`.
+ */
+export async function refreshWrittenDatabases(args: {
+    databases: readonly DatabaseHandle[];
+    refresh: () => Promise<unknown>;
+    cache: Cache;
+    mutate: ScopedMutator;
+    refreshFailedTitle: string;
+}): Promise<void> {
+    const { cache, mutate, refreshFailedTitle } = args;
+    try {
+        await args.refresh();
+    } finally {
+        await Promise.all(
+            args.databases.map((file) =>
+                refreshDatabaseGameQueriesOrNotify({ file, cache, mutate, refreshFailedTitle }),
+            ),
+        );
+    }
+}
+
 /** Save updated game headers, then refresh the database's queries and report any refresh failure
  * separately without turning a committed write into a save error. */
 export async function saveDbGameHeaders(args: {
@@ -273,20 +297,14 @@ export function addGamesToDatabase(args: {
     errorTitle: string;
 }): Promise<void> {
     const dest = args.database.file;
-    // The game lists are reloaded even when the list reload fails, whose failure stays the
-    // import's refresh failure.
-    const refresh = async () => {
-        try {
-            await args.refresh();
-        } finally {
-            await refreshDatabaseGameQueriesOrNotify({
-                file: dest,
-                cache: args.cache,
-                mutate: args.mutate,
-                refreshFailedTitle: args.viewRefreshFailedTitle,
-            });
-        }
-    };
+    const refresh = () =>
+        refreshWrittenDatabases({
+            databases: [dest],
+            refresh: args.refresh,
+            cache: args.cache,
+            mutate: args.mutate,
+            refreshFailedTitle: args.viewRefreshFailedTitle,
+        });
     return runAddGamesToDatabase({
         pgnSource: args.pgnSource,
         convertPgn: async (progressId, files, destination, ticket) => {

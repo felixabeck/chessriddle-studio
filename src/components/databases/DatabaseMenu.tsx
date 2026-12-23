@@ -12,13 +12,9 @@ import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import { tauri } from "@/platform/tauri";
-import {
-  clearGameSelection,
-  type DatabaseViewStoreApi,
-  useDatabaseViewStore,
-} from "@/state/store/database";
+import { type DatabaseViewStoreApi, useDatabaseViewStore } from "@/state/store/database";
 import type { SuccessDatabaseInfo } from "@/utils/db";
-import { refreshDatabaseGameQueriesOrNotify } from "./databaseMutation";
+import { refreshWrittenDatabases } from "./databaseMutation";
 import { useDatabaseAddGameActions } from "./DatabaseAddGameButton";
 import { applyGameRenumbering, trackedDatabaseGames } from "./gameSelectionActions";
 
@@ -54,8 +50,8 @@ function sortLabel(sort: GameSort, t: TFunction): string {
 /**
  * The database view's ⋯ menu. Renumber games gives every game of the database the number of its
  * place in the Games tab's current sort (its filters do not apply), after a confirmation; a linked
- * collection's PGN file is rewritten in that order. References to games by number (open tabs,
- * recent games, last-opened marks, the selected row) move with them.
+ * collection's PGN file is rewritten in that order. References to games by number (open board tabs,
+ * recent games, last-opened marks, the database's own tabs) move with them.
  */
 export function DatabaseMenu({
   database,
@@ -78,14 +74,10 @@ export function DatabaseMenu({
 
   const renumber = async () => {
     const file = database.file;
-    const state = store.getState();
-    const selected = state.games.selectedGameId;
-    const tracked = trackedDatabaseGames(jotaiStore, file, selected);
+    const tracked = trackedDatabaseGames(jotaiStore, file);
     try {
       const result = await tauri.renumberGames(file, { sort, direction }, tracked);
-      const moved = applyGameRenumbering(jotaiStore, file, tracked, result, selected);
-      clearGameSelection(state.id);
-      store.getState().setGamesSelectedGameId(moved);
+      applyGameRenumbering(jotaiStore, file, tracked, result);
       notifications.show({
         color: "success",
         message: t("Databases.Renumber.Done", { count: result.games }),
@@ -96,15 +88,14 @@ export function DatabaseMenu({
       // A linked collection's rebuilt index has a new generation; the list and the rows re-read.
       // A failed re-read is reported on its own: it never turns a committed renumber into a
       // failure of the confirmation.
-      await publishDatabaseList(mutate).catch((cause: unknown) =>
-        notifyUnlessCancelled(t("Databases.Renumber.RefreshFailed"), cause, "database"),
-      );
-      await refreshDatabaseGameQueriesOrNotify({
-        file,
+      const refreshFailedTitle = t("Databases.Renumber.RefreshFailed");
+      await refreshWrittenDatabases({
+        databases: [file],
+        refresh: () => publishDatabaseList(mutate),
         cache,
         mutate,
-        refreshFailedTitle: t("Databases.Renumber.RefreshFailed"),
-      });
+        refreshFailedTitle,
+      }).catch((cause: unknown) => notifyUnlessCancelled(refreshFailedTitle, cause, "database"));
     }
   };
 

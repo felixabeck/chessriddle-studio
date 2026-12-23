@@ -8,7 +8,11 @@ import { cancellationError, TauriCommandError } from "@/platform/tauri";
 import english from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { databaseWriteRevision } from "@/platform/databaseWrites";
+import { gameSelectionStore, setGameSelection } from "@/state/store/database";
+import { resetDatabaseTabs } from "@/tests/databaseTabs";
+import type { SuccessDatabaseInfo } from "@/utils/db";
 import GameCard from "./GameCard";
+import { createDatabaseTab } from "./openDatabaseTab";
 
 const mocks = vi.hoisted(() => ({
   deleteDbGame: vi.fn(),
@@ -307,6 +311,31 @@ describe("database game deletion with real SWR revalidation", () => {
           : [],
       );
       expect(mocks.deleteDbGame.mock.calls).toEqual(linked ? [] : [[file, 42, game.stamp]]);
+    },
+  );
+
+  test.each([
+    { linked: false, left: [43] },
+    // A linked collection keeps it until its rebuilt index, which numbers the games anew, clears it.
+    { linked: true, left: [42, 43] },
+  ])(
+    "a deleted game leaves the multi-selection of its database's tabs (linked=$linked)",
+    async (row) => {
+      resetDatabaseTabs();
+      const tab = createDatabaseTab({
+        database: { type: "success", file } as SuccessDatabaseInfo,
+      })!;
+      setGameSelection(tab, {
+        database: "database",
+        list: "list",
+        games: { kind: "ids", ids: [42, 43], anchor: 42 },
+      });
+      const linked = { collection: "c", generation: "g", ordinal: 4, stamp: "a".repeat(64) };
+      await render(row.linked ? { ...game, linked } : game);
+      await clickDelete();
+      await vi.waitFor(() => expect(onDeleteRefreshed).toHaveBeenCalledOnce());
+      expect(gameSelectionStore.getState().selections[tab]?.games).toMatchObject({ ids: row.left });
+      resetDatabaseTabs();
     },
   );
 

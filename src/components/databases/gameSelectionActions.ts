@@ -1,6 +1,7 @@
 import { notifications } from "@mantine/notifications";
 import type { TFunction } from "i18next";
 import type { createStore } from "jotai";
+import type { Cache, ScopedMutator } from "swr";
 import type { DatabaseHandle, GameSelection, RenumberResult, TrackedGame } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { normalizeError } from "@/platform/errors";
@@ -17,7 +18,8 @@ import { getOrCreateTreeStore } from "@/state/store/tree";
 import { getTabTreeKey, type Tab } from "@/state/workspaceTypes";
 import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
-import { refreshAfterDatabaseWrite } from "./databaseMutation";
+import { refreshAfterDatabaseWrite, refreshWrittenDatabases } from "./databaseMutation";
+import { databaseTabGames, moveDatabaseTabGames } from "./databaseTabGames";
 
 // Several games of a database at once (copy) and renumbering (feedback sheet rows 32 and 41).
 // Kept apart from `databaseMutation.ts`, which the board route also loads.
@@ -26,14 +28,17 @@ type JotaiStore = ReturnType<typeof createStore>;
 
 /**
  * Copies games selected in a database's list into `target` as a conversion, with its progress
- * entry and Cancel, then reloads the database list. Reports the outcome itself and never rejects,
- * so a drop handler may start it without awaiting it.
+ * entry and Cancel, then reloads the database list and `target`'s open lists. Reports the outcome
+ * itself and never rejects, so a drop handler may start it without awaiting it.
  */
 export async function copyGamesToDatabase(args: {
     source: DatabaseHandle;
     selection: GameSelection;
     target: Pick<SuccessDatabaseInfo, "file" | "title">;
+    /** Reloads the database list after the copy. */
     refresh: () => Promise<unknown>;
+    cache: Cache;
+    mutate: ScopedMutator;
     setConversionState: Parameters<typeof runDatabaseConversion>[0];
     setRefreshFailed: (failed: boolean) => void;
     t: TFunction;
@@ -60,7 +65,14 @@ export async function copyGamesToDatabase(args: {
                             operation.ticket,
                         );
                     },
-                    args.refresh,
+                    () =>
+                        refreshWrittenDatabases({
+                            databases: [target.file],
+                            refresh: args.refresh,
+                            cache: args.cache,
+                            mutate: args.mutate,
+                            refreshFailedTitle: t("Databases.AddGames.RefreshFailed"),
+                        }),
                     args.setRefreshFailed,
                     t("Common.Error"),
                 ),
@@ -84,20 +96,16 @@ export async function copyGamesToDatabase(args: {
 
 /**
  * Every game of `file` the renderer refers to by number, with the stamp an open tab holds for it:
- * open tabs (their tree read under the tab's own tree key), recent games, last-opened marks and
- * `selected`. A linked collection's tabs and recent games use their locator, not the number.
+ * open board tabs (their tree read under the tab's own tree key), recent games, last-opened marks
+ * and what the database's own tabs select or return to. A linked collection's tabs and recent games use their locator, not the number.
  */
-export function trackedDatabaseGames(
-    store: JotaiStore,
-    file: DatabaseHandle,
-    selected: number | undefined,
-): TrackedGame[] {
+export function trackedDatabaseGames(store: JotaiStore, file: DatabaseHandle): TrackedGame[] {
     const key = databaseHandleKey(file);
     const tracked = new Map<number, string | null>();
     // Two open tabs of one game holding different stamps: neither stamp is renewed.
     const trackTab = (id: number, stamp: string | null) =>
         tracked.set(id, tracked.has(id) && tracked.get(id) !== stamp ? null : stamp);
-    // Recent games, marks and the selection hold no stamp: they only add the number.
+    // Recent games, marks and database tabs hold no stamp: they only add the number.
     const track = (id: number) => {
         if (!tracked.has(id)) tracked.set(id, null);
     };
@@ -120,7 +128,7 @@ export function trackedDatabaseGames(
         const parsed = parseDatabaseGameOpenedKey(opened);
         if (parsed?.database === capability) track(parsed.gameId);
     }
-    if (selected !== undefined) track(selected);
+    for (const game of databaseTabGames(file)) track(game);
     return [...tracked]
         .slice(0, MAX_TRACKED_GAMES)
         .map(([id, stamp]) => (stamp === null ? { id } : { id, stamp }));
@@ -130,18 +138,17 @@ export function trackedDatabaseGames(
 const MAX_TRACKED_GAMES = 10_000;
 
 /**
- * Moves every reference `trackedDatabaseGames` collected to the games' new numbers: open tabs (and
- * their stamps, renewed only after the tabs were saved and only where the tab still holds the stamp
- * it was tracked with), recent games and last-opened marks; a reference to a game that no longer
- * exists is dropped. Returns the new number of `selected`, if any.
+ * Moves every reference `trackedDatabaseGames` collected to the games' new numbers: open board tabs
+ * (and their stamps, renewed only after the tabs were saved and only where the tab still holds the
+ * stamp it was tracked with), recent games, last-opened marks and the database's own tabs, whose
+ * multi-selections are cleared; a reference to a game that no longer exists is dropped.
  */
 export function applyGameRenumbering(
     store: JotaiStore,
     file: DatabaseHandle,
     tracked: readonly TrackedGame[],
     result: RenumberResult,
-    selected: number | undefined,
-): number | undefined {
+) {
     const key = databaseHandleKey(file);
     const renumbered = new Map(result.renumbered.map((game) => [game.old, game]));
     const trackedIds = new Set(tracked.map((game) => game.id));
@@ -203,5 +210,5 @@ export function applyGameRenumbering(
         }
         return next;
     });
-    return selected === undefined ? undefined : renumbered.get(selected)?.new;
+    moveDatabaseTabGames(file, (game) => renumbered.get(game)?.new);
 }

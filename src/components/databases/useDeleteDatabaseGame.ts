@@ -7,6 +7,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { forgetDeletedGame } from "./databaseTabGames";
 import { refreshDatabaseGameQueriesOrNotify } from "./databaseMutation";
 
 type DeleteSnapshot = { game: NormalizedGame; file: DatabaseHandle };
@@ -96,6 +97,8 @@ export function useDeleteDatabaseGame({
                 return;
             }
 
+            // A linked collection's rebuilt index numbers its games anew, which clears selections.
+            if (!game.linked) forgetDeletedGame(file, game.id);
             onDeleted?.(file, game.id);
 
             await refreshLists(t("Databases.Game.DeletedRefreshFailed"));

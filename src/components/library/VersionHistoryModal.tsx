@@ -1,5 +1,6 @@
 import AppModal from "@/components/common/AppModal";
 import { confirmationErrorMessage } from "@/components/common/ConfirmModal";
+import { refreshReplacedDatabases } from "@/components/databases/databaseTabGames";
 import { libraryButtonProps } from "@/components/library/presentation";
 import { normalizeError } from "@/platform/errors";
 import { recordFileWrite } from "@/platform/fileWrites";
@@ -10,6 +11,7 @@ import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatVersionTime } from "./versionTime";
 import { useTranslation } from "react-i18next";
+import { useSWRConfig } from "swr";
 import type { CopyDestination, FileVersion, VersionList, VersionSource } from "@/bindings";
 
 type PendingAction =
@@ -40,6 +42,7 @@ export function VersionHistoryModal({
   onChanged: () => void | Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
+  const { cache, mutate } = useSWRConfig();
   const isDatabase = source.kind === "database";
   const [list, setList] = useState<VersionList | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -90,7 +93,14 @@ export function VersionHistoryModal({
   // The listing first: the restored file can hold fewer games than its views still count.
   const refreshRestored = async () => {
     try {
-      await onChanged();
+      if (source.kind === "database") {
+        await refreshReplacedDatabases({
+          databases: [source.file],
+          refresh: async () => onChanged(),
+          cache,
+          mutate,
+        });
+      } else await onChanged();
     } finally {
       if (source.kind === "file") recordFileWrite(source.file);
     }

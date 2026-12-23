@@ -1,7 +1,7 @@
 import { notifications } from "@mantine/notifications";
 import { atom, type createStore } from "jotai";
 import type { TFunction } from "i18next";
-import type { ScopedMutator } from "swr";
+import type { Cache, ScopedMutator } from "swr";
 import type { FileWorkspaceHandle, StampedGame } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import type { DatabaseDropTarget } from "@/components/library/dropTargets";
@@ -12,7 +12,7 @@ import { databaseConversionRefreshFailedAtom } from "@/state/atoms";
 import { parsePGN } from "@/utils/chess";
 import { databaseHandleKey } from "@/utils/db";
 import { readFileGame } from "@/utils/files";
-import { refreshAfterDatabaseWrite } from "./databaseMutation";
+import { refreshAfterDatabaseWrite, refreshWrittenDatabases } from "./databaseMutation";
 
 /**
  * The database key of every game copy queued or running. The Library's drop target eligibility
@@ -25,6 +25,7 @@ let queue: Promise<void> = Promise.resolve();
 
 type GameCopy = {
     store: ReturnType<typeof createStore>;
+    cache: Cache;
     mutate: ScopedMutator;
     t: TFunction;
     /** The dragged row, as it was loaded when the drag began. */
@@ -61,7 +62,7 @@ export function copyGameToDatabase(copy: GameCopy): Promise<void> {
 }
 
 async function runGameCopy(copy: GameCopy) {
-    const { store, mutate, t, game, target, reloadGames } = copy;
+    const { store, cache, mutate, t, game, target, reloadGames } = copy;
     const failedTitle = copyFailedTitle(copy);
     const refuse = (message: string) =>
         notifications.show({ color: "danger", title: failedTitle, message });
@@ -95,7 +96,14 @@ async function runGameCopy(copy: GameCopy) {
         await refreshAfterDatabaseWrite(
             () => tauri.insertDbGame(target.database, current.pgn),
             // The user may have left the Library by now.
-            () => publishDatabaseList(mutate),
+            () =>
+                refreshWrittenDatabases({
+                    databases: [target.database],
+                    refresh: () => publishDatabaseList(mutate),
+                    cache,
+                    mutate,
+                    refreshFailedTitle: t("Databases.AddGames.RefreshFailed"),
+                }),
             (failed) => store.set(databaseConversionRefreshFailedAtom, failed),
             // Titles a failed reload, which is not a failed copy.
             t("Common.Error"),

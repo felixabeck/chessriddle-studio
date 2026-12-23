@@ -3,7 +3,6 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { CoachGameChanged } from "@/bindings";
-import { refreshDatabaseGameQueriesOrNotify } from "@/components/databases/databaseMutation";
 import { notifyListenerError } from "@/components/files/notifyError";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { tauriSubscriptions } from "@/platform/tauri";
@@ -41,15 +40,19 @@ export function useCoachGameChanges() {
                     ),
                 ),
             ];
-            if (payload.database) {
-                recordDatabaseWrite([payload.database]);
+            const { database } = payload;
+            if (database) {
+                recordDatabaseWrite([database]);
                 refreshes.push(
-                    refreshDatabaseGameQueriesOrNotify({
-                        file: payload.database,
-                        cache,
-                        mutate,
-                        refreshFailedTitle: t("Databases.Game.SavedRefreshFailed"),
-                    }),
+                    import("@/components/databases/databaseMutation").then(
+                        ({ refreshDatabaseGameQueriesOrNotify }) =>
+                            refreshDatabaseGameQueriesOrNotify({
+                                file: database,
+                                cache,
+                                mutate,
+                                refreshFailedTitle: t("Databases.Game.SavedRefreshFailed"),
+                            }),
+                    ),
                 );
             }
             await Promise.all(refreshes);

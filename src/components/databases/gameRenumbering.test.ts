@@ -66,16 +66,15 @@ test("tracked games carry an open tab's stamp, read under its own tree key, even
     ]);
     store.set(lastOpenedAtom, { [databaseGameOpenedKey(database, 7)]: 1 });
 
-    const tracked = trackedDatabaseGames(store, database, 12);
+    const tracked = trackedDatabaseGames(store, database);
 
     expect(tracked).toEqual([
         { id: 5, stamp: stamp("a") },
         { id: 7, stamp: stamp("b") },
-        { id: 12 },
     ]);
 });
 
-test("a renumber moves tabs, stamps, recents, marks and the selection, and drops deleted games", () => {
+test("a renumber moves board tabs, stamps, recents and marks, and drops deleted games", () => {
     seedTree(tabA, stamp("a"));
     seedTree(treeKeyB, stamp("b"));
     const listed = {
@@ -110,7 +109,7 @@ test("a renumber moves tabs, stamps, recents, marks and the selection, and drops
         [databaseGameOpenedKey(database, 8)]: 2,
         [databaseGameOpenedKey(other, 7)]: 1,
     });
-    const tracked = trackedDatabaseGames(store, database, 7);
+    const tracked = trackedDatabaseGames(store, database);
     const result: RenumberResult = {
         games: 9,
         renumbered: [
@@ -119,9 +118,8 @@ test("a renumber moves tabs, stamps, recents, marks and the selection, and drops
         ],
     };
 
-    const selected = applyGameRenumbering(store, database, tracked, result, 7);
+    applyGameRenumbering(store, database, tracked, result);
 
-    expect(selected).toBe(2);
     const [first, second] = store.get(tabsAtom);
     expect(first!.gameOrigin).toEqual({
         kind: "database",
@@ -168,18 +166,12 @@ test("a linked collection's tabs and recent games keep their locators", () => {
             lastOpened: 1,
         },
     ]);
-    const tracked = trackedDatabaseGames(store, database, undefined);
+    const tracked = trackedDatabaseGames(store, database);
     expect(tracked).toEqual([]);
-    applyGameRenumbering(
-        store,
-        database,
-        tracked,
-        {
-            games: 1,
-            renumbered: [{ old: 5, new: 1, stamp: null }],
-        },
-        undefined,
-    );
+    applyGameRenumbering(store, database, tracked, {
+        games: 1,
+        renumbered: [{ old: 5, new: 1, stamp: null }],
+    });
     expect(store.get(tabsAtom)[0]!.gameOrigin).toMatchObject({ gameId: 5, linked });
     expect(store.get(recentFilesAtom)[0]).toMatchObject({ gameId: 5 });
 });
@@ -200,17 +192,14 @@ test("a tab whose game was saved during the renumber keeps its newer stamp; a li
         ],
         tabA,
     );
-    const tracked = trackedDatabaseGames(store, database, undefined);
+    const tracked = trackedDatabaseGames(store, database);
     // Saved while the renumber ran: the tab now holds a stamp the native side never saw.
     getOrCreateTreeStore(tabA).getState().setSourceStamp(stamp("e"));
 
-    applyGameRenumbering(
-        store,
-        database,
-        tracked,
-        { games: 9, renumbered: [{ old: 5, new: 1, stamp: stamp("c") }] },
-        undefined,
-    );
+    applyGameRenumbering(store, database, tracked, {
+        games: 9,
+        renumbered: [{ old: 5, new: 1, stamp: stamp("c") }],
+    });
 
     expect(store.get(tabsAtom)[0]!.gameOrigin).toEqual({
         kind: "database",

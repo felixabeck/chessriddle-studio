@@ -28,7 +28,18 @@ export function useLibrarySyncWrites() {
             const refreshes: Promise<unknown>[] = [];
             if (payload.writtenDatabases.length > 0) {
                 recordDatabaseWrite(payload.writtenDatabases);
-                refreshes.push(mutate(DATABASE_LIST_KEY));
+                // Loaded on the first download, so the window's shell does not carry it.
+                refreshes.push(
+                    import("@/components/databases/databaseTabGames").then(
+                        ({ refreshReplacedDatabases }) =>
+                            refreshReplacedDatabases({
+                                databases: payload.writtenDatabases,
+                                refresh: () => mutate(DATABASE_LIST_KEY),
+                                cache,
+                                mutate,
+                            }),
+                    ),
+                );
             }
             if (payload.writtenWorkspace) {
                 refreshes.push(

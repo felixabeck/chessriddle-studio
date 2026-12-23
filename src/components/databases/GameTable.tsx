@@ -200,7 +200,7 @@ function GameTable() {
     setSelectedGameId,
     isActive,
   });
-  const { mutate } = useSWRConfig();
+  const { cache, mutate } = useSWRConfig();
   const setConversionState = useSetAtom(databaseConversionStateAtom);
   const setRefreshFailed = useSetAtom(databaseConversionRefreshFailedAtom);
   const [copyOpen, setCopyOpen] = useState(false);
@@ -218,6 +218,8 @@ function GameTable() {
       selection: selected,
       target,
       refresh: () => publishDatabaseList(mutate),
+      cache,
+      mutate,
       setConversionState,
       setRefreshFailed,
       t,
@@ -678,8 +680,10 @@ function GameTable() {
             onDeleted={(deletedFile, gameId) => {
               if (sameDatabaseHandle(store.getState().database?.file, deletedFile)) {
                 deletedPlace.current = placeInList(gameId);
-                // A refused clear is harmless because the deleted ID matches no remaining row.
-                setSelectedGameId(undefined);
+                // Without a multi-selection, a Ctrl- or Shift-click starts from the selected row:
+                // the game above, once the reveal after the refresh selects it.
+                selection.clear();
+                setSelectedGameId(undefined, "failOpen");
               }
             }}
             onDeleteRefreshed={(deletedFile) => {

@@ -21,6 +21,7 @@ import {
 } from "@/state/atoms";
 import { databaseGameOpenedKey } from "@/state/lastOpened";
 import {
+  gameSelectionStore,
   gamesRevealStore,
   createDatabaseViewStore,
   MAX_VIEW_TEXT,
@@ -176,7 +177,7 @@ vi.mock("mantine-datatable", () => ({
             <tr
               key={record.id}
               className={rowClassName?.(record, index)}
-              onClick={() => onRowClick({ record, index })}
+              onClick={(event) => onRowClick({ record, index, event })}
               onDoubleClick={() => onRowDoubleClick?.({ record, index })}
               {...customRowAttributes?.(record, index)}
             >
@@ -768,6 +769,32 @@ test("a confirmed deletion selects the game that was above it", async () => {
   expect(host.textContent).toContain(games[0].moves);
   expect(openButton().disabled).toBe(false);
 });
+
+test.each(["ctrlKey", "shiftKey"])(
+  "after a deletion a %s click adds to the game that was above it, not to the deleted one",
+  async (modifier) => {
+    const third = { ...games[1], id: 33, white: "Third" };
+    games.push(third);
+    try {
+      await render();
+      await act(async () => row(1).click());
+      await requestDelete();
+      await confirmDelete();
+      await render();
+      await vi.waitFor(() => expect(viewStore.getState().games.selectedGameId).toBe(games[0].id));
+      await render();
+      await act(async () =>
+        row(1).dispatchEvent(new MouseEvent("click", { bubbles: true, [modifier]: true })),
+      );
+      expect(gameSelectionStore.getState().selections[VIEW_KEY]?.games).toMatchObject({
+        kind: "ids",
+        ids: [games[0].id, third.id],
+      });
+    } finally {
+      games.pop();
+    }
+  },
+);
 
 test("a refused selection clear keeps the deleted preview empty after remount and allows reselection", async () => {
   await render();

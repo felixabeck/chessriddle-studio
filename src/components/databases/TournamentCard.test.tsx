@@ -96,7 +96,8 @@ vi.mock("./TournamentCrossTable", () => ({
     </button>
   ),
 }));
-vi.mock("zustand", () => ({
+vi.mock("zustand", async (original) => ({
+  ...(await original<typeof import("zustand")>()),
   useStore: (_store: unknown, selector: (state: unknown) => unknown) =>
     selector({
       activeTab: mocks.databaseTab,

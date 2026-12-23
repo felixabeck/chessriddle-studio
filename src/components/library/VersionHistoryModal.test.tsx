@@ -12,6 +12,11 @@ import { parentFolderOf } from "@/components/files/file";
 import type { Entry } from "@/components/files/file";
 import { fileWriteRevision } from "@/platform/fileWrites";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { createDatabaseTab } from "@/components/databases/openDatabaseTab";
+import { databaseTabStore } from "@/state/store/database";
+import { resetDatabaseTabs } from "@/tests/databaseTabs";
+import type { SuccessDatabaseInfo } from "@/utils/db";
+import useSWR from "swr";
 import { VersionHistoryModal } from "./VersionHistoryModal";
 import { versionNameStamp } from "./versionTime";
 
@@ -142,18 +147,31 @@ describe("VersionHistoryModal", () => {
       .mockResolvedValueOnce("safetyVersionFailed")
       .mockResolvedValueOnce("restored");
     const onChanged = vi.fn();
+    const tab = createDatabaseTab({
+      database: { type: "success", file: database } as SuccessDatabaseInfo,
+    })!;
+    databaseTabStore(tab)!.getState().setGamesSelectedGameId(5);
+    const readGames = vi.fn(async () => "games");
+    function OpenList() {
+      useSWR(["games", database, {}], readGames);
+      return null;
+    }
     await render(
-      <VersionHistoryModal
-        opened
-        onClose={() => {}}
-        source={{ kind: "database", file: database }}
-        name="Tournament games"
-        copyDestination={() => {
-          throw new Error("unused");
-        }}
-        onChanged={onChanged}
-      />,
+      <>
+        <OpenList />
+        <VersionHistoryModal
+          opened
+          onClose={() => {}}
+          source={{ kind: "database", file: database }}
+          name="Tournament games"
+          copyDestination={() => {
+            throw new Error("unused");
+          }}
+          onChanged={onChanged}
+        />
+      </>,
     );
+    readGames.mockClear();
     await click(button("Restore"));
     await click(button("Restore"));
     expect(tauriMock.restoreDatabaseVersion).toHaveBeenLastCalledWith(database, "d1", false);
@@ -163,6 +181,10 @@ describe("VersionHistoryModal", () => {
     await click(button("Restore anyway"));
     expect(tauriMock.restoreDatabaseVersion).toHaveBeenLastCalledWith(database, "d1", true);
     expect(onChanged).toHaveBeenCalledTimes(1);
+    // The restored content has its own numbers: an open tab reads again and selects nothing.
+    expect(readGames).toHaveBeenCalledTimes(1);
+    expect(databaseTabStore(tab)!.getState().games.selectedGameId).toBeUndefined();
+    resetDatabaseTabs();
   });
 
   it("switches database history and shows the off state", async () => {

@@ -68,7 +68,7 @@ function FileCard({
   const [tabs, setTabs] = useAtom(tabsAtom);
   const workspace = useStore();
   const navigate = useNavigate();
-  const { mutate } = useSWRConfig();
+  const { cache, mutate } = useSWRConfig();
 
   const [selectedGame, setSelectedGame] = useState<string | null>(null);
   const [previewIdentity, setPreviewIdentity] = useState<{
@@ -295,6 +295,7 @@ function FileCard({
   const onCopyGame: ComponentProps<typeof GameSelector>["onCopyGame"] = (line, database) => {
     void copyGameToDatabase({
       store: workspace,
+      cache,
       mutate,
       t,
       game: {

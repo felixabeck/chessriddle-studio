@@ -47,6 +47,7 @@ const mutate = vi.fn();
 function copy(database = target("db"), gameNumber = 3) {
     return copyGameToDatabase({
         store,
+        cache: new Map(),
         mutate,
         t,
         game: { file, gameNumber, stamp: "stamp", revision: "revision" },
@@ -61,6 +62,7 @@ const failedTitle = "Library.DragDrop.CopyFailed Title db";
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mutate.mockReset().mockResolvedValue([]);
     store = createStore();
     reloadGames = vi.fn<() => void>();
     mocks.readFileGame.mockResolvedValue(loaded);
@@ -78,6 +80,19 @@ test("copies the read game, refreshes the list and names the database", async ()
     expect(messages()).toEqual(["Library.DragDrop.GameCopied Title db"]);
     expect(reloadGames).not.toHaveBeenCalled();
     expect(store.get(databaseGameCopiesAtom)).toEqual([]);
+});
+
+test("the copied game's database has its open lists read again, no other database", async () => {
+    const lists = [target("db"), target("other")].map(({ database }) => ["games", database, {}]);
+    mutate.mockImplementation(async (key: unknown) => {
+        if (typeof key === "function") lists.filter((list) => key(list));
+        return [];
+    });
+    await copy();
+    expect(mutate.mock.calls.map(([key]) => key).filter(Array.isArray)).toEqual([
+        lists[0],
+        lists[0],
+    ]);
 });
 
 test.each([

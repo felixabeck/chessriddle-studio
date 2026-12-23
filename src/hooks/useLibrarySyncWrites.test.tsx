@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { SWRConfig } from "swr";
+import useSWR, { SWRConfig } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DatabaseHandle, FileWorkspaceHandle, LibrarySyncChanged } from "@/bindings";
 
@@ -8,17 +8,14 @@ const mocks = vi.hoisted(() => ({
   listen: vi.fn(),
   recordDatabaseWrite: vi.fn(),
   reconcileWorkspaceListing: vi.fn(async () => {}),
-  mutate: vi.fn(async () => undefined),
+  readList: vi.fn(async () => "list"),
+  readGames: vi.fn(async () => "games"),
   notifyListenerError: vi.fn(),
 }));
 
-vi.mock("@/components/files/notifyError", () => ({
+vi.mock("@/components/files/notifyError", async (original) => ({
+  ...(await original<typeof import("@/components/files/notifyError")>()),
   notifyListenerError: mocks.notifyListenerError,
-}));
-
-vi.mock("swr", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("swr")>()),
-  useSWRConfig: () => ({ cache: new Map(), mutate: mocks.mutate }),
 }));
 
 vi.mock("@/bindings/generated", () => ({
@@ -31,9 +28,14 @@ vi.mock("@/utils/workspaceListing", () => ({
 }));
 
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
+import { createDatabaseTab } from "@/components/databases/openDatabaseTab";
+import { databaseTabStore } from "@/state/store/database";
+import { resetDatabaseTabs } from "@/tests/databaseTabs";
+import type { SuccessDatabaseInfo } from "@/utils/db";
 import { useLibrarySyncWrites } from "./useLibrarySyncWrites";
 
 const database: DatabaseHandle = { id: { id: "club-db" }, kind: "database" };
+const otherDatabase: DatabaseHandle = { id: { id: "other-db" }, kind: "database" };
 const workspace = { id: { id: "library" } } as unknown as FileWorkspaceHandle;
 
 let handler: ((event: { payload: LibrarySyncChanged }) => void) | undefined;
@@ -42,12 +44,13 @@ let container: HTMLDivElement;
 
 function Probe() {
   useLibrarySyncWrites();
+  useSWR(DATABASE_LIST_KEY, mocks.readList);
+  useSWR(["games", database, {}], mocks.readGames);
   return null;
 }
 
 beforeEach(async () => {
   handler = undefined;
-  mocks.mutate.mockClear();
   mocks.notifyListenerError.mockClear();
   mocks.recordDatabaseWrite.mockClear();
   mocks.reconcileWorkspaceListing.mockClear();
@@ -60,14 +63,17 @@ beforeEach(async () => {
   root = createRoot(container);
   await act(async () => {
     root.render(
-      <SWRConfig value={{ provider: () => new Map() }}>
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <Probe />
       </SWRConfig>,
     );
   });
+  mocks.readList.mockClear();
+  mocks.readGames.mockClear();
 });
 
 afterEach(async () => {
+  resetDatabaseTabs();
   await act(async () => root.unmount());
   container.remove();
 });
@@ -79,7 +85,8 @@ test("a background download refreshes the written database and workspace", async
     }),
   );
   expect(mocks.recordDatabaseWrite).toHaveBeenCalledWith([database]);
-  expect(mocks.mutate).toHaveBeenCalledWith(DATABASE_LIST_KEY);
+  await vi.waitFor(() => expect(mocks.readGames).toHaveBeenCalledTimes(1));
+  expect(mocks.readList).toHaveBeenCalledTimes(1);
   expect(mocks.reconcileWorkspaceListing).toHaveBeenCalledWith(workspace, expect.anything());
 });
 
@@ -88,8 +95,26 @@ test("a change without writes refreshes nothing", async () => {
     handler?.({ payload: { revision: 3, writtenDatabases: [], writtenWorkspace: null } }),
   );
   expect(mocks.recordDatabaseWrite).not.toHaveBeenCalled();
-  expect(mocks.mutate).not.toHaveBeenCalled();
+  expect(mocks.readList).not.toHaveBeenCalled();
+  expect(mocks.readGames).not.toHaveBeenCalled();
   expect(mocks.reconcileWorkspaceListing).not.toHaveBeenCalled();
+});
+
+test("a download drops the selected game in the tabs of the written database only", async () => {
+  const tabs = [database, otherDatabase].map((file) => {
+    const id = createDatabaseTab({ database: { type: "success", file } as SuccessDatabaseInfo })!;
+    databaseTabStore(id)!.getState().setGamesSelectedGameId(5);
+    return id;
+  });
+  await act(async () =>
+    handler?.({ payload: { revision: 5, writtenDatabases: [database], writtenWorkspace: null } }),
+  );
+  await vi.waitFor(() =>
+    expect(tabs.map((id) => databaseTabStore(id)!.getState().games.selectedGameId)).toEqual([
+      undefined,
+      5,
+    ]),
+  );
 });
 
 test("a failed refresh reaches the listener's error notice", async () => {
