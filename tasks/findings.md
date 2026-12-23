@@ -36622,7 +36622,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### After a null move or an unplayable move, an opened PGN game shows moves that are not in the game
 
-* **ID:** f-20261222-40 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-40 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two agents found it independently.
 * **Where:** `src/utils/chess.ts:812-824` (`San` branch of `innerParsePGN`), `:801-803`, `:778-799`; `src-tauri/vendor/pgn-reader/src/reader.rs:568-580` (`Z0`); importer rule `src-tauri/src/db/mod.rs:1102-1181`
@@ -36631,6 +36631,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** the first unplayable move ends its own line: its later moves, comments and nested variations are recorded as loss, the parent line goes on, and later failures are still recorded. Do not end a line on every `Unparsed` token (`$x`, `%` lines arrive the same way). Map `Z0` to the null move in the vendored reader. Showing null moves properly is a separate feature.
 * **Proof:** `parsePGN` of the game above has no `d5` below `2... e6`; it has one today. A mainline `e4 e5 Nf5 Nc6 Bb5` ends after e5. Controls: `(3. d5)` keeps its variation; `e4 $x e5` keeps both moves; `src/utils/tests/chess.test.ts:2480-2508` stays green.
 * **Prior art:** d-20261103-13 opens such games and guards the save. d-20261115-04 says the importer's stop rule "matches the Files view"; this fix makes that true.
+* **Handled 2026-12-23** (commit fa23bf953): the first unplayable move ends its own line in `innerParsePGN`. Its later moves, comments, NAGs and nested variations are recorded as "Content after unplayable move", unread text after it is still a move-legality failure, and the parent line goes on. An `Unparsed` token alone does not end a line. `Z0` reaches visitors as the null move (`--`) in the vendored reader, so the database importer ends that line too. The native twin of the parse (`src-tauri/src/coach/game_note_game.rs`) follows the rule, pinned by the shared `gameNoteKeyCases.json`.
+* **Consequence:** a game whose main line holds an unplayable move followed by moves that were playable now has a shorter main line and so another analysis key; a review or game note saved for such a game under the old key no longer matches it.
+* **Tests:** the older tests that pinned "skip and continue" now pin the end of the line. The ply-parity regression of d0e62dbf7 is kept with a variation before the first move.
+* **Not done:** showing null moves on the board or in the notation stays a separate feature, as the finding says. Rejected: ending a line on every `Unparsed` token (`$x` and `%` lines arrive the same way).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"cc2d0cee382b0cb50bbd42b519ec08afae9eb305e8e98ba073aed8e46572ac94","header_sha256":"9b290f204ea7d2a06068b3a735f50a46034b3d9a27b5738a1f87f8ed446caa88","header_status":"handled","input_sha256":"c42bb0e653228eb50b9e2788970b0c7127122f6b229fcb18f08c9597551448e2","kind":"mutation-receipt","operation":"5c7abd345f9f08a1ee38b6d77bcf74d11e4a1a2ba9b6046b863b85533dd53e2b","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-40"],"target":"f-20261222-40","v":1} -->
 
 ---
 
