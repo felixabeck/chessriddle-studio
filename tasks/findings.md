@@ -36511,7 +36511,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Player search finds nobody for "Magnus Carlsen" without the comma, or for a name typed without its accent
 
-* **ID:** f-20261222-35 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-35 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/queries.rs:2219-2262` (phrase match at `:2239`), `:100-126` (`name_words`, `player_name_patterns`), `:1462`; `src-tauri/src/db/same_game.rs:239` (`sort_name`); `src/components/databases/PlayerTable.tsx:88`, `src/components/databases/PlayerSearchInput.tsx:10`; `src-tauri/src/coach/personal_databases.rs:905`
@@ -36520,6 +36520,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** require every word, in one helper used by `get_players` and the game list filter. A word of letters, digits and combining marks matches `SortName` through `sort_name(word)`; a word with any other character keeps today's escaped match on the name. Matching on `SortName` alone is wrong: it drops punctuation, so "%" would match everyone and "a_b" would match "axb". Keep the length caps, `Exact`, and the "every named player" answer for text without a word.
 * **Proof:** `get_players_blocking` with "Carlsen, Magnus" and "Müller, Karsten": "Magnus Carlsen", "Carlsen Magnus" and "Muller" give 0 today and 1 afterwards. Controls: "%", "_", "a_b" stay literal (`player_name_search_treats_like_wildcards_literally`). Fixtures inserted by raw SQL need `SortName`; the test at `db/mod.rs:15063` then changes on purpose.
 * **Prior art:** f-20261111-81 (escaping), f-20261112-06 (case only), d-20261218-05 (`SortName`, for sorting).
+* **Fixed (2026-12-23, drain session df3c0805, joiner of f-20261222-50):** `get_players` and the game list's player filter share `player_name_words`: every word must match, in any order. A word of letters, digits and combining marks matches the folded `SortName`, any other word the name as written. The game list keeps its token caps, `get_players` its 256-character cap, `Exact` is unchanged, and text without a word lists every named player. Commit `fix(db-search): keep Elo bands with the chosen opponent and match player names by word`.
+* **Deviation from the fix direction:** the folded match reads `COALESCE(SortName, normalized_name(Name))`, because the Unknown player has no `SortName` and the game list found it by "unknown" before. For that reason the raw-SQL fixtures in `db/mod.rs` did not have to change.
+* **Proof:** `player_name_searches_match_every_word_in_any_order_without_accents` (red on the old code at "Magnus Carlsen"), with `player_name_search_treats_like_wildcards_literally` unchanged and green.
+* **Left as is:** the caller workarounds in `useOwnTournamentSources.ts` and `gameReferences.ts` search by one word or fragment and filter afterwards, which stays correct.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"15b237ec6ee82f0ea5aa1a99cbdaf78018da8ced2c984a108b9a8048ea8faf9a","header_sha256":"aa5c785b636c12c40c64466b720eb79500cb00f4304c64a87a605ae0eafd5d07","header_status":"handled","input_sha256":"e446fb86736eb72844f9e51d19dc421e9a54d39b6f7812688d47c0eea3ed909d","kind":"mutation-receipt","operation":"8f328d2949cbe2acbf45548dcff0cf3783e0708623bfbe66f676beaa5927d627","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-35"],"target":"f-20261222-35","v":1} -->
 
 ---
 
