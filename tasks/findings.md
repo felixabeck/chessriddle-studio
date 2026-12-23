@@ -38123,7 +38123,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach's search in attached files misses words typed without accents
 
-* **ID:** f-20261223-08 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-08 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** b2505a25-0c94-4ff4-8745-c0791621c174
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6) while fixing f-20261223-07, read in the source, 2026-12-23. Not reproduced in the running app.
@@ -38134,3 +38134,5 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Open question:** how a match in folded text gives back its place in the original, since `match_snippet` maps every byte of the folded text to the original character and folding drops characters and joins spaces; and what folding costs over a store of up to 507 MiB of text, whose scan with case folding took 1.30 s (`docs/coach.md`).
 * **Proof:** `match_snippet` tests for `grunfeld`, `kings indian` and both apostrophe signs that check the snippet's original spelling, the final-sigma cases stay green, and a measured full scan.
 * **Related:** f-20261223-07 (same defect in the notebook search), f-20261223-05 (the game searches).
+* **Tier revalidation (2026-12-23):** `build` → `lens`. Both halves of the open question are answered by evidence: `d-20261223-17` and `d-20261223-18` settle the rule (fold both sides when the search runs, no stored copy); the fold works character by character, so the match's place in the original is found by bisecting on the fold itself, without a table; a one-pass fold scans a real 507 MiB store in 1.50 s. Proof: the tests of `find_in` and `match_snippet`, the fold compared with the old one over every character, and `measure_a_search_over_a_full_store`.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"44681120e13f2975dd3e992a4ccf31c76715b5f4c236d8d2de36ee5147f7810d","header_sha256":"9f679b8fe653b79bf85689f634ee8b0dbf84dab76cf85dcd0ba0bef7ef47a947","header_status":"open","input_sha256":"b546195734ebc08f13130d65accce92eaa7037c7b2da7d0cd92956b82e4d35c8","kind":"mutation-receipt","operation":"76b778a3d916fa4e877c9f7e260fe42fbd84a36c300c8cb94e747bfb70f1c47d","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261223-08"],"target":"f-20261223-08","v":1} -->
