@@ -18,7 +18,8 @@ export type OpponentFilter = { years: OpponentPeriod; timeControls: OpponentTime
  * The online accounts of one opponent. `id` is the link's only identity. `playerName` is the name
  * the opponent carries in a database and is only ever compared, never used as a key. `database`
  * names the file holding the downloaded online games and is checked against the database listing
- * wherever it is read.
+ * wherever it is read. `downloadedAccounts` are the accounts those games were downloaded for; a link
+ * stored without them has not changed its accounts since (read them with `accountsOfDownload()`).
  */
 export type OpponentLink = {
     id: string;
@@ -26,6 +27,7 @@ export type OpponentLink = {
     accounts: OpponentAccount[];
     filter: OpponentFilter;
     database?: string;
+    downloadedAccounts?: OpponentAccount[];
 };
 
 /** Links are bounded; the least recently changed one goes first. */
@@ -102,6 +104,7 @@ const linkSchema = z
         accounts: z.array(accountSchema).min(1),
         filter: filterSchema,
         database: z.string().regex(DATABASE_FILE).optional(),
+        downloadedAccounts: z.array(accountSchema).min(1).optional(),
     })
     .strict();
 
@@ -121,6 +124,9 @@ export const opponentLinksSchema: z.ZodType<OpponentLink[], z.ZodTypeDef, unknow
                 return {
                     ...parsed.data,
                     accounts: distinctAccounts(parsed.data.accounts),
+                    ...(parsed.data.downloadedAccounts
+                        ? { downloadedAccounts: distinctAccounts(parsed.data.downloadedAccounts) }
+                        : {}),
                     filter: {
                         years: parsed.data.filter.years,
                         timeControls: orderedTimeControls(parsed.data.filter.timeControls),
@@ -144,6 +150,29 @@ export function findLinkWithAccount(
     account: OpponentAccount,
 ): OpponentLink | undefined {
     return links.find((link) => link.accounts.some((other) => sameOpponentAccount(other, account)));
+}
+
+/** The accounts whose games the link's database holds; they name its player. */
+export function accountsOfDownload(link: OpponentLink): readonly OpponentAccount[] {
+    return link.downloadedAccounts ?? link.accounts;
+}
+
+/** Whether the accounts changed since the games were downloaded: only an update applies that. */
+export function opponentAccountsChanged(link: OpponentLink): boolean {
+    const downloaded = new Set(accountsOfDownload(link).map(accountKey));
+    return (
+        downloaded.size !== link.accounts.length ||
+        link.accounts.some((account) => !downloaded.has(accountKey(account)))
+    );
+}
+
+/** The link with other accounts; downloaded games keep the accounts they were downloaded for. */
+function withAccounts(link: OpponentLink, accounts: OpponentAccount[]): OpponentLink {
+    return {
+        ...link,
+        accounts,
+        ...(link.database ? { downloadedAccounts: [...accountsOfDownload(link)] } : {}),
+    };
 }
 
 /** Whether a link can be kept under this player name; what is stored must read back. */
@@ -181,7 +210,7 @@ export function withOpponentAccount(
     ) {
         return [...links];
     }
-    return withLink(links, { ...existing, accounts: [...existing.accounts, account] });
+    return withLink(links, withAccounts(existing, [...existing.accounts, account]));
 }
 
 /** Removes one account. The last account stays: a link without accounts is removed by unlinking. */
@@ -194,7 +223,7 @@ export function withoutOpponentAccount(
     if (!link) return [...links];
     const accounts = link.accounts.filter((other) => !sameOpponentAccount(other, account));
     if (accounts.length === 0 || accounts.length === link.accounts.length) return [...links];
-    return withLink(links, { ...link, accounts });
+    return withLink(links, withAccounts(link, accounts));
 }
 
 /** Stores the filter; a selection without a time control changes nothing. */
@@ -209,20 +238,29 @@ export function withOpponentFilter(
     return withLink(links, { ...link, filter: { years: filter.years, timeControls } });
 }
 
-/** Points the link at the database holding its online games, or at none. */
+/** Points the link at the database holding its online games and names their accounts, or at none. */
 export function withOpponentDatabase(
     links: readonly OpponentLink[],
     id: string,
-    database: string | undefined,
+    download: { database: string; accounts: readonly OpponentAccount[] } | undefined,
 ): OpponentLink[] {
     const link = links.find((other) => other.id === id);
     if (!link) return [...links];
-    const { database: _previous, ...rest } = link;
-    return withLink(links, database === undefined ? rest : { ...rest, database });
+    const { database: _database, downloadedAccounts: _accounts, ...rest } = link;
+    return withLink(
+        links,
+        download === undefined
+            ? rest
+            : {
+                  ...rest,
+                  database: download.database,
+                  downloadedAccounts: [...download.accounts],
+              },
+    );
 }
 
 /**
- * Renames the link, keeping its id, accounts, filter and database. An unknown id, a name that
+ * Renames the link, keeping its id, accounts, filter and downloaded games. An unknown id, a name that
  * cannot be stored, or a name another link already carries changes nothing.
  */
 export function withOpponentLinkRenamed(

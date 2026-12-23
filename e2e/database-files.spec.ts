@@ -5429,6 +5429,49 @@ test("database-files: an opponent's downloaded online games show their count bes
     await expect(page).toHaveScreenshot("opponent-accounts-downloaded.png");
 });
 
+for (const surface of [
+    { width: 1440, scale: "100", scheme: "light" },
+    { width: 320, scale: "200", scheme: "dark" },
+] as const) {
+    test(`database-files: a removed online account is said to apply with the update at ${surface.width}px`, async ({
+        page,
+        mockScenario,
+        assertNoHorizontalOverflow,
+    }) => {
+        await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [
+            "opponent-links",
+            JSON.stringify([opponentLink]),
+        ] as const);
+        await page.addInitScript(
+            ([scale, scheme]) => {
+                localStorage.setItem("font-size", scale);
+                localStorage.setItem("mantine-color-scheme", scheme);
+            },
+            [surface.scale, surface.scheme] as const,
+        );
+        await page.emulateMedia({ colorScheme: surface.scheme });
+        await page.setViewportSize({ width: surface.width, height: 1000 });
+        await mockScenario({
+            commands: { ...databaseLayoutCommands, ...opponentDatabaseCommands },
+        });
+        const preview = await openFirstWhiteCard(page);
+        const strip = preview.locator("[data-opponent-accounts]");
+        await strip.getByRole("button", { name: "Manage online accounts", exact: true }).click();
+        const notice = strip.locator("[data-opponent-accounts-changed]");
+        await expect(notice).toHaveCount(0);
+        await strip.getByRole("button", { name: "Remove first_white", exact: true }).click();
+        await expect(notice).toHaveText(
+            "You changed the linked accounts. This takes effect with “Update games”.",
+        );
+        await expect(strip.locator("[data-opponent-status]")).toHaveText("1234 online games");
+        // The hovered button's tooltip is no part of the layout.
+        await page.mouse.move(0, 0);
+        await expect(page.getByRole("tooltip")).toHaveCount(0);
+        await assertNothingClipped(strip, { mode: "reachable" });
+        await assertNoHorizontalOverflow();
+    });
+}
+
 test("database-files: updating an opponent's online games shows the live game count on the card", async ({
     page,
     mockScenario,

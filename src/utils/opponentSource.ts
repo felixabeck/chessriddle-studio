@@ -2,7 +2,12 @@ import type { DatabaseHandle, Player } from "@/bindings";
 import { opponentPlayers } from "@/components/databases/opponentLookup";
 import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
 import { tauri } from "@/platform/tauri";
-import { findOpponentLink, type OpponentLink } from "@/state/opponentLinks";
+import {
+    accountsOfDownload,
+    findOpponentLink,
+    type OpponentLink,
+    opponentLinkIdOfFile,
+} from "@/state/opponentLinks";
 import {
     type DatabaseList,
     databaseHandleKey,
@@ -56,7 +61,7 @@ export async function linkedOnlineSource({
             return none;
         }
         if (online.type !== "success") return { source: null, failed: true };
-        const [player] = await opponentPlayers(online.file, link.accounts);
+        const [player] = await opponentPlayers(online.file, accountsOfDownload(link));
         signal.throwIfAborted();
         return player
             ? { source: { file: online.file, playerId: player.id }, failed: false }
@@ -81,6 +86,13 @@ export type ResolvedOpponent =
     | { kind: "player-missing" }
     | { kind: "failed"; error: unknown };
 
+/** The file that holds these games now: an update of an opponent's online games replaces theirs. */
+function currentDatabaseFile(databaseFile: string, links: readonly OpponentLink[]): string {
+    const linkId = opponentLinkIdOfFile(databaseFile);
+    const link = linkId === null ? undefined : links.find((other) => other.id === linkId);
+    return link?.database ?? databaseFile;
+}
+
 /**
  * Finds an opponent kept by database file name and player name, with the linked online games.
  * Failures are results; only an abort is thrown.
@@ -98,7 +110,11 @@ export async function resolveOpponent({
 }): Promise<ResolvedOpponent> {
     try {
         const listing = await getDatabases({ signal });
-        const lookup = lookupDatabaseByFilename(listing.databases, listing.unread, databaseFile);
+        const lookup = lookupDatabaseByFilename(
+            listing.databases,
+            listing.unread,
+            currentDatabaseFile(databaseFile, links),
+        );
         if (lookup.kind === "absent") return { kind: "database-missing" };
         if (lookup.kind === "unavailable") return { kind: "failed", error: lookup.error };
         const { database } = lookup;

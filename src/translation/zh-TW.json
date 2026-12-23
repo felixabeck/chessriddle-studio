@@ -2162,6 +2162,7 @@
     "Databases.OpeningTree.WhiteHint": "顯示{{name}}執白的對局。您將執黑備戰。",
     "Databases.OpeningTree.Wins": "勝",
     "Databases.Opponent.AccountLimit": "{{name}} 已連結 {{max}} 個帳戶，達到允許上限。",
+    "Databases.Opponent.AccountsChanged": "您變更了連結的帳戶。執行「{{action}}」後生效。",
     "Databases.Opponent.Add": "新增線上帳戶",
     "Databases.Opponent.AddShort": "線上帳戶",
     "Databases.Opponent.AddWhileDownloading": "正在下載 {{name}} 的對局。下載完成後即可新增此帳戶。",

@@ -2162,6 +2162,7 @@
     "Databases.OpeningTree.WhiteHint": "显示{{name}}执白的对局。您将执黑备战。",
     "Databases.OpeningTree.Wins": "胜",
     "Databases.Opponent.AccountLimit": "{{name}} 已关联 {{max}} 个账户，达到允许的上限。",
+    "Databases.Opponent.AccountsChanged": "您更改了关联的账户。执行“{{action}}”后生效。",
     "Databases.Opponent.Add": "添加在线账户",
     "Databases.Opponent.AddShort": "在线账户",
     "Databases.Opponent.AddWhileDownloading": "正在下载 {{name}} 的对局。下载完成后即可添加此账户。",

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { DIGEST64 } from "@/utils/digest64";
 import type { DefenceChoices, PreparationTicks } from "@/utils/preparationGraph";
 import { MAX_PREPARATION_DEFENCES, parseDefenceChoices } from "./defenceChoices";
+import { opponentLinkIdOfFile } from "./opponentLinks";
 import {
     isStorablePlayerName,
     MAX_PLAYER_NAME_LENGTH,
@@ -11,9 +12,10 @@ import {
 } from "./playerNameLinks";
 
 /**
- * Preparations the user started, one per opponent, database and the opponent's colour: the
- * settings and how far the training got, never the lines themselves. They are read again from the
- * user's files and the opponent's games whenever the preparation opens.
+ * Preparations the user started, one per opponent, database and the opponent's colour (an
+ * opponent's downloaded online games count as one database): the settings and how far the training
+ * got, never the lines themselves. They are read again from the user's files and the opponent's
+ * games whenever the preparation opens.
  */
 
 /** At most this many are kept; the least recently changed goes first. */
@@ -31,7 +33,10 @@ const MAX_DATABASE_FILE_LENGTH = 255;
 const entrySchema = z.object({
     id: z.string().uuid(),
     playerName: z.string().trim().min(1).max(MAX_PLAYER_NAME_LENGTH),
-    /** File name of the opponent's database; the path may change. */
+    /**
+     * File name of the opponent's database when the training started; the path may change, and an
+     * opponent's online games get a new file with every update (see `ownerKey`).
+     */
     database: z.string().min(1).max(MAX_DATABASE_FILE_LENGTH),
     opponentColor: z.enum(["white", "black"]),
     period: z.union([z.literal("auto"), z.literal(1), z.literal(3), z.literal(5), z.null()]),
@@ -130,24 +135,36 @@ function parseTicks(value: unknown): PreparationTicks {
     return boundedTicks({ groups: read(groups), lines: read(lines) });
 }
 
+/** Downloaded online games belong to their opponent link, whichever file holds them now. */
 function ownerKey({ playerName, database, opponentColor }: PreparationOwner): string {
-    return JSON.stringify([normalizePlayerName(playerName), database, opponentColor]);
+    return JSON.stringify([
+        normalizePlayerName(playerName),
+        opponentLinkIdOfFile(database) ?? database,
+        opponentColor,
+    ]);
 }
 
-/** Reads the stored list; an invalid element and one repeating an id or owner are dropped. */
+/**
+ * Reads the stored list. An invalid element and one repeating an id are dropped; of several with
+ * one owner the newest, which is the last, stays.
+ */
 export const savedPreparationsSchema: z.ZodType<SavedPreparation[], z.ZodTypeDef, unknown> = z
     .unknown()
-    .transform((value) =>
-        parseUniqueEntries<SavedPreparation>(
+    .transform((value) => {
+        const entries = parseUniqueEntries<SavedPreparation>(
             value,
             (item) => {
                 const parsed = entrySchema.safeParse(item);
                 return parsed.success ? parsed.data : null;
             },
-            MAX_SAVED_PREPARATIONS,
-            [(entry) => entry.id, ownerKey],
-        ),
-    );
+            Number.POSITIVE_INFINITY,
+            [(entry) => entry.id],
+        );
+        const lastOfOwner = new Map(entries.map((entry) => [ownerKey(entry), entry]));
+        return entries
+            .filter((entry) => lastOfOwner.get(ownerKey(entry)) === entry)
+            .slice(-MAX_SAVED_PREPARATIONS);
+    });
 
 export function findSavedPreparation(
     entries: readonly SavedPreparation[],

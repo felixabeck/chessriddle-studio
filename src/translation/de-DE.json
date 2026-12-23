@@ -2257,6 +2257,7 @@
     "Databases.OpeningTree.WhiteHint": "Partien, in denen {{name}} Weiß hat. Du bereitest dich mit Schwarz vor.",
     "Databases.OpeningTree.Wins": "Siege",
     "Databases.Opponent.AccountLimit": "{{name}} hat bereits {{max}} verknüpfte Konten, das ist die Höchstzahl.",
+    "Databases.Opponent.AccountsChanged": "Du hast die verknüpften Konten geändert. Das wirkt sich erst mit „{{action}}“ aus.",
     "Databases.Opponent.Add": "Online-Konto hinzufügen",
     "Databases.Opponent.AddShort": "Online-Konto",
     "Databases.Opponent.AddWhileDownloading": "Die Partien von {{name}} werden gerade geladen. Du kannst dieses Konto hinzufügen, sobald der Download abgeschlossen ist.",

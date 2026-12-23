@@ -2447,6 +2447,7 @@
     "Databases.OpeningTree.WhiteHint": "Паказаны партыі, у якіх {{name}} гуляе белымі. Вы рыхтуецеся гуляць чорнымі.",
     "Databases.OpeningTree.Wins": "Перамогі",
     "Databases.Opponent.AccountLimit": "У {{name}} ужо ёсць {{max}} прывязаных акаўнтаў — гэта дазволены максімум.",
+    "Databases.Opponent.AccountsChanged": "Вы змянілі прывязаныя акаўнты. Змена пачне дзейнічаць пасля «{{action}}».",
     "Databases.Opponent.Add": "Дадаць анлайн-акаўнт",
     "Databases.Opponent.AddShort": "Анлайн-акаўнт",
     "Databases.Opponent.AddWhileDownloading": "Партыі {{name}} зараз спампоўваюцца. Можна дадаць гэты акаўнт пасля завяршэння спампоўкі.",

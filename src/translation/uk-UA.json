@@ -2447,6 +2447,7 @@
     "Databases.OpeningTree.WhiteHint": "Показано партії, у яких {{name}} грає білими. Ви готуєтеся грати чорними.",
     "Databases.OpeningTree.Wins": "Перемоги",
     "Databases.Opponent.AccountLimit": "У {{name}} вже є {{max}} прив’язаних облікових записів — це дозволений максимум.",
+    "Databases.Opponent.AccountsChanged": "Ви змінили прив’язані облікові записи. Зміна набуде чинності після «{{action}}».",
     "Databases.Opponent.Add": "Додати онлайн-обліковий запис",
     "Databases.Opponent.AddShort": "Онлайн-обліковий запис",
     "Databases.Opponent.AddWhileDownloading": "Партії {{name}} зараз завантажуються. Ви зможете додати цей обліковий запис після завершення.",

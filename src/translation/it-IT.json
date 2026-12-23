@@ -2352,6 +2352,7 @@
     "Databases.OpeningTree.WhiteHint": "Partite in cui {{name}} gioca con il Bianco. Ti prepari con il Nero.",
     "Databases.OpeningTree.Wins": "Vittorie",
     "Databases.Opponent.AccountLimit": "{{name}} ha già {{max}} account collegati, il massimo consentito.",
+    "Databases.Opponent.AccountsChanged": "Hai modificato gli account collegati. La modifica si applica con «{{action}}».",
     "Databases.Opponent.Add": "Aggiungi account online",
     "Databases.Opponent.AddShort": "Account online",
     "Databases.Opponent.AddWhileDownloading": "Le partite di {{name}} sono in scaricamento. Puoi aggiungere questo account al termine.",

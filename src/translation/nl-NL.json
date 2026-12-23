@@ -2257,6 +2257,7 @@
     "Databases.OpeningTree.WhiteHint": "Partijen waarin {{name}} wit heeft. Jij bereidt je voor met zwart.",
     "Databases.OpeningTree.Wins": "Winst",
     "Databases.Opponent.AccountLimit": "{{name}} heeft al {{max}} gekoppelde accounts, het maximum.",
+    "Databases.Opponent.AccountsChanged": "Je hebt de gekoppelde accounts gewijzigd. Dit geldt pas na ‘{{action}}’.",
     "Databases.Opponent.Add": "Onlineaccount toevoegen",
     "Databases.Opponent.AddShort": "Onlineaccount",
     "Databases.Opponent.AddWhileDownloading": "De partijen van {{name}} worden gedownload. Je kunt dit account toevoegen zodra dat klaar is.",

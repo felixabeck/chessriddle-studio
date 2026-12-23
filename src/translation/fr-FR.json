@@ -2352,6 +2352,7 @@
     "Databases.OpeningTree.WhiteHint": "Parties où {{name}} joue avec les blancs. Vous vous préparez avec les noirs.",
     "Databases.OpeningTree.Wins": "Victoires",
     "Databases.Opponent.AccountLimit": "{{name}} possède déjà {{max}} comptes liés, le maximum autorisé.",
+    "Databases.Opponent.AccountsChanged": "Vous avez modifié les comptes associés. Le changement s’applique avec « {{action}} ».",
     "Databases.Opponent.Add": "Ajouter un compte en ligne",
     "Databases.Opponent.AddShort": "Compte en ligne",
     "Databases.Opponent.AddWhileDownloading": "Les parties de {{name}} sont en cours de téléchargement. Vous pourrez ajouter ce compte une fois le téléchargement terminé.",

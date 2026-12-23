@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+    accountsOfDownload,
     defaultOpponentFilter,
     findLinkWithAccount,
     findOpponentLink,
@@ -7,6 +8,7 @@ import {
     MAX_OPPONENT_ACCOUNTS,
     MAX_OPPONENT_LINKS,
     type OpponentLink,
+    opponentAccountsChanged,
     opponentDatabaseFilename,
     opponentDatabasePrefix,
     opponentLinksSchema,
@@ -35,7 +37,10 @@ function link(overrides: Partial<OpponentLink> = {}): OpponentLink {
 describe("opponentLinksSchema", () => {
     test("a valid stored list parses to itself", () => {
         const stored = [
-            link({ database: `opponent-${ID}-0a1b2c3d.db3` }),
+            link({
+                database: `opponent-${ID}-0a1b2c3d.db3`,
+                downloadedAccounts: [{ provider: "chesscom", username: "MagnusCarlsen" }],
+            }),
             link({ id: OTHER_ID, playerName: "Caruana, Fabiano" }),
         ];
 
@@ -302,12 +307,63 @@ describe("link changes", () => {
 
     test("the database name is set, replaced and cleared without touching the accounts", () => {
         const first = `opponent-${ID}-00000001.db3`;
-        const set = withOpponentDatabase([link()], ID, first);
+        const set = withOpponentDatabase([link()], ID, {
+            database: first,
+            accounts: link().accounts,
+        });
         const cleared = withOpponentDatabase(set, ID, undefined);
 
         expect(set[0].database).toBe(first);
         expect(cleared).toEqual([link()]);
         expect("database" in cleared[0]).toBe(false);
+        expect("downloadedAccounts" in cleared[0]).toBe(false);
+    });
+
+    test("downloaded games keep the accounts they were downloaded for until the next download", () => {
+        const first = { provider: "lichess", username: "DrNykterstein" } as const;
+        const second = { provider: "chesscom", username: "MagnusCarlsen" } as const;
+        const database = `opponent-${ID}-00000001.db3`;
+        // Stored before the accounts of a download were kept: unchanged.
+        const stored = [link({ accounts: [first, second], database })];
+        expect(opponentAccountsChanged(stored[0])).toBe(false);
+
+        const removed = withoutOpponentAccount(stored, ID, first);
+        expect(removed[0].accounts).toEqual([second]);
+        expect(accountsOfDownload(removed[0])).toEqual([first, second]);
+        expect(opponentAccountsChanged(removed[0])).toBe(true);
+        expect(opponentLinksSchema.parse(removed)).toEqual(removed);
+
+        // Linked again the accounts are the downloaded ones, in whatever order and case.
+        const back = withOpponentAccount(
+            removed,
+            "Carlsen, Magnus",
+            { ...first, username: "drnykterstein" },
+            OTHER_ID,
+        );
+        expect(opponentAccountsChanged(back[0])).toBe(false);
+
+        const swapped = withOpponentAccount(
+            removed,
+            "Carlsen, Magnus",
+            { provider: "lichess", username: "Another" },
+            OTHER_ID,
+        );
+        expect(opponentAccountsChanged(swapped[0])).toBe(true);
+
+        const updated = withOpponentDatabase(removed, ID, { database, accounts: [second] });
+        expect(accountsOfDownload(updated[0])).toEqual([second]);
+        expect(opponentAccountsChanged(updated[0])).toBe(false);
+    });
+
+    test("without downloaded games a change of accounts leaves nothing to compare", () => {
+        const added = withOpponentAccount(
+            [link()],
+            "Carlsen, Magnus",
+            { provider: "chesscom", username: "MagnusCarlsen" },
+            OTHER_ID,
+        );
+        expect("downloadedAccounts" in added[0]).toBe(false);
+        expect(opponentAccountsChanged(added[0])).toBe(false);
     });
 
     test("unlinking removes exactly that link", () => {

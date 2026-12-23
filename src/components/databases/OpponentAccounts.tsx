@@ -21,6 +21,7 @@ import {
   normalizeOpponentName,
   OPPONENT_PERIODS,
   OPPONENT_TIME_CONTROLS,
+  opponentAccountsChanged,
   type OpponentLink,
   withOpponentAccount,
   withOpponentFilter,
@@ -341,6 +342,14 @@ function OpponentAccounts({ accounts }: { accounts: OpponentAccountsState }) {
         </Group>
       </Group>
       {inFlight && ticket !== null && <ImportProgress ticket={ticket} />}
+      {games.kind === "games" && !inFlight && opponentAccountsChanged(link) && (
+        <Text size="xs" mt={4} role="status" data-opponent-accounts-changed>
+          {t("Databases.Opponent.AccountsChanged", {
+            defaultValue: "You changed the linked accounts. This takes effect with “{{action}}”.",
+            action: t("Databases.Opponent.Update", { defaultValue: "Update games" }),
+          })}
+        </Text>
+      )}
       {players !== undefined && players.length > 1 && (
         <Text size="xs" c="dimmed" mt={4} className="wrap-anywhere" data-opponent-separate>
           {t("Databases.Opponent.Separate", {

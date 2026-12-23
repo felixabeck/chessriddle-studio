@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { DatabaseHandle } from "@/bindings";
-import type { OpponentLink } from "@/state/opponentLinks";
+import { opponentDatabaseFilename, type OpponentLink } from "@/state/opponentLinks";
 
 const mocks = vi.hoisted(() => ({ getPlayers: vi.fn(), getDatabases: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({ tauri: { getPlayers: mocks.getPlayers } }));
@@ -72,6 +72,34 @@ test("tells a missing database, an unreadable one and a missing player apart", a
     const broken = new Error("disk");
     mocks.getDatabases.mockRejectedValue(broken);
     expect(await resolve()).toEqual({ kind: "failed", error: broken });
+});
+
+test("an opponent's online games are found in the file that holds them after an update", async () => {
+    const saved = opponentDatabaseFilename(link.id, "aaaaaaaa");
+    const current = opponentDatabaseFilename(link.id, "bbbbbbbb");
+    listing.databases = [row("mega.db3"), row(current)];
+    const updated = { ...link, database: current };
+    expect(await resolve({ databaseFile: saved, links: [updated] })).toMatchObject({
+        kind: "found",
+        database: { filename: current },
+        online: null,
+    });
+    const { database: _database, ...withoutGames } = link;
+    const otherLink = { ...updated, id: "99999999-0000-4000-8000-0123456789ab" };
+    for (const links of [[], [withoutGames], [otherLink]]) {
+        expect(await resolve({ databaseFile: saved, links })).toEqual({ kind: "database-missing" });
+    }
+});
+
+test("the linked games are asked for the accounts they were downloaded for", async () => {
+    const jane = { provider: "lichess", username: "jdoe" } as const;
+    const second = { provider: "lichess", username: "jane_two" } as const;
+    const removed = { ...link, accounts: [second], downloadedAccounts: [jane, second] };
+    expect(await resolve({ links: [removed] })).toMatchObject({ online: { playerId: 7 } });
+    // A link stored without them is asked for its accounts.
+    expect(await resolve({ links: [{ ...link, accounts: [second] }] })).toMatchObject({
+        online: null,
+    });
 });
 
 test("online games that cannot be read leave the opponent found and are named", async () => {

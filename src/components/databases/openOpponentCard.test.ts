@@ -141,6 +141,15 @@ describe("openOpponentCard", () => {
         expect(mocks.notifyError).not.toHaveBeenCalled();
     });
 
+    test("asks for the accounts the games were downloaded for", async () => {
+        const remaining = { provider: "chesscom", username: "MagnusCarlsen" } as const;
+        const downloadedAccounts = [ACCOUNT, remaining];
+        store.set(opponentLinksAtom, [makeLink({ accounts: [remaining], downloadedAccounts })]);
+
+        expect(await openOpponentCard(store, navigate, mutateCache, ID)).toBe(true);
+        expect(mocks.opponentPlayers).toHaveBeenCalledExactlyOnceWith(FILE, downloadedAccounts);
+    });
+
     test("a second open makes a second tab", async () => {
         await openOpponentCard(store, navigate, mutateCache, ID);
         await openOpponentCard(store, navigate, mutateCache, ID);

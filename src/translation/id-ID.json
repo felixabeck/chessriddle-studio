@@ -2162,6 +2162,7 @@
     "Databases.OpeningTree.WhiteHint": "Menampilkan partai saat {{name}} memegang Putih. Anda mempersiapkan Hitam.",
     "Databases.OpeningTree.Wins": "Kemenangan",
     "Databases.Opponent.AccountLimit": "{{name}} sudah memiliki {{max}} akun tertaut, jumlah maksimum yang diizinkan.",
+    "Databases.Opponent.AccountsChanged": "Anda mengubah akun yang tertaut. Perubahan ini berlaku dengan “{{action}}”.",
     "Databases.Opponent.Add": "Tambah akun daring",
     "Databases.Opponent.AddShort": "Akun daring",
     "Databases.Opponent.AddWhileDownloading": "Partai {{name}} sedang diunduh. Anda dapat menambahkan akun ini setelah selesai.",

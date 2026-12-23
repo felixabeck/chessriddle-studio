@@ -2162,6 +2162,7 @@
     "Databases.OpeningTree.WhiteHint": "{{name}} が白番の対局を表示しています。黒番の準備に使えます。",
     "Databases.OpeningTree.Wins": "勝ち",
     "Databases.Opponent.AccountLimit": "{{name}} には、上限の {{max}} 件のアカウントがすでに関連付けられています。",
+    "Databases.Opponent.AccountsChanged": "関連付けたアカウントが変更されました。「{{action}}」を実行すると反映されます。",
     "Databases.Opponent.Add": "オンラインアカウントを追加",
     "Databases.Opponent.AddShort": "オンラインアカウント",
     "Databases.Opponent.AddWhileDownloading": "{{name}} の対局をダウンロード中です。完了すると、このアカウントを追加できます。",

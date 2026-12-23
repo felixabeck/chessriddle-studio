@@ -2447,6 +2447,7 @@
     "Databases.OpeningTree.WhiteHint": "Partie, w których {{name}} gra białymi. Przygotowujesz się do gry czarnymi.",
     "Databases.OpeningTree.Wins": "Wygrane",
     "Databases.Opponent.AccountLimit": "{{name}} ma już {{max}} powiązanych kont — to maksymalna dozwolona liczba.",
+    "Databases.Opponent.AccountsChanged": "Zmieniono połączone konta. Zmiana zadziała po użyciu „{{action}}”.",
     "Databases.Opponent.Add": "Dodaj konto online",
     "Databases.Opponent.AddShort": "Konto online",
     "Databases.Opponent.AddWhileDownloading": "Trwa pobieranie partii gracza {{name}}. Możesz dodać to konto po zakończeniu.",

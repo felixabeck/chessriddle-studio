@@ -2352,6 +2352,7 @@
     "Databases.OpeningTree.WhiteHint": "Partidas em que {{name}} joga de brancas. Preparas-te com as pretas.",
     "Databases.OpeningTree.Wins": "Vitórias",
     "Databases.Opponent.AccountLimit": "{{name}} já tem {{max}} contas associadas, o máximo permitido.",
+    "Databases.Opponent.AccountsChanged": "Alterou as contas associadas. A alteração aplica-se com «{{action}}».",
     "Databases.Opponent.Add": "Adicionar conta em linha",
     "Databases.Opponent.AddShort": "Conta em linha",
     "Databases.Opponent.AddWhileDownloading": "As partidas de {{name}} estão a ser transferidas. Podes adicionar esta conta quando terminar.",

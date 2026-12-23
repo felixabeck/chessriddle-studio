@@ -2257,6 +2257,7 @@
     "Databases.OpeningTree.WhiteHint": "{{name}} adlı oyuncunun beyazla oynadığı oyunlar gösteriliyor. Siyahla hazırlanıyorsunuz.",
     "Databases.OpeningTree.Wins": "Galibiyetler",
     "Databases.Opponent.AccountLimit": "{{name}} zaten izin verilen en fazla {{max}} bağlı hesaba sahip.",
+    "Databases.Opponent.AccountsChanged": "Bağlı hesapları değiştirdiniz. Değişiklik “{{action}}” ile uygulanır.",
     "Databases.Opponent.Add": "Çevrimiçi hesap ekle",
     "Databases.Opponent.AddShort": "Çevrimiçi hesap",
     "Databases.Opponent.AddWhileDownloading": "{{name}} oyunları indiriliyor. İndirme tamamlandığında bu hesabı ekleyebilirsiniz.",

@@ -5,6 +5,7 @@ import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import i18n from "@/i18n";
 import { errorUnlessCancelled, safeFailureContext, warnSafely } from "@/platform/errors";
 import { opponentLinksAtom, preparationColorRequestAtom } from "@/state/atoms";
+import { accountsOfDownload } from "@/state/opponentLinks";
 import {
     databaseTabStore,
     defaultPlayersQueryOptions,
@@ -105,7 +106,7 @@ export async function openOpponentCard(
 
     let players: OpponentPlayer[];
     try {
-        players = await opponentPlayers(entry.file, link.accounts);
+        players = await opponentPlayers(entry.file, accountsOfDownload(link));
     } catch (cause) {
         if (errorUnlessCancelled(cause)) {
             warnSafely(

@@ -239,7 +239,9 @@ async function importLink(
     // whose games the listing lacks. A listing that cannot be read does not undo the download.
     await refreshListing(deps);
     // The link switches first; the previous database goes only once the new one is in place.
-    store.set(opponentLinksAtom, (links) => withOpponentDatabase(links, linkId, filename));
+    store.set(opponentLinksAtom, (links) =>
+        withOpponentDatabase(links, linkId, { database: filename, accounts: link.accounts }),
+    );
     if (previous) cleanup.leftovers += await deleteAll(deps, [previous], outcome.database);
     return {
         kind: "imported",

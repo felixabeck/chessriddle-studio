@@ -715,6 +715,23 @@ describe("managing a link", () => {
     expect(mocks.unlink).not.toHaveBeenCalled();
   });
 
+  test("accounts changed since the download are said to apply with the update", async () => {
+    const notice = () => document.body.querySelector("[data-opponent-accounts-changed]");
+    await render();
+    await click("Manage online accounts");
+    expect(notice()).toBeNull();
+    mocks.players.mockClear();
+
+    await click("Remove DrNykterstein");
+
+    expect(storedLink()?.accounts).toEqual([chesscom]);
+    expect(notice()?.textContent).toBe(
+      "You changed the linked accounts. This takes effect with “Update games”.",
+    );
+    // The games are still those of both accounts, so their player is not asked for anew.
+    expect(mocks.players).not.toHaveBeenCalled();
+  });
+
   test("removing the last account asks to unlink instead", async () => {
     store.set(opponentLinksAtom, [link({ database: DATABASE })]);
     await render();

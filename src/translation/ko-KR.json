@@ -2162,6 +2162,7 @@
     "Databases.OpeningTree.WhiteHint": "{{name}} 선수가 백으로 둔 대국입니다. 흑으로 준비합니다.",
     "Databases.OpeningTree.Wins": "승리",
     "Databases.Opponent.AccountLimit": "{{name}}에는 이미 허용된 최대치인 {{max}}개의 연결된 계정이 있습니다.",
+    "Databases.Opponent.AccountsChanged": "연결된 계정을 변경했습니다. “{{action}}”를 실행하면 적용됩니다.",
     "Databases.Opponent.Add": "온라인 계정 추가",
     "Databases.Opponent.AddShort": "온라인 계정",
     "Databases.Opponent.AddWhileDownloading": "{{name}}의 대국을 다운로드하는 중입니다. 완료된 후 이 계정을 추가할 수 있습니다.",

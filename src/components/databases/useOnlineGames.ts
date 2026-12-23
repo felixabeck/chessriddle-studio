@@ -3,7 +3,7 @@ import type { DatabaseHandle, OpponentAccount, Player } from "@/bindings";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { failureUnlessCancelled } from "@/platform/errors";
 import { opponentLinksAtom } from "@/state/atoms";
-import { findOpponentLink } from "@/state/opponentLinks";
+import { accountsOfDownload, findOpponentLink } from "@/state/opponentLinks";
 import { databaseHandleKey } from "@/utils/db";
 import { opponentGames } from "./OpponentAccounts";
 import { useOpponentPlayers } from "./useOpponentPlayers";
@@ -17,7 +17,7 @@ export type OnlinePlayerLookup =
     | { kind: "found"; player: number }
     | { kind: "unavailable" };
 
-/** The player's downloaded online games: their database, the usernames and the player they name. */
+/** The player's downloaded online games: their database, the usernames they were downloaded for and the player they name. */
 export type OnlineGames = {
     file: DatabaseHandle;
     accounts: readonly OpponentAccount[];
@@ -54,5 +54,7 @@ export function useOnlineGames(player: Player, cardFile: DatabaseHandle): Online
             : null;
     const { data: players, error } = useOpponentPlayers(link, onlineFile);
     const lookup = onlinePlayerLookup(players, error);
-    return link && onlineFile ? { file: onlineFile, accounts: link.accounts, lookup } : undefined;
+    return link && onlineFile
+        ? { file: onlineFile, accounts: accountsOfDownload(link), lookup }
+        : undefined;
 }

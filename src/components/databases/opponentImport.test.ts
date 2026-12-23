@@ -219,6 +219,7 @@ describe("runOpponentImport", () => {
             `publish:${request.filename}`,
         ]);
         expect(currentLink(store)?.database).toBe(request.filename);
+        expect(currentLink(store)?.downloadedAccounts).toEqual([account]);
         expect(mocks.forgetDeletedDatabase.mock.calls.map(([database]) => database.id.id)).toEqual([
             LEFTOVER,
             OLD,

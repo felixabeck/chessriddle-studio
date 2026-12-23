@@ -2257,6 +2257,7 @@
     "Databases.OpeningTree.WhiteHint": "वे बाजियाँ जिनमें {{name}} सफ़ेद से खेलते हैं। आप काले से तैयारी करते हैं।",
     "Databases.OpeningTree.Wins": "जीत",
     "Databases.Opponent.AccountLimit": "{{name}} के पहले से {{max}} जुड़े हुए खाते हैं, जो अधिकतम सीमा है।",
+    "Databases.Opponent.AccountsChanged": "आपने जुड़े हुए खाते बदल दिए हैं। यह बदलाव “{{action}}” से लागू होगा।",
     "Databases.Opponent.Add": "ऑनलाइन खाता जोड़ें",
     "Databases.Opponent.AddShort": "ऑनलाइन खाता",
     "Databases.Opponent.AddWhileDownloading": "{{name}} की बाजियाँ डाउनलोड हो रही हैं। पूरा होने पर आप यह खाता जोड़ सकते हैं।",

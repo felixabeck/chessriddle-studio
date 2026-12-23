@@ -2257,6 +2257,7 @@
     "Databases.OpeningTree.WhiteHint": "Viser partier der {{name}} har hvit. Du forbereder deg med svart.",
     "Databases.OpeningTree.Wins": "Seire",
     "Databases.Opponent.AccountLimit": "{{name}} har allerede {{max}} tilkoblede kontoer, som er maksimalt tillatt.",
+    "Databases.Opponent.AccountsChanged": "Du har endret de tilkoblede kontoene. Endringen gjelder fra «{{action}}».",
     "Databases.Opponent.Add": "Legg til nettkonto",
     "Databases.Opponent.AddShort": "Nettkonto",
     "Databases.Opponent.AddWhileDownloading": "Partiene til {{name}} lastes ned. Du kan legge til denne kontoen når nedlastingen er ferdig.",

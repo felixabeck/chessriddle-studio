@@ -2447,6 +2447,7 @@
     "Databases.OpeningTree.WhiteHint": "Показаны партии, в которых {{name}} играет белыми. Вы готовитесь играть чёрными.",
     "Databases.OpeningTree.Wins": "Победы",
     "Databases.Opponent.AccountLimit": "У {{name}} уже {{max}} привязанных аккаунтов — это допустимый максимум.",
+    "Databases.Opponent.AccountsChanged": "Вы изменили привязанные аккаунты. Изменение вступит в силу после «{{action}}».",
     "Databases.Opponent.Add": "Добавить онлайн-аккаунт",
     "Databases.Opponent.AddShort": "Онлайн-аккаунт",
     "Databases.Opponent.AddWhileDownloading": "Партии {{name}} сейчас скачиваются. Этот аккаунт можно добавить после завершения загрузки.",

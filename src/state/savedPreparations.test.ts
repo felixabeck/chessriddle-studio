@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { opponentDatabaseFilename } from "./opponentLinks";
 import {
     boundedTicks,
     defaultPreparationSettings,
@@ -49,20 +50,21 @@ describe("the stored list", () => {
         expect(savedPreparationsSchema.parse(JSON.parse(JSON.stringify(entries)))).toEqual(entries);
     });
 
-    test("drops broken and repeated elements and keeps the others", () => {
+    test("drops broken and repeated elements and keeps the newest of one owner", () => {
         const [good] = one();
         const other = { ...good, id: id(2), opponentColor: "black" };
+        const newer = { ...good, id: id(3), playerName: "PRESSLER, paul" };
         expect(
             savedPreparationsSchema.parse([
                 null,
                 { ...good, minutes: 7 },
                 { ...good, database: "x".repeat(256) },
                 good,
-                { ...good, id: id(3), playerName: "PRESSLER, paul" },
                 { ...other, id: good.id },
+                newer,
                 other,
             ]),
-        ).toEqual([good, other]);
+        ).toEqual([newer, other]);
         expect(savedPreparationsSchema.parse("broken")).toEqual([]);
     });
 
@@ -92,6 +94,40 @@ describe("the stored list", () => {
         expect(groups).toEqual({ [digest(999)]: false });
         expect(Object.keys(lines)).toHaveLength(MAX_SAVED_TICKS - 1);
         expect(lines).toHaveProperty(digest(MAX_SAVED_TICKS + 19));
+    });
+});
+
+describe("an opponent known by online games only", () => {
+    const LINK = "11111111-1111-4111-8111-111111111111";
+    const OTHER_LINK = "22222222-2222-4222-8222-222222222222";
+    const before = opponentDatabaseFilename(LINK, "aaaaaaaa");
+    const after = opponentDatabaseFilename(LINK, "bbbbbbbb");
+
+    test("keeps the preparation when an update replaced the file", () => {
+        const entries = one({ database: before });
+        const owner = started({ database: after });
+        expect(findSavedPreparation(entries, owner)?.id).toBe(id(1));
+        expect(withSavedSettings(entries, owner, { minGames: 5 })[0].minGames).toBe(5);
+        const again = withStartedPreparation(entries, owner, NOW + DAY, id(2));
+        expect(again).toHaveLength(1);
+        expect(again[0]).toMatchObject({ id: id(1), startedAt: NOW, database: after });
+        expect(
+            findSavedPreparation(
+                entries,
+                started({ database: opponentDatabaseFilename(OTHER_LINK, "aaaaaaaa") }),
+            ),
+        ).toBeUndefined();
+    });
+
+    test("reads the newest of the entries earlier versions stored for each file", () => {
+        const [old] = one({ database: before });
+        const newest = { ...old, id: id(2), database: after, updatedAt: NOW + DAY };
+        const other = {
+            ...old,
+            id: id(3),
+            database: opponentDatabaseFilename(OTHER_LINK, "a1b2c3d4"),
+        };
+        expect(savedPreparationsSchema.parse([old, other, newest])).toEqual([other, newest]);
     });
 });
 
