@@ -36666,7 +36666,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Lichess and Masters statistics appear only after up to 15 games have been downloaded one after another
 
-* **ID:** f-20261222-43 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-43 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/panels/database/useOnlineExplorer.ts:23-44`; `src/utils/lichess/api.tsx:206-233`, `:405`; `src/utils/collectSequential.ts:15`; `src/components/panels/database/useExplorerColumns.ts:280-299`, `:376`; `src/components/panels/database/ExplorerBody.tsx:244`
@@ -36674,6 +36674,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** signed in, Masters as a source, step to a position not seen before: the move table keeps loading until the games are there (Masters up to 15, Lichess up to 8). The length of the delay was not measured. Leaving the position stops the chain after the current game.
 * **Fix direction:** two requests: statistics with the game references publish at once; the games follow as their own request, only for the source whose games are on screen, with their own loading and failure state. Keep the order of d-20261108-21 and the failure notice of f-20261007-10.
 * **Proof:** the explorer answer resolves while `getLichessGame` stays pending: openings are filled. A folded games section calls `getLichessGame` zero times. Control: with the section open the games arrive in the present order and a failed game is named.
+* **Resolution (2026-12-23):** fixed in 999384cb3. `useOnlineExplorer` publishes the statistics and the listed games' references at once. `useExplorerGames` loads the games as a second request, mounted only by the games table on screen, with its own loading and failure state. The order of d-20261108-21 now lives in `onlineOpening`. With the old source the "statistics show while the listed games are still loading" and "folded games section" tests fail.
+* **Also:** a games table reopened while its stopped chain is still ending asks again instead of staying empty.
+* **Rejected:** keying the games by their ids alone, because a temporary failure would then be reused at every later position that lists the same games.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c49ada79f25cb2cd015b40c380dd16fb3045c1502a67bdcec6f5d177910b939a","header_sha256":"c8d4326b559a01504e13ca60527f1dfa82f44dda5d68f7f5e7bd70241bde5e2d","header_status":"handled","input_sha256":"ef88b24bac466d3d2646a7399bd8c040082b6cead604a1b4028bd2b3a38f5d46","kind":"mutation-receipt","operation":"205408cebf45cb51539b1ccbdd80542de3aa7a0461e683dd2494524897f4456f","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-43"],"target":"f-20261222-43","v":1} -->
 
 ---
 
