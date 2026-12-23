@@ -2370,6 +2370,7 @@
     "Databases.Reference.RemovingDuplicates": "重複を削除中… {{percent}}%",
     "Databases.Reference.SourceMissing": "ダウンロード後の {{title}} がライブラリにありません。ライブラリを開いて確認し、もう一度お試しください。",
     "Databases.RemoveDup.Confirm": "{{name}} の各対局を 1 つだけ残し、重複を削除します。",
+    "Databases.RemoveDup.Done_other": "{{name}} から重複した {{number}} 局を削除しました。",
     "Databases.RemoveEmpty.Confirm": "{{name}} から手のない対局をすべて削除します。",
     "Databases.Renumber.Action": "対局番号を振り直す…",
     "Databases.Renumber.Ascending": "昇順",

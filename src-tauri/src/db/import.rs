@@ -728,7 +728,8 @@ pub(crate) enum ImportSource {
 const CONVERSION_PROGRESS_INTERVAL: usize = 1000;
 
 /// The `ConvertProgress` frames of one conversion: one every `CONVERSION_PROGRESS_INTERVAL` games,
-/// one when a new database's search index is being built, and a final one.
+/// one when a new database's search index is being built, and a final one. "Remove Duplicates"
+/// reports only its `cleaning` frames.
 pub(crate) struct ConversionProgress<R: tauri::Runtime> {
     app: tauri::AppHandle<R>,
     id: String,
@@ -737,6 +738,15 @@ pub(crate) struct ConversionProgress<R: tauri::Runtime> {
 }
 
 impl<R: tauri::Runtime> ConversionProgress<R> {
+    pub(crate) fn new(app: tauri::AppHandle<R>, id: String) -> Self {
+        Self {
+            app,
+            id,
+            start: Instant::now(),
+            games: 0,
+        }
+    }
+
     /// Counts one game from `source`, reporting before every thousandth.
     pub(crate) fn record(&mut self, source: &Option<String>) {
         if self.games.is_multiple_of(CONVERSION_PROGRESS_INTERVAL) {
@@ -758,7 +768,7 @@ impl<R: tauri::Runtime> ConversionProgress<R> {
         .emit(&self.app);
     }
 
-    /// Reports the duplicate removal after the games are in: `done` of `total` steps.
+    /// Reports the duplicate removal: `done` of `total` steps.
     /// `imported_games` keeps the number of games copied.
     pub(crate) fn cleaning(&self, done: u64, total: u64) {
         let _ = ConvertProgress {
@@ -797,12 +807,7 @@ pub(crate) fn write_into_database<R: tauri::Runtime, T>(
 ) -> Result<T, Error> {
     let target = resolve_database(authority, database, PathOperation::DatabaseCreate)?;
     let description = description.unwrap_or_default();
-    let mut progress = ConversionProgress {
-        app,
-        id: progress_id,
-        start: Instant::now(),
-        games: 0,
-    };
+    let mut progress = ConversionProgress::new(app, progress_id);
     let mut value = None;
     let mut content_validated = false;
     let mut database_was_created = false;
@@ -1244,7 +1249,7 @@ pub struct ConvertProgress {
     pub elapsed_ms: u32,
     pub source_file_name: Option<String>,
     // Set while the conversion builds the new database's search index after its games are in,
-    // and while a merge removes duplicates (`Cleaning`).
+    // and while a merge or "Remove Duplicates" removes duplicates (`Cleaning`).
     pub phase: Option<crate::progress::WorkPhase>,
     // While `phase` is `Cleaning`: steps done and steps in all.
     #[serde(default, skip_serializing_if = "Option::is_none")]

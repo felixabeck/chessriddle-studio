@@ -1639,7 +1639,7 @@ import { TauriCommandError, tauri, tauriSubscriptions, unwrapCommand } from "./t
 
 const DATABASE_WRITE_COMMANDS = [
     { name: "mergePlayers", index: 0, arity: 3 },
-    { name: "deleteDuplicatedGames", index: 0, arity: 1 },
+    { name: "deleteDuplicatedGames", index: 0, arity: 3 },
     { name: "deleteEmptyGames", index: 0, arity: 1 },
     { name: "deleteDbGame", index: 0, arity: 3 },
     { name: "writeDbGame", index: 0, arity: 4 },

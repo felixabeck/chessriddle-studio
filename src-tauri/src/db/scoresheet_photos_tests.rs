@@ -695,6 +695,7 @@ fn duplicate_cleanup_keeps_photo_carrying_duplicate_and_preserves_lowest_id_for_
         &state.search_cache,
         handle.clone(),
         &token,
+        &mut |_, _| {},
     )
     .unwrap();
 
@@ -816,6 +817,7 @@ fn duplicate_cleanup_skips_photo_join_when_table_absent_or_empty() {
         &state.search_cache,
         handle.clone(),
         &token,
+        &mut |_, _| {},
     )
     .unwrap();
     assert!(!table_exists_in_db(&state, &handle));
@@ -858,6 +860,7 @@ fn duplicate_cleanup_skips_photo_join_when_table_absent_or_empty() {
         &state.search_cache,
         handle.clone(),
         &token,
+        &mut |_, _| {},
     )
     .unwrap();
     assert_eq!(count_photo_rows_in_db(&state, &handle), 0);
@@ -920,6 +923,7 @@ fn duplicate_cleanup_unites_photos_up_to_the_limit_and_never_rewrites_malformed_
         &state.search_cache,
         handle.clone(),
         &token,
+        &mut |_, _| {},
     )
     .unwrap();
 

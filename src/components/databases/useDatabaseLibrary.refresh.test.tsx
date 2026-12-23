@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
 import {
   comparisonDbAtom,
+  databaseConversionRefreshFailedAtom,
   databaseConversionStateAtom,
   explorerDatabaseFiltersAtom,
   referenceDbAtom,
@@ -31,12 +32,17 @@ const mocks = vi.hoisted(() => ({
   clearGames: vi.fn(),
   editDbInfo: vi.fn(),
   notifyUnlessCancelled: vi.fn(),
+  logError: vi.fn(),
   addDatabaseProps: vi.fn(),
 }));
 
 vi.mock("@/utils/db", async () => ({
   ...(await vi.importActual<typeof import("@/utils/db")>("@/utils/db")),
   getDatabases: mocks.getDatabases,
+}));
+vi.mock("@/platform/native", async (original) => ({
+  ...(await original<typeof import("@/platform/native")>()),
+  error: mocks.logError,
 }));
 vi.mock("@/utils/files", () => ({ pickPgnFile: mocks.pickPgnFile }));
 vi.mock("@/platform/tauri", async () => ({
@@ -55,7 +61,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/databases/fixture">{children}</a>,
 }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
 }));
 vi.mock("@/components/common/AppModal", () => ({
   default: ({ opened, children }: { opened: boolean; children: ReactNode }) =>
@@ -138,7 +144,7 @@ beforeEach(() => {
   });
   mocks.convertPgn.mockResolvedValue({ skipped_games: 0 });
   mocks.deleteDatabase.mockResolvedValue(undefined);
-  mocks.deleteDuplicatedGames.mockResolvedValue(undefined);
+  mocks.deleteDuplicatedGames.mockResolvedValue(0);
   mocks.editDbInfo.mockResolvedValue(undefined);
   store = createStore();
   cache = new Map();
@@ -453,7 +459,28 @@ test("after a title save round-trips, a later external title is shown and not wr
   expect(namedField("Common.Name", "input").value).toBe("External later");
 });
 
-test("a failed post-cleanup list read preserves completed duplicate removal without notifying", async () => {
+test("the duplicate removal closes its confirmation at once and refreshes the count when it ends", async () => {
+  const removal = deferred<number>();
+  mocks.deleteDuplicatedGames.mockReturnValueOnce(removal.promise);
+  await render();
+  await chooseLibraryMenuItem("Databases.Settings.RemoveDup", "Board.Action.More");
+  await click("Databases.Settings.RemoveDup", host.querySelector('[role="dialog"]')!);
+
+  const row = () => host.querySelector('[aria-label="Databases.Settings.RemoveDup: Games"]');
+  expect(mocks.deleteDuplicatedGames).toHaveBeenCalledOnce();
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(row()).not.toBeNull();
+
+  mocks.getDatabases.mockResolvedValue(list([{ ...database, game_count: 1 }]));
+  await act(async () => removal.resolve(2));
+  await vi.waitFor(() => expect(row()).toBeNull());
+  expect(cache.get(DATABASE_LIST_KEY)?.data).toEqual(list([{ ...database, game_count: 1 }]));
+  // The database's details are back, without the confirmation.
+  expect(host.querySelector('[aria-label="Board.Action.More"]')).not.toBeNull();
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("a failed post-cleanup list read keeps the completed duplicate removal and offers a retry", async () => {
   await render();
   const failure = new Error("post-cleanup listing failed");
   mocks.getDatabases.mockRejectedValue(failure);
@@ -461,8 +488,21 @@ test("a failed post-cleanup list read preserves completed duplicate removal with
   await chooseLibraryMenuItem("Databases.Settings.RemoveDup", "Board.Action.More");
   expect(mocks.deleteDuplicatedGames).not.toHaveBeenCalled();
   await click("Databases.Settings.RemoveDup", host.querySelector('[role="dialog"]')!);
-  expect(mocks.deleteDuplicatedGames).toHaveBeenCalledExactlyOnceWith(database.file);
+  expect(mocks.deleteDuplicatedGames).toHaveBeenCalledExactlyOnceWith(
+    database.file,
+    expect.any(String),
+    expect.any(String),
+  );
   expect(host.querySelector('[role="dialog"]')).toBeNull();
   expect(cache.get(DATABASE_LIST_KEY)?.error).toBe(failure);
-  expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  // Only the list reload is reported as failed.
+  expect(mocks.notifyUnlessCancelled).toHaveBeenCalledExactlyOnceWith(
+    "Common.Error",
+    failure,
+    "database",
+  );
+  expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
+    "Failed duplicate removal database refresh failed: post-cleanup listing failed",
+  );
+  expect(store.get(databaseConversionRefreshFailedAtom)).toBe(true);
 });

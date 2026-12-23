@@ -2475,6 +2475,8 @@
     "Databases.Reference.RemovingDuplicates": "दोहराव हटाए जा रहे हैं… {{percent}}%",
     "Databases.Reference.SourceMissing": "डाउनलोड के बाद {{title}} लाइब्रेरी में नहीं है। लाइब्रेरी खोलकर जाँचें और फिर कोशिश करें।",
     "Databases.RemoveDup.Confirm": "{{name}} में हर बाजी की एक प्रति रखता है और बाकी हटा देता है।",
+    "Databases.RemoveDup.Done_one": "{{name}} से {{number}} दोहराई गई बाजी हटाई गई।",
+    "Databases.RemoveDup.Done_other": "{{name}} से {{number}} दोहराई गई बाजियाँ हटाई गईं।",
     "Databases.RemoveEmpty.Confirm": "{{name}} से बिना चालों वाली हर बाजी हटा देता है।",
     "Databases.Renumber.Action": "बाजियों को फिर से क्रमांक दें…",
     "Databases.Renumber.Ascending": "आरोही",

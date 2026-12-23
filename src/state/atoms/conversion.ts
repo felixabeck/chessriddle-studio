@@ -16,6 +16,8 @@ export type DatabaseConversionEntry = {
      * counts towards `expectedGames`, the games of all its sources.
      */
     build?: { expectedGames: number };
+    /** Set when the entry removes duplicate games from a database instead of adding games to it. */
+    removesDuplicates?: true;
     /**
      * Set once the games are in and the conversion builds the new database's search index; it
      * stays until the entry is removed (f-20261209-05).
@@ -44,7 +46,7 @@ export async function runDatabaseConversion<T>(
     setState: (update: (previous: DatabaseConversionEntry[]) => DatabaseConversionEntry[]) => void,
     target: Pick<
         DatabaseConversionEntry,
-        "targetDatabase" | "targetDatabaseTitle" | "sourceFileName" | "build"
+        "targetDatabase" | "targetDatabaseTitle" | "sourceFileName" | "build" | "removesDuplicates"
     >,
     run: (operation: DatabaseConversionOperation) => Promise<T>,
     local?: { onCancelError: (cause: unknown) => void },

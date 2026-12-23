@@ -142,6 +142,20 @@ test("while copies are removed the row shows that progress, keeps Cancel and dro
   expect(cancel).toHaveBeenCalledTimes(1);
 });
 
+test("a duplicate removal names its database and shows its steps, also before the first frame", async () => {
+  const removal = entry({ targetDatabaseTitle: "My games", removesDuplicates: true });
+  await render([removal]);
+  const heading = "Databases.Settings.RemoveDup: My games";
+  expect(host.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe(heading);
+  expect(host.textContent).toContain(heading);
+  expect(host.textContent).toContain('Databases.Reference.RemovingDuplicates:{"percent":"0"}');
+  expect(host.textContent).not.toContain("Databases.Add.Convert");
+
+  await render([{ ...removal, phase: "cleaning", cleaning: { done: 30, total: 40 } }]);
+  expect(host.textContent).toContain('Databases.Reference.RemovingDuplicates:{"percent":"75"}');
+  expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("75");
+});
+
 test("while a ChessBase file is staged the row says so instead of a game count", async () => {
   await render([entry({ totalGames: 0, sourceFileName: "Mega.cbh", phase: "preparing" })]);
   const text = host.textContent ?? "";

@@ -2370,6 +2370,7 @@
     "Databases.Reference.RemovingDuplicates": "正在刪除重複對局… {{percent}}%",
     "Databases.Reference.SourceMissing": "{{title}} 下載後不在資料庫中。請開啟資料庫檢查後再試一次。",
     "Databases.RemoveDup.Confirm": "在 {{name}} 中為每個對局保留一份，並刪除其餘副本。",
+    "Databases.RemoveDup.Done_other": "已從 {{name}} 中刪除 {{number}} 盤重複對局。",
     "Databases.RemoveEmpty.Confirm": "從 {{name}} 中刪除所有沒有著法的對局。",
     "Databases.Renumber.Action": "重新編號對局…",
     "Databases.Renumber.Ascending": "遞增",

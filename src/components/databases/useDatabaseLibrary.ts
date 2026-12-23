@@ -2,7 +2,7 @@ import { tauri } from "@/platform/tauri";
 import { listingFailure } from "@/components/files/listingFailure";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
+import { useAtom, useSetAtom, useStore } from "jotai";
 import { databaseRootKeyAtom } from "@/state/atoms";
 import {
     useCallback,
@@ -38,13 +38,15 @@ import { capabilityKey } from "@/utils/pathCapabilities";
 import { runFolderSwitch } from "@/components/settings/folderSwitch";
 import { standaloneDatabases } from "@/components/library/libraryData";
 import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
+import { databaseDisplayName } from "./databaseLookup";
+import { removeDuplicateGames } from "./removeDuplicateGames";
 import { useAddGamesToDatabase } from "./useAddGamesToDatabase";
 
 export function useDatabaseLibrary(
     selected: string | null,
     setSelected: Dispatch<SetStateAction<string | null>>,
 ) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const picker = useSingleFlight();
 
     const { data, error, mutate, owner: databaseOwner } = useDatabaseList();
@@ -75,7 +77,7 @@ export function useDatabaseLibrary(
             await mutate();
         });
     }
-    const { mutate: mutateCache } = useSWRConfig();
+    const { cache, mutate: mutateCache } = useSWRConfig();
     const { run, supersede } = databaseOwner!;
     const revalidateDatabases = useCallback(
         () => revalidateDatabaseList({ run, supersede }, mutateCache),
@@ -85,7 +87,7 @@ export function useDatabaseLibrary(
     const [open, setOpen] = useState(false);
     const [referenceDatabase, setReferenceDatabase] = useAtom(referenceDbAtom);
     const store = useStore();
-    const conversionState = useAtomValue(databaseConversionStateAtom);
+    const [conversionState, setConversionState] = useAtom(databaseConversionStateAtom);
     const [importRefreshFailed, setImportRefreshFailed] = useAtom(
         databaseConversionRefreshFailedAtom,
     );
@@ -143,6 +145,20 @@ export function useDatabaseLibrary(
         refreshDatabaseList(databaseOwner!, mutator),
     );
 
+    function removeDuplicates(database: SuccessDatabaseInfo) {
+        void removeDuplicateGames({
+            file: database.file,
+            name: databaseDisplayName(database),
+            refresh: () => refreshDatabaseList(databaseOwner!, mutateCache),
+            cache,
+            mutate: mutateCache,
+            setConversionState,
+            setRefreshFailed: setImportRefreshFailed,
+            t,
+            locale: i18n.language,
+        });
+    }
+
     function exportPgn(database: SuccessDatabaseInfo) {
         void runPgnExport({
             issueDestination: () => tauri.issuePgnExportDestination(null),
@@ -198,6 +214,7 @@ export function useDatabaseLibrary(
         },
         add: () => setOpen(true),
         addGames,
+        removeDuplicates,
         exportPgn,
         exportLoading,
         requestDelete: () => setDeleteModal(true),

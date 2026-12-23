@@ -6206,7 +6206,7 @@ mod blocking_offload_scans {
             "pub(crate) fn write_into_database<R: tauri::Runtime, T>(",
         );
         assert!(
-            writer.contains("ConversionProgress {") && writer.contains("progress.emit("),
+            writer.contains("ConversionProgress::new(") && writer.contains("progress.emit("),
             "write_into_database must report ConvertProgress: {writer}"
         );
         let emitter = body_at_indent(
@@ -6224,6 +6224,12 @@ mod blocking_offload_scans {
                 && convert_dispatch.contains("progress_id,")
                 && convert_dispatch.find("description,") < convert_dispatch.find("progress_id,"),
             "convert_pgn must forward progress_id into convert_import_blocking: {convert_wrapper}"
+        );
+        let duplicates_wrapper = command_dispatch_body(db, "delete_duplicated_games");
+        let duplicates_dispatch = gateway_closure(duplicates_wrapper, "delete_duplicated_games");
+        assert!(
+            duplicates_dispatch.contains("progress_id)") && duplicates_dispatch.contains("token,"),
+            "delete_duplicated_games must forward progress_id and the spawn token: {duplicates_wrapper}"
         );
         let merge_wrapper = command_dispatch_body(db, "merge_databases");
         let merge_dispatch = gateway_closure(merge_wrapper, "merge_databases");
@@ -7099,6 +7105,22 @@ mod blocking_offload_scans {
         );
         assert_gate_precedes_claims("db/import.rs::convert_pgn_command_core", convert_core);
 
+        let deletion_src = read_rel("db/deletion.rs");
+        let duplicates_core = body_at_indent(
+            &deletion_src,
+            "pub(super) async fn delete_duplicated_games_command_core<",
+        );
+        assert!(
+            duplicates_core.contains("wait_for_reserved_migration(")
+                && duplicates_core.contains("FolderSwitchKind::Database")
+                && duplicates_core.contains("ReservationKind::Conversion"),
+            "delete_duplicated_games_command_core must wait on FolderSwitchKind::Database via wait_for_reserved_migration"
+        );
+        assert_gate_precedes_claims(
+            "db/deletion.rs::delete_duplicated_games_command_core",
+            duplicates_core,
+        );
+
         let db_search_src = read_rel("db/search.rs");
         let dispatch_search = body_at_indent(&db_search_src, "async fn dispatch_position_search<");
         assert!(
@@ -7228,6 +7250,10 @@ mod blocking_offload_scans {
         // `EngineSupervisor` admission gates (whose own gate tests verify waiting before launch).
         let delegated_choke_points: &[(&str, &str)] = &[
             ("convert_pgn", "convert_pgn_command_core("),
+            (
+                "delete_duplicated_games",
+                "delete_duplicated_games_command_core(",
+            ),
             ("search_positions_stats", "dispatch_position_search("),
             ("search_positions_counts", "dispatch_position_search("),
             ("search_position", "dispatch_position_search("),

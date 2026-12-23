@@ -496,20 +496,50 @@ pub(super) fn remove_orphans_and_refresh_derived_data(
     refresh_derived_database_data(db)
 }
 
+/// Removes the copies of games and returns how many were removed. A conversion ticket makes it
+/// cancellable, and its steps arrive as `ConvertProgress` frames with `progress_id`, so the
+/// renderer shows it as a conversion row.
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_duplicated_games(
     file: DatabaseHandle,
+    progress_id: String,
+    ticket: Option<String>,
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
-) -> Result<(), Error> {
-    state
-        .folder_switch
-        .wait_for_migration(
-            crate::infra::path_authority::FolderSwitchKind::Database,
-            None,
-        )
-        .await?;
-    let operation = state.operations.accept("delete_duplicated_games")?;
+) -> Result<u32, Error> {
+    delete_duplicated_games_command_core(
+        file,
+        progress_id,
+        ticket.as_deref(),
+        app,
+        window.label(),
+        &state,
+    )
+    .await
+}
+
+pub(super) async fn delete_duplicated_games_command_core<R: tauri::Runtime>(
+    file: DatabaseHandle,
+    progress_id: String,
+    ticket: Option<&str>,
+    app: tauri::AppHandle<R>,
+    owner: &str,
+    state: &AppState,
+) -> Result<u32, Error> {
+    crate::wait_for_reserved_migration(
+        state,
+        crate::infra::path_authority::FolderSwitchKind::Database,
+        ticket,
+        owner,
+        crate::infra::operations::ReservationKind::Conversion,
+    )
+    .await?;
+    let operation = match ticket {
+        Some(ticket) => state.operations.claim_conversion(ticket, owner)?,
+        None => state.operations.accept("delete_duplicated_games")?,
+    };
     let cancellation = operation.token();
     let authority = state.pgn_path_authority.clone();
     let repository = Arc::clone(&state.database_repository);
@@ -520,12 +550,14 @@ pub async fn delete_duplicated_games(
         async move {
             DATABASE_SCAN_BLOCKING_GATEWAY
                 .spawn_cancellable(cancellation, move |token| {
+                    let progress = ConversionProgress::new(app, progress_id);
                     delete_duplicated_games_blocking(
                         &authority,
                         &repository,
                         &search_cache,
                         file,
                         token,
+                        &mut |done, total| progress.cleaning(done, total),
                     )
                 })
                 .await
@@ -540,11 +572,13 @@ pub(super) fn delete_duplicated_games_blocking(
     search_cache: &SearchCache,
     file: DatabaseHandle,
     cancellation: &CancellationToken,
-) -> Result<(), Error> {
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<u32, Error> {
     #[cfg(test)]
     database_command_checkpoint("delete_duplicated_games", &file);
     let target = resolve_database(authority, &file, PathOperation::DatabaseMutate)?;
 
+    let mut removed = 0;
     with_validated_mutation(
         repository,
         search_cache,
@@ -552,27 +586,34 @@ pub(super) fn delete_duplicated_games_blocking(
         cancellation,
         authority,
         &file,
-        |db| delete_duplicated_games_transaction(db, cancellation),
-    )
+        |db| {
+            removed = delete_duplicated_games_transaction(db, cancellation, progress)?;
+            Ok(())
+        },
+    )?;
+    Ok(removed)
 }
 
 /// "Remove Duplicates": the same-game rule of the catalog build and the merge (`same_game`),
 /// removing copies only. It supersedes the 13-column partition, which kept every copy whose event,
 /// site, ratings or time control differed (plan `2026-12-18-catalog-same-game-cleanup`); the
-/// absent-marker folding of f-20261115-07 lives on in the rule's identical-record clause.
+/// absent-marker folding of f-20261115-07 lives on in the rule's identical-record clause. Returns the
+/// number of games removed.
 pub(super) fn delete_duplicated_games_transaction(
     db: &mut SqliteConnection,
     cancellation: &CancellationToken,
-) -> Result<(), Error> {
-    super::same_game::clean_database(
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<u32, Error> {
+    let report = super::same_game::clean_database(
         db,
         super::same_game::CleanupMode::DuplicatesOnly,
         None,
         cancellation,
-        &mut |_, _| {},
+        progress,
     )?;
     remove_orphans_and_refresh_derived_data(db)?;
-    Ok(())
+    let removed = report.games_before.saturating_sub(report.games_after);
+    Ok(u32::try_from(removed).unwrap_or(u32::MAX))
 }
 
 #[tauri::command]

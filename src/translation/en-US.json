@@ -2475,6 +2475,8 @@
     "Databases.Reference.RemovingDuplicates": "Removing duplicates… {{percent}}%",
     "Databases.Reference.SourceMissing": "{{title}} is not in the Library after its download. Open the Library, check it, and try again.",
     "Databases.RemoveDup.Confirm": "Keeps one copy of each game in {{name}} and deletes the others.",
+    "Databases.RemoveDup.Done_one": "{{number}} duplicate game removed from {{name}}.",
+    "Databases.RemoveDup.Done_other": "{{number}} duplicate games removed from {{name}}.",
     "Databases.RemoveEmpty.Confirm": "Deletes every game without moves from {{name}}.",
     "Databases.Renumber.Action": "Renumber games…",
     "Databases.Renumber.Ascending": "ascending",

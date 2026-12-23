@@ -2475,6 +2475,8 @@
     "Databases.Reference.RemovingDuplicates": "Duplikate werden entfernt … {{percent}} %",
     "Databases.Reference.SourceMissing": "{{title}} ist nach dem Download nicht in der Bibliothek. Öffne die Bibliothek, prüfe die Datenbank und versuche es erneut.",
     "Databases.RemoveDup.Confirm": "Behält von jeder Partie in {{name}} ein Exemplar und löscht die übrigen.",
+    "Databases.RemoveDup.Done_one": "{{number}} doppelte Partie aus {{name}} entfernt.",
+    "Databases.RemoveDup.Done_other": "{{number}} doppelte Partien aus {{name}} entfernt.",
     "Databases.RemoveEmpty.Confirm": "Löscht alle Partien ohne Züge aus {{name}}.",
     "Databases.Renumber.Action": "Partien neu nummerieren…",
     "Databases.Renumber.Ascending": "aufsteigend",

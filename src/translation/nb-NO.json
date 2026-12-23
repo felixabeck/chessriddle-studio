@@ -2475,6 +2475,8 @@
     "Databases.Reference.RemovingDuplicates": "Fjerner duplikater… {{percent}} %",
     "Databases.Reference.SourceMissing": "{{title}} er ikke i biblioteket etter nedlastingen. Åpne biblioteket, kontroller den og prøv igjen.",
     "Databases.RemoveDup.Confirm": "Beholder ett eksemplar av hvert parti i {{name}} og sletter resten.",
+    "Databases.RemoveDup.Done_one": "{{number}} duplikat fjernet fra {{name}}.",
+    "Databases.RemoveDup.Done_other": "{{number}} duplikater fjernet fra {{name}}.",
     "Databases.RemoveEmpty.Confirm": "Sletter alle partier uten trekk fra {{name}}.",
     "Databases.Renumber.Action": "Omnummerer partier…",
     "Databases.Renumber.Ascending": "stigende",

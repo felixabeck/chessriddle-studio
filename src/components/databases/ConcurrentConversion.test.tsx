@@ -320,6 +320,7 @@ function DatabasesPage() {
   );
 }
 import { AccountCard } from "@/components/home/AccountCard";
+import { cancellationError } from "@/platform/tauri";
 
 /** This test's database tab view, kept in memory. */
 const viewStore = createMemoryDatabaseViewStore("test-view");
@@ -552,7 +553,7 @@ beforeEach(() => {
   mocks.issueDownloadDestination.mockResolvedValue({ id: "dest" });
   mocks.beginNativeImport.mockResolvedValue(undefined);
   mocks.deleteEmptyGames.mockResolvedValue(undefined);
-  mocks.deleteDuplicatedGames.mockResolvedValue(undefined);
+  mocks.deleteDuplicatedGames.mockResolvedValue(0);
   mocks.mergePlayers.mockResolvedValue(undefined);
   mocks.getPlayers.mockImplementation(async (file: DatabaseHandle) => {
     const players =
@@ -1294,21 +1295,12 @@ test("a failed database rename surfaces an error notification", async () => {
   });
 });
 
-test.each(
-  (
-    [
-      ["Databases.Settings.RemoveEmpty", mocks.deleteEmptyGames],
-      ["Databases.Settings.RemoveDup", mocks.deleteDuplicatedGames],
-    ] as const
-  ).flatMap(([label, action]) =>
-    (["successful", "failed"] as const).map((outcome) => ({ label, action, outcome })),
-  ),
-)(
-  "a $outcome $label cleanup reloads the list and reports only errors",
-  async ({ label, action, outcome }) => {
+test.each(["successful", "failed"] as const)(
+  "a %s removal of empty games reloads the list and reports only errors",
+  async (outcome) => {
     let resolveCleanup!: () => void;
     let rejectCleanup!: (error: unknown) => void;
-    action.mockReturnValueOnce(
+    mocks.deleteEmptyGames.mockReturnValueOnce(
       new Promise<void>((resolve, reject) => {
         resolveCleanup = resolve;
         rejectCleanup = reject;
@@ -1317,11 +1309,11 @@ test.each(
     await renderRoute();
     await selectExistingDatabase();
     const reloads = mocks.getDatabases.mock.calls.length;
-    await act(async () => buttonByText(label)!.click());
+    await act(async () => buttonByText("Databases.Settings.RemoveEmpty")!.click());
     // Nothing is deleted before the confirmation.
-    expect(action).not.toHaveBeenCalled();
+    expect(mocks.deleteEmptyGames).not.toHaveBeenCalled();
     await act(async () => buttonByText("confirm")!.click());
-    expect(action).toHaveBeenCalledExactlyOnceWith(handleB);
+    expect(mocks.deleteEmptyGames).toHaveBeenCalledExactlyOnceWith(handleB);
     if (outcome === "failed") {
       await act(async () => rejectCleanup(new Error("cleanup failed")));
     } else {
@@ -1333,6 +1325,52 @@ test.each(
         : [],
     );
     expect(mocks.getDatabases).toHaveBeenCalledTimes(reloads + 1);
+  },
+);
+
+test.each(["successful", "failed", "cancelled"] as const)(
+  "a %s duplicate removal runs as a Library row with progress and Cancel",
+  async (outcome) => {
+    const removal = Promise.withResolvers<number>();
+    mocks.deleteDuplicatedGames.mockReturnValueOnce(removal.promise);
+    await renderRoute();
+    await selectExistingDatabase();
+    const reloads = mocks.getDatabases.mock.calls.length;
+    await act(async () => buttonByText("Databases.Settings.RemoveDup")!.click());
+    expect(mocks.deleteDuplicatedGames).not.toHaveBeenCalled();
+    await act(async () => buttonByText("confirm")!.click());
+
+    const [entry] = store.get(databaseConversionStateAtom);
+    expect(entry).toMatchObject({
+      targetDatabase: handleB,
+      targetDatabaseTitle: "Existing",
+      removesDuplicates: true,
+    });
+    const [file, id, ticket] = mocks.deleteDuplicatedGames.mock.calls[0]!;
+    expect([file, id]).toEqual([handleB, entry!.id]);
+    expect(host.textContent).toContain("Databases.Settings.RemoveDup: Existing");
+    expect(host.textContent).toContain("Databases.Reference.RemovingDuplicates");
+    const cancel = () =>
+      host.querySelector<HTMLButtonElement>('button[aria-label="Common.Cancel: Existing"]');
+    await act(async () => cancel()!.click());
+    expect(mocks.cancelConversion).toHaveBeenCalledExactlyOnceWith(ticket);
+
+    if (outcome === "failed") {
+      await act(async () => removal.reject(new Error("cleanup failed")));
+    } else if (outcome === "cancelled") {
+      await act(async () => removal.reject(cancellationError()));
+    } else {
+      await act(async () => removal.resolve(3));
+    }
+    await vi.waitFor(() => expect(store.get(databaseConversionStateAtom)).toEqual([]));
+    expect(cancel()).toBeNull();
+    const notified = {
+      successful: [{ color: "success", message: "Databases.RemoveDup.Done:3" }],
+      failed: [{ color: "danger", title: "Common.Error" }],
+      cancelled: [],
+    }[outcome];
+    expect(mocks.notify.mock.calls.map(([shown]) => shown)).toMatchObject(notified);
+    expect(mocks.getDatabases.mock.calls.length).toBeGreaterThan(reloads);
   },
 );
 

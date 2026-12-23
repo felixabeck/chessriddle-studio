@@ -2141,9 +2141,14 @@ async exportPgnFile(file: FileWorkspaceHandle, destination: FileWorkspaceHandle)
     else return { status: "error", error: e  as any };
 }
 },
-async deleteDuplicatedGames(file: DatabaseHandle) : Promise<Result<null, ErrorPayload>> {
+/**
+ * Removes the copies of games and returns how many were removed. A conversion ticket makes it
+ * cancellable, and its steps arrive as `ConvertProgress` frames with `progress_id`, so the
+ * renderer shows it as a conversion row.
+ */
+async deleteDuplicatedGames(file: DatabaseHandle, progressId: string, ticket: string | null) : Promise<Result<number, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_duplicated_games", { file }) };
+    return { status: "ok", data: await TAURI_INVOKE("delete_duplicated_games", { file, progressId, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

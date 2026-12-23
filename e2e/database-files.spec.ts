@@ -3989,6 +3989,69 @@ test("database-files: a new local import closes the add dialog and shows its liv
     await capture("conversion-cleaning");
 });
 
+test("database-files: Remove Duplicates closes its confirmation and shows its progress and result", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    capture,
+    assertNoHorizontalOverflow,
+}) => {
+    await mockScenario({
+        commands: {
+            ...databaseScenario.commands,
+            delete_duplicated_games: { delay: 4_000, result: 1234 },
+        },
+    });
+    await page.goto("/library");
+    await page.getByRole("button").filter({ hasText: databaseTitle }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Remove Duplicates", exact: true }).click();
+    const confirmation = page.getByRole("dialog");
+    await confirmation.getByRole("button", { name: "Remove Duplicates", exact: true }).click();
+    // The removal can run for minutes on a large database; only its row shows it meanwhile.
+    await expect(confirmation).toHaveCount(0);
+    const row = page.getByRole("group", {
+        name: `Remove Duplicates: ${databaseTitle}`,
+        exact: true,
+    });
+    await expect(row).toContainText("Removing duplicates… 0%");
+    const progressId = await page.evaluate(
+        () =>
+            (
+                window.__E2E_TAURI__
+                    .invocations()
+                    .find((call) => call.command === "delete_duplicated_games")!.args as {
+                    progressId: string;
+                }
+            ).progressId,
+    );
+    await emitTauriEvent({
+        event: "convert-progress",
+        payload: {
+            id: progressId,
+            imported_games: 0,
+            elapsed_ms: 1000,
+            source_file_name: null,
+            phase: "cleaning",
+            cleaned_steps: 206,
+            cleanup_steps: 480,
+        },
+    });
+    await expect(row).toContainText("Removing duplicates… 42%");
+    await expect(
+        row.getByRole("button", { name: `Cancel: ${databaseTitle}`, exact: true }),
+    ).toBeVisible();
+    await assertNoHorizontalOverflow();
+    await row.scrollIntoViewIfNeeded();
+    await capture("duplicates-removing");
+    await expect(
+        page.getByText(`1,234 duplicate games removed from ${databaseTitle}.`, { exact: true }),
+    ).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^add games$/i })).toBeVisible();
+    await capture("duplicates-removed");
+});
+
 test("database-files: concurrent conversions render their own live progress counters", async ({
     page,
     mockScenario,

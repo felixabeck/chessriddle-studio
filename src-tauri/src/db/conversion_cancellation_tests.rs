@@ -305,3 +305,99 @@ async fn convert_pgn_cancelled_new_target_is_deleted_only_after_worker_settlemen
     delete_database(database, state).await.unwrap();
     assert!(!path.exists());
 }
+
+/// A database with three copies of one game, and the frames its commands emit.
+async fn duplicates_fixture() -> (
+    Fixture,
+    std::sync::Arc<std::sync::Mutex<Vec<ConvertProgress>>>,
+) {
+    let fixture = fixture();
+    let (_, app, database, file, _) = &fixture;
+    for copy in 0..3 {
+        convert(
+            app.clone(),
+            database.clone(),
+            file.clone(),
+            None,
+            format!("copy:{copy}"),
+        )
+        .await
+        .unwrap();
+    }
+    let frames = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let captured = std::sync::Arc::clone(&frames);
+    ConvertProgress::listen(app, move |event| {
+        captured.lock().unwrap().push(event.payload);
+    });
+    (fixture, frames)
+}
+
+#[tokio::test]
+async fn delete_duplicated_games_reports_its_steps_and_the_games_removed() {
+    let ((_dir, app, database, _file, path), frames) = duplicates_fixture().await;
+    let state = app.state::<AppState>();
+    let ticket = state.operations.prepare_conversion("main").unwrap();
+    let remove = |ticket: Option<String>| {
+        let (app, database, state) = (app.clone(), database.clone(), &state);
+        async move {
+            delete_duplicated_games_command_core(
+                database,
+                "duplicates".into(),
+                ticket.as_deref(),
+                app,
+                "main",
+                state,
+            )
+            .await
+        }
+    };
+    assert_eq!(remove(Some(ticket)).await.unwrap(), 2);
+    assert_eq!(contents(&path).0, 1);
+    {
+        let frames = frames.lock().unwrap();
+        assert!(!frames.is_empty());
+        assert!(
+            frames.iter().all(|frame| frame.id == "duplicates"
+                && frame.phase == Some(crate::progress::WorkPhase::Cleaning)),
+            "{frames:?}"
+        );
+        let last = frames.last().unwrap();
+        assert!(last.cleanup_steps.is_some());
+        assert_eq!(last.cleaned_steps, last.cleanup_steps);
+    }
+    assert_eq!(remove(None).await.unwrap(), 0, "nothing is left to remove");
+}
+
+#[tokio::test]
+async fn delete_duplicated_games_ticket_cancellation_rolls_back_games_and_revision() {
+    let ((_dir, app, database, _file, path), _frames) = duplicates_fixture().await;
+    let before = contents(&path);
+    assert_eq!(before.0, 3);
+    let state = app.state::<AppState>();
+    let ticket = state.operations.prepare_conversion("main").unwrap();
+    // Cancels when the pass has finished, before its transaction commits.
+    let (listening, cancelled) = (app.clone(), ticket.clone());
+    ConvertProgress::listen(&app, move |event| {
+        let frame = event.payload;
+        if frame.cleaned_steps == frame.cleanup_steps {
+            listening
+                .state::<AppState>()
+                .operations
+                .cancel_conversion(&cancelled, "main")
+                .unwrap();
+        }
+    });
+    assert!(matches!(
+        delete_duplicated_games_command_core(
+            database,
+            "duplicates".into(),
+            Some(&ticket),
+            app.clone(),
+            "main",
+            &state,
+        )
+        .await,
+        Err(Error::Cancellation)
+    ));
+    assert_eq!(contents(&path), before);
+}

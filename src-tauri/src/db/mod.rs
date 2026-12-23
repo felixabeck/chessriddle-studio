@@ -5617,8 +5617,10 @@ mod tests {
         insert_test_game(db, white.id, black.id, event.id, site.id);
         insert_test_game(db, white.id, black.id, event.id, site.id);
 
-        db.transaction(|db| delete_duplicated_games_transaction(db, &CancellationToken::new()))
-            .unwrap();
+        db.transaction(|db| {
+            delete_duplicated_games_transaction(db, &CancellationToken::new(), &mut |_, _| {})
+        })
+        .unwrap();
 
         assert_eq!(games::table.count().get_result::<i64>(db).unwrap(), 1);
         assert_info_counts_match_tables(db);
@@ -5687,8 +5689,10 @@ mod tests {
         assert!(!reexported.contains("[Date \"\"]"));
         assert!(!reexported.contains("[Round \"\"]"));
 
-        db.transaction(|db| delete_duplicated_games_transaction(db, &CancellationToken::new()))
-            .unwrap();
+        db.transaction(|db| {
+            delete_duplicated_games_transaction(db, &CancellationToken::new(), &mut |_, _| {})
+        })
+        .unwrap();
 
         let mut remaining = games::table
             .select((games::date, games::round, games::result))
@@ -5722,8 +5726,10 @@ mod tests {
             let first = insert_test_game(db, white.id, black.id, event.id, site.id);
             let second = insert_test_game(db, white.id, black.id, event.id, site.id);
             mutate(db, first.id, second.id);
-            db.transaction(|db| delete_duplicated_games_transaction(db, &CancellationToken::new()))
-                .unwrap();
+            db.transaction(|db| {
+                delete_duplicated_games_transaction(db, &CancellationToken::new(), &mut |_, _| {})
+            })
+            .unwrap();
             games::table.count().get_result::<i64>(db).unwrap()
         }
 
@@ -6738,6 +6744,7 @@ mod tests {
                 &state.search_cache,
                 handle,
                 &CancellationToken::new(),
+                &mut |_, _| {},
             )
         })
         .is_ok());
@@ -7122,6 +7129,7 @@ mod tests {
                     &app.state::<AppState>().search_cache,
                     handle,
                     &CancellationToken::new(),
+                    &mut |_, _| {},
                 )
             },
         );
@@ -7666,6 +7674,7 @@ mod tests {
             DatabaseCommandCase::DeleteDuplicatedGames => {
                 insert_named_game(app, database, "White", "Black", "Event", "Site");
                 insert_named_game(app, database, "White", "Black", "Event", "Site");
+                mount_convert_progress_events(app);
             }
             DatabaseCommandCase::DeleteEmptyGames => {
                 inputs.game_id =
@@ -7750,9 +7759,16 @@ mod tests {
                 edit_db_info(handle, Some("Matrix".into()), None, state).await
             }
             DatabaseCommandCase::DeleteDatabase => delete_database(handle, state).await,
-            DatabaseCommandCase::DeleteDuplicatedGames => {
-                delete_duplicated_games(handle, state).await
-            }
+            DatabaseCommandCase::DeleteDuplicatedGames => delete_duplicated_games_command_core(
+                handle,
+                "conversion:matrix".into(),
+                None,
+                app.clone(),
+                "main",
+                &state,
+            )
+            .await
+            .map(|_| ()),
             DatabaseCommandCase::DeleteEmptyGames => delete_empty_games(handle, state).await,
             DatabaseCommandCase::ExportToPgn => {
                 export_to_pgn(handle, inputs.destination.unwrap(), None, state).await
@@ -11713,6 +11729,7 @@ mod tests {
             &state.search_cache,
             handle.clone(),
             &CancellationToken::new(),
+            &mut |_, _| {},
         )
         .unwrap();
 
@@ -14164,7 +14181,7 @@ mod tests {
         let source = db_production_source();
         for function in [
             "edit_db_info",
-            "delete_duplicated_games",
+            "delete_duplicated_games_command_core",
             "delete_empty_games",
             "delete_db_game",
             "write_db_game",
@@ -14174,7 +14191,7 @@ mod tests {
         ] {
             let signature = format!(
                 "{}fn {function}",
-                if function == "convert_pgn_command_core" {
+                if function.ends_with("_command_core") {
                     "async "
                 } else {
                     "pub async "
@@ -14763,6 +14780,7 @@ mod tests {
             &state.search_cache,
             handle,
             &CancellationToken::new(),
+            &mut |_, _| {},
         )
         .is_err());
         assert_eq!(database_row_counts(&app, &database).games, 2);
@@ -14962,7 +14980,9 @@ mod tests {
                     &state.search_cache,
                     handle,
                     &CancellationToken::new(),
-                ),
+                    &mut |_, _| {},
+                )
+                .map(|_| ()),
                 "empty" => delete_empty_games_blocking(
                     &state.pgn_path_authority,
                     &state.database_repository,

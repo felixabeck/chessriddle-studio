@@ -2370,6 +2370,7 @@
     "Databases.Reference.RemovingDuplicates": "Menghapus duplikat… {{percent}}%",
     "Databases.Reference.SourceMissing": "{{title}} tidak ada di Pustaka setelah diunduh. Buka Pustaka, periksa, lalu coba lagi.",
     "Databases.RemoveDup.Confirm": "Menyimpan satu salinan dari setiap partai di {{name}} dan menghapus yang lain.",
+    "Databases.RemoveDup.Done_other": "{{number}} partai duplikat dihapus dari {{name}}.",
     "Databases.RemoveEmpty.Confirm": "Menghapus semua partai tanpa langkah dari {{name}}.",
     "Databases.Renumber.Action": "Nomori ulang partai…",
     "Databases.Renumber.Ascending": "urutan naik",

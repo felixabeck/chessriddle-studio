@@ -1,25 +1,20 @@
 import { notifications } from "@mantine/notifications";
-import type { TFunction } from "i18next";
 import type { createStore } from "jotai";
-import type { Cache, ScopedMutator } from "swr";
 import type { DatabaseHandle, GameSelection, RenumberResult, TrackedGame } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import {
-    lastOpenedAtom,
-    recentFilesAtom,
-    runDatabaseConversion,
-    tabsAtom,
-    updateRecentFilesAtom,
-} from "@/state/atoms";
+import { lastOpenedAtom, recentFilesAtom, tabsAtom, updateRecentFilesAtom } from "@/state/atoms";
 import { databaseGameOpenedKey, parseDatabaseGameOpenedKey } from "@/state/lastOpened";
 import { getOrCreateTreeStore } from "@/state/store/tree";
 import { getTabTreeKey, type Tab } from "@/state/workspaceTypes";
 import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
-import { refreshAfterDatabaseWrite, refreshWrittenDatabases } from "./databaseMutation";
 import { databaseTabGames, moveDatabaseTabGames } from "./databaseTabGames";
+import {
+    type DatabaseWriteConversionContext,
+    runDatabaseWriteConversion,
+} from "./databaseWriteConversion";
 
 // Several games of a database at once (copy) and renumbering (feedback sheet rows 32 and 41).
 // Kept apart from `databaseMutation.ts`, which the board route also loads.
@@ -31,53 +26,32 @@ type JotaiStore = ReturnType<typeof createStore>;
  * entry and Cancel, then reloads the database list and `target`'s open lists. Reports the outcome
  * itself and never rejects, so a drop handler may start it without awaiting it.
  */
-export async function copyGamesToDatabase(args: {
-    source: DatabaseHandle;
-    selection: GameSelection;
-    target: Pick<SuccessDatabaseInfo, "file" | "title">;
-    /** Reloads the database list after the copy. */
-    refresh: () => Promise<unknown>;
-    cache: Cache;
-    mutate: ScopedMutator;
-    setConversionState: Parameters<typeof runDatabaseConversion>[0];
-    setRefreshFailed: (failed: boolean) => void;
-    t: TFunction;
-}): Promise<void> {
+export async function copyGamesToDatabase(
+    args: DatabaseWriteConversionContext & {
+        source: DatabaseHandle;
+        selection: GameSelection;
+        target: Pick<SuccessDatabaseInfo, "file" | "title">;
+    },
+): Promise<void> {
     const { t, target } = args;
     const failedTitle = t("Databases.Selection.CopyFailed", { database: target.title });
     try {
-        const copied = await runDatabaseConversion(
-            args.setConversionState,
-            {
-                targetDatabase: target.file,
-                targetDatabaseTitle: target.title,
-                sourceFileName: t("Databases.Selection.SelectedGames"),
-            },
-            (operation) =>
-                refreshAfterDatabaseWrite(
-                    () => {
-                        operation.throwIfCancelled();
-                        return tauri.copyGamesToDatabase(
-                            operation.id,
-                            args.source,
-                            args.selection,
-                            target.file,
-                            operation.ticket,
-                        );
-                    },
-                    () =>
-                        refreshWrittenDatabases({
-                            databases: [target.file],
-                            refresh: args.refresh,
-                            cache: args.cache,
-                            mutate: args.mutate,
-                            refreshFailedTitle: t("Databases.AddGames.RefreshFailed"),
-                        }),
-                    args.setRefreshFailed,
-                    t("Common.Error"),
+        const copied = await runDatabaseWriteConversion({
+            ...args,
+            file: target.file,
+            title: target.title,
+            row: { sourceFileName: t("Databases.Selection.SelectedGames") },
+            write: (operation) =>
+                tauri.copyGamesToDatabase(
+                    operation.id,
+                    args.source,
+                    args.selection,
+                    target.file,
+                    operation.ticket,
                 ),
-            { onCancelError: (cause) => notifyUnlessCancelled(failedTitle, cause, "database") },
-        );
+            failedTitle,
+            refreshFailedTitle: t("Databases.AddGames.RefreshFailed"),
+        });
         notifications.show({
             color: "success",
             message: t("Databases.Selection.Copied", { count: copied, database: target.title }),

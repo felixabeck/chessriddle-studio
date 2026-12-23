@@ -190,9 +190,9 @@ export function DatabaseLibraryDetail({
     },
   ].filter((group) => group.actions.length > 0);
 
-  async function cleanUp(kind: GameCleanup, file: DatabaseHandle) {
+  async function removeEmptyGames(file: DatabaseHandle) {
     try {
-      await (kind === "empty" ? tauri.deleteEmptyGames(file) : tauri.deleteDuplicatedGames(file));
+      await tauri.deleteEmptyGames(file);
     } catch (error) {
       notifyUnlessCancelled(t("Common.Error"), error);
     } finally {
@@ -384,7 +384,11 @@ export function DatabaseLibraryDetail({
                 kind={dialog === "empty" || dialog === "duplicates" ? dialog : null}
                 name={displayName}
                 onClose={() => setDialog(null)}
-                onConfirm={(kind) => cleanUp(kind, selectedDatabase.file)}
+                onConfirm={async (kind) => {
+                  // Not awaited: the dialog closes and the Library row shows the running removal.
+                  if (kind === "duplicates") library.removeDuplicates(selectedDatabase);
+                  else await removeEmptyGames(selectedDatabase.file);
+                }}
               />
               <MergePlayersDialog
                 key={databaseHandleKey(selectedDatabase.file)}

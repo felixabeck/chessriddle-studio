@@ -2475,6 +2475,8 @@
     "Databases.Reference.RemovingDuplicates": "Yinelenenler kaldırılıyor… %{{percent}}",
     "Databases.Reference.SourceMissing": "{{title}} indirildikten sonra Kitaplık'ta yok. Kitaplık'ı açın, kontrol edin ve yeniden deneyin.",
     "Databases.RemoveDup.Confirm": "{{name}} içindeki her oyunun bir kopyasını tutar, diğerlerini siler.",
+    "Databases.RemoveDup.Done_one": "{{name}} içinden {{number}} yinelenen oyun kaldırıldı.",
+    "Databases.RemoveDup.Done_other": "{{name}} içinden {{number}} yinelenen oyun kaldırıldı.",
     "Databases.RemoveEmpty.Confirm": "{{name}} içindeki hamlesiz tüm oyunları siler.",
     "Databases.Renumber.Action": "Oyunları yeniden numaralandır…",
     "Databases.Renumber.Ascending": "artan",

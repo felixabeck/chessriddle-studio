@@ -2370,6 +2370,7 @@
     "Databases.Reference.RemovingDuplicates": "중복 제거 중… {{percent}}%",
     "Databases.Reference.SourceMissing": "{{title}}을(를) 내려받았지만 라이브러리에 없습니다. 라이브러리를 열어 확인한 뒤 다시 시도하세요.",
     "Databases.RemoveDup.Confirm": "{{name}}에서 각 게임을 하나씩만 남기고 나머지를 삭제합니다.",
+    "Databases.RemoveDup.Done_other": "{{name}}에서 중복 게임 {{number}}개를 제거했습니다.",
     "Databases.RemoveEmpty.Confirm": "{{name}}에서 수가 없는 모든 게임을 삭제합니다.",
     "Databases.Renumber.Action": "게임 번호 다시 매기기…",
     "Databases.Renumber.Ascending": "오름차순",

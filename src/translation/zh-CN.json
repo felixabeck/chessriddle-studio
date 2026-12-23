@@ -2370,6 +2370,7 @@
     "Databases.Reference.RemovingDuplicates": "正在删除重复对局… {{percent}}%",
     "Databases.Reference.SourceMissing": "{{title}} 下载后不在资料库中。请打开资料库检查后重试。",
     "Databases.RemoveDup.Confirm": "在 {{name}} 中为每个对局保留一份，并删除其余副本。",
+    "Databases.RemoveDup.Done_other": "已从 {{name}} 中删除 {{number}} 盘重复对局。",
     "Databases.RemoveEmpty.Confirm": "从 {{name}} 中删除所有没有着法的对局。",
     "Databases.Renumber.Action": "重新编号对局…",
     "Databases.Renumber.Ascending": "升序",

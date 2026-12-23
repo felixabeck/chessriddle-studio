@@ -2475,6 +2475,8 @@
     "Databases.Reference.RemovingDuplicates": "Dubbele partijen verwijderen… {{percent}}%",
     "Databases.Reference.SourceMissing": "{{title}} staat na de download niet in de Bibliotheek. Open de Bibliotheek, controleer dit en probeer het opnieuw.",
     "Databases.RemoveDup.Confirm": "Houdt van elke partij in {{name}} één exemplaar en verwijdert de andere.",
+    "Databases.RemoveDup.Done_one": "{{number}} dubbele partij verwijderd uit {{name}}.",
+    "Databases.RemoveDup.Done_other": "{{number}} dubbele partijen verwijderd uit {{name}}.",
     "Databases.RemoveEmpty.Confirm": "Verwijdert elke partij zonder zetten uit {{name}}.",
     "Databases.Renumber.Action": "Partijen opnieuw nummeren…",
     "Databases.Renumber.Ascending": "oplopend",

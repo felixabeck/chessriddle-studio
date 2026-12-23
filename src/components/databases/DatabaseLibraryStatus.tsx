@@ -88,7 +88,7 @@ export function DatabaseConversionProgress({ database }: { database: DatabaseHan
   );
 }
 
-/** One row per running conversion: what it converts, its game count and rate, and Cancel. */
+/** One row per running conversion: what it does, its game count and rate or steps, and Cancel. */
 function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[] }) {
   const { t, i18n } = useTranslation();
   return (
@@ -100,15 +100,18 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
           : (entry.sourceFileName ?? entry.targetDatabaseTitle ?? entry.id);
         const heading = entry.build
           ? t("Databases.Reference.BuildingTitle", { title: name })
-          : entry.sourceFileName || entry.targetDatabaseTitle
-            ? `${t("Databases.Add.Convert")}: ${name}`
-            : t("Databases.Add.Convert");
+          : entry.removesDuplicates
+            ? `${t("Databases.Settings.RemoveDup")}: ${name}`
+            : entry.sourceFileName || entry.targetDatabaseTitle
+              ? `${t("Databases.Add.Convert")}: ${name}`
+              : t("Databases.Add.Convert");
         const expectedGames = entry.build?.expectedGames ?? 0;
         // The games are committed; the conversion now builds the database's search index.
         const indexing = entry.phase === "searchIndex";
         // A native database is being copied or unpacked before its games are read.
         const preparing = entry.phase === "preparing";
-        // The games are in; copies of one game and unusable games are being removed.
+        // Copies of one game are being removed: after a build's games are in, or from a database.
+        const removing = entry.removesDuplicates || entry.phase === "cleaning";
         const cleaning = entry.phase === "cleaning" ? entry.cleaning : undefined;
         const cleaningPercent =
           cleaning && cleaning.total > 0
@@ -125,7 +128,11 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
               gap="xs"
               justify="space-between"
               role="group"
-              aria-label={entry.build ? heading : `${t("Databases.Add.Convert")}: ${name}`}
+              aria-label={
+                entry.build || entry.removesDuplicates
+                  ? heading
+                  : `${t("Databases.Add.Convert")}: ${name}`
+              }
             >
               <Group gap={6} wrap="nowrap" style={{ minWidth: 0, flex: "1 1 12rem" }}>
                 <Loader size="xs" />
@@ -143,7 +150,7 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
                 <Text size="xs" c="dimmed" className="wrap-anywhere">
                   {t("Databases.Add.PreparingDatabase")}
                 </Text>
-              ) : entry.phase === "cleaning" ? (
+              ) : removing ? (
                 <Text size="xs" c="dimmed" className="wrap-anywhere">
                   {t("Databases.Reference.RemovingDuplicates", {
                     percent: formatNumber(Math.floor(cleaningPercent), i18n.language),
