@@ -37957,3 +37957,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** two steps, since one paper tone per page leaves coloured diagrams broken: stretch the page so that its paper becomes white before `candidates`, and judge a blank light square against the grid's own light level. Give the recogniser the board stretched the same way, because it was trained with light squares of pure white. Text must still be refused. The shown picture stays unchanged.
 * **Proof:** repeat the two detection tests in `src-tauri/src/book/tests.rs` with paper at 240, 226 and 210, and once with only the light squares at 219; repeat `unseen_printed_diagrams_are_found_and_read` with tinted boards. Controls: white pages unchanged; `a_page_of_text_has_no_diagrams` also on tinted paper.
 * **Prior art:** d-20261208-09 chose the detector and names no such limit. All its tests use white pages.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The book search finds nothing for "Queen's Gambit", "Grunfeld" or "Caro-Kann" in typeset books
+
+* **ID:** f-20261223-28 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/book/search.rs:34-54`, `:96-110`, `:141`, `:174`; shared rule in `src-tauri/src/coach/search_text.rs` (`find_in`, added after the reviewed commit) and `src-tauri/src/db/same_game.rs`
+* **Defect:** apostrophes, accents and the en dash are compared literally, so a word typed on a keyboard does not match its printed form.
+* **Failure scenario:** an English opening book prints a curved apostrophe: `Queen's Gambit` answers "No matches". The same for `Grunfeld` against Grünfeld, `Reti` against Réti and `Caro-Kann` printed with an en dash. Often for the apostrophe; accents and dashes depend on the book.
+* **Fix direction:** use the rule that f-20261223-07 and f-20261223-08 introduced for the Coach instead of a third one, but keep the place of each match, because the book marks it on the page. Other signs must stay, or `1.e4` and `Nf3+` stop matching. Refuse a query that is empty after folding: `match_end` would return its own start and collect 200 empty hits. Combining marks must drop too.
+* **Proof:** extend `a_search_finds_text_across_cases_lines_hyphens_and_ligatures` with the three printed forms searched with plain keys, and a query of two apostrophes that finds nothing. Controls: `philidor` finds nothing, the boxes of "The Lucena" are unchanged, `1.e4` still matches.
+* **Prior art:** same defect as f-20261222-52, f-20261223-05, f-20261223-07 and f-20261223-08, which cover the Coach. d-20261218-26 lists what the book search ignores and does not mention these signs.
