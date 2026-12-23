@@ -1,6 +1,6 @@
 /** Database choices of the explorer and puzzle pages, and account workflow state. */
 import type { SetStateAction } from "react";
-import { atom } from "jotai";
+import { atom, type Getter } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { z } from "zod";
 import type {
@@ -22,9 +22,12 @@ import {
     withoutExplorerFilters,
 } from "../explorerFilters";
 import {
+    type GameListSort,
     type GameListSortEntry,
+    gameListSortFor,
     gameListSortEntriesSchema,
     replaceGameListSortDatabase,
+    withGameListSort,
     withoutGameListSort,
 } from "../gameListSort";
 import { withoutPlayerDatabase } from "../explorerPlayers";
@@ -285,6 +288,53 @@ export const forgetExplorerDatabaseAtom = atom(null, (get, set, database: Databa
     const remaining = withoutLastOpenedDatabase(lastOpened, key);
     if (remaining !== lastOpened) set(lastOpenedAtom, remaining);
 });
+
+/** The stored choices naming one database that a new copy of it can take over. */
+export type DatabaseChoices = {
+    reference: boolean;
+    comparison: boolean;
+    filters: ExplorerFilters | undefined;
+    sort: GameListSort | undefined;
+};
+
+/** Reads the choices that name `database`, before an update deletes it. */
+export function readDatabaseChoices(get: Getter, database: DatabaseHandle): DatabaseChoices {
+    const key = capabilityKey(database);
+    const reference = get(referenceDbAtom);
+    const comparison = get(comparisonDbAtom);
+    return {
+        reference: reference !== null && capabilityKey(reference) === key,
+        comparison: isDatabaseComparisonSource(comparison) && capabilityKey(comparison) === key,
+        filters: get(explorerDatabaseFiltersAtom).find((entry) => entry.database === key)?.filters,
+        sort: gameListSortFor(get(gameListSortsAtom), key),
+    };
+}
+
+/**
+ * Gives choices read earlier to the copy that replaced their database; whatever was chosen meanwhile
+ * wins. Player and game ids are local to the old copy, so the filtered player, player tabs and
+ * last-opened games do not follow.
+ */
+export const restoreDatabaseChoicesAtom = atom(
+    null,
+    (get, set, change: { choices: DatabaseChoices; database: DatabaseHandle }) => {
+        const { choices, database } = change;
+        const key = capabilityKey(database);
+        if (choices.reference && get(referenceDbAtom) === null) set(referenceDbAtom, database);
+        if (choices.comparison && get(comparisonDbAtom) === null) set(comparisonDbAtom, database);
+        const filters = get(explorerDatabaseFiltersAtom);
+        if (choices.filters && !filters.some((entry) => entry.database === key)) {
+            set(
+                explorerDatabaseFiltersAtom,
+                withExplorerFilters(filters, key, { ...choices.filters, player: null }),
+            );
+        }
+        const sorts = get(gameListSortsAtom);
+        if (choices.sort && !gameListSortFor(sorts, key)) {
+            set(gameListSortsAtom, withGameListSort(sorts, key, choices.sort));
+        }
+    },
+);
 
 export const selectedPuzzleDbAtom = initializeBeforeUse(
     atomWithStorage<PathRef | null>(

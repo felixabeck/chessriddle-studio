@@ -11,6 +11,7 @@ import {
     type DownloadableDatabaseInfo,
     type ManagedDatabaseInfo,
 } from "@/utils/db";
+import type { CarryChoicesTo } from "./databaseReplacement";
 
 /** What the install does with one source database. */
 export type SourceStep =
@@ -124,17 +125,23 @@ export interface ReferenceInstallActions {
     /** Library delete of one database (clears renderer state that names it). */
     deleteDatabase: (file: DatabaseHandle) => Promise<void>;
     /**
+     * Deletes a database this install replaces, and returns what gives its stored choices (star,
+     * explorer filters) to the new copy.
+     */
+    deleteForReplacement: (file: DatabaseHandle) => Promise<CarryChoicesTo>;
+    /**
      * Downloads a source through its own card's job, so that card shows the progress, and
      * reloads the Library before it settles, so a later failure leaves it listed for a retry.
+     * `carryTo` receives the new copy of a replaced source.
      */
-    download: (entry: DownloadableDatabaseInfo) => Promise<void>;
+    download: (entry: DownloadableDatabaseInfo, carryTo?: CarryChoicesTo) => Promise<void>;
     /**
      * Reloads the Library and returns its databases. It is called again while a source is
      * still being prepared, so it must not be cancelled by the Library's own refreshes.
      */
     reload: () => Promise<readonly ManagedDatabaseInfo[]>;
     /**
-     * Builds the target from the base (first) and the further sources. `expectedGames` is the
+     * Builds and returns the target from the base (first) and the further sources. `expectedGames` is the
      * sum of their game counts: the build reads every one of those games once, so it is the
      * total its progress counts towards.
      */
@@ -143,7 +150,7 @@ export interface ReferenceInstallActions {
         sources: DatabaseHandle[],
         catalogSources: Record<string, string>,
         expectedGames: number,
-    ) => Promise<void>;
+    ) => Promise<DatabaseHandle>;
     /** Reports a failure to remove a source after a successful build. */
     onRemoveFailure: (title: string, cause: unknown) => void;
     /** Resolves after `ms` milliseconds. */
@@ -172,8 +179,8 @@ async function listingWithReadySources(
  * Runs a planned install: removes the installed combined database (an update),
  * replaces outdated sources, downloads missing ones, waits until the Library has
  * them ready, builds, and only after a
- * successful build removes the sources when asked to. A failure stops the run;
- * the sources installed so far stay, so a retry reuses them.
+ * successful build removes the sources when asked to. Each new copy takes over the
+ * stored choices of the one it replaced. A failure stops the run; the sources installed so far stay, so a retry reuses them.
  */
 export async function runReferenceInstall(
     steps: readonly SourceStep[],
@@ -181,10 +188,12 @@ export async function runReferenceInstall(
     options: { installed: DatabaseHandle | null; removeSources: boolean },
     actions: ReferenceInstallActions,
 ): Promise<void> {
-    if (options.installed) await actions.deleteDatabase(options.installed);
+    const carryInstalledTo =
+        options.installed && (await actions.deleteForReplacement(options.installed));
     for (const step of steps) {
-        if (step.action === "replace") await actions.deleteDatabase(step.file);
-        if (step.action !== "reuse") await actions.download(step.entry);
+        const carryTo =
+            step.action === "replace" ? await actions.deleteForReplacement(step.file) : undefined;
+        if (step.action !== "reuse") await actions.download(step.entry, carryTo);
     }
     const databases = await listingWithReadySources(steps, actions);
     const copies = steps.map((step) => {
@@ -195,7 +204,8 @@ export async function runReferenceInstall(
     const files = copies.map((copy) => copy.file);
     const [base, ...sources] = files;
     const expectedGames = copies.reduce((sum, copy) => sum + copy.game_count, 0);
-    await actions.build(base, sources, catalogSources, expectedGames);
+    const built = await actions.build(base, sources, catalogSources, expectedGames);
+    carryInstalledTo?.(built);
     if (!options.removeSources) return;
     for (const [index, step] of steps.entries()) {
         try {

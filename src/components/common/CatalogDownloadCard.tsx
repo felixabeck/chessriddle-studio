@@ -28,8 +28,11 @@ export interface CatalogUpdate {
   note: string;
   confirmTitle: string;
   confirmMessage: string;
-  /** Removes the installed copy; the download starts only after it resolved. */
-  removeInstalled: () => Promise<void>;
+  /**
+   * Removes the installed copy; the download starts only after it resolved. Returns the
+   * `onInstalled` of that download, which runs in place of the card's.
+   */
+  beginReplacement: () => Promise<() => Promise<unknown>>;
 }
 
 /**
@@ -123,12 +126,15 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
     title: string;
     message: string;
     confirmLabel: string;
-    onConfirm: () => Promise<void>;
+    onConfirm: () => Promise<(() => Promise<unknown>) | undefined>;
   } | null>(null);
   const hasJob = useDownloadJob(progressId);
 
-  /** Runs the card's action under its job: the catalog download, or the install. */
-  async function runAction() {
+  /**
+   * Runs the card's action under its job: the catalog download, or the install. A download that
+   * replaces an older release passes its own `onInstalled`; an install takes none.
+   */
+  async function runAction(onInstalled?: () => Promise<unknown>) {
     setInProgress(true);
     try {
       await runUnlessCancelled(
@@ -141,7 +147,7 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
                 props.item,
                 props.leaf,
                 props.resolveDestination,
-                props.onInstalled,
+                onInstalled ?? props.onInstalled,
               ),
         errorDomain,
       );
@@ -160,7 +166,7 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
           title,
           message,
           confirmLabel: t("Common.Install"),
-          onConfirm: async () => {},
+          onConfirm: async () => undefined,
         });
       },
       errorDomain,
@@ -176,7 +182,7 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
             title: update.confirmTitle,
             message: update.confirmMessage,
             confirmLabel: t("Common.Update"),
-            onConfirm: update.removeInstalled,
+            onConfirm: update.beginReplacement,
           }),
       };
 
@@ -246,10 +252,10 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
               opened
               onClose={() => setConfirming(null)}
               onConfirm={async () => {
-                await confirming.onConfirm();
+                const onInstalled = await confirming.onConfirm();
                 setConfirming(null);
                 // Not awaited: the modal closes and the card shows the running action.
-                void runAction();
+                void runAction(onInstalled);
               }}
             />
           )}

@@ -15,10 +15,11 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { useAtom } from "jotai";
+import { useAtom, useStore } from "jotai";
 import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useSWRConfig } from "swr";
 import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
 import type { DatabaseConversionOperation } from "@/state/atoms";
 import {
@@ -39,6 +40,7 @@ import CatalogDownloadCard, { CATALOG_LIST_MAX_HEIGHT } from "../common/CatalogD
 import { DatabaseCredit } from "./DatabaseCredit";
 import { notifySkippedGames } from "./databaseMutation";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { deleteForReplacement, publishCatalogCopy } from "./databaseReplacement";
 import { buildIntoNewDatabase, useLibraryConversion } from "./newDatabase";
 import ReferenceDatabaseCard from "./ReferenceDatabaseCard";
 
@@ -55,6 +57,8 @@ function importTitle(filename: string): string {
 
 interface AddDatabaseFormValues {
   title: string;
+  /** The title the picked file's name suggested: the next pick replaces it, a typed title stays. */
+  suggestedTitle: string;
   description: string;
   files: FileWorkspaceHandle[];
   filename: string;
@@ -139,6 +143,8 @@ function AddDatabase({
   reloadDatabases: () => Promise<DatabaseList | undefined>;
 }) {
   const { t } = useTranslation();
+  const { mutate } = useSWRConfig();
+  const store = useStore();
   const runConversion = useLibraryConversion(reloadDatabases);
 
   const { defaultDatabases, error, isLoading } = useDefaultDatabases(opened);
@@ -170,6 +176,7 @@ function AddDatabase({
   const form = useForm<AddDatabaseFormValues>({
     initialValues: {
       title: "",
+      suggestedTitle: "",
       description: "",
       files: [],
       filename: "",
@@ -197,7 +204,12 @@ function AddDatabase({
     form.setFieldValue("password", "");
     // `getValues` reads the form as it is now: after a `reset` in the same tick, `form.values`
     // still holds the previous render's title.
-    if (filename && !form.getValues().title) form.setFieldValue("title", importTitle(filename));
+    const { title, suggestedTitle } = form.getValues();
+    if (filename && (!title || title === suggestedTitle)) {
+      const suggestion = importTitle(filename);
+      form.setFieldValue("title", suggestion);
+      form.setFieldValue("suggestedTitle", suggestion);
+    }
   }
 
   // A database file (ChessBase or SCID) dropped on the window opens this dialog on Local, filled in.
@@ -269,11 +281,18 @@ function AddDatabase({
                             confirmMessage: t("Databases.Add.UpdateMessage", {
                               size: formatBytes(db.storage_size ?? 0),
                             }),
-                            removeInstalled: async () => {
-                              await deleteDatabase(outdated.file);
+                            beginReplacement: async () => {
+                              const carryTo = await deleteForReplacement(
+                                outdated.file,
+                                deleteDatabase,
+                                store,
+                              );
                               await reloadDatabases().catch((cause: unknown) =>
                                 notifyUnlessCancelled(t("Common.Error"), cause, "database"),
                               );
+                              // Not reloadDatabases: the Library's own refresh would cancel it,
+                              // and the new copy would not get the old one's star and filters.
+                              return () => publishCatalogCopy(mutate, db, carryTo);
                             },
                           }
                         : undefined
@@ -318,7 +337,15 @@ function AddDatabase({
                     values.description,
                   );
                   setOpened(false);
-                  await conversion;
+                  // The next import starts empty; a failed one can be sent again, unless the form
+                  // was filled for another file meanwhile.
+                  form.reset();
+                  try {
+                    await conversion;
+                  } catch (cause) {
+                    if (!form.isDirty()) form.setValues(values);
+                    throw cause;
+                  }
                 },
                 "database",
               );

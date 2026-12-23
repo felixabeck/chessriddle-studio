@@ -6,6 +6,7 @@ import type {
     DownloadableDatabaseInfo,
     ManagedDatabaseInfo,
 } from "@/utils/db";
+import type { CarryChoicesTo } from "./databaseReplacement";
 import {
     MissingSourceError,
     planReferenceInstall,
@@ -213,9 +214,18 @@ describe("runReferenceInstall", () => {
                 deleteDatabase: vi.fn(async (file: DatabaseHandle) => {
                     calls.push(`delete ${file.id.id}`);
                 }),
-                download: vi.fn(async (entry: DownloadableDatabaseInfo) => {
-                    calls.push(`download ${entry.title}`);
+                deleteForReplacement: vi.fn(async (file: DatabaseHandle) => {
+                    calls.push(`replace ${file.id.id}`);
+                    return (replacement: DatabaseHandle) => {
+                        calls.push(`carry ${file.id.id} to ${replacement.id.id}`);
+                    };
                 }),
+                download: vi.fn(
+                    async (entry: DownloadableDatabaseInfo, carryTo?: CarryChoicesTo) => {
+                        calls.push(`download ${entry.title}`);
+                        carryTo?.(handle(entry.title));
+                    },
+                ),
                 reload: vi.fn(async () => {
                     calls.push("reload");
                     return [
@@ -225,6 +235,7 @@ describe("runReferenceInstall", () => {
                 }),
                 build: vi.fn(async (base: DatabaseHandle, more: DatabaseHandle[]) => {
                     calls.push(`build ${base.id.id} + ${more.map((file) => file.id.id).join(",")}`);
+                    return handle("new Reference");
                 }),
                 onRemoveFailure: vi.fn(),
                 wait: vi.fn(async (ms: number) => {
@@ -244,11 +255,13 @@ describe("runReferenceInstall", () => {
             run,
         );
         expect(calls).toEqual([
-            "delete Reference",
-            "delete old Broadcasts",
+            "replace Reference",
+            "replace old Broadcasts",
             "download Broadcasts",
+            "carry old Broadcasts to Broadcasts",
             "reload",
             "build Base + Broadcasts",
+            "carry Reference to new Reference",
         ]);
         // The build counts every game of every source once, so its total is their sum.
         expect(run.build).toHaveBeenCalledWith(
@@ -268,7 +281,6 @@ describe("runReferenceInstall", () => {
         });
         await runReferenceInstall(steps, sources, { installed: null, removeSources: true }, run);
         expect(vi.mocked(run.deleteDatabase).mock.calls.map(([file]) => file.id.id)).toEqual([
-            "old Broadcasts",
             "Base",
             "Broadcasts",
         ]);
@@ -277,16 +289,23 @@ describe("runReferenceInstall", () => {
     });
 
     it("keeps every source when the build fails", async () => {
-        const { actions: run } = actions({
+        const { calls, actions: run } = actions({
             build: vi.fn(async () => {
                 throw new Error("disk full");
             }),
         });
         await expect(
-            runReferenceInstall(steps, sources, { installed: null, removeSources: true }, run),
+            runReferenceInstall(
+                steps,
+                sources,
+                { installed: handle("Reference"), removeSources: true },
+                run,
+            ),
         ).rejects.toThrow("disk full");
-        expect(vi.mocked(run.deleteDatabase).mock.calls.map(([file]) => file.id.id)).toEqual([
-            "old Broadcasts",
+        expect(run.deleteDatabase).not.toHaveBeenCalled();
+        // The replaced source is there; the database that was not built takes nothing over.
+        expect(calls.filter((call) => call.startsWith("carry"))).toEqual([
+            "carry old Broadcasts to Broadcasts",
         ]);
     });
 
@@ -313,7 +332,7 @@ describe("runReferenceInstall", () => {
             }),
         });
         await runReferenceInstall(steps, sources, { installed: null, removeSources: false }, run);
-        expect(calls.slice(2)).toEqual([
+        expect(calls.slice(3)).toEqual([
             "reload",
             `wait ${SOURCE_SETTLE_INTERVAL_MS}`,
             "reload",

@@ -1,5 +1,6 @@
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DatabaseHandle } from "@/bindings";
 import type CatalogDownloadCard from "../common/CatalogDownloadCard";
@@ -9,6 +10,14 @@ import type {
   DownloadableDatabaseInfo,
   ManagedDatabaseInfo,
 } from "@/utils/db";
+import {
+  comparisonDbAtom,
+  explorerDatabaseFiltersAtom,
+  forgetExplorerDatabaseAtom,
+  gameListSortsAtom,
+  referenceDbAtom,
+} from "@/state/atoms";
+import { defaultExplorerFilters } from "@/state/explorerFilters";
 import ReferenceDatabaseCard from "./ReferenceDatabaseCard";
 
 type CardProps = ComponentProps<typeof CatalogDownloadCard> & {
@@ -87,7 +96,8 @@ vi.mock("./newDatabase", () => ({
     build: (target: DatabaseHandle) => Promise<unknown>,
   ) => {
     mocks.buildLeaf = leaf;
-    return build(handle("target"));
+    await build(handle("target"));
+    return handle("target");
   },
 }));
 
@@ -150,6 +160,11 @@ const reloadDatabases = vi.fn(async () => ({ databases: libraryAfterReload }) as
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.busy.clear();
+  deleteDatabase.mockImplementation(async () => {});
+  getDefaultStore().set(referenceDbAtom, null);
+  getDefaultStore().set(comparisonDbAtom, null);
+  getDefaultStore().set(explorerDatabaseFiltersAtom, []);
+  getDefaultStore().set(gameListSortsAtom, []);
   mocks.publish.mockImplementation(async () => ({ databases: libraryAfterReload }));
   mocks.conversionTarget = null;
   mocks.buildLeaf = null;
@@ -347,6 +362,83 @@ test("Update deletes a former catalog leaf before writing the current title", as
     },
     "ticket",
   );
+});
+
+/** Like the Library's delete: every stored choice naming the database goes with it. */
+function forgettingDelete() {
+  const store = getDefaultStore();
+  deleteDatabase.mockImplementation(async (file) => {
+    if (store.get(referenceDbAtom)?.id.id === file.id.id) store.set(referenceDbAtom, null);
+    store.set(forgetExplorerDatabaseAtom, file);
+  });
+  return store;
+}
+
+test("Update gives the rebuilt database the star, filters, comparison and sort of the old one", async () => {
+  const store = forgettingDelete();
+  libraryAfterReload = [
+    installed("Base", { catalog_release: "2026-12" }),
+    installed("Broadcasts", { catalog_release: "2026-11" }),
+  ];
+  store.set(referenceDbAtom, handle("Reference"));
+  store.set(comparisonDbAtom, handle("Reference"));
+  store.set(explorerDatabaseFiltersAtom, [
+    {
+      database: "Reference",
+      filters: { ...defaultExplorerFilters(), player: 4, elo: [2200, 2800] },
+    },
+  ]);
+  store.set(gameListSortsAtom, [{ database: "Reference", sort: "date", direction: "desc" }]);
+  await render([...libraryAfterReload, installed("Reference")]);
+  const { run } = mocks.card!.install;
+  // The dialog may be closed while the install runs.
+  await act(async () => root.render(null));
+  await run();
+
+  expect(store.get(referenceDbAtom)).toEqual(handle("target"));
+  expect(store.get(comparisonDbAtom)).toEqual(handle("target"));
+  // Player ids are local to one database file.
+  expect(store.get(explorerDatabaseFiltersAtom)).toEqual([
+    { database: "target", filters: { ...defaultExplorerFilters(), elo: [2200, 2800] } },
+  ]);
+  expect(store.get(gameListSortsAtom)).toEqual([
+    { database: "target", sort: "date", direction: "desc" },
+  ]);
+});
+
+test("a starred source the install replaces keeps its star, even when the build then fails", async () => {
+  const store = forgettingDelete();
+  libraryAfterReload = [
+    installed("Base", { file: handle("new Base"), catalog_release: "2026-12" }),
+    installed("Broadcasts", { catalog_release: "2026-11" }),
+  ];
+  store.set(referenceDbAtom, handle("Base"));
+  mocks.mergeDatabases.mockRejectedValueOnce(new Error("disk full"));
+  await render([installed("Base", { catalog_release: "2026-10" }), libraryAfterReload[1]]);
+  await expect(mocks.card!.install.run()).rejects.toThrow("disk full");
+  expect(store.get(referenceDbAtom)).toEqual(handle("new Base"));
+});
+
+test("a failed rebuild leaves no star, and a star set meanwhile wins", async () => {
+  const store = forgettingDelete();
+  libraryAfterReload = [
+    installed("Base", { catalog_release: "2026-12" }),
+    installed("Broadcasts", { catalog_release: "2026-11" }),
+  ];
+  await render([...libraryAfterReload, installed("Reference")]);
+
+  store.set(referenceDbAtom, handle("Reference"));
+  mocks.mergeDatabases.mockRejectedValueOnce(new Error("disk full"));
+  await expect(mocks.card!.install.run()).rejects.toThrow("disk full");
+  expect(store.get(referenceDbAtom)).toBeNull();
+
+  store.set(referenceDbAtom, handle("Reference"));
+  mocks.mergeDatabases.mockImplementationOnce(async () => {
+    store.set(referenceDbAtom, handle("Other"));
+    return null;
+  });
+  await mocks.card!.install.run();
+  expect(store.get(referenceDbAtom)).toEqual(handle("Other"));
 });
 
 test("a source missing after its download is reported in the reader's language", async () => {

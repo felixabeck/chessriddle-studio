@@ -1,6 +1,7 @@
 import { Checkbox, Stack } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "jotai";
 import { useSWRConfig } from "swr";
 import type { TFunction } from "i18next";
 import type { DatabaseHandle } from "@/bindings";
@@ -24,6 +25,7 @@ import {
 } from "@/utils/db";
 import { formatBytes, formatNumber } from "@/utils/format";
 import CatalogDownloadCard, { downloadCatalogItem } from "../common/CatalogDownloadCard";
+import { deleteForReplacement, publishCatalogCopy } from "./databaseReplacement";
 import { buildIntoNewDatabase, useLibraryConversion } from "./newDatabase";
 import { CombinedDatabaseCredit } from "./DatabaseCredit";
 import {
@@ -68,6 +70,7 @@ export default function ReferenceDatabaseCard({
 }) {
   const { t } = useTranslation();
   const { mutate } = useSWRConfig();
+  const store = useStore();
   const runConversion = useLibraryConversion(reloadDatabases);
   // The install's own Library reads: unlike reloadDatabases, the Library's refresh while a source
   // is being prepared does not cancel them, which would stop the install without a word.
@@ -108,7 +111,7 @@ export default function ReferenceDatabaseCard({
     // The target's `build` field labels the Library row with this reference database's title
     // and shows progress out of `expectedGames`. `sourceFileName` is required by the shared
     // conversion runner but is not displayed for this kind of row.
-    await runConversion(
+    return runConversion(
       { title: entry.title, sourceFileName: required[0].title, build: { expectedGames } },
       (operation, onSecondaryFailure) =>
         buildIntoNewDatabase(
@@ -232,14 +235,15 @@ export default function ReferenceDatabaseCard({
               { installed: installed?.file ?? null, removeSources },
               {
                 deleteDatabase,
-                download: (source) =>
+                deleteForReplacement: (file) => deleteForReplacement(file, deleteDatabase, store),
+                download: (source, carryTo) =>
                   downloadCatalogItem(
                     defaultDatabaseProgressId(source.downloadLink),
                     source,
                     catalogDatabaseFilename(source.title),
                     async () =>
                       tauri.databaseDownloadDestination((await tauri.getDatabaseWorkspace()).root),
-                    reloadLibrary,
+                    () => publishCatalogCopy(mutate, source, carryTo),
                   ),
                 reload: async () => (await reloadLibrary())?.databases ?? [],
                 build,

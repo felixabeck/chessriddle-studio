@@ -3,7 +3,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
 import i18n from "@/i18n";
 import { chessBaseGuideAtom } from "@/components/library/chessBaseGuideState";
-import { databaseConversionStateAtom, databaseConversionRefreshFailedAtom } from "@/state/atoms";
+import {
+  databaseConversionStateAtom,
+  databaseConversionRefreshFailedAtom,
+  explorerDatabaseFiltersAtom,
+  forgetExplorerDatabaseAtom,
+  referenceDbAtom,
+} from "@/state/atoms";
+import { defaultExplorerFilters } from "@/state/explorerFilters";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CatalogVerificationError } from "@/utils/signedCatalog";
 import { defaultDatabaseProgressId, type ManagedDatabaseInfo } from "@/utils/db";
@@ -1268,9 +1275,57 @@ describe("an installed copy of an older catalog release", () => {
     expect(host.textContent).not.toContain("Databases.Add.UpdateMessage");
     expect(order).toEqual(["delete", "reload", "download"]);
 
+    expect(mocks.getDatabases).not.toHaveBeenCalled();
     await act(async () => finishDownload());
-    // The card reloads the list once more after the download.
-    expect(order).toEqual(["delete", "reload", "download", "reload"]);
+    // The list is published once more after the download, by a read the Library cannot cancel.
+    expect(mocks.getDatabases).toHaveBeenCalledOnce();
+    expect(order).toEqual(["delete", "reload", "download"]);
+  });
+
+  test("the new release takes over the star and the explorer filters of the old one", async () => {
+    const store = getDefaultStore();
+    const newFile = { id: { id: "new-lichess" }, kind: "database" } as unknown as DatabaseHandle;
+    store.set(referenceDbAtom, oldFile);
+    store.set(explorerDatabaseFiltersAtom, [
+      { database: "old-lichess", filters: { ...defaultExplorerFilters(), result: "draw" } },
+    ]);
+    // Like the Library's delete.
+    const deleteDatabase = vi.fn(async (file: DatabaseHandle) => {
+      store.set(referenceDbAtom, null);
+      store.set(forgetExplorerDatabaseAtom, file);
+    });
+    // Studio still prepares the new file when the list is read after the download.
+    mocks.getDatabases.mockResolvedValue({
+      databases: [
+        {
+          type: "error",
+          file: newFile,
+          filename: "Lichess.db3",
+          indexed: false,
+          transient: "upgrading",
+          error: "upgrading",
+        },
+      ],
+      unread: [],
+      root: { id: { id: "root" }, kind: "databaseRoot" as const },
+    });
+    let finishDownload!: () => void;
+    mocks.downloadFile.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finishDownload = resolve;
+      }),
+    );
+    await renderAddDatabase(["Lichess.db3"], { databases: [oldCopy], deleteDatabase });
+    await act(async () => buttons("Common.Update")[0]!.click());
+    await act(async () => buttons("Common.Update").at(-1)!.click());
+    expect(store.get(referenceDbAtom)).toBeNull();
+    // The dialog closes while the download runs.
+    await act(async () => root.render(null));
+    await act(async () => finishDownload());
+    await vi.waitFor(() => expect(store.get(referenceDbAtom)).toEqual(newFile));
+    expect(store.get(explorerDatabaseFiltersAtom)).toEqual([
+      { database: "new-lichess", filters: { ...defaultExplorerFilters(), result: "draw" } },
+    ]);
   });
 
   test("a failed reload after the delete is reported and the download still starts", async () => {
@@ -1359,6 +1414,48 @@ test.each([
   await pickFile(filename);
   expect(inputLabelled("Common.Name").value).toBe(title);
   expect(host.querySelector("[data-password]")).toBeNull();
+});
+
+test("the next pick replaces a suggested title and keeps a typed one", async () => {
+  await renderAddDatabase();
+  await pickFile("First.pgn");
+  await pickFile("Second.pgn");
+  expect(inputLabelled("Common.Name").value).toBe("Second");
+  await typeInto(inputLabelled("Common.Name"), "My games");
+  await pickFile("Third.pgn");
+  expect(inputLabelled("Common.Name").value).toBe("My games");
+});
+
+test("a submitted import leaves an empty form, and a failed one is put back unless refilled", async () => {
+  setupLocalImport();
+  await renderAddDatabase();
+  const shown = () => [
+    inputLabelled("Common.Name").value,
+    inputLabelled("Common.Description").value,
+    host.querySelector("[data-file-input]")!.textContent,
+  ];
+  mocks.convertPgn.mockResolvedValueOnce({ skipped_games: 0 });
+  await pickFile("First.pgn");
+  await typeInto(inputLabelled("Common.Description"), "notes");
+  await submit();
+  expect(shown()).toEqual(["", "", "pick-pgn"]);
+
+  mocks.convertPgn.mockRejectedValueOnce(new Error("unreadable"));
+  await pickFile("Second.pgn");
+  await typeInto(inputLabelled("Common.Description"), "notes");
+  await submit();
+  expect(shown()).toEqual(["Second", "notes", "Second.pgn"]);
+
+  let fail!: (cause: unknown) => void;
+  mocks.convertPgn.mockReturnValueOnce(
+    new Promise((_resolve, reject) => {
+      fail = reject;
+    }),
+  );
+  await submit();
+  await pickFile("Third.pgn");
+  await act(async () => fail(new Error("unreadable")));
+  expect(shown()).toEqual(["Third", "", "Third.pgn"]);
 });
 
 test("a .cbz archive needs its password, which reaches the import", async () => {
