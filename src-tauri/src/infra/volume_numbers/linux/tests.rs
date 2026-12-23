@@ -6,6 +6,7 @@ use std::{
 
 const DISK: &str = "uuid:4551aca9-50ff-4493-a439-e7826a5ca60a";
 const STICK: &str = "uuid:A258-B308";
+const SYSTEM_START: &str = "9f3b8c1e";
 
 type Next = Arc<StdMutex<Option<io::Result<Mounted>>>>;
 
@@ -28,9 +29,12 @@ impl Run {
     /// A run of the application that finds `volumes` mounted, each as a block device.
     fn start(app_data: &Path, volumes: &[(u64, Option<&str>)]) -> Self {
         let next = Next::default();
-        let numbers =
-            VolumeNumbers::load(app_data.join(FILE_NAME), Box::new(FakeMounts(next.clone())))
-                .unwrap();
+        let numbers = VolumeNumbers::load(
+            app_data.join(FILE_NAME),
+            Box::new(FakeMounts(next.clone())),
+            SYSTEM_START.into(),
+        )
+        .unwrap();
         let run = Self {
             numbers,
             next,
@@ -50,6 +54,7 @@ impl Run {
                 .iter()
                 .map(|(device, _)| (*device, self.row.clone()))
                 .collect(),
+            made_up_inodes: HashSet::new(),
         }));
     }
 
@@ -91,6 +96,49 @@ fn a_new_volume_never_takes_the_number_of_another() {
     assert_eq!(
         Run::start(dir.path(), &[(30, Some(STICK))]).number(30),
         stick
+    );
+}
+
+#[test]
+fn made_up_inodes_get_a_number_that_names_the_system_start() {
+    let dir = app_data();
+    let numbers = |system_start: &str| {
+        let mut numbers = VolumeNumbers::load(
+            dir.path().join(FILE_NAME),
+            Box::new(FakeMounts(Arc::new(StdMutex::new(Some(Ok(Mounted {
+                made_up_inodes: HashSet::from([10]),
+                ..Mounted::default()
+            })))))),
+            system_start.into(),
+        )
+        .unwrap();
+        numbers.refresh();
+        numbers
+    };
+    let first = numbers(SYSTEM_START);
+    let number = first.inode_number(10, 262);
+    assert!(is_stand_in(number));
+    assert!(i64::try_from(number).is_ok());
+    assert_ne!(first.inode_number(10, 263), number);
+    assert_eq!(numbers(SYSTEM_START).inode_number(10, 262), number);
+    assert_ne!(numbers("another start").inode_number(10, 262), number);
+    // The root folder and every other filesystem keep theirs.
+    assert_eq!(first.inode_number(10, FAT_ROOT_INODE), FAT_ROOT_INODE);
+    assert_eq!(first.inode_number(11, 262), 262);
+}
+
+#[test]
+fn every_filesystem_without_stored_inodes_is_known() {
+    let machine = Machine::new();
+    let mounted = machine.mounted(
+        "31 29 8:1 / /a rw - vfat /dev/sda1 rw\n\
+         32 29 8:2 / /b rw - exfat /dev/sda2 rw\n\
+         33 29 8:3 / /c rw - msdos /dev/sda3 rw\n\
+         34 29 8:4 / /d rw - ntfs3 /dev/sda4 rw\n",
+    );
+    assert_eq!(
+        mounted.made_up_inodes,
+        HashSet::from([1, 2, 3].map(|minor| libc::makedev(8, minor)))
     );
 }
 
@@ -257,7 +305,11 @@ fn a_file_that_cannot_be_set_aside_ends_the_start_and_stays() {
     let path = dir.path().join(FILE_NAME);
     fs::write(&path, "{").unwrap();
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
-    let loaded = VolumeNumbers::load(path.clone(), Box::new(FakeMounts(Next::default())));
+    let loaded = VolumeNumbers::load(
+        path.clone(),
+        Box::new(FakeMounts(Next::default())),
+        SYSTEM_START.into(),
+    );
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
     assert!(matches!(loaded, Err(Error::Io(_))));
     assert_eq!(fs::read(&path).unwrap(), b"{");
@@ -269,7 +321,11 @@ fn a_file_that_cannot_be_read_ends_the_start_and_stays() {
     // Reading a folder fails for every user, also for root.
     let path = dir.path().join(FILE_NAME);
     fs::create_dir(&path).unwrap();
-    let loaded = VolumeNumbers::load(path.clone(), Box::new(FakeMounts(Next::default())));
+    let loaded = VolumeNumbers::load(
+        path.clone(),
+        Box::new(FakeMounts(Next::default())),
+        SYSTEM_START.into(),
+    );
     assert!(matches!(loaded, Err(Error::Io(_))));
     assert!(path.is_dir());
 }
@@ -352,6 +408,10 @@ fn a_block_device_is_identified_by_its_uuid_link() {
             .map(|(device, _)| *device)
             .collect::<HashSet<_>>(),
         HashSet::from([libc::makedev(252, 1), libc::makedev(259, 2)])
+    );
+    assert_eq!(
+        mounted.made_up_inodes,
+        HashSet::from([libc::makedev(259, 2)])
     );
 }
 

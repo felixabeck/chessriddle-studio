@@ -93,6 +93,7 @@ impl PathAuthority {
             parent_identity: acquired.parent_identity,
             target_is_dir: acquired.target_is_dir,
             practice_key: None,
+            creation: None,
         };
         self.dialogs.insert(
             id.id.clone(),
@@ -206,6 +207,7 @@ impl PathAuthority {
                     .with_root_failure(crate::error::RootFailure::Changed),
             );
         }
+        self.renew_entries(|stored| stored == path);
         let expected = acquired.identity.clone();
         if let Some(purpose) = purpose {
             let same_path = |entry: &Entry| {
@@ -247,6 +249,7 @@ impl PathAuthority {
             parent_identity: acquired.parent_identity,
             target_is_dir,
             practice_key: None,
+            creation: None,
         };
         let mut candidate = self.persistent.clone();
         candidate.insert(

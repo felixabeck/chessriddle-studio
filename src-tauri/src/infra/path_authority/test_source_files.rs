@@ -12,6 +12,10 @@ pub(crate) const PRODUCTION_FILES: &[(&str, &str)] = &[
         include_str!("catalog_install.rs"),
     ),
     (
+        "infra/path_authority/creation.rs",
+        include_str!("creation.rs"),
+    ),
+    (
         "infra/path_authority/database_tree.rs",
         include_str!("database_tree.rs"),
     ),

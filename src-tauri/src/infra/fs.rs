@@ -1579,10 +1579,7 @@ mod unix {
     }
 
     fn identity_from_parts<D: RawDevice>(dev: D, ino: u64) -> (u64, u64) {
-        (
-            crate::infra::volume_numbers::stable_device(dev.canonical()),
-            ino,
-        )
+        crate::infra::volume_numbers::stable_identity(dev.canonical(), ino)
     }
 
     pub(crate) fn metadata_identity(metadata: &std::fs::Metadata) -> (u64, u64) {
@@ -1917,10 +1914,12 @@ mod unix {
             }
             // `infra/fs.rs`: the helper, and a comparison of two raw numbers inside one call.
             // `infra/volume_numbers/linux.rs`: the raw number of a btrfs mount point, a key to translate.
+            // `infra/path_authority/creation.rs`: the key to ask what filesystem a file is on.
             assert_eq!(
                 found,
                 std::collections::BTreeMap::from([
                     ("infra/fs.rs".to_owned(), 3),
+                    ("infra/path_authority/creation.rs".to_owned(), 1),
                     ("infra/volume_numbers/linux.rs".to_owned(), 1),
                 ])
             );
@@ -6888,9 +6887,11 @@ pub(crate) fn open_parent_directory(dir: &File) -> Result<File, Error> {
     if opened_identity(&parent)?.0 != child.0 {
         return Err(parent_child_mismatch());
     }
+    // A folder read names the inodes themselves, not their stand-ins.
+    let raw_inode = std::os::unix::fs::MetadataExt::ino(&dir.metadata()?);
     let mut found = false;
     unix::walk_directory(&parent, |bytes, ino, _kind| {
-        if found || ino != child.1 {
+        if found || ino != raw_inode {
             return Ok(());
         }
         let stat = match rfs::statat(&parent, OsStr::from_bytes(bytes), AtFlags::SYMLINK_NOFOLLOW) {
@@ -13324,6 +13325,26 @@ mod tests {
                 "directory is not a child of its opened parent",
             );
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_parent_of_a_folder_on_fat_is_found_by_the_raw_inode() {
+        use crate::infra::volume_numbers::test_support::start_on_fat;
+        use std::os::unix::fs::MetadataExt;
+
+        let outer = tempfile::tempdir().expect("outer");
+        std::fs::create_dir(outer.path().join("child")).expect("child");
+        let raw = std::fs::metadata(outer.path().join("child")).expect("metadata");
+        let _numbers = start_on_fat(outer.path(), raw.dev(), "uuid:A258-B308", "start");
+        let parent = test_parent(outer.path());
+        let child = open_directory_at(&parent, OsStr::new("child"), false).expect("open child");
+        assert_ne!(opened_identity(&child).expect("identity").1, raw.ino());
+        let reopened = open_parent_directory(&child).expect("genuine parent");
+        assert_eq!(
+            opened_identity(&reopened).expect("parent identity"),
+            opened_identity(&parent).expect("held identity")
+        );
     }
 
     #[cfg(unix)]

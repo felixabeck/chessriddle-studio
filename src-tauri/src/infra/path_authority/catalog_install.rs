@@ -1082,6 +1082,7 @@ impl PathAuthority {
         components: &[OsString],
         probe: &mut EngineRootProbe,
     ) -> Result<(StoredEntry, PathBuf, fs::File), Error> {
+        self.renew_entry(&root.id);
         let stored = self
             .persistent
             .get(&root.id.id)

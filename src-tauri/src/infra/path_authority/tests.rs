@@ -4376,6 +4376,7 @@ fn uncertain_commit_keeps_candidate_and_consumes_promoted_grant() {
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
     let mut candidate = a.persistent.clone();
     candidate.insert(
@@ -6290,6 +6291,7 @@ fn malformed_persistent_path_and_pending_root_do_not_abort_startup() {
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
     let valid = stored_entry_for(
         &valid_path,
@@ -10060,6 +10062,7 @@ fn stored_entry_for(
         target_is_dir,
         purpose,
         practice_key: None,
+        creation: None,
     }
 }
 
@@ -11600,6 +11603,7 @@ fn unknown_workspace_child_reuse_requires_the_parent_operation_set() {
         target_is_dir: false,
         purpose: None,
         practice_key: None,
+        creation: None,
     };
     authority.persistent.insert(
         unrelated.id.id.clone(),

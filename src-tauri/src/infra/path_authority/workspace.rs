@@ -283,6 +283,7 @@ impl PathAuthority {
         workspace: &FileWorkspaceHandle,
         operation: PathOperation,
     ) -> Result<PathBuf, Error> {
+        self.renew_entry(workspace.path_ref());
         let entry = self
             .persistent
             .get(&workspace.path_ref().id)
@@ -488,6 +489,7 @@ impl PathAuthority {
             parent_identity,
             target_is_dir: is_dir,
             practice_key: None,
+            creation: None,
         };
         Ok(PreparedEntry {
             stored,
@@ -945,11 +947,12 @@ impl PathAuthority {
     }
 
     fn root_matches_default(
-        &self,
+        &mut self,
         id: &PathRef,
         default_kind: VisibleDefaultKind,
         lookups: &DefaultDirLookups<'_>,
     ) -> bool {
+        self.renew_entry(id);
         let Some(entry) = self.persistent.get(&id.id) else {
             return false;
         };
@@ -1079,7 +1082,7 @@ impl PathAuthority {
     /// `false`, as does a file still present; a parent or file that exists with another
     /// identity is `Conflict`.
     pub(crate) fn registered_file_is_absent(
-        &self,
+        &mut self,
         id: &PathRef,
         operation: PathOperation,
     ) -> Result<bool, Error> {
@@ -1115,8 +1118,11 @@ impl PathAuthority {
         if self.is_engine_root_quiesced((entry.stored.identity.a, entry.stored.identity.b)) {
             return Err(Error::Conflict("engine folder move is in progress".into()));
         }
-        let stored = entry.stored.clone();
-        Ok(Some(move || engine_install_directory(&stored)))
+        let mut stored = entry.stored.clone();
+        Ok(Some(move || {
+            creation::renew(&mut stored);
+            engine_install_directory(&stored)
+        }))
     }
 
     pub(crate) fn open_pgn_workspace_for_sweep(

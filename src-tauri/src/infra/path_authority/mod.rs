@@ -46,6 +46,7 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 mod catalog_install;
+mod creation;
 mod database_tree;
 pub(crate) use database_tree::MAX_DATABASE_TREE_DEPTH;
 pub use database_tree::{DatabaseCreateTarget, DefaultDatabaseFolder};
@@ -62,6 +63,7 @@ mod registry_load;
 mod shared;
 mod startup_checks;
 mod workspace;
+use creation::Creation;
 pub(crate) use database_tree::DatabaseTreeDirectory;
 use dialogs::DialogGrant;
 use engine_attachments::ActiveImageIssuances;
@@ -4280,6 +4282,13 @@ struct StoredEntry {
     /// decks and registries keep working without a data migration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     practice_key: Option<String>,
+    /// Recognises a file on a drive without lasting inodes, see [`creation`].
+    #[serde(
+        default,
+        deserialize_with = "creation::readable_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    creation: Option<Creation>,
 }
 
 /// The purposes whose storage key can address user data: practice decks, versions and the history
@@ -5067,6 +5076,7 @@ impl PathAuthority {
             parent_identity: binding.parent_identity,
             target_is_dir,
             practice_key: None,
+            creation: None,
         }
     }
 
@@ -5259,6 +5269,7 @@ impl PathAuthority {
         binding: IdentityBinding,
         door: RegistrationDoor,
     ) -> Result<PathCommit, Error> {
+        self.renew_entries(|stored| stored == path);
         let prepared =
             self.prepare_persistent_file(path, display_name, operations, binding, door)?;
         self.publish_prepared_entry(prepared)
@@ -5557,6 +5568,7 @@ impl PathAuthority {
                 error
             }
         })?;
+        self.renew_entries(|stored| stored == path);
         if expected_identity.is_some() {
             if let Some(entry) = self.persistent_root_entry(purpose, &operations, |entry| {
                 entry.availability == PathAvailability::Available
@@ -5609,6 +5621,7 @@ impl PathAuthority {
                     parent_identity: None,
                     target_is_dir: true,
                     practice_key: None,
+                    creation: None,
                 };
                 candidate.insert(
                     new_root.id.clone(),
@@ -6007,6 +6020,7 @@ impl PathAuthority {
                 "workspace entry is not persistent".into(),
             ));
         }
+        self.renew_entry(id);
         let stored_entry = self
             .persistent
             .get(&id.id)
@@ -6561,6 +6575,7 @@ impl PathAuthority {
             parent_identity: Some(parent_identity),
             target_is_dir: false,
             practice_key: None,
+            creation: None,
         };
         let mut candidate = self.persistent.clone();
         candidate.insert(
@@ -6683,10 +6698,11 @@ impl PathAuthority {
     }
 
     fn persistent_entry_for(
-        &self,
+        &mut self,
         handle: &FileWorkspaceHandle,
         operation: PathOperation,
     ) -> Result<Entry, Error> {
+        self.renew_entry(handle.path_ref());
         let entry = self
             .persistent
             .get(&handle.path_ref().id)
@@ -6786,6 +6802,8 @@ fn refresh_entry(entry: &mut Entry) {
             hook(&entry.stored.id.id);
         }
     });
+    creation::adopt_raw_inodes(&mut entry.stored);
+    creation::renew(&mut entry.stored);
     let path = match entry.stored.path.to_path() {
         Ok(path) => path,
         Err(_) => {
@@ -6866,6 +6884,9 @@ pub(crate) mod portable_tests;
 
 #[cfg(test)]
 pub(crate) mod test_source_files;
+
+#[cfg(all(test, target_os = "linux"))]
+mod fat_drive_tests;
 
 #[cfg(unix)]
 #[cfg(test)]

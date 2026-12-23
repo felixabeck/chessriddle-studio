@@ -536,6 +536,7 @@ impl PathAuthority {
             parent_identity: Some(parent_identity),
             target_is_dir: false,
             practice_key: None,
+            creation: None,
         };
         Ok(PreparedEntry {
             stored,

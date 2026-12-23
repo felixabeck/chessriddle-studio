@@ -460,6 +460,7 @@ impl EngineImageCleanupFixture {
             target_is_dir: false,
             purpose: Some(EntryPurpose::EngineImage),
             practice_key: None,
+            creation: None,
         };
         for _ in 0..MAX_AUTHORITY_IDS {
             let mut entry = template.clone();
@@ -4158,6 +4159,7 @@ fn practice_authorization_checks_membership_and_purpose_before_refresh() {
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
     authority.persistent.insert(
         "practice".into(),
@@ -4186,6 +4188,7 @@ fn practice_authorization_checks_membership_and_purpose_before_refresh() {
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
     authority.persistent.insert(
         "wrong".into(),
@@ -4230,6 +4233,7 @@ fn practice_commands_refuse_bad_ids_before_opening_the_practice_root() {
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
 
     authority.persistent.insert(
@@ -4319,6 +4323,7 @@ fn resolve_never_issued_id_reports_unknown_path_capability() {
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
     authority.persistent.insert(
         "revoked".into(),
@@ -5974,6 +5979,7 @@ fn folder_status_falls_back_when_active_entry_or_path_leaf_is_unavailable() {
                 parent_identity: None,
                 target_is_dir: true,
                 practice_key: None,
+                creation: None,
             },
             availability: PathAvailability::Available,
         },

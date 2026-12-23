@@ -28,28 +28,66 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 /// The kernel encodes a device number in 32 bits, so neither mark can meet a real one.
 const ASSIGNED_MARK: u64 = 1 << 63;
 const DISPLACED_MARK: u64 = 1 << 62;
+/// The two highest bits of a stand-in for an inode. SQLite and JSON readers get a positive number.
+const STAND_IN_MARK: u64 = 1 << 62;
+const STAND_IN_MASK: u64 = 3 << 62;
+/// The root folder of FAT and exFAT, the only one with a lasting inode.
+const FAT_ROOT_INODE: u64 = 1;
+const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 
 static STATE: Mutex<Option<VolumeNumbers>> = Mutex::new(None);
 
-/// Loads the stored numbers. Until then [`stable_device`] returns raw device numbers.
+/// Loads the stored numbers. Until then [`stable_identity`] returns raw numbers.
 ///
 /// Fails when the file exists and cannot be read: it may be intact, and numbers given out
 /// without it would contradict it in every store written during this run.
 pub(crate) fn initialize(app_data: &Path) -> Result<(), Error> {
-    let numbers = VolumeNumbers::load(app_data.join(FILE_NAME), Box::new(SystemMounts::new()))?;
+    let numbers = VolumeNumbers::load(
+        app_data.join(FILE_NAME),
+        Box::new(SystemMounts::new()),
+        system_start(),
+    )?;
     *lock() = Some(numbers);
     Ok(())
 }
 
-/// The number that stands for the volume `device` currently belongs to.
-pub(crate) fn stable_device(device: u64) -> u64 {
+/// The pair that stands for an object: the number of the volume `device` currently belongs to, and
+/// the inode or its stand-in.
+pub(crate) fn stable_identity(device: u64, inode: u64) -> (u64, u64) {
+    with_numbers(|numbers| (numbers.number(device), numbers.inode_number(device, inode)))
+        .unwrap_or((device, inode))
+}
+
+/// Whether Linux makes up the inodes of the filesystem on `device` while it is mounted.
+pub(crate) fn has_made_up_inodes(device: u64) -> bool {
+    with_numbers(|numbers| {
+        numbers.refresh();
+        numbers.mounted.made_up_inodes.contains(&device)
+    })
+    .unwrap_or(false)
+}
+
+/// Whether `inode` can be a stand-in. Other filesystems may use the same range, so only
+/// [`has_made_up_inodes`] proves it.
+pub(crate) fn is_stand_in(inode: u64) -> bool {
+    inode & STAND_IN_MASK == STAND_IN_MARK
+}
+
+/// `None` before [`initialize`].
+fn with_numbers<T>(mut read: impl FnMut(&mut VolumeNumbers) -> T) -> Option<T> {
     #[cfg(test)]
-    if let Some(number) = test_support::number(device) {
-        return number;
+    if let Some(value) = test_support::with_numbers(&mut read) {
+        return Some(value);
     }
-    lock()
-        .as_mut()
-        .map_or(device, |numbers| numbers.number(device))
+    lock().as_mut().map(read)
+}
+
+/// Names this start of the system. Linux counts made-up inodes from there.
+fn system_start() -> String {
+    fs::read_to_string(BOOT_ID).unwrap_or_else(|error| {
+        log::warn!("{BOOT_ID} cannot be read, files on FAT drives get new numbers at every start of Studio: {error}");
+        uuid::Uuid::new_v4().to_string()
+    })
 }
 
 fn lock() -> MutexGuard<'static, Option<VolumeNumbers>> {
@@ -67,6 +105,8 @@ pub(super) struct Mounted {
     /// mountinfo row. An unchanged row is still the same mount. Btrfs is left out: its identity
     /// comes from the kernel, not from a link that can move.
     block_mounts: HashSet<(u64, Vec<u8>)>,
+    /// Devices with a filesystem that stores no inodes.
+    made_up_inodes: HashSet<u64>,
 }
 
 pub(super) trait Mounts: Send {
@@ -91,10 +131,16 @@ pub(super) struct VolumeNumbers {
     /// stay mounted, because no store may hold a number the file does not explain.
     unstored: HashSet<String>,
     mounts_unreadable: bool,
+    /// Goes into every stand-in, so that an inode used again after a restart gets another one.
+    system_start: String,
 }
 
 impl VolumeNumbers {
-    pub(super) fn load(path: PathBuf, mounts: Box<dyn Mounts>) -> Result<Self, Error> {
+    pub(super) fn load(
+        path: PathBuf,
+        mounts: Box<dyn Mounts>,
+        system_start: String,
+    ) -> Result<Self, Error> {
         Ok(Self {
             assigned: read_numbers(&path)?,
             path,
@@ -102,6 +148,7 @@ impl VolumeNumbers {
             mounted: Mounted::default(),
             unstored: HashSet::new(),
             mounts_unreadable: false,
+            system_start,
         })
     }
 
@@ -112,6 +159,18 @@ impl VolumeNumbers {
             .cloned()
             .and_then(|identity| self.volume_number(identity, device))
             .unwrap_or_else(|| self.number_without_identity(device))
+    }
+
+    /// Uses the mounts [`Self::number`] read for the same object.
+    pub(super) fn inode_number(&self, device: u64, inode: u64) -> u64 {
+        if inode == FAT_ROOT_INODE || !self.mounted.made_up_inodes.contains(&device) {
+            return inode;
+        }
+        let digest = Sha256::new()
+            .chain_update(self.system_start.as_bytes())
+            .chain_update(inode.to_be_bytes())
+            .finalize();
+        leading_number(&digest) & !STAND_IN_MASK | STAND_IN_MARK
     }
 
     fn refresh(&mut self) {
@@ -192,9 +251,7 @@ impl VolumeNumbers {
     fn free_number(&self, identity: &str) -> u64 {
         let mut digest = Sha256::digest(identity.as_bytes());
         loop {
-            let mut head = [0_u8; 8];
-            head.copy_from_slice(&digest[..8]);
-            let number = u64::from_be_bytes(head) | ASSIGNED_MARK;
+            let number = leading_number(&digest) | ASSIGNED_MARK;
             if !self.is_assigned(number) {
                 return number;
             }
@@ -211,6 +268,12 @@ impl VolumeNumbers {
             device
         }
     }
+}
+
+fn leading_number(digest: &[u8]) -> u64 {
+    let mut head = [0_u8; 8];
+    head.copy_from_slice(&digest[..8]);
+    u64::from_be_bytes(head)
 }
 
 fn read_numbers(path: &Path) -> Result<BTreeMap<String, u64>, Error> {
@@ -436,6 +499,9 @@ fn read_mounted(rows: &[u8], paths: &SystemPaths) -> Mounted {
             }
         } else if libc::major(row.device) != 0 {
             mounted.block_mounts.insert((row.device, line.to_vec()));
+            if matches!(row.filesystem, b"vfat" | b"msdos" | b"exfat") {
+                mounted.made_up_inodes.insert(row.device);
+            }
             if let Some(uuid) = uuids.get(&row.device) {
                 mounted
                     .identities
@@ -551,10 +617,10 @@ pub(crate) mod test_support {
         static BLOCK_DEVICES: RefCell<HashMap<PathBuf, u64>> = RefCell::new(HashMap::new());
     }
 
-    pub(super) fn number(device: u64) -> Option<u64> {
+    pub(super) fn with_numbers<T>(read: impl FnOnce(&mut VolumeNumbers) -> T) -> Option<T> {
         // Some tests identify files while their thread already exits.
         NUMBERS
-            .try_with(|slot| Some(slot.borrow_mut().as_mut()?.number(device)))
+            .try_with(|slot| slot.borrow_mut().as_mut().map(read))
             .ok()
             .flatten()
     }
@@ -587,13 +653,43 @@ pub(crate) mod test_support {
     /// Gives this thread the numbers stored in `app_data`, as a new run would load them, with
     /// `device` mounted as the volume `identity`.
     pub(crate) fn start_with_volume(app_data: &Path, device: u64, identity: &str) -> ScopedNumbers {
+        start_with(app_data, one_mount(device, identity), "")
+    }
+
+    /// Like [`start_with_volume`], with a FAT filesystem on `device` and a named system start.
+    pub(crate) fn start_on_fat(
+        app_data: &Path,
+        device: u64,
+        identity: &str,
+        system_start: &str,
+    ) -> ScopedNumbers {
         let mounted = Mounted {
+            made_up_inodes: HashSet::from([device]),
+            ..one_mount(device, identity)
+        };
+        start_with(app_data, mounted, system_start)
+    }
+
+    /// Gives every file on the FAT drive another inode, as unplugging it does.
+    pub(crate) fn replug(mount: &str) {
+        with_numbers(|numbers| numbers.system_start = mount.to_owned()).expect("a started run");
+    }
+
+    fn one_mount(device: u64, identity: &str) -> Mounted {
+        Mounted {
             identities: HashMap::from([(device, identity.to_owned())]),
             block_mounts: HashSet::from([(device, Vec::new())]),
-        };
-        let numbers =
-            VolumeNumbers::load(app_data.join(FILE_NAME), Box::new(OneMount(Some(mounted))))
-                .expect("volume numbers");
+            made_up_inodes: HashSet::new(),
+        }
+    }
+
+    fn start_with(app_data: &Path, mounted: Mounted, system_start: &str) -> ScopedNumbers {
+        let numbers = VolumeNumbers::load(
+            app_data.join(FILE_NAME),
+            Box::new(OneMount(Some(mounted))),
+            system_start.to_owned(),
+        )
+        .expect("volume numbers");
         NUMBERS.with_borrow_mut(|slot| *slot = Some(numbers));
         ScopedNumbers
     }

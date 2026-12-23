@@ -430,6 +430,7 @@ fn registry_uncertain_candidate_state_adoption() {
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
     let mut candidate = authority.persistent.clone();
     candidate.insert(
@@ -484,6 +485,7 @@ fn windows_reparse_ancestor_stable_entry_rebinds_and_changed_entry_quarantines()
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
     let stable = StoredEntry {
         id: PathRef {
@@ -498,6 +500,7 @@ fn windows_reparse_ancestor_stable_entry_rebinds_and_changed_entry_quarantines()
         parent_identity: None,
         target_is_dir: false,
         practice_key: None,
+        creation: None,
     };
     fs::write(real.join("replacement.pgn"), b"new").unwrap();
     fs::remove_file(real.join("changed.pgn")).unwrap();

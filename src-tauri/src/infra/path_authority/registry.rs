@@ -155,6 +155,7 @@ impl PathAuthority {
                 parent_identity: None,
                 target_is_dir: true,
                 practice_key: None,
+                creation: None,
             };
             persistent.insert(
                 stored.id.id.clone(),
@@ -478,6 +479,9 @@ impl PathAuthority {
             !self.pending_unpersisted_removals.contains(&root.id)
                 && candidate.contains_key(&root.id)
         });
+        for entry in candidate.values_mut() {
+            creation::record(&mut entry.stored);
+        }
         let durability = self.save_entries_with_baseline(
             &candidate,
             &active_database_root,

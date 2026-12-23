@@ -346,6 +346,7 @@ impl PathAuthority {
                 target_is_dir: false,
                 purpose: Some(EntryPurpose::EngineImage),
                 practice_key: None,
+                creation: None,
             },
         );
         let mut write_started = false;

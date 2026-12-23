@@ -394,6 +394,7 @@ impl PathAuthority {
                 parent_identity: None,
                 target_is_dir: true,
                 practice_key: None,
+                creation: None,
             },
             reused: false,
         })
@@ -427,6 +428,7 @@ impl PathAuthority {
         folder: &DatabaseFolderHandle,
     ) -> Result<(PathBuf, (u64, u64)), Error> {
         let (_, root_path) = self.active_database_tree_root()?;
+        self.renew_entry(folder.path_ref());
         let entry = self
             .persistent
             .get(&folder.path_ref().id)
@@ -593,6 +595,7 @@ impl PathAuthority {
             .components()
             .map(|component| component.as_os_str().to_os_string())
             .collect();
+        self.renew_entries(|stored| stored == path);
         let prepared = self.prepare_database_folder_child(&root, &components, name, observed)?;
         let commit = self.publish_prepared_entry(prepared)?;
         require_durable(commit.durability)?;

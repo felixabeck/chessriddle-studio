@@ -165,7 +165,7 @@ impl DirectoryListingSnapshot {
 
 impl PathAuthority {
     pub(super) fn directory_listing_snapshot(
-        &self,
+        &mut self,
         root: &PathRef,
         purposes: &[EntryPurpose],
         recursive: bool,
@@ -178,6 +178,7 @@ impl PathAuthority {
             .stored
             .path
             .to_path()?;
+        self.renew_entries(|stored| stored.starts_with(&root_path));
         let excluded = excluded_prefix.map(|prefix| root_path.join(prefix));
         let mut entries = Vec::new();
         for entry in self.persistent.values() {
@@ -209,7 +210,7 @@ impl PathAuthority {
     }
 
     pub(crate) fn workspace_listing_snapshot(
-        &self,
+        &mut self,
         workspace: &FileWorkspaceHandle,
         trash_prefix: &OsStr,
     ) -> Result<DirectoryListingSnapshot, Error> {
@@ -222,7 +223,7 @@ impl PathAuthority {
     }
 
     pub(crate) fn trash_listing_snapshot(
-        &self,
+        &mut self,
         workspace: &FileWorkspaceHandle,
         trash_prefix: &OsStr,
     ) -> Result<DirectoryListingSnapshot, Error> {
