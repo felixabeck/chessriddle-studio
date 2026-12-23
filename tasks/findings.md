@@ -36013,7 +36013,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Large Libraries are read again in full on every listing, including each time the window gets focus
 
-* **ID:** f-20261222-08 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-08 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Source trace only, not reproduced in the running app.
 * **Where:** `src-tauri/src/file_workspace.rs` (`list_file_workspace_core`, the count loop), `src-tauri/src/pgn.rs:251` (128 entries, 4 MiB), `retain_if_within_budget`
@@ -36021,6 +36021,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** with 150 large PGN files, returning to the Studio window (at most every 5 s), creating, renaming or moving a file reads all PGN bytes again. The old list stays visible meanwhile, but the first load and the dialogs wait. Many small files stay cheap.
 * **Fix direction:** a separate count cache keyed by `CacheKey`, bounded by `MAX_DIRECTORY_LISTING_ENTRIES`, cleared by the same invalidation; the listing no longer writes to the range cache.
 * **Proof:** list 129 small PGNs twice and count scans in the second pass: 129 today, 0 after. The ranges of an open file survive a listing. First measure two consecutive listings of about 500 MB; the felt delay is not proven.
+* **Closed (2026-12-23):** 4dcd12de8. Game counts have their own cache in `PgnRepository`: one entry per file, valid for its revision, at most `MAX_DIRECTORY_LISTING_ENTRIES`, cleared by the same invalidation. A listing stores ranges only while there is free room and never evicts another file's. Measured in a debug build with 150 files of 510 MB together: the second listing took 11.9 s before and 20 ms after. Proof: listing one file more than the range cache holds scans nothing the second time, scans one file after one changed, and keeps an open file's ranges; the test fails without the count lookup and with eviction allowed. A file that cannot be scanned is still read on every listing.
+* **Rejected:** a listing that never stores ranges. Opening a file right after listing a small Library would then need a second scan.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"a880fbfa09ff69fe3be34eae2c81ecfda3ebd42df9447e91a81f36ed8be4c762","header_sha256":"606787a957e9132c73e2e1106170817f275f2d6a79b8dd89ebb6df362098bbdc","header_status":"handled","input_sha256":"c568542105a2bb16eb82a60894b8919c8ebddda1e4c3815a887eb65cb776b6fb","kind":"mutation-receipt","operation":"4c7be533ac116b0b5642df2d15e414d4ca103ff52fd23c9370e9e72e5cf6b8dc","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-08"],"target":"f-20261222-08","v":1} -->
 
 ---
 
