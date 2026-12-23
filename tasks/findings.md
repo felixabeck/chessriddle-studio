@@ -36025,6 +36025,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Rejected:** a listing that never stores ranges. Opening a file right after listing a small Library would then need a second scan.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"a880fbfa09ff69fe3be34eae2c81ecfda3ebd42df9447e91a81f36ed8be4c762","header_sha256":"606787a957e9132c73e2e1106170817f275f2d6a79b8dd89ebb6df362098bbdc","header_status":"handled","input_sha256":"c568542105a2bb16eb82a60894b8919c8ebddda1e4c3815a887eb65cb776b6fb","kind":"mutation-receipt","operation":"4c7be533ac116b0b5642df2d15e414d4ca103ff52fd23c9370e9e72e5cf6b8dc","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-08"],"target":"f-20261222-08","v":1} -->
 
+* **Commit after the rebase:** 00b8adfc5; the hash in the closing note is the one before it.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"72c348cbb9d268ba1cac8777b7b5197c115ae8822a7f937092328cc21de179a8","input_sha256":"e75df8cd2ac232346b13f852885c9d9176c489ccc7153e169d5448e0e826119c","kind":"mutation-receipt","operation":"01d1a61fa8825362c714936dd04dcf0786fa5cc3f2d16ed1151453cefbd6827c","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-08"],"target":"f-20261222-08","v":1} -->
+
 ---
 
 ## 2026-12-22 — filed through the inbox spool
