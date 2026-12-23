@@ -37264,7 +37264,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A linked account collection keeps pointing at the old Library folder after that folder is replaced and registered again
 
-* **ID:** f-20261222-75 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-75 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 8705dbdd-cffc-4beb-abfd-8db089b46d0b
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, while fixing f-20261222-02 and f-20261222-03. Source trace only, not reproduced in the running app.
@@ -37276,6 +37276,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Open question:** which proof is enough to move a record to another workspace handle, so that a copied Library folder opened beside the original does not take the original's collections?
 * **Proof:** a native test: linked record, replace the folder with a copy, register it again, list; expect the same collection id on the file. Control: the original folder still resolves and keeps its record.
 * **Related:** f-20261204-03 (the same loss for one renamed file), f-20261222-02, f-20261222-03.
+* **Entry revalidated:** build → lens, 2026-12-23, drain session 7509114d. The open question is answered by the code: a listing hands a file's storage key on only when it retires the old entry, and only to the file now at the same path (`listing_candidate`, `inherit_listing_practice_keys`, d-20261222-03). A copied folder opened beside the original therefore carries no key. The proof to move a record is: exactly one listed file carries the record's key, and the record's own folder handle no longer resolves. One area (`src-tauri/src/db/linked_collections*`), no contract change. Proof: the finding's native test and control, plus an older backup, a nested folder, an unfinished append and an unfinished migration.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"9ffcf11d10890631f1109b307686e989501a7b0c80ddd8a0c2b16453a1302997","header_sha256":"3d5d3dcdd3b893376200e98a6bdb6900a66b8ba43075ccd88ff9494e725de3e1","header_status":"open","input_sha256":"dff9384157d35e994efa71f133187abc744d94f30dd06135fd4cba07108ad2b9","kind":"mutation-receipt","operation":"2198ecaf15f46053d89cb95502e77ffaba29f36dbead564b144b917c182e8dab","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-75"],"target":"f-20261222-75","v":1} -->
 
 ### The message for a replaced folder says "Choose another" although choosing the same folder again now works
 
