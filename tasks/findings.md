@@ -36997,7 +36997,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### "Renumber games" leaves the return bookmark and other tabs pointing at different games
 
-* **ID:** f-20261222-60 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-60 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/gameSelectionActions.ts:90-207`; `src/components/databases/DatabaseMenu.tsx:79-93`; `src/state/store/database.ts:190-269`; `src/components/databases/useGamesReveal.ts:36-66`; `src/components/tabs/TabCommands.tsx:434`
@@ -37006,6 +37006,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** one function over `tabIdsOfDatabase(file)`: collect the selected row and `returnedGame` of every tab, move them, and clear each multi-selection.
 * **Proof:** `returnedGame: 57`, renumber 57 to 3: 3 wanted, 57 today; a second tab's row is moved and its selection cleared. Control: a tab of another database is untouched.
 * **Prior art:** extends d-20261206-13, whose stated purpose this breaks.
+* **Fixed (2026-12-23, drain session 5a71a83c), with f-20261222-59:** `trackedDatabaseGames` collects the selected row and `returnedGame` of every open tab of the database (`databaseTabGames`), and `applyGameRenumbering` moves them (`moveDatabaseTabGames`), clears each tab's multi-selection and drops a pending reveal of a game. A number without a new one is dropped, also when the storage write is refused. Extends d-20261206-13.
+* **Proof:** `databaseTabGames.test.ts` "a renumber moves the row and the returned game of every tab of the database and clears its selections" (57 to 3, two tabs, a control tab of another database); fails with the fix removed.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"b72de871bda965364aa54e8ab57a4c47ac6e3760480d79fa756171506aed18cc","header_sha256":"a62163cb57669d3ac1474574badc6ce0cbd46efd675422f198673b7329066ef7","header_status":"handled","input_sha256":"9ec4e69f03db3a8300b55a01971e5c2a96f724636ed0c6d2429f9c4c57b4c892","kind":"mutation-receipt","operation":"526b8e1199c748d3dce3ca8e79cfdfb7906c8de2e64c25585555c912ad323895","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-60"],"target":"f-20261222-60","v":1} -->
 
 ---
 
