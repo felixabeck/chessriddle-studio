@@ -243,7 +243,7 @@ test("library-sync: action button states, sync-off and sync-on dialog modes, and
     );
     await emitTauriEvent({
         event: "library-sync-changed",
-        payload: { revision: 3, writtenDatabases: [], writtenWorkspace: null },
+        payload: { revision: 3, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
     });
     await expect(syncButton).toContainText("1 file not synced");
     await waitForTransitionsSettled(page);
@@ -313,7 +313,7 @@ test("library-sync: action button states, sync-off and sync-on dialog modes, and
     );
     await emitTauriEvent({
         event: "library-sync-changed",
-        payload: { revision: 7, writtenDatabases: [], writtenWorkspace: null },
+        payload: { revision: 7, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
     });
     await expect(syncButton).toContainText("Sign in again");
     await waitForTransitionsSettled(page);
@@ -334,7 +334,7 @@ test("library-sync: action button states, sync-off and sync-on dialog modes, and
     );
     await emitTauriEvent({
         event: "library-sync-changed",
-        payload: { revision: 8, writtenDatabases: [], writtenWorkspace: null },
+        payload: { revision: 8, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
     });
     await expect(syncButton).toHaveCount(0);
 });

@@ -230,7 +230,9 @@ describe("useLibrarySync", () => {
     expect(mocks.librarySyncSnapshot).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      listener?.({ payload: { revision: 5, writtenDatabases: [], writtenWorkspace: null } });
+      listener?.({
+        payload: { revision: 5, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
+      });
     });
     expect(mocks.librarySyncSnapshot).toHaveBeenCalledTimes(2);
 
@@ -247,8 +249,12 @@ describe("useLibrarySync", () => {
 
     // Stale event with revision <= watermark does not trigger a refetch.
     await act(async () => {
-      listener?.({ payload: { revision: 5, writtenDatabases: [], writtenWorkspace: null } });
-      listener?.({ payload: { revision: 4, writtenDatabases: [], writtenWorkspace: null } });
+      listener?.({
+        payload: { revision: 5, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
+      });
+      listener?.({
+        payload: { revision: 4, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
+      });
     });
     expect(mocks.librarySyncSnapshot).toHaveBeenCalledTimes(2);
   });
@@ -464,7 +470,9 @@ describe("useLibrarySync", () => {
     expect(latest.error).toBeNull();
 
     await act(async () => {
-      listener?.({ payload: { revision: 2, writtenDatabases: [], writtenWorkspace: null } });
+      listener?.({
+        payload: { revision: 2, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
+      });
     });
     expect(latest.snapshot?.revision).toBe(1);
     expect(latest.snapshot?.state).toEqual({ status: "synced" });
@@ -523,7 +531,9 @@ describe("useLibrarySync", () => {
 
     let actionPromise!: Promise<void>;
     await act(async () => {
-      listener?.({ payload: { revision: 2, writtenDatabases: [], writtenWorkspace: null } });
+      listener?.({
+        payload: { revision: 2, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
+      });
       actionPromise = latest.syncNow();
     });
 

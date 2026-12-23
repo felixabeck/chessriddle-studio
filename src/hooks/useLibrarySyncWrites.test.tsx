@@ -28,6 +28,7 @@ vi.mock("@/utils/workspaceListing", () => ({
 }));
 
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
+import { fileWriteRevision } from "@/platform/fileWrites";
 import { createDatabaseTab } from "@/components/databases/openDatabaseTab";
 import { databaseTabStore } from "@/state/store/database";
 import { resetDatabaseTabs } from "@/tests/databaseTabs";
@@ -36,6 +37,9 @@ import { useLibrarySyncWrites } from "./useLibrarySyncWrites";
 
 const database: DatabaseHandle = { id: { id: "club-db" }, kind: "database" };
 const otherDatabase: DatabaseHandle = { id: { id: "other-db" }, kind: "database" };
+const file: FileWorkspaceHandle = { id: { id: "repertoire" }, kind: "fileWorkspace" };
+const secondFile: FileWorkspaceHandle = { id: { id: "second" }, kind: "fileWorkspace" };
+const otherFile: FileWorkspaceHandle = { id: { id: "other" }, kind: "fileWorkspace" };
 const workspace = { id: { id: "library" } } as unknown as FileWorkspaceHandle;
 
 let handler: ((event: { payload: LibrarySyncChanged }) => void) | undefined;
@@ -81,7 +85,12 @@ afterEach(async () => {
 test("a background download refreshes the written database and workspace", async () => {
   await act(async () =>
     handler?.({
-      payload: { revision: 2, writtenDatabases: [database], writtenWorkspace: workspace },
+      payload: {
+        revision: 2,
+        writtenDatabases: [database],
+        writtenWorkspace: workspace,
+        writtenFiles: [],
+      },
     }),
   );
   expect(mocks.recordDatabaseWrite).toHaveBeenCalledWith([database]);
@@ -92,7 +101,9 @@ test("a background download refreshes the written database and workspace", async
 
 test("a change without writes refreshes nothing", async () => {
   await act(async () =>
-    handler?.({ payload: { revision: 3, writtenDatabases: [], writtenWorkspace: null } }),
+    handler?.({
+      payload: { revision: 3, writtenDatabases: [], writtenWorkspace: null, writtenFiles: [] },
+    }),
   );
   expect(mocks.recordDatabaseWrite).not.toHaveBeenCalled();
   expect(mocks.readList).not.toHaveBeenCalled();
@@ -107,7 +118,14 @@ test("a download drops the selected game in the tabs of the written database onl
     return id;
   });
   await act(async () =>
-    handler?.({ payload: { revision: 5, writtenDatabases: [database], writtenWorkspace: null } }),
+    handler?.({
+      payload: {
+        revision: 5,
+        writtenDatabases: [database],
+        writtenWorkspace: null,
+        writtenFiles: [],
+      },
+    }),
   );
   await vi.waitFor(() =>
     expect(tabs.map((id) => databaseTabStore(id)!.getState().games.selectedGameId)).toEqual([
@@ -120,7 +138,50 @@ test("a download drops the selected game in the tabs of the written database onl
 test("a failed refresh reaches the listener's error notice", async () => {
   mocks.reconcileWorkspaceListing.mockRejectedValueOnce(new Error("listing failed"));
   await act(async () =>
-    handler?.({ payload: { revision: 4, writtenDatabases: [], writtenWorkspace: workspace } }),
+    handler?.({
+      payload: { revision: 4, writtenDatabases: [], writtenWorkspace: workspace, writtenFiles: [] },
+    }),
   );
+  expect(mocks.notifyListenerError).toHaveBeenCalledTimes(1);
+});
+
+test("the downloaded files' views read them again, after the listing was refreshed", async () => {
+  const before = [file, secondFile, otherFile].map(fileWriteRevision);
+  const listing = Promise.withResolvers<void>();
+  mocks.reconcileWorkspaceListing.mockReturnValueOnce(listing.promise);
+  await act(async () =>
+    handler?.({
+      payload: {
+        revision: 6,
+        writtenDatabases: [],
+        writtenWorkspace: workspace,
+        writtenFiles: [file, secondFile],
+      },
+    }),
+  );
+  expect(mocks.reconcileWorkspaceListing).toHaveBeenCalledTimes(1);
+  expect([file, secondFile, otherFile].map(fileWriteRevision)).toEqual(before);
+  await act(async () => listing.resolve());
+  expect([file, secondFile, otherFile].map(fileWriteRevision)).toEqual([
+    before[0] + 1,
+    before[1] + 1,
+    before[2],
+  ]);
+});
+
+test("a downloaded file's views read it again also when the listing failed", async () => {
+  const before = fileWriteRevision(file);
+  mocks.reconcileWorkspaceListing.mockRejectedValueOnce(new Error("listing failed"));
+  await act(async () =>
+    handler?.({
+      payload: {
+        revision: 7,
+        writtenDatabases: [],
+        writtenWorkspace: workspace,
+        writtenFiles: [file],
+      },
+    }),
+  );
+  expect(fileWriteRevision(file)).toBe(before + 1);
   expect(mocks.notifyListenerError).toHaveBeenCalledTimes(1);
 });

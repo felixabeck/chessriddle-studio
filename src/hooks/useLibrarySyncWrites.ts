@@ -4,6 +4,7 @@ import type { LibrarySyncChanged } from "@/bindings";
 import { notifyListenerError } from "@/components/files/notifyError";
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
+import { recordFileWrite } from "@/platform/fileWrites";
 import { tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
 import { reconcileWorkspaceListing } from "@/utils/workspaceListing";
@@ -43,7 +44,11 @@ export function useLibrarySyncWrites() {
             }
             if (payload.writtenWorkspace) {
                 refreshes.push(
-                    reconcileWorkspaceListing(payload.writtenWorkspace, { cache, mutate }),
+                    // The listing first: the new version can hold fewer games than the file's
+                    // views still count. They read again also when the listing failed.
+                    reconcileWorkspaceListing(payload.writtenWorkspace, { cache, mutate }).finally(
+                        () => payload.writtenFiles.forEach((file) => recordFileWrite(file)),
+                    ),
                 );
             }
             // A failed refresh reaches the listener's error notice.

@@ -5127,7 +5127,12 @@ writtenDatabases: DatabaseHandle[];
 /**
  * The folder whose files sync wrote since the previous event, if any.
  */
-writtenWorkspace: FileWorkspaceHandle | null }
+writtenWorkspace: FileWorkspaceHandle | null; 
+/**
+ * PGN files sync wrote since the previous event, so their open views read them again.
+ * `written_workspace` is set whenever this is not empty.
+ */
+writtenFiles: FileWorkspaceHandle[] }
 /**
  * Closed command error vocabulary for Library sync IPC commands.
  */

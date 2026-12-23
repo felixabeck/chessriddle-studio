@@ -704,6 +704,15 @@ struct ConflictInfo {
     last_attempt: Option<LibrarySyncAttemptFailure>,
 }
 
+/// Local writes since the last emitted change event. Apart from [`RemoteState`]: turning sync off
+/// or changing the folder or account does not undo them, so open views must still hear of them.
+#[derive(Default)]
+struct PendingWrites {
+    databases: Vec<DatabaseHandle>,
+    workspace: Option<FileWorkspaceHandle>,
+    files: Vec<FileWorkspaceHandle>,
+}
+
 /// Multi-device sync state that lives only in memory: losing it on a restart only shows a choice
 /// or a file to get again.
 #[derive(Default)]
@@ -722,9 +731,6 @@ struct RemoteState {
     failed_pulls: HashMap<String, (u32, LibrarySyncFileStatus)>,
     /// "Keep both" copies made in this session, by (id, server version).
     copies_made: HashSet<(String, u32)>,
-    /// Writes since the last emitted change event.
-    written_databases: Vec<DatabaseHandle>,
-    written_workspace: Option<FileWorkspaceHandle>,
     next_remote_check_at: Option<Instant>,
     /// This run may not ask for an immediate follow-up run: it already did, or it is one.
     follow_up_used: bool,
@@ -757,6 +763,7 @@ struct SyncActor {
     database_root: DatabaseRootProvider,
     /// In-memory multi-device state (cleared when sync stops, the folder or the account changes).
     remote: RemoteState,
+    pending_writes: PendingWrites,
     state_dir: Arc<AuthorizedDir>,
     state: SyncState,
     authority: SharedPathAuthority,
@@ -807,6 +814,7 @@ impl SyncActor {
             transfer: deps.transfer,
             database_root: deps.database_root,
             remote: RemoteState::default(),
+            pending_writes: PendingWrites::default(),
             state_dir: deps.state_dir,
             state: initial_state,
             authority: deps.authority,
@@ -1135,10 +1143,12 @@ impl SyncActor {
 
     /// The change event for `revision`, carrying (and clearing) the writes since the last one.
     fn change_event(&mut self, revision: u32) -> LibrarySyncChanged {
+        let writes = std::mem::take(&mut self.pending_writes);
         LibrarySyncChanged {
             revision,
-            written_databases: std::mem::take(&mut self.remote.written_databases),
-            written_workspace: self.remote.written_workspace.take(),
+            written_databases: writes.databases,
+            written_workspace: writes.workspace,
+            written_files: writes.files,
         }
     }
 
@@ -2605,6 +2615,8 @@ impl SyncActor {
         };
         match outcome {
             Ok(TransferOutcome::Done(local_sha)) => {
+                // Before the state is saved: the item is written also when that save fails.
+                self.record_write(&candidate.handle);
                 let base = SyncBase {
                     server_version: server_file.version,
                     server_sha256: server_file.content_sha256.clone(),
@@ -2624,7 +2636,6 @@ impl SyncActor {
                 self.state = next_state;
                 self.remote.conflicts.remove(&id);
                 self.remote.failed_pulls.remove(&id);
-                self.record_write(&candidate.handle);
                 Ok(PullStep::Done)
             }
             Ok(TransferOutcome::Stale) => Ok(PullStep::Moved),
@@ -2650,12 +2661,15 @@ impl SyncActor {
     fn record_write(&mut self, handle: &LibrarySyncHandle) {
         match handle {
             LibrarySyncHandle::Database(database) => {
-                if !self.remote.written_databases.contains(database) {
-                    self.remote.written_databases.push(database.clone());
+                if !self.pending_writes.databases.contains(database) {
+                    self.pending_writes.databases.push(database.clone());
                 }
             }
-            LibrarySyncHandle::File(_) => {
-                self.remote.written_workspace = self.state.workspace.clone();
+            LibrarySyncHandle::File(file) => {
+                self.pending_writes.workspace = self.state.workspace.clone();
+                if !self.pending_writes.files.contains(file) {
+                    self.pending_writes.files.push(file.clone());
+                }
             }
         }
     }
@@ -3444,6 +3458,8 @@ mod tests {
         list_oversized: AtomicBool,
         on_put_success: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         on_delete_success: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+        /// Runs once when the content route is next asked, before it answers.
+        on_content_request: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         block_next_put: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
     }
 
@@ -3477,6 +3493,7 @@ mod tests {
                 list_oversized: AtomicBool::new(false),
                 on_put_success: Mutex::new(None),
                 on_delete_success: Mutex::new(None),
+                on_content_request: Mutex::new(None),
                 block_next_put: Mutex::new(None),
             })
         }
@@ -3776,6 +3793,9 @@ mod tests {
         AxumPath(id): AxumPath<String>,
     ) -> Response {
         s.content_count.fetch_add(1, Ordering::SeqCst);
+        if let Some(hook) = s.on_content_request.lock().unwrap().take() {
+            hook();
+        }
         let version = s.files.lock().unwrap().get(&id).map(|f| f.version);
         let bytes = s.contents.lock().unwrap().get(&id).cloned();
         let (Some(version), Some(bytes)) = (version, bytes) else {
@@ -7880,6 +7900,7 @@ mod tests {
         assert_eq!(server.put_count.load(Ordering::SeqCst), puts_before);
 
         // A edits; B's folder stays the same and still follows within the remote check.
+        b.changes.lock().unwrap().clear();
         edit_while_syncing(&a.workspace_dir.join("Alpha.pgn"), BETA_PGN).await;
         wait_for_state(&b.owner, &b.workspace, |_| {
             file_reads_as(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN)
@@ -7890,6 +7911,8 @@ mod tests {
         })
         .await;
         assert_eq!(settled.files[0].status, LibrarySyncFileStatus::Synced);
+        // Open views of this file hear that it was written.
+        assert_eq!(wait_for_written_file(&b).await, settled.files[0].handle);
         // B only downloaded; every upload came from A.
         let puts = server.recorded_puts.lock().unwrap().clone();
         assert_eq!(puts.len(), 2, "recorded puts: {puts:?}");
@@ -7898,7 +7921,126 @@ mod tests {
             BETA_PGN
         );
 
+        // One download is named once, not again by a later change.
+        let events_before = b.changes.lock().unwrap().len();
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        let deadline = Instant::now() + HANG_GUARD;
+        while b.changes.lock().unwrap().len() == events_before {
+            assert!(Instant::now() < deadline, "no later change event");
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+        let changes = b.changes.lock().unwrap().clone();
+        let named = changes.iter().filter(|c| !c.written_files.is_empty());
+        assert_eq!(named.count(), 1, "changes: {changes:?}");
+
         a.owner.shutdown().await;
+        b.owner.shutdown().await;
+    }
+
+    /// The one file named by the first change event that names a written file.
+    async fn wait_for_written_file(harness: &TestHarness) -> LibrarySyncHandle {
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            let written = harness
+                .changes
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|change| !change.written_files.is_empty())
+                .cloned();
+            if let Some(LibrarySyncChanged {
+                written_files,
+                written_workspace,
+                ..
+            }) = written
+            {
+                assert_eq!(written_files.len(), 1, "written files: {written_files:?}");
+                // The renderer signals the files after refreshing this folder's listing.
+                assert_eq!(written_workspace.as_ref(), Some(&harness.workspace));
+                return LibrarySyncHandle::File(written_files[0].clone());
+            }
+            assert!(Instant::now() < deadline, "no change event named a file");
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_download_names_its_file_also_when_the_sync_state_cannot_be_saved() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        let handle = turn_on_synced(&b).await.files[0].handle.clone();
+        let id = only_server_id(&server);
+        b.changes.lock().unwrap().clear();
+
+        // Blocked once the download has started, so the save after it is the one that fails.
+        let state_dir = b.state_dir.path().to_path_buf();
+        let blocked_dir = state_dir.clone();
+        *server.on_content_request.lock().unwrap() = Some(Box::new(move || {
+            std::fs::set_permissions(&blocked_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        }));
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::LocalError
+        })
+        .await;
+        std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            BETA_PGN
+        );
+        assert_eq!(wait_for_written_file(&b).await, handle);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_download_is_still_named_when_sync_is_turned_off_before_the_next_event() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut config = multi_device_config();
+        // Long enough that the event for the download still waits when sync is turned off.
+        config.event_min_interval = Duration::from_secs(1);
+        let b = build_harness_with_config(
+            &origin,
+            SyncState::off(),
+            true,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            config,
+        )
+        .await;
+        let handle = turn_on_synced(&b).await.files[0].handle.clone();
+        let id = only_server_id(&server);
+
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && file_reads_as(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN)
+        })
+        .await;
+        b.owner
+            .turn_off(b.workspace.clone(), LibrarySyncTurnOffMode::Keep)
+            .await
+            .unwrap();
+
+        assert_eq!(wait_for_written_file(&b).await, handle);
         b.owner.shutdown().await;
     }
 

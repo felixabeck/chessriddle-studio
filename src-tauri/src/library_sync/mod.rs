@@ -289,4 +289,7 @@ pub(crate) struct LibrarySyncChanged {
     pub written_databases: Vec<DatabaseHandle>,
     /// The folder whose files sync wrote since the previous event, if any.
     pub written_workspace: Option<FileWorkspaceHandle>,
+    /// PGN files sync wrote since the previous event, so their open views read them again.
+    /// `written_workspace` is set whenever this is not empty.
+    pub written_files: Vec<FileWorkspaceHandle>,
 }
