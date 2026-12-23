@@ -36977,7 +36977,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### After deleting a game, the next Ctrl- or Shift-click selects the wrong games
 
-* **ID:** f-20261222-59 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-59 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/GameTable.tsx:678-699`; `src/components/databases/useGamesReveal.ts:134-142`, `:224-228`; `src/components/databases/useGameSelection.ts:19-53`, `:131-148`
@@ -36986,6 +36986,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** in the delete path: remove the ID from the selection and make the row above the whole selection, with its own marker for this reveal. Not for every programmatic selection: the reveal on returning to a tab would then collapse a five-game selection to one.
 * **Proof:** three games, click row 1, delete, Ctrl-click a third row: expect [row 0, clicked]. Control: a selection survives leaving and returning to the tab.
 * **Prior art:** d-20261206-10 and d-20261206-02 do not cover the interaction.
+* **Fixed (2026-12-23, drain session 5a71a83c):** a delete clears the list's multi-selection, so the game above, which the reveal selects, is the whole selection: a following Ctrl- or Shift-click starts from it. No marker on the reveal was needed, because an empty multi-selection already starts from the single selected row; the reveal on returning to a tab is unchanged. `forgetDeletedGame` (`src/components/databases/databaseTabGames.ts`) also takes the deleted game out of the selected row and the multi-selection of every other tab of the database, whichever list deleted it. Commit `fix(databases): keep selections and open lists on the right games after a delete, renumber, copy or download`.
+* **Proof:** `GameTable.test.tsx` "after a deletion a … click adds to the game that was above it" (Ctrl and Shift), `GameCard.test.tsx`, `databaseTabGames.test.ts`; each fails with its fix removed.
+* **Rejected:** a marker on the reveal intent, because it would add a second way to express what clearing already gives.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"1e3dff2b46d580f61a40ef7e611735a20a12b61e8887c58aa2f63a498f8f31b9","header_sha256":"f700179f4e419ddffafd9d2bff2d910b3f3fde03404b5978b62f044529fdf93b","header_status":"handled","input_sha256":"75dedf6d2fb398b65a32c47742ad3f9aacadbf6eef94ee81804921c39b9c685d","kind":"mutation-receipt","operation":"ea528ddfa43e5fa79b9b1a946b39eebde258542da7b24556789778efb00a3043","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-59"],"target":"f-20261222-59","v":1} -->
 
 ---
 
