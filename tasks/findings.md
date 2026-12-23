@@ -37080,7 +37080,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Removing a linked online account leaves its games in the opponent's preparation without a hint
 
-* **ID:** f-20261222-66 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-66 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/OpponentAccounts.tsx:202-250`, `:406`; `src/state/opponentLinks.ts:98-106`, `:188-222`; `src/components/databases/opponentLookup.ts:127-156`; `src/components/databases/useOnlineGames.ts:28-57`; `src/components/databases/openOpponentCard.ts:106`; `src/utils/opponentSource.ts:59-63`; `src/components/databases/onlineOpponent.ts:126`
@@ -37089,6 +37089,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** store the accounts of the download with the database in the link, resolve the player by those, and say that a change applies with "Update games" when they differ. The field must be optional: the schema is strict, and old links count as unchanged. No automatic download.
 * **Proof:** file for [alice, alice_x]: remove alice, the lookup stays found; remove alice_x, the notice appears. Controls: an unchanged list shows no notice; an old link resolves as today.
 * **Prior art:** extends d-20261122-22.
+* **Done (2026-12-23, "keep a preparation and its player through Update games"), co-located with f-20261222-41:** the link keeps the accounts of the download (`downloadedAccounts`, optional), every player lookup in the downloaded database uses them, and the card says that a change takes effect with "Update games" while they differ. No automatic download.
+* **Proof:** `src/state/opponentLinks.test.ts`, `src/utils/opponentSource.test.ts`, `src/components/databases/OpponentAccounts.test.tsx`, `src/components/databases/openOpponentCard.test.ts`, and `e2e/database-files.spec.ts` at 1440 px and 320 px.
+* **Rejected alternative:** an automatic download after an account change.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"9724298fb07b72b328e5a5996683649314d3863c8bc95501ad7f1cba8b0ef63e","header_sha256":"5d3f099e448112d2a870a45dbcd240867d0db09e46e57cbe3a4c1086ca3cd2f9","header_status":"handled","input_sha256":"00a057486dec7fe2ec7f34a7ff92f0f82161c615e6f5db876d57eb630b47778c","kind":"mutation-receipt","operation":"869d92a54c2e69d1b40cd458cab684ba2a438421153a0459910d5a73327f1e73","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-66"],"target":"f-20261222-66","v":1} -->
 
 ---
 
