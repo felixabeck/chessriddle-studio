@@ -37989,3 +37989,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** send the page to start from with the request, collect to the end and then from the front; when nothing was cut, sort by page so that "2 of 3" stays as it is. Keep the page on which the search was opened as the start until the player steps to a match or turns a page. Also answer how many pages could not be searched, apart from blank ones, and say so beside the result.
 * **Proof:** 150 matches on page 1, 150 on page 2, one on page 3, asked from page 3: the last one is in the answer. Renderer: page 300 in view, `lu` jumps to page 2, `lucena` has pages 5 and 310: page 310 is shown. One text page and nine picture pages: nine pages are named as not searched. Controls: `a_search_is_cut_at_its_bound_and_says_so`, `a_scanned_book_has_no_text_to_search`, a text book with blank pages shows no notice.
 * **Prior art:** d-20261218-26 chose the bound of 200, not which 200. The bound can stay.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### In "Fit width" the book shows too high a page number and moves on at every reopening; "Zoom out" shifts the view
+
+* **ID:** f-20261223-30 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, with the formulas recalculated in small scripts; fault (3) was seen in headless Chrome, not in the Linux app's WebKitGTK. Not reproduced in the running app.
+* **Where:** `src/components/panels/book/BookPageList.tsx:76-137`; `src/components/panels/book/BookPages.tsx:110-116`, `:262-285`; `src/components/panels/book/useVisibleBookPages.ts:50-56`; `src/state/bookPages.ts:187-199`; `src/components/panels/book/BookSinglePage.tsx:86-109`; `src/utils/bookLayout.ts:130-138`
+* **Defect:** three faults in the two page views. (1) The list reads the current page a third down the panel, but a jump puts a page at its top; with pages lower than a third of the panel the number is one or two too high. (2) A visible page more than three pages from the current one is requested and aborted at once, so its loading sign stays. (3) In "Fit page", "Zoom out" reads the scroll position after the browser has already cut it.
+* **Failure scenario:** (1) a double-page scan in "Fit width" in a tall panel: type 100, the field says 101; Previous does nothing, Next skips a page, and every return to the panel moves on by one page. The last page is never shown as current. (2) the same book zoomed out to 50 %: the page at the bottom never loads. (3) zoom in, look at the lower right corner, press "Zoom out": the view moves up and left, by several hundred pixels at large zoom. (1) and (2) need low pages, in practice double-page scans; "Fit page", the default, has only (3).
+* **Fix direction:** (1) a jump or the first placing names its page, and that page stays current until the player scrolls away; at the end of the list the last page is current. "The page that covers most of the view" would break the jump to a search match. (2) abort outside the visible range plus a margin, as `keepSharpBookPages` does. (3) keep the last scroll position in a ref, as the list does, and set it wherever the view scrolls itself.
+* **Proof:** unit test over `src/utils/bookLayout.ts`: for several page shapes, zooms and heights, the page after a jump to n is n, the last included. Panel test with page ratio 1.41: opening at page 3 stores no page 4, and the last visible page loads. Playwright: zoom 4, scroll to the end, "Zoom out", the corner is still in view. Controls: "a restored page is shown and kept, also one past the end of a shorter book"; the wheel zoom at the same place.
+* **Prior art:** d-20261218-25 keeps the page per tab and decides only the zoom around the pointer.
