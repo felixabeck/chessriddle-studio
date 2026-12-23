@@ -8,7 +8,7 @@ use lazy_static::lazy_static;
 use specta::Type;
 use strsim::{jaro_winkler, sorensen_dice};
 
-use crate::error::Error;
+use crate::{db::same_game::sort_name, error::Error};
 
 #[derive(Debug, Clone)]
 struct Opening {
@@ -125,7 +125,7 @@ pub async fn search_opening_name(query: String) -> Result<Vec<OutOpening>, Error
 /// How a catalogue name matched the query; earlier variants rank first.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 enum NameMatch {
-    /// The whole name equals the query, ignoring case.
+    /// The whole name equals the query once both are folded by `fold_without_apostrophes`.
     Exact,
     /// Every word of the query starts a word of the name (`Najdorf`,
     /// `gambit`, `English Attack`, `Sicilian Najdorf`). Shorter, more
@@ -138,39 +138,70 @@ enum NameMatch {
 /// Minimum `sorensen_dice.max(jaro_winkler)` for a fuzzy hit.
 const FUZZY_THRESHOLD: f64 = 0.8;
 
-fn match_opening_name(lower_query: &str, lower_name: &str) -> Option<NameMatch> {
-    if lower_query.is_empty() {
+/// Apostrophes, and the quotes and accents people type or paste in their place.
+fn is_apostrophe(character: char) -> bool {
+    matches!(character, '\'' | '’' | '‘' | 'ʼ' | '`' | '´')
+}
+
+/// The folded text of a query, or of a name as one searches for it: case, accents and
+/// punctuation folded, apostrophes dropped, so `King's` and `Kings` are the same word.
+fn fold_without_apostrophes(text: &str) -> String {
+    sort_name(&text.replace(is_apostrophe, ""))
+}
+
+/// A catalogue name prepared for matching; the original stays in `Opening` for display.
+struct SearchName {
+    folded: String,
+    /// The same name with each apostrophe as a word break, so `Kelly` finds `O'Kelly`.
+    split_at_apostrophes: String,
+}
+
+impl SearchName {
+    fn new(name: &str) -> Self {
+        Self {
+            folded: fold_without_apostrophes(name),
+            split_at_apostrophes: sort_name(&name.replace(is_apostrophe, " ")),
+        }
+    }
+
+    fn has_word_starting_with(&self, prefix: &str) -> bool {
+        [&self.folded, &self.split_at_apostrophes]
+            .into_iter()
+            .flat_map(|text| text.split(' '))
+            .any(|word| word.starts_with(prefix))
+    }
+}
+
+/// `folded_query` comes from `fold_without_apostrophes`.
+fn match_opening_name(folded_query: &str, name: &SearchName) -> Option<NameMatch> {
+    if folded_query.is_empty() {
         return None;
     }
-    if lower_name == lower_query {
+    if name.folded == folded_query {
         return Some(NameMatch::Exact);
     }
-    let starts_a_word = |word: &str| {
-        lower_name.match_indices(word).any(|(at, _)| {
-            lower_name[..at]
-                .chars()
-                .next_back()
-                .is_none_or(|before| !before.is_alphanumeric())
-        })
-    };
-    if lower_query.split_whitespace().all(starts_a_word) {
+    if folded_query
+        .split(' ')
+        .all(|word| name.has_word_starting_with(word))
+    {
         return Some(NameMatch::WordStart {
-            name_chars: lower_name.chars().count(),
+            name_chars: name.folded.chars().count(),
         });
     }
-    let score = sorensen_dice(lower_query, lower_name).max(jaro_winkler(lower_query, lower_name));
+    let score =
+        sorensen_dice(folded_query, &name.folded).max(jaro_winkler(folded_query, &name.folded));
     (score > FUZZY_THRESHOLD).then_some(NameMatch::Fuzzy {
         inverted_score: -score,
     })
 }
 
 fn search_opening_name_blocking(query: &str) -> Vec<OutOpening> {
-    let lower_query = query.trim().to_lowercase();
+    let folded_query = fold_without_apostrophes(query);
     let mut best_matches = OPENINGS
         .iter()
-        .filter_map(|opening| {
-            match_opening_name(&lower_query, &opening.name.to_lowercase())
-                .map(|rank| (opening, rank))
+        .zip(SEARCH_NAMES.iter())
+        .filter_map(|(opening, name)| {
+            match_opening_name(&folded_query, name).map(|rank| (opening, rank))
         })
         .collect::<Vec<_>>();
 
@@ -194,6 +225,11 @@ fn search_opening_name_blocking(query: &str) -> Vec<OutOpening> {
 
 lazy_static! {
     static ref OPENING_INDEX: HashMap<Setup, usize> = build_opening_index(&OPENINGS);
+    /// One entry per row of `OPENINGS`, in the same order.
+    static ref SEARCH_NAMES: Vec<SearchName> = OPENINGS
+        .iter()
+        .map(|opening| SearchName::new(&opening.name))
+        .collect();
     static ref OPENINGS: Vec<Opening> = {
         info!("Initializing openings table...");
 
@@ -569,6 +605,18 @@ mod tests {
             ),
             ("Sicilian Najdorf", "Sicilian Defense: Najdorf Variation"),
             ("ruy lopez marshall", "Ruy Lopez: Marshall Attack"),
+            // Accents and apostrophes may be left out, typed, or typed differently.
+            ("reti", "Réti Opening"),
+            ("réti", "Réti Opening"),
+            ("samisch", "Nimzo-Indian Defense: Sämisch Variation"),
+            (
+                "maroczy bind",
+                "Sicilian Defense: Accelerated Dragon, Maróczy Bind",
+            ),
+            ("goring gambit", "Scotch Game: Göring Gambit"),
+            ("okelly", "Sicilian Defense: O'Kelly Variation"),
+            ("o'kelly", "Sicilian Defense: O'Kelly Variation"),
+            ("kelly", "Sicilian Defense: O'Kelly Variation"),
         ] {
             let names = search_names(query).await;
             assert!(names.contains(&expected.to_string()), "{query}: {names:?}");
@@ -596,6 +644,42 @@ mod tests {
         assert!(search_names("Sicilain Defense")
             .await
             .contains(&"Sicilian Defense".to_string()));
+        // Also in a name typed without its accent.
+        assert!(search_names("grunfld")
+            .await
+            .contains(&"Grünfeld Defense".to_string()));
         assert!(search_names("   ").await.is_empty());
+        for punctuation in ["'", "’", "-", "' '"] {
+            assert!(search_names(punctuation).await.is_empty(), "{punctuation}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_name_typed_without_its_accent_finds_the_same_rows() {
+        for (plain, accented) in [("reti", "Réti"), ("grunfeld", "Grünfeld")] {
+            let names = search_names(plain).await;
+            assert_eq!(names.len(), 15, "{plain}: {names:?}");
+            assert_eq!(names, search_names(accented).await);
+        }
+    }
+
+    #[test]
+    fn every_kind_of_apostrophe_is_dropped_so_the_name_still_matches_exactly() {
+        let name = SearchName::new("Queen's Gambit");
+        for apostrophe in ["", "'", "’", "‘", "ʼ", "`", "´"] {
+            let query = fold_without_apostrophes(&format!("queen{apostrophe}s gambit"));
+            assert_eq!(
+                match_opening_name(&query, &name),
+                Some(NameMatch::Exact),
+                "{apostrophe}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_name_without_its_apostrophe_ranks_the_opening_itself_first() {
+        let names = search_names("kings indian").await;
+        assert!(names[0].starts_with("King's Indian"), "{names:?}");
+        assert_eq!(names, search_names("King's Indian").await);
     }
 }
