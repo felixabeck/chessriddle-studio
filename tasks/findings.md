@@ -36726,7 +36726,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The game report's novelty search reads the whole reference database once per move and goes on after it has the answer
 
-* **ID:** f-20261222-45 · **Status:** open · **Area:** db-search · **Root:** search-skips-signature-list · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-45 · **Status:** handled · **Area:** db-search · **Root:** search-skips-signature-list · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/chess.rs:1788-1822`, called at `:1686`; `src-tauri/src/db/search.rs:2636-2745` (`is_position_in_db_cancellable`); `src-tauri/src/db/encoding.rs:282-288`
@@ -36736,6 +36736,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** visit the listed entries through the shared visitor, and stop as soon as one non-copy or a second copy is found; the stop helps the early positions, whose lists are too long. The stop must be its own outcome, not a cancellation. Drop the repeated stream check.
 * **Proof:** count visited entries for a position present in many games: all today, an upper bound far below that afterwards. Controls: absent position; only the excluded copy (absent); two copies (present); cancellation still returns `Cancellation`.
 * **Prior art:** d-20261122-09 kept one scan per move because the cost was unmeasured; this keeps one lookup per move. d-20260904-02, d-20261123-03 and d-20261009-20 stay valid.
+* **Done 2026-12-23 (drain 8ec43658), aefa0792f, d-20261223-09:** the lookup visits the listed games and ends at the first non-copy or second copy (`PresenceStop::Found`, not a cancellation); the repeated stream check is gone. Tests: one visited game for a position in many games, listed games only for an absent one, one and two copies, cancellation, a pruned game's stream not read. On the 12.4M-game reference one lookup took 1.25 to 1.94 s before and 0.000 to 0.052 s after, one of 20 samples 0.62 s, same answers.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c4c97c4d6a54ff36c8e5a4dae4b0569bdba081576c2944c8abb5129cb740c6cd","header_sha256":"27832ee31fc5353b1c55f34fd50f64b5ecbdd64a5c29341923cccd27971de885","header_status":"handled","input_sha256":"b859be908aad599881c4a47aa906e5d70b2c3963ba612beec46a7588592cd173","kind":"mutation-receipt","operation":"ce6ae35742c89f7484b7d375a08423e60263a3bac4daef4f0596e25fdb894ad9","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-45"],"target":"f-20261222-45","v":1} -->
 
 ---
 
