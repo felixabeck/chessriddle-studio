@@ -36663,7 +36663,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The Preparation tab keeps listing a gap after the user has closed it in the repertoire
 
-* **ID:** f-20261222-42 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-42 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/state/atoms/preparation.ts:21-60`; `src/components/databases/useOpponentPreparation.ts:92-147`, `:226`; `src/utils/opponentPreparation.ts:765`; `src/state/repertoireIndex.ts:130`, `:410`, `:490`; `src/utils/quickPreparation.ts:141-154`; `src/components/common/GameNotation.tsx:646`
@@ -36672,6 +36672,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** keep the list of (workspace key, native revision) of the unfiltered index with the result and compare it on return; comparing by reference always differs, because the index builds new objects. Add the content revision of both databases to the identity and fill the same fields in `quickPreparation.ts`. Show the old result until the new one is ready. Decide knowingly whether the preparation id stays, since a new id drops the folded view of open repertoire tabs.
 * **Proof:** finish a run, unmount, return the file with a new revision and the gap answered, remount: the gap is gone. Control: `PlayerPreparation.test.tsx:1367` (no change, no new fetch) stays green, also with a partial file and a paused chapter.
 * **Prior art:** plan 2026-11-24-opponent-preparation reuses a result with the same identity and does not discuss edited inputs. f-20261112-39 and f-20261114-22 fixed the same class elsewhere.
+* **Resolution (2026-12-23):** fixed in 8b65602bc. A kept preparation carries the signature of the unfiltered repertoire index and the content revision of both databases. On return the tab compares them and searches again only after a change, behind the old result and under the same id. The quick start fills the same fields. The tests in `PlayerPreparation.test.tsx` ("back on the tab after an edit") fail with the check removed; the control with a partial file and a paused chapter fetches nothing.
+* **Decided:** the preparation id stays (d-20261223-04, with the rejected alternatives); bundle ceilings in d-20261223-03.
+* **Limits:** a repertoire file edited while the tab stays open is noticed on the next visit or with Refresh; database changes are noticed at once. Not reproduced in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"b6307a3221e6562ec79894ac95eafcc7b894fdb383165a6e7e82516a6732332d","header_sha256":"928209fb2b5124f51971ae8bcd2c371260137c5d3f65f851086a40ff5ec53247","header_status":"handled","input_sha256":"b3aceb4909cc7e658e5aa72201039525eaf5dd64680e9f5074377a4803c9a627","kind":"mutation-receipt","operation":"280e86dc8dbf380af3127dbd97e502fb223af4de45f98d0ec42de34c5b0961ed","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-42"],"target":"f-20261222-42","v":1} -->
 
 ---
 
