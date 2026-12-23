@@ -37359,7 +37359,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### On Linux, stored files and folders on a FAT or exFAT drive are refused after every reconnect
 
-* **ID:** f-20261222-80 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-80 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
 * **Filed from:** 015c770c-e5e0-4fa9-9a77-7bb8fedab25b
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, while working on f-20261222-05
@@ -37370,6 +37370,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Related:** f-20261222-05 and d-20261222-17 solve the device number for these drives (by-uuid serial), not the inode number.
 * **Open question:** which evidence can stand for the inode on a filesystem without lasting inode numbers, without accepting a replaced file? Path plus volume alone accepts any file put at that path; creation time and size may narrow it. This is a security decision and needs an entry in `tasks/decisions.md`.
 * **Proof:** a folder, a PGN and an engine on vfat and exFAT resolve after a remount; a replaced file is still refused.
+* **Done:** 056c91205. A file on vfat or exFAT is recognised by path, drive, kind and creation time, a folder by path, drive and kind (`d-20261223-07`). `path_authority/creation.rs` moves a recognised entry to its current number before the existing checks run. The inode half of an identity on these drives is a stand-in made from the system start and the inode (`volume_numbers/linux.rs`), so a stored number never equals that of another file after a restart. Before, a practice deck could have gone to the wrong file that way.
+* **Proof:** real vfat and exFAT images remounted through udisks, kernel 7.0: library, PGN, engine folder, engine, database folder and database resolve after the remount, a replaced PGN and engine are refused before and after the next one. The run was a temporary test. Committed tests: `fat_drive_tests.rs`, `volume_numbers/linux/tests.rs`.
+* **Found by the real drives:** on exFAT, Linux sets a folder's creation time anew when a file in it is renamed. With a creation time for folders, one save would have lost the library.
+* **Rejected:** see the decision (size and modification time, path alone for files, a table of numbers, the directory position).
+* **Limits:** files stored by an earlier version have to be chosen once more if the drive was reconnected before this version first ran (a listing does it by itself, folders are taken over). With a hardware clock in local time, files on vfat are refused once after each summer time change. Install records of engines on such a drive match nothing after a reconnect, as before: engines run, old versions are not removed automatically.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"0d34add22eac75c3caddefdf397e8046b5d03714003e49357abad0893606bd34","header_sha256":"3120464c9d5342baddec85ef1c0d46c368e021d859a4e8ffd72d7e70ad617d61","header_status":"handled","input_sha256":"030356e477c00b90a83835b3df434a46d7dc87e593cf581b289475e9702708b2","kind":"mutation-receipt","operation":"dae1b0424d21b95139f534de2270a188ecd2f180e21a52bcccd806fb4c55efaa","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-80"],"target":"f-20261222-80","v":1} -->
 
 ---
 
