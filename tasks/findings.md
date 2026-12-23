@@ -37137,7 +37137,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Every previewed game stays in memory until the app closes
 
-* **ID:** f-20261222-65 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-65 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/GamePreview.tsx:69-82`
@@ -37145,6 +37145,12 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Failure scenario:** only heavy browsing: a rough Node probe measured about 41 KB per game, so 200 previews are about 8 MB and 5,000 about 200 MB.
 * **Fix direction:** a bounded cache of the last 20 or so parsed games for the preview. Keep the shared request with its cancellation, and the warm switch between recent games that the tests pin (d-20261014-01).
 * **Proof:** preview 50 games: at most the bound is kept, 50 today. Control: A-B-A does not parse again.
+* **Done (2026-12-23, drain session 44e75fa6-2664-42af-bc97-c36514002350, 047d7f6e3):** the preview no longer uses SWR for parsed games. `src/components/databases/useParsedGame.ts` keeps the last 20 in the existing `LruCache`, keyed by PGN and initial FEN as before (d-20261014-01), and still shares one cancellable request through `useNativeRequestOwner`. An open preview holds its own game, so the cache may drop it.
+* **Behaviour change:** SWR retried a failed parse in the background and notified each time. A failure is now reported once and the game is parsed again when it is next opened.
+* **Proof:** `GamePreview.test.tsx`, "GamePreview parsed game cache": 50 games opened, the 20 most recent switch back without parsing, the next older one is parsed again, and nothing lands in the SWR cache. A-B-A does not parse again. Raising the capacity, ignoring the FEN, or skipping the cache on mount each turns a named test red.
+* **Rejected alternative:** dropping old entries from SWR's own cache. A request that ends late writes its entry back, a dropped game reopened within two seconds stayed empty (measured), and SWR keeps the whole PGN as key text.
+* **Not checked:** memory in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"c59a26547174d2ca5b08c874aeca9121186adaa8993cb196741b7996f8334ef6","header_sha256":"bd69cda12dd45e9446bb30597048b8a6567320e5e88769acf5ee5170e2baaa2f","header_status":"handled","input_sha256":"254d558ecdd5fabc76deff0b4188fdcb50ad588784fb522d9d92cd6d992dff6c","kind":"mutation-receipt","operation":"a36b3274751f86d8013e253ce2e535a3a25143c997e726f75beedbd75699d2d6","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-65"],"target":"f-20261222-65","v":1} -->
 
 ---
 
