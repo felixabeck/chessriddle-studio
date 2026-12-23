@@ -37695,3 +37695,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** do not exempt Infinite: a hung engine would then never end. After the silent interval send `isready` in every mode, go on after `readyok` or any other line, and fail only when neither comes in time. Stockfish answers `isready` during a search in under 1 ms. The search read must swallow this `readyok` and count an outstanding one, so that it cannot release the barrier of the next search and let old lines in.
 * **Proof:** paused clock: `start_search(Infinite)`, one line, silence, the fake engine answers `isready`; after 11 minutes no failure and a normal stop. Controls: the same engine without an answer fails; end of output still fails; a late `readyok` does not release the next search.
 * **Decision to supersede:** the `search` half of d-20260927-15, which kept the limit "because an infinite `go` legitimately streams `info` forever". The measurement contradicts that; its `stop`, `readyok` and `uciok` half stays.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Dragging the Hash slider to its maximum gives Stockfish 19 the smallest hash table
+
+* **ID:** f-20261223-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The effect on the engine was measured with the real Stockfish 18 and 19 binaries (memory and hash use); the slider was read from source, not run in the app.
+* **Where:** `src/components/panels/analysis/HashSlider.tsx:20-33`; `src/components/panels/analysis/EngineSettingsForm.tsx:118-129`; `src/components/engines/engineOptions.ts:8-14`; `src-tauri/src/engine/types.rs:195-205`
+* **Defect:** the right end of the slider is half the memory, and its value is computed as a power of two with a fractional exponent. On about 94 % of memory sizes the stored Hash is a fraction such as 46967.99999999999. Stockfish 19, the version Studio installs, ignores a fractional Hash without a message and keeps the size it had, 16 MB on a fresh start. Second fault: the arrow keys round the exponent after the limit, so ArrowRight at the top can exceed half the memory (65,536 MB instead of 46,968 MB).
+* **Failure scenario:** open the engine settings on an analysis card and drag Hash fully to the right. The card shows 45.87 GB, the engine uses 16 MB after a restart. Happens every time the maximum is chosen; steps in the middle are exact and work.
+* **Fix direction:** report `Math.min(Math.floor(2 ** v), Math.floor(memorySize))` and use the same function for the label. Saved values stay broken, so also cut whole-number options the app itself edits (`requiredEngineSettings`) in `normalizeEngineOptions`; a text option may contain a decimal.
+* **Proof:** component test with 15,867 MB: End gives 7933, ArrowRight at the top does not exceed 7933. Unit test: Hash `46967.99999999999` becomes `46967`. Controls: a middle step is an exact power of two; a text option with a decimal is unchanged.
