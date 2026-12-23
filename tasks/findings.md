@@ -37645,3 +37645,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected:** a stored folded copy with a migration (see d-20261223-18).
 * **Follow-up:** the Coach's search in attached files has the same gap and is filed on its own.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"39ea4fefccd5002ede92117d8428e608d09edf968447438fe5fa5cde251b172d","header_sha256":"c4b0dd65fd80c0a170b42a6fb63f970370d947a0e5c624660d9a6e7590c6be83","header_status":"handled","input_sha256":"0e78e5d7d3b4f328d28be185c86ce98c6382e07e9b28091b52222d110139e07b","kind":"mutation-receipt","operation":"e974f131a4a63de660f4342793f99ed97c6e94fc90d1bfd1a4d62cd0425d76bf","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-07"],"target":"f-20261223-07","v":1} -->
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### One ChessDB tablebase score on the board blocks session storage and saving of the whole tab
+
+* **ID:** f-20261223-09 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/chessdb/api.ts:192-211`; `src/components/panels/analysis/engineLines.ts:138-151`; `src/components/boards/EvalListener.tsx:165-178`; `src/state/store/tree.ts:1742-1748`, `:2610-2622`; `src/state/store/tabStorage.ts:235-241`, `:350`, `:1432-1438`, `:1465-1470`; `src/utils/tabs.ts:1361-1371`, `:1563-1574`
+* **Defect:** ChessDB scores between 15,000 and 25,000 become the type `dtz`. The listener writes the top line's score to the move as `engineScore`. The storage schema accepts only `cp` and `mate`, so one such move refuses the whole tree, at every flush, also after ChessDB is switched off.
+* **Failure scenario:** enable ChessDB as the only engine or above the others, start a new analysis and reach a won ending with few pieces. "Could not save this game: it no longer fits tab storage." (English in every language) appears after each change. Save answers "No game was added." After a reload or crash the tab comes back at its last good version, or empty if it never had one; everything entered since is gone. A normal quit asks first, but "Save and quit" fails for the same reason. Rare to occasional: ChessDB is opt-in, and only positions won or lost by tablebase are affected. Local engines, Lichess Cloud, PGN import and the tablebase panel cannot produce this type.
+* **Fix direction:** give `engineScore` its own schema that accepts every renderer `ScoreValue` type, checked against that type at compile time, plus `.optional().catch(undefined)`, so a view-only value can never refuse a game. `scoreSchema` for `node.score` stays strict. Do not strip the field in `partialize`: that copies the tree on every change and drops the reload behaviour `tabStorage.test.ts:748` pins.
+* **Proof:** `setEngineScore({ value: { type: "dtz", value: 12 }, wdl: null })`, then flush: no failed tab, and the score is read back. Saving a new analysis with such a node succeeds. Controls: the same with `cp`; an infinite `node.score` is still refused. `tabStorage.test.ts:1028-1036` must then expect an infinite `engineScore` to be dropped.
+* **Prior art:** f-20261115-24 introduced `engineScore` without this type. f-20261115-02 is the same refusal from another cause. f-20261111-95 and f-20261112-73 fixed only the display.
