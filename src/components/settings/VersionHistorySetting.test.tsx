@@ -192,6 +192,7 @@ it("deletes one removed file's versions after confirming", async () => {
   await click(button("Versions of removed files (1)"));
   await click(button("Delete"));
   expect(mocks.deleteRemovedVersions).not.toHaveBeenCalled();
+  expect(container.textContent?.match(/cannot be undone/g)).toHaveLength(1);
   const confirm = [...container.querySelectorAll('[role="dialog"] button')].filter(
     (candidate) => candidate.textContent?.trim() === "Delete",
   );
@@ -205,6 +206,7 @@ it("deletes every version only after confirming", async () => {
   await render();
   await click(button("Delete all versions"));
   expect(mocks.deleteAllVersions).not.toHaveBeenCalled();
+  expect(container.textContent?.match(/cannot be undone/g)).toHaveLength(1);
   const confirm = [...container.querySelectorAll('[role="dialog"] button')].find(
     (candidate) => candidate.textContent?.trim() === "Delete all versions",
   ) as HTMLButtonElement;

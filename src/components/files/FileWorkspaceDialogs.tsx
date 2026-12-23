@@ -81,6 +81,7 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
           })}
           opened
           onClose={() => files.setDeleteTarget(null)}
+          irreversible={false}
           onConfirm={() => files.confirmTrash(deleteTarget)}
         />
       )}
@@ -94,6 +95,7 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
           confirmLabel={t("Files.Restore", { defaultValue: "Restore" })}
           opened
           onClose={() => files.setRestoreTarget(null)}
+          irreversible={false}
           onConfirm={() => files.confirmRestore(restoreTarget)}
         />
       )}

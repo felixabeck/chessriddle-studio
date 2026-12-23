@@ -1563,6 +1563,17 @@ describe("native trash view", () => {
     },
   );
 
+  test.each([
+    ["Restore", false],
+    ["Delete permanently", true],
+    ["Empty trash", true],
+  ] as const)("%s says it cannot be undone: %s", async (action, warns) => {
+    await showTrash();
+    click(action);
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent?.includes("Common.CannotUndo")).toBe(warns);
+  });
+
   test.each(["durability", "partial-removal", "permission"] as const)(
     "Empty trash preserves %s error and refresh policy",
     async (category) => {
@@ -1618,6 +1629,14 @@ describe("native trash view", () => {
 });
 
 describe("trash confirmations", () => {
+  test("moving to trash does not say it cannot be undone", () => {
+    click("Select sample file");
+    click("Common.Delete");
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Move sample.pgn to trash?");
+    expect(dialog.textContent).not.toContain("Common.CannotUndo");
+  });
+
   test("trashing another entry keeps the selection", async () => {
     click("Select sample file");
     act(() => controller.listProps.onRequestDelete(destination as Entry));

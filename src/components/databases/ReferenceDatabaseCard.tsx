@@ -223,6 +223,10 @@ export default function ReferenceDatabaseCard({
           return {
             title: t("Databases.Reference.ConfirmTitle", { title: entry.title }),
             message: lines.filter(Boolean).join(" "),
+            irreversible:
+              removeSources ||
+              installed !== null ||
+              result.steps.some((step) => step.action === "replace"),
           };
         },
         run: async () => {

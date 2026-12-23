@@ -192,6 +192,8 @@ async function render(databases: ManagedDatabaseInfo[]) {
   );
 }
 
+const removeSourcesBox = () =>
+  host.querySelector<HTMLInputElement>('input[aria-label="Databases.Reference.RemoveSources"]')!;
 const optionalBox = () =>
   host.querySelector<HTMLInputElement>('input[aria-label^="Databases.Reference.Optional"]')!;
 
@@ -256,12 +258,39 @@ test("the confirmation names downloads, replacements, the rebuild and the space"
     installed("Base", { catalog_release: "2026-10" }),
     installed("Reference", { catalog_sources: { Base: "2026-10", Broadcasts: "2026-11" } }),
   ]);
-  const { title, message } = await mocks.card!.install.prepare();
+  const { title, message, irreversible } = await mocks.card!.install.prepare();
   expect(title).toContain("Databases.Reference.ConfirmTitle");
   expect(message).toContain('Databases.Reference.ConfirmDownloads {"titles":"Broadcasts"}');
   expect(message).toContain('Databases.Reference.ConfirmReplace {"titles":"Base"}');
   expect(message).toContain("Databases.Reference.ConfirmRebuild");
   expect(message).toContain("Databases.Reference.ConfirmSpace");
+  expect(irreversible).toBe(true);
+});
+
+test("the confirmation is irreversible only when a database is replaced or deleted", async () => {
+  const irreversible = async () => (await mocks.card!.install.prepare()).irreversible;
+
+  await render([]);
+  expect(await irreversible()).toBe(false);
+
+  // Current sources are reused as they are.
+  await render([
+    installed("Base", { catalog_release: "2026-12" }),
+    installed("Broadcasts", { catalog_release: "2026-11" }),
+  ]);
+  expect(await irreversible()).toBe(false);
+
+  await render([installed("Base", { catalog_release: "2026-10" })]);
+  expect(await irreversible()).toBe(true);
+
+  await render([
+    installed("Reference", { catalog_sources: { Base: "2026-12", Broadcasts: "2026-11" } }),
+  ]);
+  expect(await irreversible()).toBe(true);
+
+  await render([]);
+  await act(async () => removeSourcesBox().click());
+  expect(await irreversible()).toBe(true);
 });
 
 const preparing = {

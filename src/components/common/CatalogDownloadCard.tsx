@@ -41,7 +41,8 @@ export interface CatalogUpdate {
  * or throws to stop it; `run` performs it.
  */
 export interface CatalogInstall {
-  prepare: () => Promise<{ title: string; message: string }>;
+  /** `irreversible`: whether the install deletes or replaces a database. */
+  prepare: () => Promise<{ title: string; message: string; irreversible: boolean }>;
   run: () => Promise<void>;
   /** Shown under Installed when the installed copy differs; its Update reruns the install. */
   updateNote?: string;
@@ -126,6 +127,7 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
     title: string;
     message: string;
     confirmLabel: string;
+    irreversible: boolean;
     onConfirm: () => Promise<(() => Promise<unknown>) | undefined>;
   } | null>(null);
   const hasJob = useDownloadJob(progressId);
@@ -161,11 +163,12 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
     void runUnlessCancelled(
       t("Common.Error"),
       async () => {
-        const { title, message } = await current.prepare();
+        const { title, message, irreversible } = await current.prepare();
         setConfirming({
           title,
           message,
           confirmLabel: t("Common.Install"),
+          irreversible,
           onConfirm: async () => undefined,
         });
       },
@@ -182,6 +185,7 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
             title: update.confirmTitle,
             message: update.confirmMessage,
             confirmLabel: t("Common.Update"),
+            irreversible: true,
             onConfirm: update.beginReplacement,
           }),
       };
@@ -249,6 +253,7 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
               title={confirming.title}
               description={confirming.message}
               confirmLabel={confirming.confirmLabel}
+              irreversible={confirming.irreversible}
               opened
               onClose={() => setConfirming(null)}
               onConfirm={async () => {

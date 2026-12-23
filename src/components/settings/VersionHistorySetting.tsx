@@ -220,7 +220,7 @@ export function VersionHistorySetting() {
         onClose={() => setDeleteTarget(null)}
         title={t("VersionHistory.DeleteRemoved.Title", { defaultValue: "Delete these versions?" })}
         description={t("VersionHistory.DeleteRemoved.Desc", {
-          defaultValue: "All versions of {{name}} are deleted. This cannot be undone.",
+          defaultValue: "All versions of {{name}} are deleted.",
           name: deleteTarget?.displayName ?? "",
         })}
         confirmLabel={t("Common.Delete")}
@@ -237,7 +237,7 @@ export function VersionHistorySetting() {
         title={t("VersionHistory.DeleteAll.Title", { defaultValue: "Delete all versions?" })}
         description={t("VersionHistory.DeleteAll.Desc", {
           defaultValue:
-            "Studio deletes every saved version of your files and databases. The files themselves stay. This cannot be undone.",
+            "Studio deletes every saved version of your files and databases. The files themselves stay.",
         })}
         confirmLabel={t("VersionHistory.DeleteAll", { defaultValue: "Delete all versions" })}
         onConfirm={async () => {

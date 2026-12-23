@@ -52,7 +52,10 @@ function ConfirmModal({
   onClose: () => void;
   onConfirm: () => Promise<void> | void;
   confirmLabel?: string;
-  /** Whether to say the action cannot be undone; false for one a saved version can undo. */
+  /**
+   * Whether to say the action cannot be undone; false for one that can be undone, for example from
+   * the trash or a saved version.
+   */
   irreversible?: boolean;
 }) {
   const { t } = useTranslation();

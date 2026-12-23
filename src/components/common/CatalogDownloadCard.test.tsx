@@ -59,8 +59,13 @@ vi.mock("@mantine/core", () => ({
   Text: ({ children }: any) => <span>{children}</span>,
 }));
 vi.mock("./ConfirmModal", () => ({
-  default: (props: { title: string; description: string; onConfirm: () => void }) => (
-    <div data-confirm>
+  default: (props: {
+    title: string;
+    description: string;
+    irreversible?: boolean;
+    onConfirm: () => void;
+  }) => (
+    <div data-confirm data-irreversible={props.irreversible}>
       <span>{props.title}</span>
       <span>{props.description}</span>
       <button type="button" data-confirm-button onClick={() => props.onConfirm()}>
@@ -230,7 +235,11 @@ function installProps(overrides: Record<string, unknown> = {}) {
     leaf: undefined,
     onInstalled: undefined,
     install: {
-      prepare: vi.fn(async () => ({ title: "Build Reference", message: "Downloads Base first." })),
+      prepare: vi.fn(async () => ({
+        title: "Build Reference",
+        message: "Downloads Base first.",
+        irreversible: false,
+      })),
       run: vi.fn(async () => {}),
       inProgressLabel: "Building",
       ...overrides,
@@ -259,6 +268,32 @@ test("an install confirms what it does, then runs instead of downloading", async
   expect(props.install.run).toHaveBeenCalledTimes(1);
   expect(mocks.downloadFile).not.toHaveBeenCalled();
   expect(host.querySelector("[data-confirm]")).toBeNull();
+});
+
+test.each([true, false])(
+  "passes on whether the install is irreversible: %s",
+  async (irreversible) => {
+    const prepare = async () => ({ title: "Build", message: "Text", irreversible });
+    await render(installProps({ prepare }));
+    await act(async () => mocks.progressButtonProps!.onClick(progressId));
+    expect(host.querySelector("[data-confirm]")?.getAttribute("data-irreversible")).toBe(
+      String(irreversible),
+    );
+  },
+);
+
+test("replacing an installed older release is confirmed as irreversible", async () => {
+  await render({
+    initInstalled: true,
+    update: {
+      note: "An older release is installed.",
+      confirmTitle: "Update",
+      confirmMessage: "Deletes the installed copy.",
+      beginReplacement: vi.fn(async () => vi.fn(async () => {})),
+    },
+  });
+  await click("[data-update]");
+  expect(host.querySelector("[data-confirm]")?.getAttribute("data-irreversible")).toBe("true");
 });
 
 test("an install whose checks fail reports why and runs nothing", async () => {
