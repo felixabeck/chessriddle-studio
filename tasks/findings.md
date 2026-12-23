@@ -36602,7 +36602,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Updating the starred reference database removes the star and its explorer filters
 
-* **ID:** f-20261222-39 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-39 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/forgetDeletedDatabase.ts:20-51`; `src/components/databases/referenceDatabase.ts:184-198`; `src/components/databases/ReferenceDatabaseCard.tsx:102-134`, `:225-254`; `src/components/databases/AddDatabase.tsx:262-287`; `src/components/databases/useDatabaseLibrary.ts:120-161`; `src/state/atoms/database.ts:234-287`
@@ -36611,6 +36611,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** treat both update routes as a replacement: take a snapshot of the choices that name the old handle before the delete and apply it to the new handle after success, with the rules of `replaceExplorerDatabaseAtom`. Calling that atom after the install does not work, the delete has already removed everything. Work through the store, because the dialog can close during the install. A star set on another database meanwhile wins; after a failure the choices stay cleared.
 * **Proof:** real store, star and filters on the old handle, update with a mocked native side: both end on the new handle; null and empty today. Controls: a plain delete still leaves null.
 * **Prior art:** d-20261202-84 and d-20261205-03 chose delete plus install and do not mention the selection. Nothing to supersede.
+* **Closed 2026-12-23:** fixed in 4fb392ca4. `deleteForReplacement` (`src/components/databases/databaseReplacement.ts`) reads the star, explorer filters, comparison choice and list sort before the deletion; the returned function gives them to the new copy through the store, so a closed dialog does not matter. Covers the catalog card's Update, the reference database's rebuild, and an outdated source that the rebuild replaces (same defect, not named in the entry). A choice made meanwhile wins, a failed update leaves them cleared. The filtered player, player tabs and last-opened games do not follow, because their ids are local to the old file.
+* **Rejected:** calling `replaceExplorerDatabaseAtom` after the install (the deletion has already removed everything; it would also carry last-opened game ids that name other games in the new release).
+* **Proof:** with the source reverted, the new tests in `AddDatabase.test.tsx`, `ReferenceDatabaseCard.test.tsx` and `referenceDatabase.test.ts` fail; restored, they pass. Not run in the real app.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"6bdd474dc4666d848df82cabf79bf736ddab87e37c6cfb2486fef7202ddc69f3","header_sha256":"2cced6e07e3d6a8925594661bc22e2584374a2f8053c4bdc8d583d627dddbc0f","header_status":"handled","input_sha256":"626721d8d67ec9df1c687cddfeecfc63a1ab37b2aa96cd367262dad1dfa4a942","kind":"mutation-receipt","operation":"08a4011435578f7243d1a2a06e8786c5ca2838069383cd991d351093150d1c25","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-39"],"target":"f-20261222-39","v":1} -->
 
 ---
 
