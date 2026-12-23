@@ -37196,7 +37196,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Rebuilding the index of a large linked PGN uses the slots reserved for short work and can hide the open board
 
-* **ID:** f-20261222-68 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-68 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/blocking.rs:28-37` (rule); `src-tauri/src/db/linked_collections.rs:2772-2779`, `:3478`, `:3628`, `:4359`, `:4865`; `src-tauri/src/db/linked_collections/batch.rs:599`, `:695`; `src-tauri/src/pgn.rs:3392`, `:2148`; `src-tauri/src/file_workspace.rs:2160`; `src/state/fileFreshness.ts:519-605`
@@ -37206,6 +37206,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** compare the generation before the write lock. Run a needed rebuild on `DATABASE_SCAN_BLOCKING_GATEWAY` as its own step before the read, never nested. The Library listing should not trigger rebuilds whose result it discards.
 * **Proof:** hold a rebuild with `rebuild_hook`, start three reads, `file_revision_core` still answers. Extend `whole_database_jobs_are_dispatched_on_the_database_scan_gateway`, which has no linked job.
 * **Prior art:** f-20261222-08 concerns the same listing with another cause.
+* **Entry revalidated:** build to lens, 2026-12-23. The open question is answered by existing code: `give_back_permit` in `src-tauri/src/infra/blocking.rs` already lets gateway work that waits long go on without its permit, so a rebuild inside a synchronous read needs no second gateway and no nesting. Change bounded to the collection index and the Library listing. Proof: a held rebuild with four waiting reads, `file_revision_core` still answers.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"b3516d7b58ee4c9eb47ca6c7c31fe786c7ad95b9221d979fb3ff33134bf7b154","header_sha256":"4c9d48c0c61c22af050275ab4a630ed8ce65f1cffefaeb85b3a3c464e612b7b4","header_status":"open","input_sha256":"88e2d7aa5b0dafc67579e23ef216f0c3154777dfd0705a345c6bb07496e7226a","kind":"mutation-receipt","operation":"9c96b89fc5fdfee4a041e6274f464164e3bb7369eae8a3fade7d1d95b8fcea6a","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-68"],"target":"f-20261222-68","v":1} -->
 
 ---
 
