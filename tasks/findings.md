@@ -37383,7 +37383,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Using a stored path on a hanging network mount blocks every other stored path until the mount answers
 
-* **ID:** f-20261222-81 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-81 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
 * **Filed from:** a2e5b32c-c02e-4c20-b296-34f14af4b574
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, while fixing f-20261222-06, which left this part open until the delay was measured.
@@ -37394,6 +37394,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Measured:** rclone mount stopped with SIGSTOP for 8 s, debug test binary: `resolve` of the remote file returned after 7.0 s, which was the rest of the stop. The effect on a second operation follows from the source and was not measured in the running app.
 * **Open question:** how does the proof leave the lock without accepting an entry that was removed, or an engine folder that moved, while the proof ran? A recheck of the stored entry after taking the lock again is the obvious shape; `startup_checks.rs` does this for startup results.
 * **Proof:** with `REFRESH_ENTRY_HOOK` blocking one entry in one thread, another thread resolves a local entry within a bound. Fails today. Controls: an entry removed or rebound during the proof is refused.
+* **Handled (2026-12-23):** 41b525e10, d-20261223-08. The open question is answered without a second acceptance path: a section names the paths it touches, each path is asked on its own thread before the lock is taken (at most 10 s), and the unchanged proof under the lock refuses entries that were removed, rebound or moved.
+* **Wider than filed:** the blocking gateway has 4 permits, so four waiting calls blocked local files even with a free lock; waiting workers now give their permit back. Every resolution also looked at the folder of each catalog install, whatever its volume; it no longer does across volumes. The collection and Library locks are not held while a path is asked.
+* **Measured:** on an rclone mount stopped with SIGSTOP, `stat` succeeded from the cache after 2 ms and `statfs` hung, so the question uses both. A question costs about 23 µs.
+* **Proof:** `answering::tests::a_path_that_hangs_leaves_the_others_usable` with `REFRESH_ENTRY_HOOK`, and the controls for removed, rebound and moved entries; each fails when the question is asked under the lock.
+* **Known limits:** a mount that dies between its answer and the proof still holds the lock until it answers. On Windows the question is `symlink_metadata` only and was not measured on a hanging share. Not measured in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"c8e2bb716700af40ac622f61e744cd00513f70d8251aa57a7124522bf9304ff9","header_sha256":"a0d52500c1f354995ebb88b38ccc5e7d7fc0ddbc8e54b11976451bb43644227c","header_status":"handled","input_sha256":"4a5f62821ea9e1475e7022d38b5e59aaaca7ffe393a1debfc2fb0767cb593d67","kind":"mutation-receipt","operation":"6d8022613626caf038109b8fee5114d028a603ba5428cbd0180772c996dbf099","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-81"],"target":"f-20261222-81","v":1} -->
 
 ### The backend coverage check fails because `infra/volume_numbers.rs` has no measurable code on Linux
 
