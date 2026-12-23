@@ -36745,7 +36745,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A repertoire's first statistics load does work for every requested position in every game
 
-* **ID:** f-20261222-46 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-46 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/db/search.rs:1613-1665`, `:1735-1773`, `:1373-1445`; `src/state/referenceStatistics.ts:236`; `src/utils/repertoire.ts:194`
@@ -36754,6 +36754,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** profile first; the profile decides whether to go on. Then keep a small per-game set of matched queries and end the replay from the distinct pawn-home masks of the request. The end condition must stay as strong as today. Partial queries keep the list.
 * **Proof:** a counter of per-query checks for N queries and G games that reach none grows with N today, not afterwards. Controls: identical results for a repeated position and for duplicate FENs, no more replayed moves than today.
 * **Prior art:** d-20261208-07 did not examine the per-query cost.
+* **Closed 2026-12-23 (drain 8ec43658), d-20261223-09: the profile disproved the premise.** The proposed fix was written (counts per pawn-home mask instead of the per-game query list) and measured on the 12.4M-game reference: 3000 positions with 507 masks took 23.59 s before and 23.80 s after, so it was reverted. Recording results is not the cost either: 25.79 s with the shared map, 23.96 s with per-worker maps, 22.71 s without recording. The time is the replay of the games. No code changed for this finding.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4c22aec5426a16e80930d0b64d5067e557c67991900808cd25cd04fadafd870f","header_sha256":"a1d0dffaaf62909d0b62c3bc84cdf2b6c8333589eb950820c21c9367d1e656be","header_status":"handled","input_sha256":"27ca1e02273f61755bf60af7b300b223906fb06ac3954cd956bbd60f7c2d2af9","kind":"mutation-receipt","operation":"d20823180a7a72ede6df683aa7ad29cfca308de878836e59ea78c619f4a29fb1","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-46"],"target":"f-20261222-46","v":1} -->
 
 ---
 
