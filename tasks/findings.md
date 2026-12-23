@@ -37032,7 +37032,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### An open database tab keeps its old game list after a Library sync download or "Copy to database"
 
-* **ID:** f-20261222-62 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-62 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review "database and PGN" at 829f4852c; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/hooks/useLibrarySyncWrites.ts:25-42`; `src/components/databases/GameTable.tsx:210-225`; `src/components/databases/gameSelectionActions.ts:51-66`; the correct refresh `src/components/databases/databaseMutation.ts:89-113`, `:255-289`, `src/hooks/useCoachGameChanges.ts:44`; `src/components/databases/useDatabaseListQuery.ts:129`; `src-tauri/src/library_sync/worker.rs:2600`
@@ -37041,6 +37041,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** one shared "this database was written" refresh (database list, then the lists of that database), taken out of `addGamesToDatabase` and called from all three places. After a sync download also clear the selected row and multi-selection in every tab of that database. "Renumber games" (`src/components/databases/gameSelectionActions.ts`) needs the same walk over the tabs; build that helper once. A write revision in the list key is no drop-in: a key change scrolls to the top.
 * **Proof:** a mounted `["games", database, query]` key with a real SWR cache is read again after each of the two writes; not today. A selection in a tab of that database is gone after a sync download. Controls: the key and selection of another database stay; "a change without writes refreshes nothing" stays green.
 * **Prior art:** f-20261222-21 concerns file cards. f-20261114-22 gave cards and the explorer the write revision, not the lists.
+* **Fixed (2026-12-23, drain session 5a71a83c), with f-20261222-59:** `refreshWrittenDatabases` (`src/components/databases/databaseMutation.ts`) is the one refresh after a database was written: the database list, then the lists of that database. Add games, Copy to database, the copy of a single game from a PGN file (same gap, found in review), Renumber games and Library sync use it. A Library sync download and "Restore version" (same gap) replace the whole file, which also numbers players and tournaments anew, so `refreshReplacedDatabases` first clears every id in the database's open tabs: selected rows, player and tournament filters, multi-selection, return game. Sort and text filters stay.
+* **Proof:** real SWR keys in `copyGamesToDatabase.test.ts`, `useLibrarySyncWrites.test.tsx` and `VersionHistoryModal.test.tsx` are read again after the write, with controls for another database and for a change without writes; each fails with its fix removed.
+* **Kept as they are:** last-opened marks, recent games and open boards after a download, as d-20261206-13 accepts for a restored version.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"6b78776c58f885351faea8bbd730d6778570a16d494f67c4c6c550cb98dc4776","header_sha256":"fb468b7e57118bc76b6d2b2ce648cb8fd07166f68f9b1d93e25e729555c2fbae","header_status":"handled","input_sha256":"af9ab10151a584aa314cbb00adffccadf1cc7a5eefd2ad9bd4263e3ae2bfb32e","kind":"mutation-receipt","operation":"ebde8282ea43fc296d908db164c31830e3c537620e82f5b58dde7b3ae31ae250","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-62"],"target":"f-20261222-62","v":1} -->
 
 ---
 
