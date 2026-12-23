@@ -37877,3 +37877,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Recommend:** A. The strongest case against it: one more button on a page with many options, for something that happens a few times a year and only to users with their own engines.
   * **Product impact:** decides whether users with their own engine keep its settings after an update of its program or start over.
   * **Session:** 236a23df-fd04-4bf4-8893-aaf9f09b25d7
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### A PGN or EPD opening book ignores the move limit and replaces the position the player set up
+
+* **ID:** f-20261223-23 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/game.rs:2600-2650`, `:2825`, `:2931-2940`, `:403-414`, `:3605`; `src/components/boards/BoardGame.tsx:528`, `:545-549`, `:1263-1278`; `src/components/boards/usePlayFromHere.ts:23-38`; `src/components/assistant/topics/play-against-engine.md:14-15`
+* **Defect:** "Maximum plies from the book" is passed for every format but applied only to `.bin` and `.ctg`. From a PGN book the whole main line of a random game becomes the start. A PGN or EPD book also replaces a position the player set up, although the help topic promises that this position is played.
+* **Failure scenario:** Play, enable an opening book, choose a PGN of complete games, leave the limit at 40, Start: the game begins at the end of a random game; if that is mate or a draw, it is over at once. Second case: the book is still enabled from an earlier game, the player sets up a position or uses "Play from here" and presses Start: the board jumps to a random opening. Certain on every such start, for players who use PGN or EPD books.
+* **Fix direction:** give `OpeningBookPgnVisitor` the limit and a separate "line complete" state that ignores further moves; do not reuse `skip`, which drops the game. Use a PGN or EPD entry only when the request has no `initial_fen` and no `initial_moves`; otherwise play the given position without the book. The form should say so in words that fit all formats, because it does not know the format.
+* **Proof:** one game of 60 plies with limit 16 gives 16 initial moves (60 today); an illegal move at ply 20 does not matter then. A config with its own FEN and moves comes back unchanged with a PGN and an EPD book. Controls: `pgn_opening_book_is_applied_through_outer_dispatch_from_a_file`, `pgn_opening_book_skips_variations_and_keeps_mainline_moves`; the standard start still draws an entry; a `.bin` book with an own position is unchanged.
+* **Prior art:** f-20261112-89 named the replaced position a separate question and nobody took it up. f-20261112-79 covers variations only.
