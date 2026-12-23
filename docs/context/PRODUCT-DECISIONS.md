@@ -2181,3 +2181,22 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** the icons; in a narrow window a
   submenu opens below its entry instead of beside it.
 - **Date:** 2026-12-23.
+
+## 2026-12-23 — "Change engine program" also takes a file of the user's own
+
+- **Question:** Should an own engine keep its settings when its program is replaced or a newer
+  version is used, instead of being added again? (f-20261223-22)
+- **Choice (Felix, 2026-12-23, accepting the recommendation):** Yes, in the dialog that exists.
+  "Upgrade from catalog" on a local engine's settings page becomes "Change engine program" and
+  offers the catalog builds and "Choose a file from this computer". The engine keeps everything the
+  new program supports. Its name changes only if the user never edited it. The message about a
+  replaced or moved program file links to the dialog (f-20261223-21). Studio always asks for the
+  file and never accepts a changed program by itself.
+- **Felix's words (verbatim, 2026-12-23):** "Do everything as you recommend." Before that Felix asked:
+  "Investigate this again carefully and give me a recommendation."
+- **Reason (from the recommendation accepted):** Adding the engine again means redoing options,
+  tablebase folders, colour and picture and choosing it again in Play, reports and the Coach. The
+  dialog exists, so the page gets no extra button.
+- **Ruled out:** A new button of its own; only a clear message; recognizing the engine when it is
+  added again.
+- **Date:** 2026-12-23.
