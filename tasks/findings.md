@@ -37456,7 +37456,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Scheduled Mutation run 51291275720: annotate-comment red with nine survivors in the comment editor's step code
 
-* **ID:** f-20261223-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-02 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 040ad03b-aaae-4c30-acf2-d48447872f8a
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, `pnpm ci:remote:check` before the f-20261222-81 push. Same kind as f-20261213-01.
@@ -37467,3 +37467,5 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** `frontend-mutation (annotate-comment)` 98.94 under the threshold of 100: nine survivors at :85, :86 (four), :104, :115, :225 and :247. The daily sweep is red and `ci:remote:check` refuses every push.
 * **Defect:** no test observes that a step between two positions without a comment draws the toolbar only once, that a step drops the message of a refused draft, or that a refused step does not keep the caret in the next document.
 * **Proof:** each surviving mutation applied by hand makes a test fail; the next scheduled run's job is green.
+* **Handled (2026-12-23, drain session 040ad03b-aaae-4c30-acf2-d48447872f8a):** fixed in ba9e4a807. Four new tests in `AnnotationEditor.test.tsx` kill eight survivors, each applied by hand turns a named test red. The ninth (`revision - 1`) was equivalent, the counter is now a fresh object. Proof: `FRONTEND_MUTATION_PACKAGE=annotate-comment pnpm mutation:frontend --full` exits 0 locally; the next scheduled run's job is green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"363f115314f4aaebf915ca2f192cc35cf554e69593d6ff6f96b24c2e5f6dec85","header_sha256":"685cd98c153a3954e09ff1f53b83d4ec5ef306698c86cfa5257102a8471cf6c7","header_status":"handled","input_sha256":"19c5010c4c1af731b1fafabf2209a5e4438f67c92f69107f6c7ef6bf7fc319d9","kind":"mutation-receipt","operation":"16677aeda2646eefe2e3ad30f7d82a1b0398d6edf49bbefcdeb0f219a7e671f4","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-02"],"target":"f-20261223-02","v":1} -->
