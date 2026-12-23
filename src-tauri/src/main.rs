@@ -5871,8 +5871,8 @@ mod blocking_offload_scans {
             "list_file_workspace must delegate collect_tree_entries offloading to list_file_workspace_core: {list_command}"
         );
         assert!(
-            !list_command.contains("count_pgn_games_core"),
-            "list_file_workspace must delegate count_pgn_games_core to list_file_workspace_core: {list_command}"
+            !list_command.contains("count_listed_pgn_games"),
+            "list_file_workspace must delegate count_listed_pgn_games to list_file_workspace_core: {list_command}"
         );
     }
 
@@ -6578,6 +6578,7 @@ mod blocking_offload_scans {
                 "count_installed_workspace_pgn",
             ),
             ("pgn.rs", pgn, "scan_current_blocking"),
+            ("pgn.rs", pgn, "scan_retaining_blocking"),
             ("pgn.rs", pgn, "count_pgn_games_core_blocking"),
             ("pgn.rs", pgn, "cached_scan"),
             ("pgn.rs", pgn, "snapshot_key"),
@@ -6602,7 +6603,10 @@ mod blocking_offload_scans {
             ("pgn.rs", pgn_scan_hooks, "set_scan_line_hook"),
             ("pgn.rs", pgn_scan_hooks, "current_scan_line_hook"),
             ("pgn.rs", pgn, "observe_count_hook"),
-            ("pgn.rs", pgn, "count_after_scan"),
+            ("pgn.rs", pgn, "checked_count"),
+            ("pgn.rs", pgn, "count_before_scan"),
+            ("pgn.rs", pgn, "cached_count"),
+            ("pgn.rs", pgn, "retain_count"),
             ("db/search.rs", search, "load_search_index"),
             ("db", db, "generate_search_index"),
             ("db", db, "generate_search_index_locked"),
@@ -6634,7 +6638,7 @@ mod blocking_offload_scans {
         for (signature, token) in [
             (
                 "pub(crate) async fn list_file_workspace_core(",
-                "count_pgn_games_core",
+                "count_listed_pgn_games",
             ),
             ("async fn remove_trash(", "retire_executables"),
         ] {

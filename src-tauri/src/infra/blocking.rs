@@ -45,8 +45,8 @@ pub static DATABASE_SCAN_BLOCKING_GATEWAY: Lazy<BlockingGateway> =
 /// again. Acquiring several permits in sequence from an async body is fine; acquiring one inside
 /// another is the deadlock.
 ///
-/// `list_file_workspace_core` awaits `count_pgn_games_core`, which awaits `scan_current`
-/// (`pgn.rs`), which takes a permit — that is a legal sequential acquisition and must not
+/// `list_file_workspace_core` awaits `count_listed_pgn_games` (`pgn.rs`),
+/// which takes a permit — that is a legal sequential acquisition and must not
 /// become a nested one.
 ///
 /// `BlockingGateway::new(n)` gateways always use one explicit semaphore of n permits.

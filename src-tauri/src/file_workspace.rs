@@ -2229,7 +2229,7 @@ pub(crate) async fn list_file_workspace_core(
                         },
                     )??
                 };
-                pgn::count_pgn_games_core(resolved, cancellation, repository).await
+                pgn::count_listed_pgn_games(resolved, cancellation, repository).await
             }
             .await;
             match count {
@@ -12677,12 +12677,15 @@ mod tests {
         set_workspace_created_child_pre_register_hook(None);
         set_test_atomic_file_injector(None);
         let identity = captured.lock().expect("identity").take().expect("hook ran");
+        let identity = crate::infra::path_authority::PgnSnapshotIdentity::from_pair(identity);
         assert!(!state
             .pgn_repository
-            .has_cached_identity(
-                crate::infra::path_authority::PgnSnapshotIdentity::from_pair(identity)
-            )
-            .expect("cache lookup"));
+            .has_cached_count(&identity)
+            .expect("count lookup"));
+        assert!(!state
+            .pgn_repository
+            .has_cached_ranges(&identity)
+            .expect("range lookup"));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -13653,6 +13656,92 @@ mod tests {
 
         let result = listing_task.await.expect("join");
         assert!(matches!(result, Err(Error::Cancellation)));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn repeated_listing_of_many_files_scans_nothing_and_keeps_open_file_ranges() {
+        // One file more than the range cache holds.
+        const LISTED_FILES: usize = pgn::MAX_CACHE_ENTRIES + 1;
+        let (directory, state, workspace) = workspace_state();
+        let root = workspace_root(&state.pgn_path_authority, &workspace).expect("root");
+        let repository = state.pgn_repository.clone();
+        let token = CancellationToken::new();
+        let open_path = directory.path().join("open.pgn");
+        fs::write(&open_path, b"[Event \"Open\"]\n\n1. e4 *").expect("open file");
+        let open_snapshot = || {
+            let file = fs::File::open(&open_path).expect("open snapshot");
+            let identity = crate::infra::path_authority::opened_file_identity(&file).expect("id");
+            crate::infra::path_authority::ResolvedPath::pgn_snapshot_from_identified_file(
+                file, identity,
+            )
+            .expect("snapshot")
+        };
+        let open_identity = open_snapshot().identity;
+        pgn::scan_current_blocking(open_snapshot(), &repository, &token).expect("open scan");
+        for index in 0..LISTED_FILES {
+            fs::write(
+                root.join(format!("{index:03}.pgn")),
+                b"[Event \"A\"]\n\n1. e4 *\n[Event \"B\"]\n\n1. d4 *",
+            )
+            .expect("listed file");
+        }
+        let scans = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&scans);
+        repository
+            .set_scan_attempt_action(Some(Arc::new(move || {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            })))
+            .expect("count scans");
+
+        let list = |first_file_games: i32| {
+            let (workspace, repository) = (&workspace, &repository);
+            let (state, token, scans) = (&state, &token, &scans);
+            async move {
+                scans.store(0, std::sync::atomic::Ordering::SeqCst);
+                let listing = list_file_workspace_core(
+                    workspace,
+                    &state.pgn_path_authority,
+                    repository,
+                    token,
+                )
+                .await
+                .expect("listing");
+                assert_eq!(listing.entries.len(), LISTED_FILES);
+                for entry in &listing.entries {
+                    let games = if entry.name == "000" {
+                        first_file_games
+                    } else {
+                        2
+                    };
+                    assert_eq!(entry.game_count, Some(games), "{}", entry.name);
+                }
+                scans.load(std::sync::atomic::Ordering::SeqCst)
+            }
+        };
+        let has_ranges = |identity: &crate::infra::path_authority::PgnSnapshotIdentity| {
+            repository.has_cached_ranges(identity).expect("ranges")
+        };
+        let listed_identity = |leaf: &str| {
+            crate::infra::path_authority::PgnSnapshotIdentity::from_pair(
+                enumerated_workspace_entry(&root, leaf).identity,
+            )
+        };
+
+        assert_eq!(list(2).await, LISTED_FILES);
+        assert!(has_ranges(&open_identity));
+        assert!(
+            has_ranges(&listed_identity("000.pgn")),
+            "a listing fills free room, so opening the file needs no second scan"
+        );
+        let last_leaf = format!("{:03}.pgn", LISTED_FILES - 1);
+        assert!(!has_ranges(&listed_identity(&last_leaf)));
+
+        assert_eq!(list(2).await, 0);
+
+        fs::write(root.join("000.pgn"), b"[Event \"A\"]\n\n1. e4 e5 *").expect("change one file");
+        assert_eq!(list(1).await, 1);
+        assert!(has_ranges(&open_identity));
     }
 
     #[cfg(unix)]

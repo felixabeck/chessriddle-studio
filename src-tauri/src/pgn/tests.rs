@@ -342,6 +342,7 @@ async fn move_command_refuses_unclosed_or_swallowed_boundaries_without_publicati
             .retain_if_within_budget(
                 snapshot_key(&snapshot),
                 ranges_with_closed_final_comment(input).into(),
+                RangeRetention::EvictOthers,
             )
             .unwrap();
         let result = move_games_core(
@@ -1126,6 +1127,7 @@ async fn section_mutation_refuses_oversized_games_without_writing() {
                 end: MAX_PGN_BYTES as u64 + 1,
             }]
             .into(),
+            RangeRetention::EvictOthers,
         )
         .unwrap();
     let result = set_game_section(
@@ -3868,7 +3870,11 @@ fn seed_page_ranges(
     ranges: Vec<GameRange>,
 ) {
     repository
-        .retain_if_within_budget(snapshot_key(&snapshot_for(directory, path)), ranges.into())
+        .retain_if_within_budget(
+            snapshot_key(&snapshot_for(directory, path)),
+            ranges.into(),
+            RangeRetention::EvictOthers,
+        )
         .expect("seed cached page ranges");
 }
 
@@ -5948,17 +5954,25 @@ fn cache_byte_eviction_replacement_and_invalidation_account_exactly() {
     let key_three = key_with_size(&base, 3);
     let two_ranges: Arc<[GameRange]> = vec![GameRange { start: 0, end: 1 }; 2].into();
     repository
-        .retain_if_within_budget(key_one.clone(), two_ranges.clone())
+        .retain_if_within_budget(
+            key_one.clone(),
+            two_ranges.clone(),
+            RangeRetention::EvictOthers,
+        )
         .expect("insert first scan");
     repository
-        .retain_if_within_budget(key_two.clone(), two_ranges.clone())
+        .retain_if_within_budget(
+            key_two.clone(),
+            two_ranges.clone(),
+            RangeRetention::EvictOthers,
+        )
         .expect("insert second scan");
     assert!(repository
         .get(&key_one)
         .expect("touch first scan")
         .is_some());
     repository
-        .retain_if_within_budget(key_three.clone(), two_ranges)
+        .retain_if_within_budget(key_three.clone(), two_ranges, RangeRetention::EvictOthers)
         .expect("insert third scan");
     assert!(repository.get(&key_one).expect("read first scan").is_some());
     assert!(repository
@@ -5972,7 +5986,7 @@ fn cache_byte_eviction_replacement_and_invalidation_account_exactly() {
 
     let one_range: Arc<[GameRange]> = vec![GameRange { start: 0, end: 1 }].into();
     repository
-        .retain_if_within_budget(key_one.clone(), one_range)
+        .retain_if_within_budget(key_one.clone(), one_range, RangeRetention::EvictOthers)
         .expect("replace first scan");
     assert_eq!(
         repository.inner().expect("inspect cache").retained_bytes,
@@ -5984,6 +5998,83 @@ fn cache_byte_eviction_replacement_and_invalidation_account_exactly() {
     let inner = repository.inner().expect("inspect invalidated cache");
     assert!(inner.cache.is_empty());
     assert_eq!(inner.retained_bytes, 0);
+}
+
+#[test]
+fn cached_counts_belong_to_one_revision_and_stay_bounded() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("counts.pgn");
+    std::fs::write(&path, b"[Event \"A\"]\n\n1. e4\n").expect("write PGN");
+    let base = snapshot_key(&snapshot_for(&directory, &path));
+    let file = |inode: u64| CacheKey {
+        identity: crate::infra::path_authority::PgnSnapshotIdentity::from_pair((1, inode)),
+        revision: base.revision.clone(),
+    };
+    let repository = PgnRepository::default();
+
+    repository.retain_count(&file(0), 3).expect("first count");
+    let rewritten = key_with_size(&file(0), base.revision.size + 1);
+    assert_eq!(repository.cached_count(&rewritten).expect("read"), None);
+    repository
+        .retain_count(&rewritten, 4)
+        .expect("newer revision");
+    assert_eq!(repository.cached_count(&file(0)).expect("read"), None);
+    assert_eq!(repository.cached_count(&rewritten).expect("read"), Some(4));
+    assert_eq!(repository.inner().expect("counts").counts.len(), 1);
+    repository
+        .invalidate(&rewritten.identity)
+        .expect("invalidate identity");
+    assert_eq!(repository.cached_count(&rewritten).expect("read"), None);
+
+    for inode in 0..MAX_CACHED_COUNTS as u64 {
+        repository.retain_count(&file(inode), 1).expect("fill");
+    }
+    repository
+        .retain_count(&file(1), 2)
+        .expect("replacing a count at capacity evicts nothing");
+    assert_eq!(repository.cached_count(&file(1)).expect("read"), Some(2));
+    assert_eq!(repository.cached_count(&file(0)).expect("touch"), Some(1));
+    repository
+        .retain_count(&file(MAX_CACHED_COUNTS as u64), 1)
+        .expect("one more");
+    assert_eq!(
+        repository.inner().expect("counts").counts.len(),
+        MAX_CACHED_COUNTS
+    );
+    assert_eq!(repository.cached_count(&file(0)).expect("read"), Some(1));
+    assert_eq!(repository.cached_count(&file(2)).expect("read"), None);
+}
+
+#[test]
+fn free_room_retention_keeps_ranges_only_within_the_byte_budget() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("free-room.pgn");
+    std::fs::write(&path, b"[Event \"A\"]\n\n1. e4\n").expect("write PGN");
+    let base = snapshot_key(&snapshot_for(&directory, &path));
+    let ranges =
+        |games: usize| -> Arc<[GameRange]> { vec![GameRange { start: 0, end: 1 }; games].into() };
+    let repository = PgnRepository {
+        cache_byte_limit: std::mem::size_of::<GameRange>() * 3,
+        ..PgnRepository::default()
+    };
+    let (open, listed, small) = (
+        key_with_size(&base, 1),
+        key_with_size(&base, 2),
+        key_with_size(&base, 3),
+    );
+    repository
+        .retain_if_within_budget(open.clone(), ranges(2), RangeRetention::EvictOthers)
+        .expect("open file");
+    repository
+        .retain_if_within_budget(listed.clone(), ranges(2), RangeRetention::FreeRoomOnly)
+        .expect("no room by bytes");
+    assert!(repository.get(&open).expect("open ranges").is_some());
+    assert!(repository.get(&listed).expect("listed ranges").is_none());
+    repository
+        .retain_if_within_budget(small.clone(), ranges(1), RangeRetention::FreeRoomOnly)
+        .expect("fits the free room");
+    assert!(repository.get(&small).expect("small ranges").is_some());
+    assert!(repository.get(&open).expect("open ranges").is_some());
 }
 
 #[tokio::test]
@@ -6010,6 +6101,22 @@ async fn oversized_scan_is_returned_but_not_retained() {
     assert!(games[1].pgn.starts_with("[Event \"B\"]"));
     assert!(repository.get(&key).expect("read cache").is_none());
     assert_eq!(repository.inner().expect("inspect cache").retained_bytes, 0);
+
+    let scans = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&scans);
+    repository
+        .set_scan_attempt_action(Some(Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        })))
+        .expect("count scans");
+    let count = count_pgn_games_core_blocking(
+        snapshot_for(&directory, &path),
+        &CancellationToken::new(),
+        &repository,
+    )
+    .expect("count");
+    assert_eq!(count, 2);
+    assert_eq!(scans.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

@@ -255,8 +255,10 @@ const MAX_GAME_NAME_UTF16_UNITS: usize = 255;
 const MAX_PAGE_BYTES: usize = MAX_PGN_BYTES;
 /// Size of each PGN read and copy chunk.
 const IO_CHUNK_LEN: usize = 64 * 1024;
-const MAX_CACHE_ENTRIES: usize = 128;
+pub(crate) const MAX_CACHE_ENTRIES: usize = 128;
 const MAX_CACHE_BYTES: usize = 4 * 1024 * 1024;
+/// One listing counts at most this many files, so repeating it never evicts its own counts.
+const MAX_CACHED_COUNTS: usize = crate::infra::fs::MAX_DIRECTORY_LISTING_ENTRIES;
 const MAX_REVISION_ATTEMPTS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -291,6 +293,24 @@ impl GameRange {
 struct CachedScan {
     games: Arc<[GameRange]>,
     last_used: u64,
+}
+
+/// The number of games in one file at one revision. Kept apart from the ranges, which are too
+/// large to keep for a whole Library.
+#[derive(Debug, Clone)]
+struct CachedCount {
+    revision: FileRevision,
+    games: usize,
+    last_used: u64,
+}
+
+/// What a finished scan may do to the ranges of other files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RangeRetention {
+    /// The caller works with this file: the least recently used ranges make room for it.
+    EvictOthers,
+    /// The caller only counts, for many files: keep the ranges only while there is free room.
+    FreeRoomOnly,
 }
 
 #[cfg(test)]
@@ -369,7 +389,7 @@ std::thread_local! {
 }
 
 #[cfg(test)]
-type RevisionAttemptAction = Arc<dyn Fn() + Send + Sync>;
+pub(crate) type RevisionAttemptAction = Arc<dyn Fn() + Send + Sync>;
 
 #[cfg(test)]
 fn set_scan_attempt_action(action: Option<RevisionAttemptAction>) {
@@ -424,6 +444,7 @@ struct PgnRepositoryInner {
     practice_directory: Option<Arc<crate::infra::path_authority::AuthorizedDir>>,
     version_store: Option<Arc<crate::version_history::store::VersionStore>>,
     cache: HashMap<CacheKey, CachedScan>,
+    counts: HashMap<crate::infra::path_authority::PgnSnapshotIdentity, CachedCount>,
     clock: u64,
     retained_bytes: usize,
     #[cfg(test)]
@@ -525,7 +546,10 @@ impl PgnRepository {
             .transpose()
     }
     #[cfg(test)]
-    fn set_scan_attempt_action(&self, action: Option<RevisionAttemptAction>) -> Result<(), Error> {
+    pub(crate) fn set_scan_attempt_action(
+        &self,
+        action: Option<RevisionAttemptAction>,
+    ) -> Result<(), Error> {
         self.inner()?.scan_attempt_action = action;
         Ok(())
     }
@@ -596,12 +620,20 @@ impl PgnRepository {
     }
 
     #[cfg(test)]
-    pub(crate) fn has_cached_identity(
+    pub(crate) fn has_cached_ranges(
         &self,
-        identity: crate::infra::path_authority::PgnSnapshotIdentity,
+        identity: &crate::infra::path_authority::PgnSnapshotIdentity,
     ) -> Result<bool, Error> {
         let inner = self.inner()?;
-        Ok(inner.cache.keys().any(|key| key.identity == identity))
+        Ok(inner.cache.keys().any(|key| &key.identity == identity))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_cached_count(
+        &self,
+        identity: &crate::infra::path_authority::PgnSnapshotIdentity,
+    ) -> Result<bool, Error> {
+        Ok(self.inner()?.counts.contains_key(identity))
     }
 
     #[cfg(test)]
@@ -726,7 +758,44 @@ impl PgnRepository {
         }))
     }
 
-    fn retain_if_within_budget(&self, key: CacheKey, games: Arc<[GameRange]>) -> Result<(), Error> {
+    fn cached_count(&self, key: &CacheKey) -> Result<Option<usize>, Error> {
+        let mut inner = self.inner()?;
+        let now = Self::tick(&mut inner);
+        Ok(inner
+            .counts
+            .get_mut(&key.identity)
+            .filter(|entry| entry.revision == key.revision)
+            .map(|entry| {
+                entry.last_used = now;
+                entry.games
+            }))
+    }
+
+    fn retain_count(&self, key: &CacheKey, games: usize) -> Result<(), Error> {
+        let mut inner = self.inner()?;
+        let now = Self::tick(&mut inner);
+        if inner.counts.len() >= MAX_CACHED_COUNTS && !inner.counts.contains_key(&key.identity) {
+            if let Some(oldest) = least_recently_used(&inner.counts, |entry| entry.last_used) {
+                inner.counts.remove(&oldest);
+            }
+        }
+        inner.counts.insert(
+            key.identity.clone(),
+            CachedCount {
+                revision: key.revision.clone(),
+                games,
+                last_used: now,
+            },
+        );
+        Ok(())
+    }
+
+    fn retain_if_within_budget(
+        &self,
+        key: CacheKey,
+        games: Arc<[GameRange]>,
+        retention: RangeRetention,
+    ) -> Result<(), Error> {
         let mut inner = self.inner()?;
         let now = Self::tick(&mut inner);
         if let Some(replaced) = inner.cache.remove(&key) {
@@ -741,12 +810,10 @@ impl PgnRepository {
         while inner.cache.len() >= MAX_CACHE_ENTRIES
             || inner.retained_bytes > self.cache_byte_limit - retained_bytes
         {
-            if let Some(oldest) = inner
-                .cache
-                .iter()
-                .min_by_key(|(_, entry)| entry.last_used)
-                .map(|(key, _)| key.clone())
-            {
+            if retention == RangeRetention::FreeRoomOnly {
+                return Ok(());
+            }
+            if let Some(oldest) = least_recently_used(&inner.cache, |entry| entry.last_used) {
                 if let Some(evicted) = inner.cache.remove(&oldest) {
                     inner.retained_bytes = inner
                         .retained_bytes
@@ -772,6 +839,7 @@ impl PgnRepository {
         identity: &crate::infra::path_authority::PgnSnapshotIdentity,
     ) -> Result<(), Error> {
         let mut inner = self.inner()?;
+        inner.counts.remove(identity);
         let removed_bytes = inner
             .cache
             .iter()
@@ -782,6 +850,16 @@ impl PgnRepository {
         inner.retained_bytes = inner.retained_bytes.saturating_sub(removed_bytes);
         Ok(())
     }
+}
+
+fn least_recently_used<K: Clone, V>(
+    entries: &HashMap<K, V>,
+    last_used: impl Fn(&V) -> u64,
+) -> Option<K> {
+    entries
+        .iter()
+        .min_by_key(|(_, entry)| last_used(entry))
+        .map(|(key, _)| key.clone())
 }
 
 fn snapshot_key(snapshot: &crate::infra::path_authority::PgnSnapshot) -> CacheKey {
@@ -1569,8 +1647,22 @@ fn cached_scan(
 }
 
 pub(crate) fn scan_current_blocking(
+    snapshot: crate::infra::path_authority::PgnSnapshot,
+    repository: &PgnRepository,
+    cancellation: &CancellationToken,
+) -> Result<(CacheKey, Arc<[GameRange]>), Error> {
+    scan_retaining_blocking(
+        snapshot,
+        repository,
+        RangeRetention::EvictOthers,
+        cancellation,
+    )
+}
+
+fn scan_retaining_blocking(
     mut snapshot: crate::infra::path_authority::PgnSnapshot,
     repository: &PgnRepository,
+    retention: RangeRetention,
     cancellation: &CancellationToken,
 ) -> Result<(CacheKey, Arc<[GameRange]>), Error> {
     if let (key, Some(games)) = cached_scan(&snapshot, repository, cancellation)? {
@@ -1607,7 +1699,8 @@ pub(crate) fn scan_current_blocking(
         }
         if unchanged? {
             let (key, games) = outcome?;
-            repository.retain_if_within_budget(key.clone(), games.clone())?;
+            repository.retain_count(&key, games.len())?;
+            repository.retain_if_within_budget(key.clone(), games.clone(), retention)?;
             return Ok((key, games));
         }
         snapshot = next_revision_attempt(&snapshot, repository, &mut attempt, cancellation)?;
@@ -2032,27 +2125,79 @@ fn observe_count_hook(repository: &PgnRepository) -> Result<(), Error> {
 
 pub(crate) const COUNT_LIMIT_MESSAGE: &str = "PGN count exceeds IPC limit";
 
-fn count_after_scan(
-    games: Arc<[GameRange]>,
-    cancellation: &CancellationToken,
-) -> Result<i32, Error> {
+fn checked_count(games: usize, cancellation: &CancellationToken) -> Result<i32, Error> {
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    i32::try_from(games.len()).map_err(|_| Error::ResourceLimit(COUNT_LIMIT_MESSAGE.into()))
+    i32::try_from(games).map_err(|_| Error::ResourceLimit(COUNT_LIMIT_MESSAGE.into()))
 }
 
+/// The file's count without a scan when this revision was scanned before.
+fn count_before_scan(
+    snapshot: &crate::infra::path_authority::PgnSnapshot,
+    repository: &PgnRepository,
+    cancellation: &CancellationToken,
+) -> Result<Option<i32>, Error> {
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    observe_count_hook(repository)?;
+    repository
+        .cached_count(&snapshot_key(snapshot))?
+        .map(|games| checked_count(games, cancellation))
+        .transpose()
+}
+
+/// Counts the games of a file the caller goes on to read: a scan it needs keeps the ranges.
 pub async fn count_pgn_games_core(
     resolved: crate::infra::path_authority::ResolvedPath,
     cancellation: &CancellationToken,
     repository: &PgnRepository,
 ) -> Result<i32, Error> {
+    count_retaining(
+        resolved,
+        cancellation,
+        repository,
+        RangeRetention::EvictOthers,
+    )
+    .await
+}
+
+/// Counts the games of one of many listed files, without evicting the ranges of any other file.
+pub(crate) async fn count_listed_pgn_games(
+    resolved: crate::infra::path_authority::ResolvedPath,
+    cancellation: &CancellationToken,
+    repository: &PgnRepository,
+) -> Result<i32, Error> {
+    count_retaining(
+        resolved,
+        cancellation,
+        repository,
+        RangeRetention::FreeRoomOnly,
+    )
+    .await
+}
+
+async fn count_retaining(
+    resolved: crate::infra::path_authority::ResolvedPath,
+    cancellation: &CancellationToken,
+    repository: &PgnRepository,
+    retention: RangeRetention,
+) -> Result<i32, Error> {
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    observe_count_hook(repository)?;
-    let (_, games) = scan_current(resolved.pgn_snapshot()?, repository, cancellation).await?;
-    count_after_scan(games, cancellation)
+    let snapshot = resolved.pgn_snapshot()?;
+    if let Some(count) = count_before_scan(&snapshot, repository, cancellation)? {
+        return Ok(count);
+    }
+    let repository = repository.clone();
+    BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            let (_, games) = scan_retaining_blocking(snapshot, &repository, retention, token)?;
+            checked_count(games.len(), token)
+        })
+        .await
 }
 
 pub(crate) fn count_pgn_games_core_blocking(
@@ -2060,12 +2205,11 @@ pub(crate) fn count_pgn_games_core_blocking(
     cancellation: &CancellationToken,
     repository: &PgnRepository,
 ) -> Result<i32, Error> {
-    if cancellation.is_cancelled() {
-        return Err(Error::Cancellation);
+    if let Some(count) = count_before_scan(&snapshot, repository, cancellation)? {
+        return Ok(count);
     }
-    observe_count_hook(repository)?;
     let (_, games) = scan_current_blocking(snapshot, repository, cancellation)?;
-    count_after_scan(games, cancellation)
+    checked_count(games.len(), cancellation)
 }
 
 #[tauri::command]
