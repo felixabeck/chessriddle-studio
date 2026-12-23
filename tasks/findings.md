@@ -37925,3 +37925,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** let `getBestMoves` hand over a first result with lines of one move and replace it with the full lines later, both through `publishLines` with the same attempt and after `isCurrentAttempt`. The first delivery must not set the progress to 100 %.
 * **Proof:** move list answered, one continuation pending: the scores are shown; when it answers, the same line grows. Controls: an old attempt shows neither; a failed continuation leaves the line of one move.
 * **Prior art:** d-20261029-13 and d-20261029-15 keep the continuations and say nothing about waiting for them.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### The Coach cannot read the player's ChessBase opening books, and its list of gaps does not say so
+
+* **ID:** f-20261223-26 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `docs/coach.md:755-768`; `.claude/rules/coach-access.md`; `src-tauri/src/coach/personal_databases.rs:432-439`; `src-tauri/src/ctg/answer.rs:63`; `src/state/explorerBooks.ts:5`
+* **Defect:** the standing rule asks for a tool or a named gap for every feature used by hand. ChessBase books in the opening explorer have neither. The online position services (Lichess explorer, Lichess Cloud, tablebase, ChessDB) are also missing from the list.
+* **Failure scenario:** the board shows moves from the player's `.ctg` book and the player asks the Coach what the book recommends: it can use only databases and an engine and cannot say why. Rare, only for owners of ChessBase books.
+* **Fix direction:** a read-only book tool for the books in the player's list, served by the window like `repertoire_lookup`, because the list is renderer state. A new kind of data the Coach reads also needs the next notice version and the website's privacy text in the same change. The online services stay out: they send the position out of Studio, which is on the closed list, so they need only one line with that reason.
+* **Proof:** a tool test answers the start position of the fixture book with its moves and marks. Control: a book that is not in the player's list is refused.
+* **Prior art:** d-20261220-20 sets the scope and the closed list. d-20261216-04 added the books and does not mention the Coach.
