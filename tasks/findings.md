@@ -37710,3 +37710,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** open the engine settings on an analysis card and drag Hash fully to the right. The card shows 45.87 GB, the engine uses 16 MB after a restart. Happens every time the maximum is chosen; steps in the middle are exact and work.
 * **Fix direction:** report `Math.min(Math.floor(2 ** v), Math.floor(memorySize))` and use the same function for the label. Saved values stay broken, so also cut whole-number options the app itself edits (`requiredEngineSettings`) in `normalizeEngineOptions`; a text option may contain a decimal.
 * **Proof:** component test with 15,867 MB: End gives 7933, ArrowRight at the top does not exceed 7933. Unit test: Hash `46967.99999999999` becomes `46967`. Controls: a middle step is an exact power of two; a text option with a decimal is unchanged.
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### Ticking "Sync globally" again pushes one tab's search limit to every board
+
+* **ID:** f-20261223-13 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/panels/analysis/EngineSettingsForm.tsx:190-198`; `src/components/panels/analysis/useTabEngineSettings.ts:45-67`; `src/state/analysisSettings.ts:12-18`; `src/components/panels/analysis/BestMoves.test.tsx:102-169`
+* **Defect:** when the engine has no stored limit, returning to the global settings writes this tab's limit into the engine's global default. With a stored limit the same click does the opposite. No limit is the normal state after every install, and everywhere else it means Infinite.
+* **Failure scenario:** install Stockfish, untick "Sync globally" in one tab, set Depth 10, tick it again. The tab stays at Depth 10 and every synced tab now stops at depth 10, also after a restart. Seldom, but it affects all boards until somebody resets the limit.
+* **Fix direction:** the checkbox sets only `synced: true`; the projection then supplies the engine's values. Remove the `syncing` branch and its `reset` intent. Keep the single save per action (d-20261015-06).
+* **Proof:** rewrite `BestMoves.test.tsx:102`: engine without a limit, tab on Depth 17, tick the box: engine record and storage unchanged, effective limit Infinite. Controls: an engine default of Depth 20 gives Depth 20; a limit changed while synced is still stored.
+* **Decision to supersede:** the sync-admission clause of d-20261015-05, an agent's decision that covered existing code. It treats a missing global default as a special case, but that is the state after every install.
