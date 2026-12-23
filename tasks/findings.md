@@ -38000,6 +38000,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected:** every sign as a space, as in the Coach's searches: `0-0` would be marked inside "10. 0-0" and `O-O` inside "two only" (decision d-20261224-01).
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"23be4fb242b68129ff96bbd5e132d1dd6ae97800811bfa3fc0dcd195fabc0b55","header_sha256":"b213553a8d9456b8d1a6c42b1ad4146b247abada60f3a76c8a739dc6eddf9e12","header_status":"handled","input_sha256":"6a4627f583423716f6472edb069f47b995367747b5a78eabd76e3335c152c32a","kind":"mutation-receipt","operation":"5a3dd0b5e0a961096773c2a289cd0125d54d6794fd85b16bd6cdb88f66461529","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-28"],"target":"f-20261223-28","v":1} -->
 
+* **Commit after the rebase:** 744cdb6f5 (the resolution above names it by its hash before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"647f143bea0107f523ed0995c1cb26a796415b1e8bd9c2a8a9d5a2a7646671c7","input_sha256":"7962229abca42bc6400dddca5917b363e8e4ad800ad239eff37327d0d2741d5a","kind":"mutation-receipt","operation":"e061285b39f29ef4b63df3a4b050eb1fdf468e1b029f0faea0d171da408aae4f","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-28"],"target":"f-20261223-28","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
