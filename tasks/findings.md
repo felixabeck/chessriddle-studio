@@ -37739,7 +37739,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Threat mode never ends on a position where the opponent has no legal move; leaving it costs five seconds and the engine
 
-* **ID:** f-20261223-14 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-14 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The engine behaviour was measured with the real Stockfish binaries; the app side is read from source and not reproduced in the running app. Two agents found it independently.
 * **Where:** `src/utils/analysisSearch.ts:49-70`; `src/components/boards/EvalListener.tsx:161`; `src/components/panels/analysis/engineLines.ts:57`; `src-tauri/vendor/vampirc-uci/res/uci.pest:52`, `:106`; `src-tauri/src/engine/process/actor.rs:480-498`, `:1117`, `:1901`; `src-tauri/src/chess.rs:821`, `:1507`
@@ -37748,6 +37748,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** renderer: such a position is unavailable in `analysisSearch` and shows the existing "No analysis available" (d-20261021-16 rejected a message of its own). Native: recognise the end of a search by the first word `bestmove` in one shared helper, with an optional move, at the five places above. `wait_bestmove_cancellable`, which must return a move, then needs a typed "no move" error.
 * **Proof:** actor test: search, line `bestmove (none)`, stop returns without waiting; a second case with the line only after `stop`. `analysisSearch` test: the position above with threat on is unavailable. Controls: `bestmove e2e4` still ends a search; an ordinary threat position is still searched.
 * **Prior art:** f-20261001-03 with d-20261021-15 to d-20261021-17 cover positions that are illegal with the turn passed, not legal ones without a move.
+* **Handled 2026-12-24 (drain session, Claude Code Opus 5.6), with f-20261223-10 and f-20261223-11, whose functions it shares:** `is_bestmove_line` recognises the end of a search at all five places; `wait_bestmove_cancellable` answers `NoMovesFound` when there is no move. `analysisSearch` reports a threat position without a legal move as unavailable, which shows the existing "No analysis available". Tests: `a_bestmove_without_a_move_ends_the_search`, `interactive_search_without_a_legal_move_publishes_its_end`, `report_search_without_a_legal_move_ends_without_lines`, and the stalemate case in `analysisSearch.test.ts`. Same commit as f-20261223-10.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c67680110503615cd1b06f2d9a78fe57140a008d06687b741d205ae3d71dd7ab","header_sha256":"6233cca40824bc098089432e17e8cafb5fe84c55511c9d113b7228a3b85f287b","header_status":"handled","input_sha256":"3662ec8152b28c8fcea3bf56bd03236e107603ba5ccb7494d5d28dbc6da5d98e","kind":"mutation-receipt","operation":"a7733200f064a2723a1ba14668a9d7990586e7e1bf1b4e1ea92b19a083e953b1","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-14"],"target":"f-20261223-14","v":1} -->
 
 ---
 
