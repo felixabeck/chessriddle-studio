@@ -37689,7 +37689,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Infinite analysis of a solved position ends after ten minutes as "Engine failed" and the healthy engine is killed
 
-* **ID:** f-20261223-11 · **Status:** open · **Area:** engine-uci · **Root:** infinite-search-expects-output · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-11 · **Status:** handled · **Area:** engine-uci · **Root:** infinite-search-expects-output · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The engine behaviour was measured with the real Stockfish binaries; the app side is read from source and not reproduced in the running app. Two agents found it independently.
 * **Where:** `src-tauri/src/engine/types.rs:102`, `:126`; `src-tauri/src/engine/process/actor.rs:1756-1822`, `:1898-1914`, `:353-367`, `:443-450`; `src-tauri/src/chess.rs:934-955`; `src/translation/en-GB.json:3031`
@@ -37699,6 +37699,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** do not exempt Infinite: a hung engine would then never end. After the silent interval send `isready` in every mode, go on after `readyok` or any other line, and fail only when neither comes in time. Stockfish answers `isready` during a search in under 1 ms. The search read must swallow this `readyok` and count an outstanding one, so that it cannot release the barrier of the next search and let old lines in.
 * **Proof:** paused clock: `start_search(Infinite)`, one line, silence, the fake engine answers `isready`; after 11 minutes no failure and a normal stop. Controls: the same engine without an answer fails; end of output still fails; a late `readyok` does not release the next search.
 * **Decision to supersede:** the `search` half of d-20260927-15, which kept the limit "because an infinite `go` legitimately streams `info` forever". The measurement contradicts that; its `stop`, `readyok` and `uciok` half stays.
+* **Handled 2026-12-24 (drain session, Claude Code Opus 5.6):** after ten silent minutes the search read sends `isready` in every mode and fails only when neither `readyok` nor another line comes within the `readyok` limit; unanswered probes are counted and their `readyok` swallowed (d-20261224-02, which supersedes the `search` half of d-20260927-15). Tests: `a_silent_search_goes_on_while_the_engine_answers_isready`, `a_silent_search_fails_when_the_engine_does_not_answer_isready`, `a_search_line_after_a_probe_is_delivered_at_once`, `a_late_probe_answer_does_not_release_the_next_search`. Stockfish 19 answered `isready` during a silent search and `bestmove` after `stop` in a direct probe; ten real minutes in the app were not waited out. Same commit as f-20261223-10.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4697206b0481cad3e12a86820b6d1bde64c1f4f71b94af5cff1d05c41c93b36d","header_sha256":"a9d0191da28d5c4e10f18621c2c2f6e99454ac67bb0974571232986b9c13b100","header_status":"handled","input_sha256":"0f90e00d49910b1560f53b186dabb936738d7c38790086d74300b7822db43b33","kind":"mutation-receipt","operation":"a5e45cc78359b20c079a32c499333213e91a890de1932e5992572173496cc3a4","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-11"],"target":"f-20261223-11","v":1} -->
 
 ---
 
