@@ -38395,7 +38395,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Pressing Delete at the start position marks an unchanged game as unsaved
 
-* **ID:** f-20261224-07 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-07 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store in Node; not in the running app.
 * **Where:** `src/state/store/tree.ts:1389-1395`, `:1448-1457`, `:2908-2909`; `src/components/common/MoveControls.tsx:120-128`; `src/components/common/CompleteMoveCell.tsx:571-581`, `:746`; `src/components/boards/repertoireMode.tsx:73-90`
@@ -38404,6 +38404,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** set `dirty` once in `recordingEditActions`, where `documentChanged` is already known, and drop it from the recorded actions; the file sets it in 33 places. Keep it explicit for the board side, which `documentChanged` leaves out but which is saved, and for `applyPgnEdit`.
 * **Proof:** a table test over `UNDOABLE_EDITS`: a call without effect leaves `dirty` false. Control: every call with an effect, a board flip included, sets it.
 * **Prior art:** f-20261114-14 fixed the same for `setAnnotation` only.
+* **Closed (Claude Code drain, 2026-12-24):** `recordingEditActions` sets `dirty` once, where the document change is known; the recorded actions no longer do. Turning the board counts without an undo step, `applyPgnEdit` stays explicit. Writing an equal value (shapes, game end, termination, start and other header fields) is no change and no undo step. Commit "fix(tree): an edit that changes nothing leaves a saved game saved".
+* **Exception kept:** `makeMoves` along a saved report line only removes a session mark that is not in the PGN, so it still reports by itself what is unsaved.
+* **Proof:** `tree.dirty.test.ts` runs every action of `UNDOABLE_EDITS` without an effect and with one; seven single reverts each turn the suites red.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"0bce30721b8fd0a4cc03779f200b3753c01cd2187eff6c2dd63ef1daea56408c","header_sha256":"7db5a18563cb30dbfaab2989a3f5afaa272f02fa58a9e14243ed4be7675ed13f","header_status":"handled","input_sha256":"31dcc450182b48727bd28b0e2b300041c9808c159c8c0015bd0106446ded7b16","kind":"mutation-receipt","operation":"00bac78867227bca506e1a00279b83663295c8774f0af12a1fa0330d9f83a923","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-07"],"target":"f-20261224-07","v":1} -->
 
 ---
 
