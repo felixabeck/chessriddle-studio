@@ -104,8 +104,8 @@ fn plan_spec() -> ToolSpec {
         description: "Write the player's training plan directly. mode 'create' writes a whole \
                       plan (replacing the player's own plan needs player_agreed); mode 'patch' \
                       changes only the parts given: goal, note, first weekday, areas to add, \
-                      change (by current name) or remove (by name), and the weekly or monthly \
-                      review questions. The result is the stored plan and the change id.",
+                      change or remove (by their names in the stored plan), and the weekly or \
+                      monthly review questions. The result is the stored plan and the change id.",
         parameters: json!({
             "type": "object",
             "properties": {
@@ -127,7 +127,7 @@ fn plan_spec() -> ToolSpec {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "name": { "type": "string", "description": "The area's current name." },
+                            "name": { "type": "string", "description": "The area's name in the stored plan." },
                             "new_name": { "type": "string" },
                             "weekly_target_minutes": {
                                 "type": ["integer", "null"], "minimum": 0, "maximum": MAX_WEEKLY_TARGET_MINUTES,
@@ -695,6 +695,10 @@ fn refusal_text(refusal: CoachTrainingRefusal) -> &'static str {
              the player agreed."
         }
         CoachTrainingRefusal::NoPlan => "There is no plan yet; create one.",
+        CoachTrainingRefusal::AreaRenamedAndRemoved => {
+            "The patch renames an area and removes it too: name it in areas_change or in \
+             areas_remove, by its name in the stored plan."
+        }
         CoachTrainingRefusal::TaskNotOnDay => {
             "A session counts toward a task of its own day only: task_id names no task on the \
              session's date. Read training_log for the day's tasks, or leave task_id out."
@@ -993,7 +997,7 @@ impl TrainingWriteTools {
             if !written.removed_areas.is_empty() {
                 value["removed_areas"] = json!({
                     "names": written.removed_areas,
-                    "effect": "These areas are cleared from their tasks, sessions and materials; an undo brings the areas back, not those links.",
+                    "effect": "These areas are cleared from their tasks, sessions and materials; an undo brings the areas and those links back.",
                 });
             }
             value
@@ -1917,6 +1921,19 @@ mod tests {
             "Tactics first: most losses were tactical."
         );
         assert!(patched["item"].get("removed_areas").is_none());
+
+        let refused = call(
+            &on,
+            WRITE_PLAN,
+            json!({ "mode": "patch", "areas_remove": ["Tactics"],
+                    "areas_change": [{ "name": "Tactics", "new_name": "Puzzles" }] }),
+        )
+        .await;
+        assert_eq!(refused["outcome"], "refused");
+        assert_eq!(
+            refused["reason"],
+            refusal_text(CoachTrainingRefusal::AreaRenamedAndRemoved)
+        );
 
         // A whole plan written again keeps the areas it names (and their links), and names the
         // one it leaves out.

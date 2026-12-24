@@ -14,9 +14,9 @@
 
 use std::collections::HashSet;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use super::coach_training::{corrupt, restore_row, snapshot_rows, NOTE_KEY_PREFIX};
+use super::coach_training::{corrupt, restore_row, snapshot_links, snapshot_rows, Links};
 use super::*;
 
 /// Most items one delete or kinds-of-mistake call takes; a focus call takes [`MAX_FOCUS_PRINCIPLES`]
@@ -451,11 +451,6 @@ fn delete_note(
     }))
 }
 
-/// The snapshot key the ids of a table's rows that named a deleted material are kept under.
-fn link_key(table: &str) -> String {
-    format!("{NOTE_KEY_PREFIX}{table}")
-}
-
 fn delete_material(tx: &Connection, turn_id: &str, id: &str, now: i64) -> AccessResult {
     let Some(mut row) =
         snapshot_rows(tx, "SELECT * FROM TrainingMaterials WHERE Id = ?1", [id])?.pop()
@@ -465,13 +460,7 @@ fn delete_material(tx: &Connection, turn_id: &str, id: &str, now: i64) -> Access
     if !has_capacity(tx, turn_id)? {
         return Ok(Err(CoachAccessRefusal::TurnLimit));
     }
-    for table in MATERIAL_LINK_TABLES {
-        let linked: Vec<String> = tx
-            .prepare(&format!("SELECT Id FROM {table} WHERE MaterialId = ?1"))?
-            .query_map([id], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        row.insert(link_key(table), Value::from(linked));
-    }
+    snapshot_links(tx, &mut row, Links::OfMaterial, id)?;
     let title = row
         .get("Title")
         .and_then(Value::as_str)
@@ -494,34 +483,6 @@ fn delete_material(tx: &Connection, turn_id: &str, id: &str, now: i64) -> Access
         title,
         change_id,
     }))
-}
-
-/// Gives the tasks and sessions of a material that came back their link again, where they still
-/// exist and name no other material since.
-pub(super) fn relink_material(
-    conn: &Connection,
-    snapshot: &Map<String, Value>,
-    change_id: &str,
-) -> Result<(), StoreOpError<NotebookError>> {
-    let unreadable = || corrupt(change_id, "no readable links of the material");
-    let id = snapshot
-        .get("Id")
-        .and_then(Value::as_str)
-        .ok_or_else(unreadable)?;
-    for table in MATERIAL_LINK_TABLES {
-        let linked = snapshot
-            .get(&link_key(table))
-            .and_then(Value::as_array)
-            .ok_or_else(unreadable)?;
-        for linked in linked {
-            let linked = linked.as_str().ok_or_else(unreadable)?;
-            conn.execute(
-                &format!("UPDATE {table} SET MaterialId = ?1 WHERE Id = ?2 AND MaterialId IS NULL"),
-                [id, linked],
-            )?;
-        }
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------

@@ -1703,8 +1703,7 @@ pub(super) fn write_game_note(
     Ok(())
 }
 
-/// Deletes a game note with its takeaways and marks; the notebook runs without foreign-key
-/// enforcement, so the children are deleted explicitly. Returns the note rows deleted.
+/// Deletes a game note with its takeaways and marks. Returns the note rows deleted.
 pub(super) fn delete_game_note_rows(
     tx: &Connection,
     analysis_key: &str,

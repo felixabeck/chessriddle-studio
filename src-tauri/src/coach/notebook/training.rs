@@ -459,6 +459,10 @@ pub(crate) struct EarlierMonthlyRatings {
 /// The tables that name a material in their `MaterialId`.
 pub(super) const MATERIAL_LINK_TABLES: [&str; 2] = ["TrainingTasks", "TrainingSessionNotes"];
 
+/// The tables that name a training area in their `AreaId`.
+pub(super) const AREA_LINK_TABLES: [&str; 3] =
+    ["TrainingTasks", "TrainingSessionNotes", "TrainingMaterials"];
+
 /// Deletes a material's row and the links to it.
 pub(super) fn delete_material_row(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     for table in MATERIAL_LINK_TABLES {
@@ -1599,22 +1603,15 @@ pub(super) fn write_training_plan_tx(
         }
     }
 
-    // Remove missing areas and clear their references in session notes, materials and tasks
-    // (foreign keys are not enforced in notebook.db3).
+    // Remove missing areas and clear their references in tasks, session notes and materials.
     for old_id in existing_ids {
         if !kept_ids.contains(&old_id) {
-            tx.execute(
-                "UPDATE TrainingSessionNotes SET AreaId = NULL WHERE AreaId = ?1",
-                [&old_id],
-            )?;
-            tx.execute(
-                "UPDATE TrainingMaterials SET AreaId = NULL WHERE AreaId = ?1",
-                [&old_id],
-            )?;
-            tx.execute(
-                "UPDATE TrainingTasks SET AreaId = NULL WHERE AreaId = ?1",
-                [&old_id],
-            )?;
+            for table in AREA_LINK_TABLES {
+                tx.execute(
+                    &format!("UPDATE {table} SET AreaId = NULL WHERE AreaId = ?1"),
+                    [&old_id],
+                )?;
+            }
             tx.execute("DELETE FROM TrainingAreas WHERE Id = ?1", [&old_id])?;
         }
     }

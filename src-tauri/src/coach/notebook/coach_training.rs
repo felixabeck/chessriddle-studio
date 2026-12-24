@@ -6,7 +6,8 @@
 //! - an item the Coach adds is `written`, carries `Writer = 'coach'` and its change id as mark
 //!   (`CoachChangeId`); its undo deletes it;
 //! - a change is `changed` with the whole item before it in `PreviousRow` (for the plan: the plan
-//!   row, its areas and its questions); its undo puts that snapshot back;
+//!   row, its areas and its questions, and for an area the change removes the ids of the tasks,
+//!   sessions and materials linked to it); its undo puts that snapshot back;
 //! - a delete is `deleted` with the item in `PreviousRow`; its undo inserts it again.
 //!
 //! A player write to an item clears the mark and makes the item the player's for good
@@ -44,7 +45,7 @@ use super::{
     SaveTrainingAreaInput, SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow,
     TrainingMaterial, TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer,
     TrainingReviewPeriodKind, TrainingReviewRatingLine, TrainingSessionNote, UndoStop,
-    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES,
+    AREA_LINK_TABLES, MATERIAL_LINK_TABLES, MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES,
 };
 use crate::coach::{
     practice_sessions::{
@@ -220,12 +221,106 @@ fn snapshot_item(
     Ok(rows.pop())
 }
 
-/// The plan as JSON: its row, its areas and its questions.
-fn snapshot_plan(conn: &Connection) -> rusqlite::Result<Option<Value>> {
+/// The rows that link to an area or a material, which lose the link when it is deleted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Links {
+    OfArea,
+    OfMaterial,
+}
+
+impl Links {
+    fn column(self) -> &'static str {
+        match self {
+            Self::OfArea => "AreaId",
+            Self::OfMaterial => "MaterialId",
+        }
+    }
+
+    fn tables(self) -> &'static [&'static str] {
+        match self {
+            Self::OfArea => &AREA_LINK_TABLES,
+            Self::OfMaterial => &MATERIAL_LINK_TABLES,
+        }
+    }
+
+    /// Whether the snapshot of an area or a material holds links: only a deleted one has them.
+    fn are_in(self, row: &Map<String, Value>) -> bool {
+        self.tables()
+            .iter()
+            .any(|table| row.contains_key(&link_key(table)))
+    }
+}
+
+/// The snapshot key the ids of a table's rows that named the deleted item are kept under.
+fn link_key(table: &str) -> String {
+    format!("{NOTE_KEY_PREFIX}{table}")
+}
+
+/// Adds the ids of the rows that link to `id` to its snapshot `row`, before it is deleted.
+pub(super) fn snapshot_links(
+    conn: &Connection,
+    row: &mut Map<String, Value>,
+    links: Links,
+    id: &str,
+) -> rusqlite::Result<()> {
+    let column = links.column();
+    for table in links.tables() {
+        let linked: Vec<String> = conn
+            .prepare(&format!("SELECT Id FROM {table} WHERE {column} = ?1"))?
+            .query_map([id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        row.insert(link_key(table), Value::from(linked));
+    }
+    Ok(())
+}
+
+/// Gives the rows that linked to an item that came back their link again, where they still exist
+/// and name no other item since.
+fn relink(
+    conn: &Connection,
+    row: &Map<String, Value>,
+    links: Links,
+    change_id: &str,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let unreadable = || corrupt(change_id, "no readable links in the snapshot");
+    let id = row
+        .get("Id")
+        .and_then(Value::as_str)
+        .ok_or_else(unreadable)?;
+    let column = links.column();
+    for table in links.tables() {
+        let linked = row
+            .get(&link_key(table))
+            .and_then(Value::as_array)
+            .ok_or_else(unreadable)?;
+        for linked in linked {
+            let linked = linked.as_str().ok_or_else(unreadable)?;
+            conn.execute(
+                &format!("UPDATE {table} SET {column} = ?1 WHERE Id = ?2 AND {column} IS NULL"),
+                [id, linked],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The plan as JSON: its row, its areas and its questions. An area that is not in `kept_areas`
+/// carries its links, which the write about to happen clears.
+fn snapshot_plan(conn: &Connection, kept_areas: &HashSet<&str>) -> rusqlite::Result<Option<Value>> {
     let Some(plan) = snapshot_item(conn, OwnedTable::Plan, PLAN_ENTRY_ID)? else {
         return Ok(None);
     };
-    let areas = snapshot_rows(conn, "SELECT * FROM TrainingAreas", [])?;
+    let mut areas = snapshot_rows(conn, "SELECT * FROM TrainingAreas", [])?;
+    for area in &mut areas {
+        let removed = area
+            .get("Id")
+            .and_then(Value::as_str)
+            .filter(|id| !kept_areas.contains(id))
+            .map(str::to_owned);
+        if let Some(id) = removed {
+            snapshot_links(conn, area, Links::OfArea, &id)?;
+        }
+    }
     let questions = snapshot_rows(conn, "SELECT * FROM TrainingReviewQuestions", [])?;
     Ok(Some(serde_json::json!({
         "plan": plan,
@@ -338,7 +433,8 @@ fn drop_missing_refs(conn: &Connection, row: &mut Map<String, Value>) -> rusqlit
 
 /// Puts a plan snapshot back: the plan row, exactly its areas (with their ids) and questions.
 /// Areas the snapshot keeps are updated in place, so links to them stay; only areas added since
-/// are deleted, and the enforced foreign keys clear the links to those.
+/// are deleted, and the enforced foreign keys clear the links to those. Areas the change removed
+/// get their links back; a record from before links were kept restores the area without them.
 fn restore_plan(
     conn: &Connection,
     snapshot: &Value,
@@ -383,6 +479,9 @@ fn restore_plan(
     conn.execute("DELETE FROM TrainingReviewQuestions", [])?;
     for area in area_rows {
         restore_row(conn, "TrainingAreas", "Id", area, change_id)?;
+        if Links::OfArea.are_in(area) {
+            relink(conn, area, Links::OfArea, change_id)?;
+        }
     }
     for question in questions {
         let Some(question) = question.as_object() else {
@@ -415,6 +514,8 @@ pub(crate) enum CoachTrainingRefusal {
     PlanExists,
     /// There is no plan to patch.
     NoPlan,
+    /// The patch renames an area and removes it too.
+    AreaRenamedAndRemoved,
     /// The session's task is missing or on another day: a session counts toward a task of its own
     /// day only (#21).
     TaskNotOnDay,
@@ -712,9 +813,9 @@ pub(crate) struct CoachPlanPatch {
     pub(crate) note: Option<String>,
     pub(crate) first_weekday: Option<u8>,
     pub(crate) areas_add: Vec<SaveTrainingAreaInput>,
-    /// By current name (case-insensitive): a new name and/or a new weekly target.
+    /// By name in the stored plan (case-insensitive): a new name and/or a new weekly target.
     pub(crate) areas_change: Vec<CoachAreaChange>,
-    /// By name (case-insensitive).
+    /// By name in the stored plan (case-insensitive).
     pub(crate) areas_remove: Vec<String>,
     pub(crate) weekly_questions: Option<Vec<String>>,
     pub(crate) monthly_questions: Option<Vec<String>>,
@@ -1582,7 +1683,6 @@ impl NotebookStore {
                 .flat_map(|plan| plan.areas.iter())
                 .map(|area| (area.id.clone(), area.name.clone()))
                 .collect();
-            let previous = snapshot_plan(tx)?;
             let writer = writer_of(tx, OwnedTable::Plan, PLAN_ENTRY_ID)?;
             let input = match (write, current) {
                 (CoachPlanWrite::Create(input), None) => input,
@@ -1598,14 +1698,20 @@ impl NotebookStore {
                         return Ok(Err(CoachTrainingRefusal::PlayersItem));
                     }
                     match patched_plan(plan, patch) {
-                        Some(input) => input,
-                        None => return Ok(Err(CoachTrainingRefusal::Invalid)),
+                        Ok(input) => input,
+                        Err(refusal) => return Ok(Err(refusal)),
                     }
                 }
             };
             let Ok(validated) = validate_training_plan_input(input) else {
                 return Ok(Err(CoachTrainingRefusal::Invalid));
             };
+            let kept_areas = validated
+                .areas
+                .iter()
+                .filter_map(|area| area.id.as_deref())
+                .collect();
+            let previous = snapshot_plan(tx, &kept_areas)?;
             if let Err(refusal) =
                 refusal_of(write_training_plan_tx(tx, &validated, log.now, cancel))?
             {
@@ -1912,8 +2018,13 @@ fn with_kept_area_ids(
     input
 }
 
-/// The whole plan a patch makes of `plan`; `None` when a named area does not exist.
-fn patched_plan(plan: TrainingPlan, patch: CoachPlanPatch) -> Option<SaveTrainingPlanInput> {
+/// The whole plan a patch makes of `plan`. A name means the area that has it in the stored plan,
+/// whatever the patch renames; only a name the stored plan does not have means the area an earlier
+/// change of the patch gave it to.
+fn patched_plan(
+    plan: TrainingPlan,
+    patch: CoachPlanPatch,
+) -> Result<SaveTrainingPlanInput, CoachTrainingRefusal> {
     let mut areas: Vec<SaveTrainingAreaInput> = plan
         .areas
         .iter()
@@ -1923,25 +2034,42 @@ fn patched_plan(plan: TrainingPlan, patch: CoachPlanPatch) -> Option<SaveTrainin
             weekly_target_minutes: area.weekly_target_minutes,
         })
         .collect();
+    // `areas` keeps the order of `plan.areas` until the end, so one index means the same area in
+    // both.
     let find = |areas: &[SaveTrainingAreaInput], name: &str| {
         let lower = name.trim().to_lowercase();
-        areas
+        let is_named = |area_name: &str| area_name.trim().to_lowercase() == lower;
+        plan.areas
             .iter()
-            .position(|a| a.name.trim().to_lowercase() == lower)
+            .position(|a| is_named(&a.name))
+            .or_else(|| areas.iter().position(|a| is_named(&a.name)))
+            .ok_or(CoachTrainingRefusal::Invalid)
     };
+    let mut renamed = HashSet::new();
     for change in patch.areas_change {
         let index = find(&areas, &change.name)?;
         if let Some(new_name) = change.new_name {
             areas[index].name = new_name;
+            renamed.insert(index);
         }
         if let Some(target) = change.weekly_target_minutes {
             areas[index].weekly_target_minutes = target;
         }
     }
+    let mut removed = HashSet::new();
     for name in patch.areas_remove {
         let index = find(&areas, &name)?;
-        areas.remove(index);
+        if renamed.contains(&index) {
+            return Err(CoachTrainingRefusal::AreaRenamedAndRemoved);
+        }
+        removed.insert(index);
     }
+    let mut areas: Vec<_> = areas
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| !removed.contains(index))
+        .map(|(_, area)| area)
+        .collect();
     areas.extend(
         patch
             .areas_add
@@ -1951,7 +2079,7 @@ fn patched_plan(plan: TrainingPlan, patch: CoachPlanPatch) -> Option<SaveTrainin
     let texts = |questions: &[super::TrainingReviewQuestion]| {
         questions.iter().map(|q| q.text.clone()).collect::<Vec<_>>()
     };
-    Some(SaveTrainingPlanInput {
+    Ok(SaveTrainingPlanInput {
         goal: patch.goal.unwrap_or(plan.goal),
         note: patch.note.unwrap_or(plan.note),
         first_weekday: patch.first_weekday.unwrap_or(plan.first_weekday),
@@ -2093,7 +2221,7 @@ fn restore_training_change(
             };
             restore_row(conn, table.table(), "Id", &snapshot, change_id)?;
             if table == OwnedTable::Materials && record.action == CoachChangeAction::Deleted {
-                super::coach_access::relink_material(conn, &snapshot, change_id)?;
+                relink(conn, &snapshot, Links::OfMaterial, change_id)?;
             }
             let now = undo_now();
             match table {
@@ -2217,8 +2345,8 @@ mod tests {
             UpdateTrainingTaskInput,
         },
         tests::test_store,
-        CoachChangeRecord, CoachUndoReason, CoachWriteEntryInput, NotebookEntryKind,
-        SkipTrainingReviewInput, UpdateTrainingReviewInput,
+        CoachChangeRecord, CoachUndoReason, CoachWriteEntryInput, CreateTrainingSessionNoteInput,
+        NotebookEntryKind, SkipTrainingReviewInput, TrainingArea, UpdateTrainingReviewInput,
     };
     use super::*;
     use crate::coach::notebook::EditBase;
@@ -2586,6 +2714,213 @@ mod tests {
         assert_eq!(refused, Err(CoachTrainingRefusal::PlayersItem));
     }
 
+    /// The ids of a task, a session and a material, in the order of `AREA_LINK_TABLES`.
+    type Linked = [String; 3];
+
+    async fn link_items(store: &Arc<NotebookStore>, area: &str) -> Linked {
+        let task = player_task(store, "Puzzles").await.id;
+        let session = store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-12-17".into(),
+                minutes: 30,
+                area_id: None,
+                material_id: None,
+                text: String::new(),
+                task_id: None,
+            })
+            .await
+            .unwrap()
+            .id;
+        let material = store
+            .create_material(super::super::CreateTrainingMaterialInput {
+                title: "Woodpecker".into(),
+                kind: None,
+                area_id: None,
+                location: None,
+                note: String::new(),
+                source: None,
+                series: None,
+                status: None,
+            })
+            .await
+            .unwrap()
+            .id;
+        let linked = [task, session, material];
+        set_area(store, &linked, Some(area)).await;
+        linked
+    }
+
+    async fn set_area(store: &Arc<NotebookStore>, linked: &Linked, area: Option<&str>) {
+        let (linked, area) = (linked.clone(), area.map(str::to_owned));
+        store
+            .run_db("test", move |open, _, _| {
+                for (table, id) in AREA_LINK_TABLES.iter().zip(&linked) {
+                    open.connection.execute(
+                        &format!("UPDATE {table} SET AreaId = ?1 WHERE Id = ?2"),
+                        params![&area, id],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn areas_of(store: &Arc<NotebookStore>, linked: &Linked) -> [Option<String>; 3] {
+        let linked = linked.clone();
+        store
+            .run_db("test", move |open, _, _| {
+                let mut areas = [None, None, None];
+                for (index, table) in AREA_LINK_TABLES.iter().enumerate() {
+                    areas[index] = open.connection.query_row(
+                        &format!("SELECT AreaId FROM {table} WHERE Id = ?1"),
+                        [&linked[index]],
+                        |row| row.get(0),
+                    )?;
+                }
+                Ok(areas)
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_plan_record_without_links_restores_the_area_and_a_damaged_one_is_refused() {
+        for (damage, restored) in [
+            // Written before the links were kept.
+            (
+                "json_remove(PreviousRow, '$.areas[0]._TrainingTasks', \
+                 '$.areas[0]._TrainingSessionNotes', '$.areas[0]._TrainingMaterials')",
+                true,
+            ),
+            (
+                "json_remove(PreviousRow, '$.areas[0]._TrainingTasks')",
+                false,
+            ),
+            (
+                "json_set(PreviousRow, '$.areas[0]._TrainingTasks', json('[1]'))",
+                false,
+            ),
+        ] {
+            let (store, _dir) = test_store().await;
+            let plan = store
+                .save_training_plan(plan_input("Goal", &["Tactics"]), EditBase::Replace)
+                .await
+                .unwrap();
+            let linked = link_items(&store, &plan.areas[0].id).await;
+            let removed = store
+                .coach_write_plan(
+                    TURN.into(),
+                    CoachPlanWrite::Patch(CoachPlanPatch {
+                        areas_remove: vec!["Tactics".into()],
+                        ..CoachPlanPatch::default()
+                    }),
+                    true,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            store
+                .run_db("test", move |open, _, _| {
+                    open.connection.execute(
+                        &format!("UPDATE CoachChanges SET PreviousRow = {damage}"),
+                        [],
+                    )?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            let undone = store.undo_coach_change(removed.change_id).await;
+            assert_eq!(undone.is_ok(), restored, "{damage}");
+            let areas = store.get_training_plan().await.unwrap().plan.unwrap().areas;
+            assert_eq!(areas.len(), usize::from(restored), "{damage}");
+            assert_eq!(areas_of(&store, &linked).await, [None, None, None]);
+        }
+    }
+
+    /// The areas a patch leaves of Tactics (`id-0`), Calculation (`id-1`) and Endgames (`id-2`),
+    /// as `id name`.
+    fn patched_areas(
+        changes: &[(&str, &str)],
+        remove: &[&str],
+    ) -> Result<Vec<String>, CoachTrainingRefusal> {
+        let areas = ["Tactics", "Calculation", "Endgames"]
+            .iter()
+            .enumerate()
+            .map(|(index, name)| TrainingArea {
+                id: format!("id-{index}"),
+                name: (*name).into(),
+                weekly_target_minutes: None,
+                sort_order: index as u32,
+            })
+            .collect();
+        let plan = TrainingPlan {
+            goal: String::new(),
+            note: String::new(),
+            first_weekday: 1,
+            areas,
+            weekly_questions: vec![],
+            monthly_questions: vec![],
+            created_at: 0.0,
+            updated_at: 0.0,
+        };
+        let patch = CoachPlanPatch {
+            areas_change: changes
+                .iter()
+                .map(|(name, new_name)| CoachAreaChange {
+                    name: (*name).into(),
+                    new_name: Some((*new_name).into()),
+                    weekly_target_minutes: None,
+                })
+                .collect(),
+            areas_remove: remove.iter().map(|name| (*name).into()).collect(),
+            ..CoachPlanPatch::default()
+        };
+        Ok(patched_plan(plan, patch)?
+            .areas
+            .into_iter()
+            .map(|area| format!("{} {}", area.id.unwrap(), area.name))
+            .collect())
+    }
+
+    #[test]
+    fn a_patch_names_the_areas_of_the_stored_plan() {
+        assert_eq!(
+            patched_areas(&[("Tactics", "Calculation")], &["calculation"]).unwrap(),
+            ["id-0 Calculation", "id-2 Endgames"],
+            "the old Calculation goes, not the renamed Tactics"
+        );
+        assert_eq!(
+            patched_areas(
+                &[("Tactics", "Calculation"), ("Calculation", "Tactics")],
+                &[]
+            )
+            .unwrap(),
+            ["id-0 Calculation", "id-1 Tactics", "id-2 Endgames"],
+            "two areas swap their names"
+        );
+        assert_eq!(
+            patched_areas(&[("Tactics", "Puzzles"), ("Puzzles", "Motifs")], &[]).unwrap(),
+            ["id-0 Motifs", "id-1 Calculation", "id-2 Endgames"],
+            "a name only the patch gave means the area it gave it to"
+        );
+        for remove in ["Tactics", "Puzzles"] {
+            assert_eq!(
+                patched_areas(&[("Tactics", "Puzzles")], &[remove]),
+                Err(CoachTrainingRefusal::AreaRenamedAndRemoved)
+            );
+        }
+        assert_eq!(
+            patched_areas(&[], &["Tactics", "tactics"]).unwrap(),
+            ["id-1 Calculation", "id-2 Endgames"],
+            "an area named twice is removed once"
+        );
+        assert_eq!(
+            patched_areas(&[], &["Openings"]),
+            Err(CoachTrainingRefusal::Invalid)
+        );
+    }
+
     #[tokio::test]
     async fn the_plan_is_created_patched_and_undone_step_by_step() {
         let (store, _dir) = test_store().await;
@@ -2599,6 +2934,10 @@ mod tests {
             .unwrap()
             .unwrap();
         let tactics = created.item.plan.areas[0].id.clone();
+        let endgames = created.item.plan.areas[1].id.clone();
+        let linked = link_items(&store, &tactics).await;
+        let moved = link_items(&store, &tactics).await;
+        let unlinked = link_items(&store, &endgames).await;
         let patched = store
             .coach_write_plan(
                 "turn-3".into(),
@@ -2618,10 +2957,29 @@ mod tests {
             .unwrap();
         assert_eq!(patched.item.plan.areas.len(), 1);
         assert_eq!(patched.item.plan.areas[0].weekly_target_minutes, Some(90));
+        assert_eq!(areas_of(&store, &linked).await, [None, None, None]);
+        set_area(&store, &moved, Some(&endgames)).await;
+        set_area(&store, &unlinked, None).await;
         store.undo_coach_change(patched.change_id).await.unwrap();
         let plan = store.get_training_plan().await.unwrap().plan.unwrap();
         assert_eq!(plan.areas.len(), 2);
         assert_eq!(plan.areas[0].id, tactics, "areas come back with their ids");
+        let of = |area: &str| [(); 3].map(|()| Some(area.to_owned()));
+        assert_eq!(
+            areas_of(&store, &linked).await,
+            of(&tactics),
+            "the task, the session and the material are linked again"
+        );
+        assert_eq!(
+            areas_of(&store, &moved).await,
+            of(&endgames),
+            "an area given since stays"
+        );
+        assert_eq!(
+            areas_of(&store, &unlinked).await,
+            [None, None, None],
+            "a link to a kept area taken away since stays away"
+        );
         store.undo_coach_change(created.change_id).await.unwrap();
         assert!(store.get_training_plan().await.unwrap().plan.is_none());
         // A plan the player saved is patched only with agreement.

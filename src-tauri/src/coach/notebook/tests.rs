@@ -9367,9 +9367,8 @@ async fn the_coach_creates_and_adds_to_a_game_note_and_a_retry_records_nothing()
     assert!(stored_note(&store, "a").await.is_none());
 }
 
-/// Area 1: undoing the creation of a note with takeaways and marks deletes them with it (the
-/// notebook enforces no foreign keys), and an addition merges a mark of a principle the note
-/// does not mark yet beside the stored one.
+/// Area 1: undoing the creation of a note with takeaways and marks deletes them with it, and an
+/// addition merges a mark of a principle the note does not mark yet beside the stored one.
 #[tokio::test]
 async fn undoing_a_created_note_deletes_its_takeaways_and_marks_and_adds_merge_marks() {
     let dir = tempfile::tempdir().unwrap();
