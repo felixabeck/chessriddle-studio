@@ -22955,3 +22955,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The run planner already orders by tier and trains per chapter tab, so the part is a filter on its cards plus one refill of its pool. Reversal path: drop `rest` from the pool and the `picked` field.
 * **Decided by:** Felix (chapter, section, from here, until the time is up), Claude Code (Opus 5.6) for the rest, 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"943c1f5e252bcad0353573426f42886aeefb34f00cf0bd2e342955edbaa684d5","input_sha256":"b20dcb51c8cd161eaa641d82638327a5c8be65de9b70d9f48a0c6ce965eb0b43","kind":"mutation-receipt","operation":"0986a6f662b29d3e7501e118e5b1daf334483114be93129375941a627c9c7749","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-26"],"target":"decisions-ledger","v":1} -->
+
+### d-20261224-27 — Which bundle ceilings hold training one chapter, a section or the moves from one position on?
+
+* **Question:** A timed run can be limited to a chapter, a section or the moves from one position on (Felix, 2026-12-24). It passes the largest-lazy and total ceilings of d-20261224-17; the base had 417 B of largest lazy and 2,932 B of total left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B, largest lazy 829,000 B, total 5,304,000 B. Base `49e3155ec`, built in a detached worktree: 770,348 B Entry, 824,583 B largest lazy (`src/routes/index.lazy.tsx`), 5,295,068 B total; candidate: 770,392 B Entry, 827,440 B largest lazy (`src/routes/index.lazy.tsx`), 5,302,362 B total (gzip, `vite build`, `buildBundleReport`, same lockfile). Deltas: +44 B Entry, +2,857 B largest lazy, +7,294 B total. No library was added.
+* **Rejected:** Loading the scope code on demand: the chapter choice in Train openings and the notation's move menu both sit on the board route and read it synchronously, and the run planner it extends is already there.
+* **Reason:** The growth is the scope code, the second select, two menu items and the start from the notation, plus 4 strings in each of the 20 catalogues and one Guide paragraph in 20 languages. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261224-17.
+* **Decided by:** Claude Code (Opus 5.6), 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"3216bec6d2f60dd95695c6c0c57392d706462237e452353f14e8c59a582e9450","input_sha256":"c7c47cd44dc85438fdf68c0337e59baf66130b6663c3870a242374f4449038cd","kind":"mutation-receipt","operation":"f9e91f15b867c159e72ebc9d949ef84519045e848368c96abae43b8e37611e06","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-27"],"target":"decisions-ledger","v":1} -->
