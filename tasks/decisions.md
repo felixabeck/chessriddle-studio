@@ -22829,3 +22829,14 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** Write the score to the node again in `setEngineScore` and read it there in `displayedScore`; stored `engineScores` are then ignored and scores are computed again. No game file is affected.
 * **Decided by:** Claude Code (Opus 5.6), drain session 9aa96ddb-ff78-4864-b7c8-2c2acd790d7f, 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"920f525cae4dd90771b351a2c186c9911fdda7e843cb0464e5d342ae699ce6b2","input_sha256":"f12f29632f5d3f2e86336473062a92415c0c2a9d71ba65896212338fe8d3d935","kind":"mutation-receipt","operation":"b85ea804538f0c37edd6b78264bd4d0e2e8d056eb4e8cf9f9789ec400df57ad4","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-16"],"target":"decisions-ledger","v":1} -->
+
+### d-20261224-18 — Which bundle ceilings hold the four game-tree fixes of f-20261224-17, -03, -07 and -06?
+
+* **Question:** The clock draft saved on leaving a move, the end of a game drawn by repetition, the unsaved flag set in one place and the result Studio takes back pass Entry of d-20261224-13 by 204 B and largest lazy by 336 B. The base had 27 B and 134 B left.
+* **Governs:** bundle-budgets.json, f-20261224-17, f-20261224-03, f-20261224-07, f-20261224-06
+* **Chosen:** Entry 772,000 B and largest lazy 822,000 B; total 5,294,000 B stays. Base `4e03116ec`, built in a detached worktree: 770,973 B Entry, 820,866 B largest lazy (`src/routes/index.lazy.tsx`), 5,293,146 B total; candidate: 771,204 B Entry, 821,336 B largest lazy (`src/routes/index.lazy.tsx`), 5,293,758 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +231 B Entry, +470 B largest lazy, +612 B total. No library and no string was added.
+* **Rejected:** Finding 204 B elsewhere in the entry closure: the base itself was 27 B below its ceiling, so any next change to the tree store would fail again. Dropping a guard of the clock draft or of the own result: each one is held by a test and prevents a wrong or lost value in a saved game.
+* **Reason:** The growth is store logic that keeps typed times and chosen results. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261224-13 (Entry and largest lazy ceilings only; d-20261224-15 holds the total).
+* **Decided by:** Claude Code (Opus 5.6), drain session, 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"91d273373f2e0c0cccf0db32c44e4ca3763aed87c9af097f0955dc70e8d411c3","input_sha256":"735c67e7ca06f8ee5c015eabc65158ade630d3c22c19a85c1d6b8bd59f0fe040","kind":"mutation-receipt","operation":"4a567c68ada1972d39fb3b21d09017c5527d2ebde9f29039a658c71701d86840","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-18"],"target":"decisions-ledger","v":1} -->
