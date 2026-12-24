@@ -311,7 +311,8 @@ async fn what_is_no_plain_answer_is_named_for_what_it_is() {
         .unwrap();
     let (text, _) = noted_page(&store, &notebook, &AccountHistory::NotConnected, 0).await;
     for expected in [
-        "3 answered, 1 right, 2 wrong; 1 of them stored without details",
+        "3 answered, 1 right, 2 wrong; 1 of them stored without details, so they are in no type and \
+         no list below",
         "0 answered, 0 right, 0 wrong, 1 new cards shown first.",
         "solved with a hint; the player's own note: Needed help",
         "; estimated +0.5, Stockfish at depth 26 -1.2 (",
@@ -452,7 +453,9 @@ async fn the_tool_asks_for_both_periods_and_counts_its_own_puzzles_once() {
     .unwrap();
     assert!(text.contains("- This period: 5 judged"), "{text}");
     assert!(
-        text.contains("; 5 in Studio on another computer; of these in rated Duels: 1 judged"),
+        text.contains(
+            "; 5 in Studio outside this computer's records; of these in rated Duels: 1 judged"
+        ),
         "{text}"
     );
     assert!(!text.contains(&format!("(attempt {own})")), "{text}");
@@ -524,7 +527,9 @@ async fn puzzles_solved_elsewhere_stand_beside_this_studios() {
     assert_eq!(tail, None);
     for expected in [
         "Puzzles solved elsewhere with the player's ChessRiddle account (on the website, in the \
-         app or in Studio on another computer) are in it",
+         app or in Studio outside this computer's records) are in it, apart from this Studio's own \
+         records. Those from Studio may have been solved on another computer, or here before \
+         Studio kept records or longer ago than it keeps them: do not say which.",
         "\n\nChessRiddle puzzles solved elsewhere with the account\n- This period: 3 judged, 1 \
          solved (33%), rating change -3 over 2 rated ones, about 12 min; 2 in the app, 1 place not \
          known.\n- Before: 1 judged, 0 solved (0%), rating change -8 over 1 rated ones, about 1 \
@@ -616,6 +621,93 @@ async fn a_noted_puzzle_whose_session_is_gone_is_listed_and_in_no_total_of_this_
             text.contains("The notes on the puzzles could not be read"),
             "{text}"
         );
+    }
+}
+
+/// A player without an account trains with these two only (f-20261224-76): what was not solved in
+/// the period is named after the ChessRiddle puzzles, each once over the pages; what was solved,
+/// what is older and a repertoire card are not.
+#[tokio::test]
+async fn offline_puzzles_and_endgames_not_solved_are_named_with_their_session() {
+    let (store, _dir) = store();
+    let missed = |at: f64, exercise: &str| PracticeAttemptInput {
+        exercise: exercise.into(),
+        result: PracticeAttemptResult::Wrong,
+        moves: vec!["d4".into()],
+        ..right(at)
+    };
+    let mut offline = vec![right(MONDAY)];
+    offline.extend((1..200).map(|n| missed(MONDAY + f64::from(n), &format!("#{n}, rating 1500"))));
+    for (id, surface, attempts) in [
+        (
+            "before",
+            PracticeSurface::OfflinePuzzles,
+            vec![missed(MONDAY - DAY, "last week's")],
+        ),
+        ("offline", PracticeSurface::OfflinePuzzles, offline),
+        (
+            "endgame",
+            PracticeSurface::Endgames,
+            vec![missed(MONDAY + DAY, "Lucena position, White, level 2")],
+        ),
+        (
+            "cards",
+            PracticeSurface::Practice,
+            vec![missed(MONDAY + DAY, "a repertoire card")],
+        ),
+    ] {
+        for attempts in attempts.chunks(50) {
+            let start = PracticeSessionStart {
+                id: id.into(),
+                surface,
+                subject: id.into(),
+            };
+            append_session(&store, start, attempts.to_vec())
+                .await
+                .unwrap();
+        }
+    }
+    append(&store, "r1", vec![recorded(MONDAY + 2.0 * DAY, 1)]).await;
+    let history = account(vec![attempt(
+        94,
+        9,
+        (MONDAY + DAY) as i64,
+        AttemptPlace::Website,
+    )]);
+    let (mut all, mut offset, mut pages) = (String::new(), 0, 0);
+    loop {
+        let (text, tail) = page_with(&store, &history, offset).await;
+        all.push_str(&text);
+        pages += 1;
+        let listed = all.matches("\n- session ").count() + all.matches("\n- puzzle #").count();
+        let Some(tail) = tail else {
+            assert_eq!(listed, 202);
+            break;
+        };
+        let next = tail.split("offset: ").nth(1).unwrap();
+        offset = next.split(' ').next().unwrap().parse().unwrap();
+        assert_eq!(offset as usize, listed);
+    }
+    assert!(pages > 1);
+    let places = [
+        "\n- puzzle #1 [[puzzle:r1:1]]",
+        "\n\nOffline puzzles and endgames not solved, oldest first. They have no link; name the \
+         exercise and its position in words:\n- session offline, d0: 2. [wrong] #1, rating 1500; \
+         FEN ",
+        "; expected e4; played d4",
+        "\n- session endgame, d1: 1. [wrong] Lucena position, White, level 2; FEN ",
+        "\n- puzzle #9 (attempt 94)",
+    ]
+    .map(|expected| {
+        all.find(expected)
+            .unwrap_or_else(|| panic!("missing {expected}\n\n{all}"))
+    });
+    assert!(places.is_sorted(), "{places:?}");
+    for n in 1..200 {
+        assert_eq!(all.matches(&format!("] #{n}, rating")).count(), 1, "{n}");
+    }
+    for other in ["[right]", "last week's"] {
+        assert!(!all.contains(other), "{other} in {all}");
     }
 }
 
@@ -715,11 +807,11 @@ async fn what_the_account_cannot_tell_is_said() {
     for (history, expected) in [
         (
             AccountHistory::NotConnected,
-            "on the website, in the app, in Arenas or in Studio on another computer are not in it.",
+            "on the website, in the app, in Arenas or in Studio outside this computer's records are not in it.",
         ),
         (
             AccountHistory::Unreadable,
-            "in Arenas or in Studio on another computer are therefore missing: tell the player so",
+            "in Arenas or in Studio outside this computer's records are therefore missing: tell the player so",
         ),
         (
             AccountHistory::Read(period.clone()),

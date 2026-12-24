@@ -372,8 +372,8 @@ When the player asks about their training over a period (a week, two weeks, sinc
 start with `training_overview` for exactly that period and read every page of it: it holds the \
 results of all sessions beside the period before, all notes on puzzles and the puzzles not \
 solved, and with a connected ChessRiddle account also the puzzles solved on the website, in the app \
-or in Studio on another computer. Those count as the player's training like the ones solved here, \
-puzzles from rated Duels included, which the overview names. Arenas stand apart: they are timed \
+or in Studio outside this computer's records. Those count as the player's training like the ones \
+solved here, puzzles from rated Duels included, which the overview names. Arenas stand apart: they are timed \
 competitions, so never add their results to the training. Compare them with it when both have enough \
 puzzles of a type, for example when the player solves a type in training and misses it in Arenas. \
 Riddle Streak and unrated Duels are never in the overview, so do not conclude from it that the player \

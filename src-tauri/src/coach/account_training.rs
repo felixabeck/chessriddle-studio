@@ -1,5 +1,6 @@
 //! The account's ChessRiddle puzzles in the Coach's look-ups: what the player solved on the
-//! website, in the app or in Studio on another computer, and their answers in finished Arenas.
+//! website, in the app or in Studio outside this computer's records, and their answers in finished
+//! Arenas.
 //!
 //! `training_overview` adds the attempts this Studio has no record of to the ones it has, and
 //! `account_puzzle` reads one of them in full. Nothing is stored here: the server holds the
@@ -48,8 +49,9 @@ pub(crate) fn tool_spec() -> ToolSpec {
     ToolSpec {
         name: ACCOUNT_PUZZLE,
         description: "One ChessRiddle puzzle the player solved elsewhere with the connected \
-                      account (on the website, in the app or in Studio on another computer) or \
-                      answered in an Arena, in full: the position, every submitted move with its side lines or the estimate \
+                      account (on the website, in the app or in Studio outside this computer's \
+                      records) or answered in an Arena, in full: the position, every submitted \
+                      move with its side lines or the estimate \
                       beside the engine's value, why it failed, the right move, the solution and \
                       the ratings. Use it for the few puzzles worth a closer look, with the \
                       number training_overview gives: either attempt or arena_answer, never both.",
@@ -255,12 +257,13 @@ pub(crate) fn solved_elsewhere<'a, 'b>(
         .collect()
 }
 
-/// Where an attempt of [`solved_elsewhere`] was made: one from Studio is then from another computer.
+/// Where an attempt of [`solved_elsewhere`] was made. One from Studio may be from another computer,
+/// or from here before Studio kept records or longer ago than it keeps them: nothing tells which.
 pub(crate) fn place_text(place: AttemptPlace) -> &'static str {
     match place {
         AttemptPlace::Website => "on the website",
         AttemptPlace::App => "in the app",
-        AttemptPlace::Studio => "in Studio on another computer",
+        AttemptPlace::Studio => "in Studio outside this computer's records",
         AttemptPlace::Unknown => "place not known",
     }
 }

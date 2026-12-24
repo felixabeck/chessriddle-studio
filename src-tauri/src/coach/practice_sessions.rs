@@ -1634,7 +1634,7 @@ fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> Strin
     head
 }
 
-fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> String {
+pub(crate) fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> String {
     if attempt.result == PracticeAttemptResult::Finished {
         return match &attempt.round {
             Some(round) => format!(

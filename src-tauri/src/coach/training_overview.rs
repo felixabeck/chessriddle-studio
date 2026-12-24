@@ -20,8 +20,9 @@ use super::{
     notebook::{parse_calendar_date, MAX_MISTAKE_CATEGORIES},
     personal_tools::{MAX_TOOL_RESULT_BYTES, MAX_TRAINING_LOG_DAYS},
     practice_sessions::{
-        active_minutes, note_text, AttemptRow, PeriodAttempt, PeriodRecords, PracticeAttemptResult,
-        PracticeSurface, MAX_ACTIVE_GAP_MS, NOTES_MISSING, PAGE_RESERVE_BYTES,
+        active_minutes, attempt_line, note_text, AttemptRow, PeriodAttempt, PeriodRecords,
+        PracticeAttemptResult, PracticeSurface, MAX_ACTIVE_GAP_MS, NOTES_MISSING,
+        PAGE_RESERVE_BYTES,
     },
     puzzle_records::{
         evaluation_text, kind_text, puzzle_id, puzzle_totals, reason_counts, reason_text,
@@ -48,9 +49,10 @@ pub(crate) fn tool_spec() -> ToolSpec {
                       it. From Studio's own sessions (ChessRiddle puzzles, repertoire Practice, \
                       offline puzzles, endgames, coordinates): time, results by type of puzzle with the rating change and the \
                       reasons for failures, every note about a puzzle and every \
-                      other puzzle not solved, with their links. With a connected ChessRiddle \
+                      other ChessRiddle puzzle not solved, with their links, then every offline puzzle and endgame \
+                      not solved, with its session. With a connected ChessRiddle \
                       account also the puzzles solved elsewhere: on the website, in the app or in \
-                      Studio on another computer, and apart from them the answers in finished \
+                      Studio outside this computer's records, and apart from them the answers in finished \
                       Arenas. Use it first for a review of a week or any \
                       other period. Read a single attempt in full with practice_sessions, one \
                       made elsewhere with account_puzzle.",
@@ -201,6 +203,12 @@ pub(crate) fn overview(
             ListedPuzzle::Noted(attempt, puzzle) | ListedPuzzle::Failed(attempt, puzzle) => {
                 puzzle_line(attempt, puzzle, time)
             }
+            ListedPuzzle::Trainer(attempt) => format!(
+                "- session {}, {}: {}",
+                attempt.session,
+                time(attempt.row.at),
+                attempt_line(attempt.surface, &attempt.row)
+            ),
             ListedPuzzle::Elsewhere(attempt) | ListedPuzzle::Arena(attempt) => {
                 elsewhere_line(attempt, time)
             }
@@ -230,6 +238,8 @@ enum ListedPuzzle<'a> {
     Noted(&'a PeriodAttempt, &'a PracticePuzzle),
     /// Not solved, without a note.
     Failed(&'a PeriodAttempt, &'a PracticePuzzle),
+    /// An offline puzzle or an endgame that was not solved; a mark names ChessRiddle puzzles only.
+    Trainer(&'a PeriodAttempt),
     /// Not solved, and not among Studio's records.
     Elsewhere(&'a AccountAttempt),
     /// Not solved in an Arena.
@@ -241,6 +251,10 @@ impl ListedPuzzle<'_> {
         match self {
             Self::Noted(..) => "Puzzles with a note, oldest first:",
             Self::Failed(..) => "Puzzles not solved, without a note, oldest first:",
+            Self::Trainer(_) => {
+                "Offline puzzles and endgames not solved, oldest first. They have no link; name the \
+                 exercise and its position in words:"
+            }
             Self::Elsewhere(_) => {
                 "Puzzles solved elsewhere with the account and not solved right, oldest first. \
                  They have no link and no note; read one in full with account_puzzle:"
@@ -254,7 +268,7 @@ impl ListedPuzzle<'_> {
 }
 
 /// The puzzles the overview names one by one: those with a note, then the others not solved, then
-/// those not solved elsewhere and in Arenas.
+/// the offline puzzles and endgames not solved, then those not solved elsewhere and in Arenas.
 fn listed_puzzles<'a>(
     now: &'a [PeriodAttempt],
     kept: &'a [PeriodAttempt],
@@ -287,6 +301,16 @@ fn listed_puzzles<'a>(
                     attempt.row.note.is_none() && attempt.row.result == PracticeAttemptResult::Wrong
                 })
                 .map(|(attempt, puzzle)| ListedPuzzle::Failed(attempt, puzzle)),
+        )
+        .chain(
+            now.iter()
+                .filter(|attempt| {
+                    matches!(
+                        attempt.surface,
+                        PracticeSurface::OfflinePuzzles | PracticeSurface::Endgames
+                    ) && attempt.row.result == PracticeAttemptResult::Wrong
+                })
+                .map(ListedPuzzle::Trainer),
         )
         .chain(missed(elsewhere).map(ListedPuzzle::Elsewhere))
         .chain(missed(arenas).map(ListedPuzzle::Arena))
@@ -463,13 +487,13 @@ fn history_text(
     let period = match history {
         AccountHistory::NotConnected => {
             return "No ChessRiddle account is connected, so puzzles solved on the website, in the \
-                    app, in Arenas or in Studio on another computer are not in it."
+                    app, in Arenas or in Studio outside this computer's records are not in it."
                 .to_owned()
         }
         AccountHistory::Unreadable => {
             return "The player's ChessRiddle account could not be read just now. Puzzles solved on \
-                    the website, in the app, in Arenas or in Studio on another computer are \
-                    therefore missing: \
+                    the website, in the app, in Arenas or in Studio outside this computer's \
+                    records are therefore missing: \
                     tell the player so, and do not read these figures as their whole training."
                 .to_owned()
         }
@@ -477,8 +501,10 @@ fn history_text(
     };
     let mut text =
         "Puzzles solved elsewhere with the player's ChessRiddle account (on the website, \
-                    in the app or in Studio on another computer) are in it, apart from this \
-                    Studio's own records."
+                    in the app or in Studio outside this computer's records) are in it, apart from \
+                    this Studio's own records. Those from Studio may have been solved on another \
+                    computer, or here before Studio kept records or longer ago than it keeps \
+                    them: do not say which."
             .to_owned();
     let mut missing = |name: &str, read: &[AccountAttempt], truncated: bool, skipped: usize| {
         if truncated {
@@ -794,7 +820,8 @@ fn surface_text(surface: PracticeSurface, part: &[PeriodAttempt]) -> Option<Stri
     }
     if surface == PracticeSurface::Chessriddle && unrecorded > 0 {
         text.push_str(&format!(
-            "; {unrecorded} of them stored without details, so they are in no type below"
+            "; {unrecorded} of them stored without details, so they are in no type and no \
+             list below"
         ));
     }
     text.push('.');

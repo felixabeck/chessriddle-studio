@@ -13,7 +13,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
 - Puzzles from the website chessriddle.com. Needs an account there and an internet connection. A free account has a daily puzzle limit; the paid plan, Gold, has none.
 - The player connects the account in the Puzzles tab or on the Accounts page.
 - The player does not play against replies. They work out the whole line first, enter the moves of both sides with the side lines that matter, and submit it once. This trains calculating to the end and looking for the opponent's best defence, as in a tournament game. It takes more time per puzzle.
-- You, the Coach, can read every attempt made in Studio on this computer with `practice_sessions`. With the account connected, `training_overview` also has the puzzles solved on the website, in the app and in Studio on another computer, rated Duels included, and apart from them the answers in finished Arenas; `account_puzzle` reads one of them in full. So the player can train wherever it suits them, for example on the phone on the way.
+- You, the Coach, can read every attempt made in Studio on this computer with `practice_sessions`. With the account connected, `training_overview` also has the puzzles solved on the website, in the app and in Studio outside this computer's records, rated Duels included, and apart from them the answers in finished Arenas; `account_puzzle` reads one of them in full. So the player can train wherever it suits them, for example on the phone on the way.
 - Modes in Studio:
   - Tactics: find the forcing line.
   - Positional: a quiet position, exactly one move.
