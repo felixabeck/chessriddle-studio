@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { InstalledEngineResult } from "@/bindings";
+import type { EngineOption, InstalledEngineResult } from "@/bindings";
 import type { TimeType } from "@/components/common/TimeInput";
 import type { TimeControlField } from "@/utils/clock";
 import {
@@ -9,8 +9,8 @@ import {
     localEngineSchema,
     type EngineSettings,
     type LocalEngine,
+    advertisedEngineSettings,
     upgradeEngineFromCatalog,
-    upgradeEngineSettings,
     type EngineCatalogMetadata,
 } from "@/utils/engines";
 
@@ -33,6 +33,11 @@ export type OpponentSettings =
           timeControl?: TimeControlField;
           engine: LocalEngine | null;
           go: import("@/bindings").GoMode;
+          /**
+           * What this player changed in Play, laid over the engine's own settings by
+           * `gameEngineSettings`. Older builds stored a copy of all the engine's settings here,
+           * so read it only through that helper.
+           */
           engineSettings?: EngineSettings;
           timeUnit?: TimeType;
           incrementUnit?: TimeType;
@@ -70,6 +75,53 @@ export const defaultPlayerSettings: OpponentSettings = {
     incrementUnit: "s",
 };
 
+/** The options the Play form can write, in lower case (UCI option names ignore case). */
+const PLAY_OPTION_NAMES = new Set(["threads", "hash", "uci_limitstrength", "uci_elo"]);
+
+function playOverrides(settings: readonly EngineOption[] | null | undefined): EngineOption[] {
+    return (settings ?? []).filter(
+        (option) => option.type === "string" && PLAY_OPTION_NAMES.has(option.name.toLowerCase()),
+    );
+}
+
+function findOption(settings: readonly EngineOption[], name: string): EngineOption | undefined {
+    const lower = name.toLowerCase();
+    return settings.findLast((option) => option.name.toLowerCase() === lower);
+}
+
+/** The settings a game starts the engine with: the engine's own, with the player's changes on top. */
+export function gameEngineSettings(
+    ownSettings: readonly EngineOption[] | null | undefined,
+    playerSettings: readonly EngineOption[] | null | undefined,
+): EngineOption[] {
+    const overrides = playOverrides(playerSettings);
+    return [
+        ...(ownSettings ?? []).filter((option) => !findOption(overrides, option.name)),
+        ...overrides,
+    ];
+}
+
+/**
+ * Applies a change made in Play to the settings the game would start with, and stores only what
+ * the player has changed, so every other setting keeps following the engine.
+ */
+export function updateGameEngineSettings(
+    opponent: Extract<OpponentSettings, { type: "engine" }>,
+    update: (prev: EngineOption[]) => EngineOption[],
+): OpponentSettings {
+    const before = gameEngineSettings(opponent.engine?.settings, opponent.engineSettings);
+    const overridden = playOverrides(opponent.engineSettings);
+    const engineSettings = playOverrides(update(before)).filter((option) => {
+        if (findOption(overridden, option.name)) return true;
+        const previous = findOption(before, option.name);
+        return (
+            option.type === "string" &&
+            (previous?.type !== "string" || previous.value !== option.value)
+        );
+    });
+    return { ...opponent, engineSettings };
+}
+
 export function upgradeOpponentEngine(
     opponent: OpponentSettings,
     engineId: string,
@@ -82,7 +134,12 @@ export function upgradeOpponentEngine(
         engine: upgradeEngineFromCatalog(opponent.engine, catalog, installed),
         ...(opponent.engineSettings == null
             ? {}
-            : { engineSettings: upgradeEngineSettings(opponent.engineSettings, installed.config) }),
+            : {
+                  engineSettings: advertisedEngineSettings(
+                      playOverrides(opponent.engineSettings),
+                      installed.config,
+                  ),
+              }),
     };
 }
 

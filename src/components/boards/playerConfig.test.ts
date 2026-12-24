@@ -96,7 +96,7 @@ test("an engine without a name falls back to a default name", () => {
     ).toMatchObject({ name: "Engine" });
 });
 
-test("per-game engine settings replace the engine's stored settings, and an empty list is honoured", () => {
+test("per-game engine settings are laid over the engine's settings by name", () => {
     expect(
         toPlayerConfig(
             engineOpponent({ engineSettings: [{ type: "string", name: "Threads", value: "8" }] }),
@@ -104,13 +104,13 @@ test("per-game engine settings replace the engine's stored settings, and an empt
         ),
     ).toMatchObject({ options: [{ type: "string", name: "Threads", value: "8" }] });
 
-    // An explicit empty list is a choice, not a reason to fall back to the engine's settings.
+    // An empty list changes nothing.
     expect(toPlayerConfig(engineOpponent({ engineSettings: [] }), registered)).toMatchObject({
-        options: [],
+        options: [{ type: "string", name: "Threads", value: "2" }],
     });
 
-    // Neither source present is the remaining case the `?? []` tail exists for, and the
-    // engine's own settings come from the live record rather than from the saved selection.
+    // With neither source there are no options, and the engine's own settings come from the live
+    // record rather than from the saved selection.
     expect(
         toPlayerConfig(engineOpponent({ engine: { ...engine, settings: undefined } }), [
             { ...engine, settings: undefined },
@@ -128,13 +128,57 @@ test("resource options are passed through untouched while string options are nor
     expect(
         toPlayerConfig(
             engineOpponent({
-                engineSettings: [resource, { type: "string", name: "Hash", value: "1024" }],
+                engineSettings: [{ type: "string", name: "Hash", value: "1024.5" }],
             }),
-            registered,
+            [{ ...engine, settings: [resource] }],
         ),
     ).toMatchObject({
         options: [resource, { type: "string", name: "Hash", value: "1024" }],
     });
+});
+
+test("an engine changed after it was chosen is played with its new settings", () => {
+    const folder = (id: string): EngineOption => ({
+        type: "resource",
+        name: "SyzygyPath",
+        resources: [{ id: { id }, kind: "directory", displayName: id }],
+    });
+    const hash = (value: string): EngineOption => ({ type: "string", name: "Hash", value });
+    const changed = [{ ...engine, settings: [hash("4096"), folder("new-folder")] }];
+
+    expect(toPlayerConfig(engineOpponent(), changed)).toMatchObject({
+        options: [hash("4096"), folder("new-folder")],
+    });
+
+    // Older builds stored a copy of all the engine's settings with the player. Only the options
+    // Play can change still count from it; a removed folder in it no longer reaches the game.
+    const copy: EngineOption[] = [
+        { type: "string", name: "MultiPV", value: "4" },
+        { type: "string", name: "Contempt", value: "10" },
+        hash("512"),
+        folder("dead-folder"),
+    ];
+    expect(toPlayerConfig(engineOpponent({ engineSettings: copy }), changed)).toMatchObject({
+        options: [folder("new-folder"), hash("512")],
+    });
+});
+
+test("a strength set in Play replaces the engine's own, whatever case the names use", () => {
+    const own: EngineOption[] = [
+        { type: "string", name: "UCI_LimitStrength", value: "false" },
+        { type: "string", name: "UCI_Elo", value: "1500" },
+    ];
+    expect(
+        toPlayerConfig(engineOpponent({ engineSettings: own }), [
+            {
+                ...engine,
+                settings: [
+                    { type: "string", name: "uci_limitstrength", value: "true" },
+                    { type: "string", name: "uci_elo", value: "2000" },
+                ],
+            },
+        ]),
+    ).toMatchObject({ options: own });
 });
 
 test("a time control hands the go mode to the backend instead of fixing it here", () => {

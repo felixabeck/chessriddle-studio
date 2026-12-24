@@ -843,13 +843,16 @@ test("both player owners retain resource A across engine-list replacement and re
         player2Storage.getItem("game-player2-settings", { type: "human" }),
     ]);
     for (const hydrated of [hydrated1, hydrated2]) {
-        expect(hydrated).toMatchObject({ engine: { imageHandle: imageA } });
+        // The copied settings of an older build are stored unchanged, but only options Play can
+        // write count from them.
+        expect(hydrated).toMatchObject({
+            engine: { imageHandle: imageA },
+            engineSettings: player1.engineSettings,
+        });
         const config = toPlayerConfig(hydrated, [playerEngine]);
         expect(config.type).toBe("engine");
         if (config.type !== "engine") throw new Error("expected engine player config");
-        expect(config.options).toEqual([
-            { type: "resource", name: "EvalFile", resources: [resourceA] },
-        ]);
+        expect(config.options).toEqual([]);
     }
     expect(toPlayerConfig(hydrated1, [playerEngine])).toMatchObject({ go: { t: "Depth", c: 18 } });
     expect(toPlayerConfig(hydrated2, [playerEngine])).toMatchObject({
@@ -968,11 +971,8 @@ async function mountPicker(run: Runtime) {
             return {
                 ...previous,
                 engine,
-                engineSettings: sameEngine
-                    ? previous.type === "engine"
-                        ? previous.engineSettings
-                        : undefined
-                    : engine?.settings || undefined,
+                engineSettings:
+                    sameEngine && previous.type === "engine" ? previous.engineSettings : undefined,
             };
         }),
     );

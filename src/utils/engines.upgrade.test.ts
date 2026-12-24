@@ -100,13 +100,15 @@ test("adds missing required defaults and retains advertised resource preferences
     ).not.toBeNull();
 });
 
-test("rewrites same-id player engine and its overrides, retaining player go and time", () => {
+test("rewrites same-id player engine and keeps only the player's own overrides, go and time", () => {
+    // The new engine no longer offers a rating.
+    const elo = { type: "string" as const, name: "UCI_Elo", value: "1500" };
     const snapshot: OpponentSettings = {
         type: "engine",
         engine: oldEngine,
         go: { t: "Depth", c: 12 },
         timeControl: { seconds: 3000 },
-        engineSettings: oldEngine.settings!.filter((option) => option.name !== "Hash"),
+        engineSettings: [...oldEngine.settings!.filter((option) => option.name !== "Hash"), elo],
     };
     const next = upgradeOpponentEngine(snapshot, oldEngine.id, catalog, installed);
     expect(next).toMatchObject({
@@ -115,10 +117,8 @@ test("rewrites same-id player engine and its overrides, retaining player go and 
         engine: { handle: installed.handle },
     });
     if (next.type !== "engine") throw new Error("expected engine player");
-    expect(next.engineSettings).toEqual([
-        ...snapshot.engineSettings!.filter((option) => option.name !== "EvalFileSmall"),
-        { type: "string", name: "Hash", value: "1" },
-    ]);
+    // Hash was never changed in Play, so it is not added and keeps following the engine.
+    expect(next.engineSettings).toEqual([{ type: "string", name: "Threads", value: "20" }]);
     expect(inspectEngineOwnerValue("game-player1-settings", next)).not.toBeNull();
     expect(upgradeOpponentEngine(snapshot, "another-id", catalog, installed)).toBe(snapshot);
 });

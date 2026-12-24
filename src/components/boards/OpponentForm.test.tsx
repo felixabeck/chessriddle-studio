@@ -1,6 +1,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { AnalysisSettings } from "@/state/analysisSettings";
 import type { OpponentSettings } from "@/state/opponentSettings";
 import { OpponentForm } from "./OpponentForm";
 
@@ -43,8 +44,17 @@ vi.mock("@/components/common/TimeInput", () => ({
     return null;
   },
 }));
+const advanced = vi.hoisted(() => ({
+  props: null as {
+    settings: AnalysisSettings;
+    setSettings: (update: (prev: AnalysisSettings) => AnalysisSettings) => void;
+  } | null,
+}));
 vi.mock("@/components/panels/analysis/EngineSettingsForm", () => ({
-  default: () => <div data-testid="engine-settings-form" />,
+  default: (props: NonNullable<typeof advanced.props>) => {
+    advanced.props = props;
+    return <div data-testid="engine-settings-form" />;
+  },
 }));
 const strength = vi.hoisted(() => ({
   mounts: 0,
@@ -143,6 +153,7 @@ let root: Root;
 beforeEach(() => {
   strength.mounts = 0;
   strength.props = null;
+  advanced.props = null;
   inputs.goMode = null;
   inputs.time.clear();
   host = document.createElement("div");
@@ -327,7 +338,7 @@ test("a refreshed record for the same engine keeps the per-game settings", () =>
     engineSettings: [{ type: "string", name: "Threads", value: "8" }],
   });
 
-  // Choosing a different engine does replace them with that engine's own settings.
+  // A different engine starts without overrides, so games follow its own settings.
   act(() =>
     picker.setEngine?.({
       ...selected,
@@ -336,7 +347,8 @@ test("a refreshed record for the same engine keeps the per-game settings", () =>
     }),
   );
   expect(getCurrent()).toMatchObject({
-    engineSettings: [{ type: "string", name: "Hash", value: "512" }],
+    engine: { id: "engine-b" },
+    engineSettings: undefined,
   });
 
   // Clearing the selection clears the overrides with it.
@@ -521,7 +533,7 @@ test("the strength control reads and writes this player's engine settings", () =
   const limit = { type: "string" as const, name: "UCI_LimitStrength", value: "true" };
   act(() => strength.props?.updateSettings((prev) => [...prev, limit]));
   expect(getCurrent()).toMatchObject({
-    engineSettings: [...installedEngine.settings, limit],
+    engineSettings: [limit],
     engine: installedEngine,
   });
 });
@@ -558,7 +570,43 @@ test("a strength change applies to the player's current settings and never to an
 test("a player's own engine settings win over the engine's in the strength control", () => {
   const own = [{ type: "string" as const, name: "UCI_Elo", value: "1500" }];
   renderOpponent({ ...perMoveEngine, engine: installedEngine, engineSettings: own });
-  expect(strength.props?.settings).toEqual(own);
+  expect(strength.props?.settings).toEqual([...installedEngine.settings, ...own]);
+});
+
+test("Advanced settings show the engine's settings and store only the option that was changed", () => {
+  const syzygy = {
+    type: "resource" as const,
+    name: "SyzygyPath",
+    resources: [{ id: { id: "tb" }, kind: "directory" as const, displayName: "tb" }],
+  };
+  const hash = { type: "string" as const, name: "Hash", value: "16" };
+  const engine = { ...installedEngine, settings: [...installedEngine.settings, hash, syzygy] };
+  const { getCurrent } = renderOpponent({ ...perMoveEngine, engine });
+  act(() => host.querySelector<HTMLButtonElement>("[data-testid='advanced']")!.click());
+  expect(advanced.props?.settings.settings).toEqual(engine.settings);
+
+  const setOption = (name: string, value: string) =>
+    act(() =>
+      advanced.props?.setSettings((prev) => ({
+        ...prev,
+        settings: prev.settings.map((option) =>
+          option.name === name && option.type === "string" ? { ...option, value } : option,
+        ),
+      })),
+    );
+  setOption("Hash", "512");
+  expect(getCurrent()).toMatchObject({ engineSettings: [{ ...hash, value: "512" }] });
+  // Setting it back to the engine's current value stays the player's choice.
+  setOption("Hash", "16");
+  expect(getCurrent()).toMatchObject({ engineSettings: [hash] });
+});
+
+test("a single override leaves the engine's other settings in Advanced settings", () => {
+  const elo = { type: "string" as const, name: "UCI_Elo", value: "1500" };
+  renderOpponent({ ...perMoveEngine, engine: installedEngine, engineSettings: [elo] });
+  act(() => host.querySelector<HTMLButtonElement>("[data-testid='advanced']")!.click());
+  // Without Threads in this list the form would hide its sliders.
+  expect(advanced.props?.settings.settings).toEqual([...installedEngine.settings, elo]);
 });
 
 test("CPU threads and hash stay closed under Advanced settings until it is opened", () => {

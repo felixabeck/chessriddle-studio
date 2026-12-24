@@ -1,7 +1,7 @@
 import type { PlayerConfig } from "@/bindings";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
 import { effectiveGameGo, type Engine, type LocalEngine } from "@/utils/engines";
-import type { OpponentSettings } from "./OpponentForm";
+import { gameEngineSettings, type OpponentSettings } from "@/state/opponentSettings";
 
 const MIN_INITIAL_TIME_MS = 1_000;
 
@@ -63,11 +63,11 @@ export function toPlayerConfig(
         engineId: live.id,
         handle: live.handle,
         // The persisted selection is a snapshot; engine-owned fields come from the live record,
-        // so a re-registered binary is not launched from a stale handle. Per-game settings are
-        // the player's own and still win over the engine's defaults.
-        options: normalizeEngineOptions(settings.engineSettings ?? live.settings ?? []).filter(
-            (setting) => setting.name !== "MultiPV",
-        ),
+        // so a re-registered binary is not launched from a stale handle. What the player changed
+        // in Play still wins over the engine's settings.
+        options: normalizeEngineOptions(
+            gameEngineSettings(live.settings, settings.engineSettings),
+        ).filter((setting) => setting.name !== "MultiPV"),
         go: settings.timeControl ? null : effectiveGameGo(settings.go),
     };
 }

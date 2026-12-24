@@ -468,13 +468,21 @@ export function installedEngineFromCompletion(
     });
 }
 
+/** The stored settings whose options the engine still offers. */
+export function advertisedEngineSettings(
+    settings: readonly EngineOption[] | null | undefined,
+    config: EngineConfig,
+): EngineOption[] {
+    const names = new Set(config.options.map((option) => option.value.name));
+    return (settings ?? []).filter((option) => names.has(option.name));
+}
+
 /** Preserve advertised preferences and fill missing required options from the new binary. */
 export function upgradeEngineSettings(
     settings: EngineOption[] | null | undefined,
     config: EngineConfig,
 ): EngineOption[] {
-    const names = new Set(config.options.map((option) => option.value.name));
-    const kept = (settings ?? []).filter((option) => names.has(option.name));
+    const kept = advertisedEngineSettings(settings, config);
     return [
         ...kept,
         ...requiredEngineSettingsDefaults(config).filter(

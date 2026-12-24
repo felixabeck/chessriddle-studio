@@ -20,7 +20,9 @@ import TimeInput from "@/components/common/TimeInput";
 import EngineSettingsForm from "@/components/panels/analysis/EngineSettingsForm";
 import {
   DEFAULT_TIME_CONTROL,
+  gameEngineSettings,
   switchOpponentType,
+  updateGameEngineSettings,
   withLinkedTimeControl,
   type OpponentSettings,
 } from "@/state/opponentSettings";
@@ -120,17 +122,14 @@ export function OpponentForm({
             setOpponent((prev) => {
               const previous = prev.type === "engine" ? prev.engine : null;
               // Per-game settings belong to the player, not to the engine record, so a
-              // refreshed record for the same engine keeps them; only a different engine
-              // replaces them with that engine's own defaults.
+              // refreshed record for the same engine keeps them; a different engine starts
+              // without any and follows its own settings.
               const sameEngine = engine !== null && previous?.id === engine.id;
               return {
                 ...prev,
                 engine,
-                engineSettings: sameEngine
-                  ? prev.type === "engine"
-                    ? prev.engineSettings
-                    : undefined
-                  : engine?.settings || undefined,
+                engineSettings:
+                  sameEngine && prev.type === "engine" ? prev.engineSettings : undefined,
               };
             })
           }
@@ -141,16 +140,13 @@ export function OpponentForm({
         <EngineStrengthInput
           key={opponent.engine.id}
           engine={opponent.engine}
-          settings={opponent.engineSettings || opponent.engine.settings || []}
+          settings={gameEngineSettings(opponent.engine.settings, opponent.engineSettings)}
           updateSettings={(update) => {
             const engineId = opponent.engine?.id;
             setOpponent((prev) =>
               // A change made for one engine never lands on another chosen meanwhile.
               prev.type === "engine" && prev.engine?.id === engineId
-                ? {
-                    ...prev,
-                    engineSettings: update(prev.engineSettings || prev.engine?.settings || []),
-                  }
+                ? updateGameEngineSettings(prev, update)
                 : prev,
             );
           }}
@@ -282,7 +278,7 @@ export function OpponentForm({
               gameMode
               settings={{
                 go: opponent.go,
-                settings: opponent.engineSettings || opponent.engine.settings || [],
+                settings: gameEngineSettings(opponent.engine.settings, opponent.engineSettings),
                 enabled: true,
                 synced: false,
               }}
@@ -291,17 +287,12 @@ export function OpponentForm({
                   if (prev.type === "human") {
                     return prev;
                   }
-                  const newSettings = fn({
-                    go: prev.go,
-                    settings: prev.engineSettings || prev.engine?.settings || [],
-                    enabled: true,
-                    synced: false,
-                  });
-                  return {
-                    ...prev,
-                    go: newSettings.go,
-                    engineSettings: newSettings.settings,
-                  };
+                  // The minimal form edits only Threads and Hash; the search limit is set above.
+                  return updateGameEngineSettings(
+                    prev,
+                    (settings) =>
+                      fn({ go: prev.go, settings, enabled: true, synced: false }).settings,
+                  );
                 })
               }
               minimal={true}

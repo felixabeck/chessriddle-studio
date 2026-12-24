@@ -18,7 +18,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Engines
 
-- An engine's settings now list the tablebase folders and network files attached to it by name, and you can remove each one. An entry that Studio cannot open is marked "Not found". Before, a moved tablebase folder could not be taken off the list, and the engine did not start any more. Play keeps its own copy of the settings of an engine chosen there: switch that side to Human and back to Engine, then choose the engine again.
+- An engine's settings now list the tablebase folders and network files attached to it by name, and you can remove each one. An entry that Studio cannot open is marked "Not found". Before, a moved tablebase folder could not be taken off the list, and the engine did not start any more.
+- Games in Play now follow the engine's settings on the Engines page. Only what you change in Play itself (threads, hash and strength) stays with that side. Before, Play kept a copy from the moment you chose the engine, so later changes never reached your games and a removed tablebase folder still stopped them. If a side already had an engine, it keeps its old threads, hash and strength: switch it to Human and back to Engine once to use the engine's own.
 - If an engine does not start because an attached folder or file was moved, deleted or replaced, the message now names that entry.
 - If you type an Elo while adding an engine from a file and clear it again, the engine can now be added. Before, Studio refused to save it.
 - "Debug log file" is no longer offered in an engine's settings. If a file is still attached there, you can remove it.
