@@ -17,10 +17,12 @@ use super::{
     backend::ToolSpec,
     error::CoachError,
     game_comment_edit::{
-        coach_readable_movetext, edit_game, Author, CommentOperation, MAX_VARIATION_PLIES,
+        coach_readable_movetext, edit_game, in_line_text, Author, CommentOperation,
+        MAX_VARIATION_PLIES,
     },
     game_comment_tools::{
         line_comments, line_comments_schema, CommentWriteTools, LineCommentArg, NOT_UNDOABLE,
+        READ_BACK,
     },
     game_comments::{
         create_stored_game, CoachGameStore, GameCreateOutcome, GameCreation, GameEdit,
@@ -33,7 +35,11 @@ use super::{
         activity_of, BridgeFailure, PersonalColor, PersonalToolCall, PersonalToolErrorCode,
         PersonalToolOutcome,
     },
-    personal_tools::{bound_tool_result, error_result},
+    personal_tools::{
+        bound_tool_result, bound_tool_result_with_tail, error_result, paged_tool_result,
+        written_items_result, MAX_TOOL_RESULT_BYTES,
+    },
+    prompt,
     repertoire_files::{chapter_ref, find_file, RepertoireFile},
 };
 use crate::{
@@ -62,10 +68,14 @@ const MAX_LINE_FROM_START: usize = 120;
 const MAX_CHAPTER_PLIES: usize = MAX_VARIATION_PLIES;
 const MAX_FILE_NAME_CHARS: usize = 100;
 const MAX_TITLE_CHARS: usize = 200;
-/// The chapters `read_repertoire` lists at most.
-const MAX_LISTED_CHAPTERS: usize = 300;
 /// The starts a refusal names at most.
 const MAX_LISTED_STARTS: usize = 5;
+/// The fence of what `read_repertoire` answers.
+const READ_RESULT_TAG: &str = "repertoire_result";
+/// What stands after a chapter too long for one result.
+const CHAPTER_GOES_ON_LINE: &str = "(The chapter goes on after this: what is missing here is not \
+    missing in the chapter. repertoire_lookup with a line of moves from the start, or with a FEN, \
+    shows how the repertoire goes on from there.)";
 /// What a file name may not hold, on any system the Library is on.
 const FILE_NAME_FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
@@ -75,12 +85,18 @@ pub(crate) fn read_spec() -> ToolSpec {
         name: READ_REPERTOIRE,
         description: "Read one of the player's repertoire files by its alias from the repertoire \
                       files part: without chapter the list of its chapters with their numbers, \
-                      with chapter that chapter's moves, variations and comments.",
+                      with chapter that chapter's moves, variations and comments. A list too \
+                      long for one result names the offset it goes on from.",
         parameters: json!({
             "type": "object",
             "properties": {
                 "file": { "type": "string", "description": "The file's alias." },
-                "chapter": { "type": "integer", "minimum": 1, "description": "The chapter's number." }
+                "chapter": { "type": "integer", "minimum": 1, "description": "The chapter's number." },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Without chapter: number of chapters to skip, for paging (default 0)."
+                }
             },
             "required": ["file"],
             "additionalProperties": false
@@ -203,6 +219,8 @@ struct ReadArgs {
     file: String,
     #[serde(default)]
     chapter: Option<i32>,
+    #[serde(default)]
+    offset: usize,
 }
 
 #[derive(Deserialize)]
@@ -248,8 +266,10 @@ struct ChapterArg {
 }
 
 /// A line from a chapter's start as an edit; move numbers and other spellings are taken as
-/// elsewhere, but a line with comments must give one move per item, for their indices.
+/// elsewhere, but a line with comments must give one move per item, for their indices. `number` is
+/// the line's place in the call.
 fn add_line(
+    number: usize,
     line: &[String],
     comments: &[LineCommentArg],
     by_player: bool,
@@ -269,16 +289,19 @@ fn add_line(
                 .to_owned(),
         );
     }
-    Ok(line_operation(moves, comments, by_player))
+    Ok(line_operation(Some(number), moves, comments, by_player))
 }
 
-/// The operation that adds `moves`, already one move each, with their comments.
+/// The operation that adds `moves`, already one move each, with their comments. `number` tells the
+/// lines of one call apart in a refusal.
 fn line_operation(
+    number: Option<usize>,
     moves: Vec<String>,
     comments: &[LineCommentArg],
     by_player: bool,
 ) -> CommentOperation {
     CommentOperation::AddLine {
+        number,
         author: if by_player {
             Author::Player
         } else {
@@ -356,7 +379,7 @@ fn chapter_pgn(
     if moves.len() != chapter.line.len() && !chapter.comments.is_empty() {
         return Err("Give one move per item, without move numbers.".to_owned());
     }
-    let line = line_operation(moves, &chapter.comments, chapter.by_player);
+    let line = line_operation(None, moves, &chapter.comments, chapter.by_player);
     let edited = match edit_game(&[], &start.position, &[line], token) {
         Ok(Ok(edited)) => edited,
         Ok(Err(refusal)) => return Err(refusal.text()),
@@ -381,13 +404,21 @@ fn chapter_pgn(
     game_pgn(&details, orientation.as_slice(), start, &movetext)
 }
 
-fn listing(file: &RepertoireFile, chapters: &FileChapters) -> String {
-    let mut lines = vec![format!(
-        "{} ({} chapters):",
-        file.name,
-        chapters.heads.len()
-    )];
-    for (index, head) in chapters.heads.iter().take(MAX_LISTED_CHAPTERS).enumerate() {
+/// The file's chapters after the first `offset`, as many as fit, and where the list goes on.
+fn listing(file: &RepertoireFile, chapters: &FileChapters, offset: usize) -> String {
+    let total = chapters.heads.len();
+    let heading = format!("{} ({total} chapters):", file.name);
+    if total == 0 {
+        return bound_tool_result(READ_RESULT_TAG, &heading);
+    }
+    if offset >= total {
+        return error_result(&format!(
+            "Invalid arguments: offset must be from 0 to {} for this file.",
+            total - 1
+        ));
+    }
+    let mut lines = Vec::new();
+    for (index, head) in chapters.heads.iter().enumerate().skip(offset) {
         let mut line = format!(
             "{}:{} {}",
             file.alias,
@@ -402,13 +433,13 @@ fn listing(file: &RepertoireFile, chapters: &FileChapters) -> String {
         }
         lines.push(line);
     }
-    if chapters.heads.len() > MAX_LISTED_CHAPTERS {
-        lines.push(format!(
-            "… and {} more",
-            chapters.heads.len() - MAX_LISTED_CHAPTERS
-        ));
-    }
-    lines.join("\n")
+    paged_tool_result(READ_RESULT_TAG, &heading, &lines, offset, total, "")
+}
+
+/// A chapter's text; one that does not fit ends with how to see the rest.
+fn chapter_result(text: &str) -> String {
+    let cut = prompt::fenced(READ_RESULT_TAG, text).len() > MAX_TOOL_RESULT_BYTES;
+    bound_tool_result_with_tail(READ_RESULT_TAG, text, cut.then_some(CHAPTER_GOES_ON_LINE))
 }
 
 /// Why a repertoire file could not be read, in words the Coach can pass on.
@@ -439,7 +470,7 @@ impl CommentWriteTools<'_> {
     ) -> Result<String, CoachError> {
         let Ok(args) = serde_json::from_str::<ReadArgs>(arguments) else {
             return Ok(error_result(
-                "Invalid arguments: expected { file: alias, chapter?: number }.",
+                "Invalid arguments: expected { file: alias, chapter?: number, offset?: integer from 0 }.",
             ));
         };
         let file = match self.repertoire_file(&args.file) {
@@ -455,9 +486,9 @@ impl CommentWriteTools<'_> {
             );
             Ok(error_result(unreadable_file(error)))
         };
-        let text = match args.chapter {
+        Ok(match args.chapter {
             None => match store.chapters(&file.handle, &self.cancellation).await {
-                Ok(chapters) => listing(file, &chapters),
+                Ok(chapters) => listing(file, &chapters, args.offset),
                 Err(Error::Cancellation) => return Err(CoachError::Cancelled),
                 Err(error) => return failed(&error),
             },
@@ -489,15 +520,14 @@ impl CommentWriteTools<'_> {
                     Err(Error::Cancellation) => return Err(CoachError::Cancelled),
                     Err(error) => return failed(&error),
                 };
-                format!(
+                chapter_result(&format!(
                     "{}:{chapter}{}\n{}",
                     file.alias,
                     fen.map(|fen| format!(" [from {fen}]")).unwrap_or_default(),
                     coach_readable_movetext(&movetext)
-                )
+                ))
             }
-        };
-        Ok(bound_tool_result("repertoire_result", &text))
+        })
     }
 
     pub(super) async fn write_repertoire(
@@ -533,8 +563,10 @@ impl CommentWriteTools<'_> {
         ));
         // One chapter is one write and one change; a line that is refused refuses its chapter.
         let mut by_chapter: BTreeMap<i32, Result<Vec<CommentOperation>, String>> = BTreeMap::new();
-        for line in &args.add_lines {
-            let added = add_line(&line.line, &line.comments, line.by_player);
+        for (index, line) in args.add_lines.iter().enumerate() {
+            let number = index + 1;
+            let added = add_line(number, &line.line, &line.comments, line.by_player)
+                .map_err(|reason| in_line_text(number, &reason));
             let chapter = by_chapter.entry(line.chapter).or_insert(Ok(Vec::new()));
             match (chapter.as_mut(), added) {
                 (Ok(lines), Ok(added)) => lines.push(added),
@@ -565,9 +597,11 @@ impl CommentWriteTools<'_> {
         for chapter in chapters {
             items.push(json!({ "title": chapter.title, "outcome": "notAttempted" }));
         }
-        Ok(bound_tool_result(
+        Ok(written_items_result(
             "write_repertoire_result",
-            &serde_json::to_string_pretty(&json!({ "items": items })).unwrap_or_default(),
+            "items",
+            READ_BACK,
+            items,
         ))
     }
 

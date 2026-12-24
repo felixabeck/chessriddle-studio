@@ -5144,8 +5144,8 @@ pub(crate) mod tests {
             "turn-tools-1".into(),
         );
 
-        // 1. read_notebook triggers the 24 KiB total tool result cut. A single 16 KiB item
-        // plus headers stays uncut (MAX_READ_ITEM_BYTES is 18 KiB).
+        // 1. read_notebook names the items that do not fit in the 24 KiB of a tool result. A single
+        // 16 KiB item plus headers stays uncut (MAX_READ_ITEM_BYTES is 18 KiB).
         let big_read = tools
             .execute(
                 &ToolCall {
@@ -5159,7 +5159,9 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(big_read.len() <= MAX_TOOL_RESULT_BYTES);
-        assert!(big_read.contains("Result was cut to fit the size limit."));
+        let left_out = format!("Not shown, the result would be too long: {}", ids[2]);
+        assert!(big_read.contains(&left_out), "{big_read}");
+        assert!(!big_read.contains("cut to fit"));
         assert!(big_read.ends_with("</read_notebook_result>"));
 
         // 2. Populated training_log truncates session text at 300 chars.
@@ -9151,10 +9153,9 @@ pub(crate) mod tests {
                 let from = titles.len() + 1;
                 titles.extend(shown);
                 assert!(page.contains(&format!("Showing {from}–{} of 55.", titles.len())));
-                let Some(next) = page.split("Go on from offset ").nth(1) else {
+                let Some(next) = crate::coach::personal_tools::next_offset(&page) else {
                     break;
                 };
-                let next: usize = next.split('.').next().unwrap().parse().unwrap();
                 assert_eq!(next, titles.len());
                 page = call_materials(&mut tools, json!({ "offset": next }))
                     .await

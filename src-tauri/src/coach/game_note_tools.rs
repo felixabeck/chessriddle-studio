@@ -36,7 +36,7 @@ use super::{
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
     personal_games::AMBIGUOUS_GAME_ID_LINE,
-    personal_tools::{bound_tool_result, bound_tool_result_with_tail, error_result},
+    personal_tools::{bound_tool_result_with_tail, error_result, written_items_result},
     practice_sessions::local_time,
     review_cache::{
         normalized_game_id, short_game_id, GameNoteTarget, NamedGame, ReviewCache,
@@ -104,7 +104,8 @@ fn write_spec() -> ToolSpec {
                       (default) adds what the note does not hold yet; 'replace' replaces its \
                       content, which a note the player wrote takes only with player_agreed after \
                       the player agreed in this conversation. The result says per game what was \
-                      created, updated, left unchanged or refused, with the stored note.",
+                      created, updated, left unchanged or refused, with the stored note as far \
+                      as it fits.",
         parameters: json!({
             "type": "object",
             "properties": {
@@ -426,9 +427,11 @@ impl<'a> NoteWriteTools<'a> {
                 }
             }
         }
-        Ok(bound_tool_result(
+        Ok(written_items_result(
             "write_game_notes_result",
-            &serde_json::to_string_pretty(&json!({ "notes": items })).unwrap_or_default(),
+            "notes",
+            "note",
+            items,
         ))
     }
 
@@ -1082,6 +1085,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::coach::notebook::EditBase;
+    use crate::coach::personal_tools::READ_BACK_LEFT_OUT;
     use crate::coach::{
         lookup_record::MAX_KEPT_RESULT_BYTES,
         notebook::{
@@ -1494,6 +1498,47 @@ pub(crate) mod tests {
         let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
         let note = s.notebook.get_game_note(key).await.unwrap().unwrap();
         assert_eq!(note.orientation, BoardOrientation::Black);
+    }
+
+    /// f-20261224-64: a full batch of long notes names every game's outcome and change.
+    #[tokio::test]
+    async fn twenty_long_notes_come_back_with_twenty_outcomes() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let notes: Vec<Value> = (0..MAX_NOTES_PER_CALL)
+            .map(|index| {
+                let takeaways: Vec<Value> = (0..4)
+                    .map(|part| json!({ "text": format!("{index} {part} {}", "t".repeat(195)) }))
+                    .collect();
+                json!({ "game": review_id(), "mode": "replace", "takeaways": takeaways,
+                        "conclusion": format!("{index} {}", "c".repeat(495)) })
+            })
+            .collect();
+        let result = call(&s.tools(true), WRITE_GAME_NOTES, json!({ "notes": notes })).await;
+        let items = result["notes"].as_array().unwrap();
+        assert_eq!(items.len(), MAX_NOTES_PER_CALL, "{result}");
+        for item in items {
+            assert!(
+                item["change_id"].is_string() && item["link"].is_string(),
+                "{item}"
+            );
+        }
+        assert!(items[0]["note"]["conclusion"].is_string(), "{result}");
+        assert_eq!(items[19]["note"], READ_BACK_LEFT_OUT);
+
+        // Three notes are read back whole.
+        let three = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": notes[..3] }),
+        )
+        .await;
+        for item in three["notes"].as_array().unwrap() {
+            assert_eq!(
+                item["note"]["takeaways"].as_array().unwrap().len(),
+                4,
+                "{item}"
+            );
+        }
     }
 
     #[tokio::test]

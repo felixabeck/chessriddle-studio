@@ -4,9 +4,9 @@
 //! Reading tools leave their result as the model received it, when it is small enough. The three
 //! tools over attached files never leave their result: each carries text of the file, which exists
 //! only in the request of the turn that read it (step 6). Most writing and proposing tools leave
-//! one line with the status they returned; the writes that answer item by item (game comments,
-//! game details, repertoire lines, plans, calendars, reviews, materials), undos and `studio_settings`
-//! leave their answer as a look-up does. Nothing is executed again: the record is text.
+//! one line with the status they returned; the writes that answer item by item (game notes, game
+//! comments, game details, repertoire lines, plans, calendars, reviews, materials), undos and
+//! `studio_settings` leave their answer as a look-up does. Nothing is executed again: the record is text.
 //!
 //! Each record has a short form besides its full text (step 7b, T1): its heading and one line per
 //! call, without results. A conversation keeps only its newest records in full; an older one is
@@ -15,7 +15,6 @@
 use super::{
     backend::ToolCall,
     game_detail_tools::CREATE_GAME,
-    game_note_tools::WRITE_GAME_NOTES,
     notebook_access_tools::{DELETE_ITEMS, RESTORE_NOTE, SET_FOCUS, WRITE_MISTAKE_KINDS},
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
@@ -232,14 +231,14 @@ impl LookupRecord {
             }
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway. The writes that answer item by item
-            // (`write_game_comments`, `write_game_details`, `write_repertoire`, `write_plan`,
+            // (`write_game_notes`, `write_game_comments`, `write_game_details`, `write_repertoire`, `write_plan`,
             // `write_calendar`, `write_review`, `edit_material`), `undo_changes`, whose ids the
             // player's next answer is about, and `studio_settings`, which also reads, keep their
             // answer whole below, like a look-up.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
-            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES
-            | SORT_MATERIALS | WRITE_LESSONS | SET_FOCUS | RESTORE_NOTE | WRITE_MISTAKE_KINDS
-            | DELETE_ITEMS | CREATE_GAME | CREATE_REPERTOIRE | OPEN_IN_STUDIO => Noted {
+            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | SORT_MATERIALS | WRITE_LESSONS
+            | SET_FOCUS | RESTORE_NOTE | WRITE_MISTAKE_KINDS | DELETE_ITEMS | CREATE_GAME
+            | CREATE_REPERTOIRE | OPEN_IN_STUDIO => Noted {
                 call: name,
                 result: None,
                 line: one_line(result),
@@ -321,7 +320,9 @@ impl LookupRecord {
 mod tests {
     use super::*;
     use crate::coach::{
-        game_note_tools::UNDO_CHANGES, personal_games::READ_GAME, personal_tools::SEARCH_NOTEBOOK,
+        game_note_tools::{UNDO_CHANGES, WRITE_GAME_NOTES},
+        personal_games::READ_GAME,
+        personal_tools::SEARCH_NOTEBOOK,
     };
 
     fn call(name: &str, arguments: &str) -> ToolCall {
@@ -570,13 +571,6 @@ mod tests {
         );
         record.note(
             &call(
-                WRITE_GAME_NOTES,
-                r#"{"notes": [{"game": "board", "conclusion": "c"}]}"#,
-            ),
-            r#"{"notes":[{"game":"board","outcome":"created"}]}"#,
-        );
-        record.note(
-            &call(
                 WRITE_LESSONS,
                 r#"{"lessons": [{"title": "LESSON-ARGS-MARKER", "text": "t", "board": "1.1"}]}"#,
             ),
@@ -601,11 +595,22 @@ mod tests {
             "\nwrite_note → {\"status\":\"written\",\"id\":\"n1\",\"kind\":\"coach_note\",\"title\":\"Goal\"}"
         ));
         assert!(!text.contains("A long body"));
-        assert!(text.contains("\nwrite_game_notes → {\"notes\":[{\"game\":\"board\""));
         assert!(text.contains("\npropose_tasks → {\"status\":\"proposed\",\"tasks\":1}"));
         assert!(!text.contains("TASK-ARGS-MARKER"), "{text}");
         assert!(text.contains("\nwrite_lessons → <write_lessons_result> Saved 1 of 1 lessons."));
         assert!(!text.contains("LESSON-ARGS-MARKER"), "{text}");
+    }
+
+    /// f-20261224-64: the next question still knows what became of every note of a batch.
+    #[test]
+    fn a_batch_of_game_notes_keeps_every_outcome() {
+        let notes: Vec<String> = (0..20)
+            .map(|n| format!(r#"{{"game":"g{n}","outcome":"created","change_id":"change-{n}"}}"#))
+            .collect();
+        let result = format!(r#"{{"notes":[{}]}}"#, notes.join(","));
+        let mut record = LookupRecord::default();
+        record.note(&call(WRITE_GAME_NOTES, r#"{"notes": []}"#), &result);
+        assert!(full(record).contains(&result));
     }
 
     #[test]

@@ -39,7 +39,7 @@ use super::{
     personal_bridge::PersonalToolBridge,
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
     personal_game_links::ResolvedTurnGames,
-    personal_tools::{bound_tool_result, error_result},
+    personal_tools::{error_result, written_items_result},
     repertoire_files::{chapter_ref, find_chapter, RepertoireFile},
     repertoire_tools::{self, CREATE_REPERTOIRE, READ_REPERTOIRE, WRITE_REPERTOIRE},
     review_cache::ReviewCache,
@@ -54,6 +54,9 @@ pub(crate) const WRITE_GAME_COMMENTS: &str = "write_game_comments";
 const MAX_LINE_PLIES: usize = 200;
 /// The games one `write_game_comments` call writes at most.
 pub(crate) const MAX_GAMES_PER_CALL: usize = 5;
+
+/// The field of a written game that reads back what is stored now at the places it changed.
+pub(super) const READ_BACK: &str = "now";
 
 /// What an answer says of a change whose record could not be completed.
 pub(super) const NOT_UNDOABLE: &str = "The change is stored, but it cannot be undone.";
@@ -163,8 +166,8 @@ fn write_spec() -> ToolSpec {
                       apart. You may rewrite, add to or delete either, and any symbol or \
                       variation, the player's included. game_comment is the player's comment \
                       before the first move. Read the game first so you know what is there. The \
-                      result reads back each place you changed, with a change id for \
-                      undo_changes.",
+                      result has a change id per game for undo_changes and reads back each \
+                      place you changed, as far as it fits.",
         parameters: json!({
             "type": "object",
             "properties": {
@@ -612,9 +615,11 @@ impl<'a> CommentWriteTools<'a> {
         edits: Vec<(String, Result<GameEdit, String>)>,
     ) -> Result<String, CoachError> {
         let (items, _) = self.write_game_items(store, tool, edits).await?;
-        Ok(bound_tool_result(
+        Ok(written_items_result(
             &format!("{tool}_result"),
-            &serde_json::to_string_pretty(&json!({ "games": items })).unwrap_or_default(),
+            "games",
+            READ_BACK,
+            items,
         ))
     }
 
@@ -666,7 +671,7 @@ impl<'a> CommentWriteTools<'a> {
             let comments = matches!(edit, GameEdit::Comments(_));
             let with_places = |mut item: Value, touched: &[MoveAnnotations]| {
                 if comments {
-                    item["now"] = touched_json(touched);
+                    item[READ_BACK] = touched_json(touched);
                 }
                 item
             };

@@ -1466,6 +1466,7 @@ mod tool {
             validate_lookup, LookupDatabaseInput, LookupList, PersonalLookupInput,
         },
         personal_game_links::{new_resolved_turn_games, snapshot_resolved_games},
+        personal_tools::{next_offset, MAX_TOOL_RESULT_BYTES},
         review_cache::ReviewCache,
     };
 
@@ -1610,6 +1611,39 @@ mod tool {
                 .len(),
             3
         );
+    }
+
+    /// f-20261224-64: the reason of the last game stands in the answer beside long comments.
+    #[tokio::test]
+    async fn a_refused_last_game_keeps_its_reason_beside_long_comments() {
+        let s = setup(reviewed_moves()).await;
+        let long = |letter: &str| {
+            let comments: Vec<Value> =
+                [("white", "e4", 1), ("black", "e5", 1), ("white", "Nf3", 2)]
+                    .iter()
+                    .map(|(side, san, number)| {
+                        json!({ "move_number": number, "side": side, "move": san,
+                            "coach_comment": letter.repeat(1_900) })
+                    })
+                    .collect();
+            json!({ "game": "board", "comments": comments })
+        };
+        let result = call(
+            &s.tools(true, true),
+            json!({ "games": [long("a"), long("b"), long("c"), long("d"),
+                              on_e4("nothing-has-this-name", "X.")] }),
+        )
+        .await;
+        let games = result["games"].as_array().unwrap();
+        assert_eq!(games.len(), 5, "{result}");
+        assert!(
+            games[..4].iter().all(|game| game["change_id"].is_string()),
+            "{result}"
+        );
+        assert!(games[0]["now"].is_array(), "{result}");
+        assert!(games[3]["now"].is_string(), "{result}");
+        assert_eq!(games[4]["outcome"], "refused");
+        assert!(games[4]["reason"].is_string(), "{result}");
     }
 
     #[tokio::test]
@@ -2134,6 +2168,131 @@ mod tool {
                 let answer = call_text(&tools, READ_REPERTOIRE, wrong.clone()).await;
                 assert!(answer.contains("error"), "{wrong}: {answer}");
             }
+        }
+
+        /// f-20261224-67: a call takes as many lines as it offers, and a refusal names the line.
+        #[tokio::test]
+        async fn twelve_lines_go_into_one_chapter_and_a_wrong_one_is_named() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let seconds = [
+                "a3", "a4", "b3", "b4", "c3", "c4", "d3", "d4", "f3", "f4", "g3", "g4",
+            ];
+            let lines = |seconds: &[&str]| -> Vec<Value> {
+                seconds
+                    .iter()
+                    .map(|san| json!({ "chapter": 1, "line": ["e4", "e5", san] }))
+                    .collect()
+            };
+            let write = |lines: Vec<Value>| json!({ "file": alias, "add_lines": lines });
+            let file = "[White \"Open games\"]\n\n1. e4 e5 *\n";
+            *s.games.file_text.lock().unwrap() = Some(file.into());
+            // The second line of the call is wrong, the first of its chapter.
+            let mut wrong = lines(&["d4", "Ke3", "Nf3"]);
+            wrong[0]["chapter"] = json!(2);
+            let answer = call_text(&tools, WRITE_REPERTOIRE, write(wrong)).await;
+            assert!(
+                answer.contains("Line 2 of add_lines: Move 3 of the line (Ke3)"),
+                "{answer}"
+            );
+            let mut empty = lines(&["d4", "d3"]);
+            empty[1]["line"] = json!(["1."]);
+            let answer = call_text(&tools, WRITE_REPERTOIRE, write(empty)).await;
+            assert!(
+                answer.contains("Line 2 of add_lines: A line needs"),
+                "{answer}"
+            );
+
+            let many = vec![lines(&["d4"])[0].clone(); 21];
+            let answer = call_text(&tools, WRITE_REPERTOIRE, write(many)).await;
+            assert!(answer.contains("up to 20"), "{answer}");
+
+            *s.games.file_text.lock().unwrap() = Some(file.into());
+            let answer = call_text(&tools, WRITE_REPERTOIRE, write(lines(&seconds))).await;
+            assert!(answer.contains("\"written\""), "{answer}");
+            assert_eq!(answer.matches("change_id").count(), 1, "{answer}");
+            let written = String::from_utf8(s.games.moves()).unwrap();
+            for san in &seconds[1..] {
+                assert!(written.contains(&format!("(2. {san} ")), "{san}: {written}");
+            }
+        }
+
+        /// f-20261224-64: every chapter of a batch keeps its outcome, however long its title is.
+        #[tokio::test]
+        async fn a_batch_of_refused_chapters_names_every_one() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let chapters: Vec<Value> = (0..20)
+                .map(|n| json!({ "title": format!("{n} {}", "x".repeat(1_500)), "line": ["e4"] }))
+                .collect();
+            let write = json!({ "file": alias, "add_chapters": chapters });
+            let answer = call_text(&tools, WRITE_REPERTOIRE, write).await;
+            let result = parse_result(&answer);
+            let items = result["items"].as_array().unwrap();
+            assert_eq!(items.len(), 20, "{answer}");
+            for (n, item) in items.iter().enumerate() {
+                assert!(item["title"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(&format!("{n} x")));
+                assert_eq!(item["reason"], "A title has 1 to 200 characters.");
+            }
+        }
+
+        /// f-20261224-67: a long list goes on from an offset, and a long chapter says how the rest
+        /// is reached.
+        #[tokio::test]
+        async fn a_long_list_pages_and_a_long_chapter_says_that_it_goes_on() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            let heads = (1..=700)
+                .map(|n| head(&format!("Chapter {n} {}", "x".repeat(40)), None))
+                .collect();
+            holds(&s, heads);
+            let tools = s.tools(false, false).with_repertoire(&files, None);
+            let mut next = Some(0);
+            let mut seen = 0;
+            while let Some(offset) = next {
+                let args = json!({ "file": alias, "offset": offset });
+                let page = call_text(&tools, READ_REPERTOIRE, args).await;
+                assert!(page.contains("(700 chapters):\n"), "{page}");
+                for line in page.lines().filter(|line| line.contains("Chapter ")) {
+                    seen += 1;
+                    assert!(line.starts_with(&format!("{alias}:{seen} ")), "{line}");
+                }
+                next = next_offset(&page);
+            }
+            assert_eq!(seen, 700);
+            let beyond = json!({ "file": alias, "offset": 700 });
+            let beyond = call_text(&tools, READ_REPERTOIRE, beyond).await;
+            assert!(beyond.contains("from 0 to 699"), "{beyond}");
+            holds(&s, Vec::new());
+            let none = json!({ "file": alias });
+            let none = call_text(&tools, READ_REPERTOIRE, none).await;
+            assert!(none.contains("(0 chapters):"), "{none}");
+
+            let chapter = json!({ "file": alias, "chapter": 1 });
+            let whole = call_text(&tools, READ_REPERTOIRE, chapter.clone()).await;
+            assert!(
+                whole.contains("1. e4 e5") && !whole.contains("goes on"),
+                "{whole}"
+            );
+            let long = format!(
+                "[White \"Main\"]\n\n1. e4 {{{}}} e5 *\n",
+                "z ".repeat(20_000)
+            );
+            *s.games.file_text.lock().unwrap() = Some(long);
+            let cut = call_text(&tools, READ_REPERTOIRE, chapter).await;
+            assert!(cut.len() <= MAX_TOOL_RESULT_BYTES);
+            assert!(
+                cut.contains("The chapter goes on after this") && cut.contains("repertoire_lookup"),
+                "{cut}"
+            );
         }
 
         #[tokio::test]

@@ -35,8 +35,8 @@ use super::{
     },
     personal::PersonalActivity,
     personal_tools::{
-        bound_tool_result, error_result, material_text, parse_status, resolve_area, CopySpeaker,
-        CopyableMessage, TextSource,
+        bound_tool_result, error_result, material_text, parse_status, resolve_area,
+        written_items_result, CopySpeaker, CopyableMessage, TextSource,
     },
     practice_sessions::{
         is_valid_session_id, PracticeSessionStore, PracticeStoreError, PracticeSurface,
@@ -1306,8 +1306,10 @@ impl TrainingWriteTools {
             match written {
                 Written::Value(mut value) => {
                     value["op"] = json!(name);
-                    if let Some(id) = id {
-                        value["id"] = json!(id);
+                    // A new item's identifier stays when a long result leaves the item itself out.
+                    let id = id.map_or_else(|| value["item"]["id"].clone(), Value::from);
+                    if !id.is_null() {
+                        value["id"] = id;
                     }
                     items.push(value);
                 }
@@ -1325,9 +1327,11 @@ impl TrainingWriteTools {
                 }
             }
         }
-        Ok(bound_tool_result(
+        Ok(written_items_result(
             "write_calendar_result",
-            &serde_json::to_string_pretty(&json!({ "operations": items })).unwrap_or_default(),
+            "operations",
+            "item",
+            items,
         ))
     }
 
@@ -1701,10 +1705,7 @@ impl TrainingWriteTools {
             value["attempt"] = json!(attempt);
             items.push(value);
         }
-        Ok(bound_tool_result(
-            TAG,
-            &serde_json::to_string_pretty(&json!({ "notes": items })).unwrap_or_default(),
-        ))
+        Ok(written_items_result(TAG, "notes", "note", items))
     }
 
     async fn puzzle_note(
@@ -3228,6 +3229,27 @@ mod tests {
         let gone = one(json!({ "remove": true })).await;
         assert_eq!(gone[0]["outcome"], "done", "{gone}");
         assert_eq!(one(json!({ "text": "x" })).await[0]["outcome"], "refused");
+    }
+
+    /// f-20261224-64: a full batch keeps every operation's outcome and the identifier of its item.
+    #[tokio::test]
+    async fn a_full_batch_of_long_sessions_comes_back_with_every_outcome_and_id() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let operations: Vec<Value> = (0..MAX_CALENDAR_OPS)
+            .map(|index| {
+                json!({ "op": "log_session", "date": "2026-12-16", "minutes": 5,
+                        "text": format!("{index} {}", "s".repeat(900)) })
+            })
+            .collect();
+        let result = call(&on, WRITE_CALENDAR, json!({ "operations": operations })).await;
+        let ops = result["operations"].as_array().unwrap();
+        assert_eq!(ops.len(), MAX_CALENDAR_OPS, "{result}");
+        assert!(ops
+            .iter()
+            .all(|op| op["outcome"] == "done" && op["id"].is_string()));
+        assert_eq!(ops[0]["item"]["id"], ops[0]["id"]);
+        assert!(ops[MAX_CALENDAR_OPS - 1]["item"].is_string(), "{result}");
     }
 
     /// What stops a note is told apart: the turn's cap, a store that cannot be read, a stopped turn

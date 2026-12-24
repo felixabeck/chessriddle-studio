@@ -384,8 +384,10 @@ pub(crate) enum CommentOperation {
     /// Adds a line from the game's start: the moves the game has already are followed, and the
     /// rest becomes a variation beside the move where the line parts from them, or goes on at
     /// the end of a line, the main line included. Only repertoire writes use it. `comments` go
-    /// after moves that are new, by index into `moves`.
+    /// after moves that are new, by index into `moves`. `number` is the line's place in its call
+    /// (from 1), which a refusal names.
     AddLine {
+        number: Option<usize>,
         author: Author,
         moves: Vec<String>,
         comments: Vec<(usize, String)>,
@@ -466,10 +468,20 @@ pub(crate) enum EditRefusal {
         index: usize,
         san: String,
     },
+    /// A line from the start was refused, one of several of its call.
+    InLine {
+        number: usize,
+        refusal: Box<EditRefusal>,
+    },
     /// A comment of a line names a move the game has already.
     KnownMoveComment {
         index: usize,
     },
+}
+
+/// Why line `number` of a `write_repertoire` call was refused.
+pub(crate) fn in_line_text(number: usize, reason: &str) -> String {
+    format!("Line {number} of add_lines: {reason}")
 }
 
 impl EditRefusal {
@@ -482,6 +494,7 @@ impl EditRefusal {
                 "Give at most {MAX_COMMENT_OPERATIONS} comments and symbols and \
                  {MAX_VARIATION_OPERATIONS} variations per game."
             ),
+            Self::InLine { number, refusal } => in_line_text(*number, &refusal.text()),
             Self::MoveNotFound { label } => format!("The game has no move {label}."),
             Self::SanMismatch { label, stored } => {
                 format!("Move {label} of the game is {stored}, not the move named.")
@@ -922,7 +935,14 @@ pub(crate) fn edit_game(
         .iter()
         .filter(|op| op.counts_as_comment())
         .count();
-    if comments > MAX_COMMENT_OPERATIONS || operations.len() - comments > MAX_VARIATION_OPERATIONS {
+    // `write_repertoire` bounds the lines of its call itself.
+    let lines = operations
+        .iter()
+        .filter(|op| matches!(op, CommentOperation::AddLine { .. }))
+        .count();
+    if comments > MAX_COMMENT_OPERATIONS
+        || operations.len() - comments - lines > MAX_VARIATION_OPERATIONS
+    {
         return Ok(Err(EditRefusal::TooManyOperations));
     }
     let mut nodes = match parse_raw_game(moves, start.clone(), cancellation) {
@@ -942,7 +962,18 @@ pub(crate) fn edit_game(
         }
         match apply(&mut nodes, start, operation)? {
             Ok(place) => places.push(place),
-            Err(refusal) => return Ok(Err(refusal)),
+            Err(refusal) => {
+                return Ok(Err(match operation {
+                    CommentOperation::AddLine {
+                        number: Some(number),
+                        ..
+                    } => EditRefusal::InLine {
+                        number: *number,
+                        refusal: Box::new(refusal),
+                    },
+                    _ => refusal,
+                }))
+            }
         }
     }
     let mut edited = Vec::with_capacity(moves.len() + 256);
@@ -1003,6 +1034,7 @@ fn apply(
             author,
             moves,
             comments,
+            ..
         } => return add_line(nodes, start, *author, moves, comments),
     };
     let target = match locate(nodes, start, at)? {
@@ -2465,6 +2497,7 @@ mod tests {
 
     fn add_line_op(moves: &[&str], comments: &[(usize, &str)], author: Author) -> CommentOperation {
         CommentOperation::AddLine {
+            number: None,
             author,
             moves: moves.iter().map(|san| (*san).to_owned()).collect(),
             comments: comments

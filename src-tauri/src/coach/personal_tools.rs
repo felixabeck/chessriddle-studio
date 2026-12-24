@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use shakmaty::Color;
 use tokio_util::sync::CancellationToken;
 
@@ -26,6 +26,7 @@ use super::{
         resolve_stored_game_name, ReadLookupGame, ReviewSourceInput, StoredGameName,
     },
     lines::{move_tokens, GameLine, GameMoveError, GameMoveName},
+    lookup_record::MAX_KEPT_RESULT_BYTES,
     material_file::{parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError},
     model_loop::ToolExecutor,
     notebook::{
@@ -1567,55 +1568,153 @@ struct ProposePlanArgs {
     monthly_questions: Vec<String>,
 }
 
-/// The tasks and the dates of a calendar read as lines, for the `training_log` tool.
-fn format_calendar_lines(
-    calendar: &crate::coach::notebook::calendar::CalendarRange,
-) -> Vec<String> {
-    let mut lines = Vec::new();
-    if calendar.tasks.is_empty() {
-        lines.push("Tasks: none planned in this period.".to_owned());
-    } else {
-        lines.push("Tasks ([x] done):".to_owned());
-        // Each line carries the item's id, which `write_calendar` names it by (area 3).
-        for task in &calendar.tasks {
-            lines.push(format!(
-                "- {}{} [id {}]",
-                format_task_line(task, MAX_SESSION_NOTE_CHARS),
-                yours(task.coach_written),
-                task.id
-            ));
-        }
+/// One list of the training log: a heading and whole lines, each with its day.
+struct LogPart {
+    heading: String,
+    /// What the lines are, for the line that says how many of them are shown.
+    noun: &'static str,
+    lines: Vec<String>,
+    /// The day of each line.
+    days: Vec<String>,
+    /// How many there are; more than `lines` when the store returned only the first.
+    total: usize,
+    /// The lines go back in time, so what is left out lies before the last one shown.
+    newest_first: bool,
+}
+
+impl LogPart {
+    /// The line after `shown` lines that says how to reach the rest; empty when all are shown.
+    fn rest_line(&self, shown: usize) -> String {
+        let Some(day) = shown
+            .checked_sub(1)
+            .and_then(|last| self.days.get(last))
+            .filter(|_| shown < self.total)
+        else {
+            return String::new();
+        };
+        let direction = if self.newest_first {
+            "that ends on"
+        } else {
+            "from"
+        };
+        format!(
+            "\n({shown} of {} {} shown; for the rest ask for a shorter period {direction} {day}.)",
+            self.total, self.noun
+        )
     }
-    if calendar.occurrences.is_empty() {
-        lines.push("Dates: none in this period.".to_owned());
-    } else {
-        lines.push("Dates:".to_owned());
-        for occurrence in &calendar.occurrences {
-            let Some(event) = calendar
-                .events
+
+    /// The part within `max_bytes`, whole lines only.
+    fn packed(&self, tag: &str, max_bytes: usize) -> String {
+        if self.lines.is_empty() {
+            return self.heading.clone();
+        }
+        let room = max_bytes.saturating_sub(self.heading.len() + 1);
+        let lines = whole_lines_with_end(tag, &self.lines, room, |shown| self.rest_line(shown));
+        format!("{}\n{lines}", self.heading)
+    }
+
+    /// The bytes that hold the whole part, whichever line it ends with.
+    fn whole_len(&self, tag: &str) -> usize {
+        let lines: usize = self
+            .lines
+            .iter()
+            .map(|line| defused_len(tag, line) + 1)
+            .sum();
+        let rest = longest_end(tag, self.lines.len(), |shown| self.rest_line(shown));
+        self.heading.len() + 1 + lines + rest
+    }
+}
+
+/// The parts one after the other within `max_bytes`. A part takes what the parts after it leave,
+/// and at least half of what is left, so none is pushed out by another.
+fn pack_log_parts(tag: &str, parts: &[LogPart], max_bytes: usize) -> Vec<String> {
+    let mut left = max_bytes;
+    parts
+        .iter()
+        .enumerate()
+        .map(|(index, part)| {
+            let later: usize = parts[index + 1..]
                 .iter()
-                .find(|event| event.id == occurrence.event_id)
-            else {
-                continue;
-            };
-            for line in format_occurrence_lines(&calendar.events, [occurrence]) {
-                lines.push(format!(
-                    "- {line}{} [id {}{}]",
-                    yours(event.coach_written),
-                    event.id,
-                    if event.repeat_weekly {
-                        "; the id is the whole series"
-                    } else {
-                        ""
-                    }
-                ));
-            }
+                .map(|part| part.whole_len(tag) + 1)
+                .sum();
+            let text = part.packed(tag, (left / 2).max(left.saturating_sub(later)));
+            left = left.saturating_sub(defused_len(tag, &text) + 1);
+            text
+        })
+        .collect()
+}
+
+/// The dates and the tasks of a calendar read, for the `training_log` tool.
+fn calendar_log_parts(calendar: &crate::coach::notebook::calendar::CalendarRange) -> [LogPart; 2] {
+    let tasks = LogPart {
+        heading: if calendar.tasks.is_empty() {
+            "Tasks: none planned in this period."
+        } else {
+            "Tasks ([x] done):"
         }
-        if calendar.truncated {
-            lines.push("(More dates fall in this period than shown.)".to_owned());
+        .to_owned(),
+        noun: "tasks",
+        // Each line carries the item's id, which `write_calendar` names it by (area 3).
+        lines: calendar
+            .tasks
+            .iter()
+            .map(|task| {
+                format!(
+                    "- {}{} [id {}]",
+                    format_task_line(task, MAX_SESSION_NOTE_CHARS),
+                    yours(task.coach_written),
+                    task.id
+                )
+            })
+            .collect(),
+        days: calendar
+            .tasks
+            .iter()
+            .map(|task| task.date.clone())
+            .collect(),
+        total: calendar.tasks.len(),
+        newest_first: false,
+    };
+    let mut lines = Vec::new();
+    let mut days = Vec::new();
+    for occurrence in &calendar.occurrences {
+        let Some(event) = calendar
+            .events
+            .iter()
+            .find(|event| event.id == occurrence.event_id)
+        else {
+            continue;
+        };
+        for line in format_occurrence_lines(&calendar.events, [occurrence]) {
+            lines.push(format!(
+                "- {line}{} [id {}{}]",
+                yours(event.coach_written),
+                event.id,
+                if event.repeat_weekly {
+                    "; the id is the whole series"
+                } else {
+                    ""
+                }
+            ));
+            days.push(occurrence.start_date.clone());
         }
     }
-    lines
+    let dates = LogPart {
+        heading: if calendar.truncated {
+            "Dates (this period has more than can be listed; ask for a shorter one):"
+        } else if lines.is_empty() {
+            "Dates: none in this period."
+        } else {
+            "Dates:"
+        }
+        .to_owned(),
+        noun: "dates",
+        total: lines.len(),
+        lines,
+        days,
+        newest_first: false,
+    };
+    [dates, tasks]
 }
 
 pub(crate) fn error_result(message: &str) -> String {
@@ -1645,16 +1744,45 @@ pub(crate) fn bound_tool_result_with_tail(tag: &str, body: &str, tail: Option<&s
     prompt::fenced(tag, &bounded)
 }
 
+/// The bytes of the longest `end(shown)` that up to `count` lines can have.
+fn longest_end(tag: &str, count: usize, end: impl Fn(usize) -> String) -> usize {
+    (0..=count)
+        .map(|shown| defused_len(tag, &end(shown)))
+        .max()
+        .unwrap_or_default()
+}
+
+/// As many whole `lines` as fit in `max_bytes` beside `end(shown)`, which follows them and is always
+/// kept; `shown` is the number of lines that stand before it.
+fn whole_lines_with_end(
+    tag: &str,
+    lines: &[String],
+    max_bytes: usize,
+    end: impl Fn(usize) -> String,
+) -> String {
+    let end_len = longest_end(tag, lines.len(), &end);
+    let (text, shown) =
+        pack_counted_items(tag, lines, max_bytes.saturating_sub(end_len), "", false);
+    format!("{}{}", text.trim_end(), end(shown))
+}
+
 /// A page of `lines` (the items from `offset` of `total`) fenced under `tag` within
 /// [`MAX_TOOL_RESULT_BYTES`]: whole lines only, so every item of the page is either shown or named
-/// as the next offset. The range and `end` (text after it, or empty) are always kept.
-fn paged_tool_result(
+/// as the next offset. `head` (lines before them, or empty), the range and `end` (text after it, or
+/// empty) are always kept.
+pub(crate) fn paged_tool_result(
     tag: &str,
+    head: &str,
     lines: &[String],
     offset: usize,
     total: usize,
     end: &str,
 ) -> String {
+    let head = if head.is_empty() {
+        String::new()
+    } else {
+        format!("{head}\n")
+    };
     let range = |shown: usize| {
         let last = offset + shown;
         let more = if last < total {
@@ -1662,25 +1790,105 @@ fn paged_tool_result(
         } else {
             String::new()
         };
-        format!("Showing {}–{last} of {total}.{more}{end}", offset + 1)
+        format!("\nShowing {}–{last} of {total}.{more}{end}", offset + 1)
     };
-    // Room for the longest range line this page can end with.
-    let tail_len = (0..=lines.len())
-        .map(|shown| defused_len(tag, &range(shown)))
-        .max()
-        .unwrap_or_default();
-    let overhead = prompt::fenced(tag, "\n").len() + tail_len;
-    let (shown_lines, shown) = pack_counted_items(
-        tag,
-        lines,
-        MAX_TOOL_RESULT_BYTES.saturating_sub(overhead),
-        "",
-        false,
-    );
-    prompt::fenced(
-        tag,
-        &format!("{}\n{}", shown_lines.trim_end(), range(shown)),
-    )
+    let room = MAX_TOOL_RESULT_BYTES.saturating_sub(prompt::fenced(tag, &head).len());
+    let page = whole_lines_with_end(tag, lines, room, range);
+    prompt::fenced(tag, &format!("{head}{page}"))
+}
+
+/// The items read by identifier (identifier and text), whole ones only, fenced under `tag` within
+/// [`MAX_TOOL_RESULT_BYTES`]; those that do not fit beside the others are named at the end.
+fn whole_items_result(tag: &str, items: &[(String, String)]) -> String {
+    const BETWEEN: &str = "\n\n---\n\n";
+    let left_out_line = |ids: &[&str]| {
+        format!(
+            "Not shown, the result would be too long: {}. Read them in a call of their own.",
+            ids.join(", ")
+        )
+    };
+    let texts: Vec<&str> = items.iter().map(|(_, text)| text.as_str()).collect();
+    let whole = prompt::fenced(tag, &texts.join(BETWEEN));
+    if whole.len() <= MAX_TOOL_RESULT_BYTES {
+        return whole;
+    }
+    let all: Vec<&str> = items.iter().map(|(id, _)| id.as_str()).collect();
+    let mut room = MAX_TOOL_RESULT_BYTES
+        .saturating_sub(prompt::fenced(tag, "").len() + defused_len(tag, &left_out_line(&all)));
+    let mut shown = Vec::new();
+    let mut left_out = Vec::new();
+    for (id, text) in items {
+        let needed = defused_len(tag, text) + BETWEEN.len();
+        if needed <= room {
+            room -= needed;
+            shown.push(text.clone());
+        } else {
+            left_out.push(id.as_str());
+        }
+    }
+    if !left_out.is_empty() {
+        shown.push(left_out_line(&left_out));
+    }
+    bound_tool_result(tag, &shown.join(BETWEEN))
+}
+
+/// The offset a paged result names for its next page.
+#[cfg(test)]
+pub(crate) fn next_offset(page: &str) -> Option<usize> {
+    let rest = page.split("Go on from offset ").nth(1)?;
+    rest.split('.').next()?.parse().ok()
+}
+
+/// What stands in a write's result where the stored text of an item was left out.
+pub(crate) const READ_BACK_LEFT_OUT: &str =
+    "Not shown, the result would be too long. The outcome holds.";
+/// The characters an outcome's texts are cut to, one after the other, when the outcomes alone are
+/// too long: only names and reasons are ever that long, identifiers are shorter than the last.
+const SHORT_OUTCOME_CHARS: [usize; 3] = [200, 100, 50];
+
+/// The result of a batch of writes, `{ key: items }` fenced under `tag` within
+/// [`MAX_KEPT_RESULT_BYTES`], so the next question still knows its outcomes and change ids. Every
+/// item keeps its outcome, reason and identifiers. What was stored, its field `read_back`, stands whole while there is room, item after item, and otherwise
+/// says that it was left out ([`READ_BACK_LEFT_OUT`]).
+pub(crate) fn written_items_result(
+    tag: &str,
+    key: &str,
+    read_back: &str,
+    items: Vec<Value>,
+) -> String {
+    let render =
+        |items: &[Value]| serde_json::to_string_pretty(&json!({ key: items })).unwrap_or_default();
+    let room = MAX_KEPT_RESULT_BYTES.saturating_sub(prompt::fenced(tag, "").len());
+    let fits = |items: &[Value]| defused_len(tag, &render(items)) <= room;
+    if fits(&items) {
+        return prompt::fenced(tag, &render(&items));
+    }
+    let mut shown = items.clone();
+    for item in &mut shown {
+        if let Some(stored) = item.get_mut(read_back) {
+            *stored = json!(READ_BACK_LEFT_OUT);
+        }
+    }
+    for max_chars in SHORT_OUTCOME_CHARS {
+        if fits(&shown) {
+            break;
+        }
+        for (field, value) in shown.iter_mut().filter_map(Value::as_object_mut).flatten() {
+            if let (true, Value::String(text)) = (field != read_back, value) {
+                *text = truncate_chars(text, max_chars);
+            }
+        }
+    }
+    for (index, item) in items.iter().enumerate() {
+        let Some(stored) = item.get(read_back) else {
+            continue;
+        };
+        let left_out = std::mem::replace(&mut shown[index][read_back], stored.clone());
+        if !fits(&shown) {
+            shown[index][read_back] = left_out;
+        }
+    }
+    bound_tool_result(tag, &render(&shown))
 }
 
 /// The refusal a Coach's note gets when it would push the active Coach notes past
@@ -2570,6 +2778,7 @@ impl PersonalTools {
                 let lines: Vec<String> = hits.iter().map(format_search_hit).collect();
                 Ok(paged_tool_result(
                     "search_notebook_result",
+                    "",
                     &lines,
                     args.offset as usize,
                     total as usize,
@@ -2607,20 +2816,23 @@ impl PersonalTools {
                 let mut parts = Vec::with_capacity(items.len());
                 for item in items {
                     match item {
-                        PersonalReadItem::Entry(entry) => parts.push(format_entry_full(&entry)),
+                        PersonalReadItem::Entry(entry) => {
+                            parts.push((entry.id.clone(), format_entry_full(&entry)))
+                        }
                         PersonalReadItem::GameNote {
                             note,
                             category_names,
-                        } => parts.push(format_game_note_full(&note, &category_names)),
+                        } => parts.push((
+                            note.analysis_key.clone(),
+                            format_game_note_full(&note, &category_names),
+                        )),
                         PersonalReadItem::NotFound(id) => {
-                            parts.push(format!("ID: {id}\nNot found."))
+                            let text = format!("ID: {id}\nNot found.");
+                            parts.push((id, text))
                         }
                     }
                 }
-                Ok(bound_tool_result(
-                    "read_notebook_result",
-                    &parts.join("\n\n---\n\n"),
-                ))
+                Ok(whole_items_result("read_notebook_result", &parts))
             }
             Err(err) => map_store_error(err, &self.turn_id, READ_NOTEBOOK),
         }
@@ -2744,25 +2956,6 @@ impl PersonalTools {
                 summary.without_area_minutes
             ));
         }
-        if !sessions.notes.is_empty() {
-            lines.push("Sessions:".to_owned());
-            for note in &sessions.notes {
-                let area = note.area_name.as_deref().unwrap_or("no area");
-                lines.push(format!(
-                    "{}{} [id {}]",
-                    format_session_note_line(note, area, MAX_SESSION_NOTE_CHARS),
-                    yours(note.coach_written),
-                    note.id
-                ));
-            }
-            if sessions.total > sessions.notes.len() as u32 {
-                lines.push(format!(
-                    "(Showing {} of {} sessions in this period.)",
-                    sessions.notes.len(),
-                    sessions.total
-                ));
-            }
-        }
         // #21: whether Studio writes finished sessions into the log by itself.
         match self.notebook.auto_log_on().await {
             Ok(on) => lines.push(format!(
@@ -2780,7 +2973,9 @@ impl PersonalTools {
                 ));
             }
         }
-        // Step 20: the period's tasks and dates; a failed read says so instead of "none".
+        // Step 20: the period's dates and tasks; a failed read says so instead of "none". The dates
+        // come first: they are few, and a long list of tasks or sessions must not push them out.
+        let mut parts = Vec::new();
         match self
             .notebook
             .list_calendar(CalendarRangeQuery {
@@ -2790,7 +2985,7 @@ impl PersonalTools {
             .await
         {
             Ok(calendar) => {
-                lines.extend(format_calendar_lines(&calendar));
+                parts.extend(calendar_log_parts(&calendar));
             }
             Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
             Err(err) => {
@@ -2801,7 +2996,39 @@ impl PersonalTools {
                 lines.push(format!("Tasks and dates: {STORE_UNREADABLE_LINE}"));
             }
         }
-        Ok(bound_tool_result("training_log_result", &lines.join("\n")))
+        if !sessions.notes.is_empty() {
+            parts.push(LogPart {
+                heading: "Sessions:".to_owned(),
+                noun: "sessions",
+                lines: sessions
+                    .notes
+                    .iter()
+                    .map(|note| {
+                        let area = note.area_name.as_deref().unwrap_or("no area");
+                        format!(
+                            "{}{} [id {}]",
+                            format_session_note_line(note, area, MAX_SESSION_NOTE_CHARS),
+                            yours(note.coach_written),
+                            note.id
+                        )
+                    })
+                    .collect(),
+                days: sessions
+                    .notes
+                    .iter()
+                    .map(|note| note.date.clone())
+                    .collect(),
+                total: sessions.total as usize,
+                newest_first: true,
+            });
+        }
+        const TAG: &str = "training_log_result";
+        let head = lines.join("\n");
+        let room = MAX_TOOL_RESULT_BYTES
+            .saturating_sub(prompt::fenced(TAG, "").len() + defused_len(TAG, &head) + 1);
+        let mut body = vec![head];
+        body.extend(pack_log_parts(TAG, &parts, room));
+        Ok(bound_tool_result(TAG, &body.join("\n")))
     }
 
     async fn run_materials(
@@ -2869,6 +3096,7 @@ impl PersonalTools {
         };
         Ok(paged_tool_result(
             MATERIALS_RESULT_TAG,
+            "",
             &lines,
             offset,
             total,
@@ -3746,7 +3974,7 @@ mod tests {
             created_at: 0.0,
             updated_at: 0.0,
         };
-        let lines = format_calendar_lines(&CalendarRange {
+        let [dates, tasks] = calendar_log_parts(&CalendarRange {
             occurrences: vec![CalendarOccurrence {
                 event_id: "event-1".into(),
                 start_date: "2026-12-16".into(),
@@ -3756,10 +3984,224 @@ mod tests {
             tasks: vec![task],
             truncated: false,
         });
-        let task_line = lines.iter().find(|l| l.contains("Calculation")).unwrap();
+        let task_line = &tasks.lines[0];
         assert!(task_line.ends_with("(yours) [id task-1]"), "{task_line}");
-        let event_line = lines.iter().find(|l| l.contains("Club evening")).unwrap();
+        let event_line = &dates.lines[0];
         assert!(event_line.ends_with("[id event-1]") && !event_line.contains("(yours)"));
+        assert_eq!(dates.heading, "Dates:");
+        let [dates, _] = calendar_log_parts(&CalendarRange {
+            occurrences: Vec::new(),
+            events: Vec::new(),
+            tasks: Vec::new(),
+            truncated: true,
+        });
+        assert!(dates.heading.contains("more than can be listed"));
+    }
+
+    /// f-20261224-64: every outcome of a batch of writes stands in its result, whatever was stored.
+    #[test]
+    fn a_write_result_keeps_every_outcome_and_leaves_whole_read_backs_out() {
+        let item = |index: usize, stored: usize| {
+            json!({ "game": format!("g{index}"), "outcome": "written",
+                    "change_id": format!("c{index}"), "now": "x".repeat(stored) })
+        };
+        let parsed = |result: &str| -> Vec<Value> {
+            assert!(result.len() <= MAX_KEPT_RESULT_BYTES);
+            let json = result
+                .strip_prefix("<r>\n")
+                .and_then(|rest| rest.strip_suffix("\n</r>"))
+                .unwrap();
+            let value: Value = serde_json::from_str(json).unwrap();
+            value["games"].as_array().unwrap().clone()
+        };
+        // All fit: nothing is left out.
+        let small = vec![item(0, 100), item(1, 100)];
+        assert_eq!(
+            parsed(&written_items_result("r", "games", "now", small.clone())),
+            small
+        );
+        // The second is too long beside the first, the third fits again. The whole stays short
+        // enough for the record the next question carries.
+        let items = vec![item(0, 12_000), item(1, 12_000), item(2, 5_000)];
+        let shown = parsed(&written_items_result("r", "games", "now", items.clone()));
+        assert_eq!(shown[0], items[0]);
+        assert_eq!(shown[1]["now"], READ_BACK_LEFT_OUT);
+        assert_eq!(shown[1]["change_id"], "c1");
+        assert_eq!(shown[2], items[2]);
+        // Outcomes too long by themselves are shortened, never dropped.
+        let refused: Vec<Value> = (0..40)
+            .map(|index| {
+                json!({ "title": "ü".repeat(2_000), "outcome": "refused",
+                        "reason": format!("Reason {index}: {}", "y".repeat(900)) })
+            })
+            .collect();
+        let shown = parsed(&written_items_result("r", "games", "now", refused));
+        assert_eq!(shown.len(), 40);
+        assert!(shown[39]["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Reason 39"));
+    }
+
+    /// Items read by identifier come whole or are named, never cut away at the end.
+    #[test]
+    fn items_that_do_not_fit_are_named_with_their_identifier() {
+        let items: Vec<(String, String)> = [("a", 14_000), ("b", 14_000), ("c", 500)]
+            .iter()
+            .map(|(id, length)| (id.to_string(), id.repeat(*length)))
+            .collect();
+        let result = whole_items_result("r", &items);
+        assert!(result.len() <= MAX_TOOL_RESULT_BYTES);
+        assert!(result.contains(&items[0].1) && result.contains(&items[2].1));
+        assert!(!result.contains("bb") && !result.contains("cut to fit"));
+        assert!(
+            result.contains("would be too long: b. Read them"),
+            "{result}"
+        );
+        // Two that fill the result to its last bytes need no room for that line.
+        let exact = [
+            ("a".to_owned(), "a".repeat(12_000)),
+            ("b".to_owned(), "b".repeat(MAX_TOOL_RESULT_BYTES - 12_020)),
+        ];
+        assert!(!whole_items_result("r", &exact).contains("Not shown"));
+        let both = whole_items_result("r", &items[1..]);
+        assert_eq!(
+            both,
+            format!("<r>\n{}\n\n---\n\n{}\n</r>", items[1].1, items[2].1)
+        );
+    }
+
+    /// A list of the log takes the room the lists after it do not need, and at least half.
+    #[test]
+    fn a_log_list_takes_the_room_the_later_ones_leave() {
+        let part = |count: usize| LogPart {
+            heading: "List:".into(),
+            noun: "tasks",
+            lines: vec!["x".repeat(99); count],
+            days: vec!["2026-12-24".into(); count],
+            total: count,
+            newest_first: false,
+        };
+        let shown = |parts: &[LogPart]| -> Vec<usize> {
+            pack_log_parts("t", parts, 10_000)
+                .iter()
+                .map(|text| text.matches(&"x".repeat(99)).count())
+                .collect()
+        };
+        assert_eq!(shown(&[part(80), part(10)]), [80, 10]);
+        assert_eq!(shown(&[part(10), part(80)]), [10, 80]);
+        let [first, second] = shown(&[part(200), part(200)])[..] else {
+            panic!("two lists")
+        };
+        assert!((45..50).contains(&first) && (45..50).contains(&second));
+    }
+
+    /// f-20261224-65: a long period keeps its dates, and what is left out of its tasks and
+    /// sessions is named with the day it goes on from.
+    #[tokio::test]
+    async fn a_long_training_log_keeps_the_dates_and_says_where_the_rest_is() {
+        use crate::coach::notebook::{
+            calendar::{CalendarEventInput, CalendarEventKind, CreateTrainingTasksInput},
+            CreateTrainingSessionNoteInput,
+        };
+        let (store, _dir) = test_notebook();
+        let first = parse_calendar_date("2026-09-01").unwrap();
+        let day = |offset: u64| (first + chrono::Days::new(offset)).to_string();
+        for offset in 0..90 {
+            for title in ["Tactics", "Endgames"] {
+                store
+                    .create_tasks(CreateTrainingTasksInput {
+                        date: day(offset),
+                        title: title.into(),
+                        minutes: Some(30),
+                        area_id: None,
+                        material_id: None,
+                        repeat: None,
+                        activity: None,
+                    })
+                    .await
+                    .unwrap();
+            }
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: day(offset),
+                    minutes: 30,
+                    area_id: None,
+                    material_id: None,
+                    text: "Rook endings with the king cut off. ".repeat(6),
+                    task_id: None,
+                })
+                .await
+                .unwrap();
+        }
+        store
+            .create_event(CalendarEventInput {
+                kind: CalendarEventKind::Tournament,
+                title: "Autumn Open".into(),
+                start_date: day(89),
+                end_date: day(89),
+                start_time: None,
+                end_time: None,
+                location: String::new(),
+                note: String::new(),
+                repeat_weekly: false,
+                repeat_until: None,
+            })
+            .await
+            .unwrap();
+        let mut tools = tools_of(&store, "turn-1");
+        let period = |from: u64, to: u64| json!({ "start_date": day(from), "end_date": day(to) });
+        let long = text_of(&mut tools, TRAINING_LOG, period(0, 89)).await;
+        assert!(long.len() <= MAX_TOOL_RESULT_BYTES);
+        assert!(long.contains("Autumn Open"), "{long}");
+        assert!(!long.contains("cut to fit"), "{long}");
+        let rest = |items: &str, total: usize| -> (usize, String) {
+            let line = long
+                .lines()
+                .find(|line| line.contains(&format!(" of {total} {items} shown;")))
+                .unwrap_or_else(|| panic!("no rest line for {items}: {long}"));
+            let shown = line[1..].split(' ').next().unwrap().parse().unwrap();
+            let named = line.trim_end_matches(".)").rsplit(' ').next().unwrap();
+            (shown, named.to_owned())
+        };
+
+        assert!(long.contains("tasks shown; for the rest ask for a shorter period from "));
+        assert!(
+            long.contains("sessions shown; for the rest ask for a shorter period that ends on ")
+        );
+        // Tasks run forwards, sessions backwards; the day named is the last one shown.
+        let (tasks, from) = rest("tasks", 180);
+        assert_eq!(long.matches("- [ ] ").count(), tasks);
+        assert_eq!(from, day((tasks as u64 - 1) / 2));
+        let (sessions, to) = rest("sessions", 90);
+        assert_eq!(long.matches("min, no area)").count(), sessions);
+        assert_eq!(to, day(90 - sessions as u64));
+
+        // A week holds everything, without a word about a rest.
+        let week = text_of(&mut tools, TRAINING_LOG, period(83, 89)).await;
+        assert_eq!(week.matches("- [ ] ").count(), 14);
+        assert_eq!(week.matches("min, no area)").count(), 7);
+        assert!(
+            week.contains("Autumn Open") && !week.contains("shown;"),
+            "{week}"
+        );
+
+        // More sessions than the store hands out are named, also when all of those fit.
+        for index in 0..MAX_TRAINING_LOG_SESSIONS + 5 {
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: day(200 + u64::from(index) / 10),
+                    minutes: 5,
+                    area_id: None,
+                    material_id: None,
+                    text: String::new(),
+                    task_id: None,
+                })
+                .await
+                .unwrap();
+        }
+        let many = text_of(&mut tools, TRAINING_LOG, period(200, 230)).await;
+        assert!(many.contains("(100 of 105 sessions shown;"), "{many}");
     }
 
     #[test]

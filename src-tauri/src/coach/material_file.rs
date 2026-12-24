@@ -1500,7 +1500,7 @@ impl MaterialFileStore {
     }
 
     /// The file summaries of the materials `ids` (all stored files for `None`): the one reader of
-    /// them, for the list, the export, the briefing and the `materials` tool. The first call of a
+    /// them, for the list, the export, the briefing and the Coach's tools. The first call of a
     /// session runs the sweep first.
     pub(crate) async fn file_summaries(
         &self,

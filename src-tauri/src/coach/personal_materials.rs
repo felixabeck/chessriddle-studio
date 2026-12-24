@@ -23,7 +23,10 @@ use super::{
     notebook::{NotebookStore, MAX_ID_CHARS},
     personal::PersonalActivity,
     personal_briefing::ATTACHED_FILES_UNREADABLE_LINE,
-    personal_tools::{bound_tool_result, error_result, map_store_error},
+    personal_tools::{
+        bound_tool_result, bound_tool_result_with_tail, error_result, map_store_error,
+        paged_tool_result,
+    },
     picture_lessons::{pictures_line, PICTURES_MISSING_LINE},
     plain, prompt,
     search_text::FoldedSearchText,
@@ -44,6 +47,8 @@ const SNIPPET_CONTEXT_CHARS: usize = 120;
 /// A search query's length in characters, after trimming and joining white space.
 const MIN_QUERY_CHARS: usize = 3;
 const MAX_QUERY_CHARS: usize = 80;
+/// The files a search over all of them names as partly read, at most.
+const MAX_PARTLY_READ_NAMED: usize = 5;
 /// The fence of a part's text.
 const ATTACHED_TEXT_TAG: &str = "attached_file_text";
 
@@ -317,9 +322,9 @@ impl MaterialTools {
                 info.parts.saturating_sub(1)
             )));
         }
-        let mut lines = vec![contents_head(&id, title, &info)];
+        let mut head = vec![contents_head(&id, title, &info)];
         if info.pictures_missing {
-            lines.push(PICTURES_MISSING_LINE.to_owned());
+            head.push(PICTURES_MISSING_LINE.to_owned());
         }
         match self
             .files
@@ -328,26 +333,30 @@ impl MaterialTools {
         {
             Ok(pictures) if pictures.is_empty() => {}
             Ok(pictures) => match self.notebook.active_lesson_boards().await {
-                Ok(lessons) => lines.extend(pictures_line(&pictures, &lessons)),
+                Ok(lessons) => head.extend(pictures_line(&pictures, &lessons)),
                 Err(err) => return map_store_error(err, &self.turn_id, MATERIAL_CONTENTS),
             },
             Err(error) => return map_files_error(error, &self.turn_id, MATERIAL_CONTENTS),
         }
-        lines.extend(entries.iter().map(|entry| {
-            let indent = "  ".repeat(usize::from(entry.level.saturating_sub(1)));
-            let length = format!("about {} characters", about_chars(entry.chars));
-            let details = match pages_text(entry.page_from, entry.page_to) {
-                Some(pages) => format!("{pages}; {length}"),
-                None => length,
-            };
-            format!("{indent}{}. {} ({details})", entry.number, entry.label)
-        }));
-        let first = offset + 1;
-        let last = offset + u32::try_from(entries.len()).unwrap_or(u32::MAX);
-        lines.push(format!("Showing {first}–{last} of {}.", info.parts));
-        Ok(bound_tool_result(
+        let lines: Vec<String> = entries
+            .iter()
+            .map(|entry| {
+                let indent = "  ".repeat(usize::from(entry.level.saturating_sub(1)));
+                let length = format!("about {} characters", about_chars(entry.chars));
+                let details = match pages_text(entry.page_from, entry.page_to) {
+                    Some(pages) => format!("{pages}; {length}"),
+                    None => length,
+                };
+                format!("{indent}{}. {} ({details})", entry.number, entry.label)
+            })
+            .collect();
+        Ok(paged_tool_result(
             "material_contents_result",
-            &lines.join("\n"),
+            &head.join("\n"),
+            &lines,
+            offset as usize,
+            info.parts as usize,
+            "",
         ))
     }
 
@@ -461,7 +470,8 @@ impl MaterialTools {
                 return Ok(result);
             }
         };
-        if let Some(id) = &only {
+        // What of the files the search cannot see, said with and without hits.
+        let unseen = if let Some(id) = &only {
             let Some(title) = titles.get(id) else {
                 on_activity(searching(None));
                 return Ok(bound_tool_result(
@@ -471,7 +481,7 @@ impl MaterialTools {
             };
             on_activity(searching(Some(title)));
             match self.files.summary(id.clone(), &self.cancellation).await {
-                Ok(Some(_)) => {}
+                Ok(Some(info)) => missing_text(&info),
                 Ok(None) => {
                     return Ok(bound_tool_result(
                         "search_materials_result",
@@ -482,7 +492,11 @@ impl MaterialTools {
             }
         } else {
             on_activity(searching(None));
-        }
+            match self.files.file_summaries(&self.notebook, None).await {
+                Ok(files) => partly_read_line(&files, &titles),
+                Err(error) => return map_files_error(error, &self.turn_id, SEARCH_MATERIALS),
+            }
+        };
         let found = match self
             .files
             .search(
@@ -510,19 +524,21 @@ impl MaterialTools {
                 ))
             })
             .collect();
-        if lines.is_empty() {
-            return Ok(bound_tool_result(
-                "search_materials_result",
-                &format!("No part of an attached file contains \"{query}\"."),
-            ));
-        }
-        let mut body = format!("Parts that contain \"{query}\":\n{}", lines.join("\n"));
+        let mut body = if lines.is_empty() {
+            format!("No part of an attached file contains \"{query}\".")
+        } else {
+            format!("Parts that contain \"{query}\":\n{}", lines.join("\n"))
+        };
         if found.more {
             body.push_str(&format!(
                 "\nOnly the first {MAX_SEARCH_HITS} matching parts are listed."
             ));
         }
-        Ok(bound_tool_result("search_materials_result", &body))
+        Ok(bound_tool_result_with_tail(
+            "search_materials_result",
+            &body,
+            unseen.as_deref(),
+        ))
     }
 }
 
@@ -536,17 +552,56 @@ fn contents_head(id: &str, title: &str, info: &MaterialFileInfo) -> String {
         info.parts,
         if info.parts == 1 { "" } else { "s" }
     );
+    if let Some(missing) = missing_text(info) {
+        head.push(' ');
+        head.push_str(&missing);
+    }
+    head
+}
+
+/// What of a file's text Studio does not hold; `None` for a file read whole.
+fn missing_text(info: &MaterialFileInfo) -> Option<String> {
+    let mut sentences = Vec::new();
     if info.cut {
-        head.push_str(" The file was too long; only its beginning was kept.");
+        sentences.push("The file was too long; only its beginning was kept.".to_owned());
     }
     if info.unreadable_pages > 0 {
-        head.push_str(&format!(
-            " {} page{} could not be read (scanned pages or pictures).",
+        sentences.push(format!(
+            "{} page{} could not be read (scanned pages or pictures).",
             info.unreadable_pages,
             if info.unreadable_pages == 1 { "" } else { "s" }
         ));
     }
-    head
+    (!sentences.is_empty()).then(|| sentences.join(" "))
+}
+
+/// Which of all the files a search cannot see whole, by the material they belong to; `None` when
+/// every file was read whole.
+fn partly_read_line(
+    files: &HashMap<String, MaterialFileInfo>,
+    titles: &HashMap<String, String>,
+) -> Option<String> {
+    let mut named: Vec<String> = files
+        .values()
+        .filter(|info| missing_text(info).is_some())
+        .filter_map(|info| {
+            let title = titles.get(&info.material_id)?;
+            Some(format!("[{}] {title}", info.material_id))
+        })
+        .collect();
+    let count = named.len();
+    if count == 0 {
+        return None;
+    }
+    named.sort_unstable();
+    named.truncate(MAX_PARTLY_READ_NAMED);
+    Some(format!(
+        "{count} of the files {} only partly readable, so the search did not see all their text: \
+         {}{}. material_contents says what is missing.",
+        if count == 1 { "is" } else { "are" },
+        named.join("; "),
+        if count > named.len() { "; …" } else { "" },
+    ))
 }
 
 #[cfg(test)]
@@ -557,7 +612,7 @@ mod tests {
     use crate::coach::{
         material_file::{MaterialPart, MaterialText},
         notebook::{CreateTrainingMaterialInput, MAX_ENTRIES},
-        personal_tools::MAX_TOOL_RESULT_BYTES,
+        personal_tools::{next_offset, MAX_TOOL_RESULT_BYTES},
     };
     use crate::infra::path_authority::AppDataDir;
 
@@ -748,7 +803,100 @@ mod tests {
         let result = result.unwrap();
         assert!(result.contains("\n300. P300 (about 1 characters)\n"));
         assert!(!result.contains("301. P301"));
-        assert!(result.contains("Showing 1–300 of 350."));
+        assert!(result.contains("Showing 1–300 of 350. Go on from offset 300."));
+    }
+
+    /// f-20261224-66: parts whose lines do not fit are the next page's, never lost between two.
+    #[tokio::test]
+    async fn contents_with_long_labels_show_whole_lines_and_go_on_where_they_end() {
+        let f = fixture();
+        let id = material(&f.notebook, "Games").await;
+        let parts = (1..=300)
+            .map(|n| part(&format!("{n:03}{}", "x".repeat(77)), 1, None, "t"))
+            .collect();
+        attach(&f, &id, "games.pgn", MaterialFileKind::Pgn, parts).await;
+        let mut tools = tools(&f);
+        let mut seen = 0;
+        let mut offset = Some(0);
+        while let Some(from) = offset {
+            let arguments = json!({ "material": id, "offset": from });
+            let (page, _) = call(&mut tools, MATERIAL_CONTENTS, arguments).await;
+            let page = page.unwrap();
+            assert!(page.len() <= MAX_TOOL_RESULT_BYTES);
+            assert!(page.contains("\"games.pgn\""), "{page}");
+            for line in page.lines().filter(|line| line.contains("xxx")) {
+                seen += 1;
+                assert!(line.starts_with(&format!("{seen}. {seen:03}")), "{line}");
+                assert!(line.ends_with("characters)"), "{line}");
+            }
+            assert!(
+                page.contains(&format!("Showing {}–{seen} of 300.", from + 1)),
+                "{page}"
+            );
+            offset = next_offset(&page);
+            assert!(offset.is_none_or(|next| next == seen));
+        }
+        assert_eq!(seen, 300);
+    }
+
+    /// f-20261224-66: a search says what of the files it could not look at.
+    #[tokio::test]
+    async fn a_search_names_the_pages_and_files_that_were_not_read_whole() {
+        let f = fixture();
+        let whole = material(&f.notebook, "Whole").await;
+        let rook = || vec![part("One", 1, None, "The rook goes behind the pawn.")];
+        attach(&f, &whole, "whole.txt", MaterialFileKind::Text, rook()).await;
+        let mut partial = Vec::new();
+        for (title, cut, unreadable_pages, missing) in [
+            ("Long", true, 0, "only its beginning was kept."),
+            ("Scan", false, 3, "3 pages could not be read (scanned"),
+        ] {
+            let id = material(&f.notebook, title).await;
+            let text = MaterialText {
+                kind: MaterialFileKind::Pdf,
+                parts: rook(),
+                cut,
+                unreadable_pages,
+                pictures: Vec::new(),
+            };
+            f.files
+                .store_file(id.clone(), "file.pdf".into(), 100, text)
+                .await
+                .unwrap();
+            partial.push((id, title, missing));
+        }
+        let mut tools = tools(&f);
+        for query in ["Lucena", "rook"] {
+            for (id, _, missing) in &partial {
+                let arguments = json!({ "query": query, "material": id });
+                let (one, _) = call(&mut tools, SEARCH_MATERIALS, arguments).await;
+                assert!(one.as_ref().unwrap().contains(missing), "{one:?}");
+            }
+            let (all, _) = call(&mut tools, SEARCH_MATERIALS, json!({ "query": query })).await;
+            let all = all.unwrap();
+            assert!(
+                all.contains("2 of the files are only partly readable"),
+                "{all}"
+            );
+            for (id, title, _) in &partial {
+                assert!(all.contains(&format!("[{id}] {title}")), "{all}");
+            }
+        }
+        // A file read whole answers as before.
+        let arguments = json!({ "query": "Lucena", "material": whole });
+        let (complete, _) = call(&mut tools, SEARCH_MATERIALS, arguments).await;
+        assert_eq!(
+            complete.unwrap(),
+            "<search_materials_result>\nNo part of an attached file contains \"Lucena\".\n</search_materials_result>"
+        );
+        for (id, _, _) in partial {
+            f.notebook.delete_material(id).await.unwrap();
+        }
+        let (rest, _) = call(&mut tools, SEARCH_MATERIALS, json!({ "query": "Lucena" })).await;
+        assert!(
+            !rest.unwrap().contains("partly readable"),
+            "deleted materials are not counted"
+        );
     }
 
     #[tokio::test]
