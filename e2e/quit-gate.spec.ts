@@ -58,6 +58,11 @@ async function activeTabTreeDirty(page: Page) {
     return tree?.state?.dirty === true;
 }
 
+/** Quits by either route: the settled close, or the ordinary destroy it falls back to. */
+const quitCount = async (page: Page) =>
+    (await ipcCount(page, "close_settled_window")) +
+    (await ipcCount(page, "plugin:window|destroy"));
+
 const quitDialog = (page: Page) => page.getByRole("dialog").filter({ hasText: "Unsaved changes" });
 
 async function expectQuitDialog(page: Page, snapshot: string) {
@@ -67,7 +72,7 @@ async function expectQuitDialog(page: Page, snapshot: string) {
     await expect(
         dialog.getByRole("button", { name: "Quit without saving", exact: true }),
     ).toBeVisible();
-    expect(await ipcCount(page, "plugin:window|destroy")).toBe(0);
+    expect(await quitCount(page)).toBe(0);
     await waitForFontsSettled(page);
     await expect(page).toHaveScreenshot(snapshot, { fullPage: true });
 }
@@ -133,7 +138,7 @@ async function openDirtyOriginNonePlay(page: Page) {
 async function expectImmediateDestroy(page: Page) {
     await expect
         .poll(async () => ({
-            destroy: await ipcCount(page, "plugin:window|destroy"),
+            destroy: await ipcCount(page, "close_settled_window"),
             dialogs: await quitDialog(page).count(),
         }))
         .toEqual({ destroy: 1, dialogs: 0 });
@@ -168,7 +173,7 @@ for (const gesture of gestures) {
         await quitDialog(page)
             .getByRole("button", { name: "Quit without saving", exact: true })
             .click();
-        await expect.poll(() => ipcCount(page, "plugin:window|destroy")).toBe(1);
+        await expect.poll(() => ipcCount(page, "close_settled_window")).toBe(1);
     });
 
     test(`quit-gate: dirty origin-none analysis ${gesture.name} with a stored recovery copy destroys without a dialog`, async ({
@@ -263,7 +268,7 @@ test("quit-gate: Save and quit stores a new database game, then destroys once", 
     await expectQuitDialog(page, "dirty-database-draft.png");
     await expect(quitDialog(page).getByRole("listitem")).toHaveText(["New game"]);
     await saveAndQuit(page).click();
-    await expect.poll(() => ipcCount(page, "plugin:window|destroy")).toBe(1);
+    await expect.poll(() => ipcCount(page, "close_settled_window")).toBe(1);
     expect(await ipcCount(page, "insert_db_game")).toBe(1);
 });
 
@@ -283,7 +288,7 @@ test("quit-gate: a failed Save and quit keeps the window, names the tab, and can
     await saveAndQuit(page).click();
     await expect(quitDialog(page)).toContainText("“New game” could not be saved.");
     await expect(quitDialog(page).getByRole("listitem")).toHaveText(["New game"]);
-    expect(await ipcCount(page, "plugin:window|destroy")).toBe(0);
+    expect(await quitCount(page)).toBe(0);
     await waitForFontsSettled(page);
     await expect(page).toHaveScreenshot("failed-save-and-quit.png", { fullPage: true });
     await quitDialog(page).getByRole("button", { name: "Cancel", exact: true }).click();

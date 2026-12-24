@@ -790,7 +790,7 @@ test("compact title-bar: mouse actions and German popup geometry at 320px / 200%
 }) => {
     await mockScenario({
         commands: {
-            "plugin:window|destroy": { result: null },
+            close_settled_window: { result: null },
             "plugin:window|is_fullscreen": { result: false },
             "plugin:window|set_fullscreen": { result: null },
         },
@@ -802,7 +802,7 @@ test("compact title-bar: mouse actions and German popup geometry at 320px / 200%
     await capture("compact-menu-root");
     await expect(page).toHaveScreenshot("compact-menu-root.png", { fullPage: true });
     for (const [submenu, action, command] of [
-        [null, "Beenden", "plugin:window|destroy"],
+        [null, "Beenden", "close_settled_window"],
         ["Ansicht", "Vollbild", "plugin:window|set_fullscreen"],
         ["Hilfe", "Über", null],
     ] as const) {
@@ -870,7 +870,7 @@ test("compact title-bar: all groups and actions by keyboard", async ({
 }) => {
     await mockScenario({
         commands: {
-            "plugin:window|destroy": { result: null },
+            close_settled_window: { result: null },
             "plugin:window|is_fullscreen": { result: false },
             "plugin:window|set_fullscreen": { result: null },
         },
@@ -891,7 +891,7 @@ test("compact title-bar: all groups and actions by keyboard", async ({
                 () =>
                     window.__E2E_TAURI__
                         .invocations()
-                        .filter((entry) => entry.command === "plugin:window|destroy").length,
+                        .filter((entry) => entry.command === "close_settled_window").length,
             ),
         )
         .toBe(1);
@@ -931,7 +931,7 @@ test("compact title-bar: all groups and actions by keyboard", async ({
     const dialog = page.getByRole("dialog", { name: "ChessRiddle Studio" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Dialog schließen" }).click();
-    for (const command of ["plugin:window|destroy", "plugin:window|set_fullscreen"]) {
+    for (const command of ["close_settled_window", "plugin:window|set_fullscreen"]) {
         expect(
             await page.evaluate(
                 (value) =>

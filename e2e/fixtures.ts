@@ -2161,6 +2161,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         chessriddle_open_page: { result: null },
         open_external_url: { result: null },
         print_webview: { result: null },
+        close_settled_window: { result: null },
         library_sync_snapshot: {
             result: {
                 workspace: { id: { id: "files-workspace" }, kind: "fileWorkspace" },
@@ -2427,7 +2428,8 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         "plugin:window|is_maximized": { result: false },
         "plugin:window|is_fullscreen": { result: false },
         // Production pair: close emits `tauri://close-requested` when a JS listener exists;
-        // destroy is recorded and does not re-emit the close request.
+        // destroy is recorded and does not re-emit the close request. This Linux page quits through
+        // `close_settled_window` and only falls back to destroy.
         "plugin:window|close": { result: null },
         "plugin:window|destroy": { result: null },
     };

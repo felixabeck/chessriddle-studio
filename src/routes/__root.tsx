@@ -74,6 +74,7 @@ import { pickBookForTab } from "@/utils/openBook";
 import { installBoardFocusReturn } from "@/utils/boardFocus";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { createQuitTabSaver } from "@/state/quitSave";
+import { destroyMainWindow } from "@/state/quitWindow";
 import type { WorkspaceSessionMirror } from "@/state/workspaceSession";
 import { createTab, runTabCreation, type Tab } from "@/utils/tabs";
 import {
@@ -333,7 +334,7 @@ function RootShell() {
       setQuitDialog(state);
       return true;
     },
-    destroyWindow: () => getCurrentWebviewWindow().destroy(),
+    destroyWindow: destroyMainWindow,
     exitProcess: (code) => exit(code),
     saveTab: createQuitTabSaver(jotaiStore, () => void navigate({ to: "/" })),
     recovery: {

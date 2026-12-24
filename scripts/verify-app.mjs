@@ -376,6 +376,10 @@ const ACCESSIBLE_TEXT = String.raw`((root) => { const walk = (node) => { let tex
 const BOARD_TAB_NAME = String.raw`((tab) => (tab.getAttribute('aria-label') || tab.textContent).trim())`;
 const BASE_DIRECTORY_APP_DATA = 14; // @tauri-apps/api BaseDirectory.AppData
 const IPC_PROBE_TIMEOUT_MS = 5_000;
+/** Logged by `end_page_process` in `src-tauri/src/main.rs` when WebKit reports the kill. */
+const PAGE_PROCESS_ENDED_LOG = "Page process ended before its window: TerminatedByApi";
+const LAST_WRITE_KEY = "verify-app-last-write";
+const LAST_WRITE_VALUE = "saved while closing";
 const INSTANCE_PROBE_TIMEOUT_MS = 15_000;
 const CSP_PROBE_TIMEOUT_MS = 4_000;
 const FILES_PROBE_TIMEOUT_MS = 20_000;
@@ -1607,6 +1611,13 @@ async function verifyWorkspaceRestore(profileDirectory) {
     `tabs=${JSON.stringify(expected.tabOrder)} active=${setupSnapshot.activeTab?.value} dirty=${setupSnapshot.tree?.dirty}`,
   );
 
+  // Written by the page's own closing work, so it proves that the quit ends the page process only
+  // after that work has reached WebKit's storage process (f-20260830-50).
+  await first.execute(
+    `addEventListener("pagehide", () => localStorage.setItem(arguments[0], arguments[1]));`,
+    [LAST_WRITE_KEY, LAST_WRITE_VALUE],
+  );
+  const readCloseLog = await createSinceOpenLogReader(appLogFile(profileDirectory));
   console.log("  .. restore (a): closing through titlebar with no quit dialog");
   const requested = await requestCloseThroughTitlebar(first, "restore-titlebar-close");
   let dialogSeen = false;
@@ -1627,6 +1638,10 @@ async function verifyWorkspaceRestore(profileDirectory) {
   );
   await releaseSession(first, "restore-titlebar-close");
   check(
+    (await readCloseLog()).includes(PAGE_PROCESS_ENDED_LOG),
+    "restore (a): the quit ends the page process before its window",
+  );
+  check(
     existsSync(join(store, "workspace.json")) && existsSync(leafPath(expected.firstTabTreeKey)),
     "restore (a): workspace-session/ holds workspace.json and the tab tree leaf after titlebar close",
   );
@@ -1634,6 +1649,14 @@ async function verifyWorkspaceRestore(profileDirectory) {
   console.log("  .. restore (a): restarting after titlebar close");
   const second = await openRestoreSession("restore-after-titlebar-close");
   await assertRestoredWorkspace(second, "a: after titlebar close", expected);
+  const lastWrite = await second.execute("return localStorage.getItem(arguments[0])", [
+    LAST_WRITE_KEY,
+  ]);
+  check(
+    lastWrite === LAST_WRITE_VALUE,
+    "restore (a): a value the page saved while closing is there after the restart",
+    `read ${JSON.stringify(lastWrite)}`,
+  );
 
   console.log("  .. restore (b): sending SIGTERM to the running application");
   check(

@@ -1494,6 +1494,53 @@ fn open_external_url_blocking(app: tauri::AppHandle, url: url::Url) -> Result<()
     })
 }
 
+/// Ends the calling window at quit, once its page has finished its closing work (`quitWindow.ts`).
+///
+/// On Linux the page process is killed before its window goes. Left to exit on its own, it crashes
+/// about every fifth time in Mesa's EGL teardown and leaves a core dump (f-20260830-50).
+/// Async, so the kill never runs inside WebKit's handler of this very request.
+#[tauri::command]
+#[specta::specta]
+async fn close_settled_window(window: tauri::WebviewWindow) -> Result<(), Error> {
+    close_settled_window_with(&window)
+}
+
+#[cfg(target_os = "linux")]
+fn close_settled_window_with<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+) -> Result<(), Error> {
+    end_page_process(window);
+    if let Err(error) = window.destroy() {
+        // The page can no longer show this or fall back, so the app shuts down from here.
+        log::error!("the settled window could not be destroyed: {error}");
+        window.app_handle().exit(0);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn close_settled_window_with<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+) -> Result<(), Error> {
+    Ok(window.destroy()?)
+}
+
+#[cfg(target_os = "linux")]
+fn end_page_process<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let ended = window.with_webview(|platform| {
+        use webkit2gtk::WebViewExt;
+        let page = platform.inner();
+        // WebKit reports the end itself; `scripts/verify-app.mjs` asserts this line.
+        page.connect_web_process_terminated(|_, reason| {
+            log::info!("Page process ended before its window: {reason:?}");
+        });
+        page.terminate_web_process();
+    });
+    if let Err(error) = ended {
+        log::warn!("the page process is left to exit on its own: {error}");
+    }
+}
+
 /// Opens the platform print dialog for the calling webview, which shows the renderer's print
 /// document. The dialog runs on the event loop after this returns; nothing reports its end.
 #[tauri::command]
@@ -1997,6 +2044,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             open_app_log,
             open_external_url,
             print_webview,
+            close_settled_window,
             issue_download_destination,
             download_destination_is_known,
             issue_database_workspace,
@@ -8130,6 +8178,10 @@ mod blocking_offload_scans {
                 "opens the platform print dialog of the calling webview; touches no root",
             ),
             (
+                "close_settled_window",
+                "ends the calling window at quit; touches no root",
+            ),
+            (
                 "is_bmi2_compatible",
                 "pure CPU feature detection in memory",
             ),
@@ -8614,6 +8666,22 @@ mod blocking_offload_scans {
                 "stale entry in non_migrating_allowlist: {entry}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod close_settled_window_tests {
+    use super::close_settled_window_with;
+
+    /// The mock runtime neither ends a page process nor reports a destroyed window; that order is
+    /// checked in the real app by `verify-app.mjs --workspace-restore`.
+    #[test]
+    fn closing_a_settled_window_is_accepted() {
+        let app = tauri::test::mock_app();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("create main window");
+        assert!(close_settled_window_with(&window).is_ok());
     }
 }
 

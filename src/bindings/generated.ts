@@ -1079,6 +1079,21 @@ async printWebview() : Promise<Result<null, ErrorPayload>> {
 }
 },
 /**
+ * Ends the calling window at quit, once its page has finished its closing work (`quitWindow.ts`).
+ * 
+ * On Linux the page process is killed before its window goes. Left to exit on its own, it crashes
+ * about every fifth time in Mesa's EGL teardown and leaves a core dump (f-20260830-50).
+ * Async, so the kill never runs inside WebKit's handler of this very request.
+ */
+async closeSettledWindow() : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("close_settled_window") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The native picker creates a persistent, least-privilege root for one-file downloads.
  * The renderer receives only the opaque capability ID, never a filesystem path.
  */

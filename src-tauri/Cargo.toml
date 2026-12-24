@@ -101,8 +101,9 @@ hayro = "0.9.0"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Same version Tauri's Linux webview uses; drives GtkSettings and the XDG Settings portal.
 gtk = "0.18.1"
-# Same version as Tauri's Linux webview; `print_webview` hands its print operation a page setup.
-webkit2gtk = "2.0.2"
+# Same version as Tauri's Linux webview; `print_webview` hands its print operation a page setup and
+# `close_settled_window` ends the page process (`v2_34`).
+webkit2gtk = { version = "2.0.2", features = ["v2_34"] }
 arboard = { version = "3", features = ["wayland-data-control"] }
 # The opener commands the opener plugin itself runs (`open::commands`), started with the user's
 # environment from inside an AppImage (`infra::system_open`). The version is the one the plugin resolves.
