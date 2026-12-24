@@ -18,6 +18,10 @@ import { installResizeObserverStub } from "@/tests/resizeObserver";
 
 const enCatalogue = enUS.translation as Record<string, string>;
 
+/** For a test that opens every topic in turn: about 1.2 s alone, 5.1 s in a push gate on a busy
+ * machine (2026-12-24). */
+const EVERY_TOPIC_TIMEOUT_MS = 15_000;
+
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   newTab: vi.fn(),
@@ -154,72 +158,76 @@ test("reading order covers every shipped topic once and topic switching changes 
   expect(activePanel()?.textContent).toContain("Feedback, logs, clearing saved data, and updates");
 });
 
-test("sidebar renders group headings in order, each tab has an emoji, and Next navigates sequentially", async () => {
-  await renderGuide();
+test(
+  "sidebar renders group headings in order, each tab has an emoji, and Next navigates sequentially",
+  async () => {
+    await renderGuide();
 
-  const groupHeadings = [...host.querySelectorAll<HTMLElement>("[data-guide-group]")];
-  expect(groupHeadings.map((heading) => heading.dataset.guideGroup)).toEqual(
-    HELP_TOPIC_GROUPS.map((group) => group.id),
-  );
-  expect(groupHeadings.map((heading) => heading.textContent)).toEqual([
-    enCatalogue["Guide.Group.Basics"],
-    enCatalogue["Guide.Group.Databases"],
-    enCatalogue["Guide.Group.Training"],
-    enCatalogue["Guide.Group.Accounts"],
-    enCatalogue["Guide.Group.App"],
-  ]);
+    const groupHeadings = [...host.querySelectorAll<HTMLElement>("[data-guide-group]")];
+    expect(groupHeadings.map((heading) => heading.dataset.guideGroup)).toEqual(
+      HELP_TOPIC_GROUPS.map((group) => group.id),
+    );
+    expect(groupHeadings.map((heading) => heading.textContent)).toEqual([
+      enCatalogue["Guide.Group.Basics"],
+      enCatalogue["Guide.Group.Databases"],
+      enCatalogue["Guide.Group.Training"],
+      enCatalogue["Guide.Group.Accounts"],
+      enCatalogue["Guide.Group.App"],
+    ]);
 
-  // Headings and tabs interleave: each group heading is followed by exactly its own topics.
-  const sidebarSequence = [
-    ...host.querySelectorAll<HTMLElement>('[data-guide-group], [role="tab"][data-topic-id]'),
-  ].map((node) => node.dataset.guideGroup ?? node.dataset.topicId);
-  expect(sidebarSequence).toEqual(
-    HELP_TOPIC_GROUPS.flatMap((group) => [group.id, ...group.topics.map(({ id }) => id)]),
-  );
-
-  const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"][data-topic-id]')];
-  expect(tabs).toHaveLength(HELP_TOPIC_ORDER.length);
-  const tabsMissingEmoji = tabs
-    .filter((tab) => {
-      const emojiText = tab.querySelector("[aria-hidden='true']")?.textContent?.trim() ?? "";
-      return emojiText.length === 0;
-    })
-    .map((tab) => tab.dataset.topicId);
-  expect(tabsMissingEmoji).toEqual([]);
-
-  const activePanel = () =>
-    host.querySelector<HTMLElement>('[role="tabpanel"]:not([style*="display: none"])');
-
-  // Verify the Next button on every topic except the last, and click through sequentially.
-  for (let index = 0; index < HELP_TOPIC_ORDER.length - 1; index++) {
-    const currentId = HELP_TOPIC_ORDER[index];
-    expect(activePanel()?.dataset.topicPanel).toBe(currentId);
-    const panel = activePanel()!;
-    const nextTabId = HELP_TOPIC_ORDER[index + 1];
-    const nextButton = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
-      btn.textContent?.startsWith("Next:"),
+    // Headings and tabs interleave: each group heading is followed by exactly its own topics.
+    const sidebarSequence = [
+      ...host.querySelectorAll<HTMLElement>('[data-guide-group], [role="tab"][data-topic-id]'),
+    ].map((node) => node.dataset.guideGroup ?? node.dataset.topicId);
+    expect(sidebarSequence).toEqual(
+      HELP_TOPIC_GROUPS.flatMap((group) => [group.id, ...group.topics.map(({ id }) => id)]),
     );
 
-    const nextTabTitle = host.querySelector<HTMLElement>(
-      `[role="tab"][data-topic-id="${nextTabId}"] .mantine-Tabs-tabLabel`,
-    )!.textContent!;
-    expect(nextButton?.textContent).toBe(`Next: ${nextTabTitle}`);
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"][data-topic-id]')];
+    expect(tabs).toHaveLength(HELP_TOPIC_ORDER.length);
+    const tabsMissingEmoji = tabs
+      .filter((tab) => {
+        const emojiText = tab.querySelector("[aria-hidden='true']")?.textContent?.trim() ?? "";
+        return emojiText.length === 0;
+      })
+      .map((tab) => tab.dataset.topicId);
+    expect(tabsMissingEmoji).toEqual([]);
 
-    await act(async () => {
-      nextButton!.click();
-    });
-    expect(activePanel()?.dataset.topicPanel).toBe(nextTabId);
-    expect(activePanel()?.querySelector("h2")?.textContent).toBe(nextTabTitle);
-  }
+    const activePanel = () =>
+      host.querySelector<HTMLElement>('[role="tabpanel"]:not([style*="display: none"])');
 
-  // Last topic has no Next button.
-  const lastPanel = activePanel()!;
-  expect(lastPanel.dataset.topicPanel).toBe(HELP_TOPIC_ORDER[HELP_TOPIC_ORDER.length - 1]);
-  const lastNextButton = [...lastPanel.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
-    btn.textContent?.startsWith("Next:"),
-  );
-  expect(lastNextButton).toBeUndefined();
-});
+    // Verify the Next button on every topic except the last, and click through sequentially.
+    for (let index = 0; index < HELP_TOPIC_ORDER.length - 1; index++) {
+      const currentId = HELP_TOPIC_ORDER[index];
+      expect(activePanel()?.dataset.topicPanel).toBe(currentId);
+      const panel = activePanel()!;
+      const nextTabId = HELP_TOPIC_ORDER[index + 1];
+      const nextButton = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
+        btn.textContent?.startsWith("Next:"),
+      );
+
+      const nextTabTitle = host.querySelector<HTMLElement>(
+        `[role="tab"][data-topic-id="${nextTabId}"] .mantine-Tabs-tabLabel`,
+      )!.textContent!;
+      expect(nextButton?.textContent).toBe(`Next: ${nextTabTitle}`);
+
+      await act(async () => {
+        nextButton!.click();
+      });
+      expect(activePanel()?.dataset.topicPanel).toBe(nextTabId);
+      expect(activePanel()?.querySelector("h2")?.textContent).toBe(nextTabTitle);
+    }
+
+    // Last topic has no Next button.
+    const lastPanel = activePanel()!;
+    expect(lastPanel.dataset.topicPanel).toBe(HELP_TOPIC_ORDER[HELP_TOPIC_ORDER.length - 1]);
+    const lastNextButton = [...lastPanel.querySelectorAll<HTMLButtonElement>("button")].find(
+      (btn) => btn.textContent?.startsWith("Next:"),
+    );
+    expect(lastNextButton).toBeUndefined();
+  },
+  EVERY_TOPIC_TIMEOUT_MS,
+);
 
 test.each([true, false])(
   "every topic renders with no raw tokens or target ids when coachEnabled is %s",
@@ -253,6 +261,7 @@ test.each([true, false])(
     }
     expect(leaks).toEqual([]);
   },
+  EVERY_TOPIC_TIMEOUT_MS,
 );
 
 test("unavailable target renders as plain label text and duplicate parenthetical is suppressed", async () => {
