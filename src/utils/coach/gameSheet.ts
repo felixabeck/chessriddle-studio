@@ -22,7 +22,7 @@ import { reviewPacketFromGame } from "./reviewPacket";
  * fields change: every reviewed game then gets its sheet again on the next pass, from its stored
  * analysis and without the engine.
  */
-export const GAME_SHEET_VERSION = 5;
+export const GAME_SHEET_VERSION = 6;
 
 /**
  * The bound of a sheet's text; the native side refuses a larger one (L1). It holds the head, the

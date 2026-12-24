@@ -1546,6 +1546,18 @@ async cancelAnalysis(id: string) : Promise<Result<null, ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Which moves of a game are sacrifices, as a report's `is_sacrifice` tells it (root first), without
+ * an engine: the renderer corrects reviews stored under an earlier rule with it.
+ */
+async reportSacrificeFlags(fen: string, moves: string[]) : Promise<Result<boolean[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_sacrifice_flags", { fen, moves }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async stopEngine(engine: string, tab: string, expectedGeneration: string | null) : Promise<Result<boolean, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("stop_engine", { engine, tab, expectedGeneration }) };

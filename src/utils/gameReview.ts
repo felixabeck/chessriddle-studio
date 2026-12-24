@@ -35,7 +35,9 @@ import {
  * `deriveReport`, and time-trouble thresholds). Raise whenever a threshold, kind, or rule that
  * changes a stored review's marks, facts, mistake kinds or missing count changes. Extra score
  * detail that old reviews simply lack (the terminal draw's win/draw/loss) does not raise it:
- * readers fall back when it is absent, and raising it would re-review every stored game.
+ * readers fall back when it is absent, and raising it would re-review every stored game. Nor does
+ * the native sacrifice rule: `correctStoredSacrificeMarks` corrects stored marks on reading, and
+ * can go when this version is raised.
  */
 export const REVIEW_RULES_VERSION = 1;
 

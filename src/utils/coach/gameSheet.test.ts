@@ -300,8 +300,9 @@ describe("buildGameSheet (step 4b L1)", () => {
         expect(sheet.eco).toBe("B90");
         // 2: the Coach's comments and line marks are left out of the game text. 3: clock times.
         // 4: the evaluation after every move and what made the review. 5: a mark in the game names
-        // the player only where its author is known.
-        expect(GAME_SHEET_VERSION).toBe(5);
+        // the player only where its author is known. 6: material lost whatever was played is no
+        // longer a sacrifice.
+        expect(GAME_SHEET_VERSION).toBe(6);
         // A game without clocks says nothing about them.
         expect(sheet.text).not.toContain("Clock times");
     });

@@ -190,6 +190,21 @@ function mistakeMark(before: ScoreValue, after: ScoreValue, color: Color): Basic
     return null;
 }
 
+/**
+ * Whether a good move whose position is worth `before` punishes the opponent's last move: `before`
+ * beats `twoBack`, the evaluation two plies earlier, by more than the gap `!` needs.
+ */
+export function punishesError(
+    before: ScoreValue,
+    twoBack: ScoreValue | undefined,
+    color: Color,
+): boolean {
+    return (
+        twoBack !== undefined &&
+        winChanceFor(before, color) - winChanceFor(twoBack, color) > PUNISHES_ERROR_GAP
+    );
+}
+
 /** Whether the move that reached `node` is the first line's first move in `parent`'s position. */
 function playedFirstChoice(
     parent: Pick<TreeNode, "fen">,
@@ -236,11 +251,14 @@ export function judgeReport(
         if (firstChoice && firstLine - secondLine > ONLY_MOVE_GAP) {
             if (after.isSacrifice) {
                 marks[i] = "!!";
-            } else {
-                const twoBack = i >= 2 ? positions[i - 2].best[0]?.score.value : undefined;
-                if (twoBack && firstLine - winChanceFor(twoBack, color) > PUNISHES_ERROR_GAP) {
-                    marks[i] = "!";
-                }
+            } else if (
+                punishesError(
+                    before.best[0].score.value,
+                    positions[i - 2]?.best[0]?.score.value,
+                    color,
+                )
+            ) {
+                marks[i] = "!";
             }
         } else if (
             after.isSacrifice &&

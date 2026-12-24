@@ -88,6 +88,7 @@ import {
     parseUsableStoredAnalysis,
 } from "./reviewDocuments";
 import { buildGameSheet, GAME_SHEET_VERSION, type SheetAnalysisSource } from "./gameSheet";
+import { correctStoredSacrificeMarks } from "./storedSacrificeMarks";
 import {
     failureCodeOf,
     isCancelledError,
@@ -172,6 +173,8 @@ export interface BackgroundReviewerNative {
         contentIds: string[],
     ): Promise<SettledGame[]>;
     getAnalysis(analysisKey: string, rulesVersion: number): Promise<string | null>;
+    /** Which moves of a game are sacrifices, root first (`report_sacrifice_flags`). */
+    getSacrificeFlags(fen: string, moves: string[]): Promise<boolean[]>;
     putAnalysis(analysisKey: string, rulesVersion: number, document: string): Promise<void>;
     putGameSummary(input: PutGameSummaryInput): Promise<ReviewCacheCounts>;
     reportInvalid(
@@ -1577,6 +1580,13 @@ export class BackgroundReviewer {
             logSheetBuildFailure(item.contentId, opening.error);
         } else {
             try {
+                // Of what the review writes, only the sheet reads the marks of good moves.
+                const sheetDerived = await correctStoredSacrificeMarks(
+                    derived,
+                    parsed.root,
+                    (fen, moves) => this.native.getSacrificeFlags(fen, moves),
+                );
+                if (!this.isTokenCurrent(token)) return { status: "stop" };
                 sheet = {
                     kind: "sheet",
                     sheetVersion: GAME_SHEET_VERSION,
@@ -1587,7 +1597,7 @@ export class BackgroundReviewer {
                         userSide: item.userSide,
                         summary: summaryDoc,
                         facts,
-                        derived,
+                        derived: sheetDerived,
                         analysis: analysisSource,
                         analysisKey,
                         repertoireSnapshot,
@@ -1595,6 +1605,8 @@ export class BackgroundReviewer {
                     }),
                 };
             } catch (error) {
+                if (!this.isTokenCurrent(token)) return { status: "stop" };
+                if (isCancelledError(error)) return { status: "retryLater" };
                 logSheetBuildFailure(item.contentId, error);
             }
         }
@@ -1715,6 +1727,7 @@ export function createProductionBackgroundReviewerNative(
             tauri.reviewCacheSettledGames(sourceId, rulesVersion, contentIds),
         getAnalysis: (analysisKey, rulesVersion) =>
             tauri.reviewCacheGetAnalysis(analysisKey, rulesVersion),
+        getSacrificeFlags: (fen, moves) => tauri.reportSacrificeFlags(fen, moves),
         putAnalysis: async (analysisKey, rulesVersion, document) => {
             await tauri.reviewCachePutAnalysis(analysisKey, rulesVersion, document);
         },

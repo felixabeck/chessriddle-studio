@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   prepareAnalysis: vi.fn(),
   reviewCacheGetAnalysis: vi.fn(),
   reviewCachePutAnalysis: vi.fn(),
+  reportSacrificeFlags: vi.fn(),
   reviewCacheReportInvalid: vi.fn(),
   subtleDigest: vi.fn(),
   warnSafely: vi.fn(),
@@ -131,6 +132,7 @@ vi.mock("@/platform/tauri", () => ({
     coachConnectionHandles: vi.fn().mockResolvedValue([]),
     reviewCacheGetAnalysis: mocks.reviewCacheGetAnalysis,
     reviewCachePutAnalysis: mocks.reviewCachePutAnalysis,
+    reportSacrificeFlags: mocks.reportSacrificeFlags,
     reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
   },
 }));
@@ -519,6 +521,7 @@ beforeEach(() => {
     mocks.cancelAnalysis,
     mocks.reviewCacheGetAnalysis,
     mocks.reviewCachePutAnalysis,
+    mocks.reportSacrificeFlags,
     mocks.reviewCacheReportInvalid,
     mocks.subtleDigest,
     mocks.warnSafely,
@@ -1278,6 +1281,67 @@ test("O10: shows a stored review by itself, without an analysis or an unsaved ch
     (button) => button.textContent === "Board.Analysis.Report.Regenerate",
   );
   expect(regenerate?.dataset.tooltip).toBe("Board.Analysis.Report.RegenerateDesc");
+});
+
+type Deferred = ReturnType<typeof deferred<boolean[]>>;
+
+/** A stored report of 1.e4 that calls the move an interesting sacrifice. */
+function makeSacrificeReportJson() {
+  const document = JSON.parse(makeStoredAnalysisJson(2));
+  document.derived.marks = [null, "!?"];
+  document.derived.facts = [];
+  return JSON.stringify(document);
+}
+
+test("a stored review is shown without the sacrifice marks today's rule does not give", async () => {
+  mocks.reviewCacheGetAnalysis.mockResolvedValue(makeSacrificeReportJson());
+  mocks.reportSacrificeFlags.mockResolvedValue([false, false]);
+
+  await renderPanel();
+  await waitForAssertion(() => expect(reviewShown()).toBe(true));
+
+  const { root } = store.getState();
+  expect(mocks.reportSacrificeFlags).toHaveBeenCalledWith(root.fen, getMainLine(root));
+  expect(root.children[0].nags).toEqual([]);
+});
+
+test("a stored review whose sacrifices cannot be checked is shown with its marks", async () => {
+  mocks.reviewCacheGetAnalysis.mockResolvedValue(makeSacrificeReportJson());
+  mocks.reportSacrificeFlags.mockRejectedValue(new Error("broken"));
+
+  await renderPanel();
+  await waitForAssertion(() => expect(reviewShown()).toBe(true));
+
+  expect(store.getState().root.children[0].nags).toEqual([5]);
+  expect(mocks.warnSafely).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  { name: "answers", settle: (check: Deferred) => check.resolve([false, false]) },
+  { name: "fails", settle: (check: Deferred) => check.reject(new Error("broken")) },
+])("a sacrifice check that $name after the document changed does nothing", async ({ settle }) => {
+  const pending = deferred<boolean[]>();
+  mocks.reviewCacheGetAnalysis
+    .mockResolvedValueOnce(makeSacrificeReportJson())
+    .mockResolvedValue(null);
+  mocks.reportSacrificeFlags.mockReturnValue(pending.promise);
+
+  await renderPanel();
+  await waitForAssertion(() => expect(mocks.reportSacrificeFlags).toHaveBeenCalledTimes(1));
+  // The same moves in another document: only its identity tells the late answer apart.
+  await act(async () => {
+    store.getState().reset();
+    store.getState().makeMove({ payload: "e4", mainline: true });
+  });
+  await waitForAssertion(() => expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    settle(pending);
+    await pending.promise.catch(() => undefined);
+    await Promise.resolve();
+  });
+
+  expect(reviewShown()).toBe(false);
+  expect(mocks.warnSafely).not.toHaveBeenCalled();
 });
 
 test.each([

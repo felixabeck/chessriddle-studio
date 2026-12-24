@@ -10,6 +10,7 @@ import type { TreeStoreState } from "@/state/store/tree";
 import { nextHistoryEdit } from "@/state/store/treeHistory";
 import { getPlayedLine, reportFingerprint, reportRootFingerprint } from "@/utils/chess";
 import { parseUsableStoredAnalysis, sha256Hex } from "@/utils/coach/reviewDocuments";
+import { correctStoredSacrificeMarks } from "@/utils/coach/storedSacrificeMarks";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { treeIteratorPlayedLine } from "@/utils/treeReducer";
 
@@ -88,7 +89,18 @@ export function StoredReviewLoader() {
       if (raw === null || !isCurrent()) return;
       const document = parseUsableStoredAnalysis(raw, moves.length + 1, REVIEW_RULES_VERSION);
       if (document) {
-        store.getState().showStoredReview(document.derived, {
+        let { derived } = document;
+        try {
+          derived = await correctStoredSacrificeMarks(derived, initial.root);
+        } catch (error) {
+          if (!isCurrent()) return;
+          // The report is worth showing with the marks it was stored with.
+          warnSafely(
+            `Stored review: sacrifices could not be checked (${safeFailureContext(error).message})`,
+          );
+        }
+        if (!isCurrent()) return;
+        store.getState().showStoredReview(derived, {
           fingerprint,
           engine: document.engine,
           goMode: document.goMode,

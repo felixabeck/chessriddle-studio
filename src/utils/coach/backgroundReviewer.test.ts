@@ -403,6 +403,11 @@ class FakeHarness {
         return entry && entry.rulesVersion === rulesVersion ? entry.document : null;
     });
 
+    getSacrificeFlagsMock = vi.fn(
+        async (_fen: string, moves: string[]): Promise<boolean[]> =>
+            new Array<boolean>(moves.length + 1).fill(false),
+    );
+
     putAnalysisMock = vi.fn(async (key: string, rulesVersion: number, document: string) => {
         this.events.push(`putAnalysis:${key.slice(0, 8)}`);
         this.analyses.set(key, { rulesVersion, document });
@@ -560,6 +565,7 @@ class FakeHarness {
             settledGames: (sid, rv, ids) => this.settledGamesMock(sid, rv, ids),
             pruneSources: (ids, rv) => this.pruneSourcesMock(ids, rv),
             getAnalysis: (key, rv) => this.getAnalysisMock(key, rv),
+            getSacrificeFlags: (fen, moves) => this.getSacrificeFlagsMock(fen, moves),
             putAnalysis: (key, rv, doc) => this.putAnalysisMock(key, rv, doc),
             putGameSummary: (input) => this.putGameSummaryMock(input),
             reportInvalid: (kind, key, sid) => this.reportInvalidMock(kind, key, sid),
@@ -2370,6 +2376,78 @@ describe("BackgroundReviewer game sheets (step 4b L3)", () => {
         await driver2.waitForIdle();
         expect(reviewedPuts(h2).map((p) => p.sheet?.kind)).toEqual(["sheet"]);
         await driver2.dispose();
+    });
+
+    test("a due sheet leaves out a stored sacrifice mark today's rule does not give", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const pass = async () => {
+            const driver = h.createDriver();
+            driver.start();
+            await driver.waitForIdle();
+            await driver.dispose();
+        };
+        const lastSheetText = () => {
+            const { sheet } = reviewedPuts(h).at(-1)!;
+            return sheet?.kind === "sheet" ? sheet.sheet.text : null;
+        };
+        await pass();
+        const unmarked = lastSheetText();
+        const [stored] = h.analyses.values();
+        const document = JSON.parse(stored.document);
+        document.derived.marks[5] = "!!";
+        stored.document = JSON.stringify(document);
+        const makeSheetDue = () => {
+            const [row] = h.summaries.values();
+            row.sheet = { version: GAME_SHEET_VERSION - 1, attempts: 0, present: true };
+        };
+
+        // A failed check leaves the sheet due for another try instead of storing the old marks.
+        makeSheetDue();
+        h.getSacrificeFlagsMock.mockRejectedValueOnce(new Error("broken"));
+        await pass();
+        expect(reviewedPuts(h).at(-1)!.sheet).toEqual({
+            kind: "failed",
+            sheetVersion: GAME_SHEET_VERSION,
+        });
+
+        // A pass stopped during the check writes nothing, whether the check answers or fails.
+        for (const settle of [
+            (flags: PromiseWithResolvers<boolean[]>) => flags.resolve([]),
+            (flags: PromiseWithResolvers<boolean[]>) => flags.reject(new Error("broken")),
+        ]) {
+            makeSheetDue();
+            const flags = Promise.withResolvers<boolean[]>();
+            h.getSacrificeFlagsMock.mockReturnValueOnce(flags.promise);
+            const calls = h.getSacrificeFlagsMock.mock.calls.length;
+            const stopped = h.createDriver();
+            stopped.start();
+            await vi.waitFor(() =>
+                expect(h.getSacrificeFlagsMock.mock.calls).toHaveLength(calls + 1),
+            );
+            const disposed = stopped.dispose();
+            settle(flags);
+            await disposed;
+            expect(reviewedPuts(h)).toHaveLength(2);
+        }
+
+        // A cancelled lookup writes nothing: the sheet stays due.
+        makeSheetDue();
+        h.getSacrificeFlagsMock.mockRejectedValueOnce(CANCELLED_ANALYSIS);
+        await pass();
+        expect(reviewedPuts(h)).toHaveLength(2);
+        expect(h.state.phase).not.toBe("storeUnavailable");
+
+        // A real sacrifice keeps its mark in the sheet.
+        h.getSacrificeFlagsMock.mockResolvedValueOnce(new Array<boolean>(13).fill(true));
+        await pass();
+        expect(lastSheetText()).not.toBe(unmarked);
+
+        makeSheetDue();
+        await pass();
+        expect(reviewedPuts(h)).toHaveLength(4);
+        expect(lastSheetText()).toBe(unmarked);
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
     });
 
     test("a reviewed game older than the window gets its due sheet without the engine", async () => {

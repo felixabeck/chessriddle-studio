@@ -85,7 +85,8 @@ use tauri_plugin_log::{Target, TargetKind};
 
 use crate::chess::{
     analyze_game, cancel_analysis, get_engine_config, get_engine_logs, kill_engine, kill_engines,
-    prepare_analysis, prepare_engine_search, release_engine_search, retire_engine, stop_engine,
+    prepare_analysis, prepare_engine_search, release_engine_search, report_sacrifice_flags,
+    retire_engine, stop_engine,
 };
 use crate::chesscom::{download_chess_com_games, get_public_chess_com_json};
 use crate::db::{
@@ -2040,6 +2041,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             prepare_engine_search,
             analyze_game,
             cancel_analysis,
+            report_sacrifice_flags,
             stop_engine,
             release_engine_search,
             kill_engine,
@@ -8431,6 +8433,10 @@ mod blocking_offload_scans {
             (
                 "cancel_analysis",
                 "cancels an analysis ticket; must never block on migration",
+            ),
+            (
+                "report_sacrifice_flags",
+                "computes flags from the given moves in memory; touches no user file",
             ),
             // game.rs (in-flight game state/control commands; `start_game` is gated above)
             ("get_game_state", "reads in-memory GameManager state only"),

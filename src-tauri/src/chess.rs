@@ -1238,6 +1238,20 @@ pub fn prepare_analysis(
     state.operations.prepare_analysis(window.label(), &tab)
 }
 
+/// Which moves of a game are sacrifices, as a report's `is_sacrifice` tells it (root first), without
+/// an engine: the renderer corrects reviews stored under an earlier rule with it.
+#[tauri::command]
+#[specta::specta]
+pub async fn report_sacrifice_flags(fen: String, moves: Vec<String>) -> Result<Vec<bool>, Error> {
+    let fen = Fen::from_ascii(fen.as_bytes())?;
+    BLOCKING_GATEWAY
+        .spawn_cancellable(CancellationToken::new(), move |cancellation| {
+            let replay = collect_report_positions(fen, &moves, cancellation)?;
+            sacrifice_flags_blocking(&sacrifice_inputs(&replay), cancellation, &mut |_| {})
+        })
+        .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_analysis(
@@ -1608,15 +1622,8 @@ async fn analyze_game_core<R: tauri::Runtime>(
 
     let fen = Fen::from_ascii(options.fen.as_bytes())?;
     let replay = collect_report_positions(fen, &options.moves, &cancellation)?;
-    let sacrifices = report_sacrifices(
-        replay
-            .iter()
-            .map(|entry| (entry.position.clone(), entry.terminal.is_some()))
-            .collect(),
-        cancellation.clone(),
-        |_| {},
-    )
-    .await?;
+    let sacrifices =
+        report_sacrifices(sacrifice_inputs(&replay), cancellation.clone(), |_| {}).await?;
     ensure_analysis_not_cancelled(&cancellation)?;
     let mut positions: Vec<ReportPosition> = replay
         .iter()
@@ -1883,9 +1890,11 @@ fn piece_value(role: Role) -> i32 {
 }
 
 /// A move is a sacrifice when the mover's material, after the opponent's best capture sequence,
-/// ends at least this far below the mover's material before the move.
+/// ends at least this far below the mover's material before the move, and at least this far below
+/// what another legal move would have kept.
 const SACRIFICE_THRESHOLD: i32 = 200;
-/// Nodes one move's capture search may visit. A search that runs out gives "no sacrifice".
+/// Nodes the played move's capture search may visit, and again the searches of all legal moves
+/// together. A search that runs out gives "no sacrifice".
 const SACRIFICE_NODE_BUDGET: u32 = 20_000;
 /// The capture search checks the operation's cancellation every this many nodes.
 const SACRIFICE_CANCELLATION_INTERVAL: u32 = 256;
@@ -1970,11 +1979,32 @@ impl CaptureSearch<'_> {
         }
         Ok(alpha)
     }
+
+    /// Whether a legal move leaves the side to move at least `balance` after the opponent's best
+    /// capture sequence.
+    fn some_move_keeps(
+        &mut self,
+        position: &Chess,
+        balance: i32,
+    ) -> Result<bool, CaptureSearchStop> {
+        // A one-point window: only which side of the limit a move falls on matters.
+        let opponent_limit = -balance;
+        for mv in position.legal_moves() {
+            let mut after = position.clone();
+            after.play_unchecked(&mv);
+            if self.qsearch(&after, opponent_limit, opponent_limit + 1)? <= opponent_limit {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
-/// Whether the move from `before` to `after` gives up material: the mover's balance in `before`
-/// against the mover's balance after the opponent's best capture sequence from `after`. A
-/// terminal `after` or an exhausted budget is no sacrifice; cancellation is an error.
+/// Whether the move from `before` to `after` gives up material the mover could have kept: the
+/// mover's balance in `before` against the mover's balance after the opponent's best capture
+/// sequence from `after`, and a legal move whose own balance ends that much higher. Material that
+/// is lost whatever is played is no sacrifice. A terminal `after` or an exhausted budget is no
+/// sacrifice; cancellation is an error.
 fn is_sacrifice(
     before: &Chess,
     after: &Chess,
@@ -1984,18 +2014,39 @@ fn is_sacrifice(
     if after_is_terminal {
         return Ok(false);
     }
-    let mut search = CaptureSearch {
-        nodes_left: SACRIFICE_NODE_BUDGET,
-        cancellation,
-    };
-    match search.qsearch(after, -MATE_SCORE - 1, MATE_SCORE + 1) {
-        Ok(opponent_view) => {
-            let mover_after = -opponent_view;
-            Ok(material_balance(before) - mover_after >= SACRIFICE_THRESHOLD)
-        }
+    match gives_up_avoidable_material(before, after, cancellation) {
+        Ok(sacrifice) => Ok(sacrifice),
         Err(CaptureSearchStop::Budget) => Ok(false),
         Err(CaptureSearchStop::Cancelled) => Err(Error::AnalysisCancelled),
     }
+}
+
+fn gives_up_avoidable_material(
+    before: &Chess,
+    after: &Chess,
+    cancellation: &CancellationToken,
+) -> Result<bool, CaptureSearchStop> {
+    let mut played = CaptureSearch {
+        nodes_left: SACRIFICE_NODE_BUDGET,
+        cancellation,
+    };
+    let mover_after = -played.qsearch(after, -MATE_SCORE - 1, MATE_SCORE + 1)?;
+    if material_balance(before) - mover_after < SACRIFICE_THRESHOLD {
+        return Ok(false);
+    }
+    let mut alternatives = CaptureSearch {
+        nodes_left: SACRIFICE_NODE_BUDGET,
+        cancellation,
+    };
+    alternatives.some_move_keeps(before, mover_after + SACRIFICE_THRESHOLD)
+}
+
+/// The replayed positions as the sacrifice flags read them: `(position, terminal)`, root first.
+fn sacrifice_inputs(replay: &[ReplayedPosition]) -> Vec<(Chess, bool)> {
+    replay
+        .iter()
+        .map(|entry| (entry.position.clone(), entry.terminal.is_some()))
+        .collect()
 }
 
 /// Sacrifice flags for each replayed position (`(position, terminal)`, root first); entry `i`
@@ -6832,6 +6883,82 @@ done
     }
 
     #[test]
+    fn material_lost_whatever_is_played_is_no_sacrifice() {
+        // The mover is in check, and every legal move loses material.
+        for (before, uci) in [
+            (
+                "r2q1r1k/pppb1Nbp/2np1np1/4p3/1P2P3/1QP3P1/P2N1PBP/R1B2RK1 b - - 6 13",
+                "f8f7",
+            ),
+            (
+                "r2q1rk1/ppp2Bpp/2n5/4N3/3P1Pb1/1Q6/PP1N2PP/R4nK1 b - - 0 15",
+                "g8h8",
+            ),
+        ] {
+            let position = pos(before);
+            let mut search = CaptureSearch {
+                nodes_left: SACRIFICE_NODE_BUDGET,
+                cancellation: &CancellationToken::new(),
+            };
+            let above_a_loss = material_balance(&position) - SACRIFICE_THRESHOLD + 1;
+            assert!(matches!(
+                search.some_move_keeps(&position, above_a_loss),
+                Ok(false)
+            ));
+            assert!(!sacrifice(before, uci), "{uci}");
+        }
+    }
+
+    #[test]
+    fn losing_much_more_than_needed_is_a_sacrifice() {
+        // The pawns attack queen and knight, and no check saves both. Qd1 loses the knight for a pawn; the king move loses
+        // the queen.
+        let fork = "6rk/2p3pp/3p4/1p2p3/N2Q4/8/8/7K w - - 0 1";
+        assert!(sacrifice(fork, "h1g1"));
+        assert!(!sacrifice(fork, "d4d1"));
+    }
+
+    #[test]
+    fn a_search_of_the_alternatives_that_stops_early_has_no_answer() {
+        let position = Chess::default();
+        let token = CancellationToken::new();
+        let mut search = CaptureSearch {
+            // Twenty legal moves, none of which wins a queen.
+            nodes_left: 19,
+            cancellation: &token,
+        };
+        assert!(matches!(
+            search.some_move_keeps(&position, QUEEN_VALUE),
+            Err(CaptureSearchStop::Budget)
+        ));
+        search.nodes_left = SACRIFICE_CANCELLATION_INTERVAL + 1;
+        token.cancel();
+        assert!(matches!(
+            search.some_move_keeps(&position, QUEEN_VALUE),
+            Err(CaptureSearchStop::Cancelled)
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_flags_of_a_stored_game_match_the_report() {
+        let flags = |fen: &str, moves: &[&str]| {
+            report_sacrifice_flags(
+                fen.to_string(),
+                moves.iter().map(|uci| uci.to_string()).collect(),
+            )
+        };
+        let start = start_fen().to_string();
+        // The game of `report_aligns_sacrifice_flags_with_their_positions`.
+        assert_eq!(
+            flags(&start, &["e2e4", "d7d5", "d1h5", "g8f6", "h5f7"])
+                .await
+                .unwrap(),
+            [false, false, false, false, false, true]
+        );
+        assert!(flags(&start, &["e2e5"]).await.is_err());
+    }
+
+    #[test]
     fn a_queen_trade_is_no_sacrifice() {
         assert!(!sacrifice(
             "rnbqkbnr/ppp2ppp/8/4p3/4P3/8/PPP2PPP/RNBQKBNR w KQkq - 0 1",
@@ -6902,10 +7029,7 @@ done
             &token,
         )
         .unwrap();
-        let positions: Vec<(Chess, bool)> = replay
-            .iter()
-            .map(|entry| (entry.position.clone(), entry.terminal.is_some()))
-            .collect();
+        let positions = sacrifice_inputs(&replay);
         assert_eq!(
             sacrifice_flags_blocking(&positions, &token, &mut |_| {}).unwrap(),
             [false; 4]
@@ -6944,10 +7068,7 @@ done
             &token,
         )
         .unwrap();
-        let positions: Vec<(Chess, bool)> = replay
-            .iter()
-            .map(|entry| (entry.position.clone(), entry.terminal.is_some()))
-            .collect();
+        let positions = sacrifice_inputs(&replay);
         let cancel_at = token.clone();
         let result = report_sacrifices(positions, token, move |ply| {
             if ply == 1 {
