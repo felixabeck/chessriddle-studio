@@ -38633,7 +38633,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Remove the `temp_file` tab kind, which nothing has created since August
 
-* **ID:** f-20261224-15 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-15 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/state/workspaceTypes.ts:91`; `src/utils/tabFiles.ts:9`, `:13`; `src/utils/tabs.ts:237`, `:669-673`, `:1027-1052`, `:1693`, `:1713-1721`, `:1774-1804`, `:1847-1891`, `:1923`; `src/state/quitSave.ts:16`; `src/state/fileFreshness.ts:474`; `src/state/pathOwners.ts:215`; `src/state/coachGameTabs.ts:43`, `:71`; `src/components/tabs/BoardTab.tsx:135`; `src/components/panels/info/FileInfo.tsx:58`
@@ -38641,6 +38641,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Benefit:** about 35 lines and three switches less in the function that every save goes through. Two later fixes (f-20261010-18, `d7f106a3c`) repaired this dead path.
 * **Fix direction:** remove the kind and its readers; `sameGameOrigin` becomes `sameOrigin`, `checkLoss` becomes unconditional, and the function ends with an exhaustive check on the origin kind. `pickPgnFile` stays, it has other callers. No migration is needed: tabs are kept across restarts only since `61c4b3954` (2026-11-25), three months after the last writer. Say so in the commit, because one invalid tab would discard a whole stored session (`src/state/workspaceSession.ts:296-303`).
 * **Proof:** no hit for `temp_file` in `src`, type check, and the remaining save tests unchanged. 13 test files use the kind: where it is only a second file origin, switch to `file`; tests of its own Save As path go.
+* **Handled 2026-12-24** in 01c4e112b, as the entry directs. `saveToFileNow` lost its Save As tail and the two helpers that then had one caller, and ends with a `satisfies` check on the origin kind. `sameFileGameOrigin` and `currentFileOperation` became redundant and went too.
+  * Tests of the kind's own Save As path are gone. The shared obligation they proved, that a late source read never marks a replaced game as conflicting, is kept as a `file` save test and is red without the check.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ce470015a2fbdaf4c3d039afb43f550e8dac0c79881093ef465a1a35604bd758","header_sha256":"a29acbc260b2038b16e5a5dfa56475e9774490b16ad76150dcd71fef79d760a1","header_status":"handled","input_sha256":"885edc9826c1aca6db6ad54ee61659bc24d2e03ce01f94890cb46b1647abb9bf","kind":"mutation-receipt","operation":"e0f0437098c4af8e4e4540d866129788ccb3731f819ce4260b51aba073257dfa","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-15"],"target":"f-20261224-15","v":1} -->
 
 ---
 
