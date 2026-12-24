@@ -38752,3 +38752,26 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `mergeRepertoireGames(startFen, color, games, onNode)` that starts from its own empty tree. Keep the comparison of the root by board state, the bounds and the size check; `onNode` must keep firing for the root. Many tests of `mergeIntoRepertoire` pin rules that are live (comments, names, marks, order, promotion, castling): convert them by passing the old target as the first game. Delete only tests of seeding, unplaced games, grafts inside the tree, `changed` and the unmutated target.
 * **Proof:** the tests of `src/state/repertoireDocument.ts`, `src/utils/repertoireTreeSave.ts` and the converted merge tests are green, and a search finds none of the removed names. Control: break one annotation rule on purpose, a converted test turns red.
 * **Decision to supersede:** d-20261126-19 governs `mergeIntoRepertoire`; keep its "merge by move sequence". d-20261212-06 (f) already replaced its rule for unplaced games.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The gap section never says that an opponent's move right at the start has no answer
+
+* **ID:** f-20261224-33 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** felix-decision
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen functions in Node; not in the running app.
+* **Where:** `src/utils/repertoire.ts:628`, `:665`; `src/components/panels/practice/RepertoireInfo.tsx:540-554`, `:1175-1189`, `:1217`, `:1256`; `src/utils/repertoire.test.ts` ("scoped startPath remains strictly excluded")
+* **Defect:** the search for gaps leaves out the start position. When an opponent's move is missing there, "Biggest gap" names a smaller gap, and with no other gap the section is empty: no gap, no "complete", no reason. Only the table at the start position lists the move, under "Other moves from the database".
+* **Failure scenario:** Black repertoire against 1.e4 c5 with Start after c5; 2.Nf3 is prepared, 2.Nc3 (2,500 games) is not: "Biggest gap" shows a move with 60 games deep in a line. The same in a whole Black file without an answer to 1.d4.
+* **Fix direction:** for Option A: leave both finders as they are and add a row for the start position with the existing text "No answer to 1.d4", also when there is no other gap.
+* **Proof:** component test: the row names 2.Nc3 and "Biggest gap" stays on the deeper one; without a deeper gap the row is shown instead of nothing. Controls: Start on the player's own turn, or all common moves answered, shows no such row; the finder test stays green.
+* **Prior art:** f-20260906-02 was rejected and d-20260909-01 and d-20261021-07 kept the exclusion, all by agents, because a gap row could not name a move at the start. Since d-20261217-17 a gap row names the missing opponent move, so that reason is gone. A row of its own supersedes nothing.
+* **Decision:** Should the Repertoire panel name a common opponent move that has no answer right at the start of the repertoire?
+  * **Option A:** yes, as a row of its own above "Biggest gap": "No answer to 1.d4, 7,000 games". The gaps deeper in the file stay visible below it.
+  * **Option B:** yes, it competes for "Biggest gap". A Caro-Kann file would then show "1.d4" for ever and hide every real gap in it.
+  * **Option C:** no, the table at the start position is enough.
+  * **Recommend:** A. The strongest case against it: a file for one opening shows a row the player does not want to act on, every time.
+  * **Product impact:** decides whether the panel tells a player that a whole first move of the opponent is unprepared, or stays silent about it.
+  * **Session:** 586efdc9-93c3-4555-851b-640a6be5cc11
