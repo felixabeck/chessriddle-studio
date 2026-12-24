@@ -23,6 +23,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - A search with more than 200 matches now starts from the page you are reading. Before, it jumped to the front of the book and never reached the later pages.
 - While you type, the search keeps starting from the page where you were reading, also if a shorter text already led to another page.
 - If some pages of a book are pictures without text, the search now says how many it could not search.
+- In books set in two columns, the search now finds phrases and divided words that run over the end of a line. The Coach also reads such a PDF column by column instead of mixing the columns.
 
 ### Library
 

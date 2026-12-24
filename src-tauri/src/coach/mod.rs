@@ -45,6 +45,7 @@ pub(crate) mod models;
 pub(crate) mod note_import;
 pub(crate) mod notebook;
 pub(crate) mod notebook_access_tools;
+mod pdf_columns;
 pub(crate) mod pdf_text;
 pub(crate) mod personal;
 pub(crate) mod personal_bridge;

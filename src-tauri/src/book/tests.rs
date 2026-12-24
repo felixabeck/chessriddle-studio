@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{
     coach::{
+        pdf_text::tests::placed_lines,
         scoresheet_pdf::{
             test_pdf::PdfBuilder, tests::helper_spec, HelperFailure, HELPER_DEADLINE,
         },
@@ -1316,12 +1317,11 @@ fn requests_round_trip_through_the_childs_reader() {
 
 /// A text page of `lines`, each at its baseline (PDF points from the bottom) in 12 pt Helvetica.
 fn text_content(lines: &[(f32, &str)]) -> Vec<u8> {
-    let mut out = String::from("BT /F1 12 Tf ");
-    for (y, text) in lines {
-        out.push_str(&format!("1 0 0 1 100 {y} Tm ({text}) Tj "));
-    }
-    out.push_str("ET");
-    out.into_bytes()
+    let placed: Vec<_> = lines
+        .iter()
+        .map(|&(y, text)| (100.0, f64::from(y), text))
+        .collect();
+    placed_lines(12, &placed).into_bytes()
 }
 
 /// A 600 x 800 pt book with a page per entry and, if asked, an outline over its first two pages.
@@ -1574,6 +1574,54 @@ fn a_search_counts_the_pages_it_could_not_read_but_not_blank_ones() {
         "rook",
     );
     assert_eq!((cut.more, cut.unsearched_pages), (true, 1));
+}
+
+#[test]
+fn a_search_reads_a_page_set_in_columns_one_column_after_the_other() {
+    let left = [
+        "The defender gives up the rook end-",
+        "game once the king is cut off. Lucena",
+        "position is the name of the winning",
+        "method, which every player of rook",
+        "endings learns before anything else.",
+        "White builds a bridge.",
+    ];
+    let right = [
+        "black king stands in front of the pawn",
+        "and the side to move decides whether",
+        "the draw is held. Philidor showed how",
+        "to keep the rook on the sixth rank until",
+        "the pawn has moved, and only then to",
+        "check from behind.",
+    ];
+    let heading = "Chapter seven: rook endings with one pawn that every club player should know";
+    // The columns share their baselines, or the right one stands half a line lower.
+    for lower in [0.0, 7.0] {
+        let mut lines = vec![(50.0, 740.0, heading)];
+        for (index, (left, right)) in left.into_iter().zip(right).enumerate() {
+            let y = 700.0 - 14.0 * index as f64;
+            lines.push((50.0, y, left));
+            lines.push((320.0, y - lower, right));
+        }
+        let pdf = text_book(&[placed_lines(12, &lines).into_bytes()], false);
+        let areas = |query: &str| -> Vec<Vec<super::PageBox>> {
+            let hits = found(&pdf, query).hits;
+            hits.into_iter().map(|hit| hit.areas).collect()
+        };
+        let divided = areas("endgame");
+        assert_eq!(divided.len(), 1, "{lower}");
+        // Two boxes, both in the left half of the page.
+        assert_eq!(divided[0].len(), 2, "{lower}");
+        assert!(divided[0].iter().all(|area| area.x1 < 500), "{divided:?}");
+        assert_eq!(areas("Lucena position").len(), 1, "{lower}");
+        assert_eq!(areas("whether the draw").len(), 1, "{lower}");
+        // The heading comes first, then the left column, then the right one.
+        assert_eq!(areas("should know the defender").len(), 1, "{lower}");
+        assert_eq!(areas("a bridge. black king").len(), 1, "{lower}");
+        // Nothing runs across the gap.
+        assert!(areas("end-black").is_empty(), "{lower}");
+        assert!(areas("Lucena and the side").is_empty(), "{lower}");
+    }
 }
 
 #[test]

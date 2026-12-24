@@ -9,7 +9,8 @@
 //!
 //! In the child, the request's buffer is moved into the parser (never copied), every page is
 //! interpreted by a device that keeps nothing but glyph runs (each glyph's text and position) and a
-//! count of images, and the page's lines are built from the glyphs' baselines. A glyph without text
+//! count of images, and the page's lines are built from the glyphs' baselines, column by column where
+//! the page is set in columns ([`super::pdf_columns`]). A glyph without text
 //! becomes U+FFFD; a page on which more than 30 % of the glyphs have no text, a page without text
 //! that draws an image (a scanned page), or a page whose content streams do not decode is not
 //! readable and its text is dropped; a page with none of these and no text is blank. A file whose
@@ -37,6 +38,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     error::CoachError,
     material_file::cut_at_line_end,
+    pdf_columns::reading_order,
     scoresheet_pdf::{
         apply_child_limits, read_pdf_request, run_helper_process, serve_helper_request,
         validate_page_contents, HelperCommandSpec, HelperFailure, HELPER_MEMORY_CAP_BYTES,
@@ -261,12 +263,21 @@ fn keep_page(out: &mut PdfText, used: &mut usize, mut page: PdfPage, max_bytes: 
 }
 
 /// One glyph placed on the page: its origin, its size, where it ends, and its text.
-struct PlacedGlyph {
-    x: f64,
+pub(super) struct PlacedGlyph {
+    pub(super) x: f64,
     y: f64,
     size: f64,
-    end_x: f64,
+    pub(super) end_x: f64,
     text: Option<String>,
+}
+
+impl PlacedGlyph {
+    /// Whether it is white space, which has no ink.
+    pub(super) fn is_blank(&self) -> bool {
+        self.text
+            .as_deref()
+            .is_some_and(|text| text.chars().all(char::is_whitespace))
+    }
 }
 
 /// Keeps nothing but glyph runs and a count of images.
@@ -389,29 +400,46 @@ pub(crate) struct TextLine {
     pub(crate) chars: Vec<LineChar>,
 }
 
-/// Lines from glyphs: the same baseline within a share of the font size makes a line; lines top to
-/// bottom, glyphs left to right; a gap wider than a share of the font size becomes a space. A line
-/// of white space alone is left out.
-fn page_lines(mut glyphs: Vec<PlacedGlyph>) -> Vec<TextLine> {
+/// Glyphs on one baseline: the topmost one's baseline and the largest font size.
+pub(super) struct GlyphRow {
+    y: f64,
+    pub(super) size: f64,
+    pub(super) glyphs: Vec<PlacedGlyph>,
+}
+
+/// Rows from glyphs, top to bottom: the same baseline within a share of the font size makes a row.
+pub(super) fn glyph_rows(mut glyphs: Vec<PlacedGlyph>) -> Vec<GlyphRow> {
     glyphs.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
-    let mut lines: Vec<(f64, f64, Vec<PlacedGlyph>)> = Vec::new();
+    let mut rows: Vec<GlyphRow> = Vec::new();
     for glyph in glyphs {
-        match lines.last_mut() {
-            Some((y, size, line))
-                if (glyph.y - *y).abs() <= SAME_LINE_SHARE * size.max(glyph.size) =>
-            {
-                *size = size.max(glyph.size);
-                line.push(glyph);
+        match rows.last_mut() {
+            Some(row) if (glyph.y - row.y).abs() <= SAME_LINE_SHARE * row.size.max(glyph.size) => {
+                row.size = row.size.max(glyph.size);
+                row.glyphs.push(glyph);
             }
-            _ => lines.push((glyph.y, glyph.size, vec![glyph])),
+            _ => rows.push(GlyphRow {
+                y: glyph.y,
+                size: glyph.size,
+                glyphs: vec![glyph],
+            }),
         }
     }
-    lines
+    rows
+}
+
+/// Lines from glyphs: the rows in reading order, their glyphs left to right; a gap wider than a share
+/// of the font size becomes a space. A line of white space alone is left out.
+fn page_lines(glyphs: Vec<PlacedGlyph>) -> Vec<TextLine> {
+    reading_order(glyphs)
         .into_iter()
-        .filter_map(|(y, size, mut line)| {
-            line.sort_by(|a, b| a.x.total_cmp(&b.x));
-            let chars = line_chars(&line);
-            (!chars.is_empty()).then_some(TextLine { y, size, chars })
+        .filter_map(|mut row| {
+            row.glyphs.sort_by(|a, b| a.x.total_cmp(&b.x));
+            let chars = line_chars(&row.glyphs);
+            (!chars.is_empty()).then_some(TextLine {
+                y: row.y,
+                size: row.size,
+                chars,
+            })
         })
         .collect()
 }
@@ -450,7 +478,8 @@ fn line_chars(line: &[PlacedGlyph]) -> Vec<LineChar> {
     chars
 }
 
-/// The lines as text; more than a line's height between two lines becomes an empty line.
+/// The lines as text; more than a line's height down to the next line becomes an empty line. The
+/// next column starts higher up, so its text goes on without one.
 fn lines_text(lines: &[TextLine]) -> String {
     let mut out = String::new();
     let mut previous: Option<&TextLine> = None;
@@ -1120,6 +1149,304 @@ pub(crate) mod tests {
                 outline_entry(1, 3, "Chapter 2")
             ]
         );
+    }
+
+    /// A page's content: lines of text in the font `F1`, each given by its left end, its baseline
+    /// from the page's foot and its text.
+    pub(crate) fn placed_lines(font_size: u32, lines: &[(f64, f64, &str)]) -> String {
+        let mut ops = format!("BT /F1 {font_size} Tf ");
+        for (x, y, line) in lines {
+            ops.push_str(&format!("1 0 0 1 {x} {y} Tm ({line}) Tj "));
+        }
+        ops.push_str("ET");
+        ops
+    }
+
+    fn text_of_page(lines: &[(f64, f64, &str)]) -> String {
+        let content = placed_lines(11, lines);
+        let pdf = test_pdf(&[TestPage::Content(&content)], &[], false);
+        extract_pdf_text(pdf, 1).unwrap().pages.remove(0).text
+    }
+
+    /// Rows of cells, 14 pt apart from `top` down, each cell at the left end of its column.
+    fn rows_at<'a>(top: f64, columns: &[f64], rows: &[&[&'a str]]) -> Vec<(f64, f64, &'a str)> {
+        let mut lines = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            let y = top - 14.0 * index as f64;
+            let cells = columns
+                .iter()
+                .zip(*row)
+                .filter(|(_, cell)| !cell.is_empty());
+            lines.extend(cells.map(|(&x, &cell)| (x, y, cell)));
+        }
+        lines
+    }
+
+    fn column(rows: &[&[&str]], index: usize) -> String {
+        let cells: Vec<&str> = rows.iter().map(|row| row[index]).collect();
+        cells.join("\n").trim().to_owned()
+    }
+
+    const TWO_COLUMNS: &[&[&str]] = &[
+        &[
+            "White has a clear plan on the",
+            "The rook belongs behind the",
+        ],
+        &[
+            "queenside, where the pawns are",
+            "passed pawn, whether it is your",
+        ],
+        &[
+            "fixed on light squares and the",
+            "own or that of the opponent.",
+        ],
+        &[
+            "bishop has nothing to do. Black",
+            "From there it supports every",
+        ],
+        &["waits.", "step."],
+    ];
+
+    #[test]
+    fn a_page_set_in_columns_is_read_column_by_column() {
+        let left = column(TWO_COLUMNS, 0);
+        let right = column(TWO_COLUMNS, 1);
+        let wide =
+            "A heading or a sentence that runs over both columns of this page from side to side";
+
+        // Full-width lines above, between and below keep their place.
+        let mut page = vec![(60.0, 780.0, wide)];
+        page.extend(rows_at(766.0, &[60.0, 320.0], TWO_COLUMNS));
+        page.push((60.0, 696.0, wide));
+        page.extend(rows_at(682.0, &[60.0, 320.0], TWO_COLUMNS));
+        page.push((60.0, 612.0, wide));
+        let columns = format!("{left}\n{right}");
+        assert_eq!(
+            text_of_page(&page),
+            format!("{wide}\n{columns}\n{wide}\n{columns}\n{wide}")
+        );
+
+        // Too few lines to tell, also below columns.
+        page.extend(rows_at(598.0, &[60.0, 320.0], &TWO_COLUMNS[..3]));
+        let few: Vec<String> = TWO_COLUMNS[..3].iter().map(|row| row.join(" ")).collect();
+        assert_eq!(
+            text_of_page(&page),
+            format!(
+                "{wide}\n{columns}\n{wide}\n{columns}\n{wide}\n{}",
+                few.join("\n")
+            )
+        );
+
+        // Spaces drawn after a line, up to the other column, are no text.
+        let padded: Vec<String> = TWO_COLUMNS
+            .iter()
+            .map(|row| format!("{}{}", row[0], " ".repeat(33)))
+            .collect();
+        let padded: Vec<[&str; 2]> = padded
+            .iter()
+            .zip(TWO_COLUMNS)
+            .map(|(left, row)| [left.as_str(), row[1]])
+            .collect();
+        let padded: Vec<&[&str]> = padded.iter().map(|row| row.as_slice()).collect();
+        assert_eq!(
+            text_of_page(&rows_at(766.0, &[60.0, 320.0], &padded)),
+            columns
+        );
+
+        // A column may hold a small table.
+        let results: &[&[&str]] = &[
+            &["Huber", "2210", "The rook belongs behind the"],
+            &["Lang", "2105", "passed pawn, whether it is your"],
+            &["Vogl", "1998", "own or that of the opponent."],
+            &[
+                "White has a clear plan on the",
+                "",
+                "From there it supports every",
+            ],
+            &[
+                "queenside, where the pawns are",
+                "",
+                "step until it promotes, and the",
+            ],
+            &[
+                "fixed on light squares and the",
+                "",
+                "king stays close to the pawns.",
+            ],
+            &[
+                "bishop has nothing to do.",
+                "",
+                "Nothing else is needed here.",
+            ],
+        ];
+        assert_eq!(
+            text_of_page(&rows_at(766.0, &[60.0, 160.0, 320.0], results)),
+            format!(
+                "Huber 2210\nLang 2105\nVogl 1998\n{}\n{}",
+                column(&results[3..], 0),
+                column(results, 2)
+            )
+        );
+
+        // One column may hold little but moves and a heading.
+        let moves: &[&[&str]] = &[
+            &["White has a clear plan on the", "24. Kg2 Rd8"],
+            &["queenside, where the pawns are", "25. Rb1"],
+            &[
+                "fixed on light squares and the",
+                "The end of the game was short",
+            ],
+            &["bishop has nothing to do. Black", "25... Rd2"],
+            &["can only wait for the end, which", "26. Rb7 Kf8"],
+            &["comes soon.", "27. a6"],
+        ];
+        assert_eq!(
+            text_of_page(&rows_at(766.0, &[60.0, 320.0], moves)),
+            format!("{}\n{}", column(moves, 0), column(moves, 1))
+        );
+
+        let three: &[&[&str]] = &[
+            &[
+                "White has a clear plan on the",
+                "The rook belongs behind the",
+                "Nothing is decided until both",
+            ],
+            &[
+                "queenside, where the pawns are",
+                "passed pawn, whether it is your",
+                "queens are off, since a check",
+            ],
+            &[
+                "fixed on light squares and the",
+                "own or that of the opponent.",
+                "may always come from the side",
+            ],
+            &[
+                "bishop has nothing to do. Black",
+                "From there it supports every",
+                "or from behind and save the",
+            ],
+            &[
+                "can only wait for the end.",
+                "step until it promotes.",
+                "half point in the end.",
+            ],
+        ];
+        assert_eq!(
+            text_of_page(&rows_at(766.0, &[30.0, 215.0, 400.0], three)),
+            [0, 1, 2].map(|index| column(three, index)).join("\n")
+        );
+
+        // Text beside two columns of moves, and beside moves with a column between them that stands
+        // on baselines of its own.
+        let (text, sparse) = (column(moves, 0), column(moves, 1));
+        let sparser = format!("{sparse}\n28. a7");
+        for (second, shift) in [(&sparser, 0.0), (&text, 7.0)] {
+            let mut page = Vec::new();
+            for (x, top, body) in [
+                (30.0, 766.0, &sparse),
+                (215.0, 766.0 - shift, second),
+                (400.0, 766.0, &text),
+            ] {
+                let rows = body.lines().enumerate();
+                page.extend(rows.map(|(index, line)| (x, top - 14.0 * index as f64, line)));
+            }
+            assert_eq!(text_of_page(&page), format!("{sparse}\n{second}\n{text}"));
+        }
+    }
+
+    #[test]
+    fn the_rows_of_tables_and_move_lists_stay_whole() {
+        let ratings: &[&[&str]] = &[
+            &["Leela Chess Zero, policy net only", "2292", "2224", "88.6"],
+            &["Leela Chess Zero, value net only", "2418", "2318", "95.9"],
+            &["Leela Chess Zero, 400 simulations", "2858", "2620", "99.6"],
+            &["Stockfish 16, 50 ms for each move", "2711", "2713", "99.8"],
+            &[
+                "Stockfish 16, 1.5 s for each board",
+                "2935",
+                "2940",
+                "100.0",
+            ],
+            &["AlphaZero", "2470", "", ""],
+        ];
+        let names: &[&[&str]] = &[
+            &[
+                "Huber, Maximilian Alexander",
+                "Schachclub Wolfratshausen 1948",
+            ],
+            &["Lang, Eva", "SC Tarrasch"],
+            &["Baumgartner, Johann Georg", "Schachfreunde"],
+            &["Vogl, Anna", "Schachklub Weilheim in Obb."],
+            &["Schuster-Hofmann, Katharina", "SF Bad"],
+            &["Kern, Paul", "Schachklub Garmisch-Partenk."],
+            &["Roth, Uwe", "SC Penzberg"],
+        ];
+        let addresses: &[&[&str]] = &[
+            &[
+                "Schachclub Wolfratshausen 1948",
+                "Verlag Kunst und Alltag, Baur",
+            ],
+            &["Sauerlacher Str.", "Poignring 24c"],
+            &[
+                "Vereinsheim, Eingang im Hof links",
+                "82515 Wolfratshausen, Bayern",
+            ],
+            &["82515", "Germany"],
+        ];
+        let labels: &[&[&str]] = &[
+            &[
+                "Lucena",
+                "The stronger side builds a bridge on the fourth rank.",
+            ],
+            &[
+                "Philidor",
+                "The weaker side holds the sixth rank with the rook.",
+            ],
+            &[
+                "Vancura",
+                "The rook attacks a rook pawn from the side of the board.",
+            ],
+            &[
+                "Saavedra",
+                "The pawn becomes a rook instead of a queen and wins.",
+            ],
+            &[
+                "Tarrasch",
+                "The rook belongs behind the pawn, your own or not.",
+            ],
+        ];
+        let moves: &[&[&str]] = &[
+            &["1. e4", "e5", "21. Re1", "Rd8"],
+            &["2. Nf3", "Nc6", "22. Kf1", "Kf8"],
+            &["3. Bb5", "a6", "23. Ke2", "Ke7"],
+            &["4. Ba4", "Nf6", "24. Rd1", "Rxd1"],
+            &["5. O-O", "Be7", "25. Kxd1", "Kd6"],
+        ];
+        // Too few lines to tell.
+        let few = &TWO_COLUMNS[..3];
+        for (columns, rows) in [
+            (&[60.0, 320.0, 390.0, 460.0][..], ratings),
+            (&[60.0, 320.0], names),
+            (&[60.0, 320.0], addresses),
+            (&[60.0, 220.0], labels),
+            (&[60.0, 130.0, 320.0, 390.0], moves),
+            (&[60.0, 320.0], few),
+        ] {
+            let expected: Vec<String> = rows
+                .iter()
+                .map(|row| {
+                    row.join(" ")
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect();
+            assert_eq!(
+                text_of_page(&rows_at(766.0, columns, rows)),
+                expected.join("\n")
+            );
+        }
     }
 
     #[test]
