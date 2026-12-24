@@ -20,13 +20,10 @@ import type { AnnotationHue } from "@/styles/theme";
 import { positionFromFen } from "@/utils/chessops";
 import { skipWhile, takeWhile } from "@/utils/misc";
 import { getGamePhases } from "@/utils/phase";
+import type { Score } from "@/bindings";
+import { displayedScore } from "@/utils/displayedScore";
 import { formatScore, whiteWinChance } from "@/utils/score";
-import {
-  displayedScore,
-  type ListNode,
-  type TreeNode,
-  treeIteratorPlayedLine,
-} from "@/utils/treeReducer";
+import { type ListNode, type TreeNode, treeIteratorPlayedLine } from "@/utils/treeReducer";
 import classes from "./EvalChart.module.css";
 import { TreeStateContext } from "./TreeStateContext";
 
@@ -61,8 +58,7 @@ const WDL_SCALE = 1000;
 const WIN_CHANCE_SCALE = 100;
 const WDL_FRACTION_DIGITS = 1;
 
-function getYValue(node: TreeNode): number | undefined {
-  const score = displayedScore(node);
+function getYValue(node: TreeNode, score: Score | null): number | undefined {
   if (score) {
     let cp: number = score.value.value;
     if (score.value.type === "mate" || (score.value.type === "dtz" && score.value.value !== 0)) {
@@ -94,7 +90,7 @@ function EvalChart({
   const formatSan = useFormatSan();
 
   const store = useContext(TreeStateContext)!;
-  const { root } = useTreeView(store);
+  const { root, engineScores } = useTreeView(store);
   const position = useStore(store, (s) => s.position);
   const goToMove = useStore(store, (s) => s.goToMove);
 
@@ -127,7 +123,7 @@ function EvalChart({
     return nodes.map((currentNode) => {
       const node = currentNode.node;
       const [pos] = positionFromFen(node.fen);
-      const score = displayedScore(node);
+      const score = displayedScore(root, engineScores, node);
       const terminalText = () => {
         if (node.children.length === 0 && pos) {
           if (pos.isCheckmate()) return t("Common.Checkmate");
@@ -174,14 +170,14 @@ function EvalChart({
         cpText: score
           ? `${t("Board.Analysis.Advantage")}: ${formatScore(score.value)}`
           : terminalText(),
-        yValue: getYValue(node) ?? "none",
+        yValue: getYValue(node, score) ?? "none",
         movePath: currentNode.position,
         color,
         hasDot,
         winChanceLines: winChanceLines(),
       };
     });
-  }, [nodes, momentMarks, t, i18n.language, formatSan]);
+  }, [nodes, root, engineScores, momentMarks, t, i18n.language, formatSan]);
 
   const reportHoveredMove = useCallback(
     (nextPath: number[] | null) => {

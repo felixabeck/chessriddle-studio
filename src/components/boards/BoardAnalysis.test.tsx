@@ -2750,9 +2750,9 @@ describe("BoardAnalysis", () => {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 50));
       });
-      expect(treeStore.getState().root.engineScore).toEqual({
-        value: { type: "cp", value: 31 },
-        wdl: null,
+      const { root, engineScores } = treeStore.getState();
+      expect(engineScores).toEqual({
+        [root.fen]: { value: { type: "cp", value: 31 }, wdl: null },
       });
       expect(treeStore.getState().dirty).toBe(false);
       expect(serializeStoreTree(treeStore)).toBe(before);

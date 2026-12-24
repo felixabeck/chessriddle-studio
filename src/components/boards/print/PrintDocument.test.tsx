@@ -316,11 +316,10 @@ test("a diagram prints only at a marked move, never at an unmarked final positio
   expect(comments()).toEqual(["Diagram note"]);
 });
 
-test("evaluations print only when asked, and only the game's saved evaluations", async () => {
+test("evaluations print only when asked, and only where the game has one", async () => {
   play("e4", "e5");
   const annotated = editableRoot();
   annotated.children[0].score = { value: { type: "cp", value: 50 }, wdl: null };
-  annotated.children[0].children[0].engineScore = { value: { type: "cp", value: 20 }, wdl: null };
 
   await render(snapshot({ root: annotated }));
   expect(printed().querySelectorAll("[data-print-score]")).toHaveLength(0);
@@ -329,7 +328,6 @@ test("evaluations print only when asked, and only the game's saved evaluations",
   const scores = [...printed().querySelectorAll("[data-print-score]")].map(
     (score) => score.textContent,
   );
-  // The live engine's view-only score on e5 is not part of the game.
   expect(scores).toEqual(["+0.5"]);
 });
 

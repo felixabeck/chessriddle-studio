@@ -463,6 +463,18 @@ test.each(["stop", "unmount", "tab switch", "owner replacement", "file replaceme
   },
 );
 
+test("live engine scores during the lead-in do not delay the card", async () => {
+  await mountStudy(cases[0], undefined, false, { settle: false });
+  for (let elapsed = 0; elapsed < 2 * PRACTICE_REPLAY_STEP_MS; elapsed += 150) {
+    await act(async () =>
+      tree.getState().setEngineScore({ value: { type: "cp", value: elapsed }, wdl: null }),
+    );
+    await tick(150);
+  }
+  expect(tree.getState().position).toEqual([0, 0]);
+  expect(phase()).toBe("waiting");
+});
+
 test("a surviving tree edit restarts replay and reaches its live frame", async () => {
   await mountStudy(cases[0], undefined, false, { settle: false });
   await tick(450);

@@ -370,13 +370,13 @@ test("a successful clipboard write copies the PGN draft and shows copied feedbac
   expect(mocks.showNotification).not.toHaveBeenCalled();
 });
 
-test("an engine score keeps an unsaved PGN draft when the serialization does not change", async () => {
+test("showing a stored review keeps an unsaved PGN draft when the serialization does not change", async () => {
   const { store } = await setup({ extraMarkups: false });
   const draftText = "1. e4 e5 {unsaved} *";
   await draft(draftText);
   const rootBefore = store.getState().root;
   await act(async () => {
-    store.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null });
+    store.setState((state) => ({ root: { ...state.root } }));
   });
   expect(store.getState().root).not.toBe(rootBefore);
   expect(editor().querySelector("textarea")!.value).toBe(draftText);

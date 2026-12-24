@@ -395,6 +395,33 @@ describe("GameSwitchProvider database steps", () => {
     expect(treeStore.getState().dirty).toBe(true);
   });
 
+  test.each([
+    { change: "live engine score", asks: false },
+    { change: "comment", asks: true },
+  ])("a $change while the next game is read asks before the step: $asks", async (row) => {
+    setup(databaseTab(byDateList));
+    mocks.getAdjacentGame.mockResolvedValueOnce(adjacent(11, 2));
+    let finish!: () => void;
+    mocks.getDbGame.mockImplementation(
+      (_file, id: number) =>
+        new Promise((resolve) => (finish = () => resolve({ kind: "found", game: game(id) }))),
+    );
+    await act(async () => root.render(render()));
+
+    press("PageDown");
+    await settle();
+    expect(mocks.getDbGame).toHaveBeenCalledOnce();
+    await act(async () => {
+      if (row.asks) treeStore.getState().setComment("an idea");
+      else treeStore.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null });
+    });
+    finish();
+    await settle();
+
+    expect(document.body.querySelector('[role="dialog"]') !== null).toBe(row.asks);
+    expect(treeStore.getState().headers.white).toBe(row.asks ? "White 10" : "White 11");
+  });
+
   test("a dirty tree saved in the confirmation is written, then the step goes ahead", async () => {
     setup(databaseTab(byDateList));
     mocks.getAdjacentGame.mockResolvedValueOnce(adjacent(11, 2));

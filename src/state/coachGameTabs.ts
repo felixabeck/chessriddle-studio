@@ -156,7 +156,7 @@ async function reloadDatabaseTab(
     const store = getCachedTreeStore(tab.value);
     if (store) {
         const state = store.getState();
-        // The board stays mounted through the read, and its engine scores replace the root.
+        // The board stays mounted through the read, and showing a stored review replaces the root.
         if (store !== cached || changedDuringCheck(state, capturedStamp)) return;
         if (next === null) {
             store.setState({ dirty: true, sourceStamp: null });
@@ -184,6 +184,7 @@ async function reloadDatabaseTab(
         root: next.root,
         headers: headersAfterReload(state.headers, next.headers),
         report: reportAfterReload(state.report),
+        engineScores: undefined,
         sourceStamp: next.sourceStamp,
         position: pathAcrossTrees(state.root, state.position, next.root),
     });

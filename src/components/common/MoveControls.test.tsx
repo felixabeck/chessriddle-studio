@@ -391,14 +391,7 @@ test.each([
   },
 );
 
-test.each([
-  { input: "comment", write: (tree: TreeStore) => tree.getState().setComment("x") },
-  {
-    input: "engine score",
-    write: (tree: TreeStore) =>
-      tree.getState().setEngineScore({ value: { type: "cp", value: 42 }, wdl: null }),
-  },
-])("writing a $input keeps the list and cursor in place", ({ write }) => {
+test("writing a comment keeps the list and cursor in place", () => {
   store = middleGameStore();
   render();
   press("ArrowRight");
@@ -410,7 +403,7 @@ test.each([
   expect(options()).toEqual(expectedOptions);
   const previous = store.getState();
 
-  act(() => write(store));
+  act(() => store.getState().setComment("x"));
 
   expect(store.getState().root).not.toBe(previous.root);
   expect(store.getState().position).toBe(previous.position);

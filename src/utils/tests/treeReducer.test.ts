@@ -212,7 +212,6 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     first.clock = 61;
     first.diagram = true;
     first.positionName = "Corner";
-    first.engineScore = { value: { type: "cp", value: 99 }, wdl: null };
     // A stored review shown on the move: its mark and evaluation are not part of the game.
     first.reportMark = 2;
     first.nags.push(2);
@@ -276,7 +275,6 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     expect(move.nags).not.toBe(first.nags);
     expect(Object.hasOwn(move, "gameEnd")).toBe(false);
     expect(Object.hasOwn(copied!.root, "gameEnd")).toBe(false);
-    expect(move.engineScore).toBeUndefined();
     expect(move.reportMark).toBeUndefined();
     expect(move.unsure).toBeUndefined();
     expect(move.clock).toBe(61);

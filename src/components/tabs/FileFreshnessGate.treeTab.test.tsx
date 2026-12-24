@@ -343,7 +343,7 @@ test("a tree tab checked again keeps its board mounted and takes the file's new 
   expect(host.querySelector('[data-testid="board"]')).toBe(board);
 });
 
-test("a tree tab checked again installs over the engine's scores but not over an edit", async () => {
+test("a tree tab checked again installs over a shown review but not over an edit", async () => {
   const before = await documentOf([W("1. e4 e5")]);
   await mount(await treeOf(before), before);
   const board = host.querySelector('[data-testid="board"]');
@@ -353,16 +353,14 @@ test("a tree tab checked again installs over the engine's scores but not over an
       expect(getFileFreshness(tabId).state).not.toBe("unverified");
     });
 
-  // The engine scores the mounted board while the file is read: no unsaved change.
+  // The mounted board shows a stored review while the file is read: no unsaved change.
   let release!: (value: unknown) => void;
   const changed = await documentOf([W("1. e4 e5 2. Nf3")], "t");
   mocks.document = new Promise((resolve) => {
     release = resolve;
   });
   await act(async () => setFileFreshness(tabId, "unverified"));
-  await act(async () =>
-    treeStore.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null }),
-  );
+  await act(async () => treeStore.setState((state) => ({ root: { ...state.root } })));
   await act(async () => release(changed));
   await settle();
   expect(getFileFreshness(tabId).state).toBe("verified");

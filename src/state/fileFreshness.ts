@@ -222,8 +222,8 @@ const FILE_REVISION_DEADLINE_MS = 2_000;
 /**
  * Whether a tab changed in a way a reload must not install over: an unsaved edit, or a save that
  * landed since the read began (`capturedStamp`). The tree itself is not compared: a mounted board
- * writes the engine's scores and a shown review into its nodes without unsaved changes, and
- * installing the stored version only drops what is computed again.
+ * writes a shown review into its nodes without unsaved changes, and installing the stored version
+ * only drops what is computed again.
  */
 export function changedDuringCheck(
     tree: { dirty: boolean; sourceStamp?: string | null },

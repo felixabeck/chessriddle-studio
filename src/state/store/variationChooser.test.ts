@@ -39,17 +39,7 @@ test.each([
     unsubscribe();
 });
 
-test.each([
-    {
-        input: "engine score",
-        change: (tree: ReturnType<typeof createTreeStore>) =>
-            tree.getState().setEngineScore({ value: { type: "cp", value: 42 }, wdl: null }),
-    },
-    {
-        input: "comment",
-        change: (tree: ReturnType<typeof createTreeStore>) => tree.getState().setComment("changed"),
-    },
-])("keeps the choice and selection when the current node's $input changes", ({ change }) => {
+test("keeps the choice and selection when the current node's comment changes", () => {
     const initial = defaultTree();
     initial.root.children = [fixtureNode("e4"), fixtureNode("d4")];
     const tree = createTreeStore(undefined, initial);
@@ -60,7 +50,7 @@ test.each([
     const choice = chooser.getState().choice;
     const previous = tree.getState();
 
-    change(tree);
+    tree.getState().setComment("changed");
 
     expect(tree.getState().root).not.toBe(previous.root);
     for (const field of ["position", "headers", "practicePath"] as const) {
@@ -72,7 +62,7 @@ test.each([
     unsubscribe();
 });
 
-test("keeps the choice when an engine score write copies a transposed ancestor's continuations", () => {
+test("keeps the choice when a comment copies a transposed ancestor's continuations", () => {
     const tree = createTreeStore();
     tree.getState().makeMove({ payload: "d4", changePosition: false, changeHeaders: false });
     expect(
@@ -92,7 +82,7 @@ test("keeps the choice when an engine score write copies a transposed ancestor's
     const choice = chooser.getState().choice;
     const previous = tree.getState();
 
-    tree.getState().setEngineScore({ value: { type: "cp", value: 15 }, wdl: null });
+    tree.getState().setComment("changed");
 
     expect(tree.getState().root).not.toBe(previous.root);
     for (const field of ["position", "headers", "practicePath"] as const) {

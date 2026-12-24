@@ -1,3 +1,4 @@
+import type { EngineScores } from "@/utils/engineScores";
 import type { GameHeaders, ReportState, ReportSummary, TreeNode } from "@/utils/treeReducer";
 
 /** The editable document at one point in time. Immer shares unchanged subtrees between snapshots. */
@@ -8,6 +9,8 @@ export type TreeSnapshot = {
     documentId: number;
     /** The report summary that describes `root`; the run flags are never part of a snapshot. */
     reportSummary: ReportSummary | null;
+    /** The live engine's scores then: a step over a report or a new start position restores them. */
+    engineScores?: EngineScores;
     /**
      * The action whose edit leads from this snapshot to the next state of the document: what an
      * undo to it takes back, or a redo from it applies again. A Read tab steps only over commands.
@@ -41,6 +44,7 @@ function treeSnapshot(state: SnapshotSource): TreeSnapshot {
         position: state.position,
         documentId: state.documentId,
         reportSummary: state.report.summary ?? null,
+        engineScores: state.engineScores,
     };
 }
 

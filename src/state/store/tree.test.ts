@@ -92,6 +92,9 @@ test("a tab persisted with an impossible en-passant root is normalized on rehydr
         root: { ...source.getState().root, fen: tagged },
         headers: { ...source.getState().headers, fen: tagged },
     });
+    // Such a tab also holds its live scores on the moves.
+    const score = { value: { type: "cp" as const, value: 30 }, wdl: null };
+    Object.assign(tree.root.children[0], { engineScore: score });
     const id = crypto.randomUUID();
     persistedIds.push(id);
     const store = createTreeStore(id);
@@ -99,6 +102,7 @@ test("a tab persisted with an impossible en-passant root is normalized on rehydr
     await retryTreeStoreStorage(id);
 
     expect(store.getState().root.fen).toBe(installed);
+    expect(store.getState().engineScores).toEqual({ [`${installed}>Kd7`]: score });
     expect(store.getState().headers.fen).toBe(installed);
     expect(store.getState().root.children).toHaveLength(1);
 

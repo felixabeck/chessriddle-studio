@@ -1834,8 +1834,7 @@ describe("notation follow-scroll", () => {
     }
   });
 
-  // The engine's live score is written into the current move's node: a new root and new node
-  // objects, but neither a cursor move nor a view change.
+  // The engine's live score changes the store, but neither the tree, the cursor nor the view.
   async function writeEngineScore(value: number) {
     await act(async () =>
       store.getState().setEngineScore({ value: { type: "cp" as const, value }, wdl: null }),
@@ -1900,7 +1899,7 @@ describe("notation follow-scroll", () => {
     child.addEventListener("click", (event) => event.stopPropagation());
     game.viewport.append(child);
     try {
-      // The score lands before the task that drops the click: it replaces the current node.
+      // The score lands before the task that drops the click.
       await act(async () => {
         child.click();
         store.getState().setEngineScore({ value: { type: "cp" as const, value: 12 }, wdl: null });
@@ -2153,10 +2152,9 @@ test("table notation shows the live engine score ahead of the saved one", async 
   e4.score = { value: { type: "cp", value: 30 }, wdl: null };
   const e5 = createNode({ fen: "e5 w - - 0 2", move: parseUci("e7e5")!, san: "e5", halfMoves: 2 });
   e5.score = { value: { type: "cp", value: 20 }, wdl: null };
-  e5.engineScore = { value: { type: "cp", value: -150 }, wdl: null };
   e4.children = [e5];
   state.root.children = [e4];
-  store.getState().setState(state);
+  store.getState().setState({ ...state, position: [0, 0] });
 
   await act(async () => {
     root.render(
@@ -2167,6 +2165,10 @@ test("table notation shows the live engine score ahead of the saved one", async 
       </TreeStateContext.Provider>,
     );
   });
+  expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-score-text")).toBe("+0.2");
+  await act(async () =>
+    store.getState().setEngineScore({ value: { type: "cp", value: -150 }, wdl: null }),
+  );
 
   expect(host.querySelector('[data-node="e4"]')?.getAttribute("data-score-text")).toBe("+0.3");
   expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-score-text")).toBe("-1.5");

@@ -82,11 +82,12 @@ import {
 } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { nagGlyphs } from "@/utils/annotation";
+import type { Score } from "@/bindings";
+import { displayedScore } from "@/utils/displayedScore";
 import { formatScore } from "@/utils/score";
 import { subtreeCountsFor } from "@/utils/repertoireCounts";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import {
-  displayedScore,
   getEffectiveGameEnd,
   getBoardState,
   getEffectiveTermination,
@@ -174,8 +175,7 @@ type NotationStep = "forward" | "backward" | "jump";
 
 /**
  * A move path's indices as one comparable value: the cursor and the focus compared across tree
- * writes that replace the node objects but move neither (the engine's live score on the current
- * move, an annotation elsewhere).
+ * writes that replace the node objects but move neither (an annotation, a report).
  */
 function movePathKey(path: readonly number[]): string {
   return path.join(",");
@@ -630,7 +630,7 @@ function GameNotation({
   // stops propagation, empty space) is dropped by a task queued behind the click's dispatch: the
   // store updates synchronously inside the click, so an unchanged cursor path then proves the click
   // did not navigate, and the next key, button or wheel step never inherits it. The path, not the
-  // node: an engine score written in between replaces the node without moving the cursor.
+  // node: an annotation written in between replaces the node without moving the cursor.
   const notationClickFrom = useRef<string | null>(null);
   const notationClickCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const interruptedTarget = useRef<number | null>(null);
@@ -1190,8 +1190,8 @@ function GameNotation({
     }
     return undefined;
     // Only a cursor move, a view change, hiding or revealing, "Collapse all", or a file install's
-    // deferral and release run this effect. Any other tree write (the engine's live score on the current move, a
-    // report's annotations, an edit elsewhere) rebuilds the model with new node objects, but it
+    // deferral and release run this effect. Any other tree write (a report's annotations, an
+    // edit elsewhere) rebuilds the model with new node objects, but it
     // moves no list: a centring would pull the reader back from where they scrolled, and the
     // effect's cleanup would cut a page turn or centring short (row 71 of the feedback sheet).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate, see above
@@ -1932,8 +1932,7 @@ function NotationVirtualRow({
   );
 }
 
-function notationScoreText(node: TreeNode): string | undefined {
-  const score = displayedScore(node);
+function notationScoreText(score: Score | null): string | undefined {
   return score ? formatScore(score.value, 1) : undefined;
 }
 
@@ -2325,6 +2324,10 @@ function TableRow({
 }) {
   // Show evaluations alone decides the numbers after the moves; Show comments does not.
   const showEvaluations = useAtomValue(showEvaluationsAtom);
+  const store = useContext(TreeStateContext)!;
+  const engineScores = useStore(store, (s) => (showEvaluations ? s.engineScores : undefined));
+  const scoreText = (node: TreeNode) =>
+    showEvaluations ? notationScoreText(displayedScore(root, engineScores, node)) : undefined;
   return (
     <Table layout="fixed">
       <Table.Tbody>
@@ -2350,7 +2353,7 @@ function TableRow({
                   showComments,
                   hasScoresheetReview && row.white.node.unsure === true,
                   true,
-                  showEvaluations ? notationScoreText(row.white.node) : undefined,
+                  scoreText(row.white.node),
                 )}
               />
             ) : (
@@ -2377,7 +2380,7 @@ function TableRow({
                   showComments,
                   hasScoresheetReview && row.black.node.unsure === true,
                   true,
-                  showEvaluations ? notationScoreText(row.black.node) : undefined,
+                  scoreText(row.black.node),
                 )}
               />
             ) : row.splitRow ? (

@@ -85,6 +85,7 @@ import {
     MAX_POSITION_ORDER,
     treeIterator,
 } from "@/utils/treeReducer";
+import { engineScoreKeyAt, withEngineScore, withoutEngineScores } from "@/utils/engineScores";
 import {
     editedHeaderFields,
     documentChanged,
@@ -514,6 +515,7 @@ function treeReplacementState(tree: CompleteTreeState) {
         puzzleSession: undefined,
         // Another game ends any scoresheet review, unless the tree brings its own back.
         scoresheetReview: undefined,
+        engineScores: undefined,
         ...tree,
         documentId: newDocumentId(),
         linkedSource: tree.linkedSource ?? null,
@@ -692,6 +694,7 @@ function installRoot(state: Draft<TreeStoreState>, root: TreeNode): void {
     state.root = root;
     state.documentId = newDocumentId();
     state.scoresheetReview = undefined;
+    state.engineScores = undefined;
     // A fresh headers object, never a mutation of the current one: in setHeaders it is the caller's
     // object, just assigned into the draft. The start path indexed the tree being replaced.
     const { start: _start, ...headers } = state.headers;
@@ -1753,12 +1756,13 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                 }),
             ),
         setEngineScore: (score) =>
-            set(
-                produce((state) => {
-                    const node = getNodeAtPath(state.root, state.position);
-                    if (node) node.engineScore = score;
-                }),
-            ),
+            set((state) => ({
+                engineScores: withEngineScore(
+                    state.engineScores,
+                    engineScoreKeyAt(state.root, state.position),
+                    score,
+                ),
+            })),
         applyReport: (result, request) => {
             let applied = false;
             set(
@@ -2376,12 +2380,9 @@ function applyHistoryStep(
     direction: "undo" | "redo",
 ): Partial<TreeStoreState> {
     if (state.practicePath !== null) return {};
+    const edit = nextHistoryEdit(state.history, direction);
     // In Read only a command's step may be undone or redone, and not while one is being saved.
-    if (
-        state.editMode === "read" &&
-        (state.readCommandSave !== null ||
-            !isReadCommand(nextHistoryEdit(state.history, direction)))
-    )
+    if (state.editMode === "read" && (state.readCommandSave !== null || !isReadCommand(edit)))
         return {};
     const step = stepHistory(state.history, state, direction);
     if (!step) return {};
@@ -2392,6 +2393,11 @@ function applyHistoryStep(
         documentId: step.restore.documentId,
         // The summary belongs to the tree it describes; the run flags belong to the live run.
         report: { ...state.report, summary: step.restore.reportSummary },
+        // Live scores are no edit and stay, except over a step that dropped them: a report, or a new
+        // start position.
+        ...(edit === "applyReport" || step.restore.documentId !== state.documentId
+            ? { engineScores: step.restore.engineScores }
+            : {}),
         dirty: true,
         history: step.history,
     });
@@ -2588,9 +2594,8 @@ export const createTreeStore = (
         api.subscribe((state) => dropStaleJumps(jumps, state));
         // Trial moves and the transposition offer belong to the document as it was when they were
         // played: another document, a recorded edit (a command, undo, redo), a mode change or a
-        // drill ends them, unless that same change set them (a take-back restores them). A live
-        // engine score replaces the root without an edit, so the root alone does not end them. The
-        // offer also ends when the cursor leaves the position it reached and the moves below it.
+        // drill ends them, unless that same change set them (a take-back restores them). The offer
+        // also ends when the cursor leaves the position it reached and the moves below it.
         api.subscribe((state, previous) => {
             // Hydration installs the first state with no previous one, and with neither record.
             if ((state.readLine === null && state.readReturn === null) || !previous) return;
@@ -3229,15 +3234,15 @@ export function applyDerivedReport(
     const wholeMainline = Array.from(treeIteratorMainLine(state.root));
     removeReportLines(state, wholeMainline, shownOnly ? "shownLine" : "reportLine");
 
-    mainline.forEach(({ node }, index) => {
+    const evaluated = new Set<string>();
+    mainline.forEach(({ node, position }, index) => {
         const evaluation = derived.evaluations[index];
         if (shownOnly) node.shownReview ??= { score: node.score, depth: node.depth };
         node.score = evaluation.score;
         node.depth = evaluation.depth;
-        if (evaluation.score !== null) {
-            delete node.engineScore;
-        }
+        if (evaluation.score !== null) evaluated.add(engineScoreKeyAt(state.root, position));
     });
+    state.engineScores = withoutEngineScores(state.engineScores, evaluated);
 
     // Moves behind the end are not this report's: a stored review an earlier end showed there goes.
     for (const { node } of wholeMainline.slice(mainline.length)) {

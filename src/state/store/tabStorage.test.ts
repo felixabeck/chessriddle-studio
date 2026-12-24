@@ -2,6 +2,7 @@ import type { Score, ScoresheetLayoutBlock, ScoreValue } from "@/bindings";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import { parseUci } from "chessops";
+import { INITIAL_FEN } from "chessops/fen";
 import {
     createNode,
     defaultTree,
@@ -748,14 +749,18 @@ test("comment commands and a starting comment survive hydration", () => {
 test("a live engine score survives hydration beside the game's own score", () => {
     const tree = treeWith((state) => {
         state.root.score = { value: { type: "cp", value: 30 }, wdl: null };
-        state.root.engineScore = { value: { type: "mate", value: -2 }, wdl: [0, 10, 990] };
+        state.engineScores = {
+            [state.root.fen]: { value: { type: "mate", value: -2 }, wdl: [0, 10, 990] },
+        };
     });
 
     storage.seed("engine-score", tree);
     expect(storage.read("engine-score")?.state).toMatchObject({
         root: {
             score: { value: { type: "cp", value: 30 }, wdl: null },
-            engineScore: { value: { type: "mate", value: -2 }, wdl: [0, 10, 990] },
+        },
+        engineScores: {
+            [INITIAL_FEN]: { value: { type: "mate", value: -2 }, wdl: [0, 10, 990] },
         },
     });
 });
@@ -773,14 +778,15 @@ test.each(Object.values(SCORE_VALUES))(
         const engineScore: Score = { value, wdl: null };
         const state = treeWith((tree) => {
             tree.root.comment = "kept";
-            tree.root.engineScore = engineScore;
+            tree.engineScores = { [INITIAL_FEN]: engineScore };
         });
         storage.write("live-score", { version: TREE_STORAGE_VERSION, state });
 
         expect(storage.flush({ notify: true })).toEqual([]);
         expect(persistError.reportPersistError).not.toHaveBeenCalled();
         expect(new TabStorageRepository().read("live-score")?.state).toMatchObject({
-            root: { comment: "kept", engineScore },
+            root: { comment: "kept" },
+            engineScores: { [INITIAL_FEN]: engineScore },
         });
     },
 );
@@ -792,7 +798,10 @@ test.each([
 ])("a malformed live engine score is dropped without refusing the game: %j", (engineScore) => {
     const state = treeWith((tree) => {
         tree.root.comment = "kept";
-        tree.root.engineScore = engineScore as never;
+        tree.engineScores = {
+            [INITIAL_FEN]: engineScore as never,
+            other: { value: SCORE_VALUES.cp, wdl: null },
+        };
     });
     storage.write("bad-live-score", { version: TREE_STORAGE_VERSION, state });
 
@@ -801,7 +810,36 @@ test.each([
         "bad-live-score",
     )?.state;
     expect(stored?.root.comment).toBe("kept");
-    expect(stored?.root.engineScore).toBeUndefined();
+    expect(stored?.engineScores).toEqual({ other: { value: SCORE_VALUES.cp, wdl: null } });
+});
+
+test("the live scores an older build stored on the moves move beside the tree", () => {
+    const e4 = { value: SCORE_VALUES.mate, wdl: null };
+    const newer = { value: SCORE_VALUES.cp, wdl: null };
+    const state = treeWith((tree) => {
+        Object.assign(tree.root, { engineScore: { value: { type: "cp", value: 1 }, wdl: null } });
+        tree.root.children = [
+            Object.assign(
+                createNode({ fen: "e4", move: parseUci("e2e4")!, san: "e4", halfMoves: 1 }),
+                { engineScore: e4 },
+            ),
+            Object.assign(
+                createNode({ fen: "d4", move: parseUci("d2d4")!, san: "d4", halfMoves: 1 }),
+                { engineScore: "malformed" },
+            ),
+        ];
+        tree.engineScores = { [INITIAL_FEN]: newer };
+    });
+    storage.write("old-live-scores", { version: TREE_STORAGE_VERSION, state });
+    expect(storage.flush()).toEqual([]);
+
+    const stored = new TabStorageRepository().read<ReturnType<typeof defaultTree>>(
+        "old-live-scores",
+    )!.state;
+    expect(stored.engineScores).toEqual({ [INITIAL_FEN]: newer, [`${INITIAL_FEN}>e4`]: e4 });
+    for (const node of [stored.root, ...stored.root.children]) {
+        expect(node).not.toHaveProperty("engineScore");
+    }
 });
 
 test("hydrates legacy child comments by separating unmodeled PGN commands", () => {

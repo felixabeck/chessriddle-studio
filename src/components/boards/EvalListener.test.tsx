@@ -128,7 +128,7 @@ vi.mock("@/state/atoms", async () => {
 const treeState = () => ({
   root: { fen: fixtures.fen },
   position: [],
-  currentNode: () => ({ engineScore: fixtures.nodeScore }),
+  engineScores: { [fixtures.fen]: fixtures.nodeScore },
   setEngineScore: fixtures.setEngineScore,
 });
 vi.mock("zustand", () => ({

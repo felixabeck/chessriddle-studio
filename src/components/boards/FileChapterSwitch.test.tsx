@@ -304,6 +304,40 @@ describe("GameSwitchProvider", () => {
     });
   });
 
+  test.each([
+    { change: "live engine score", asks: false },
+    { change: "comment", asks: true },
+  ])("a $change while the next chapter is read asks before the switch: $asks", async (row) => {
+    const targetTree = buildChapterTree(["d4", "d5"], undefined, "Chapter 2");
+    const read = deferred<unknown>();
+    mocks.loadFileGame.mockReturnValueOnce(read.promise);
+    await act(async () => root.render(renderOwner()));
+
+    press("PageDown");
+    await vi.waitFor(() => expect(mocks.loadFileGame).toHaveBeenCalledOnce());
+    await act(async () => {
+      if (row.asks) treeStore.getState().setComment("an idea");
+      else treeStore.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null });
+    });
+    await act(async () =>
+      read.resolve({
+        pgn: "1. d4 d5 *",
+        stamp: targetTree.sourceStamp,
+        revision: "rev-1",
+        present: true,
+        tree: targetTree,
+      }),
+    );
+
+    await vi.waitFor(() =>
+      expect({
+        asked: document.body.querySelector('[role="dialog"]') !== null,
+        switched: treeStore.getState().root === targetTree.root,
+      }).toEqual({ asked: row.asks, switched: !row.asks }),
+    );
+    expect(treeStore.getState().engineScores).toBeUndefined();
+  });
+
   function serveChapter(moves: string[], event: string) {
     const tree = buildChapterTree(moves, undefined, event);
     mocks.loadFileGame.mockResolvedValueOnce({

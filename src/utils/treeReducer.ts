@@ -5,6 +5,7 @@ import { INITIAL_FEN, makeCastlingFen, makeFen, parseFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
 import type { NoveltyOutcome, Outcome, ScoresheetLayoutBlock, Score } from "@/bindings";
 import type { BoundedGoMode } from "@/utils/engines";
+import type { EngineScores } from "@/utils/engineScores";
 import type { ReviewFact, ReviewJudgementEntry } from "@/utils/gameReview";
 import type { PuzzleSession } from "@/state/puzzleSession";
 import { dropInvalidEpSquare, positionFromFen } from "@/utils/chessops";
@@ -46,6 +47,8 @@ export interface TreeState {
     puzzleSession?: PuzzleSession;
     /** Review state of a game imported from a scoresheet photo. Never saved into a PGN. */
     scoresheetReview?: ScoresheetReview;
+    /** The live engine's evaluations, kept beside the tree: a score is no edit of the game. */
+    engineScores?: EngineScores;
 }
 
 type BoardStateMap = Record<string, { node: TreeNode; path: number[] }[]>;
@@ -111,11 +114,6 @@ export interface TreeNode {
      */
     score: Score | null;
     depth: number | null;
-    /**
-     * The live engine's latest evaluation of this node. View-only: it never marks the tab unsaved
-     * and is never serialized into the PGN (f-20261115-24).
-     */
-    engineScore?: Score;
     halfMoves: number;
     shapes: DrawShape[];
     nags: number[];
@@ -443,11 +441,6 @@ export function normalizeTreeHalfMoves(root: TreeNode): void {
     }
 }
 
-/** The evaluation to show for a node: the live engine's when present, otherwise the game's. */
-export function displayedScore(node: TreeNode): Score | null {
-    return node.engineScore ?? node.score;
-}
-
 export function createNode({
     fen,
     move,
@@ -759,7 +752,6 @@ function persistedNodeFields(node: TreeNode): Omit<TreeNode, "children"> {
     const {
         children: _children,
         coachLine: _coachLine,
-        engineScore: _engineScore,
         reportLine: _reportLine,
         shownLine: _shownLine,
         reportMark: _reportMark,

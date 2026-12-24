@@ -18,7 +18,6 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { getPGN, parsePGNWithLossReport } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { formatMoveNumber } from "@/utils/format";
-import type { TreeNode } from "@/utils/treeReducer";
 import { isTreeTab, loadTreeTabSave, sameTabOwner, useTabActions } from "@/utils/tabs";
 
 // Accepted edits belong to the cached document across panel remounts. One pending edit per
@@ -51,7 +50,6 @@ function refusalReason(
 
 type EditorDraft = {
   text: string;
-  root: TreeNode;
   base: string;
   /** Why the last Update of this text was refused. */
   refusal?: string;
@@ -94,10 +92,9 @@ function PgnInput() {
 
   const hidesContent = pgn !== realPGN;
 
-  const [editor, setEditor] = useState<EditorDraft>({ text: pgn, root, base: pgn });
+  const [editor, setEditor] = useState<EditorDraft>({ text: pgn, base: pgn });
   const tmp = editor.text;
-  const setTmp = (text: string) => setEditor((current) => ({ text, root, base: current.base }));
-  const serializedPgn = useRef(pgn);
+  const setTmp = (text: string) => setEditor((current) => ({ text, base: current.base }));
   const draftIsComplete = editor.base === realPGN;
 
   useEffect(() => {
@@ -108,16 +105,10 @@ function PgnInput() {
   }, []);
 
   useEffect(() => {
-    // Root identity changes when analysis stores a score. The serialized PGN often
-    // does not. Only a new serialization replaces the draft; the editor still follows
-    // the root that produced the text the user is looking at.
-    const serializedChanged = !Object.is(serializedPgn.current, pgn);
-    serializedPgn.current = pgn;
-    setEditor((current) => {
-      if (serializedChanged) return { text: pgn, root, base: pgn };
-      return current.root === root ? current : { ...current, root };
-    });
-  }, [pgn, root]);
+    // Only a new serialization replaces the draft: showing a stored review gives the tree a new
+    // root without changing the text.
+    setEditor((current) => (current.base === pgn ? current : { text: pgn, base: pgn }));
+  }, [pgn]);
 
   const controls = (
     <>
@@ -156,7 +147,7 @@ function PgnInput() {
 
   async function updatePgn() {
     if (hidesContent || !draftIsComplete) return;
-    if (root !== store.getState().root || editor.root !== store.getState().root) return;
+    if (root !== store.getState().root) return;
     const owner = getTab(tabId);
     if (!owner || getCachedTreeStore(tabId) !== store || workspace.get(closingTabsAtom).has(tabId))
       return;

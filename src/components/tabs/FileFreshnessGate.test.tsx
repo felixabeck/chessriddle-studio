@@ -2532,10 +2532,8 @@ test("a Coach write keeps the board mounted while the file is checked, with the 
   expect(getFileFreshness(tabId)).toMatchObject({ state: "unverified", rechecking: true });
   expect(boardElement()).toBe(board);
   expect(host.textContent).not.toContain("FileFreshness.CheckingFile");
-  // The mounted board's engine writes its score into the tree while the file is read.
-  await act(async () =>
-    treeStore.getState().setEngineScore({ value: { type: "cp", value: 20 }, wdl: null }),
-  );
+  // The mounted board shows a stored review while the file is read: a new root, no unsaved change.
+  await act(async () => treeStore.setState((state) => ({ root: { ...state.root } })));
   await act(async () =>
     read.resolve({
       ...stampedGame(changedStamp, '[Event "Game"]\n\n1. e4 *'),

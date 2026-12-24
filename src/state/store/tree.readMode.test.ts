@@ -832,6 +832,7 @@ describe("moves beside the repertoire in Read (row 75)", () => {
         store.getState().deleteMove([1]);
         store.getState().setPositionName([0], "Name");
         store.getState().setEngineScore({ value: { type: "cp", value: 50 }, wdl: null } as never);
+        expect(store.getState().engineScores).toBeUndefined();
         expect(documentOf(store.getState())).toEqual(before);
         store.getState().deleteMove();
         expect(sans(store)).toEqual(["Qh5"]);

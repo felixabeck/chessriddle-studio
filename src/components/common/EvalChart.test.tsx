@@ -212,15 +212,8 @@ test("the chart has no chart-type switch: Evaluation is the only view", async ()
 });
 
 test("a live engine score is plotted ahead of the saved score", async () => {
-  store.setState((state) => {
-    const first = state.root.children[0];
-    return {
-      root: {
-        ...state.root,
-        children: [{ ...first, engineScore: { value: { type: "mate", value: -2 }, wdl: null } }],
-      },
-    };
-  });
+  store.getState().goToMove([0]);
+  store.getState().setEngineScore({ value: { type: "mate", value: -2 }, wdl: null });
   await renderChart();
   expect(host.querySelector('[data-point="1. e4!"]')?.getAttribute("data-y-value")).toBe("-1");
 });
@@ -318,8 +311,8 @@ const cpScore = (value: number): Score => ({ value: { type: "cp", value }, wdl: 
 /** Replaces the scores of the root and the first two moves (1. e4, 1... e5). */
 function setScores(
   rootScore: Score | null,
-  e4: Partial<{ score: Score | null; engineScore: Score }>,
-  e5: Partial<{ score: Score | null; engineScore: Score }>,
+  e4: { score: Score | null },
+  e5: { score: Score | null },
 ) {
   store.setState((state) => {
     const first = state.root.children[0];
@@ -360,7 +353,9 @@ test("the tooltip shows the evaluation and the engine's win, draw and loss chanc
 test("without engine numbers the tooltip derives White's and Black's chances from the evaluation", async () => {
   const { t, percent } = await useGermanCatalogue();
   const wdlScore: Score = { value: { type: "cp", value: 30 }, wdl: [500, 300, 200] };
-  setScores(wdlScore, { score: wdlScore, engineScore: cpScore(100) }, { score: cpScore(-500) });
+  setScores(wdlScore, { score: wdlScore }, { score: cpScore(-500) });
+  store.getState().goToMove([0]);
+  store.getState().setEngineScore(cpScore(100));
   await renderChart();
   // A live engine score without numbers shadows the saved score that has them.
   const white = getWinChance(100);

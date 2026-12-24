@@ -546,7 +546,7 @@ test("real notation score updates preserve a pending citation search and its cor
   await act(async () =>
     sourceStore.getState().setEngineScore({ value: { type: "cp", value: 45 }, wdl: null }),
   );
-  expect(sourceStore.getState().root).not.toBe(previousRoot);
+  expect(sourceStore.getState().root).toBe(previousRoot);
   expect(getCachedTreeStore(source.value)).toBe(sourceStore);
   expect(signal.aborted).toBe(false);
   expect(host.querySelector('[role="dialog"]')).not.toBeNull();

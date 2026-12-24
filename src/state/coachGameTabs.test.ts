@@ -433,12 +433,17 @@ describe("refreshing tabs after a Coach write or restore", () => {
                 fingerprint: "same moves",
                 ...(shownOnly ? { shownOnly } : {}),
             };
+            before.engineScores = {
+                [before.root.fen]: { value: { type: "cp", value: 30 }, wdl: null },
+            };
             stored(tab, before);
+            expect(storedState(tab).engineScores).toEqual(before.engineScores);
             await refreshCoachGameTabs(
                 { setTabs, getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
                 event(),
             );
             expect(storedState(tab).sourceStamp).toBe(newStamp);
+            expect(storedState(tab).engineScores).toBeUndefined();
             // Without it the board looks the review up and shows it again.
             expect(Boolean(storedState(tab).report.summary)).toBe(!shownOnly);
         },
@@ -468,7 +473,7 @@ describe("refreshing tabs after a Coach write or restore", () => {
         }
     });
 
-    test("a loaded tab whose engine scores the board during the read still gets the new version", async () => {
+    test("a loaded tab that shows a stored review during the read still gets the new version", async () => {
         const tab = databaseTab();
         const store = loaded(tab, game(oldStamp));
         let finish!: (tree: TreeState) => void;
@@ -480,8 +485,8 @@ describe("refreshing tabs after a Coach write or restore", () => {
             },
             event(),
         );
-        // A new root without unsaved changes, as the mounted board's engine writes it.
-        store.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null });
+        // A new root without unsaved changes, as showing a stored review on the board writes it.
+        store.setState((state) => ({ root: { ...state.root } }));
         finish(game(newStamp, "The Coach's view"));
         await refresh;
         expect(store.getState().sourceStamp).toBe(newStamp);

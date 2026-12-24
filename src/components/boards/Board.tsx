@@ -66,7 +66,8 @@ import { nagGlyphs } from "@/utils/annotation";
 import { shownNags } from "@/utils/gameReview";
 import { shownLine } from "@/state/store/shownTree";
 import { hasTreeClock } from "@/utils/clock";
-import { displayedScore, isVisibleContinuation } from "@/utils/treeReducer";
+import { displayedScore } from "@/utils/displayedScore";
+import { isVisibleContinuation } from "@/utils/treeReducer";
 import {
   lastMoveSquares,
   lastMoveTarget,
@@ -182,6 +183,7 @@ function Board({
 
   const root = useStore(store, (s) => s.root);
   const rootFen = useStore(store, (s) => s.root.fen);
+  const engineScores = useStore(store, (s) => s.engineScores);
   const moves = useStore(
     store,
     useShallow((s) => shownLine(s)),
@@ -214,7 +216,7 @@ function Board({
 
   const tabId = useOwnerTabId();
   const evalBarScore = useEvalBarScore({
-    score: displayedScore(currentNode),
+    score: displayedScore(root, engineScores, currentNode),
     tab: tabId,
     documentId,
     rootFen,

@@ -1,3 +1,4 @@
+import type { Score } from "@/bindings";
 import { warnSafely } from "@/platform/errors";
 import { ANNOTATION_INFO, BASIC_ANNOTATIONS, MAX_NAG } from "@/utils/annotation";
 import { MAX_CLOCK_SECONDS } from "@/utils/clock";
@@ -16,11 +17,13 @@ import type { DrawShape } from "@lichess-org/chessground/draw";
 import {
     getResolvedPathLength,
     MAX_GAME_END_TERMINATION_LENGTH,
+    normalizeFen,
     type ReportSummary,
     type ScoresheetReview,
     type TreeState,
 } from "@/utils/treeReducer";
 import { boundedGoModeSchema } from "@/utils/engines";
+import { boundEngineScores, engineScoreKey, type EngineScores } from "@/utils/engineScores";
 import {
     MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
     MAX_REVIEW_FACT_SAN_LENGTH,
@@ -244,7 +247,7 @@ export const scoreSchema = z.object({
     wdl: wdlSchema,
 });
 
-/** A node's view-only live score: every renderer `ScoreValue`, with ChessDB's tablebase scores. */
+/** A view-only live score: every renderer `ScoreValue`, with ChessDB's tablebase scores. */
 const engineScoreSchema = z.object({
     value: z.discriminatedUnion("type", [
         cpScoreValueSchema,
@@ -253,6 +256,21 @@ const engineScoreSchema = z.object({
     ]),
     wdl: wdlSchema,
 });
+
+/** View-only: a malformed entry is dropped, never a reason to refuse the game. */
+const engineScoresSchema = z
+    .record(engineScoreSchema.optional().catch(undefined))
+    .transform(
+        (scores): EngineScores =>
+            boundEngineScores(
+                Object.fromEntries(
+                    Object.entries(scores).filter(
+                        (entry): entry is [string, z.infer<typeof engineScoreSchema>] =>
+                            entry[1] !== undefined,
+                    ),
+                ),
+            ),
+    );
 
 const reviewJudgementEntrySchema = z.object({
     mainlineIndex: z.number().int().min(1).max(MAX_TREE_DEPTH),
@@ -361,7 +379,8 @@ function createPersistedTreeSchema() {
         children: z.array(z.unknown()).max(MAX_TREE_NODES),
         score: scoreSchema.nullable(),
         depth: z.number().int().nonnegative().nullable(),
-        // View-only: a malformed one is dropped, never a reason to refuse the game.
+        // Where tabs stored before 2026-12-24 keep the live score; `validatePersistedTree` moves it
+        // to `engineScores`. A malformed one is dropped, never a reason to refuse the game.
         engineScore: engineScoreSchema.optional().catch(undefined),
         halfMoves: z.number().int().nonnegative(),
         shapes: z.array(shapeSchema).max(MAX_NODE_SHAPES),
@@ -428,6 +447,7 @@ function createPersistedTreeSchema() {
             practicePath: pathSchema.nullable().optional(),
             puzzleSession: puzzleSessionSchema.optional(),
             scoresheetReview: scoresheetReviewSchema.optional(),
+            engineScores: engineScoresSchema.optional().catch(undefined),
         }),
     };
 }
@@ -710,7 +730,9 @@ export function migrateTreeForStorage(value: unknown): unknown {
 type StoredTree = StorageValue<unknown>;
 type PersistedTreeSchemas = ReturnType<typeof createPersistedTreeSchema>;
 type ParsedTreeNode = z.infer<PersistedTreeSchemas["treeNodeObjectSchema"]>;
-type PersistedTreeNode = Omit<ParsedTreeNode, "children"> & { children: PersistedTreeNode[] };
+type PersistedTreeNode = Omit<ParsedTreeNode, "children" | "engineScore"> & {
+    children: PersistedTreeNode[];
+};
 type PersistedTreeState = Omit<z.infer<PersistedTreeSchemas["stateSchema"]>, "root"> & {
     root: PersistedTreeNode;
 };
@@ -722,29 +744,40 @@ function validatePersistedTree(
     root: unknown,
     treeNodeObjectSchema: PersistedTreeSchemas["treeNodeObjectSchema"],
     stripReviewMarks: boolean,
-): PersistedTreeNode | null {
+): { root: PersistedTreeNode; nodeScores: Record<string, Score> } | null {
+    type Parent = { node: PersistedTreeNode; parent: Parent | null };
     type Frame = {
         input: unknown;
-        parent: PersistedTreeNode | null;
+        parent: Parent | null;
     };
     let validatedRoot: PersistedTreeNode | null = null;
+    const nodeScores: Record<string, Score> = {};
     const stack: Frame[] = [{ input: root, parent: null }];
     while (stack.length > 0) {
         const frame = stack.pop()!;
         const parsed = treeNodeObjectSchema.safeParse(frame.input);
         if (!parsed.success) return null;
+        const { engineScore, ...fields } = parsed.data;
         const node: PersistedTreeNode = {
-            ...parsed.data,
+            ...fields,
             children: [],
         };
+        const own: Parent = { node, parent: frame.parent };
+        if (engineScore) {
+            const line: PersistedTreeNode[] = [];
+            for (let at: Parent | null = own; at; at = at.parent) line.unshift(at.node);
+            // Loading the tab installs the root under its normalized FEN (`onRehydrateStorage`).
+            const start = { ...line[0], fen: normalizeFen(line[0].fen) };
+            nodeScores[engineScoreKey([start, ...line.slice(1)])] = engineScore;
+        }
         if (stripReviewMarks || node.unsure !== true) delete node.unsure;
         if (stripReviewMarks || node.clockCopied !== true || node.clock === undefined) {
             delete node.clockCopied;
         }
         if (frame.parent) {
             // Only a variation's first move carries a Coach line mark.
-            if (frame.parent.children.length === 0) delete node.coachLine;
-            frame.parent.children.push(node);
+            if (frame.parent.node.children.length === 0) delete node.coachLine;
+            frame.parent.node.children.push(node);
         } else {
             // Node marks never belong to the root: a stored one reads as absent.
             delete node.positionName;
@@ -755,10 +788,10 @@ function validatePersistedTree(
             validatedRoot = node;
         }
         for (let index = parsed.data.children.length - 1; index >= 0; index--) {
-            stack.push({ input: parsed.data.children[index], parent: node });
+            stack.push({ input: parsed.data.children[index], parent: own });
         }
     }
-    return validatedRoot;
+    return validatedRoot && { root: validatedRoot, nodeScores };
 }
 
 export type TabTreeStorageStatus =
@@ -789,16 +822,20 @@ function parseTreeResult(value: unknown): ParseTreeResult {
     const parsed = stateSchema.safeParse(candidate);
     if (!parsed.success) return null;
     // Marks exist only inside an active review; strip them on every direct write/read without one.
-    const root = validatePersistedTree(
+    const validated = validatePersistedTree(
         parsed.data.root,
         treeNodeObjectSchema,
         parsed.data.scoresheetReview === undefined,
     );
-    if (!root) return null;
+    if (!validated) return null;
+    const { root, nodeScores } = validated;
 
     // A stored path is repaired against the tree it was stored with: the cursor and the drill path
     // clamp to their longest resolving prefix, and an unresolvable repertoire start is dropped.
     const state: PersistedTreeState = { ...parsed.data, root };
+    if (Object.keys(nodeScores).length > 0) {
+        state.engineScores = boundEngineScores({ ...nodeScores, ...state.engineScores });
+    }
     state.position = state.position.slice(0, getResolvedPathLength(state.root, state.position));
     const { start } = state.headers;
     if (start !== undefined && getResolvedPathLength(state.root, start) !== start.length) {

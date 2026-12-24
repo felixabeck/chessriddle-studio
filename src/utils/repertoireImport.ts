@@ -415,9 +415,6 @@ function cloneTreeNode(root: TreeNode): TreeNode {
         move: node.move ? { ...node.move } : null,
         children: [],
         score: node.score ? structuredClone(node.score) : null,
-        ...(node.engineScore !== undefined
-            ? { engineScore: structuredClone(node.engineScore) }
-            : {}),
         shapes: node.shapes.map(cloneShape),
         nags: [...node.nags],
         ...(node.gameEnd !== undefined ? { gameEnd: { ...node.gameEnd } } : {}),
@@ -451,6 +448,9 @@ function cloneTreeState(target: TreeState): TreeState {
             : {}),
         ...(target.scoresheetReview !== undefined
             ? { scoresheetReview: structuredClone(target.scoresheetReview) }
+            : {}),
+        ...(target.engineScores !== undefined
+            ? { engineScores: structuredClone(target.engineScores) }
             : {}),
     };
 }

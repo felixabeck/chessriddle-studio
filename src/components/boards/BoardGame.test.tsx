@@ -1,3 +1,4 @@
+import { displayedScore } from "@/utils/displayedScore";
 import { act, StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
@@ -3660,10 +3661,13 @@ describe("native game delivery reconciliation", () => {
     expect(e4AfterTakeback.children.length).toBe(2);
     expect(e4AfterTakeback.children[0].san).toBe("e5");
     expect(e4AfterTakeback.children[0].comment).toBe("mainline reply");
-    expect(e4AfterTakeback.children[0].engineScore).toEqual({
-      value: { type: "cp", value: 24 },
-      wdl: null,
-    });
+    expect(
+      displayedScore(
+        stateAfterTakeback.root,
+        stateAfterTakeback.engineScores,
+        e4AfterTakeback.children[0],
+      ),
+    ).toEqual({ value: { type: "cp", value: 24 }, wdl: null });
     expect(e4AfterTakeback.children[1].san).toBe("c5");
     expect(mainlineUcis(stateAfterTakeback.root)).toEqual(["e2e4", "e7e5"]);
     // Nf3 Nc6 beyond e5 have been deleted
@@ -3703,10 +3707,13 @@ describe("native game delivery reconciliation", () => {
     expect(e4AfterRewrite.children.length).toBe(2);
     expect(e4AfterRewrite.children[0].san).toBe("e5");
     expect(e4AfterRewrite.children[0].comment).toBe("mainline reply");
-    expect(e4AfterRewrite.children[0].engineScore).toEqual({
-      value: { type: "cp", value: 24 },
-      wdl: null,
-    });
+    expect(
+      displayedScore(
+        stateAfterRewrite.root,
+        stateAfterRewrite.engineScores,
+        e4AfterRewrite.children[0],
+      ),
+    ).toEqual({ value: { type: "cp", value: 24 }, wdl: null });
     expect(e4AfterRewrite.children[1].san).toBe("c5");
     expect(e4AfterRewrite.children[0].children).toHaveLength(2);
     expect(e4AfterRewrite.children[0].children[0].san).toBe("d4");

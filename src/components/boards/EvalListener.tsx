@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { match } from "ts-pattern";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
+import { engineScoreKeyAt } from "@/utils/engineScores";
 import type { BestMovesPayload, EngineOptions, GoMode } from "@/bindings";
 import { engineFileFailureMessage } from "@/components/engines/engineFileFailure";
 import { notifyListenerError, notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -163,7 +164,7 @@ function EvalListener() {
   const stepKey = `${fen}:${moves.join()}`;
 
   const tabId = useOwnerTabId();
-  // The one writer of the node's engine score. It follows the engines' live score for this
+  // The one writer of the tree store's engine scores. It follows the engines' live score for this
   // position, so the score belongs to the first engine in list order that has lines, whatever
   // its type, and changes hands when that engine is reordered, disabled or outpaced. The write
   // is bound to the position the score was read for, never to when the effect happens to run.
@@ -174,7 +175,8 @@ function EvalListener() {
     if (!liveScore) return;
     const state = store.getState();
     if (state.root.fen !== fen || !equal(shownLine(state), moves)) return;
-    if (equal(state.currentNode().engineScore, liveScore)) return;
+    const known = state.engineScores?.[engineScoreKeyAt(state.root, state.position)];
+    if (equal(known, liveScore)) return;
     state.setEngineScore(liveScore);
   }, [liveScore, store, fen, moves]);
 

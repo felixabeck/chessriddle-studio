@@ -6,10 +6,11 @@ import type { GameAnalysis, ReportPosition } from "@/bindings";
 import { createTreeStore, type ReportRequest } from "@/state/store/tree";
 import { getGameStats, getMainLine, getPGN, reportRootFingerprint } from "../chess";
 import { positionFromFen } from "../chessops";
+import { displayedScore } from "../displayedScore";
 import {
     defaultTree,
-    displayedScore,
     getMemoizedBoardStateMap,
+    getNodeAtPath,
     type TreeNode,
     type TreeState,
 } from "@/utils/treeReducer";
@@ -133,6 +134,11 @@ const treeE4D5Nf3: () => TreeState = () => ({
     },
 });
 
+/** What the board shows for the node at `position`: the live score, else the game's. */
+const shownScore = (position: number[]) => {
+    const { root, engineScores } = store.getState();
+    return displayedScore(root, engineScores, getNodeAtPath(root, position));
+};
 const getNewState = () => {
     const s = store.getState();
     return {
@@ -142,6 +148,7 @@ const getNewState = () => {
         dirty: s.dirty,
         sourceStamp: s.sourceStamp,
         appendAttempted: s.appendAttempted,
+        ...(s.engineScores ? { engineScores: s.engineScores } : {}),
         report: {
             inProgress: false,
             operationId: null,
@@ -425,31 +432,18 @@ test("should handle setFen", () => {
 
 test("setEngineScore records a view-only score without marking the tab unsaved", () => {
     store.getState().setState({ ...treeE4D5(), position: [0] });
-    store.getState().setEngineScore({
-        value: { type: "mate" as const, value: 1 },
-        wdl: null,
-    });
-
-    const mutatedRoot: TreeNode = {
-        ...treeE4D5().root,
-        children: [
-            {
-                ...treeE4D5().root.children[0],
-                engineScore: {
-                    value: { type: "mate" as const, value: 1 },
-                    wdl: null,
-                },
-            },
-        ],
-    };
+    const { root } = store.getState();
+    const score = { value: { type: "mate" as const, value: 1 }, wdl: null };
+    store.getState().setEngineScore(score);
 
     expect(getNewState()).toStrictEqual({
         ...treeE4D5(),
         dirty: false,
         position: [0],
-        root: mutatedRoot,
-        boardStateMap: expectedMap(mutatedRoot),
+        engineScores: { [`${root.fen}>e4`]: score },
+        boardStateMap: expectedMap(root),
     });
+    expect(store.getState().root).toBe(root);
 });
 
 test("should handle setShapes", () => {
@@ -543,7 +537,7 @@ test("setEngineScore leaves the source evaluation and the serialized PGN unchang
     const node = getNewState().root.children[0];
     expect(node.score).toEqual({ value: { type: "cp", value: 30 }, wdl: null });
     expect(node.depth).toBe(61);
-    expect(displayedScore(node)).toEqual({ value: { type: "cp", value: 5 }, wdl: null });
+    expect(shownScore([0])).toEqual({ value: { type: "cp", value: 5 }, wdl: null });
     expect(getNewState().dirty).toBe(false);
     expect(serialize()).toBe(before);
     expect(before).toContain("[%eval +0.30,61]");
@@ -599,12 +593,23 @@ function runReport(
 test("applyReport replaces the shown live score with the report's evaluation", () => {
     store.getState().setState({ ...treeE4D5(), position: [0] });
     store.getState().setEngineScore({ value: { type: "cp" as const, value: 5 }, wdl: null });
+    // The report gives the last move no evaluation, so its live score stays.
+    const uncovered = { value: { type: "cp" as const, value: 7 }, wdl: null };
+    store.getState().goToMove([0, 0]);
+    store.getState().setEngineScore(uncovered);
     expect(runReport([noLines, at([40, "d7d5"]), noLines])).toBe(true);
+    expect(shownScore([0, 0])).toEqual(uncovered);
 
     const node = getNewState().root.children[0];
-    expect(node.engineScore).toBeUndefined();
-    expect(displayedScore(node)).toEqual({ value: { type: "cp", value: 40 }, wdl: null });
+    expect(node.score).toEqual({ value: { type: "cp", value: 40 }, wdl: null });
+    expect(shownScore([0])).toEqual(node.score);
     expect(getNewState().dirty).toBe(true);
+
+    // The report's undo brings the live score back, its redo drops it again.
+    store.getState().undo();
+    expect(shownScore([0])).toEqual({ value: { type: "cp", value: 5 }, wdl: null });
+    store.getState().redo();
+    expect(shownScore([0])).toEqual({ value: { type: "cp", value: 40 }, wdl: null });
 });
 
 test("applyReport writes every evaluation with its depth and records the summary", () => {

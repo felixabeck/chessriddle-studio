@@ -2112,6 +2112,20 @@ test("a moves-table click on the tree before an edit is refused", async () => {
   expect(tree.getState().position).toEqual([1]);
 });
 
+test("a moves-table click right after a live engine score moves the cursor", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-click-score", (value) => {
+    tree = value;
+  });
+  const e4 = moveRow("e4");
+  await act(async () => {
+    tree.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null });
+    e4.click();
+  });
+  expect(tree.getState().position).toEqual([0]);
+});
+
 test("a moves-table click is refused while only the headers changed", async () => {
   const fixture = await realCoverageFixture();
   let tree!: TreeStore;

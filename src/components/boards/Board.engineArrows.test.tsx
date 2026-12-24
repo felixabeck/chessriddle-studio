@@ -160,13 +160,12 @@ async function mountBoard() {
 
 test("a deeper identical engine payload and fresh equal score skip config and PV replay", async () => {
   await mountBoard();
-  const before = tree.getState().currentNode();
+  const before = tree.getState();
   await publish(lines("e2e4", 25));
-  const after = tree.getState().currentNode();
-  expect(after).not.toBe(before);
-  expect(after.engineScore).not.toBe(before.engineScore);
-  expect(after.engineScore).toEqual(before.engineScore);
-  expect(after.children).toBe(before.children);
+  const after = tree.getState();
+  expect(after.root).toBe(before.root);
+  expect(after.engineScores![INITIAL_FEN]).not.toBe(before.engineScores![INITIAL_FEN]);
+  expect(after.engineScores).toEqual(before.engineScores);
   expect(nativeBoard.set).not.toHaveBeenCalled();
   expect(parseUci).not.toHaveBeenCalled();
 });
@@ -196,7 +195,7 @@ test("the eval bar keeps the last score while the engine computes the next move"
   await act(async () => {
     tree.getState().makeMove({ payload: parseUci("e2e4")! });
   });
-  expect(tree.getState().currentNode().engineScore).toBeUndefined();
+  expect(Object.keys(tree.getState().engineScores!)).toEqual([INITIAL_FEN]);
   // Without the hold the bar renders no score section here until the engine answers.
   expect(host.textContent).toContain("0.1");
   await act(async () => {

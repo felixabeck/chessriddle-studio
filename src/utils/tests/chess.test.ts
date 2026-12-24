@@ -936,19 +936,6 @@ test("game stats charge each side against its parent's score", () => {
     expect(stats.black.acpl).toBe(167.5);
 });
 
-test("game stats read the saved evaluation, never the live engine score", () => {
-    const root = defaultTree().root;
-    root.score = cpScore(20);
-    const ply1 = addMainlineMove(root, "e4");
-    ply1.score = cpScore(25);
-    expect(getGameStats(root).white.acpl).toBe(0);
-
-    ply1.engineScore = cpScore(-300);
-    root.engineScore = cpScore(900);
-    expect(getGameStats(root).white.acpl).toBe(0);
-    expect(getGameStats(root).white.accuracy).toBe(100);
-});
-
 test("game stats skip a ply whose parent is unscored and do not span it", () => {
     const root = defaultTree().root;
     root.score = cpScore(20);
