@@ -4961,7 +4961,7 @@ pub(crate) mod tests {
         let calendar_body = fence_body(&briefing, "calendar");
         use crate::coach::personal_briefing::{
             MAX_CALENDAR_DATES_BYTES, MAX_CALENDAR_TASKS_BYTES, MAX_PROCEDURES_INDEX_BYTES,
-            MORE_CALENDAR_LINE, MORE_PROCEDURES_LINE,
+            MORE_CALENDAR_LINE, MORE_PROCEDURES_LINE, MORE_SESSIONS_LINE,
         };
         let procedures_body = fence_body(&briefing, "procedures");
         assert!(
@@ -4985,9 +4985,13 @@ pub(crate) mod tests {
         );
         // The three packed parts still end with the notebook look-up line when cut, the
         // materials part with its own look-up line, and no location is sent.
-        for tag in ["coach_notes", "focus_principles", "training_weeks"] {
+        for (tag, line) in [
+            ("coach_notes", MORE_TO_LOOK_UP_LINE),
+            ("focus_principles", MORE_TO_LOOK_UP_LINE),
+            ("training_weeks", MORE_SESSIONS_LINE),
+        ] {
             assert!(
-                fence_body(&briefing, tag).ends_with(MORE_TO_LOOK_UP_LINE),
+                fence_body(&briefing, tag).ends_with(line),
                 "{tag} lost its look-up line"
             );
         }
@@ -6060,11 +6064,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tool_specs_exposes_all_fourteen_tools_with_expected_schemas_and_no_lesson_write() {
+    fn tool_specs_exposes_all_fifteen_tools_with_expected_schemas_and_no_lesson_write() {
         use crate::coach::personal_tools::{
             tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, MATERIALS, PROPOSE_PLAN,
-            PROPOSE_TASKS, READ_BACKGROUND, READ_NOTEBOOK, REVIEWS, SAVE_BACKGROUND,
-            SEARCH_NOTEBOOK, TRAINING_LOG, UPDATE_PROFILE, WRITE_NOTE,
+            PROPOSE_TASKS, READ_BACKGROUND, READ_NOTEBOOK, READ_TRAINING_PLAN, REVIEWS,
+            SAVE_BACKGROUND, SEARCH_NOTEBOOK, TRAINING_LOG, UPDATE_PROFILE, WRITE_NOTE,
         };
 
         let specs = tool_specs();
@@ -6084,6 +6088,7 @@ pub(crate) mod tests {
                 UPDATE_PROFILE,
                 SAVE_BACKGROUND,
                 READ_BACKGROUND,
+                READ_TRAINING_PLAN,
                 CREATE_MATERIAL,
                 PROPOSE_PLAN,
             ]

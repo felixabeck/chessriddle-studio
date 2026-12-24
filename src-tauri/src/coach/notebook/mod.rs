@@ -592,7 +592,16 @@ pub(crate) struct PersonalSearchHit {
     pub group: Option<String>,
     pub snippet: String,
     pub archived: bool,
-    pub updated_at: i64,
+    /// The Coach wrote it and the player has not saved it since.
+    pub coach_written: bool,
+    pub created_at: i64,
+}
+
+/// One page of the Coach's notebook search and how many items matched in all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PersonalSearchPage {
+    pub hits: Vec<PersonalSearchHit>,
+    pub total: u32,
 }
 
 #[derive(Clone, Debug)]

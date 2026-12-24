@@ -116,7 +116,10 @@ const PLAN_MODE_FIELDS: [(&str, &[&[&str]]); 2] = [
     ("create", &[PLAN_FIELDS, &["areas"]]),
     (
         "patch",
-        &[PLAN_FIELDS, &["areas_add", "areas_change", "areas_remove"]],
+        &[
+            PLAN_FIELDS,
+            &["note_add", "areas_add", "areas_change", "areas_remove"],
+        ],
     ),
 ];
 
@@ -168,8 +171,11 @@ fn plan_spec() -> ToolSpec {
                       plan (replacing the player's own plan needs player_agreed); mode 'patch' \
                       changes only the parts given: goal, note, first weekday, areas to add, \
                       change or remove (by their names in the stored plan), and the weekly or \
-                      monthly review questions. create takes areas; patch takes areas_add, \
-                      areas_change and areas_remove; a field of the other mode is refused. The \
+                      monthly review questions. To add to the plan's note, use note_add: note \
+                      replaces all of it. When the briefing cuts the plan, read it with \
+                      read_training_plan before you replace the goal or the note. create takes \
+                      areas; patch takes note_add, areas_add, areas_change and areas_remove; a \
+                      field of the other mode is refused. The \
                       result is the stored plan and the change id, or 'unchanged' when the plan \
                       already was as asked.",
         parameters: json!({
@@ -177,7 +183,11 @@ fn plan_spec() -> ToolSpec {
             "properties": {
                 "mode": { "type": "string", "enum": PLAN_MODE_FIELDS.map(|(mode, _)| mode) },
                 "goal": { "type": "string", "description": "Up to 2 KiB." },
-                "note": { "type": "string", "description": "Up to 4 KiB." },
+                "note": { "type": "string", "description": "The whole note, up to 4 KiB; replaces the current one." },
+                "note_add": {
+                    "type": "string",
+                    "description": "mode patch: a paragraph added after the stored note, which stays as it is; 4 KiB together."
+                },
                 "first_weekday": {
                     "type": "integer", "minimum": 1, "maximum": 7,
                     "description": "The weekday a training week starts on, 1 = Monday."
@@ -508,6 +518,8 @@ struct PlanArgs {
     goal: Option<String>,
     #[serde(default)]
     note: Option<String>,
+    #[serde(default)]
+    note_add: Option<String>,
     #[serde(default)]
     first_weekday: Option<u8>,
     #[serde(default)]
@@ -1171,7 +1183,7 @@ impl TrainingWriteTools {
         let Ok(args) = serde_json::from_str::<PlanArgs>(arguments) else {
             return Ok(error_result(
                 "Invalid arguments: expected { mode: 'create' | 'patch', goal?, note?, \
-                 first_weekday?, areas?, areas_add?, areas_change?, areas_remove?, \
+                 note_add?, first_weekday?, areas?, areas_add?, areas_change?, areas_remove?, \
                  weekly_questions?, monthly_questions?, player_agreed? }.",
             ));
         };
@@ -1198,6 +1210,7 @@ impl TrainingWriteTools {
             "patch" => CoachPlanWrite::Patch(CoachPlanPatch {
                 goal: args.goal,
                 note: args.note,
+                note_add: args.note_add,
                 first_weekday: args.first_weekday,
                 areas_add: args.areas_add.into_iter().map(area).collect(),
                 areas_change: args
@@ -2450,6 +2463,69 @@ mod tests {
         let target = json!({ "mode": "patch",
             "areas_change": [{ "name": "Tactics", "weekly_target_minutes": 60 }] });
         assert_eq!(call(&on, WRITE_PLAN, target).await["outcome"], "done");
+    }
+
+    /// f-20261224-68: the Coach adds to the plan's note without sending the stored text back.
+    #[tokio::test]
+    async fn note_add_puts_a_paragraph_after_the_stored_note() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let patch = |fields: Value| {
+            let mut patch = json!({ "mode": "patch" });
+            for (field, value) in fields.as_object().unwrap() {
+                patch[field] = value.clone();
+            }
+            patch
+        };
+        call(&on, WRITE_PLAN, json!({ "mode": "create", "goal": "g" })).await;
+        let first = call(
+            &on,
+            WRITE_PLAN,
+            patch(json!({ "note_add": "Mondays off." })),
+        )
+        .await;
+        assert_eq!(first["item"]["note"], "Mondays off.", "{first}");
+        let second = call(
+            &on,
+            WRITE_PLAN,
+            patch(json!({ "note_add": " Friday is free.\n" })),
+        )
+        .await;
+        assert_eq!(second["item"]["note"], "Mondays off.\n\nFriday is free.");
+        let blank = call(&on, WRITE_PLAN, patch(json!({ "note_add": "  " }))).await;
+        assert_eq!(blank["outcome"], "unchanged", "{blank}");
+
+        let both = call(
+            &on,
+            WRITE_PLAN,
+            patch(json!({ "note": "n", "note_add": "a" })),
+        )
+        .await;
+        assert_eq!(both["outcome"], "refused");
+        assert!(both["reason"]
+            .as_str()
+            .unwrap()
+            .contains("only one of them"));
+        let long = call(
+            &on,
+            WRITE_PLAN,
+            patch(json!({ "note_add": "x".repeat(4_090) })),
+        )
+        .await;
+        assert_eq!(long["outcome"], "refused");
+        assert!(long["reason"].as_str().unwrap().contains("at most 4 KiB"));
+        let created = call(
+            &on,
+            WRITE_PLAN,
+            json!({ "mode": "create", "goal": "g", "note_add": "a" }),
+        )
+        .await;
+        assert!(created["reason"]
+            .as_str()
+            .unwrap()
+            .contains("note_add (it belongs to patch)"));
+        let stored = fx.notebook.get_training_plan().await.unwrap().plan.unwrap();
+        assert_eq!(stored.note, "Mondays off.\n\nFriday is free.");
     }
 
     #[tokio::test]

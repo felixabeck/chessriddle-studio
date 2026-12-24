@@ -11,12 +11,12 @@ use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
     notebook::{
-        CoachAccessDone, CoachAccessRefusal, CoachDeleteKind, MistakeKindChange, NotebookError,
-        NotebookStore, MAX_ACCESS_ITEMS, MAX_CATEGORY_NAME_CHARS, MAX_FOCUS_PRINCIPLES,
-        MAX_MISTAKE_CATEGORIES,
+        CoachAccessDone, CoachAccessRefusal, CoachDeleteKind, MistakeKindChange, NotebookEntryKind,
+        NotebookError, NotebookStore, MAX_ACCESS_ITEMS, MAX_CATEGORY_NAME_CHARS,
+        MAX_FOCUS_PRINCIPLES, MAX_MISTAKE_CATEGORIES,
     },
     personal::PersonalActivity,
-    personal_tools::{error_result, map_store_error},
+    personal_tools::{error_result, map_store_error, notes_budget_refusal},
 };
 
 pub(crate) const SET_FOCUS: &str = "set_focus";
@@ -292,6 +292,27 @@ impl NotebookAccessTools {
         let Ok(args) = serde_json::from_str::<RestoreArgs>(arguments) else {
             return Ok(error_result("Invalid arguments: expected { id: string }."));
         };
+        // A restored Coach's note is in every briefing again, so it needs room like a new one.
+        let entry = match self.notebook.get_entry(args.id.clone()).await {
+            Ok(entry) => entry,
+            Err(error) => return map_store_error(error, &self.turn_id, RESTORE_NOTE),
+        };
+        if let Some(note) =
+            entry.filter(|entry| entry.archived && entry.kind == NotebookEntryKind::CoachNote)
+        {
+            if let Some(refusal) = notes_budget_refusal(
+                &self.notebook,
+                &self.turn_id,
+                None,
+                &note.title,
+                &note.body,
+                note.group.as_deref(),
+            )
+            .await?
+            {
+                return Ok(refusal);
+            }
+        }
         on_activity(PersonalActivity::noting(None));
         match self
             .notebook
@@ -457,7 +478,7 @@ impl Items {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coach::notebook::{CoachWriteEntryInput, NotebookEntryKind};
+    use crate::coach::notebook::{CoachWriteEntryInput, CreateNotebookEntryInput};
 
     async fn store() -> (Arc<NotebookStore>, tempfile::TempDir) {
         crate::coach::notebook::tests::test_store().await
@@ -653,5 +674,60 @@ mod tests {
         store.set_entry_archived(id.clone(), true).await.unwrap();
         let restored = run(&store, ALL, RESTORE_NOTE, json!({ "id": id })).await;
         assert_eq!(restored["outcome"], "restored");
+    }
+
+    /// f-20261224-68: a restored Coach's note counts toward the budget like a new one.
+    #[tokio::test]
+    async fn a_coach_note_comes_back_only_while_the_budget_has_room() {
+        let (store, _dir) = store().await;
+        let mut ids = Vec::new();
+        for title in ["Archived", "Active"] {
+            let note = store
+                .create_entry(CreateNotebookEntryInput {
+                    kind: NotebookEntryKind::CoachNote,
+                    title: title.into(),
+                    body: "x".repeat(9_000),
+                    ..CreateNotebookEntryInput::default()
+                })
+                .await
+                .unwrap();
+            ids.push(note.id);
+        }
+        store
+            .set_entry_archived(ids[0].clone(), true)
+            .await
+            .unwrap();
+        let restore = json!({ "id": ids[0] });
+        let refused = run(&store, ALL, RESTORE_NOTE, restore.clone()).await;
+        assert!(
+            refused["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("Refused: your notes"),
+            "{refused}"
+        );
+        // Another kind of entry needs no room among the notes.
+        let lesson = store
+            .create_entry(CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Lesson,
+                title: "Lesson".into(),
+                body: "x".repeat(9_000),
+                ..CreateNotebookEntryInput::default()
+            })
+            .await
+            .unwrap()
+            .id;
+        store
+            .set_entry_archived(lesson.clone(), true)
+            .await
+            .unwrap();
+        let other = run(&store, ALL, RESTORE_NOTE, json!({ "id": lesson })).await;
+        assert_eq!(other["outcome"], "restored", "{other}");
+        store
+            .set_entry_archived(ids[1].clone(), true)
+            .await
+            .unwrap();
+        let restored = run(&store, ALL, RESTORE_NOTE, restore).await;
+        assert_eq!(restored["outcome"], "restored", "{restored}");
     }
 }

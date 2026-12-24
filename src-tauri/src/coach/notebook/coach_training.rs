@@ -46,7 +46,7 @@ use super::{
     TrainingMaterial, TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer,
     TrainingReviewPeriodKind, TrainingReviewQuestion, TrainingReviewRatingLine,
     TrainingSessionNote, UndoStop, AREA_LINK_TABLES, MATERIAL_LINK_TABLES,
-    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES,
+    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES, MAX_PLAN_NOTE_BYTES,
 };
 use crate::coach::{
     practice_sessions::{
@@ -876,6 +876,8 @@ pub(crate) struct CoachPlanWritten {
 pub(crate) struct CoachPlanPatch {
     pub(crate) goal: Option<String>,
     pub(crate) note: Option<String>,
+    /// A paragraph after the stored note; not together with `note`.
+    pub(crate) note_add: Option<String>,
     pub(crate) first_weekday: Option<u8>,
     pub(crate) areas_add: Vec<SaveTrainingAreaInput>,
     /// By name in the stored plan (case-insensitive): a new name and/or a new weekly target.
@@ -2110,6 +2112,28 @@ fn with_kept_area_ids(
     input
 }
 
+const RULE_NOTE_TWICE: BrokenRule =
+    "note replaces the plan's note and note_add adds to it: give only one of them.";
+const RULE_NOTE_ADDED_TOO_LONG: BrokenRule =
+    "The plan's note is at most 4 KiB, and with note_add it would be longer. Read it with \
+     read_training_plan and agree with the player on a shorter note, then write that with note.";
+
+/// The stored note with `added` as its last paragraph.
+fn note_with(stored: String, added: &str) -> Result<String, CoachTrainingRefusal> {
+    let added = added.trim();
+    if added.is_empty() {
+        return Ok(stored);
+    }
+    let note = match stored.trim_end() {
+        "" => added.to_owned(),
+        stored => format!("{stored}\n\n{added}"),
+    };
+    if note.len() > MAX_PLAN_NOTE_BYTES {
+        return Err(CoachTrainingRefusal::Breaks(RULE_NOTE_ADDED_TOO_LONG));
+    }
+    Ok(note)
+}
+
 /// The whole plan a patch makes of `plan`. A name means the area that has it in the stored plan,
 /// whatever the patch renames; only a name the stored plan does not have means the area an earlier
 /// change of the patch gave it to.
@@ -2171,9 +2195,15 @@ fn patched_plan(
     let texts = |questions: &[super::TrainingReviewQuestion]| {
         questions.iter().map(|q| q.text.clone()).collect::<Vec<_>>()
     };
+    let note = match (patch.note, patch.note_add) {
+        (Some(_), Some(_)) => return Err(CoachTrainingRefusal::Breaks(RULE_NOTE_TWICE)),
+        (Some(note), None) => note,
+        (None, Some(added)) => note_with(plan.note, &added)?,
+        (None, None) => plan.note,
+    };
     Ok(SaveTrainingPlanInput {
         goal: patch.goal.unwrap_or(plan.goal),
-        note: patch.note.unwrap_or(plan.note),
+        note,
         first_weekday: patch.first_weekday.unwrap_or(plan.first_weekday),
         areas,
         weekly_questions: patch

@@ -780,9 +780,10 @@ async fn searches_find_words_typed_without_accents_and_apostrophes() {
         assert_eq!(by_kind.total, u32::from(in_note), "{search:?}");
 
         let hits = store
-            .search_notebook_for_coach(Some(search.into()), None, 20)
+            .search_notebook_for_coach(Some(search.into()), None, 20, 0)
             .await
-            .unwrap();
+            .unwrap()
+            .hits;
         let mut found: Vec<_> = hits.iter().map(|hit| hit.id.as_str()).collect();
         found.sort_unstable();
         let mut expected = expected_entries;
@@ -10411,21 +10412,123 @@ async fn search_notebook_finds_procedures_filtered_and_unfiltered() {
             Some("asks for a review".into()),
             Some(PersonalSearchKind::Procedure),
             20,
+            0,
         )
         .await
-        .unwrap();
+        .unwrap()
+        .hits;
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].id, procedure.id);
     assert_eq!(filtered[0].kind, PersonalSearchKind::Procedure);
 
     let unfiltered = store
-        .search_notebook_for_coach(None, None, 20)
+        .search_notebook_for_coach(None, None, 20, 0)
         .await
-        .unwrap();
+        .unwrap()
+        .hits;
     assert!(unfiltered.iter().any(|hit| hit.id == procedure.id));
     assert!(unfiltered
         .iter()
         .any(|hit| hit.kind == PersonalSearchKind::Note));
+}
+
+/// f-20261224-69: entries and game notes are paged as one list by creation, with one total, and a
+/// change between two pages moves nothing.
+#[tokio::test]
+async fn search_notebook_pages_through_entries_and_game_notes_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    // Created in turns, so both kinds stand on every page.
+    let mut created = Vec::new();
+    for (i, key) in ["a1", "b2", "c3"].into_iter().enumerate() {
+        let entry = store
+            .create_entry(note_input(&format!("Note {i}")))
+            .await
+            .unwrap();
+        created.push((entry.id, false));
+        // The Coach wrote the first game note, the player the others.
+        let note_key = if i == 0 {
+            created_change(
+                store
+                    .coach_write_game_note(coach_note_write("t1", key, "Coach text."))
+                    .await
+                    .unwrap(),
+            )
+            .0
+            .analysis_key
+        } else {
+            let input = sample_game_note_input(sample_analysis_key(key));
+            store
+                .save_game_note(input, EditBase::Nothing)
+                .await
+                .unwrap()
+                .analysis_key
+        };
+        created.push((note_key, i == 0));
+    }
+    created.reverse();
+
+    let mut seen = Vec::new();
+    for page in 0..3 {
+        let found = store
+            .search_notebook_for_coach(None, None, 2, page * 2)
+            .await
+            .unwrap();
+        assert_eq!(found.total, 6);
+        seen.extend(
+            found
+                .hits
+                .into_iter()
+                .map(|hit| (hit.id, hit.coach_written)),
+        );
+        if page == 0 {
+            // The oldest game note is saved again: it stays the last one but one.
+            let (key, _) = &created[4];
+            let conclusion = "Saved by the player.".to_owned();
+            let mut input = sample_game_note_input(key.clone());
+            input.conclusion = conclusion;
+            store
+                .save_game_note(input, EditBase::Replace)
+                .await
+                .unwrap();
+            created[4].1 = false;
+        }
+    }
+    assert_eq!(seen, created);
+
+    // Game notes alone, one per page: the query's own order decides what a page holds.
+    let mut game_notes = Vec::new();
+    for page in 0..3 {
+        let found = store
+            .search_notebook_for_coach(None, Some(PersonalSearchKind::GameNote), 1, page)
+            .await
+            .unwrap();
+        assert_eq!(found.total, 3);
+        game_notes.extend(found.hits.into_iter().map(|hit| hit.id));
+        if page == 0 {
+            let mut input = sample_game_note_input(created[4].0.clone());
+            input.conclusion = "Saved once more.".into();
+            store
+                .save_game_note(input, EditBase::Replace)
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(
+        game_notes,
+        [&created[0], &created[2], &created[4]].map(|(id, _)| id.clone())
+    );
+
+    let coach = store
+        .coach_write_game_note(coach_note_write("t2", "d4", "Coach text."))
+        .await
+        .unwrap();
+    let newest = store
+        .search_notebook_for_coach(None, None, 1, 0)
+        .await
+        .unwrap();
+    assert_eq!(newest.hits[0].id, created_change(coach).0.analysis_key);
+    assert!(newest.hits[0].coach_written);
 }
 
 #[tokio::test]
@@ -11556,9 +11659,10 @@ async fn migrates_a_v18_notebook_and_keeps_its_change_log() {
     store.undo_coach_change("c-1".into()).await.unwrap();
     assert!(
         !store
-            .search_notebook_for_coach(None, None, 5)
+            .search_notebook_for_coach(None, None, 5, 0)
             .await
-            .unwrap()[0]
+            .unwrap()
+            .hits[0]
             .archived
     );
     let backup = coach_dir

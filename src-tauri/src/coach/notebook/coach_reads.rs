@@ -161,22 +161,28 @@ impl NotebookStore {
 
     /// Searches notebook entries and/or game notes for the personal Coach's `search_notebook` tool
     /// (C4). Without a search text (`None`, empty or blank) it lists the newest items, in the same
-    /// order and with the same kind filter and limit (step 8, R3.4).
+    /// order and with the same kind filter and limit (step 8, R3.4). The order is by creation alone,
+    /// so changing or archiving an item between two pages neither hides one nor shows one twice, as
+    /// long as the search text still finds it.
     pub(crate) async fn search_notebook_for_coach(
         self: &Arc<Self>,
         search: Option<String>,
         kind: Option<PersonalSearchKind>,
         limit: u32,
-    ) -> Result<Vec<PersonalSearchHit>, NotebookError> {
+        offset: u32,
+    ) -> Result<PersonalSearchPage, NotebookError> {
         if limit == 0 || limit > MAX_PAGE_LIMIT {
             return Err(NotebookError::InvalidInput);
         }
         let search_lower = normalize_search(search.as_deref())?;
+        // Entries and game notes are merged below, so each is read up to the end of the page.
+        let read_to = i64::from(offset) + i64::from(limit);
         self.run_db(
             "search_notebook_for_coach",
             move |open, _max_entries, cancel| {
                 let conn = &open.connection;
                 let mut hits = Vec::new();
+                let mut total = 0;
 
                 let search_entries = !matches!(kind, Some(PersonalSearchKind::GameNote));
                 let search_game_notes = matches!(kind, None | Some(PersonalSearchKind::GameNote));
@@ -190,23 +196,31 @@ impl NotebookStore {
                         Some(PersonalSearchKind::Procedure) => Some("procedure"),
                         Some(PersonalSearchKind::GameNote) | None => None,
                     };
+                    total += conn.query_row(
+                        "SELECT COUNT(*) FROM Entries \
+                         WHERE (?1 IS NULL OR Kind = ?1) \
+                           AND (?2 IS NULL OR search_text_matches(SearchText, ?2))",
+                        params![kind_filter, &search_lower],
+                        |row| row.get::<_, u32>(0),
+                    )?;
                     let mut stmt = conn.prepare(
-                        "SELECT Id, Kind, Title, GroupName, Body, Archived, UpdatedAt \
+                        "SELECT Id, Kind, Title, GroupName, Body, Archived, CreatedAt, Writer \
                          FROM Entries \
                          WHERE (?1 IS NULL OR Kind = ?1) \
                            AND (?2 IS NULL OR search_text_matches(SearchText, ?2)) \
-                         ORDER BY Archived ASC, UpdatedAt DESC, Id ASC \
+                         ORDER BY CreatedAt DESC, Id ASC \
                          LIMIT ?3",
                     )?;
                     let rows =
-                        stmt.query_map(params![kind_filter, &search_lower, limit], |row| {
+                        stmt.query_map(params![kind_filter, &search_lower, read_to], |row| {
                             let id: String = row.get(0)?;
                             let kind_raw: String = row.get(1)?;
                             let title: String = row.get(2)?;
                             let group: Option<String> = row.get(3)?;
                             let body: String = row.get(4)?;
                             let archived: i32 = row.get(5)?;
-                            let updated_at: i64 = row.get(6)?;
+                            let created_at: i64 = row.get(6)?;
+                            let writer: String = row.get(7)?;
                             let parsed_kind = match kind_raw.as_str() {
                                 "principle" => PersonalSearchKind::Principle,
                                 "lesson" => PersonalSearchKind::Lesson,
@@ -231,7 +245,9 @@ impl NotebookStore {
                                 group,
                                 snippet: truncate_chars(&body, MAX_COACH_SEARCH_SNIPPET_CHARS),
                                 archived: archived != 0,
-                                updated_at,
+                                coach_written: NotebookEntryWriter::from_db(&writer)?
+                                    == NotebookEntryWriter::Coach,
+                                created_at,
                             })
                         })?;
                     for row in rows {
@@ -243,21 +259,28 @@ impl NotebookStore {
                 }
 
                 if search_game_notes {
+                    total += conn.query_row(
+                        "SELECT COUNT(*) FROM GameNotes \
+                         WHERE (?1 IS NULL OR search_text_matches(SearchText, ?1))",
+                        params![&search_lower],
+                        |row| row.get::<_, u32>(0),
+                    )?;
                     let mut stmt = conn.prepare(
-                        "SELECT AnalysisKey, White, Black, Date, Result, Conclusion, UpdatedAt \
+                        "SELECT AnalysisKey, White, Black, Date, Result, Conclusion, CreatedAt, Writer \
                          FROM GameNotes \
                          WHERE (?1 IS NULL OR search_text_matches(SearchText, ?1)) \
-                         ORDER BY UpdatedAt DESC, AnalysisKey ASC \
+                         ORDER BY CreatedAt DESC, AnalysisKey ASC \
                          LIMIT ?2",
                     )?;
-                    let rows = stmt.query_map(params![&search_lower, limit], |row| {
+                    let rows = stmt.query_map(params![&search_lower, read_to], |row| {
                         let id: String = row.get(0)?;
                         let white: String = row.get(1)?;
                         let black: String = row.get(2)?;
                         let date: String = row.get(3)?;
                         let result: String = row.get(4)?;
                         let conclusion: String = row.get(5)?;
-                        let updated_at: i64 = row.get(6)?;
+                        let created_at: i64 = row.get(6)?;
+                        let writer: String = row.get(7)?;
                         let title = if date.is_empty() {
                             format!("{white} - {black} ({result})")
                         } else {
@@ -270,7 +293,9 @@ impl NotebookStore {
                             group: None,
                             snippet: truncate_chars(&conclusion, MAX_COACH_SEARCH_SNIPPET_CHARS),
                             archived: false,
-                            updated_at,
+                            coach_written: NotebookEntryWriter::from_db(&writer)?
+                                == NotebookEntryWriter::Coach,
+                            created_at,
                         })
                     })?;
                     for row in rows {
@@ -283,15 +308,18 @@ impl NotebookStore {
 
                 if search_entries && search_game_notes {
                     hits.sort_by(|a, b| {
-                        a.archived
-                            .cmp(&b.archived)
-                            .then_with(|| b.updated_at.cmp(&a.updated_at))
+                        b.created_at
+                            .cmp(&a.created_at)
                             .then_with(|| a.id.cmp(&b.id))
                     });
-                    hits.truncate(limit as usize);
                 }
+                let hits = hits
+                    .into_iter()
+                    .skip(offset as usize)
+                    .take(limit as usize)
+                    .collect();
 
-                Ok(hits)
+                Ok(PersonalSearchPage { hits, total })
             },
         )
         .await

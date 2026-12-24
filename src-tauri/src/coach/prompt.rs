@@ -54,7 +54,7 @@ game, a result or a date.
 entries and game notes (the notebook map shows which kinds and groups exist), `training_log` for \
 sessions, minutes, tasks and dates, `reviews` for the player's weekly and monthly reviews, \
 `materials` for the player's full list of training materials, `read_background` for the player's \
-chess background.
+chess background, `read_training_plan` for the whole training plan when the briefing cuts it.
 - The player's own games: when the player speaks about particular games they played (their last \
 games, a game against someone, a game in an opening, a game from a certain time), find them with \
 `find_games` and read them with `read_game` before you say anything about them. Never describe a \

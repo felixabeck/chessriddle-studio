@@ -187,9 +187,10 @@ async fn an_archived_entry_is_brought_back_and_undo_archives_it_again() {
         .unwrap();
     let hits = |store: Arc<NotebookStore>| async move {
         store
-            .search_notebook_for_coach(None, None, 20)
+            .search_notebook_for_coach(None, None, 20, 0)
             .await
-            .unwrap()[0]
+            .unwrap()
+            .hits[0]
             .archived
     };
     assert!(!hits(Arc::clone(&store)).await);
@@ -862,9 +863,10 @@ async fn an_archive_recorded_before_schema_19_is_still_undone() {
         .done();
     assert_eq!(undo_after(&store, &dir, "NULL").await.unwrap().undone(), 1);
     let hit = &store
-        .search_notebook_for_coach(None, None, 20)
+        .search_notebook_for_coach(None, None, 20, 0)
         .await
-        .unwrap()[0];
+        .unwrap()
+        .hits[0];
     assert!(!hit.archived);
     assert!(focused(&store).await.is_empty());
 }

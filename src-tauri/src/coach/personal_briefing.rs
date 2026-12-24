@@ -22,7 +22,7 @@ use super::{
         PlayerProfile, TrainingMaterial, TrainingMaterialListResult, TrainingMaterialStatus,
         TrainingMinutesSummary, TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState,
         TrainingReview, TrainingReviewPeriodKind, TrainingSessionNote,
-        TrainingSessionNoteListQuery, MAX_PAGE_LIMIT,
+        TrainingSessionNoteListQuery, TrainingSessionNoteListResult, MAX_PAGE_LIMIT,
     },
     personal::PersonalGamesDigest,
     prompt,
@@ -43,7 +43,8 @@ const MAP_LINE_TAIL_BYTES: usize = 48;
 /// Days of logged training the activity part sums up beside this week and last week (step 18, A).
 pub(crate) const ACTUAL_TRAINING_DAYS: u64 = 28;
 /// Byte budget for part 2 (non-archived Coach's notes): 16 KiB since step 21 (8 KiB before), the
-/// room the chess background left when it became a look-up.
+/// room the chess background left when it became a look-up. The write budget is the same number,
+/// counted with [`coach_note_bytes`].
 pub(crate) const MAX_COACH_NOTES_BYTES: usize = 16 * 1024;
 /// Byte budget for part 3 (training plan): 4 KiB.
 pub(crate) const MAX_PLAN_BYTES: usize = 4 * 1024;
@@ -53,6 +54,17 @@ pub(crate) const MAX_FOCUS_PRINCIPLES_BYTES: usize = 3 * 1024;
 pub(crate) const MAX_FOCUS_PRINCIPLE_BODY_CHARS: usize = 500;
 /// Byte budget for part 5 (this week and last week training): 2 KiB.
 pub(crate) const MAX_TRAINING_WEEKS_BYTES: usize = 2 * 1024;
+/// Most bytes one week's line of part 5 takes, so both weeks' totals always have room before the
+/// sessions, also with twelve areas of long names.
+const MAX_WEEK_LINE_BYTES: usize = 768;
+/// Heads the sessions of both weeks in part 5.
+const RECENT_SESSIONS_HEADING: &str = "Sessions of both weeks, newest first:";
+/// Part 5's look-up line, naming the `training_log` tool.
+pub(crate) const MORE_SESSIONS_LINE: &str =
+    "(More sessions exist; read any period with the training_log tool.)";
+/// The plan's look-up line, naming the tool that reads it whole.
+pub(crate) const MORE_PLAN_LINE: &str =
+    "(The plan is cut here; read all of it with read_training_plan.)";
 /// Maximum characters of a session note's text included in the briefing.
 pub(crate) const MAX_BRIEFING_SESSION_NOTE_CHARS: usize = 200;
 /// Maximum session notes fetched per week for the briefing.
@@ -115,6 +127,9 @@ pub(crate) const MORE_PROCEDURES_LINE: &str =
 pub(crate) const MORE_MATERIALS_LINE: &str =
     "(More materials exist; look them up with the materials tool.)";
 const MATERIALS_TAG: &str = "training_materials";
+const COACH_NOTES_TAG: &str = "coach_notes";
+const TRAINING_WEEKS_TAG: &str = "training_weeks";
+pub(crate) const PLAN_TAG: &str = "training_plan";
 pub(crate) const STORE_UNREADABLE_LINE: &str = "This part of the notebook could not be read.";
 /// Ends the materials part and the `materials` tool's result when the files attached to materials
 /// cannot be read, so a missing `file` mark is not taken as "no file attached" (F8).
@@ -245,6 +260,13 @@ pub(crate) fn pack_counted_items(
     if items.is_empty() {
         let text = if more_beyond_items { notice_line } else { "" };
         return (text.to_owned(), 0);
+    }
+    // Items that fit together need no room for the look-up line.
+    if !more_beyond_items {
+        let all = items.join("\n");
+        if defused_len(tag, &all) <= max_bytes {
+            return (all, items.len());
+        }
     }
     let notice = format!("\n{notice_line}");
     let notice_len = defused_len(tag, &notice);
@@ -493,53 +515,65 @@ fn format_procedure_index_item(entry: &NotebookEntry) -> String {
     format!("- [{}] {} — {when}", entry.id, entry.title)
 }
 
-fn format_coach_note_item(
-    entry: &NotebookEntry,
-    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
+/// One Coach's note as the briefing carries it, with the date it was last updated (step 18, B), so
+/// the Coach can judge what is stale.
+fn format_coach_note_line(
+    id: &str,
+    title: &str,
+    group: Option<&str>,
+    body: &str,
+    updated: Option<NaiveDate>,
 ) -> String {
-    let group_part = match &entry.group {
-        Some(group) if !group.is_empty() => format!(" [group: {group}]"),
-        _ => String::new(),
-    };
-    // Step 18, B: the date the note was last updated, so the Coach can judge what is stale.
-    let suffix = match local_day(entry.updated_at) {
-        Some(updated) => format!("{group_part} (updated {updated})"),
-        None => group_part,
-    };
-    if entry.body.trim().is_empty() {
-        format!("- [{}] {}{}", entry.id, entry.title, suffix)
+    let group = group
+        .map(str::trim)
+        .filter(|group| !group.is_empty())
+        .map(|group| format!(" [group: {group}]"))
+        .unwrap_or_default();
+    let updated = updated
+        .map(|date| format!(" (updated {date})"))
+        .unwrap_or_default();
+    let head = format!("- [{id}] {}{group}{updated}", title.trim());
+    match body.trim() {
+        "" => head,
+        body => format!("{head}: {body}"),
+    }
+}
+
+/// The bytes a Coach's note takes in the briefing's notes part, its line break included. The write
+/// budget counts with this, so every note it accepts is in every briefing. All dates are equally
+/// long, so any date stands for the day of the write.
+pub(crate) fn coach_note_bytes(id: &str, title: &str, group: Option<&str>, body: &str) -> usize {
+    let line = format_coach_note_line(id, title, group, body, Some(NaiveDate::default()));
+    defused_len(COACH_NOTES_TAG, &line) + 1
+}
+
+/// Marks what the Coach wrote in the lists it reads: that it may change on its own.
+pub(crate) fn yours(coach_written: bool) -> &'static str {
+    if coach_written {
+        " (yours)"
     } else {
-        format!(
-            "- [{}] {}{}: {}",
-            entry.id,
-            entry.title,
-            suffix,
-            entry.body.trim()
-        )
+        ""
     }
 }
 
 fn format_focus_principle_item(entry: &NotebookEntry) -> String {
     let body = truncate_chars(entry.body.trim(), MAX_FOCUS_PRINCIPLE_BODY_CHARS);
+    let mark = yours(entry.writer == NotebookEntryWriter::Coach);
     if body.is_empty() {
-        format!("- [{}] {}", entry.id, entry.title)
+        format!("- [{}] {}{mark}", entry.id, entry.title)
     } else {
-        format!("- [{}] {}: {}", entry.id, entry.title, body)
+        format!("- [{}] {}{mark}: {}", entry.id, entry.title, body)
     }
 }
 
-fn format_training_plan(plan: &TrainingPlan) -> String {
-    let mut lines = Vec::new();
-    if !plan.goal.trim().is_empty() {
-        lines.push(format!("Goal: {}", plan.goal.trim()));
-    }
-    if !plan.note.trim().is_empty() {
-        lines.push(format!("Note: {}", plan.note.trim()));
-    }
-    lines.push(format!(
+/// The whole plan as text, shared by the briefing and the `read_training_plan` tool. The goal and
+/// the note, the two long texts, come last, so a cut takes the end of the note before it takes any
+/// area or review question.
+pub(crate) fn format_training_plan(plan: &TrainingPlan) -> String {
+    let mut lines = vec![format!(
         "First weekday of week: {}",
         first_weekday_name(plan.first_weekday)
-    ));
+    )];
     if !plan.areas.is_empty() {
         lines.push("Areas:".to_owned());
         for area in &plan.areas {
@@ -561,18 +595,24 @@ fn format_training_plan(plan: &TrainingPlan) -> String {
             lines.push(format!("- {}", q.text));
         }
     }
+    if !plan.goal.trim().is_empty() {
+        lines.push(format!("Goal: {}", plan.goal.trim()));
+    }
+    if !plan.note.trim().is_empty() {
+        lines.push(format!("Note: {}", plan.note.trim()));
+    }
     lines.join("\n")
 }
 
-fn format_week_section(
+/// One week's totals: minutes, sessions and ticked tasks, then the minutes per area beside the
+/// plan's targets, within [`MAX_WEEK_LINE_BYTES`].
+fn format_week_line(
     heading: &str,
     start: NaiveDate,
     end: NaiveDate,
     summary: &TrainingMinutesSummary,
-    sessions: &[TrainingSessionNote],
     plan: Option<&TrainingPlan>,
-) -> Vec<String> {
-    let mut items = Vec::new();
+) -> String {
     let targets: HashMap<&str, (&str, Option<u32>)> = plan
         .map(|p| {
             p.areas
@@ -623,23 +663,41 @@ fn format_week_section(
         header.push_str(&area_parts.join("; "));
         header.push('.');
     }
-    items.push(header);
+    truncate_for_fence(Some(TRAINING_WEEKS_TAG), &header, MAX_WEEK_LINE_BYTES, "…")
+}
 
-    for session in sessions {
-        let area_label = match session.area_id.as_deref() {
-            Some(id) => targets
-                .get(id)
-                .map(|(name, _)| (*name).to_owned())
-                .unwrap_or_else(|| format!("area {id}")),
-            None => "no area".to_owned(),
-        };
-        items.push(format_session_note_line(
-            session,
-            &area_label,
-            MAX_BRIEFING_SESSION_NOTE_CHARS,
-        ));
+/// Part 5's body: the four weeks' line and both weeks' totals, then the sessions of both weeks,
+/// newest first, so a full part drops the oldest sessions and never a total.
+fn format_training_weeks(
+    totals: [String; 3],
+    this_week: &TrainingSessionNoteListResult,
+    last_week: &TrainingSessionNoteListResult,
+) -> String {
+    let mut items = Vec::from(totals);
+    let shown = this_week.notes.len() + last_week.notes.len();
+    if shown > 0 {
+        items.push(RECENT_SESSIONS_HEADING.to_owned());
     }
-    items
+    items.extend(
+        this_week
+            .notes
+            .iter()
+            .chain(&last_week.notes)
+            .map(|session| {
+                format_session_note_line(
+                    session,
+                    session.area_name.as_deref().unwrap_or("no area"),
+                    MAX_BRIEFING_SESSION_NOTE_CHARS,
+                )
+            }),
+    );
+    pack_whole_items(
+        TRAINING_WEEKS_TAG,
+        &items,
+        MAX_TRAINING_WEEKS_BYTES,
+        MORE_SESSIONS_LINE,
+        (this_week.total + last_week.total) as usize > shown,
+    )
 }
 
 /// Formats one training session note line, shared by the briefing and `training_log` tool.
@@ -1307,23 +1365,34 @@ pub(crate) async fn build_briefing_parts(
         "…",
     ));
 
-    // Part 2: Coach's notes (<= 8 KiB).
+    // Part 2: Coach's notes (<= 16 KiB).
     let coach_notes_section = match coach_notes {
         None => format!("Coach's notes:\n{STORE_UNREADABLE_LINE}"),
         Some(entries) if entries.is_empty() => "Coach's notes:\nNone yet.".to_owned(),
         Some(entries) => {
             let formatted: Vec<String> = entries
                 .iter()
-                .map(|entry| format_coach_note_item(entry, local_day.as_ref()))
+                .map(|entry| {
+                    format_coach_note_line(
+                        &entry.id,
+                        &entry.title,
+                        entry.group.as_deref(),
+                        &entry.body,
+                        local_day(entry.updated_at),
+                    )
+                })
                 .collect();
             let packed = pack_whole_items(
-                "coach_notes",
+                COACH_NOTES_TAG,
                 &formatted,
                 MAX_COACH_NOTES_BYTES,
                 MORE_TO_LOOK_UP_LINE,
                 false,
             );
-            format!("Coach's notes:\n{}", prompt::fenced("coach_notes", &packed))
+            format!(
+                "Coach's notes:\n{}",
+                prompt::fenced(COACH_NOTES_TAG, &packed)
+            )
         }
     };
     sections.push(coach_notes_section);
@@ -1354,12 +1423,12 @@ pub(crate) async fn build_briefing_parts(
             Some(plan) => {
                 let raw = format_training_plan(plan);
                 let cut = truncate_for_fence(
-                    Some("training_plan"),
+                    Some(PLAN_TAG),
                     &raw,
                     MAX_PLAN_BYTES,
-                    &format!("\n{MORE_TO_LOOK_UP_LINE}"),
+                    &format!("\n{MORE_PLAN_LINE}"),
                 );
-                format!("Training plan:\n{}", prompt::fenced("training_plan", &cut))
+                format!("Training plan:\n{}", prompt::fenced(PLAN_TAG, &cut))
             }
         },
     };
@@ -1388,39 +1457,21 @@ pub(crate) async fn build_briefing_parts(
 
     // Part 5: Training of this week and last week (<= 2 KiB), with the last four weeks' total.
     let plan_ref = plan_state.as_ref().and_then(|s| s.plan.as_ref());
-    let actual_line = Some(match actual_summary.as_ref() {
+    let actual_line = match actual_summary.as_ref() {
         Some(summary) => format_actual_training_line(summary, plan_ref),
         None => format!("Last {ACTUAL_TRAINING_DAYS} days: {STORE_UNREADABLE_LINE}"),
-    });
+    };
     let training_weeks_section = match (this_summary, this_sessions, prev_summary, prev_sessions) {
         (Some(ts), Some(tn), Some(ps), Some(pn)) => {
-            let mut items: Vec<String> = actual_line.into_iter().collect();
-            items.extend(format_week_section(
-                "This week",
-                this_start,
-                this_end,
-                &ts,
-                &tn.notes,
-                plan_ref,
-            ));
-            items.extend(format_week_section(
-                "Last week",
-                prev_start,
-                prev_end,
-                &ps,
-                &pn.notes,
-                plan_ref,
-            ));
-            let packed = pack_whole_items(
-                "training_weeks",
-                &items,
-                MAX_TRAINING_WEEKS_BYTES,
-                MORE_TO_LOOK_UP_LINE,
-                false,
-            );
+            let totals = [
+                actual_line,
+                format_week_line("This week", this_start, this_end, &ts, plan_ref),
+                format_week_line("Last week", prev_start, prev_end, &ps, plan_ref),
+            ];
+            let packed = format_training_weeks(totals, &tn, &pn);
             format!(
                 "Recent training:\n{}",
-                prompt::fenced("training_weeks", &packed)
+                prompt::fenced(TRAINING_WEEKS_TAG, &packed)
             )
         }
         _ => format!("Recent training:\n{STORE_UNREADABLE_LINE}"),
@@ -1542,19 +1593,137 @@ mod actual_training_tests {
         );
         assert_eq!(format_minutes(45), "45 min");
         let day = |raw: &str| NaiveDate::parse_from_str(raw, "%Y-%m-%d").unwrap();
-        let week = format_week_section(
-            "This week",
-            day("2026-12-14"),
-            day("2026-12-20"),
-            &summary,
-            &[],
-            None,
-        );
         assert_eq!(
-            week[0],
+            format_week_line(
+                "This week",
+                day("2026-12-14"),
+                day("2026-12-20"),
+                &summary,
+                None,
+            ),
             "This week (2026-12-14 to 2026-12-20): 605 min logged across 9 session(s) and 2 ticked task(s)."
         );
         assert_eq!(format_minutes(120), "2 h");
+    }
+
+    fn session(date: &str, text: &str) -> TrainingSessionNote {
+        TrainingSessionNote {
+            id: date.into(),
+            date: date.into(),
+            minutes: 30,
+            area_id: Some("a-1".into()),
+            area_name: Some("Tactics".into()),
+            text: text.into(),
+            material_id: None,
+            material_title: None,
+            source: None,
+            exercises: None,
+            task_id: None,
+            task_title: None,
+            coach_written: false,
+            created_at: 0.0,
+            updated_at: 0.0,
+        }
+    }
+
+    fn sessions(notes: Vec<TrainingSessionNote>) -> TrainingSessionNoteListResult {
+        TrainingSessionNoteListResult {
+            total: notes.len() as u32,
+            notes,
+        }
+    }
+
+    /// f-20261224-68: a busy week never pushes out last week's totals; it drops the oldest sessions
+    /// and names the tool that reads them.
+    #[test]
+    fn a_busy_week_keeps_every_total_and_drops_the_oldest_sessions() {
+        let totals = || {
+            [
+                "Last 28 days".into(),
+                "This week (".into(),
+                "Last week (".into(),
+            ]
+        };
+        let quiet = format_training_weeks(totals(), &sessions(vec![]), &sessions(vec![]));
+        assert_eq!(quiet, "Last 28 days\nThis week (\nLast week (");
+
+        let few = format_training_weeks(
+            totals(),
+            &sessions(vec![session("2026-12-22", "")]),
+            &sessions(vec![session("2026-12-16", "Rooks")]),
+        );
+        assert_eq!(
+            few,
+            format!(
+                "{quiet}\n{RECENT_SESSIONS_HEADING}\n- 2026-12-22 (30 min, Tactics)\n\
+                 - 2026-12-16 (30 min, Tactics): Rooks"
+            )
+        );
+
+        let busy = format_training_weeks(
+            totals(),
+            &sessions(
+                (0..20)
+                    .map(|i| session("2026-12-22", &format!("{i:02} {}", "s".repeat(150))))
+                    .collect(),
+            ),
+            &sessions(vec![session("2026-12-16", "oldest")]),
+        );
+        assert!(busy.starts_with(&quiet), "{busy}");
+        assert!(busy.contains(": 00 s"), "{busy}");
+        assert!(!busy.contains("oldest"), "{busy}");
+        assert!(busy.ends_with(MORE_SESSIONS_LINE), "{busy}");
+        assert!(busy.len() <= MAX_TRAINING_WEEKS_BYTES);
+
+        // Sessions beyond the page that was read are named too.
+        let mut page = sessions(vec![session("2026-12-22", "")]);
+        page.total = 51;
+        let paged = format_training_weeks(totals(), &page, &sessions(vec![]));
+        assert!(paged.ends_with(MORE_SESSIONS_LINE), "{paged}");
+    }
+
+    /// Items that fit are all shown, also when the look-up line would not fit beside them.
+    #[test]
+    fn items_that_fill_the_part_exactly_are_all_shown() {
+        let items = ["first".to_owned(), "x".to_owned()];
+        let bound = "first\nx".len();
+        assert_eq!(
+            pack_counted_items("t", &items, bound, MORE_TO_LOOK_UP_LINE, false),
+            ("first\nx".to_owned(), 2)
+        );
+        let (_, shown) = pack_counted_items("t", &items, bound - 1, MORE_TO_LOOK_UP_LINE, false);
+        assert!(shown < 2);
+    }
+
+    /// Twelve areas of the longest names leave room for both weeks' totals.
+    #[test]
+    fn a_week_line_is_bounded_with_its_totals_first() {
+        let summary = TrainingMinutesSummary {
+            by_area: Vec::new(),
+            without_area_minutes: 0,
+            total_minutes: 90,
+            session_count: 3,
+            done_task_count: 0,
+        };
+        let plan = TrainingPlan {
+            goal: String::new(),
+            note: String::new(),
+            first_weekday: 1,
+            areas: (0..12)
+                .map(|i| area(&format!("{}{i:02}", "ü".repeat(62)), Some(60)))
+                .collect(),
+            weekly_questions: Vec::new(),
+            monthly_questions: Vec::new(),
+            created_at: 0.0,
+            updated_at: 0.0,
+        };
+        let day = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let line = format_week_line("This week", day, day, &summary, Some(&plan));
+        assert!(line.contains("90 min logged across 3 session(s)"), "{line}");
+        assert!(
+            line.len() <= MAX_WEEK_LINE_BYTES && line.ends_with('…'),
+            "{line}"
+        );
     }
 
     fn group(kind: NotebookEntryKind, name: Option<&str>, count: u32) -> NotebookMapGroup {

@@ -42,8 +42,9 @@ use super::{
         replay_lesson_line, truncate_chars, validate_lesson_position_fen, CoachChangeEntryInput,
         CoachCreateMaterialInput, CoachEntryOutcome, CoachEntryRefusal, CoachLessonFields,
         CoachLessonOrigin, CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind,
-        NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind, TrainingMaterial,
-        TrainingMaterialStatus, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
+        NotebookEntryWriter, NotebookError, NotebookStore, PersonalReadItem, PersonalSearchHit,
+        PersonalSearchKind, PersonalSearchPage, TrainingMaterial, TrainingMaterialStatus,
+        TrainingMinutesSummaryQuery, TrainingPlanState, TrainingReviewPeriodKind,
         TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_CHANGES_PER_TURN,
         MAX_COACH_LESSONS_PER_TURN, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS,
         MAX_LINE_MOVES, MAX_LINE_MOVE_CHARS, MAX_PAGE_LIMIT, MAX_PLAN_GOAL_BYTES,
@@ -57,9 +58,9 @@ use super::{
         ProposedTrainingArea,
     },
     personal_briefing::{
-        defused_len, format_material_lines, format_session_note_line, format_training_review,
-        pack_counted_items, truncate_for_fence, ReviewFormat, ATTACHED_FILES_UNREADABLE_LINE,
-        STORE_UNREADABLE_LINE,
+        coach_note_bytes, defused_len, format_material_lines, format_session_note_line,
+        format_training_plan, format_training_review, pack_counted_items, truncate_for_fence,
+        yours, ReviewFormat, ATTACHED_FILES_UNREADABLE_LINE, PLAN_TAG, STORE_UNREADABLE_LINE,
     },
     personal_databases::{
         lookup_game_link, lookup_game_origin_triple, LookupDatabases, LookupList, LOOKUP_DEADLINE,
@@ -83,6 +84,7 @@ pub(crate) const UPDATE_PROFILE: &str = "update_profile";
 pub(crate) const SAVE_BACKGROUND: &str = "save_background";
 pub(crate) const PROPOSE_TASKS: &str = "propose_tasks";
 pub(crate) const READ_BACKGROUND: &str = "read_background";
+pub(crate) const READ_TRAINING_PLAN: &str = "read_training_plan";
 pub(crate) const CREATE_MATERIAL: &str = "create_material";
 const MATERIALS_RESULT_TAG: &str = "materials_result";
 /// Most bytes of background text one `read_background` call returns (step 21, B).
@@ -96,8 +98,9 @@ pub(crate) const MAX_PROPOSED_TASK_MINUTES: u32 = 240;
 /// Most characters of a task proposal's reason.
 pub(crate) const MAX_PROPOSAL_REASON_CHARS: usize = 300;
 
-/// The bytes all active Coach notes (title and body) may hold together (step 18, B): the
-/// briefing's bound for the notes part, so every note the Coach keeps is in every briefing.
+/// The bytes all active Coach notes may take together as the briefing writes them
+/// ([`coach_note_bytes`]; step 18, B): the briefing's bound for the notes part, so every note the
+/// Coach keeps is in every briefing.
 pub(crate) const MAX_COACH_NOTES_BUDGET_BYTES: usize =
     super::personal_briefing::MAX_COACH_NOTES_BYTES;
 /// How many notes a budget refusal names in each of its two lists.
@@ -127,13 +130,49 @@ pub(crate) const MAX_TOOL_MATERIAL_NOTE_CHARS: usize = 600;
 const RESULT_CUT_LINE: &str = "\n(Result was cut to fit the size limit.)";
 const ITEM_CUT_LINE: &str = "\n(Item was cut to fit the size limit.)";
 
+/// How a lesson's position is named, for `write_note` and `change_note`.
+const LESSON_POSITION_FORM: &str = "A lesson position is exactly one of fen or from_game: \
+     { \"fen\": \"...\" } or { \"from_game\": { \"game\": \"<game id>\", \"move\": \"23... Rd8\" } }.";
+
+/// The `position` field of `write_note` and `change_note` ([`LessonPositionArg`]).
+fn lesson_position_schema(description: &str) -> serde_json::Value {
+    json!({
+        "type": "object",
+        "description": description,
+        "properties": {
+            "fen": { "type": "string", "description": "The position as a FEN." },
+            "from_game": {
+                "type": "object",
+                "description": "The position of a game before the named move; the lesson then links to that game.",
+                "properties": {
+                    "game": {
+                        "type": "string",
+                        "description": "The game's identifier from the games digest or a tool result, '<alias>:<id>' for a database game, or 'board' for the game on the board."
+                    },
+                    "move": {
+                        "type": "string",
+                        "description": "The move with its number, such as '23... Rd8' for Black or '24. Qe2' for White."
+                    }
+                },
+                "required": ["game", "move"],
+                "additionalProperties": false
+            }
+        },
+        "additionalProperties": false
+    })
+}
+
 pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: SEARCH_NOTEBOOK,
             description: "Search the player's notebook entries and game notes by text, or list \
                           the newest of them when no query is given, optionally filtered by kind. \
-                          Returns up to 20 items with id, kind, title, group and a short snippet.",
+                          Returns up to 20 items with id, kind, title, group and a short snippet, \
+                          newest created first; '(yours)' marks what you wrote. The last line \
+                          says how many there are in all; go on from the offset it names. \
+                          Archiving an item moves nothing; deleting one, or changing it so \
+                          that the query no longer finds it, shifts the items after it.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -147,6 +186,11 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "type": "string",
                         "enum": ["principle", "lesson", "note", "coachNote", "procedure", "gameNote"],
                         "description": "Optional kind filter."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "How many items to skip (default 0)."
                     }
                 },
                 "additionalProperties": false
@@ -280,7 +324,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                           title, kind, training area, source and series, status (active, library, \
                           completed or no status), the time logged with each (minutes, sessions, \
                           newest session date), `file: <n> parts` when a file is attached, and the \
-                          note. Active materials come first, completed ones last. The last line \
+                          note. Active materials come first, completed ones last; changing \
+                          anything but the status does not move a material. The last line \
                           says which were shown and from which offset to go on.",
             parameters: json!({
                 "type": "object",
@@ -339,10 +384,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "type": "string",
                         "description": "Required for kind procedure: one line naming when to use it (1 to 200 characters)."
                     },
-                    "position": {
-                        "type": "object",
-                        "description": "Lesson position: exactly one of fen or from_game. A lesson without a position is allowed."
-                    },
+                    "position": lesson_position_schema(
+                        "Lesson position: exactly one of fen or from_game. A lesson without a \
+                         position is allowed."
+                    ),
                     "line": {
                         "type": "string",
                         "description": format!(
@@ -395,10 +440,9 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "type": "string",
                         "description": "Required when the entry is a procedure (1 to 200 characters); refused on every other kind."
                     },
-                    "position": {
-                        "type": "object",
-                        "description": "Replace a lesson's position: exactly one of fen or from_game."
-                    },
+                    "position": lesson_position_schema(
+                        "Replace a lesson's position: exactly one of fen or from_game."
+                    ),
                     "line": {
                         "type": "string",
                         "description": "Replace a lesson's line in SAN from the position."
@@ -410,7 +454,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "orientation": {
                         "type": "string",
                         "enum": ["white", "black"],
-                        "description": "Replace a lesson's board orientation."
+                        "description": "Replace a lesson's board orientation. Left out, it stays, except that a from_game position of a reviewed game shows the player's side."
                     },
                     "origin": {
                         "type": "string",
@@ -542,6 +586,18 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "description": "Character offset to read from (default 0)."
                     }
                 },
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: READ_TRAINING_PLAN,
+            description: "Read the player's whole training plan: first weekday, areas with \
+                          weekly targets, review questions, goal and note. The briefing carries \
+                          the plan too and says when it is cut there; read the whole plan before \
+                          you rewrite a text that is cut.",
+            parameters: json!({
+                "type": "object",
+                "properties": {},
                 "additionalProperties": false
             }),
         },
@@ -679,11 +735,17 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ReadTrainingPlanArgs {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SearchNotebookArgs {
     #[serde(default)]
     query: Option<String>,
     #[serde(default)]
     kind: Option<String>,
+    #[serde(default)]
+    offset: u32,
 }
 
 #[derive(Deserialize)]
@@ -801,7 +863,8 @@ struct FromGameArg {
 
 struct ResolvedLessonPosition {
     fen: String,
-    default_orientation: crate::db::BoardOrientation,
+    /// The player's side in a reviewed game.
+    players_side: Option<crate::db::BoardOrientation>,
     origin: Option<CoachLessonOrigin>,
 }
 
@@ -893,8 +956,8 @@ fn position_from_game_line(
     }
     let stored = validate_lesson_position_fen(&before.turn.fen())?;
     Ok(ResolvedLessonPosition {
-        default_orientation: side_to_move_of(&stored),
         fen: stored,
+        players_side: None,
         origin,
     })
 }
@@ -1518,7 +1581,7 @@ fn format_calendar_lines(
             lines.push(format!(
                 "- {}{} [id {}]",
                 format_task_line(task, MAX_SESSION_NOTE_CHARS),
-                if task.coach_written { " (yours)" } else { "" },
+                yours(task.coach_written),
                 task.id
             ));
         }
@@ -1538,7 +1601,7 @@ fn format_calendar_lines(
             for line in format_occurrence_lines(&calendar.events, [occurrence]) {
                 lines.push(format!(
                     "- {line}{} [id {}{}]",
-                    if event.coach_written { " (yours)" } else { "" },
+                    yours(event.coach_written),
                     event.id,
                     if event.repeat_weekly {
                         "; the id is the whole series"
@@ -1580,6 +1643,110 @@ pub(crate) fn bound_tool_result_with_tail(tag: &str, body: &str, tail: Option<&s
         bounded.push_str(tail);
     }
     prompt::fenced(tag, &bounded)
+}
+
+/// A page of `lines` (the items from `offset` of `total`) fenced under `tag` within
+/// [`MAX_TOOL_RESULT_BYTES`]: whole lines only, so every item of the page is either shown or named
+/// as the next offset. The range and `end` (text after it, or empty) are always kept.
+fn paged_tool_result(
+    tag: &str,
+    lines: &[String],
+    offset: usize,
+    total: usize,
+    end: &str,
+) -> String {
+    let range = |shown: usize| {
+        let last = offset + shown;
+        let more = if last < total {
+            format!(" Go on from offset {last}.")
+        } else {
+            String::new()
+        };
+        format!("Showing {}–{last} of {total}.{more}{end}", offset + 1)
+    };
+    // Room for the longest range line this page can end with.
+    let tail_len = (0..=lines.len())
+        .map(|shown| defused_len(tag, &range(shown)))
+        .max()
+        .unwrap_or_default();
+    let overhead = prompt::fenced(tag, "\n").len() + tail_len;
+    let (shown_lines, shown) = pack_counted_items(
+        tag,
+        lines,
+        MAX_TOOL_RESULT_BYTES.saturating_sub(overhead),
+        "",
+        false,
+    );
+    prompt::fenced(
+        tag,
+        &format!("{}\n{}", shown_lines.trim_end(), range(shown)),
+    )
+}
+
+/// The refusal a Coach's note gets when it would push the active Coach notes past
+/// [`MAX_COACH_NOTES_BUDGET_BYTES`] (step 18, B), counted as the briefing writes them;
+/// `replacing` names the note a change replaces, whose group stays when `group` is `None`; a new
+/// or a restored note replaces none. A
+/// change that does not grow the total is never refused, and a change of an entry that is not a
+/// Coach note is outside the budget.
+pub(crate) async fn notes_budget_refusal(
+    notebook: &Arc<NotebookStore>,
+    turn_id: &str,
+    replacing: Option<&str>,
+    title: &str,
+    body: &str,
+    group: Option<&str>,
+) -> Result<Option<String>, CoachError> {
+    let notes = match notebook.list_coach_notes_by_recency(MAX_PAGE_LIMIT).await {
+        Ok(notes) => notes,
+        Err(err) => return map_store_error(err, turn_id, "notes_budget").map(Some),
+    };
+    let bytes = |entry: &NotebookEntry| {
+        coach_note_bytes(&entry.id, &entry.title, entry.group.as_deref(), &entry.body)
+    };
+    let used: usize = notes.iter().map(bytes).sum();
+    let (replaced, new_bytes) = match replacing {
+        // A new or a restored note; every id is a UUID, and all of them are equally long.
+        None => {
+            let id = uuid::Uuid::nil().to_string();
+            (0, coach_note_bytes(&id, title, group, body))
+        }
+        Some(id) => match notes.iter().find(|entry| entry.id == id) {
+            Some(entry) => {
+                let group = group.or(entry.group.as_deref());
+                (bytes(entry), coach_note_bytes(id, title, group, body))
+            }
+            None => return Ok(None),
+        },
+    };
+    let total = used - replaced + new_bytes;
+    if total <= MAX_COACH_NOTES_BUDGET_BYTES || total <= used {
+        return Ok(None);
+    }
+    let item = |entry: &NotebookEntry| json!({ "id": entry.id, "title": entry.title, "bytes": bytes(entry) });
+    let mut largest: Vec<&NotebookEntry> = notes.iter().collect();
+    largest.sort_by_key(|entry| std::cmp::Reverse(bytes(entry)));
+    // Newest updated first, so the least recently updated are at the end.
+    let oldest: Vec<_> = notes
+        .iter()
+        .rev()
+        .take(BUDGET_REFUSAL_NOTES)
+        .map(item)
+        .collect();
+    Ok(Some(
+        json!({
+            "error": format!(
+                "Refused: your notes about the player may hold {MAX_COACH_NOTES_BUDGET_BYTES} \
+                 bytes together, counted as your briefing lists them with id, group and date, \
+                 and would hold {total}. Merge notes about the same topic with \
+                 change_note, shorten them, or archive notes that no longer hold, then try again."
+            ),
+            "used_bytes": used,
+            "largest": largest.into_iter().take(BUDGET_REFUSAL_NOTES).map(item).collect::<Vec<_>>(),
+            "least_recently_updated": oldest,
+        })
+        .to_string(),
+    ))
 }
 
 fn when_to_use_refusal(kind: NotebookEntryKind, when_to_use: Option<&str>) -> Option<String> {
@@ -1624,10 +1791,41 @@ fn parse_search_kind(raw: &str) -> Option<PersonalSearchKind> {
     }
 }
 
+/// One line of a `search_notebook` result.
+fn format_search_hit(hit: &PersonalSearchHit) -> String {
+    let group = hit
+        .group
+        .as_deref()
+        .filter(|group| !group.is_empty())
+        .map(|group| format!(" [group: {group}]"))
+        .unwrap_or_default();
+    let archived = if hit.archived { " [archived]" } else { "" };
+    let yours = yours(hit.coach_written);
+    let head = format!(
+        "- [{}] ({}) {}{group}{archived}{yours}",
+        hit.id,
+        hit.kind.as_str(),
+        hit.title
+    );
+    match hit.snippet.trim() {
+        "" => head,
+        snippet => format!("{head}: {snippet}"),
+    }
+}
+
+fn written_by_line(writer: NotebookEntryWriter) -> String {
+    let writer = match writer {
+        NotebookEntryWriter::Coach => "you",
+        NotebookEntryWriter::User => "the player",
+    };
+    format!("Written by: {writer}")
+}
+
 fn format_entry_full(entry: &NotebookEntry) -> String {
     let mut lines = Vec::new();
     lines.push(format!("ID: {}", entry.id));
     lines.push(format!("Kind: {}", entry.kind.as_str()));
+    lines.push(written_by_line(entry.writer));
     lines.push(format!("Title: {}", entry.title));
     if let Some(when_to_use) = &entry.when_to_use {
         if !when_to_use.is_empty() {
@@ -1653,6 +1851,18 @@ fn format_entry_full(entry: &NotebookEntry) -> String {
     if let Some(fen) = &entry.position_fen {
         lines.push(format!("Position FEN: {fen}"));
     }
+    if let Some(side) = entry.orientation {
+        lines.push(format!(
+            "Board shown from: {}",
+            match side {
+                crate::db::BoardOrientation::White => "White",
+                crate::db::BoardOrientation::Black => "Black",
+            }
+        ));
+    }
+    if let Some(game) = &entry.origin_label {
+        lines.push(format!("From the game: {game}"));
+    }
     if !entry.line_san.is_empty() {
         lines.push(format!("Line: {}", entry.line_san.join(" ")));
     }
@@ -1669,6 +1879,7 @@ pub(crate) fn format_game_note_full(
     let mut lines = Vec::new();
     lines.push(format!("ID: {}", note.analysis_key));
     lines.push("Kind: gameNote".to_owned());
+    lines.push(written_by_line(note.writer));
     lines.push(format!(
         "Game: {} vs {} ({}, {})",
         note.white, note.black, note.result, note.date
@@ -2049,7 +2260,11 @@ impl PersonalTools {
         };
         let orientation = match parse_orientation(orientation) {
             Ok(Some(side)) => Some(side),
-            Ok(None) => Some(resolved.default_orientation),
+            Ok(None) => Some(
+                resolved
+                    .players_side
+                    .unwrap_or_else(|| side_to_move_of(&resolved.fen)),
+            ),
             Err(refusal) => return Ok(Err(refusal)),
         };
         let line_san = match parse_line_tokens(line) {
@@ -2087,6 +2302,7 @@ impl PersonalTools {
         line: Option<&str>,
         orientation: Option<&str>,
         origin: Option<&str>,
+        stored_orientation: Option<crate::db::BoardOrientation>,
         tool: &str,
     ) -> Result<Result<ResolvedLessonChange, String>, CoachError> {
         let resolved = match self.resolve_position(position, tool).await? {
@@ -2094,10 +2310,15 @@ impl PersonalTools {
             Err(refusal) => return Ok(Err(refusal)),
         };
         let orientation = match parse_orientation(orientation) {
+            // A new position keeps the side the lesson is shown from, unless the game says which
+            // side the player had. Only a lesson without a stored side takes the side to move.
             Ok(side) => side.or_else(|| {
-                resolved
-                    .as_ref()
-                    .map(|resolved| resolved.default_orientation)
+                resolved.as_ref().map(|resolved| {
+                    resolved
+                        .players_side
+                        .or(stored_orientation)
+                        .unwrap_or_else(|| side_to_move_of(&resolved.fen))
+                })
             }),
             Err(refusal) => return Ok(Err(refusal)),
         };
@@ -2138,16 +2359,14 @@ impl PersonalTools {
         match (&position.fen, &position.from_game) {
             (Some(fen), None) => match validate_lesson_position_fen(fen) {
                 Ok(stored) => Ok(Ok(Some(ResolvedLessonPosition {
-                    fen: stored.clone(),
-                    default_orientation: side_to_move_of(&stored),
+                    fen: stored,
+                    players_side: None,
                     origin: None,
                 }))),
                 Err(reason) => Ok(Err(reason)),
             },
             (None, Some(from_game)) => self.resolve_from_game(from_game, tool).await,
-            (None, None) | (Some(_), Some(_)) => Ok(Err(
-                "A lesson position is exactly one of fen or from_game.".to_owned(),
-            )),
+            (None, None) | (Some(_), Some(_)) => Ok(Err(LESSON_POSITION_FORM.to_owned())),
         }
     }
 
@@ -2263,15 +2482,14 @@ impl PersonalTools {
                     Err(refusal) => return Ok(Err(refusal)),
                 };
                 let (game, line) = loaded;
-                let default_orientation = match target.user_side {
-                    Some(super::review_cache::ReviewUserSide::White) => {
+                let players_side = target.user_side.map(|side| match side {
+                    super::review_cache::ReviewUserSide::White => {
                         crate::db::BoardOrientation::White
                     }
-                    Some(super::review_cache::ReviewUserSide::Black) => {
+                    super::review_cache::ReviewUserSide::Black => {
                         crate::db::BoardOrientation::Black
                     }
-                    None => crate::db::BoardOrientation::White,
-                };
+                });
                 let Some(row_number_hint) = u32::try_from(target.row_number_hint)
                     .ok()
                     .filter(|row| *row >= 1)
@@ -2289,9 +2507,7 @@ impl PersonalTools {
                 });
                 match position_from_game_line(&line, named, origin) {
                     Ok(mut resolved) => {
-                        if target.user_side.is_some() {
-                            resolved.default_orientation = default_orientation;
-                        }
+                        resolved.players_side = players_side;
                         Ok(Ok(Some(resolved)))
                     }
                     Err(refusal) => Ok(Err(refusal)),
@@ -2309,7 +2525,7 @@ impl PersonalTools {
             Ok(args) => args,
             Err(_) => {
                 return Ok(error_result(
-                    "Invalid arguments: expected { query?: string, kind?: string }.",
+                    "Invalid arguments: expected { query?: string, kind?: string, offset?: integer from 0 }.",
                 ))
             }
         };
@@ -2338,50 +2554,26 @@ impl PersonalTools {
         on_activity(PersonalActivity::looking_up(query));
         match self
             .notebook
-            .search_notebook_for_coach(query.map(str::to_owned), kind, MAX_SEARCH_HITS)
+            .search_notebook_for_coach(query.map(str::to_owned), kind, MAX_SEARCH_HITS, args.offset)
             .await
         {
-            Ok(hits) if hits.is_empty() => Ok(if query.is_some() {
+            Ok(PersonalSearchPage { hits, total }) if hits.is_empty() && total > 0 => {
+                Ok(format!("No items at this offset ({total} in all)."))
+            }
+            Ok(PersonalSearchPage { hits, .. }) if hits.is_empty() => Ok(if query.is_some() {
                 "No matching entries or game notes found."
             } else {
                 "No entries or game notes found."
             }
             .to_owned()),
-            Ok(hits) => {
-                let mut lines = Vec::with_capacity(hits.len());
-                for hit in hits {
-                    let group_part = hit
-                        .group
-                        .as_deref()
-                        .filter(|g| !g.is_empty())
-                        .map(|g| format!(" [group: {g}]"))
-                        .unwrap_or_default();
-                    let archived_part = if hit.archived { " [archived]" } else { "" };
-                    let snippet = hit.snippet.trim();
-                    if snippet.is_empty() {
-                        lines.push(format!(
-                            "- [{}] ({}) {}{}{}",
-                            hit.id,
-                            hit.kind.as_str(),
-                            hit.title,
-                            group_part,
-                            archived_part
-                        ));
-                    } else {
-                        lines.push(format!(
-                            "- [{}] ({}) {}{}{}: {}",
-                            hit.id,
-                            hit.kind.as_str(),
-                            hit.title,
-                            group_part,
-                            archived_part,
-                            snippet
-                        ));
-                    }
-                }
-                Ok(bound_tool_result(
+            Ok(PersonalSearchPage { hits, total }) => {
+                let lines: Vec<String> = hits.iter().map(format_search_hit).collect();
+                Ok(paged_tool_result(
                     "search_notebook_result",
-                    &lines.join("\n"),
+                    &lines,
+                    args.offset as usize,
+                    total as usize,
+                    "",
                 ))
             }
             Err(err) => map_store_error(err, &self.turn_id, SEARCH_NOTEBOOK),
@@ -2535,7 +2727,7 @@ impl PersonalTools {
         lines.extend(history_line);
         if plan_read_failed {
             lines.push(
-                "Note: the training plan could not be read, so area names are unavailable."
+                "Note: the training plan could not be read, so the minutes below show area ids instead of names."
                     .to_owned(),
             );
         }
@@ -2555,17 +2747,11 @@ impl PersonalTools {
         if !sessions.notes.is_empty() {
             lines.push("Sessions:".to_owned());
             for note in &sessions.notes {
-                let area_label = match note.area_id.as_deref() {
-                    Some(id) => area_names
-                        .get(id)
-                        .cloned()
-                        .unwrap_or_else(|| format!("area {id}")),
-                    None => "no area".to_owned(),
-                };
+                let area = note.area_name.as_deref().unwrap_or("no area");
                 lines.push(format!(
                     "{}{} [id {}]",
-                    format_session_note_line(note, &area_label, MAX_SESSION_NOTE_CHARS),
-                    if note.coach_written { " (yours)" } else { "" },
+                    format_session_note_line(note, area, MAX_SESSION_NOTE_CHARS),
+                    yours(note.coach_written),
                     note.id
                 ));
             }
@@ -2653,6 +2839,14 @@ impl PersonalTools {
                 && is_group_name(material.source.as_deref(), args.source.as_deref())
                 && is_group_name(material.series.as_deref(), args.series.as_deref())
         });
+        // By creation within a status, so an edit between two pages moves nothing.
+        for group in list.materials.chunk_by_mut(|a, b| a.status == b.status) {
+            group.sort_by(|a, b| {
+                b.created_at
+                    .total_cmp(&a.created_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+        }
         let total = list.materials.len();
         let offset = args.offset as usize;
         list.materials = list
@@ -2667,42 +2861,18 @@ impl PersonalTools {
                 &format!("No materials at this offset ({total} in all)."),
             ));
         }
-        // Whole lines only, so every material of the page is either shown or named as the next
-        // offset; the range and the line on unreadable files are always kept.
         let lines = format_material_lines(&list, &totals, MAX_TOOL_MATERIAL_NOTE_CHARS);
         let files_line = if list.files_unavailable {
             format!("\n{ATTACHED_FILES_UNREADABLE_LINE}")
         } else {
             String::new()
         };
-        let range = |shown: usize| {
-            let last = offset + shown;
-            let more = if last < total {
-                format!(" Go on from offset {last}.")
-            } else {
-                String::new()
-            };
-            format!(
-                "Showing {}–{last} of {total}.{more}{files_line}",
-                offset + 1
-            )
-        };
-        // Room for the longest range line this page can end with.
-        let tail_len = (0..=lines.len())
-            .map(|shown| defused_len(MATERIALS_RESULT_TAG, &range(shown)))
-            .max()
-            .unwrap_or_default();
-        let overhead = prompt::fenced(MATERIALS_RESULT_TAG, "\n").len() + tail_len;
-        let (shown_lines, shown) = pack_counted_items(
+        Ok(paged_tool_result(
             MATERIALS_RESULT_TAG,
             &lines,
-            MAX_TOOL_RESULT_BYTES.saturating_sub(overhead),
-            "",
-            false,
-        );
-        Ok(prompt::fenced(
-            MATERIALS_RESULT_TAG,
-            &format!("{}\n{}", shown_lines.trim_end(), range(shown)),
+            offset,
+            total,
+            &files_line,
         ))
     }
 
@@ -2770,9 +2940,9 @@ impl PersonalTools {
         let args: WriteNoteArgs = match serde_json::from_str(arguments) {
             Ok(args) => args,
             Err(_) => {
-                return Ok(error_result(
-                    "Invalid arguments: expected { kind: 'coachNote' | 'principle' | 'note' | 'procedure' | 'lesson', title: string, body: string, group?: string, when_to_use?: string, position?: object, line?: string, source?: string, orientation?: 'white' | 'black' }.",
-                ))
+                return Ok(error_result(&format!(
+                    "Invalid arguments: expected {{ kind: 'coachNote' | 'principle' | 'note' | 'procedure' | 'lesson', title: string, body: string, group?: string, when_to_use?: string, position?: object, line?: string, source?: string, orientation?: 'white' | 'black' }}. {LESSON_POSITION_FORM}",
+                )))
             }
         };
         let kind = match args.kind.as_str() {
@@ -2804,9 +2974,15 @@ impl PersonalTools {
                 Err(reason) => return Ok(error_result(&format!("Invalid arguments: {reason}"))),
             };
         if kind == NotebookEntryKind::CoachNote {
-            if let Some(refusal) = self
-                .notes_budget_refusal(None, args.title.trim().len() + args.body.len())
-                .await?
+            if let Some(refusal) = notes_budget_refusal(
+                &self.notebook,
+                &self.turn_id,
+                None,
+                &args.title,
+                &args.body,
+                args.group.as_deref(),
+            )
+            .await?
             {
                 return Ok(refusal);
             }
@@ -2855,9 +3031,9 @@ impl PersonalTools {
         let args: ChangeNoteArgs = match serde_json::from_str(arguments) {
             Ok(args) => args,
             Err(_) => {
-                return Ok(error_result(
-                    "Invalid arguments: expected { id: string, title: string, body: string, group?: string, when_to_use?: string, position?: object, line?: string, source?: string, orientation?: 'white' | 'black', origin?: 'none' }.",
-                ))
+                return Ok(error_result(&format!(
+                    "Invalid arguments: expected {{ id: string, title: string, body: string, group?: string, when_to_use?: string, position?: object, line?: string, source?: string, orientation?: 'white' | 'black', origin?: 'none' }}. {LESSON_POSITION_FORM}",
+                )))
             }
         };
         if let Err(err_json) = validate_entry_id(&args.id) {
@@ -2900,9 +3076,15 @@ impl PersonalTools {
                 Ok(title) => title,
                 Err(reason) => return Ok(error_result(&format!("Invalid arguments: {reason}"))),
             };
-        if let Some(refusal) = self
-            .notes_budget_refusal(Some(&args.id), args.title.trim().len() + args.body.len())
-            .await?
+        if let Some(refusal) = notes_budget_refusal(
+            &self.notebook,
+            &self.turn_id,
+            Some(&args.id),
+            &args.title,
+            &args.body,
+            args.group.as_deref(),
+        )
+        .await?
         {
             return Ok(refusal);
         }
@@ -2919,6 +3101,7 @@ impl PersonalTools {
                     args.line.as_deref(),
                     args.orientation.as_deref(),
                     args.origin.as_deref(),
+                    existing.as_ref().and_then(|entry| entry.orientation),
                     CHANGE_NOTE,
                 )
                 .await?
@@ -2999,61 +3182,6 @@ impl PersonalTools {
             Ok(outcome) => Ok(entry_outcome_result("archived", outcome)),
             Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, ARCHIVE_NOTE),
         }
-    }
-
-    /// The refusal a write of `new_bytes` (title and body) gets when it would push the active Coach
-    /// notes past [`MAX_COACH_NOTES_BUDGET_BYTES`] (step 18, B); `replacing` names the note a
-    /// change replaces. A change that does not grow the total is never refused, and a change of
-    /// an entry that is not a Coach note is outside the budget.
-    async fn notes_budget_refusal(
-        &self,
-        replacing: Option<&str>,
-        new_bytes: usize,
-    ) -> Result<Option<String>, CoachError> {
-        let notes = match self
-            .notebook
-            .list_coach_notes_by_recency(MAX_PAGE_LIMIT)
-            .await
-        {
-            Ok(notes) => notes,
-            Err(err) => return map_store_error(err, &self.turn_id, "notes_budget").map(Some),
-        };
-        let bytes = |entry: &NotebookEntry| entry.title.len() + entry.body.len();
-        let used: usize = notes.iter().map(bytes).sum();
-        let replaced = match replacing {
-            None => 0,
-            Some(id) => match notes.iter().find(|entry| entry.id == id) {
-                Some(entry) => bytes(entry),
-                None => return Ok(None),
-            },
-        };
-        let total = used - replaced + new_bytes;
-        if total <= MAX_COACH_NOTES_BUDGET_BYTES || total <= used {
-            return Ok(None);
-        }
-        let item = |entry: &NotebookEntry| json!({ "id": entry.id, "title": entry.title, "bytes": bytes(entry) });
-        let mut largest: Vec<&NotebookEntry> = notes.iter().collect();
-        largest.sort_by_key(|entry| std::cmp::Reverse(bytes(entry)));
-        // Newest updated first, so the least recently updated are at the end.
-        let oldest: Vec<_> = notes
-            .iter()
-            .rev()
-            .take(BUDGET_REFUSAL_NOTES)
-            .map(item)
-            .collect();
-        Ok(Some(
-            json!({
-                "error": format!(
-                    "Refused: your notes about the player may hold {MAX_COACH_NOTES_BUDGET_BYTES} \
-                     bytes together and would hold {total}. Merge notes about the same topic with \
-                     change_note, shorten them, or archive notes that no longer hold, then try again."
-                ),
-                "used_bytes": used,
-                "largest": largest.into_iter().take(BUDGET_REFUSAL_NOTES).map(item).collect::<Vec<_>>(),
-                "least_recently_updated": oldest,
-            })
-            .to_string(),
-        ))
     }
 
     async fn run_update_profile(
@@ -3190,6 +3318,28 @@ impl PersonalTools {
         body.push_str(":\n");
         body.push_str(&prompt::fenced("player_background", text));
         Ok(bound_tool_result("background", &body))
+    }
+
+    /// Reads the player's whole training plan, which the briefing may cut. Its bounds
+    /// (`notebook/training.rs`) keep it within one result.
+    async fn run_read_training_plan(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        if serde_json::from_str::<ReadTrainingPlanArgs>(arguments).is_err() {
+            return Ok(error_result(
+                "Invalid arguments: read_training_plan takes none; send {}.",
+            ));
+        }
+        on_activity(PersonalActivity::looking_up(None));
+        match self.notebook.get_training_plan().await {
+            Ok(TrainingPlanState { plan: None, .. }) => Ok("No training plan saved.".to_owned()),
+            Ok(TrainingPlanState {
+                plan: Some(plan), ..
+            }) => Ok(bound_tool_result(PLAN_TAG, &format_training_plan(&plan))),
+            Err(err) => map_store_error(err, &self.turn_id, READ_TRAINING_PLAN),
+        }
     }
 
     /// Creates a training material, optionally with text copied from the running conversation or
@@ -3539,6 +3689,10 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             UPDATE_PROFILE => self.run_update_profile(&call.arguments, on_activity).await,
             SAVE_BACKGROUND => self.run_save_background(&call.arguments, on_activity).await,
             READ_BACKGROUND => self.run_read_background(&call.arguments, on_activity).await,
+            READ_TRAINING_PLAN => {
+                self.run_read_training_plan(&call.arguments, on_activity)
+                    .await
+            }
             CREATE_MATERIAL => self.run_create_material(&call.arguments, on_activity).await,
             PROPOSE_PLAN => self.run_propose_plan(&call.arguments),
             PROPOSE_TASKS => self.run_propose_tasks(&call.arguments).await,
@@ -4190,9 +4344,10 @@ mod tests {
         assert_eq!(changed["status"], "changed", "{changed}");
         let changed_entry = store.get_entry(id.clone()).await.unwrap().unwrap();
         assert_eq!(changed_entry.position_fen.as_deref(), Some(AFTER_E4_C5));
+        // Nobody says which side of a database game is the player's, so the lesson keeps its side.
         assert_eq!(
             changed_entry.orientation,
-            Some(crate::db::BoardOrientation::White)
+            Some(crate::db::BoardOrientation::Black)
         );
         assert_eq!(
             changed_entry.source_id.as_deref(),
@@ -4209,6 +4364,14 @@ mod tests {
             .unwrap()
             .contains("Doe"));
         assert_eq!(changed_entry.origin_white.as_deref(), Some("Doe, Jane"));
+        let read = tools
+            .execute(&call(READ_NOTEBOOK, json!({ "ids": [id] })), &mut |_| {})
+            .await
+            .unwrap();
+        assert!(
+            read.contains("\nBoard shown from: Black\nFrom the game: Doe, Jane"),
+            "{read}"
+        );
 
         let map = snapshot_resolved_games(&resolved);
         assert!(map.contains_key(&format!("{alias}:7")));
@@ -4306,6 +4469,51 @@ mod tests {
             review_entry.orientation,
             Some(crate::db::BoardOrientation::White)
         );
+
+        // Before a Black move the lesson is still shown from the player's side.
+        let before_black = tool_json(
+            &mut review_tools,
+            WRITE_NOTE,
+            json!({ "kind": "lesson", "title": "Before 1...e5", "body": "x",
+                    "position": { "from_game": { "game": review_id(), "move": "1... e5" } } }),
+        )
+        .await;
+        let before_black = store
+            .get_entry(before_black["id"].as_str().unwrap().to_owned())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            before_black.orientation,
+            Some(crate::db::BoardOrientation::White)
+        );
+
+        // The player had White in the reviewed game, which wins over the lesson's side (Black
+        // here) and over the side to move.
+        let review_lesson = review_entry.id.clone();
+        for (change, side) in [
+            (
+                json!({ "orientation": "black" }),
+                crate::db::BoardOrientation::Black,
+            ),
+            (
+                json!({ "position": { "from_game": { "game": review_id(), "move": "1... e5" } } }),
+                crate::db::BoardOrientation::White,
+            ),
+        ] {
+            let mut arguments = json!({ "id": review_lesson, "title": "Reviewed", "body": "x" });
+            for (field, value) in change.as_object().unwrap() {
+                arguments[field] = value.clone();
+            }
+            let changed = tool_json(&mut review_tools, CHANGE_NOTE, arguments).await;
+            assert_eq!(changed["status"], "changed", "{changed}");
+            let entry = store
+                .get_entry(review_lesson.clone())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(entry.orientation, Some(side));
+        }
 
         // The row now holds another game that starts with the same move.
         let mut moved_tools = review_tools_for(Arc::new(Fake {
@@ -4531,5 +4739,513 @@ mod tests {
             "Illegal move 1 in the line: e4.",
             "{position_change}"
         );
+    }
+
+    fn tools_of(store: &Arc<NotebookStore>, turn: &str) -> PersonalTools {
+        PersonalTools::new(
+            Arc::clone(store),
+            Arc::new(MaterialFileStore::new()),
+            turn.into(),
+        )
+    }
+
+    async fn briefing_of(store: &Arc<NotebookStore>) -> String {
+        crate::coach::personal_briefing::build_briefing(
+            store,
+            &MaterialFileStore::new(),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap(),
+            "en-US",
+            &crate::coach::personal::PersonalGamesDigest::None,
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn text_of(
+        tools: &mut PersonalTools,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> String {
+        tools
+            .execute(&call(name, arguments), &mut |_| {})
+            .await
+            .unwrap()
+    }
+
+    /// f-20261224-68: the budget counts a note as the briefing writes it, so every accepted note is
+    /// in the briefing.
+    #[tokio::test]
+    async fn every_note_the_budget_accepts_is_in_the_briefing() {
+        let (store, _dir) = test_notebook();
+        let mut accepted = Vec::new();
+        for i in 0..100 {
+            // One turn takes a limited number of changes.
+            let mut tools = tools_of(&store, &format!("turn-{}", i / 10));
+            let written = tool_json(
+                &mut tools,
+                WRITE_NOTE,
+                json!({ "kind": "coachNote", "title": format!("Agreement {i}"), "group": "Agreements",
+                        "body": "z".repeat(300) }),
+            )
+            .await;
+            match written["id"].as_str() {
+                Some(id) => accepted.push(id.to_owned()),
+                None => {
+                    let reason = written["error"].as_str().unwrap();
+                    assert!(reason.starts_with("Refused: your notes"), "{reason}");
+                    break;
+                }
+            }
+        }
+        assert!((35..100).contains(&accepted.len()), "{}", accepted.len());
+        let briefing = briefing_of(&store).await;
+        for id in &accepted {
+            assert!(briefing.contains(&format!("- [{id}] ")), "{id} is missing");
+        }
+    }
+
+    /// f-20261224-68: a full week in the whole briefing: both weeks' own totals come first.
+    #[tokio::test]
+    async fn twenty_sessions_this_week_leave_last_weeks_totals_in_the_briefing() {
+        let (store, _dir) = test_notebook();
+        for (date, count) in [("2026-12-22", 20), ("2026-12-16", 2)] {
+            for i in 0..count {
+                store
+                    .create_session_note(crate::coach::notebook::CreateTrainingSessionNoteInput {
+                        date: date.into(),
+                        minutes: 10,
+                        area_id: None,
+                        material_id: None,
+                        text: format!("{i:02} {}", "s".repeat(120)),
+                        task_id: None,
+                    })
+                    .await
+                    .unwrap();
+            }
+        }
+        let briefing = briefing_of(&store).await;
+        let place = |text: &str| {
+            briefing
+                .find(text)
+                .unwrap_or_else(|| panic!("{text} is missing: {briefing}"))
+        };
+        let this_week =
+            place("This week (2026-12-21 to 2026-12-27): 200 min logged across 20 session(s)");
+        let last_week =
+            place("Last week (2026-12-14 to 2026-12-20): 20 min logged across 2 session(s)");
+        let newest = place("- 2026-12-22 (10 min, no area): 19 s");
+        assert!(this_week < last_week && last_week < newest);
+        assert!(!briefing.contains("- 2026-12-16"));
+    }
+
+    /// A store that held more before the budget counted the whole line: its notes can still be
+    /// changed as long as they do not grow.
+    #[tokio::test]
+    async fn a_store_above_the_budget_takes_changes_that_do_not_grow_it() {
+        let (store, _dir) = test_notebook();
+        let mut ids = Vec::new();
+        for title in ["A", "B"] {
+            let entry = store
+                .coach_write_entry(CoachWriteEntryInput {
+                    turn_id: "turn-0".into(),
+                    kind: NotebookEntryKind::CoachNote,
+                    title: title.into(),
+                    body: "x".repeat(10_000),
+                    group: Some("G".into()),
+                    when_to_use: None,
+                    lesson: CoachLessonFields::default(),
+                })
+                .await
+                .unwrap();
+            ids.push(entry.id);
+        }
+        let mut tools = tools_of(&store, "turn-1");
+        for (body, group, accepted) in [
+            ("y".repeat(10_000), None, true),
+            ("y".repeat(10_001), None, false),
+            // A longer group makes the line longer too.
+            ("y".repeat(10_000), Some("Group"), false),
+            ("y".repeat(9_000), Some("Group"), true),
+        ] {
+            let mut change = json!({ "id": ids[0], "title": "A", "body": body });
+            if let Some(group) = group {
+                change["group"] = json!(group);
+            }
+            let changed = tool_json(&mut tools, CHANGE_NOTE, change).await;
+            assert_eq!(changed["status"] == "changed", accepted, "{changed}");
+        }
+    }
+
+    /// f-20261224-68: the briefing keeps the areas and questions of a plan with a long note, and
+    /// one tool returns the whole plan, also at all its bounds.
+    #[tokio::test]
+    async fn a_long_plan_note_leaves_areas_and_questions_and_reads_whole() {
+        use crate::coach::notebook::{EditBase, SaveTrainingAreaInput, SaveTrainingPlanInput};
+        let (store, _dir) = test_notebook();
+        let mut tools = tools_of(&store, "turn-1");
+        assert_eq!(
+            text_of(&mut tools, READ_TRAINING_PLAN, json!({})).await,
+            "No training plan saved."
+        );
+        let plan = |areas: Vec<String>, questions: Vec<String>, goal: String, note: String| {
+            SaveTrainingPlanInput {
+                goal,
+                note,
+                first_weekday: 1,
+                areas: areas
+                    .into_iter()
+                    .map(|name| SaveTrainingAreaInput {
+                        id: None,
+                        name,
+                        weekly_target_minutes: Some(MAX_WEEKLY_TARGET_MINUTES),
+                    })
+                    .collect(),
+                weekly_questions: questions.clone(),
+                monthly_questions: questions,
+            }
+        };
+        let numbered = |name: &str, count: usize| -> Vec<String> {
+            (0..count).map(|i| format!("{name} {i}")).collect()
+        };
+        let note = format!("{} END", "д".repeat((MAX_PLAN_NOTE_BYTES - 4) / 2));
+        store
+            .save_training_plan(
+                plan(
+                    numbered("Area", 5),
+                    numbered("Question", 2),
+                    "Reach 1800".into(),
+                    note.clone(),
+                ),
+                EditBase::Replace,
+            )
+            .await
+            .unwrap();
+        let briefing = briefing_of(&store).await;
+        for kept in [
+            "First weekday of week: Monday",
+            "- Area 4: 10080 min/week",
+            "Weekly review questions:\n- Question 0\n- Question 1",
+            "Monthly review questions:\n- Question 0\n- Question 1",
+            "Goal: Reach 1800",
+            "read all of it with read_training_plan.)\n</training_plan>",
+        ] {
+            assert!(briefing.contains(kept), "{kept} is missing");
+        }
+        assert!(!briefing.contains("END"));
+        let whole = text_of(&mut tools, READ_TRAINING_PLAN, json!({})).await;
+        assert!(whole.contains(&format!("Note: {note}\n</training_plan>")));
+        let refused = tool_json(&mut tools, READ_TRAINING_PLAN, json!({ "offset": 1 })).await;
+        assert!(refused["error"].as_str().unwrap().contains("takes none"));
+
+        // Every text at its bound, in characters of four bytes.
+        let widest = |tail: usize, chars: usize| format!("{}{tail:02}", "🙂".repeat(chars - 2));
+        store
+            .save_training_plan(
+                plan(
+                    (0..MAX_TRAINING_AREAS)
+                        .map(|i| widest(i, MAX_TRAINING_AREA_NAME_CHARS))
+                        .collect(),
+                    (0..MAX_REVIEW_QUESTIONS_PER_PERIOD)
+                        .map(|i| widest(i, MAX_REVIEW_QUESTION_CHARS))
+                        .collect(),
+                    "g".repeat(MAX_PLAN_GOAL_BYTES),
+                    format!("{}END", "n".repeat(MAX_PLAN_NOTE_BYTES - 3)),
+                ),
+                EditBase::Replace,
+            )
+            .await
+            .unwrap();
+        let whole = text_of(&mut tools, READ_TRAINING_PLAN, json!({})).await;
+        assert!(whole.ends_with("nEND\n</training_plan>"));
+        assert!(whole.len() <= MAX_TOOL_RESULT_BYTES);
+    }
+
+    /// f-20261224-69: the search says how many items there are and pages through them in an order a
+    /// change does not touch.
+    #[tokio::test]
+    async fn the_notebook_search_names_the_total_and_pages_through_it() {
+        let (store, _dir) = test_notebook();
+        let mut created = Vec::new();
+        for i in 0..25 {
+            let mut tools = tools_of(&store, &format!("turn-{}", i / 10));
+            let written = tool_json(
+                &mut tools,
+                WRITE_NOTE,
+                json!({ "kind": "note", "title": format!("Grünfeld {i:02}"), "body": "x" }),
+            )
+            .await;
+            assert_eq!(written["status"], "written", "{written}");
+            created.push(written["id"].as_str().unwrap().to_owned());
+        }
+        let mut tools = tools_of(&store, "turn-9");
+        let ids = |text: &str| -> Vec<String> {
+            text.lines()
+                .filter_map(|line| Some(line.strip_prefix("- [")?.split_once(']')?.0.to_owned()))
+                .collect()
+        };
+        for (round, query) in [json!({ "query": "grunfeld" }), json!({ "kind": "note" })]
+            .into_iter()
+            .enumerate()
+        {
+            let first = text_of(&mut tools, SEARCH_NOTEBOOK, query.clone()).await;
+            assert!(
+                first.contains("Showing 1–20 of 25. Go on from offset 20."),
+                "{first}"
+            );
+            assert!(first.contains("] (note) Grünfeld 24 (yours): x"), "{first}");
+            let mut seen = ids(&first);
+            assert_eq!(seen.len(), 20);
+
+            // Between the pages an entry of the second one changes and one of the first is
+            // archived: neither moves. Each round takes others, which stand where they were made.
+            let changed = tool_json(
+                &mut tools,
+                CHANGE_NOTE,
+                json!({ "id": created[round], "title": "Grünfeld changed", "body": "y" }),
+            )
+            .await;
+            assert_eq!(changed["status"], "changed", "{changed}");
+            store
+                .set_entry_archived(seen[5 + round].clone(), true)
+                .await
+                .unwrap();
+            let mut next = query;
+            next["offset"] = json!(20);
+            let second = text_of(&mut tools, SEARCH_NOTEBOOK, next.clone()).await;
+            assert!(second.contains("Showing 21–25 of 25.\n<"), "{second}");
+            seen.extend(ids(&second));
+            seen.sort_unstable();
+            seen.dedup();
+            assert_eq!(seen.len(), 25);
+            next["offset"] = json!(25);
+            assert_eq!(
+                text_of(&mut tools, SEARCH_NOTEBOOK, next).await,
+                "No items at this offset (25 in all)."
+            );
+        }
+    }
+
+    /// f-20261224-69: the materials page the same way; an edit between two pages moves nothing.
+    #[tokio::test]
+    async fn a_material_edited_between_two_pages_stays_where_it_is() {
+        use crate::coach::notebook::{
+            CreateTrainingMaterialInput, EditBase, UpdateTrainingMaterialInput,
+        };
+        let (store, _dir) = test_notebook();
+        let mut created = Vec::new();
+        for i in 0..MAX_MATERIALS_PER_CALL + 2 {
+            let material = store
+                .create_material(CreateTrainingMaterialInput {
+                    title: format!("Video {i}"),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
+                })
+                .await
+                .unwrap();
+            created.push(material);
+        }
+        // The status goes before the age: an old active one leads, the newest, completed, is last.
+        let newest = &created[MAX_MATERIALS_PER_CALL + 1];
+        for (material, status) in [
+            (&created[1], TrainingMaterialStatus::Active),
+            (newest, TrainingMaterialStatus::Completed),
+        ] {
+            store
+                .set_material_status(material.id.clone(), Some(status))
+                .await
+                .unwrap();
+        }
+        let mut tools = tools_of(&store, "turn-1");
+        let first = text_of(&mut tools, MATERIALS, json!({})).await;
+        assert!(first.contains("Showing 1–100 of 102. Go on from offset 100."));
+        assert!(
+            first.contains(&format!("<materials_result>\n- [{}]", created[1].id)),
+            "{first}"
+        );
+        assert!(!first.contains(&created[0].id));
+        store
+            .update_material(
+                UpdateTrainingMaterialInput {
+                    id: created[0].id.clone(),
+                    title: "Video 0".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: "Edited".into(),
+                    source: None,
+                    series: None,
+                    status: None,
+                },
+                EditBase::Replace,
+            )
+            .await
+            .unwrap();
+        let second = text_of(&mut tools, MATERIALS, json!({ "offset": 100 })).await;
+        let place = |id: &str| second.find(id).unwrap_or_else(|| panic!("{second}"));
+        assert!(place(&created[0].id) < place(&newest.id), "{second}");
+    }
+
+    /// f-20261224-85: no tool takes an object the model cannot see the form of.
+    #[test]
+    fn every_object_in_a_tool_schema_names_its_fields() {
+        fn check(tool: &str, path: &str, schema: &serde_json::Value) {
+            match schema {
+                serde_json::Value::Object(fields) => {
+                    if !path.is_empty() && fields.get("type") == Some(&json!("object")) {
+                        assert!(
+                            fields
+                                .get("properties")
+                                .and_then(|properties| properties.as_object())
+                                .is_some_and(|properties| !properties.is_empty()),
+                            "{tool}{path} is an object without fields"
+                        );
+                    }
+                    for (name, value) in fields {
+                        check(tool, &format!("{path}.{name}"), value);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        check(tool, &format!("{path}[]"), item);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for spec in tool_specs()
+            .into_iter()
+            .chain(crate::coach::training_write_tools::tool_specs(true))
+        {
+            check(spec.name, "", &spec.parameters);
+        }
+    }
+
+    /// f-20261224-85: who wrote an entry, a lesson's side and its game are read; a refused position
+    /// names the form; a corrected position does not turn the board.
+    #[tokio::test]
+    async fn an_entry_reads_with_its_writer_and_a_corrected_position_keeps_the_side() {
+        use crate::coach::game_note_tools::tests as game_notes;
+        let (store, _dir) = test_notebook();
+        let mut tools = tools_of(&store, "turn-1");
+        let players = store
+            .create_entry(crate::coach::notebook::CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Principle,
+                title: "Player's".into(),
+                ..crate::coach::notebook::CreateNotebookEntryInput::default()
+            })
+            .await
+            .unwrap();
+        let mine = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({ "kind": "principle", "title": "Coach's", "body": "Rooks first." }),
+        )
+        .await;
+        let mine = mine["id"].as_str().unwrap();
+        // The Coach's own route: a principle the player puts in focus by hand becomes theirs.
+        let both = vec![mine.to_owned(), players.id.clone()];
+        store
+            .coach_set_focus("turn-1".into(), vec![], both)
+            .await
+            .unwrap()
+            .unwrap();
+        let briefing = briefing_of(&store).await;
+        assert!(briefing.contains(&format!("- [{mine}] Coach's (yours): Rooks first.\n")));
+        assert!(briefing.contains(&format!("- [{}] Player's\n", players.id)));
+        for writer in [NotebookEntryWriter::Coach, NotebookEntryWriter::User] {
+            let hit = PersonalSearchHit {
+                id: "c-1".into(),
+                kind: PersonalSearchKind::CoachNote,
+                title: "Agreement".into(),
+                group: None,
+                snippet: String::new(),
+                archived: false,
+                coach_written: writer == NotebookEntryWriter::Coach,
+                created_at: 0,
+            };
+            let mark = match writer {
+                NotebookEntryWriter::Coach => " (yours)",
+                NotebookEntryWriter::User => "",
+            };
+            assert_eq!(
+                format_search_hit(&hit),
+                format!("- [c-1] (coachNote) Agreement{mark}")
+            );
+        }
+        let found = text_of(&mut tools, SEARCH_NOTEBOOK, json!({})).await;
+        assert!(found.contains(&format!(
+            "- [{mine}] (principle) Coach's (yours): Rooks first.\n"
+        )));
+        assert!(found.contains(&format!("- [{}] (principle) Player's\n", players.id)));
+        for (id, writer) in [(mine, "you"), (players.id.as_str(), "the player")] {
+            let read = text_of(&mut tools, READ_NOTEBOOK, json!({ "ids": [id] })).await;
+            assert!(read.contains(&format!("Written by: {writer}\n")), "{read}");
+            assert!(!read.contains("Board shown from"), "{read}");
+        }
+
+        let game_note = store
+            .save_game_note(
+                game_notes::stored_note_of(game_notes::FORMER_CONTENT),
+                crate::coach::notebook::EditBase::Nothing,
+            )
+            .await
+            .unwrap();
+        let ids = json!({ "ids": [game_note.analysis_key] });
+        let read = text_of(&mut tools, READ_NOTEBOOK, ids).await;
+        assert!(
+            read.contains("Kind: gameNote\nWritten by: the player\n"),
+            "{read}"
+        );
+        let coachs = GameNote {
+            writer: NotebookEntryWriter::Coach,
+            ..game_note
+        };
+        assert!(format_game_note_full(&coachs, &HashMap::new()).contains("Written by: you\n"));
+
+        let white_to_move = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let refused = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({ "kind": "lesson", "title": "L", "body": "x", "position": { "game": "g" } }),
+        )
+        .await;
+        assert!(
+            refused["error"]
+                .as_str()
+                .unwrap()
+                .contains(r#"{ "from_game": { "game": "<game id>", "move": "23... Rd8" } }"#),
+            "{refused}"
+        );
+        let lesson = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({ "kind": "lesson", "title": "L", "body": "x", "orientation": "black",
+                    "position": { "fen": white_to_move } }),
+        )
+        .await;
+        let id = lesson["id"].as_str().unwrap();
+        let without_a6 = "rnbqkbnr/1ppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let correct =
+            json!({ "id": id, "title": "L", "body": "x", "position": { "fen": without_a6 } });
+        let changed = tool_json(&mut tools, CHANGE_NOTE, correct.clone()).await;
+        assert_eq!(changed["status"], "changed", "{changed}");
+        let read = text_of(&mut tools, READ_NOTEBOOK, json!({ "ids": [id] })).await;
+        assert!(
+            read.contains(&format!(
+                "Position FEN: {without_a6}\nBoard shown from: Black\n"
+            )),
+            "{read}"
+        );
+        // Control: a side the call names wins.
+        let mut turned = correct;
+        turned["orientation"] = json!("white");
+        tool_json(&mut tools, CHANGE_NOTE, turned).await;
+        let read = text_of(&mut tools, READ_NOTEBOOK, json!({ "ids": [id] })).await;
+        assert!(read.contains("Board shown from: White\n"), "{read}");
     }
 }
