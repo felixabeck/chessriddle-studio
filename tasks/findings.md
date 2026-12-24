@@ -4223,6 +4223,25 @@ records why the checker was built rather than the gap annotated onto `f-20260830
 * **Also updated by:** Claude, 2026-12-24, on Felix's request to investigate the core.
 <!-- ledger-meta {"command":"annotate","effect_lines":19,"effect_sha256":"f92c3052567abf8735f7667b06ca6cde2c976dcf2ebd149d212bcac1b2e16863","input_sha256":"d94f2cb9d26facb93b3b2c730bee7b6f4d3c035c95aafaf68a33fef85449b7d3","kind":"mutation-receipt","operation":"8ab8d83023ff246f890ec453f073b494f84cc02d8a2e93468ff80818676b1f53","options":{"section":null},"request_id_sha256":null,"results":["f-20260830-50"],"target":"f-20260830-50","v":1} -->
 
+* **Update, 2026-12-24: worked around in Studio, commit `1e9cf6e9e`, decision `d-20261224-29`.** On Linux
+  the main window's close now lets the page save (`pagehide`), waits until WebKit's storage process has
+  taken those writes, and then ends the page process through `terminate_web_process()`. SIGKILL runs no
+  `exit()` handlers, so the Mesa teardown race cannot start on that path. Without an answer within one
+  second the window closes the old way. The Mesa/WebKit defect itself is still upstream
+  (webkit.org/b/305909, webkit.org/b/315577).
+* **Measured before and after.** Installed `4233b5b6a`: 75 of 75 closes ended through `exit()`, none of
+  them crashed, median close 108 ms. New build: 47 of 48 closes ended with signal 9 and one ending was not
+  observed, all 48 values written while closing were there after the restart, no WebKit core, median
+  close 222 ms (maximum 400 ms). The crash did not reproduce on demand in either arm, so the proof is the
+  way the process ends, not a crash that went away.
+* **Still on the old path:** SIGTERM (logout, `kill`) and the updater's relaunch, which can still leave a
+  core. macOS and Windows are unchanged.
+* **Recheck:** `coredumpctl list | grep WebKitWebProcess`. The rate before was 11 cores in 57 app
+  shutdowns since 2026-12-16. Close this finding once ordinary closes of a build that contains
+  `1e9cf6e9e` have run for some weeks without a new core. A new core after an ordinary close reopens the
+  question; look in the app log for `Page process ended before its window: TerminatedByApi` first.
+<!-- ledger-meta {"command":"annotate","effect_lines":17,"effect_sha256":"5b30d10ba61037a59b59c8c38b2c8a46a3a92dc5e81c14b8d9a1361d32029d52","input_sha256":"384fd9b692205c7287073c98482117551abe397d4bfdb91a6c0bc7282bf62202","kind":"mutation-receipt","operation":"4ae5bcca08e09dd1effb45944d6ecd31cc9dbbd07d85f5ee994131697e109870","options":{"section":null},"request_id_sha256":null,"results":["f-20260830-50"],"target":"f-20260830-50","v":1} -->
+
 ---
 
 ## 2026-08-30 — filed through the inbox spool
