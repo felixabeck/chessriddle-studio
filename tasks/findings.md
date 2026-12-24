@@ -38355,3 +38355,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** set `dirty` once in `recordingEditActions`, where `documentChanged` is already known, and drop it from the recorded actions; the file sets it in 33 places. Keep it explicit for the board side, which `documentChanged` leaves out but which is saved, and for `applyPgnEdit`.
 * **Proof:** a table test over `UNDOABLE_EDITS`: a call without effect leaves `dirty` false. Control: every call with an effect, a board flip included, sets it.
 * **Prior art:** f-20261114-14 fixed the same for `setAnnotation` only.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Engine evaluations in ChessBase games are read 100 times too large, and a save replaces the right value in the file
+
+* **ID:** f-20261224-08 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen parser in Node; not in the running app.
+* **Where:** `src/utils/chess.ts:368-380`, `:762-805`; `src/utils/pgnComment.ts:21`, `:288-291`, `:400-412`; `node_modules/chessops/src/pgn.ts:785-831`
+* **Defect:** ChessBase writes `[%eval 40,29]` for +0.40 at depth 29: whole centipawns, White's view, a mate in n as 32767 minus n. Studio reads the number as pawns, as Lichess writes it, and saves it as `[%eval +40.00,29]`. After that the true unit can no longer be recognised.
+* **Failure scenario:** open a ChessBase PGN or import a ChessBase database with evaluated moves: the notation shows +40.0, the evaluation bar and chart stand at the edge. Edit a comment and save, and the wrong values are in the file. Seen in a real file: one game holds `+228.00,28`, its backup `228,28`. Rare in reference databases (570 games of a Mega Database), common in games a player analysed in ChessBase or Fritz.
+* **Evidence for the unit:** the ChessBase reader crate `cbvault-format` 0.6.0 (`src/game/annotations/timing.rs:123-140`) describes this form, and 11,399 evaluations in a Mega Database export hold no decimal point, with the sign in White's view.
+* **Fix direction:** settle the unit in `splitPgnComment`: a number without a decimal point and with a depth is centipawns; 32000 to 32766 is a mate in 32767 minus the value, with its sign. -32767 is not a mate: ChessBase writes it in won and in drawn games, so set no score and keep the command as it stands. `[%eval 3]` without a depth stays pawns. Return centipawns or a mate, so that `innerParsePGN` no longer multiplies. `[%evp]` is kept untouched today and stays so. Values already saved as `+40.00` need the source or a backup.
+* **Proof:** `[%eval 40,29]` gives 40 centipawns and is written `+0.40,29`; `32765,20` mate in 2; `-32765,20` mate in 2 for Black; `-32767,0` no score, command kept. Controls: `0.34,61` is 34, `#-3,24` stays a mate, `0,0` is 0.
