@@ -38736,3 +38736,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `runRepertoireCreation` judges the collected games with `buildDocument` and hands the tally to the notice, so creating, the import dialog and combining share one source. Report only, no refusal. The texts say "added chapter" and need a wording for all three. One more line when the colour differs from the chosen one; that the PGN's colour wins is intended. Update the create and combine paragraphs in `src/components/assistant/topics/repertoires.md`.
 * **Proof:** `src/components/tabs/CreateRepertoireModal.test.tsx` with both cases, and combining with a file whose chapters start elsewhere: each expects the extra line. Control: a plain multi-game PGN keeps its plain notice.
 * **Prior art:** f-20261212-07 added these lines for the append path only.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Remove the repertoire merger's paths for merging into an existing tree, which only tests still reach
+
+* **ID:** f-20261224-32 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/repertoireImport.ts:81-97`, `:412-769`; callers `src/state/repertoireDocument.ts:186-210`, `src/utils/repertoireTreeSave.ts:262-277`
+* **Defect:** since f-20261212-07 an import is appended as games. Both production callers build a new tree from an empty root with games that start there. Dead in production: `mergeIntoRepertoire`, `onPlaced`, seeding the root, anchoring inside the tree, `unplaced`, the counters `report`, `added` and `changed`, `cloneTreeNode` and `cloneTreeState`, and `readRepertoireSource` with `lossless` off.
+* **Benefit:** about 120 of 360 lines less in the code that decides how trees are written back to files, and no comments that describe an import which no longer exists.
+* **Fix direction:** `mergeRepertoireGames(startFen, color, games, onNode)` that starts from its own empty tree. Keep the comparison of the root by board state, the bounds and the size check; `onNode` must keep firing for the root. Many tests of `mergeIntoRepertoire` pin rules that are live (comments, names, marks, order, promotion, castling): convert them by passing the old target as the first game. Delete only tests of seeding, unplaced games, grafts inside the tree, `changed` and the unmutated target.
+* **Proof:** the tests of `src/state/repertoireDocument.ts`, `src/utils/repertoireTreeSave.ts` and the converted merge tests are green, and a search finds none of the removed names. Control: break one annotation rule on purpose, a converted test turns red.
+* **Decision to supersede:** d-20261126-19 governs `mergeIntoRepertoire`; keep its "merge by move sequence". d-20261212-06 (f) already replaced its rule for unplaced games.
