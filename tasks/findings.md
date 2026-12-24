@@ -37836,6 +37836,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Not covered:** a player's saved copy of the engine settings in Play still holds a removed folder (f-20261223-19, open), and so does a tab whose analysis settings were changed by hand. A drive that hangs instead of being gone fails before the entry is known, so the start keeps its general message.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c0fad9d19d21d28110afa1fbc8f3687797d39ccb83c53483dd089ec4a06bfe0b","header_sha256":"6663984c5fad76228a12953dfd763f2052afff775c56e5eb0187108f24d2b6ae","header_status":"handled","input_sha256":"fc7fea3423cb5f186b07d604ac170c9da81ec078cac77415e4275b5d510e005d","kind":"mutation-receipt","operation":"583108efd6653a47e8c620a7b8810b21e461ca44ee6cde30f8fa0c4598ca8eb5","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-18"],"target":"f-20261223-18","v":1} -->
 
+* **Commit (corrected 2026-12-24):** the hash above was rewritten by the rebase before the push. The commit is the one titled "fix(engines): list, remove and name the files attached to an engine".
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"54cba1103f7a86d72d6cca30c63dc0ea3d2f0d745e9141b419dd5c79596b3d79","input_sha256":"4dc90e7580adaa539992b854f30a8db039b8e5bcb3dfbe5c81ae94c2687fb3ae","kind":"mutation-receipt","operation":"09640cdbb5a67b3a692d1fc00868848dfa0a4e37ef975c7407a21a02880f19a8","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-18"],"target":"f-20261223-18","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
