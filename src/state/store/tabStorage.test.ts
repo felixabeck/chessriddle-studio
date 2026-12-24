@@ -803,6 +803,8 @@ test.each([
             other: { value: SCORE_VALUES.cp, wdl: null },
         };
     });
+    const kept = { other: { value: SCORE_VALUES.cp, wdl: null } };
+    expect(prepareTreeForStorage(state).engineScores).toStrictEqual(kept);
     storage.write("bad-live-score", { version: TREE_STORAGE_VERSION, state });
 
     expect(storage.flush()).toEqual([]);
@@ -810,7 +812,7 @@ test.each([
         "bad-live-score",
     )?.state;
     expect(stored?.root.comment).toBe("kept");
-    expect(stored?.engineScores).toEqual({ other: { value: SCORE_VALUES.cp, wdl: null } });
+    expect(stored?.engineScores).toEqual(kept);
 });
 
 test("the live scores an older build stored on the moves move beside the tree", () => {

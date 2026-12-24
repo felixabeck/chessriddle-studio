@@ -260,17 +260,8 @@ const engineScoreSchema = z.object({
 /** View-only: a malformed entry is dropped, never a reason to refuse the game. */
 const engineScoresSchema = z
     .record(engineScoreSchema.optional().catch(undefined))
-    .transform(
-        (scores): EngineScores =>
-            boundEngineScores(
-                Object.fromEntries(
-                    Object.entries(scores).filter(
-                        (entry): entry is [string, z.infer<typeof engineScoreSchema>] =>
-                            entry[1] !== undefined,
-                    ),
-                ),
-            ),
-    );
+    // The record leaves out an entry that parsed to undefined.
+    .transform((scores) => boundEngineScores(scores as EngineScores));
 
 const reviewJudgementEntrySchema = z.object({
     mainlineIndex: z.number().int().min(1).max(MAX_TREE_DEPTH),

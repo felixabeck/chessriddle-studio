@@ -3,7 +3,7 @@ import { INITIAL_FEN } from "chessops/fen";
 import { expect, test } from "vitest";
 import type { Score } from "@/bindings";
 import { createTreeStore } from "@/state/store/tree";
-import { getNodeAtPath } from "@/utils/treeReducer";
+import { defaultTree, getNodeAtPath } from "@/utils/treeReducer";
 import { displayedScore } from "../displayedScore";
 import { engineScoreKeyAt, MAX_ENGINE_SCORE_KEY_CHARS, withEngineScore } from "../engineScores";
 
@@ -92,9 +92,22 @@ test("undoing an edit keeps the live scores written since", () => {
     expect(shown(store, [0, 1])).toEqual(cp(50));
 });
 
-test("a new start position drops the live scores, its undo brings them back", () => {
+type Store = ReturnType<typeof createTreeStore>;
+test.each([
+    {
+        edit: "a new start position",
+        apply: (store: Store) => store.getState().setFen("4k3/8/8/8/8/8/8/4K3 w - - 0 1"),
+    },
+    {
+        edit: "the game edited as PGN text",
+        apply: (store: Store) => {
+            const root = { ...store.getState().root, comment: "edited" };
+            store.getState().applyPgnEdit({ ...defaultTree(), root });
+        },
+    },
+])("$edit drops the live scores, its undo brings them back", ({ apply }) => {
     const store = scoredStore();
-    store.getState().setFen("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+    apply(store);
     expect(store.getState().engineScores).toBeUndefined();
     store.getState().undo();
     expect(shown(store, [0, 1])).toEqual(cp(33));

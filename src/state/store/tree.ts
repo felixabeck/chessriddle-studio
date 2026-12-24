@@ -2393,8 +2393,8 @@ function applyHistoryStep(
         documentId: step.restore.documentId,
         // The summary belongs to the tree it describes; the run flags belong to the live run.
         report: { ...state.report, summary: step.restore.reportSummary },
-        // Live scores are no edit and stay, except over a step that dropped them: a report, or a new
-        // start position.
+        // Live scores are no edit and stay, except over a step that dropped them: a report, or one
+        // that installed another document (a new start position, the game edited as PGN text).
         ...(edit === "applyReport" || step.restore.documentId !== state.documentId
             ? { engineScores: step.restore.engineScores }
             : {}),
