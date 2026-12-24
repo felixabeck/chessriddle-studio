@@ -350,8 +350,12 @@
   color: var(--cf-foreground);
 }
 
+/* The number has the whole column, without the table's cell padding, and stays on one line where a
+   surrounding card lets text break anywhere: "93" must never stand as "9" over "3". */
 .moveTableMoveNumber {
   width: var(--notation-number-width);
+  padding-inline: 0;
+  white-space: nowrap;
   text-align: center;
   font-size: 0.8rem;
   font-weight: 600;

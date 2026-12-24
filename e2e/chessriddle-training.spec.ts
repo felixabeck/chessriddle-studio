@@ -28,6 +28,7 @@ import {
     scrollbarFreeScreenshot,
     splitTextWords,
     test,
+    waitForFontsSettled,
     waitForTransitionsSettled,
     type MockScenario,
 } from "./fixtures";
@@ -2544,6 +2545,60 @@ test("the bin beside the last move of the line deletes it, while solving only", 
     await expect(page.locator("#bottomRight [data-training-engine]")).toBeVisible();
     await expect(bin).toHaveCount(0);
 });
+
+for (const scale of [100, 200]) {
+    test(`move numbers of two and three digits fit their column on one line, font ${scale}`, async ({
+        page,
+        mockScenario,
+    }, testInfo) => {
+        await page.addInitScript((size) => localStorage.setItem("font-size", String(size)), scale);
+        await mockScenario({
+            commands: {
+                ...connectedCommands,
+                chessriddle_training_next: {
+                    result: {
+                        ...puzzle,
+                        preEntranceFen: "3kn1R1/8/1P1r4/2K5/2P5/8/8/8 b - - 0 98",
+                        entranceMove: "d8d7",
+                        decisionFen: "4n1R1/3k4/1P1r4/2K5/2P5/8/8/8 w - - 1 99",
+                        sideToMove: "white",
+                    },
+                },
+            },
+        });
+        await page.goto("/");
+        await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+        const board = page.locator("#left cg-board");
+        await playOrientedBoardMove(page, board, "g8", "e8");
+        await playOrientedBoardMove(page, board, "d7", "e8");
+        await playOrientedBoardMove(page, board, "c5", "d6");
+        const tree = page.locator("[data-training-tree]");
+        // The Start row's number and the table's, which share one column.
+        const numbers = tree.locator(
+            "[data-training-entrance] > span:first-child, [data-notation-table] td:first-child",
+        );
+        await expect(numbers).toHaveText(["98", "99", "100"]);
+        await waitForFontsSettled(page);
+        const layout = await numbers.evaluateAll((cells) =>
+            cells.map((cell) => {
+                const range = document.createRange();
+                range.selectNodeContents(cell);
+                const text = range.getBoundingClientRect();
+                const box = cell.getBoundingClientRect();
+                const style = getComputedStyle(cell);
+                return {
+                    lines: range.getClientRects().length,
+                    // Within the padding too: a number that fits only by running into it is off centre.
+                    fits:
+                        text.left >= box.left + parseFloat(style.paddingLeft) &&
+                        text.right <= box.right - parseFloat(style.paddingRight),
+                };
+            }),
+        );
+        expect(layout).toEqual(Array(3).fill({ lines: 1, fits: true }));
+        await tree.screenshot({ path: testInfo.outputPath(`late-move-numbers-${scale}.png`) });
+    });
+}
 
 test("a hint marks the piece to move, and Show solution reveals the stored line", async ({
     page,

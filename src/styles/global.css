@@ -98,8 +98,10 @@ cg-board square.oc.move-dest:hover {
 
 :root {
   /* The number column of the notation's table view (GameNotation.module.css), shared by a row
-     that lines up with it from outside the notation (VariationTreeCard.module.css .entranceRow). */
-  --notation-number-width: 36px;
+     that lines up with it from outside the notation (VariationTreeCard.module.css .entranceRow).
+     1.75rem holds a three-digit number at 0.8rem when the text size is raised. In a narrow window
+     the column gives way, down to 36px: the moves and the bin beside them need the room more. */
+  --notation-number-width: clamp(36px, 1.75rem, 10vw);
   /* Width of the centred content column on full pages (Settings, New Tab), so a row's label
      and its value stay within one glance on wide windows. */
   --cf-page-column: 60rem;
