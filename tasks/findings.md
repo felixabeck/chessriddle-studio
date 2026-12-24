@@ -4202,6 +4202,27 @@ records why the checker was built rather than the gap annotated onto `f-20260830
 * **Also updated by:** Claude, 2026-11-29, on Felix's request to check whether the finding is current.
 <!-- ledger-meta {"command":"annotate","effect_lines":32,"effect_sha256":"d30d50d4e9ae4b58874373adbf39bd4c03ce3ab353f9fe91cdac624be6c03857","input_sha256":"4ad0eb2e3ff08cda9cdedc69587ab874bd62fc1fd2b364b0dc8d43ce2eefd85f","kind":"mutation-receipt","operation":"6d653860b43bd59bb4f53075cf9d43c90b8e045c65b32af238276a8dcb3205b3","options":{"section":null},"request_id_sha256":null,"results":["f-20260830-50"],"target":"f-20260830-50","v":1} -->
 
+* **Update, 2026-12-24 — still present after the WebKitGTK update, and an app-side way out that was not considered before.**
+  Core 761261 (16:43:55, SIGSEGV, 82.7 MB) is the known EGL variant: `exit()` → `__run_exit_handlers` →
+  `_dl_fini` → `libEGL.so.1 + 0x38d3` → `free`, with thread 761607 in `__call_tls_dtors` →
+  `libwebkit2gtk-4.1` → `libEGL_mesa` at the same time. The app logged `Shutdown requested` and
+  `Shutdown cleanup finished` in the same second. Installed: WebKitGTK 2.52.6-0ubuntu0.24.04.2 (updated
+  2026-12-08, did not fix it), Mesa 26.1.6-1~24.04-tux1 (no newer candidate in apt).
+* **Rate:** the user journal since 2026-12-16 has 57 app shutdowns and 11 WebKitWebProcess cores. The
+  shutdown-to-core gap is 4-7 s for each of the ten cores that were paired with a shutdown line.
+* **Measured option:** `webkit_web_view_terminate_web_process` sends SIGKILL to the web process (gdb
+  breakpoint on `kill`, GTK3/WebKit2 4.1 probe in a nested `kwin_wayland --virtual`: `sig=9`, reported
+  as `terminated-by-api`). A killed process runs no exit handlers, so neither crash path can run. This
+  costs no accelerated compositing, unlike `WEBKIT_DISABLE_DMABUF_RENDERER=1`. The `webkit2gtk` 2.0.2
+  crate already used on Linux exposes it as `terminate_web_process` (feature `v2_34`).
+* **Not yet proven for Studio:** the quit gate ends in `destroyWindow()` (`src/state/quitGate.ts`,
+  `proceedQuit`), so by `ExitRequested` the main webview is already gone. The call would have to come
+  before the window is destroyed and after the `pagehide`/`beforeunload` work (`tabStorage.ts`,
+  `useBookView.ts`, `Puzzles.tsx`) and any local-storage write have finished; killing too early could
+  lose that data. No code was changed.
+* **Also updated by:** Claude, 2026-12-24, on Felix's request to investigate the core.
+<!-- ledger-meta {"command":"annotate","effect_lines":19,"effect_sha256":"f92c3052567abf8735f7667b06ca6cde2c976dcf2ebd149d212bcac1b2e16863","input_sha256":"d94f2cb9d26facb93b3b2c730bee7b6f4d3c035c95aafaf68a33fef85449b7d3","kind":"mutation-receipt","operation":"8ab8d83023ff246f890ec453f073b494f84cc02d8a2e93468ff80818676b1f53","options":{"section":null},"request_id_sha256":null,"results":["f-20260830-50"],"target":"f-20260830-50","v":1} -->
+
 ---
 
 ## 2026-08-30 — filed through the inbox spool
