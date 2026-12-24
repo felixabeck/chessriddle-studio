@@ -2553,6 +2553,7 @@ test("parsePgnTokens separates move-legality failures from preservation-only los
         "Unparsed content",
     ]);
     expect(result.losses).toEqual(["Multiple clocks", "Unplayable move", "Unparsed content"]);
+    expect(result.moveLegalityFailures[0]).toMatchObject({ text: "Ke8", halfMoves: 2 });
 
     const preservationOnly = parsePgnTokens([
         { type: "San", value: "e4" },
@@ -2572,6 +2573,7 @@ test("parsePgnTokens separates move-legality failures from preservation-only los
     expect(illegalVariation.moveLegalityFailures.map(({ reason }) => reason)).toEqual([
         "Unplayable move",
     ]);
+    expect(illegalVariation.moveLegalityFailures[0]).toMatchObject({ text: "Ke8", halfMoves: 1 });
 
     const unparsedVariation = parsePgnTokens([
         { type: "San", value: "e4" },
@@ -2583,6 +2585,13 @@ test("parsePgnTokens separates move-legality failures from preservation-only los
     expect(unparsedVariation.moveLegalityFailures.map(({ reason }) => reason)).toEqual([
         "Unparsed content",
     ]);
+    expect(unparsedVariation.moveLegalityFailures[0]).toMatchObject({ text: "???", halfMoves: 2 });
+
+    // Black to move at move 7: the ply counts from the start position.
+    const blackStart = "4k3/8/8/8/8/8/8/4K3 b - - 0 7";
+    expect(
+        parsePgnTokens([{ type: "San", value: "Ke1" }], blackStart).moveLegalityFailures[0],
+    ).toMatchObject({ text: "Ke1", halfMoves: 14 });
 });
 
 describe("an unplayable move ends its own line", () => {

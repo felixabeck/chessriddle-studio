@@ -2,7 +2,7 @@ import { act } from "react";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider, createStore } from "jotai";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import { tabStorage, TabStorageRepository } from "@/state/store/tabStorage";
@@ -22,11 +22,13 @@ import {
   type FileBackedTab,
 } from "@/utils/tabs";
 import type { Tab } from "@/state/workspaceTypes";
+import type { Token } from "@/bindings";
 import ConfirmChangesModal from "@/components/tabs/ConfirmChangesModal";
 import { TabCommandsProvider } from "@/components/tabs/TabCommands";
 import { defaultTree, type TreeState } from "@/utils/treeReducer";
 import { cancellationError } from "@/platform/tauri";
 import { MAX_PGN_SCANNER_LINE_BYTES } from "@/utils/chess";
+import { lex } from "@/state/tests/lexPgn";
 import { initializeI18n } from "@/i18n";
 import PgnInput from "./PgnInput";
 
@@ -34,17 +36,26 @@ const mocks = vi.hoisted(() => ({
   parsePGN: vi.fn(),
   writeGame: vi.fn(),
   readGame: vi.fn(),
-  lexPgn: vi.fn(async () => [{ type: "Outcome", value: "*" }]),
+  lexPgn: vi.fn(async (_pgn: string): Promise<Token[]> => [{ type: "Outcome", value: "*" }]),
   showNotification: vi.fn(),
 }));
 
-vi.mock("@/utils/chess", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/utils/chess")>()),
-  parsePGN: mocks.parsePGN,
-}));
+// A test that sets `parsePGN` decides the parsed tree and its moment; the others parse for real.
+vi.mock("@/utils/chess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/utils/chess")>();
+  const parsePGNWithLossReport: typeof actual.parsePGNWithLossReport = async (...args) => {
+    const tree = mocks.parsePGN(...args);
+    if (tree === undefined) return actual.parsePGNWithLossReport(...args);
+    return { tree: await tree, losses: [], moveLegalityFailures: [] };
+  };
+  return { ...actual, parsePGNWithLossReport };
+});
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, values?: { move?: string }) =>
+      values?.move === undefined ? key : `${key} ${values.move}`,
+  }),
 }));
 vi.mock("@/platform/tauri", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/tauri")>();
@@ -117,14 +128,16 @@ vi.mock("@mantine/core", () => ({
   ),
   Textarea: ({
     autosize: _autosize,
+    error,
     description,
     ...props
   }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & {
     autosize?: boolean;
+    error?: boolean;
     description?: React.ReactNode;
   }) => (
     <>
-      <textarea {...props} />
+      <textarea aria-invalid={error || undefined} {...props} />
       {description && <div data-description>{description}</div>}
     </>
   ),
@@ -1051,4 +1064,150 @@ test("in a repertoire's tree tab a new start position is taken, the tags are not
 
   expect(fixture.store.getState().root.fen).toBe(fen);
   expect(fixture.store.getState().headers).toEqual({ ...before, fen });
+});
+
+const alertText = () => editor().querySelector('[role="alert"]')?.textContent;
+
+describe("a text the game cannot hold", () => {
+  beforeEach(() => {
+    mocks.lexPgn.mockImplementation(async (pgn) => lex(pgn));
+  });
+  afterEach(() => {
+    mocks.lexPgn.mockReset().mockResolvedValue([{ type: "Outcome", value: "*" }]);
+  });
+
+  const illegalMove = "PgnInput.IllegalMove";
+  test.each([
+    ["an illegal move in the main line", "1. e4 {Key idea} 1... Ne5 *", `${illegalMove} 1... Ne5`],
+    [
+      "an illegal move in a variation",
+      "1. e4 {Key idea} 1... e5 (1... c5 2. Nf5) *",
+      `${illegalMove} 2. Nf5`,
+    ],
+    [
+      "an illegal start position",
+      '[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]\n\n*',
+      "PgnInput.IllegalStart",
+    ],
+    [
+      "an illegal start position with moves",
+      '[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]\n\n1. e4 *',
+      "PgnInput.IllegalStart",
+    ],
+    ["a variation that is never closed", "1. e4 e5 (1... c5 2. Nf3 1-0", "PgnInput.ContentLost"],
+  ])("%s installs nothing, keeps the text and says why", async (_label, text, reason) => {
+    const { store } = await setup({ tree: annotatedTree("Initial game") });
+    const before = store.getState();
+    await draft(text);
+    await update();
+
+    expect(store.getState()).toBe(before);
+    expect(before.dirty).toBe(false);
+    expect(alertText()).toBe(`${reason} PgnInput.NotUpdated`);
+    const textarea = editor().querySelector("textarea")!;
+    expect(textarea.value).toBe(text);
+    expect(textarea.getAttribute("aria-invalid")).toBe("true");
+    expect(mocks.showNotification).not.toHaveBeenCalled();
+  });
+
+  test("a word the lexer cannot read is named with its place", async () => {
+    const { store } = await setup();
+    const before = store.getState();
+    mocks.lexPgn.mockResolvedValueOnce([
+      { type: "San", value: "e4" },
+      { type: "Unparsed", value: "Nf9" },
+      { type: "Outcome", value: "*" },
+    ]);
+    await draft("1. e4 Nf9 *");
+    await update();
+    expect(alertText()).toBe(`${illegalMove} 1... Nf9 PgnInput.NotUpdated`);
+    expect(store.getState()).toBe(before);
+  });
+
+  test("a refusal that arrives after the text was replaced is not shown beside the new text", async () => {
+    await setup({ tree: annotatedTree("Initial game") });
+    const tokens = deferred<Token[]>();
+    mocks.lexPgn.mockReturnValueOnce(tokens.promise);
+    await draft("1. e4 Ne5 *");
+    await update();
+    await toggleOption("PgnInput.Comments");
+    await act(async () => tokens.resolve(lex("1. e4 Ne5 *")));
+    expect(editor().querySelector("textarea")!.value).not.toContain("Ne5");
+    expect(alertText()).toBeUndefined();
+  });
+
+  test("an edit on the board replaces the refused text and its reason", async () => {
+    const { store } = await setup();
+    await draft("1. e4 Ne5 *");
+    await update();
+    expect(alertText()).toContain("1... Ne5");
+    await act(async () => store.getState().setComment("Board comment"));
+    expect(editor().querySelector("textarea")!.value).toContain("Board comment");
+    expect(alertText()).toBeUndefined();
+  });
+
+  test("the reason stays while the engine writes a score and goes with the next keystroke", async () => {
+    const { store } = await setup({ extraMarkups: false });
+    await draft("1. e4 Ne5 *");
+    await update();
+    await act(async () =>
+      store.getState().setEngineScore({ value: { type: "cp", value: 30 }, wdl: null }),
+    );
+    expect(alertText()).toContain("1... Ne5");
+    await draft("1. e4 c5 *");
+    expect(alertText()).toBeUndefined();
+    await update();
+    expect(store.getState().root.children[0].children[0].san).toBe("c5");
+  });
+
+  test("an editor closed before the answer reports it as a notification", async () => {
+    const { store, render } = await setup();
+    const { root: before } = store.getState();
+    const tokens = deferred<Token[]>();
+    mocks.lexPgn.mockReturnValueOnce(tokens.promise);
+    await draft("1. e4 Ne5 *");
+    await update();
+    await render(0);
+    await act(async () => tokens.resolve(lex("1. e4 Ne5 *")));
+    expect(store.getState().root).toBe(before);
+    expect(mocks.showNotification).toHaveBeenCalledExactlyOnceWith({
+      color: "danger",
+      title: "Common.Error",
+      message: `${illegalMove} 1... Ne5 PgnInput.NotUpdated`,
+    });
+  });
+
+  test("in a repertoire's tree tab an illegal move installs nothing", async () => {
+    const { store } = await setupTreeTab(annotatedTree("Initial game"));
+    const before = store.getState().root;
+    await draft("1. e4 Ne5 *");
+    await update();
+    await settled(() => expect(alertText()).toContain("1... Ne5"));
+    expect(store.getState().root).toBe(before);
+    expect(store.getState().dirty).toBe(false);
+  });
+
+  test("a game whose own start position is illegal still takes another edit", async () => {
+    const fen = "8/8/8/8/8/8/8/8 w - - 0 1";
+    const { store } = await setup({ tree: defaultTree(fen) });
+    await draft(`[FEN "${fen}"]\n[White "Alice"]\n\n*`);
+    await update();
+    expect(alertText()).toBeUndefined();
+    expect(store.getState().headers.white).toBe("Alice");
+
+    await draft(`[FEN "${fen}"]\n\n1. e4 *`);
+    await update();
+    expect(alertText()).toBe("PgnInput.IllegalStart PgnInput.NotUpdated");
+    expect(store.getState().headers.white).toBe("Alice");
+  });
+
+  test("the game's own text with one changed tag is taken without a loss", async () => {
+    const { store } = await setup({ tree: annotatedTree("Initial game") });
+    const text = editor().querySelector("textarea")!.value;
+    await draft(text.replace('"Initial game"', '"Renamed"'));
+    await update();
+    expect(alertText()).toBeUndefined();
+    expect(store.getState()).toMatchObject({ headers: { event: "Renamed" }, sourceStamp: stampA });
+    expectAnnotatedRoot(store);
+  });
 });

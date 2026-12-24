@@ -280,8 +280,8 @@ export interface TreeStoreState extends TreeState {
 
     setFen: (fen: string) => void;
     /**
-     * Installs a game edited as PGN text (the Info panel) as the tab's unsaved document. Not
-     * undoable; refused in Read.
+     * Installs a game edited as PGN text (the Info panel) as the tab's unsaved document. One undo
+     * step; refused in Read.
      */
     applyPgnEdit: (tree: CompleteTreeState) => void;
 
@@ -1275,7 +1275,11 @@ function treeMutationActions(
 
         applyPgnEdit: (tree) => {
             if (tabId) notifyScoresheetReviewEnded(tabId);
-            set(() => treeReplacementState({ ...tree, dirty: true }));
+            // The same game, edited as text: one more undo step on the steps before it.
+            set((state) => ({
+                ...treeReplacementState({ ...tree, dirty: true }),
+                history: state.history,
+            }));
         },
 
         makeMove: ({ payload, changePosition, mainline, clock, changeHeaders = true }) => {
@@ -1949,6 +1953,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
  */
 const UNDOABLE_EDITS = [
     "setFen",
+    "applyPgnEdit",
     "makeMove",
     "appendMove",
     "makeMoves",
@@ -1985,11 +1990,9 @@ const UNDOABLE_EDITS = [
 
 /**
  * Not recorded for undo: clipboard export, the engine's view-only score, report bookkeeping, a
- * stored review shown on the game,
- * scoresheet review controls, and the Info panel's PGN text edit, which installs a whole document.
+ * stored review shown on the game, and scoresheet review controls.
  */
 const NOT_UNDOABLE = [
-    "applyPgnEdit",
     "copyPgn",
     "copyVariationPgn",
     "setEngineScore",

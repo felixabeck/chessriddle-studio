@@ -5,6 +5,7 @@ import deepEqual from "fast-deep-equal";
 import { useAtom } from "jotai";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useClipboardCopy } from "@/hooks/useClipboardCopy";
 import { useStore } from "zustand";
 import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
@@ -14,12 +15,47 @@ import { CheckboxRow } from "@/components/common/CheckboxRow";
 import { closingTabsAtom, pgnOptionsFamily, tabsAtom } from "@/state/atoms";
 import { getCachedTreeStore, type TreeStore } from "@/state/store/tree";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { getPGN, parsePGN } from "@/utils/chess";
+import { getPGN, parsePGNWithLossReport } from "@/utils/chess";
+import { positionFromFen } from "@/utils/chessops";
+import { formatMoveNumber } from "@/utils/format";
+import type { TreeNode } from "@/utils/treeReducer";
 import { isTreeTab, loadTreeTabSave, sameTabOwner, useTabActions } from "@/utils/tabs";
 
 // Accepted edits belong to the cached document across panel remounts. One pending edit per
 // store is retired by newer intent or document changes, and releases every subscription.
 const pendingPgnEdits = new WeakMap<TreeStore, { retire: () => void }>();
+
+/**
+ * Why the edited text cannot replace the game with the start position `currentFen`, or null when
+ * the parsed tree holds all of it. A game that already starts from an illegal position may keep it
+ * as long as nothing else is lost.
+ */
+function refusalReason(
+  {
+    tree,
+    losses,
+    moveLegalityFailures: [failure],
+  }: Awaited<ReturnType<typeof parsePGNWithLossReport>>,
+  currentFen: string,
+  t: TFunction,
+): string | null {
+  const [start] = positionFromFen(tree.root.fen);
+  if (!start && (losses.length > 0 || tree.root.fen !== currentFen))
+    return t("PgnInput.IllegalStart");
+  if (failure) {
+    const move = `${formatMoveNumber(failure.halfMoves)} ${failure.text}`;
+    return t("PgnInput.IllegalMove", { move });
+  }
+  return losses.length > 0 ? t("PgnInput.ContentLost") : null;
+}
+
+type EditorDraft = {
+  text: string;
+  root: TreeNode;
+  base: string;
+  /** Why the last Update of this text was refused. */
+  refusal?: string;
+};
 
 function PgnInput() {
   const store = useContext(TreeStateContext)!;
@@ -58,7 +94,7 @@ function PgnInput() {
 
   const hidesContent = pgn !== realPGN;
 
-  const [editor, setEditor] = useState({ text: pgn, root, base: pgn });
+  const [editor, setEditor] = useState<EditorDraft>({ text: pgn, root, base: pgn });
   const tmp = editor.text;
   const setTmp = (text: string) => setEditor((current) => ({ text, root, base: current.base }));
   const serializedPgn = useRef(pgn);
@@ -78,10 +114,8 @@ function PgnInput() {
     const serializedChanged = !Object.is(serializedPgn.current, pgn);
     serializedPgn.current = pgn;
     setEditor((current) => {
-      const text = serializedChanged ? pgn : current.text;
-      const base = serializedChanged ? pgn : current.base;
-      if (current.text === text && current.root === root && current.base === base) return current;
-      return { text, root, base };
+      if (serializedChanged) return { text: pgn, root, base: pgn };
+      return current.root === root ? current : { ...current, root };
     });
   }, [pgn, root]);
 
@@ -169,8 +203,17 @@ function PgnInput() {
       subscriptions.push(workspace.sub(closingTabsAtom, retireChangedDocument));
       if (!isCurrent()) return;
       const resolveEdit = isTreeTab(owner) ? (await loadTreeTabSave()).resolveTreeTabEdit : null;
-      const parsed = await parsePGN(tmp, undefined, { signal: controller.signal });
+      const report = await parsePGNWithLossReport(tmp, undefined, { signal: controller.signal });
       if (!isCurrent()) return;
+      const reason = refusalReason(report, captured.root.fen, t);
+      if (reason !== null) {
+        const refusal = `${reason} ${t("PgnInput.NotUpdated")}`;
+        if (mounted.current)
+          setEditor((current) => (current.text === tmp ? { ...current, refusal } : current));
+        else notifyUnlessCancelled(t("Common.Error"), { category: "validation", message: refusal });
+        return;
+      }
+      const parsed = report.tree;
       const next = resolveEdit
         ? resolveEdit(parsed, captured)
         : deepEqual(parsed.root, captured.root) && deepEqual(parsed.headers, captured.headers)
@@ -203,6 +246,7 @@ function PgnInput() {
         autosize
         readOnly={hidesContent || reading}
         description={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
+        error={editor.refusal !== undefined}
         value={tmp}
         onChange={(e) => {
           pendingPgnEdits.get(store)?.retire();
@@ -230,6 +274,12 @@ function PgnInput() {
     <Stack gap={0}>
       {controls}
       {pgnArea}
+      {/* Below the box Update is placed in: the field's own error text would lie under the button. */}
+      {editor.refusal !== undefined && (
+        <Text size="sm" c="danger" role="alert" style={{ overflowWrap: "anywhere" }}>
+          {editor.refusal}
+        </Text>
+      )}
     </Stack>
   );
 }

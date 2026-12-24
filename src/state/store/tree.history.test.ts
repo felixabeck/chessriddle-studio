@@ -2,7 +2,7 @@ import { parseUci } from "chessops";
 import { afterEach, expect, test } from "vitest";
 import type { GameAnalysis } from "@/bindings";
 import { parsePgn } from "chessops/pgn";
-import { getMainLine, getPGN, reportRootFingerprint } from "@/utils/chess";
+import { getMainLine, getPGN, parsePgnTokens, reportRootFingerprint } from "@/utils/chess";
 import { defaultTree, getNodeAtPath } from "@/utils/treeReducer";
 import { closeTreeStore, createTreeStore, retargetTreeStore, retryTreeStoreStorage } from "./tree";
 import { deserializeStorageValue, serializeStorageValue } from "./debouncedStorage";
@@ -267,6 +267,44 @@ test("undo across a new start position restores the old game and its identity", 
     expect(store.getState().root.children).toHaveLength(1);
     expect(store.getState().documentId).toBe(documentId);
     expect(store.getState().position).toEqual([0, 0, 0]);
+});
+
+test("a PGN text edit is one undo step and keeps the steps before it", () => {
+    const store = createTreeStore(undefined, { ...defaultTree(), sourceStamp: "stamp" });
+    store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
+    store.getState().setComment("Key idea");
+    const before = store.getState();
+    const { tree } = parsePgnTokens([
+        { type: "Header", value: { tag: "White", value: "Alice" } },
+        { type: "San", value: "d4" },
+    ]);
+    store.getState().applyPgnEdit({ ...tree, sourceStamp: "stamp", linkedSource: null });
+    const edited = store.getState();
+    expect(edited.root.children.map((child) => child.san)).toEqual(["d4"]);
+    expect(edited.history.past).toHaveLength(before.history.past.length + 1);
+
+    store.getState().save();
+    store.getState().undo();
+    expect(store.getState()).toMatchObject({
+        documentId: before.documentId,
+        position: [0, 0, 0],
+        sourceStamp: "stamp",
+        dirty: true,
+    });
+    expect(store.getState().root).toBe(before.root);
+    expect(store.getState().headers.white).toBe(before.headers.white);
+
+    store.getState().undo();
+    expect(store.getState().currentNode().comment).toBe("");
+
+    store.getState().redo();
+    store.getState().redo();
+    expect(store.getState().root).toBe(edited.root);
+    expect(store.getState()).toMatchObject({
+        documentId: edited.documentId,
+        position: [],
+        headers: { white: "Alice" },
+    });
 });
 
 test("undo and redo are refused during a practice drill", () => {

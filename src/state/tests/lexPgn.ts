@@ -21,7 +21,8 @@ export function lex(pgn: string): Token[] {
         if (part.startsWith("{")) tokens.push({ type: "Comment", value: part.slice(1, -1) });
         else if (part === "(") tokens.push({ type: "ParenOpen" });
         else if (part === ")") tokens.push({ type: "ParenClose" });
-        else if (part === "*") tokens.push({ type: "Outcome", value: "*" });
+        else if (/^(\*|1-0|0-1|1\/2-1\/2)$/.test(part))
+            tokens.push({ type: "Outcome", value: part });
         else if (/^\$\d+$/.test(part)) tokens.push({ type: "Nag", value: part });
         else if (!/^\d+\.+$/.test(part)) {
             // A move-quality suffix is its own NAG token, as the native lexer emits it.

@@ -715,18 +715,32 @@ export function isNoOpeningFound(error: unknown): boolean {
     return normalizeError(error).message === NO_OPENING_FOUND;
 }
 
-/** Why a move could not be read or played, and whether that happened on the main line. */
-export type MoveLegalityFailure = { reason: string; mainLine: boolean };
+/**
+ * A move that could not be read or played: its text, the ply it would complete, and whether that
+ * happened on the main line.
+ */
+export type MoveLegalityFailure = {
+    reason: string;
+    mainLine: boolean;
+    text: string;
+    halfMoves: number;
+};
+
+type PgnParseReport = {
+    losses: string[];
+    /** In reading order, variations included. */
+    moveLegalityFailures: MoveLegalityFailure[];
+};
 
 function innerParsePGN(
     tokens: Token[],
-    losses: string[],
-    moveLegalityFailures: MoveLegalityFailure[],
+    report: PgnParseReport,
     // Whether these tokens end up as the game's main line.
     mainLine: boolean,
     fen: string = INITIAL_FEN,
     halfMoves?: number,
 ): TreeState {
+    const { losses } = report;
     const tree = defaultTree(fen);
     // Only the recursive variation call passes halfMoves.
     const isVariation = halfMoves !== undefined;
@@ -740,14 +754,22 @@ function innerParsePGN(
     let clocks = 0;
     let evaluations = 0;
     if (halfMoves !== undefined) node.halfMoves = halfMoves;
+    const recordFailure = (reason: string, text: string) => {
+        losses.push(reason);
+        report.moveLegalityFailures.push({
+            reason,
+            mainLine,
+            text,
+            halfMoves: node.halfMoves + 1,
+        });
+    };
 
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
 
         if (unplayable) {
             if (token.type === "Unparsed") {
-                losses.push("Unparsed content");
-                moveLegalityFailures.push({ reason: "Unparsed content", mainLine });
+                recordFailure("Unparsed content", token.value);
             } else if (token.type !== "Outcome") {
                 losses.push("Content after unplayable move");
             }
@@ -842,8 +864,7 @@ function innerParsePGN(
             }
             const newTree = innerParsePGN(
                 variation,
-                losses,
-                moveLegalityFailures,
+                report,
                 // A variation with nothing before it becomes the main move. Only malformed text has
                 // one, so any failure in it counts as the main line's.
                 mainLine && prevNode.children.length === 0,
@@ -867,8 +888,7 @@ function innerParsePGN(
         } else if (token.type === "ParenClose") {
             losses.push("Unmatched variation close");
         } else if (token.type === "Unparsed") {
-            losses.push("Unparsed content");
-            moveLegalityFailures.push({ reason: "Unparsed content", mainLine });
+            recordFailure("Unparsed content", token.value);
         } else if (token.type === "Nag") {
             const code = /^\$\d+$/.test(token.value) ? Number(token.value.slice(1)) : NaN;
             if (isNagCode(code)) {
@@ -880,14 +900,12 @@ function innerParsePGN(
         } else if (token.type === "San") {
             const [pos, error] = positionFromFen(node.fen);
             if (error) {
-                losses.push("Invalid move position");
-                moveLegalityFailures.push({ reason: "Invalid move position", mainLine });
+                recordFailure("Invalid move position", token.value);
                 continue;
             }
             const move = parseSanOrUci(pos, token.value);
             if (!move) {
-                losses.push("Unplayable move");
-                moveLegalityFailures.push({ reason: "Unplayable move", mainLine });
+                recordFailure("Unplayable move", token.value);
                 unplayable = true;
                 continue;
             }
@@ -922,19 +940,18 @@ function innerParsePGN(
 export function parsePgnTokens(
     tokens: Token[],
     initialFen?: string,
-): { tree: TreeState; losses: string[]; moveLegalityFailures: MoveLegalityFailure[] } {
+): { tree: TreeState } & PgnParseReport {
     const headers = getPgnHeaders(tokens);
     const fen = initialFen?.trim() || headers.fen.trim();
 
-    const losses: string[] = [];
-    const moveLegalityFailures: MoveLegalityFailure[] = [];
-    const tree = innerParsePGN(tokens, losses, moveLegalityFailures, true, fen);
+    const report: PgnParseReport = { losses: [], moveLegalityFailures: [] };
+    const tree = innerParsePGN(tokens, report, true, fen);
     // The validated path replaces the raw tag, so an unresolvable Start never reaches the store.
     const start = parseStartHeader(headers.start, tree.root);
     tree.headers = { ...headers, fen: tree.root.fen, start };
     tree.position = start;
     applyGameEndLoadDefault(tree);
-    return { tree, losses, moveLegalityFailures };
+    return { tree, ...report };
 }
 
 /**
@@ -973,7 +990,7 @@ export async function parsePGNWithLossReport(
     pgn: string,
     initialFen?: string,
     options?: { signal?: AbortSignal },
-): Promise<{ tree: TreeState; losses: string[] }> {
+): Promise<{ tree: TreeState } & PgnParseReport> {
     if (options?.signal?.aborted) {
         throw cancellationError();
     }
@@ -982,11 +999,11 @@ export async function parsePGNWithLossReport(
         throw cancellationError();
     }
 
-    const { tree, losses } = parsePgnTokens(tokens, initialFen);
+    const parsed = parsePgnTokens(tokens, initialFen);
     if (options?.signal?.aborted) {
         throw cancellationError();
     }
-    return { tree, losses };
+    return parsed;
 }
 
 export class PgnPageError extends Error {

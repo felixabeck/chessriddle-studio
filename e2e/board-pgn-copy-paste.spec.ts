@@ -111,3 +111,44 @@ test("board-pgn-copy-paste: a null move in a sideline ends that sideline and is 
     ).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("shortened-variation.png") });
 });
+
+test("board-pgn-copy-paste: the PGN editor refuses a text with an illegal move, and an Update can be undone", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    await mockScenario({ commands: { lex_pgn: { lexUnknown: true } } });
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    const board = page.locator("cg-board");
+    await playBoardMove(page, board, "e2", "e4");
+    await playBoardMove(page, board, "e7", "e5");
+    const notation = page.locator("[data-notation-rows]");
+    await expect(notation).toContainText("e5");
+
+    await page.getByRole("tab", { name: "Info", exact: true }).click();
+    const editor = page.locator("#pgn-editor");
+    const update = page.getByRole("button", { name: "Update", exact: true });
+    await editor.fill("1. e4 Ne5 *");
+    await update.click();
+    const refusal = page.getByRole("alert").filter({ hasText: "Nothing was changed." });
+    await expect(refusal).toHaveText(
+        "1... Ne5 is illegal in this position or cannot be read. Nothing was changed.",
+    );
+    await expect(editor).toHaveValue("1. e4 Ne5 *");
+    await expect(notation).toContainText("e5");
+    await refusal.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("pgn-editor-refusal.png") });
+
+    await editor.fill("1. d4 *");
+    await expect(refusal).toHaveCount(0);
+    await update.click();
+    await expect(notation).toContainText("d4");
+    await expect(notation).not.toContainText("e4");
+
+    await editor.blur();
+    await page.keyboard.press("Control+z");
+    await expect(notation).toContainText("e4");
+    await expect(notation).toContainText("e5");
+    await expect(notation).not.toContainText("d4");
+    await page.screenshot({ path: testInfo.outputPath("pgn-editor-undone.png") });
+});
