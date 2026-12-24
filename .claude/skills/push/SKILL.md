@@ -423,7 +423,8 @@ pnpm ci:remote:check
   A session that **repairs a red `Test` run** checks the two rerun exceptions below first. When the
   cited run meets one, rerun it as described and wait for that run with
   `timeout 7500 gh run watch <run-id> --exit-status --interval 60`, because `HEAD` may be a later
-  commit. Close the finding without a code change once the run is green.
+  commit. Close the finding without a code change once every job it names is green. A job it names
+  that another finding repairs does not hold it open.
 - Wait on **every `Test` job** of the pushed HEAD (`<new>`, which is the records SHA
   when the build-ledger row was pushed; its `Test` run tests the code commit too) and gate on each
   job's `conclusion`, never on the run having started (the `rust-macos-test` job takes up to about
@@ -432,31 +433,37 @@ pnpm ci:remote:check
   attribute the new shard job names `undetermined` because older runs have no job of that name).
   Exception for runner infrastructure: when a red job's failing or timed-out step is a setup step
   (`Set up job`, checkout, `Set up repository dependencies`, toolchain install) and no repository
-  check had started, wait until the whole run has completed, then run
-  `gh run rerun <run-id> --failed` once and wait again. A second red, or a hang in any later step,
-  takes the red-job path below. Every job carries `timeout-minutes`, which does not cover a job
-  still `queued`: if the run has not completed 120 minutes after the push, cancel it, rerun it once,
-  and if that attempt also misses 120 minutes, stop the wait and report the push as landed with CI
-  unconfirmed, naming the stuck jobs.
+  check had started, rerun that job once (rerun rule below) and wait again. A second red, or a hang
+  in any later step, takes the red-job path below. Every job carries `timeout-minutes`, which does
+  not cover a job still `queued`: if the run has not completed 120 minutes after the push, cancel
+  it, rerun it once, and if that attempt also misses 120 minutes, stop the wait and report the push
+  as landed with CI unconfirmed, naming the stuck jobs.
   Wait with exactly this command, never a hand-written loop (2026-12-05: a loop on a short SHA
   matched no run and waited hours after CI was green, because `gh run list --commit` matches only
   the full 40-character SHA). Exit 3 = no run appeared, check the push; any other non-zero = read
   the jobs: `timeout 7500 bash -c 'S=$(git rev-parse HEAD); for i in $(seq 40); do R=$(gh run list --commit "$S" --workflow Test --json databaseId --jq ".[0].databaseId"); [ -n "$R" ] && exec gh run watch "$R" --exit-status --interval 60; sleep 15; done; exit 3'`
   (run in the background from the pushed checkout, then `gh run view <run-id> --json jobs`).
   Second exception: a lost macOS runner (`d-20261217-04`, widening `d-20261207-08`: the hosted Intel
-  runners are lost in every step, also before any test and in jobs that run no tests, so the
-  failing step does not matter). It takes precedence over the first exception for macOS jobs.
-  Trigger, all of: every red job of the run is `rust-macos-test` or a macOS `rust-platform` entry;
-  each red job's annotation is "The hosted runner lost communication with the server" or "The job
-  has exceeded the maximum execution time"; every other `Test` job concluded `success`. After the
-  whole run completed, run `gh run rerun <run-id> --failed` and wait again. Do this at most twice
-  per commit, and the second time only if the rerun's red jobs meet the trigger again. The
-  120-minute bound above counts from each rerun, because a lost attempt holds the run for up to
-  95 minutes. These take the red-job path below, whose finding names f-20261217-01: a failing
-  rerun command, a red third attempt, a rerun red that misses the trigger, and the second time-limit
+  runners are lost in every step, also before any test and in jobs that run no tests, so the failing
+  step does not matter). It takes precedence over the first exception for macOS jobs. Trigger,
+  judged for each job on its own (`d-20261224-30`): a red `rust-macos-test` or macOS `rust-platform`
+  entry is annotated "The hosted runner lost communication with the server" or "The job has exceeded
+  the maximum execution time". Rerun it (rerun rule below) and wait again, each job at most twice
+  per commit, and the second time only if its rerun meets the trigger again. The 120-minute bound
+  above counts from each rerun, because a lost attempt holds the run for up to 95 minutes. These
+  take the red-job path below, whose finding names f-20261217-01: a failing rerun command, a job
+  still red after its second rerun, a rerun red that misses the trigger, and the second time-limit
   cut of `rust-macos-test` on the same commit (a hang in the suite looks like this; a lost attempt
   followed by one time-limit cut still gets the second rerun). Anything else keeps the paths above
   and below.
+  Rerun rule for both exceptions: wait until the whole run has completed. When every red job meets
+  an exception, run `gh run rerun <run-id> --failed`. When another job is red too, `--failed` would
+  rerun that one as well, so it takes the red-job path below at once, after an own push starting
+  with the `--owner` check, which refuses while a rerun is in progress. Take only that job's
+  own/inherited tag from the output, not the exit code, because the exit code also counts the jobs
+  you rerun. Then run `gh run rerun --job <job-id>` for each job that meets an exception, the next
+  one only after the run has completed again. While a rerun is in progress, `ci:remote:check` judges
+  the job by an older run, which does not prove the job green.
 - If **green** (every `Test` job of `<new>` concludes `success`) and the push went to `master`, run the installer only from a
   checkout whose `HEAD` equals the verified pushed SHA, normally the pushing worktree. Check that
   equality immediately before invoking the installer. A main checkout on `master` is eligible only
