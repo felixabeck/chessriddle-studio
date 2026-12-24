@@ -38791,3 +38791,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in a tree tab hide the clock field and the "Game ended here" item, as "Set as start" already is, and let the double-click on a board clock do nothing. In the PGN editor keep the tab's own headers on Update, so that a changed tag visibly does not stick; the FEN tag stays, a custom start needs it.
 * **Proof:** a tree tab in Edit shows no clock field and no game-end item; a changed Event tag leaves headers and saved state alone. Control: all three work in a game tab.
 * **Prior art:** d-20261213-10 removed the same silent loss for flipping the board. That the merge drops clocks and game ends is intended.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Print shows the engine's marks and lines although they are switched off in the notation
+
+* **ID:** f-20261224-35 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/boards/print/PrintDocument.tsx:33-40`, `:86`, `:243-248`; `src/components/boards/print/PrintGame.tsx:53-66`; `src/components/common/notationRows.ts:661`, `:679`; correct in `src/components/common/CompleteMoveCell.tsx:175-176`
+* **Defect:** "Show engine marks" and "Show engine lines" do not reach the print view. Print offers no switch for the marks, and leaving out "Variations" removes the player's own lines too.
+* **Failure scenario:** own game with a report, both switches off, so the notation shows only the player's work. On paper `?`, `?!`, `??` and the engine's better lines are back. Only for players who switched them off (both are on by default), then at every print of a reviewed game.
+* **Fix direction:** put both values into `PrintSnapshot`, pass `showEngineLines` to `buildNotationRows` and print `shownNags(node, showEngineMarks)`. The player's own marks and lines always print. No new option in the dialog. The box "Include engine evaluations" stays as it is.
+* **Proof:** `src/components/boards/print/PrintDocument.test.tsx`: with both switches off neither a report mark nor a report line prints. Controls: own marks and variations print; with both on everything prints.
+* **Prior art:** Felix chose on 2026-12-22 that engine lines and marks can be hidden without hiding the player's own (`docs/context/PRODUCT-DECISIONS.md:2144`). d-20261202-60 ("annotation symbols always printed") dates from before reports were only shown; record that it means the player's symbols.
