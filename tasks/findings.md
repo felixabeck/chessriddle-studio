@@ -38673,3 +38673,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** remove the lock and its label from this button only. Edit position stays locked.
 * **Proof:** tree tab in Read: the button works, the view turns, `headers.orientation` and the unsaved mark stay. Control: Edit position stays disabled. The existing test pins the lock and is rebuilt on a tree tab.
 * **Prior art:** d-20261213-10 made flipping a view-only action eleven hours after the lock was built.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The typed-move field refuses "Sf3" and can play the wrong piece for French, Spanish or Italian letters
+
+* **ID:** f-20261224-28 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; two agents found it independently, a third tried to disprove it. Reproduced with the frozen parser in Node; not in the running app.
+* **Where:** `src/components/boards/MoveInput.tsx:35-48`; `src/utils/chess.ts:663-686`; `src/utils/chessops.ts:222-234`; `src/utils/moveNotation.ts:29-50`; `src/utils/scoresheet.ts:677-700`
+* **Defect:** the field reads only English piece letters, while the notation shows the letters of the app's language.
+* **Failure scenario:** German app, typed moves on, `Sf3`: "Ungültiger Zug". French, Spanish, Italian or Portuguese: `Rf1` means the king and plays the rook when that is legal, without notice. Only with typed moves switched on, which is off by default, then at nearly every piece move.
+* **Fix direction:** keep the English and coordinate reading and add one against the legal moves written with `localePieceLetters`; share the comparison with `matchTypedCorrection`, which already does this for scoresheets. When both readings give different legal moves, the notation setting "letters" takes the app's language, "english" takes English, and "symbols" refuses and asks for the squares. Pawn moves such as `bxc3` are read first.
+* **Proof:** German `Sf3` gives g1f3; French `Rf1` in `6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1` gives the king move with "letters" and nothing with "symbols". Controls: `Nf3`, `e2e4`, `O-O`, `bxc3` in every language.
+* **Decision to supersede in one point:** d-20261129-43 rejected typed local letters because "the app has no typed-move entry". An agent decided that, and the field existed already. d-20261214-08 accepts local letters for scoresheets. Stored, exported and copied moves stay English.
