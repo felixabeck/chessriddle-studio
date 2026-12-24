@@ -38025,6 +38025,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Decision:** d-20261224-10. Rejected there: sending the books' names with every question, and an alias per book.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"b8a6f76daaabbc41814096b69f75f56d94be4244e41115be484084548e54e4d4","header_sha256":"08fda0d922fe1098d9b18eeec71949da93602a33f6cec1fad215f3a77833c2eb","header_status":"handled","input_sha256":"c669ffa05242fa6e0f4f17cec173c7ac9a41e6fef6db3859745999442e159317","kind":"mutation-receipt","operation":"fd008d7b4f45e6c20a6fc462642fe05091bdcdb5a350d2c5b5a1d9fcf7d22757","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-26"],"target":"f-20261223-26","v":1} -->
 
+* **Correction (2026-12-24):** the closing note names `62eba8180`, the hash before the last rebase. The published commit is `84664c1e4`. All ten `Test` jobs are green for `4233b5b6a` (run 51529023676; the Intel macOS build was rerun once after it hit its time limit).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b227f521a9fa883ba03c2562cfdfe5caaa7b101cae22ed068eca84071729eb18","input_sha256":"17fa3e5e67333722573a62606fb4df31225a9fb681d4b6976591a32159a611d4","kind":"mutation-receipt","operation":"090e2b54bee2d68ccf9adeb1b4deeb486fd0f291cc3ab85f8d241eadc0a5fa11","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-26"],"target":"f-20261223-26","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
