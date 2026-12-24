@@ -1038,7 +1038,10 @@ impl PathAuthority {
                 "the path registry is incomplete, so photo references may be missing".into(),
             ));
         }
-        let mut snapshot = PhotoSweepAuthoritySnapshot::default();
+        let mut snapshot = PhotoSweepAuthoritySnapshot {
+            held: self.photo_holds.clone(),
+            ..PhotoSweepAuthoritySnapshot::default()
+        };
         for (id, entry) in &self.persistent {
             if self.pending_unpersisted_removals.contains(id) {
                 continue;
@@ -1078,26 +1081,141 @@ impl PathAuthority {
         Ok(snapshot)
     }
 
-    /// Whether a registered individual file (a PGN file or a database) is provably gone: its
-    /// recorded parent directory still opens with its recorded identity and holds no entry of
-    /// its name. A missing parent is not proof (an unmounted volume looks the same) and answers
-    /// `false`, as does a file still present; a parent or file that exists with another
-    /// identity is `Conflict`.
-    pub(crate) fn registered_file_is_absent(
+    /// Whether the photo sweep reads the file `stored` with a registered folder it lies in. No such
+    /// folder is dropped before the sweep read it. A file on another volume may be out of reach
+    /// while the folder is there.
+    pub(super) fn is_in_a_folder_the_photo_sweep_reads(&self, stored: &StoredEntry) -> bool {
+        let Some(path) = stored.path.to_path().ok().filter(|_| !stored.target_is_dir) else {
+            return false;
+        };
+        READ_BY_PHOTO_SWEEP
+            .iter()
+            .filter(|operation| stored.operations.contains(operation))
+            .all(|operation| {
+                self.persistent
+                    .values()
+                    .any(|Entry { stored: folder, .. }| {
+                        folder.target_is_dir
+                            && folder.operations.contains(operation)
+                            && folder.identity.a == stored.identity.a
+                            && folder
+                                .path
+                                .to_path()
+                                .is_ok_and(|folder| path.starts_with(folder))
+                    })
+            })
+    }
+
+    /// Opens a registered entry for the photo sweep; `None` when it is provably gone, so that it
+    /// holds no references. Reading an entry in the background is no use of it: it may still be
+    /// dropped as unused.
+    pub(crate) fn open_for_photo_sweep<T>(
         &mut self,
         id: &PathRef,
-        operation: PathOperation,
-    ) -> Result<bool, Error> {
-        let entry = self.persistent_entry_for(&FileWorkspaceHandle::new(id.clone()), operation)?;
-        if entry.stored.target_is_dir {
-            return Err(Error::InvalidInput(
-                "registered file handle must identify a regular file".into(),
-            ));
+        open: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<Option<T>, Error> {
+        let used = self.session_protected_ids.contains(&id.id);
+        let recorded = self.follow_replacement(id);
+        let opened = open(self);
+        if let Some(recorded) = recorded {
+            if let Some(entry) = self.persistent.get_mut(&id.id) {
+                entry.stored = recorded;
+            }
         }
-        Ok(matches!(
-            probe_recorded_leaf(&entry.stored)?,
-            Some(RecordedLeaf::Absent { .. })
-        ))
+        if !used {
+            self.session_protected_ids.remove(&id.id);
+        }
+        match opened {
+            Ok(opened) => Ok(Some(opened)),
+            Err(_) if self.registered_entry_is_gone(id) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Points an entry without a known owner at the file or folder that took the place of the
+    /// recorded one, for the one opening that follows, and returns the entry as it was. Another
+    /// program that saves a file replaces it, and the new one names the same photos.
+    ///
+    /// Another drive can be at the same path while the recorded one is not connected, so the new
+    /// object counts only on the recorded volume, and only where its number proves which one it is.
+    fn follow_replacement(&mut self, id: &PathRef) -> Option<StoredEntry> {
+        self.renew_entry(id);
+        let stored = &self.persistent.get(&id.id)?.stored;
+        let path = stored.path.to_path().ok()?;
+        let parent = crate::infra::fs::open_parent_to_read(&path).ok()?;
+        let parent_identity = identity_from_open_file(&parent).ok()?;
+        let (a, b) =
+            crate::infra::fs::entry_identity_at(&parent, path.file_name()?, stored.target_is_dir)
+                .ok()?;
+        let on_recorded_volume =
+            a == stored.identity.a && crate::infra::volume_numbers::is_lasting(a, &path);
+        if stored.identity == (Identity { a, b })
+            || !on_recorded_volume
+            || !self.has_no_known_owner(stored)
+        {
+            return None;
+        }
+        let recorded = stored.clone();
+        let stored = &mut self.persistent.get_mut(&id.id)?.stored;
+        stored.identity = Identity { a, b };
+        if let Some(parent) = &mut stored.parent_identity {
+            *parent = parent_identity;
+        }
+        Some(recorded)
+    }
+
+    /// Whether a registered file or folder was deleted or moved away, as opposed to out of reach.
+    ///
+    /// A file is gone when its recorded folder still opens with its recorded identity and holds no
+    /// entry of its name. When that folder is missing too, and for every folder, the volume tells
+    /// (`is_gone_from_its_volume`). An object at the path is read instead (`follow_replacement`) or
+    /// refused, never gone.
+    ///
+    /// A Databases or Library folder the player still uses is never gone: the player may have moved
+    /// it and not yet told Studio where to.
+    pub(crate) fn registered_entry_is_gone(&mut self, id: &PathRef) -> bool {
+        self.renew_entry(id);
+        let Some(Entry { stored, .. }) = self.persistent.get(&id.id) else {
+            return false;
+        };
+        if stored.target_is_dir {
+            return self.has_no_known_owner(stored) && is_gone_from_its_volume(stored);
+        }
+        match probe_recorded_leaf(stored) {
+            Ok(Some(RecordedLeaf::Absent { .. })) => true,
+            Ok(None) => is_gone_from_its_volume(stored),
+            Ok(Some(RecordedLeaf::Present)) | Err(_) => false,
+        }
+    }
+
+    #[cfg(test)]
+    fn entry_at_for_test(&mut self, path: &Path) -> &mut StoredEntry {
+        self.persistent
+            .values_mut()
+            .map(|entry| &mut entry.stored)
+            .find(|stored| stored.path.to_path().is_ok_and(|stored| stored == path))
+            .expect("a registered path")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn id_at_for_test(&mut self, path: &Path) -> PathRef {
+        self.entry_at_for_test(path).id.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn save_registry_for_test(&mut self) -> Result<(), Error> {
+        self.retry_registry_durability()
+    }
+
+    /// Makes an entry look recorded on `volume`, as on a drive that is not connected now. Returns
+    /// the number it had.
+    #[cfg(test)]
+    pub(crate) fn set_recorded_volume_for_test(&mut self, path: &Path, volume: u64) -> u64 {
+        let stored = self.entry_at_for_test(path);
+        if let Some(parent) = &mut stored.parent_identity {
+            parent.a = volume;
+        }
+        std::mem::replace(&mut stored.identity.a, volume)
     }
 
     /// How to open the active engine folder for the removal of interrupted installs. `None` when
@@ -1217,6 +1335,50 @@ pub(crate) struct PhotoSweepAuthoritySnapshot {
     pub(crate) pgn_files: Vec<FileWorkspaceHandle>,
     pub(crate) database_roots: Vec<DatabaseRootHandle>,
     pub(crate) database_files: Vec<DatabaseHandle>,
+    /// Which of these entries have no owner and wait for `drop_swept_entries`.
+    pub(crate) held: BTreeSet<String>,
+}
+
+/// An entry with one of these operations is in `photo_sweep_snapshot`.
+const READ_BY_PHOTO_SWEEP: [PathOperation; 2] =
+    [PathOperation::ReadPgn, PathOperation::DatabaseRead];
+
+pub(super) fn is_read_by_photo_sweep(stored: &StoredEntry) -> bool {
+    READ_BY_PHOTO_SWEEP
+        .iter()
+        .any(|operation| stored.operations.contains(operation))
+}
+
+/// Whether nothing is at the recorded path although the volume it was on is there: the nearest
+/// folder that still exists on the way to it lies on that volume. A drive that is not connected
+/// leaves a folder of another volume there, or none. Unanswerable counts as `false`.
+fn is_gone_from_its_volume(stored: &StoredEntry) -> bool {
+    let volume = stored.identity.a;
+    let Ok(path) = stored.path.to_path() else {
+        return false;
+    };
+    if !crate::infra::volume_numbers::is_lasting(volume, &path) {
+        return false;
+    }
+    let mut missing = path.as_path();
+    loop {
+        let Some(leaf) = missing.file_name() else {
+            return false;
+        };
+        match crate::infra::fs::open_parent_to_read(missing) {
+            Ok(parent) => {
+                return identity_from_open_file(&parent).is_ok_and(|found| found.a == volume)
+                    && crate::infra::fs::entry_identity_at(&parent, leaf, stored.target_is_dir)
+                        .is_err_and(|error| error.is_missing_entry());
+            }
+            Err(error) if error.is_missing_entry() => {}
+            Err(_) => return false,
+        }
+        let Some(parent) = missing.parent() else {
+            return false;
+        };
+        missing = parent;
+    }
 }
 
 fn folder_leaf_display_name(stored: &StoredEntry) -> String {

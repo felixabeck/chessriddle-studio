@@ -101,7 +101,7 @@ use listing::DirectoryListingSnapshot;
 #[cfg(all(test, unix))]
 use registry::read_registry_bytes;
 pub use shared::{AuthorityUnavailable, SharedPathAuthority};
-pub(crate) use workspace::SweepDirectory;
+pub(crate) use workspace::{PhotoSweepAuthoritySnapshot, SweepDirectory};
 
 /// Re-check only the chosen root after a failed listing; retain the original failure text.
 /// Callers run this on a blocking worker, after releasing their listing lock.
@@ -2393,7 +2393,8 @@ fn owner_families_for_purpose(purpose: EntryPurpose) -> Option<Vec<PathOwnerFami
         ],
         // No renderer reports this family as trusted, so startup reconciliation never purges a
         // folder entry: its handle stays stable across restarts (the Library's open folders are
-        // keyed by it) until a listing no longer sees the folder and retires it.
+        // keyed by it) until a listing no longer sees the folder and retires it, or the photo
+        // sweep proves the folder gone (after a switch no listing looks at it again).
         EntryPurpose::DatabaseFolder => vec![Family::ExpandedDatabaseFolders],
         EntryPurpose::PuzzleFile => vec![Family::PuzzleDatabase],
         EntryPurpose::EngineExecutable => vec![Family::Engines],
@@ -4691,6 +4692,9 @@ pub struct PathAuthority {
     completed_owner_families: BTreeSet<PathOwnerFamily>,
     startup_retained_ids: BTreeSet<String>,
     startup_unowned_roots_reconciled: bool,
+    /// Entries startup reconciliation found without an owner and kept, because the photo sweep
+    /// finds the games of their files only through them. See `drop_swept_entries`.
+    photo_holds: BTreeSet<String>,
     provisional_attachments: BTreeSet<String>,
     retired_attachments: BTreeMap<String, Entry>,
     image_cleanup: BTreeMap<String, StoredEntry>,
@@ -5884,12 +5888,24 @@ impl PathAuthority {
         &mut self,
         owners: StartupPathOwners,
     ) -> Result<CommitDurability, Error> {
-        self.reconcile_startup_owners(owners, &|_| false)
+        let durability = self.reconcile_startup_owners(owners, &|_| false)?;
+        self.drop_all_held_entries_for_test()?;
+        Ok(durability)
+    }
+
+    /// What the photo sweep does when no photo is stored.
+    #[cfg(test)]
+    pub(crate) fn drop_all_held_entries_for_test(&mut self) -> Result<usize, Error> {
+        self.drop_swept_entries(&self.photo_holds.clone())
     }
 
     /// Drops the loaded entries no trusted renderer owner names. `keeps_storage_key` is version
     /// history's claim on a storage key: a file entry whose key it holds data for stays, because
     /// the key would die with the entry.
+    ///
+    /// An entry the photo sweep reads is only put into `photo_holds`: without it the sweep would
+    /// not know the place and could delete the photos of its games. A file in a registered folder
+    /// needs no entry for that, the sweep reads the folder.
     pub(crate) fn reconcile_startup_owners(
         &mut self,
         owners: StartupPathOwners,
@@ -5916,33 +5932,13 @@ impl PathAuthority {
             .union(&self.completed_owner_families)
             .copied()
             .collect();
-        let active_roots = [
-            self.active_database_root.as_ref(),
-            self.active_puzzle_root.as_ref(),
-            self.active_engine_root.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .map(|path_ref| path_ref.id.as_str())
-        .collect::<BTreeSet<_>>();
-        let pending_ids = self
-            .pending_artifacts
-            .iter()
-            .flat_map(|pending| [pending.id.id.as_str(), pending.root.id.as_str()])
-            .collect::<BTreeSet<_>>();
+        let used = self.ids_used_in_this_run();
+        let mut photo_holds = self.photo_holds.clone();
         let mut candidate = self.persistent.clone();
         candidate.retain(|id, entry| {
             if !self.loaded_candidate_ids.contains(id)
-                || self.session_protected_ids.contains(id)
-                || self
-                    .completion_resources
-                    .values()
-                    .flatten()
-                    .any(|resource| &resource.id == id)
+                || used.contains(id.as_str())
                 || retained.contains(id)
-                || self.startup_retained_ids.contains(id)
-                || active_roots.contains(id.as_str())
-                || pending_ids.contains(id.as_str())
             {
                 return true;
             }
@@ -5960,9 +5956,17 @@ impl PathAuthority {
             {
                 return true;
             }
-            !families
+            let may_have_owner = !families
                 .iter()
-                .all(|family| effective_trusted.contains(family))
+                .all(|family| effective_trusted.contains(family));
+            if !may_have_owner
+                && workspace::is_read_by_photo_sweep(&entry.stored)
+                && !self.is_in_a_folder_the_photo_sweep_reads(&entry.stored)
+            {
+                photo_holds.insert(id.clone());
+                return true;
+            }
+            may_have_owner
         });
         let durability = if candidate.len() == self.persistent.len() {
             if self.registry_durability_pending {
@@ -5976,8 +5980,58 @@ impl PathAuthority {
             self.completed_owner_families.extend(trusted);
             self.startup_retained_ids.extend(retained);
             self.startup_unowned_roots_reconciled = true;
+            self.photo_holds = photo_holds;
         }
         Ok(durability)
+    }
+
+    /// Whether nobody claims the entry: startup reconciliation found no owner, or it is a database
+    /// folder, whose owner is never reported.
+    fn has_no_known_owner(&self, stored: &StoredEntry) -> bool {
+        self.photo_holds.contains(&stored.id.id)
+            || stored.purpose == Some(EntryPurpose::DatabaseFolder)
+    }
+
+    /// The entries something in this run names, whatever the owners reported at startup.
+    fn ids_used_in_this_run(&self) -> BTreeSet<&str> {
+        let roots = [
+            &self.active_database_root,
+            &self.active_puzzle_root,
+            &self.active_engine_root,
+        ];
+        let pending = self
+            .pending_artifacts
+            .iter()
+            .flat_map(|pending| [&pending.id, &pending.root]);
+        roots
+            .into_iter()
+            .flatten()
+            .chain(pending)
+            .chain(self.completion_resources.values().flatten())
+            .map(|path_ref| &path_ref.id)
+            .chain(&self.session_protected_ids)
+            .chain(&self.startup_retained_ids)
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// Drops the entries of `ids`, which the photo sweep proved to be needed for no stored photo:
+    /// it read them to their end, they are gone, or no photo is stored. Only an entry without a
+    /// known owner can go, and none that was used since startup. Returns how many went.
+    pub(crate) fn drop_swept_entries(&mut self, ids: &BTreeSet<String>) -> Result<usize, Error> {
+        let used = self.ids_used_in_this_run();
+        let mut candidate = self.persistent.clone();
+        candidate.retain(|id, entry| {
+            !(ids.contains(id)
+                && self.has_no_known_owner(&entry.stored)
+                && self.loaded_candidate_ids.contains(id)
+                && !used.contains(id.as_str()))
+        });
+        let released = self.persistent.len() - candidate.len();
+        if released > 0 {
+            require_durable(self.commit_candidate(candidate, None)?)?;
+        }
+        Ok(released)
     }
 
     fn authority_id_input_limit(&self) -> usize {

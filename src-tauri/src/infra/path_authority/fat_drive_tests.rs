@@ -440,10 +440,7 @@ fn a_file_deleted_elsewhere_is_absent_after_a_restart() {
     drop(authority);
     fs::remove_file(drive.path("library/games.pgn")).unwrap();
     replug("second");
-    assert!(drive
-        .open()
-        .registered_file_is_absent(&entries.pgn, PathOperation::ReadPgn)
-        .unwrap());
+    assert!(drive.open().registered_entry_is_gone(&entries.pgn));
 }
 
 #[test]

@@ -1,8 +1,13 @@
 //! Background fail-closed mark-and-sweep for unreferenced scoresheet photos.
 //!
 //! Runs once per process after startup when the application-data instance lock is held, waits for
-//! any startup database folder-switch migration gate, executes blocking I/O off the Tokio worker
-//! pool via [`BLOCKING_GATEWAY`], and is cancelled cleanly on application exit.
+//! the startup reconciliation of path owners and any startup database folder-switch migration gate,
+//! executes blocking I/O off the Tokio worker pool via [`BLOCKING_GATEWAY`], and is cancelled
+//! cleanly on application exit.
+//!
+//! It lists the stored photos first. The mark sources are read only while a photo older than the
+//! grace period is still unnamed. Without one, only the entries without an owner are read (see
+//! below), and without any stored photo nothing is.
 //!
 //! Mark sources:
 //! - Library PGN files including the Library trash (`.en-croissant-trash`), enumerated
@@ -29,10 +34,16 @@
 //! Fail-closed invariant: any unreadable or undecodable location, any skipped, quarantined, or
 //! omitted session leaf, any unresolved database folder-switch journal, or any exceeded scan bound
 //! (depth, entries, files, bytes) aborts the sweep with zero deletions and logs one abort line
-//! naming the location class and error category. The one exception is a registered individual
-//! PGN file or database provably gone (its recorded folder still exists with its recorded
-//! identity and no longer holds the file): it refers to nothing and is skipped and counted. A file
-//! whose folder is missing (an unmounted volume) or changed still aborts.
+//! naming the location class and error category. The one exception is a registered entry provably
+//! gone (`PathAuthority::registered_entry_is_gone`): it refers to nothing and is skipped and
+//! counted. An entry on a drive that is not connected, a changed one, and a missing Databases or
+//! Library folder that is still in use abort.
+//!
+//! Entries without an owner: startup reconciliation does not drop a folder this sweep reads, nor a
+//! file outside of all of them, because its photos would lose their only reference. The sweep drops
+//! such an entry after it read all of it without finding a stored photo, proved it gone, or found
+//! no photo stored at all; also when the deletion part aborted or had nothing to do
+//! ([`drop_unowned_entries`]). One it could not read stays.
 //!
 //! Known limit: PGN files are looked for below the Library folders and databases below the Databases
 //! folders. A file copied or moved outside Studio to any other place that is not registered keeps
@@ -41,7 +52,7 @@
 
 use crate::infra::path_authority::Place;
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     ffi::OsStr,
     fmt,
     io::Read,
@@ -50,7 +61,7 @@ use std::{
 };
 
 use rusqlite::{Connection, OpenFlags};
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio_util::sync::CancellationToken;
 
 use super::notebook::lesson_picture_ids_for_sweep;
@@ -65,15 +76,17 @@ use crate::{
         blocking::BLOCKING_GATEWAY,
         fs::{
             is_atomic_temp_name, open_regular_at, probe_regular_file_at, read_directory_entries_at,
-            remove_atomic_temp_orphan_at, AtomicTempSweepOutcome, DirectoryEntryKind,
-            RegularFileAccess,
+            remove_atomic_temp_orphan_at, AtomicTempSweepOutcome, DirectoryEntry,
+            DirectoryEntryKind, RegularFileAccess,
         },
+        inode_ownership::OwnedFile,
         path_authority::{
             open_existing_app_owned_default_dir, open_existing_visible_default_dir,
             opened_file_identity, with_app_default_lookups, AppDataDir, AppOwnedDefaultRoot,
-            DatabaseFileTarget, DefaultDirLookups, FolderSwitchCoordinator, FolderSwitchKind,
-            PathOperation, SharedPathAuthority, SweepDirectory, VisibleDefaultKind,
-            MAX_DATABASE_TREE_DEPTH,
+            DatabaseFileTarget, DatabaseHandle, DatabaseRootHandle, DefaultDirLookups,
+            FileWorkspaceHandle, FolderSwitchCoordinator, FolderSwitchKind, PathAuthority,
+            PathOperation, PathRef, PhotoSweepAuthoritySnapshot, SharedPathAuthority,
+            SweepDirectory, VisibleDefaultKind, MAX_DATABASE_TREE_DEPTH,
         },
         staging_folders::is_staging_name,
     },
@@ -135,6 +148,18 @@ impl Default for SweepLimits {
             max_pgn_file_bytes: MAX_PGN_FILE_BYTES,
             max_total_pgn_bytes: MAX_TOTAL_PGN_BYTES,
             max_photo_entries: MAX_PHOTO_SWEEP_ENTRIES,
+        }
+    }
+}
+
+impl SweepLimits {
+    /// The byte limits bound work that is repeated at every start. What normally need not be read
+    /// again is read to its end, whatever its size.
+    fn for_reading_once(self) -> Self {
+        Self {
+            max_pgn_file_bytes: u64::MAX,
+            max_total_pgn_bytes: u64::MAX,
+            ..self
         }
     }
 }
@@ -235,9 +260,8 @@ struct SweepSummary {
     kept: usize,
     temps_removed: usize,
     errors: usize,
-    /// Registered individual PGN files and databases skipped because they no longer exist in
-    /// their folder.
-    missing_registered_files: usize,
+    /// Registered files and folders skipped because they are provably gone.
+    missing_registered: usize,
 }
 
 /// Owned handle for the once-per-process background scoresheet photo sweep.
@@ -252,11 +276,13 @@ struct SweepOwner {
 impl ScoresheetPhotoSweep {
     /// Starts the background sweep once when the application-data instance lock is held.
     /// Returns an inactive handle without spawning anything when `app_data_locked` is false.
+    /// It runs once `owners_reconciled` is told, which decides the entries without an owner.
     /// `versions` is `None` when the version history could not be opened; the sweep then aborts.
     pub(crate) fn start<R: tauri::Runtime>(
         app: &tauri::AppHandle<R>,
         authority: SharedPathAuthority,
         folder_switch: FolderSwitchCoordinator,
+        owners_reconciled: Arc<Notify>,
         versions: Option<Arc<VersionStore>>,
         app_data_locked: bool,
     ) -> Self {
@@ -264,7 +290,7 @@ impl ScoresheetPhotoSweep {
             return Self(None);
         }
         let app_handle = app.clone();
-        Self::spawn_with_runner(folder_switch, move |token| {
+        Self::spawn_with_runner(folder_switch, owners_reconciled, move |token| {
             let app_data = match AppDataDir::for_app(&app_handle) {
                 Ok(data) => data,
                 Err(error) => {
@@ -288,13 +314,21 @@ impl ScoresheetPhotoSweep {
         })
     }
 
-    fn spawn_with_runner<F>(folder_switch: FolderSwitchCoordinator, runner: F) -> Self
+    fn spawn_with_runner<F>(
+        folder_switch: FolderSwitchCoordinator,
+        owners_reconciled: Arc<Notify>,
+        runner: F,
+    ) -> Self
     where
         F: FnOnce(&CancellationToken) -> Result<SweepSummary, SweepAbort> + Send + 'static,
     {
         let cancellation = CancellationToken::new();
         let task_token = cancellation.clone();
         let handle = tauri::async_runtime::spawn(async move {
+            tokio::select! {
+                () = owners_reconciled.notified() => {}
+                () = task_token.cancelled() => return,
+            }
             if let Err(error) = folder_switch
                 .wait_for_migration(FolderSwitchKind::Database, Some(&task_token))
                 .await
@@ -313,13 +347,13 @@ impl ScoresheetPhotoSweep {
             match outcome {
                 Ok(Ok(summary)) => {
                     log::info!(
-                        "scoresheet photo sweep finished: marked={}, deleted={}, kept={}, temps_removed={}, errors={}, missing_registered_files={}",
+                        "scoresheet photo sweep finished: marked={}, deleted={}, kept={}, temps_removed={}, errors={}, missing_registered={}",
                         summary.marked,
                         summary.deleted,
                         summary.kept,
                         summary.temps_removed,
                         summary.errors,
-                        summary.missing_registered_files
+                        summary.missing_registered
                     );
                 }
                 Ok(Err(abort)) => {
@@ -353,29 +387,63 @@ impl ScoresheetPhotoSweep {
     }
 }
 
+/// The stored photos and which of them a source named so far.
+#[derive(Default)]
+struct Marks {
+    /// Every photo in the store.
+    stored: HashSet<String>,
+    /// The photos past the grace period that nothing named yet. Only these are ever deleted.
+    unnamed: HashSet<String>,
+    /// Every id a source named, stored or not.
+    marked: HashSet<String>,
+}
+
+impl Marks {
+    /// Returns whether `found` names a stored photo.
+    fn add(&mut self, found: HashSet<String>) -> bool {
+        let mut names_stored = false;
+        for id in found {
+            names_stored |= self.stored.contains(&id);
+            self.unnamed.remove(&id);
+            self.marked.insert(id);
+        }
+        names_stored
+    }
+}
+
+/// When a scan has learned enough to leave the rest unread.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Goal {
+    /// Every photo past the grace period is named.
+    NameEveryPhoto,
+    /// The place being read names any stored photo.
+    FindOnePhoto,
+}
+
+/// One sweep's reading of files and folders.
+struct Scan<'a> {
+    marks: Marks,
+    counters: ScanCounters,
+    goal: Goal,
+    /// Registered entries that are provably gone.
+    gone: BTreeSet<String>,
+    limits: SweepLimits,
+    cancellation: &'a CancellationToken,
+}
+
+#[derive(Default)]
 struct ScanCounters {
     entries: usize,
     files: usize,
     pgn_bytes: u64,
     visited_pgn_dirs: HashSet<(u64, u64)>,
     visited_db_dirs: HashSet<(u64, u64)>,
-    visited_pgns: HashSet<(u64, u64)>,
-    visited_dbs: HashSet<(u64, u64)>,
+    /// The files read to their end, and whether they name a stored photo.
+    read_pgns: HashMap<(u64, u64), bool>,
+    read_dbs: HashMap<(u64, u64), bool>,
 }
 
 impl ScanCounters {
-    fn new() -> Self {
-        Self {
-            entries: 0,
-            files: 0,
-            pgn_bytes: 0,
-            visited_pgn_dirs: HashSet::new(),
-            visited_db_dirs: HashSet::new(),
-            visited_pgns: HashSet::new(),
-            visited_dbs: HashSet::new(),
-        }
-    }
-
     fn count_file(
         &mut self,
         location: SweepLocation,
@@ -427,189 +495,536 @@ fn run_sweep(
     cancellation: &CancellationToken,
 ) -> Result<SweepSummary, SweepAbort> {
     check_cancelled(SweepLocation::Authority, cancellation)?;
-
-    let mut marked = HashSet::new();
-    let mut counters = ScanCounters::new();
-
+    let mut scan = Scan {
+        marks: list_photos(app_data, now, limits, cancellation)?,
+        counters: ScanCounters::default(),
+        goal: Goal::NameEveryPhoto,
+        gone: BTreeSet::new(),
+        limits: *limits,
+        cancellation,
+    };
     // Snapshot registered handles from PathAuthority without holding its lock during I/O.
     let snapshot = authority
         .with_mut(|auth| auth.photo_sweep_snapshot())
-        .map_err(|error| SweepAbort::from_error(SweepLocation::Authority, &Error::from(error)))?
-        .map_err(|error| SweepAbort::from_error(SweepLocation::Authority, &error))?;
+        .map_err(Error::from)
+        .and_then(|snapshot| snapshot);
 
-    // 1. Default Library PGN root (absent = no references; unreadable = abort).
-    if let Some(default_pgn_dir) =
-        open_existing_visible_default_dir(lookups, VisibleDefaultKind::Pgn)
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?
+    let swept = scan
+        .mark_every_source(app_data, lookups, authority, versions, &snapshot)
+        .and_then(|()| {
+            // Only reached when every photo is named or every mark source completed cleanly.
+            let mut summary = sweep_photo_root(app_data, &scan.marks, now, limits, cancellation)?;
+            summary.missing_registered = scan.gone.len();
+            Ok(summary)
+        });
+    match &snapshot {
+        Ok(snapshot) => drop_unowned_entries(authority, snapshot, &mut scan),
+        Err(error) => log::warn!(
+            "scoresheet photo sweep kept unused registered paths, the path registry is not usable: {}",
+            error.category()
+        ),
+    }
+    swept
+}
+
+/// Lists the photo store. A photo whose age cannot be read counts as old, so that the deletion
+/// step reports it.
+fn list_photos(
+    app_data: &AppDataDir,
+    now: SystemTime,
+    limits: &SweepLimits,
+    cancellation: &CancellationToken,
+) -> Result<Marks, SweepAbort> {
+    let abort = |error: Error| SweepAbort::from_error(SweepLocation::PhotoStore, &error);
+    let mut marks = Marks::default();
+    let Some(photo_dir) =
+        open_existing_app_owned_default_dir(app_data, AppOwnedDefaultRoot::ScoresheetPhotos, false)
+            .map_err(abort)?
+    else {
+        return Ok(marks);
+    };
+    let entries = read_directory_entries_at(
+        photo_dir.descriptor(),
+        cancellation,
+        Some(limits.max_photo_entries),
+        &mut |_| true,
+    )
+    .map_err(abort)?;
+    for entry in entries {
+        check_cancelled(SweepLocation::PhotoStore, cancellation)?;
+        let Some(id) = photo_id_of(&entry) else {
+            continue;
+        };
+        let old = match probe_regular_file_at(photo_dir.descriptor(), &entry.name) {
+            Ok(probe) => is_past_grace(probe.modified, now),
+            Err(error) if error.is_missing_entry() => continue,
+            Err(_) => true,
+        };
+        if old {
+            marks.unnamed.insert(id.clone());
+        }
+        marks.stored.insert(id);
+    }
+    Ok(marks)
+}
+
+/// The id of a photo leaf; `None` for everything else in the store.
+fn photo_id_of(entry: &DirectoryEntry) -> Option<String> {
+    let id = entry.name.to_str()?.to_ascii_lowercase();
+    (entry.kind == DirectoryEntryKind::RegularFile && is_valid_photo_id(&id)).then_some(id)
+}
+
+fn is_past_grace(modified: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(modified)
+        .is_ok_and(|age| age > PHOTO_SWEEP_GRACE)
+}
+
+/// Drops the registered entries without an owner that are gone or name no stored photo, reading
+/// them to their end. One that cannot be read stays and does not hold up the others. With no photo
+/// stored there is nothing to read for.
+fn drop_unowned_entries(
+    authority: &SharedPathAuthority,
+    snapshot: &PhotoSweepAuthoritySnapshot,
+    scan: &mut Scan<'_>,
+) {
+    let mut free = snapshot.held.clone();
+    let mut unreadable = Vec::new();
+    if !scan.marks.stored.is_empty() {
+        scan.goal = Goal::FindOnePhoto;
+        // An entry that names no photo is dropped afterwards. One that does is read at every start,
+        // a folder up to the first file that names one.
+        scan.limits = scan.limits.for_reading_once();
+        // A Library over the limits must not keep these entries for good.
+        scan.counters.entries = 0;
+        scan.counters.files = 0;
+        // Files first, so that one huge folder does not reach the limits before them.
+        for handle in &snapshot.pgn_files {
+            keep_unless_free(&mut free, &mut unreadable, handle.path_ref(), || {
+                scan.read_registered_pgn(authority, handle)
+            });
+        }
+        for handle in &snapshot.database_files {
+            keep_unless_free(&mut free, &mut unreadable, handle.path_ref(), || {
+                scan.read_registered_database(authority, handle)
+            });
+        }
+        for handle in &snapshot.pgn_workspaces {
+            keep_unless_free(&mut free, &mut unreadable, handle.path_ref(), || {
+                scan.read_library_folder(authority, handle)
+            });
+        }
+        for handle in &snapshot.database_roots {
+            keep_unless_free(&mut free, &mut unreadable, handle.path_ref(), || {
+                scan.read_database_folder(authority, handle)
+            });
+        }
+        if scan.cancellation.is_cancelled() {
+            return;
+        }
+        if let Some(first) = unreadable.first() {
+            log::warn!(
+                "scoresheet photo sweep kept {} unused registered path(s) it could not read, the first at {}: {}",
+                unreadable.len(),
+                first.location,
+                first.category
+            );
+        }
+    }
+    // Among these are subfolders of a Databases folder that was given up. No listing retires them.
+    free.extend(scan.gone.iter().cloned());
+    if free.is_empty() {
+        return;
+    }
+    match authority
+        .with_mut(|auth| auth.drop_swept_entries(&free))
+        .map_err(Error::from)
+        .and_then(|released| released)
     {
-        let dir = default_pgn_dir
-            .sweep_directory()
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
-        scan_directory_tree(
-            TreeFiles::Pgn,
-            &dir,
-            0,
-            &mut marked,
-            &mut counters,
-            limits,
-            cancellation,
-        )?;
+        Ok(0) => {}
+        Ok(released) => {
+            log::info!("scoresheet photo sweep dropped {released} unused registered path(s)");
+        }
+        Err(error) => log::warn!(
+            "scoresheet photo sweep could not confirm that unused registered paths were dropped: {}",
+            error.category()
+        ),
+    }
+}
+
+/// Takes `id` out of `free` when it names a stored photo or cannot be read.
+fn keep_unless_free(
+    free: &mut BTreeSet<String>,
+    unreadable: &mut Vec<SweepAbort>,
+    id: &PathRef,
+    names_a_photo: impl FnOnce() -> Result<bool, SweepAbort>,
+) {
+    if !free.contains(&id.id) {
+        return;
+    }
+    match names_a_photo() {
+        Ok(false) => return,
+        Ok(true) => {}
+        Err(failure) => unreadable.push(failure),
+    }
+    free.remove(&id.id);
+}
+
+impl Scan<'_> {
+    fn every_old_photo_is_named(&self) -> bool {
+        self.marks.unnamed.is_empty()
     }
 
-    // 2. Registered Library PGN workspaces (including their .en-croissant-trash directories).
-    for workspace in &snapshot.pgn_workspaces {
-        check_cancelled(SweepLocation::LibraryPgn, cancellation)?;
-        let dir = authority
-            .with_paths(&[Place::Stored(workspace.path_ref())], |auth| {
+    /// Whether the rest of a folder can stay unread; `named` tells whether it named a stored photo
+    /// so far.
+    fn is_done(&self, named: bool) -> bool {
+        match self.goal {
+            Goal::NameEveryPhoto => self.every_old_photo_is_named(),
+            Goal::FindOnePhoto => named,
+        }
+    }
+
+    /// Reads the mark sources until every photo past the grace period is named.
+    fn mark_every_source(
+        &mut self,
+        app_data: &AppDataDir,
+        lookups: &DefaultDirLookups<'_>,
+        authority: &SharedPathAuthority,
+        versions: Option<&VersionStore>,
+        snapshot: &Result<PhotoSweepAuthoritySnapshot, Error>,
+    ) -> Result<(), SweepAbort> {
+        if self.every_old_photo_is_named() {
+            return Ok(());
+        }
+        let snapshot = snapshot
+            .as_ref()
+            .map_err(|error| SweepAbort::from_error(SweepLocation::Authority, error))?;
+
+        // 1. Default Library PGN root (absent = no references; unreadable = abort).
+        let library_abort =
+            |error: Error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error);
+        if let Some(root) = open_existing_visible_default_dir(lookups, VisibleDefaultKind::Pgn)
+            .map_err(library_abort)?
+        {
+            let dir = root.sweep_directory().map_err(library_abort)?;
+            self.read_tree(TreeFiles::Pgn, &dir, 0)?;
+        }
+
+        // 2. Registered Library PGN workspaces (including their .en-croissant-trash directories).
+        for workspace in &snapshot.pgn_workspaces {
+            if self.every_old_photo_is_named() {
+                return Ok(());
+            }
+            self.read_library_folder(authority, workspace)?;
+        }
+
+        // 3. Registered individual PGN files, opened through PathAuthority.
+        for handle in &snapshot.pgn_files {
+            if self.every_old_photo_is_named() {
+                return Ok(());
+            }
+            self.read_registered_pgn(authority, handle)?;
+        }
+
+        // 4. Library database folders with everything below them: visible default, legacy app-data
+        //    default, and registered roots and subfolders. A folder reached twice is read once.
+        if self.every_old_photo_is_named() {
+            return Ok(());
+        }
+        let database_abort =
+            |error: Error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error);
+        let default_db_dir =
+            open_existing_visible_default_dir(lookups, VisibleDefaultKind::Databases)
+                .map_err(database_abort)?;
+        let legacy_db_dir =
+            open_existing_app_owned_default_dir(app_data, AppOwnedDefaultRoot::Databases, false)
+                .map_err(database_abort)?;
+        for root in [default_db_dir, legacy_db_dir].into_iter().flatten() {
+            let dir = root.sweep_directory().map_err(database_abort)?;
+            self.read_tree(TreeFiles::Databases, &dir, 0)?;
+        }
+        for root in &snapshot.database_roots {
+            if self.every_old_photo_is_named() {
+                return Ok(());
+            }
+            self.read_database_folder(authority, root)?;
+        }
+
+        // 5. Registered individual databases, opened through PathAuthority.
+        for handle in &snapshot.database_files {
+            if self.every_old_photo_is_named() {
+                return Ok(());
+            }
+            self.read_registered_database(authority, handle)?;
+        }
+
+        // 6. Native workspace-session leaves (open and restorable tabs).
+        if self.every_old_photo_is_named() {
+            return Ok(());
+        }
+        let mut open_tabs = HashSet::new();
+        scan_workspace_session(app_data, &mut open_tabs, self.cancellation)?;
+        self.marks.add(open_tabs);
+
+        // 7. The Coach notebook's lesson pictures; any notebook that cannot be read aborts.
+        if self.every_old_photo_is_named() {
+            return Ok(());
+        }
+        check_cancelled(SweepLocation::Notebook, self.cancellation)?;
+        let lesson_pictures = lesson_picture_ids_for_sweep(app_data, self.cancellation)
+            .map_err(|category| SweepAbort::new(SweepLocation::Notebook, category))?;
+        self.marks.add(lesson_pictures.into_iter().collect());
+
+        // 8. Kept versions, after every live file (see the module documentation).
+        self.read_version_history(versions)
+    }
+
+    /// Opens a registered entry through the authority; `None`, and noted, when it is gone.
+    fn open_registered<T>(
+        &mut self,
+        authority: &SharedPathAuthority,
+        location: SweepLocation,
+        id: &PathRef,
+        open: impl FnOnce(&mut PathAuthority) -> Result<T, Error>,
+    ) -> Result<Option<T>, SweepAbort> {
+        check_cancelled(location, self.cancellation)?;
+        let opened = authority
+            .with_paths(&[Place::Stored(id)], |auth| {
+                auth.open_for_photo_sweep(id, open)
+            })
+            .and_then(|opened| opened)
+            .map_err(|error| SweepAbort::from_error(location, &error))?;
+        if opened.is_none() {
+            self.gone.insert(id.id.clone());
+        }
+        Ok(opened)
+    }
+
+    // The four readers of registered entries return whether the entry names a stored photo.
+
+    fn read_library_folder(
+        &mut self,
+        authority: &SharedPathAuthority,
+        workspace: &FileWorkspaceHandle,
+    ) -> Result<bool, SweepAbort> {
+        let files = TreeFiles::Pgn;
+        let dir =
+            self.open_registered(authority, files.location(), workspace.path_ref(), |auth| {
                 auth.open_pgn_workspace_for_sweep(workspace)
-            })
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
-        scan_directory_tree(
-            TreeFiles::Pgn,
-            &dir,
-            0,
-            &mut marked,
-            &mut counters,
-            limits,
-            cancellation,
-        )?;
+            })?;
+        self.read_registered_folder(files, dir)
     }
 
-    // 3. Registered individual PGN files, opened through PathAuthority. Here and in step 5 a
-    //    file provably gone from its recorded folder is skipped; every other open failure aborts.
-    let mut missing_registered_files = 0;
-    for handle in &snapshot.pgn_files {
-        check_cancelled(SweepLocation::RegisteredPgn, cancellation)?;
-        let opened = authority
-            .with_paths(&[Place::Stored(handle.path_ref())], |auth| {
-                match auth
-                    .resolve(handle.path_ref(), PathOperation::ReadPgn, &[])
-                    .and_then(|resolved| resolved.pgn_snapshot())
-                {
-                    Ok(pgn) => Ok(Some(pgn)),
-                    // A file deleted or moved away holds no references; anything short of
-                    // proven absence keeps the original failure and aborts.
-                    Err(error) => match auth
-                        .registered_file_is_absent(handle.path_ref(), PathOperation::ReadPgn)
-                    {
-                        Ok(true) => Ok(None),
-                        Ok(false) | Err(_) => Err(error),
-                    },
-                }
-            })
-            .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?
-            .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?;
-        let Some(pgn) = opened else {
-            missing_registered_files += 1;
-            continue;
+    fn read_database_folder(
+        &mut self,
+        authority: &SharedPathAuthority,
+        root: &DatabaseRootHandle,
+    ) -> Result<bool, SweepAbort> {
+        let files = TreeFiles::Databases;
+        let dir = self.open_registered(authority, files.location(), root.path_ref(), |auth| {
+            auth.open_database_root_for_sweep(root)
+        })?;
+        self.read_registered_folder(files, dir)
+    }
+
+    fn read_registered_folder(
+        &mut self,
+        files: TreeFiles,
+        dir: Option<SweepDirectory>,
+    ) -> Result<bool, SweepAbort> {
+        let Some(dir) = dir else {
+            return Ok(false);
         };
-        let pgn_identity = opened_file_identity(&pgn.file)
-            .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?;
-        if !counters.visited_pgns.insert(pgn_identity) {
-            continue;
+        if self.goal == Goal::FindOnePhoto {
+            // The answer is for this folder alone, so what an earlier one shares with it counts.
+            files.visited_dirs(&mut self.counters).clear();
         }
-        counters.count_file(SweepLocation::RegisteredPgn, limits)?;
-        let mut file = pgn.file;
+        self.read_tree(files, &dir, 0)
+    }
+
+    fn read_registered_pgn(
+        &mut self,
+        authority: &SharedPathAuthority,
+        handle: &FileWorkspaceHandle,
+    ) -> Result<bool, SweepAbort> {
+        let location = SweepLocation::RegisteredPgn;
+        let id = handle.path_ref();
+        let opened = self.open_registered(authority, location, id, |auth| {
+            auth.resolve(id, PathOperation::ReadPgn, &[])?
+                .pgn_snapshot()
+        })?;
+        opened.map_or(Ok(false), |mut pgn| self.read_pgn(&mut pgn.file, location))
+    }
+
+    fn read_registered_database(
+        &mut self,
+        authority: &SharedPathAuthority,
+        handle: &DatabaseHandle,
+    ) -> Result<bool, SweepAbort> {
+        let location = SweepLocation::RegisteredDatabase;
+        let opened = self.open_registered(authority, location, handle.path_ref(), |auth| {
+            auth.database_file_target(handle, PathOperation::DatabaseRead)
+        })?;
+        opened.map_or(Ok(false), |target| self.read_database(&target, location))
+    }
+
+    /// Marks what a PGN file names and returns whether it names a stored photo.
+    fn read_pgn(
+        &mut self,
+        file: &mut OwnedFile,
+        location: SweepLocation,
+    ) -> Result<bool, SweepAbort> {
+        let abort = |error: Error| SweepAbort::from_error(location, &error);
+        let identity = opened_file_identity(file).map_err(abort)?;
+        if let Some(named) = self.counters.read_pgns.get(&identity) {
+            return Ok(*named);
+        }
+        self.counters.count_file(location, &self.limits)?;
+        let mut found = HashSet::new();
         scan_pgn_reader(
-            &mut file,
-            &mut marked,
-            &mut counters.pgn_bytes,
-            limits,
-            cancellation,
+            file,
+            &mut found,
+            &mut self.counters.pgn_bytes,
+            &self.limits,
+            self.cancellation,
         )
-        .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?;
+        .map_err(abort)?;
+        let named = self.marks.add(found);
+        self.counters.read_pgns.insert(identity, named);
+        Ok(named)
     }
 
-    // 4. Library database folders with everything below them: visible default, legacy app-data
-    //    default, and registered roots and subfolders. A folder reached twice is read once.
-    let default_db_dir = open_existing_visible_default_dir(lookups, VisibleDefaultKind::Databases)
-        .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
-    let legacy_db_dir =
-        open_existing_app_owned_default_dir(app_data, AppOwnedDefaultRoot::Databases, false)
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
-    for root in [default_db_dir, legacy_db_dir].into_iter().flatten() {
-        let dir = root
-            .sweep_directory()
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
-        scan_directory_tree(
-            TreeFiles::Databases,
-            &dir,
-            0,
-            &mut marked,
-            &mut counters,
-            limits,
-            cancellation,
-        )?;
-    }
-    for root in &snapshot.database_roots {
-        check_cancelled(SweepLocation::LibraryDatabase, cancellation)?;
-        let dir = authority
-            .with_paths(&[Place::Stored(root.path_ref())], |auth| {
-                auth.open_database_root_for_sweep(root)
-            })
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
-        scan_directory_tree(
-            TreeFiles::Databases,
-            &dir,
-            0,
-            &mut marked,
-            &mut counters,
-            limits,
-            cancellation,
-        )?;
-    }
-
-    // 5. Registered individual databases, opened through PathAuthority.
-    for handle in &snapshot.database_files {
-        check_cancelled(SweepLocation::RegisteredDatabase, cancellation)?;
-        let opened = authority
-            .with_paths(&[Place::Stored(handle.path_ref())], |auth| {
-                match auth.database_file_target(handle, PathOperation::DatabaseRead) {
-                    Ok(target) => Ok(Some(target)),
-                    Err(error) => match auth
-                        .registered_file_is_absent(handle.path_ref(), PathOperation::DatabaseRead)
-                    {
-                        Ok(true) => Ok(None),
-                        Ok(false) | Err(_) => Err(error),
-                    },
-                }
-            })
-            .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredDatabase, &error))?
-            .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredDatabase, &error))?;
-        let Some(target) = opened else {
-            missing_registered_files += 1;
-            continue;
-        };
-        if !counters.visited_dbs.insert(target.identity()) {
-            continue;
+    /// Marks what a database names and returns whether it names a stored photo.
+    fn read_database(
+        &mut self,
+        target: &DatabaseFileTarget,
+        location: SweepLocation,
+    ) -> Result<bool, SweepAbort> {
+        if let Some(named) = self.counters.read_dbs.get(&target.identity()) {
+            return Ok(*named);
         }
-        counters.count_file(SweepLocation::RegisteredDatabase, limits)?;
-        scan_database_target(
-            &target,
-            SweepLocation::RegisteredDatabase,
-            &mut marked,
-            cancellation,
-        )?;
+        self.counters.count_file(location, &self.limits)?;
+        let mut found = HashSet::new();
+        scan_database_target(target, location, &mut found, self.cancellation)?;
+        let named = self.marks.add(found);
+        self.counters.read_dbs.insert(target.identity(), named);
+        Ok(named)
     }
 
-    // 6. Native workspace-session leaves (open and restorable tabs).
-    scan_workspace_session(app_data, &mut marked, cancellation)?;
+    /// Marks the references of every matching file in `dir` and below it, hidden folders included,
+    /// and returns whether one names a stored photo. Links are never followed; an unreadable entry
+    /// or a reached bound aborts.
+    fn read_tree(
+        &mut self,
+        files: TreeFiles,
+        dir: &SweepDirectory,
+        depth: usize,
+    ) -> Result<bool, SweepAbort> {
+        let location = files.location();
+        let abort = |error: Error| SweepAbort::from_error(location, &error);
+        check_cancelled(location, self.cancellation)?;
+        if depth > self.limits.max_scan_depth {
+            return Err(SweepAbort::new(location, ErrorCategory::ResourceLimit));
+        }
+        if !files
+            .visited_dirs(&mut self.counters)
+            .insert(dir.identity())
+        {
+            return Ok(false);
+        }
+        let remaining_entries = self
+            .limits
+            .max_scan_entries
+            .saturating_sub(self.counters.entries);
+        let entries = read_directory_entries_at(
+            dir.descriptor(),
+            self.cancellation,
+            Some(remaining_entries),
+            &mut |_| true,
+        )
+        .map_err(abort)?;
+        self.counters.entries = self.counters.entries.saturating_add(entries.len());
 
-    // 7. The Coach notebook's lesson pictures; any notebook that cannot be read aborts.
-    check_cancelled(SweepLocation::Notebook, cancellation)?;
-    let lesson_pictures = lesson_picture_ids_for_sweep(app_data, cancellation)
-        .map_err(|category| SweepAbort::new(SweepLocation::Notebook, category))?;
-    marked.extend(lesson_pictures);
+        let mut named = false;
+        for entry in entries {
+            check_cancelled(location, self.cancellation)?;
+            if self.is_done(named) {
+                break;
+            }
+            named |= match entry.kind {
+                DirectoryEntryKind::Directory if files.enters(&entry.name) => {
+                    let child = dir.open_child(&entry.name).map_err(abort)?;
+                    self.read_tree(files, &child, depth + 1)?
+                }
+                DirectoryEntryKind::RegularFile
+                    if has_ascii_extension(&entry.name, files.extension()) =>
+                {
+                    match files {
+                        TreeFiles::Pgn => {
+                            let mut file = open_regular_at(
+                                dir.descriptor(),
+                                &entry.name,
+                                RegularFileAccess::ReadOnly,
+                            )
+                            .map_err(abort)?;
+                            self.read_pgn(&mut file, location)?
+                        }
+                        TreeFiles::Databases => {
+                            let target = dir.database_target(&entry.name).map_err(abort)?;
+                            self.read_database(&target, location)?
+                        }
+                    }
+                }
+                // Symlinks, FIFOs, sockets, etc. are never followed or opened by Studio.
+                _ => false,
+            };
+        }
+        Ok(named)
+    }
 
-    // 8. Kept versions, after every live file (see the module documentation).
-    scan_version_history(versions, &mut marked, limits, cancellation)?;
-
-    // 9. Sweep phase: only reached when every mark source completed cleanly.
-    let mut summary = sweep_photo_root(app_data, &marked, now, limits, cancellation)?;
-    summary.missing_registered_files = missing_registered_files;
-    Ok(summary)
+    /// Marks the references of every kept version. The number of versions and their total size are
+    /// bounded by the version store.
+    fn read_version_history(&mut self, versions: Option<&VersionStore>) -> Result<(), SweepAbort> {
+        let location = SweepLocation::VersionHistory;
+        let abort = |error: Error| SweepAbort::from_error(location, &error);
+        if self.every_old_photo_is_named() {
+            return Ok(());
+        }
+        let versions =
+            versions.ok_or_else(|| SweepAbort::new(location, ErrorCategory::MissingResource))?;
+        for name in versions.payloads().map_err(abort)? {
+            check_cancelled(location, self.cancellation)?;
+            if self.every_old_photo_is_named() {
+                return Ok(());
+            }
+            let mut found = HashSet::new();
+            let scanned = versions
+                .with_payload(&name, |payload| match payload.kind {
+                    VersionKind::Pgn => {
+                        found.extend(pgn_version_photo_ids(
+                            payload,
+                            &self.limits,
+                            self.cancellation,
+                        )?);
+                        Ok(())
+                    }
+                    VersionKind::Database => {
+                        let target = payload.database_target().map_err(abort)?;
+                        scan_database_target(&target, location, &mut found, self.cancellation)
+                    }
+                })
+                .map_err(abort)
+                // A version removed since it was listed can no longer be restored.
+                .and_then(|scanned| scanned.unwrap_or(Ok(())));
+            if let Err(failure) = scanned {
+                if failure.category != ErrorCategory::Cancellation {
+                    log::warn!("scoresheet photo sweep could not read version {name}");
+                }
+                return Err(failure);
+            }
+            self.marks.add(found);
+        }
+        Ok(())
+    }
 }
 
 /// Which files of a folder tree hold photo references.
@@ -649,97 +1064,6 @@ impl TreeFiles {
             Self::Databases => &mut counters.visited_db_dirs,
         }
     }
-}
-
-/// Marks the references of every matching file in `dir` and below it, hidden folders included.
-/// Links are never followed; an unreadable entry or a reached bound aborts.
-fn scan_directory_tree(
-    files: TreeFiles,
-    dir: &SweepDirectory,
-    depth: usize,
-    marked: &mut HashSet<String>,
-    counters: &mut ScanCounters,
-    limits: &SweepLimits,
-    cancellation: &CancellationToken,
-) -> Result<(), SweepAbort> {
-    let location = files.location();
-    let abort = |error: Error| SweepAbort::from_error(location, &error);
-    check_cancelled(location, cancellation)?;
-    if depth > limits.max_scan_depth {
-        return Err(SweepAbort::new(location, ErrorCategory::ResourceLimit));
-    }
-    if !files.visited_dirs(counters).insert(dir.identity()) {
-        return Ok(());
-    }
-    let remaining_entries = limits.max_scan_entries.saturating_sub(counters.entries);
-    let entries = read_directory_entries_at(
-        dir.descriptor(),
-        cancellation,
-        Some(remaining_entries),
-        &mut |_| true,
-    )
-    .map_err(abort)?;
-    counters.entries = counters.entries.saturating_add(entries.len());
-
-    for entry in entries {
-        check_cancelled(location, cancellation)?;
-        match entry.kind {
-            DirectoryEntryKind::Directory => {
-                if !files.enters(&entry.name) {
-                    continue;
-                }
-                let child = dir.open_child(&entry.name).map_err(abort)?;
-                scan_directory_tree(
-                    files,
-                    &child,
-                    depth + 1,
-                    marked,
-                    counters,
-                    limits,
-                    cancellation,
-                )?;
-            }
-            DirectoryEntryKind::RegularFile => {
-                if !has_ascii_extension(&entry.name, files.extension()) {
-                    continue;
-                }
-                match files {
-                    TreeFiles::Pgn => {
-                        let mut file = open_regular_at(
-                            dir.descriptor(),
-                            &entry.name,
-                            RegularFileAccess::ReadOnly,
-                        )
-                        .map_err(abort)?;
-                        let identity = opened_file_identity(&file).map_err(abort)?;
-                        if !counters.visited_pgns.insert(identity) {
-                            continue;
-                        }
-                        counters.count_file(location, limits)?;
-                        scan_pgn_reader(
-                            &mut file,
-                            marked,
-                            &mut counters.pgn_bytes,
-                            limits,
-                            cancellation,
-                        )
-                        .map_err(abort)?;
-                    }
-                    TreeFiles::Databases => {
-                        let target = dir.database_target(&entry.name).map_err(abort)?;
-                        if !counters.visited_dbs.insert(target.identity()) {
-                            continue;
-                        }
-                        counters.count_file(location, limits)?;
-                        scan_database_target(&target, location, marked, cancellation)?;
-                    }
-                }
-            }
-            // Symlinks, FIFOs, sockets, etc. are never followed or opened by Studio.
-            DirectoryEntryKind::Other => {}
-        }
-    }
-    Ok(())
 }
 
 fn scan_database_target(
@@ -792,44 +1116,6 @@ fn scan_database_target(
     Ok(())
 }
 
-/// Marks the references of every kept version. The number of versions and their total size are
-/// bounded by the version store.
-fn scan_version_history(
-    versions: Option<&VersionStore>,
-    marked: &mut HashSet<String>,
-    limits: &SweepLimits,
-    cancellation: &CancellationToken,
-) -> Result<(), SweepAbort> {
-    let location = SweepLocation::VersionHistory;
-    let abort = |error: Error| SweepAbort::from_error(location, &error);
-    let versions =
-        versions.ok_or_else(|| SweepAbort::new(location, ErrorCategory::MissingResource))?;
-    for name in versions.payloads().map_err(abort)? {
-        check_cancelled(location, cancellation)?;
-        let scanned = versions
-            .with_payload(&name, |payload| match payload.kind {
-                VersionKind::Pgn => {
-                    marked.extend(pgn_version_photo_ids(payload, limits, cancellation)?);
-                    Ok(())
-                }
-                VersionKind::Database => {
-                    let target = payload.database_target().map_err(abort)?;
-                    scan_database_target(&target, location, marked, cancellation)
-                }
-            })
-            .map_err(abort)
-            // A version removed since it was listed can no longer be restored.
-            .and_then(|scanned| scanned.unwrap_or(Ok(())));
-        if let Err(failure) = scanned {
-            if failure.category != ErrorCategory::Cancellation {
-                log::warn!("scoresheet photo sweep could not read version {name}");
-            }
-            return Err(failure);
-        }
-    }
-    Ok(())
-}
-
 /// The photo ids a PGN version names: the recorded ones, or read from the version and recorded.
 fn pgn_version_photo_ids(
     payload: &StoredPayload<'_>,
@@ -840,13 +1126,8 @@ fn pgn_version_photo_ids(
         return Ok(recorded);
     }
     let abort = |error: Error| SweepAbort::from_error(SweepLocation::VersionHistory, &error);
-    // The byte limits bound work that is repeated at every start. This read is not repeated once
-    // its result is recorded, so a version of any size is read to its end.
-    let limits = SweepLimits {
-        max_pgn_file_bytes: u64::MAX,
-        max_total_pgn_bytes: u64::MAX,
-        ..*limits
-    };
+    // Not repeated once its result is recorded.
+    let limits = limits.for_reading_once();
     let mut found = HashSet::new();
     scan_pgn_reader(
         &mut payload.open_payload().map_err(abort)?,
@@ -1275,17 +1556,17 @@ fn lz_decompress_utf16(
 
 fn sweep_photo_root(
     app_data: &AppDataDir,
-    marked: &HashSet<String>,
+    marks: &Marks,
     now: SystemTime,
     limits: &SweepLimits,
     cancellation: &CancellationToken,
 ) -> Result<SweepSummary, SweepAbort> {
-    sweep_photo_root_with_hook(app_data, marked, now, limits, cancellation, |_| {})
+    sweep_photo_root_with_hook(app_data, marks, now, limits, cancellation, |_| {})
 }
 
 fn sweep_photo_root_with_hook(
     app_data: &AppDataDir,
-    marked: &HashSet<String>,
+    marks: &Marks,
     now: SystemTime,
     limits: &SweepLimits,
     cancellation: &CancellationToken,
@@ -1298,7 +1579,7 @@ fn sweep_photo_root_with_hook(
             .map_err(|error| SweepAbort::from_error(SweepLocation::PhotoStore, &error))?
     else {
         return Ok(SweepSummary {
-            marked: marked.len(),
+            marked: marks.marked.len(),
             ..SweepSummary::default()
         });
     };
@@ -1315,7 +1596,7 @@ fn sweep_photo_root_with_hook(
     .map_err(|error| SweepAbort::from_error(SweepLocation::PhotoStore, &error))?;
 
     let mut summary = SweepSummary {
-        marked: marked.len(),
+        marked: marks.marked.len(),
         ..SweepSummary::default()
     };
     let mut atomic_locks_unsupported = false;
@@ -1362,14 +1643,10 @@ fn sweep_photo_root_with_hook(
             continue;
         }
 
-        let Some(name_str) = entry.name.to_str() else {
+        let Some(id) = photo_id_of(&entry) else {
             continue;
         };
-        let normalized = name_str.to_ascii_lowercase();
-        if !is_valid_photo_id(&normalized) {
-            continue;
-        }
-        if marked.contains(&normalized) {
+        if !marks.unnamed.contains(&id) {
             summary.kept += 1;
             continue;
         }
@@ -1389,10 +1666,7 @@ fn sweep_photo_root_with_hook(
                 continue;
             }
         };
-        let older_than_grace = now
-            .duration_since(probe.modified)
-            .is_ok_and(|age| age > PHOTO_SWEEP_GRACE);
-        if !older_than_grace {
+        if !is_past_grace(probe.modified, now) {
             summary.kept += 1;
             continue;
         }
@@ -1444,7 +1718,7 @@ mod tests {
         },
         infra::path_authority::{
             ensure_app_owned_default_dir, ensure_home_owned_default_dir, AuthorizedDir, HomeDir,
-            LegacyMigrationCandidate, PathAuthority, PathClass, PathOperation, PathRef,
+            LegacyMigrationCandidate, PathClass, PathOwnerFamily, StartupPathOwners,
         },
         version_history::store::{bytes_writer, CaptureMode, VersionReason},
         workspace_session::{self, WORKSPACE_SESSION_NAMES_MAX},
@@ -1489,6 +1763,8 @@ mod tests {
             fs::create_dir_all(&app_data_path).expect("app_data dir");
             fs::create_dir_all(&home_path).expect("home dir");
             fs::create_dir_all(&external_path).expect("external dir");
+            // The registry stores canonical paths, which look different on Windows.
+            let external_path = fs::canonicalize(external_path).expect("canonical external dir");
 
             let app_data = AppDataDir::for_test(&app_data_path);
             let registry = temp.path().join("path-authority.json");
@@ -1631,27 +1907,119 @@ mod tests {
             let (path, name) = self.external_file(relative);
             let name = name.as_str();
             create_sqlite_db(&path, photo_tag);
+            // What Studio registers a database file with.
+            let operations = vec![
+                PathOperation::DatabaseRead,
+                PathOperation::DatabaseMutate,
+                PathOperation::DatabaseCreate,
+                PathOperation::DatabaseExport,
+            ];
             self.authority
                 .with_mut(|auth| {
                     let grant = auth.grant_dialog_operations(
                         &path,
                         name,
                         PathClass::BoundedDialogGrant,
-                        vec![PathOperation::DatabaseRead],
+                        operations.clone(),
                         Duration::from_secs(60),
                         4,
                     )?;
-                    auth.promote_dialog(
-                        &grant,
-                        PathClass::PersistentFile,
-                        name,
-                        vec![PathOperation::DatabaseRead],
-                    )?;
+                    auth.promote_dialog(&grant, PathClass::PersistentFile, name, operations)?;
                     Ok::<_, Error>(())
                 })
                 .expect("authority lock")
                 .expect("register db");
             path
+        }
+
+        /// Starts Studio again: the registry is read from disk, and startup reconciliation finds
+        /// no owner for any file or folder. `active` is the Databases folder in use.
+        fn restart(&self, active: Option<&Path>) {
+            self.restart_with_owned(active, &[]);
+        }
+
+        fn restart_with_owned(&self, active: Option<&Path>, owned: &[&Path]) {
+            let mut authority = PathAuthority::open(self.registry_path(), Vec::new())
+                .expect("open authority again");
+            if let Some(active) = active {
+                authority.install_database_root_for_test(active);
+            }
+            let owners = StartupPathOwners {
+                retained_ids: owned
+                    .iter()
+                    .map(|path| authority.id_at_for_test(path))
+                    .collect(),
+                trusted_families: vec![
+                    PathOwnerFamily::FileWorkspace,
+                    PathOwnerFamily::RecentFiles,
+                    PathOwnerFamily::SessionWorkspace,
+                    PathOwnerFamily::ExpandedDirectories,
+                    PathOwnerFamily::PracticeDeck,
+                    PathOwnerFamily::ReferenceDatabase,
+                    PathOwnerFamily::DatabaseView,
+                ],
+            };
+            authority
+                .reconcile_startup_owners(owners, &|_| false)
+                .expect("reconcile owners");
+            *self.authority.raw_for_test().lock().expect("authority") = Some(authority);
+        }
+
+        fn registry_path(&self) -> PathBuf {
+            self._temp.path().join("path-authority.json")
+        }
+
+        /// How many paths the registry holds after a restart.
+        fn registered_paths(&self) -> usize {
+            let snapshot = PathAuthority::open(self.registry_path(), Vec::new())
+                .expect("open authority again")
+                .photo_sweep_snapshot()
+                .expect("snapshot");
+            snapshot.pgn_workspaces.len()
+                + snapshot.pgn_files.len()
+                + snapshot.database_roots.len()
+                + snapshot.database_files.len()
+        }
+
+        /// Writes `record_on_volume` to disk for the next restart.
+        fn save_registry(&self) {
+            self.authority
+                .with_mut(|auth| auth.save_registry_for_test())
+                .expect("authority lock")
+                .expect("save registry");
+        }
+
+        fn record_on_volume(&self, path: &Path, volume: u64) -> u64 {
+            self.authority
+                .with_mut(|auth| auth.set_recorded_volume_for_test(path, volume))
+                .expect("authority lock")
+        }
+
+        fn sweep(&self, now: SystemTime) -> Result<SweepSummary, SweepAbort> {
+            self.run_with(now, &SweepLimits::default(), &CancellationToken::new())
+        }
+
+        /// Gives the test folder a volume with a lasting number, as every real disk has. Outside
+        /// Linux it has one anyway.
+        fn on_a_lasting_volume(&self) -> Box<dyn std::any::Any> {
+            #[cfg(target_os = "linux")]
+            {
+                use crate::infra::volume_numbers::test_support::{start_with_volume, store_number};
+                use std::os::unix::fs::MetadataExt;
+                let device = fs::metadata(&self.app_data_path).expect("metadata").dev();
+                store_number(&self.app_data_path, "uuid:other", OTHER_VOLUME);
+                Box::new(start_with_volume(&self.app_data_path, device, "uuid:test"))
+            }
+            #[cfg(not(target_os = "linux"))]
+            Box::new(())
+        }
+
+        /// A given up Databases folder that no longer exists, and an old photo nothing names.
+        fn with_a_deleted_given_up_folder(&self, now: SystemTime) -> PathBuf {
+            let given_up = self.register_external_db_root("given-up");
+            self.restart(None);
+            fs::remove_dir(&given_up).expect("delete the given up folder");
+            self.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60))
         }
 
         fn register_external_db_root(&self, name: &str) -> PathBuf {
@@ -1666,6 +2034,16 @@ mod tests {
                 .expect("register db root");
             path
         }
+    }
+
+    /// Belongs to a known volume that is not connected (`on_a_lasting_volume`).
+    const OTHER_VOLUME: u64 = 0x7fff_fff1;
+
+    /// The signal of a finished startup reconciliation.
+    fn told() -> Arc<Notify> {
+        let owners_reconciled = Arc::new(Notify::new());
+        owners_reconciled.notify_one();
+        owners_reconciled
     }
 
     fn set_mtime(path: &Path, mtime: SystemTime) {
@@ -2230,12 +2608,18 @@ mod tests {
             .expect_err("a damaged version aborts");
         assert_eq!(abort.location, SweepLocation::VersionHistory);
 
-        let abort = scan_version_history(
-            None,
-            &mut HashSet::new(),
-            &SweepLimits::default(),
-            &CancellationToken::new(),
-        )
+        let abort = Scan {
+            marks: Marks {
+                unnamed: HashSet::from([make_id('a')]),
+                ..Marks::default()
+            },
+            counters: ScanCounters::default(),
+            goal: Goal::NameEveryPhoto,
+            gone: BTreeSet::new(),
+            limits: SweepLimits::default(),
+            cancellation: &CancellationToken::new(),
+        }
+        .read_version_history(None)
         .expect_err("an unavailable version history aborts");
         assert_eq!(abort.location, SweepLocation::VersionHistory);
         assert!(photo.exists(), "nothing is deleted");
@@ -2284,7 +2668,7 @@ mod tests {
         let summary = h
             .run_with(now, &SweepLimits::default(), &CancellationToken::new())
             .expect("a deleted registered pgn must not abort the sweep");
-        assert_eq!(summary.missing_registered_files, 1);
+        assert_eq!(summary.missing_registered, 1);
         assert_eq!(summary.marked, 1);
         assert_eq!(summary.deleted, 2);
         assert!(
@@ -2312,7 +2696,7 @@ mod tests {
         let summary = h
             .run_with(now, &SweepLimits::default(), &CancellationToken::new())
             .expect("a deleted registered database must not abort the sweep");
-        assert_eq!(summary.missing_registered_files, 1);
+        assert_eq!(summary.missing_registered, 1);
         assert_eq!(summary.marked, 1);
         assert_eq!(summary.deleted, 1);
         assert!(
@@ -2369,7 +2753,7 @@ mod tests {
             .run_with(now, &SweepLimits::default(), &CancellationToken::new())
             .expect("sweep completes");
         assert_eq!(
-            summary.missing_registered_files, 1,
+            summary.missing_registered, 1,
             "the moved file's old entry is provably gone"
         );
         for (index, path) in kept.iter().enumerate() {
@@ -2501,7 +2885,8 @@ mod tests {
         let orphan = h.write_photo(&make_id('c'), old);
         let folder = h.external_path.join("volume");
         fs::create_dir_all(&folder).expect("create volume folder");
-        h.register_external_db("volume/games.db3", None);
+        let database = h.register_external_db("volume/games.db3", None);
+        h.record_on_volume(&database, OTHER_VOLUME);
         fs::remove_dir_all(&folder).expect("remove volume folder");
 
         let abort = h
@@ -2529,14 +2914,15 @@ mod tests {
             assert!(orphan.exists(), "zero deletions on abort");
         }
 
-        // (b) Registered external PGN whose folder is gone (an unmounted volume looks the same):
-        //     its absence is not provable, so it may still hold references.
+        // (b) Registered external PGN on a volume that is not there: its folder is missing, and it
+        //     may still hold references.
         {
             let h = SweepHarness::new();
             let orphan = h.write_photo(&make_id('b'), old);
             let folder = h.external_path.join("volume");
             fs::create_dir_all(&folder).expect("create volume folder");
-            h.register_external_pgn("volume/vanished.pgn", b"1. e4 e5 *\n");
+            let pgn = h.register_external_pgn("volume/vanished.pgn", b"1. e4 e5 *\n");
+            h.record_on_volume(&pgn, OTHER_VOLUME);
             fs::remove_dir_all(&folder).expect("remove volume folder");
             let abort = h
                 .run_with(now, &SweepLimits::default(), &CancellationToken::new())
@@ -3083,6 +3469,7 @@ mod tests {
             app.handle(),
             harness.authority.clone(),
             FolderSwitchCoordinator::default(),
+            told(),
             None,
             false,
         );
@@ -3111,11 +3498,12 @@ mod tests {
         let ran = Arc::new(AtomicBool::new(false));
         let ran_clone = Arc::clone(&ran);
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-        let sweep = ScoresheetPhotoSweep::spawn_with_runner(coordinator.clone(), move |_token| {
-            ran_clone.store(true, Ordering::SeqCst);
-            let _ = done_tx.send(());
-            Ok(SweepSummary::default())
-        });
+        let sweep =
+            ScoresheetPhotoSweep::spawn_with_runner(coordinator.clone(), told(), move |_token| {
+                ran_clone.store(true, Ordering::SeqCst);
+                let _ = done_tx.send(());
+                Ok(SweepSummary::default())
+            });
 
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert!(
@@ -3138,7 +3526,7 @@ mod tests {
         let ran_cancelled = Arc::new(AtomicBool::new(false));
         let ran_cancelled_clone = Arc::clone(&ran_cancelled);
         let cancelled_sweep =
-            ScoresheetPhotoSweep::spawn_with_runner(coordinator.clone(), move |_token| {
+            ScoresheetPhotoSweep::spawn_with_runner(coordinator.clone(), told(), move |_token| {
                 ran_cancelled_clone.store(true, Ordering::SeqCst);
                 Ok(SweepSummary::default())
             });
@@ -3149,6 +3537,418 @@ mod tests {
             "shutdown while gated must cancel without running the sweep"
         );
         drop(held_guard);
+    }
+
+    #[tokio::test]
+    async fn sweep_waits_for_the_startup_reconciliation_of_owners() {
+        let ran = Arc::new(AtomicBool::new(false));
+        let start = |owners_reconciled: &Arc<Notify>| {
+            let ran = Arc::clone(&ran);
+            let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+            let sweep = ScoresheetPhotoSweep::spawn_with_runner(
+                FolderSwitchCoordinator::default(),
+                Arc::clone(owners_reconciled),
+                move |_| {
+                    ran.store(true, Ordering::SeqCst);
+                    let _ = done_tx.send(());
+                    Ok(SweepSummary::default())
+                },
+            );
+            (sweep, done_rx)
+        };
+
+        let owners_reconciled = Arc::new(Notify::new());
+        let (sweep, _done) = start(&owners_reconciled);
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        sweep.shutdown().await;
+        assert!(!ran.load(Ordering::SeqCst), "nobody told the sweep yet");
+
+        let (_sweep, done) = start(&owners_reconciled);
+        owners_reconciled.notify_one();
+        tokio::time::timeout(Duration::from_secs(5), done)
+            .await
+            .expect("the sweep starts once told")
+            .expect("runner signaled");
+    }
+
+    /// f-20261224-61: the Databases folder is on an external disk, the player switches to another
+    /// one, and Studio starts once with the disk unplugged.
+    #[test]
+    fn photos_of_a_given_up_folder_survive_a_start_without_its_disk() {
+        let h = SweepHarness::new();
+        let _volume = h.on_a_lasting_volume();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        let photo = h.write_photo(&make_id('a'), old);
+        let given_up = h.register_external_db_root("disk");
+        create_sqlite_db(&given_up.join("games.db3"), Some(&make_id('a')));
+        let active = h.external_path.join("new");
+        fs::create_dir(&active).expect("new folder");
+
+        h.restart(Some(&active));
+        let unplugged = h.external_path.join("unplugged");
+        fs::rename(&given_up, &unplugged).expect("unplug");
+        let volume = h.record_on_volume(&given_up, OTHER_VOLUME);
+        let abort = h.sweep(now).expect_err("the folder may hold references");
+        assert_eq!(abort.location, SweepLocation::LibraryDatabase);
+
+        fs::rename(&unplugged, &given_up).expect("plug in");
+        h.record_on_volume(&given_up, volume);
+        h.restart(Some(&active));
+        h.sweep(now).expect("sweep completes");
+        assert!(photo.exists(), "a game in the given up folder names it");
+        h.restart(Some(&active));
+        h.sweep(now).expect("sweep completes");
+        assert!(photo.exists(), "the folder is still known");
+    }
+
+    #[test]
+    fn entries_without_an_owner_go_once_they_were_read_and_name_no_photo() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        let young = now - Duration::from_secs(60 * 60);
+        h.write_photo(&make_id('a'), old);
+        h.write_photo(&make_id('b'), young);
+        h.register_external_pgn(
+            "old-photo.pgn",
+            format!("[ScoresheetPhotos \"{}\"]\n\n*\n", make_id('a')).as_bytes(),
+        );
+        h.register_external_db("young-photo.db3", Some(&make_id('b')));
+        h.register_external_db("photo-gone.db3", Some(&make_id('c')));
+        h.register_external_pgn("no-photo.pgn", b"1. e4 *\n");
+        let unreadable = h.register_external_db("damaged.db3", None);
+        fs::write(&unreadable, b"not sqlite").expect("damage");
+        let library = h.register_external_pgn_workspace("library");
+        fs::write(library.join("games.pgn"), b"1. d4 *\n").expect("library file");
+        let library = h.register_external_pgn_workspace("library-with-photo");
+        fs::create_dir(library.join("Club")).expect("library subfolder");
+        fs::write(
+            library.join("Club").join("games.pgn"),
+            format!("[ScoresheetPhotos \"{}\"]\n\n*\n", make_id('b')),
+        )
+        .expect("library file");
+        let databases = h.register_external_db_root("databases");
+        fs::create_dir(databases.join("Own")).expect("databases subfolder");
+        create_sqlite_db(
+            &databases.join("Own").join("games.db3"),
+            Some(&make_id('b')),
+        );
+        assert_eq!(h.registered_paths(), 8);
+
+        h.restart(None);
+        assert_eq!(h.registered_paths(), 8, "reconciliation alone drops none");
+        h.sweep(now).expect("the only old photo is named early");
+        assert_eq!(
+            h.registered_paths(),
+            5,
+            "three name a young photo, one names an old photo, one is unreadable"
+        );
+
+        // Without any photo there is nothing an entry could be needed for.
+        fs::remove_dir_all(h.photo_root()).expect("remove photos");
+        h.restart(None);
+        h.sweep(now).expect("sweep completes");
+        assert_eq!(h.registered_paths(), 0);
+    }
+
+    #[test]
+    fn an_entry_used_since_startup_or_kept_by_its_owner_is_not_dropped() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        h.write_photo(&make_id('a'), now);
+        let used = h.register_external_pgn("used.pgn", b"1. e4 *\n");
+        let owned = h.register_external_pgn("owned.pgn", b"1. c4 *\n");
+        let deleted = h.register_external_pgn("owned-deleted.pgn", b"1. f4 *\n");
+        h.register_external_pgn("unused.pgn", b"1. d4 *\n");
+        h.restart_with_owned(None, &[&owned, &deleted]);
+        fs::remove_file(&deleted).expect("delete");
+        h.write_photo(&make_id('b'), now - Duration::from_secs(30 * 60 * 60));
+        h.authority
+            .with_mut(|auth| {
+                let id = auth.id_at_for_test(&used);
+                auth.resolve(&id, PathOperation::ReadPgn, &[]).map(|_| ())
+            })
+            .expect("authority lock")
+            .expect("the player opens the file");
+        assert_eq!(h.sweep(now).expect("sweep completes").missing_registered, 1);
+        assert_eq!(
+            h.registered_paths(),
+            3,
+            "used, owned, and owned but deleted"
+        );
+    }
+
+    /// Without a finished reconciliation nobody knows whether the entry has an owner.
+    #[test]
+    fn a_deleted_file_stays_registered_when_its_owner_is_unknown() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        h.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60));
+        let deleted = h.register_external_pgn("deleted.pgn", b"1. e4 *\n");
+        fs::remove_file(&deleted).expect("delete");
+        *h.authority.raw_for_test().lock().expect("authority") =
+            Some(PathAuthority::open(h.registry_path(), Vec::new()).expect("open authority again"));
+        assert_eq!(h.sweep(now).expect("sweep completes").missing_registered, 1);
+        assert_eq!(h.registered_paths(), 1);
+    }
+
+    /// The deletion part aborts on the Library, which is over the limit. An entry without an owner
+    /// is read once and then dropped, so no limit applies to it.
+    #[test]
+    fn unused_entries_go_even_when_the_deletion_part_aborts() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let photo = h.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60));
+        for name in ["one.pgn", "two.pgn"] {
+            fs::write(h.default_pgn_dir().join(name), vec![b'a'; 100]).expect("library file");
+        }
+        h.register_external_pgn("unused.pgn", &[b'b'; 200]);
+        let folder = h.register_external_db_root("unused-folder");
+        create_sqlite_db(&folder.join("games.db3"), None);
+        h.restart(None);
+        // The two Library files use up the limits on files and entries.
+        let limits = SweepLimits {
+            max_scan_files: 2,
+            max_scan_entries: 2,
+            max_total_pgn_bytes: 150,
+            ..SweepLimits::default()
+        };
+        let abort = h
+            .run_with(now, &limits, &CancellationToken::new())
+            .expect_err("the Library is over the limit");
+        assert_eq!(abort.location, SweepLocation::LibraryPgn);
+        assert!(photo.exists());
+        assert_eq!(h.registered_paths(), 0);
+    }
+
+    /// The Library is larger than the sweep reads, so any reading of it aborts.
+    #[test]
+    fn sources_are_read_only_while_an_old_photo_is_unnamed() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        fs::write(h.default_pgn_dir().join("big.pgn"), vec![b'a'; 256]).expect("big file");
+        let limits = SweepLimits {
+            max_total_pgn_bytes: 128,
+            ..SweepLimits::default()
+        };
+        let sweep = || h.run_with(now, &limits, &CancellationToken::new());
+        sweep().expect("no photo folder");
+        h.photo_root();
+        sweep().expect("no photo");
+        h.write_photo(&make_id('a'), now);
+        sweep().expect("no photo past the grace period");
+        let photo = h.write_photo(&make_id('b'), old);
+        let abort = sweep().expect_err("the photo may be named in the Library");
+        assert_eq!(abort.category, ErrorCategory::ResourceLimit);
+        assert!(photo.exists());
+    }
+
+    #[test]
+    fn reading_stops_once_every_old_photo_is_named() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        let photo = h.write_photo(&make_id('a'), old);
+        fs::write(
+            h.default_pgn_dir().join("games.pgn"),
+            format!("[ScoresheetPhotos \"{}\"]\n\n*\n", make_id('a')),
+        )
+        .expect("library file");
+        fs::write(h.default_db_dir().join("corrupt.db3"), b"not sqlite").expect("corrupt db");
+        assert_eq!(h.sweep(now).expect("the database stays unread").kept, 1);
+        assert!(photo.exists());
+        h.write_photo(&make_id('b'), old);
+        h.sweep(now)
+            .expect_err("an unnamed photo needs every source");
+    }
+
+    /// A given up Databases folder that was deleted, with a folder and a file below it.
+    #[test]
+    fn a_deleted_given_up_folder_does_not_stop_the_sweep() {
+        let h = SweepHarness::new();
+        let _volume = h.on_a_lasting_volume();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        let given_up = h.register_external_db_root("given-up");
+        fs::create_dir(given_up.join("Own")).expect("subfolder");
+        h.authority
+            .with_mut(|auth| {
+                let root = auth.get_or_create_database_root(&given_up, "given-up", None)?;
+                auth.list_database_children_cancellable(&root, &CancellationToken::new())
+            })
+            .expect("authority lock")
+            .expect("list folder");
+        h.register_external_db("given-up/Own/games.db3", None);
+        let subfolder = given_up.join("Own");
+        assert_eq!(h.registered_paths(), 3);
+        let active = h.external_path.join("new");
+        fs::create_dir(&active).expect("new folder");
+        h.restart(Some(&active));
+        fs::remove_dir_all(&given_up).expect("delete the given up folder");
+
+        // Something below it was on another volume, which may only be unmounted.
+        let orphan = h.write_photo(&make_id('a'), old);
+        let volume = h.record_on_volume(&subfolder, OTHER_VOLUME);
+        h.sweep(now).expect_err("the subfolder may still exist");
+        assert!(orphan.exists());
+
+        h.record_on_volume(&subfolder, volume);
+        let summary = h.sweep(now).expect("nothing is left to read");
+        assert!(summary.missing_registered >= 1);
+        assert_eq!(summary.deleted, 1);
+        assert_eq!(h.registered_paths(), 1, "only the active folder is left");
+    }
+
+    /// Another volume can have such a number after a restart, so it proves nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_missing_folder_on_a_volume_without_a_lasting_number_stops_the_sweep() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let orphan = h.with_a_deleted_given_up_folder(now);
+        h.sweep(now).expect_err("its volume may not be connected");
+        assert!(orphan.exists());
+        assert_eq!(h.registered_paths(), 1);
+    }
+
+    /// A file in a known folder needs no entry of its own: the folder is read, and kept while it
+    /// names a photo. So the Library is not read at every start for its listed files.
+    #[test]
+    fn a_file_in_a_registered_folder_goes_at_once_and_its_photo_stays() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        let photo = h.write_photo(&make_id('a'), old);
+        let library = h.register_external_pgn_workspace("library");
+        let content = format!("[ScoresheetPhotos \"{}\"]\n\n*\n", make_id('a'));
+        h.register_external_pgn("library/games.pgn", content.as_bytes());
+        h.register_external_db("library/games.db3", None);
+        let elsewhere = h.register_external_pgn("library/other-volume.pgn", b"1. e4 *\n");
+        assert_eq!(h.registered_paths(), 4);
+        let volume = h.record_on_volume(&elsewhere, OTHER_VOLUME);
+        h.save_registry();
+        h.restart_with_owned(None, &[&library]);
+        assert_eq!(
+            h.registered_paths(),
+            3,
+            "a Library folder is not read for databases, nor for a file on another volume"
+        );
+        h.record_on_volume(&elsewhere, volume);
+        h.write_photo(&make_id('b'), old);
+        h.sweep(now).expect("sweep completes");
+        assert_eq!(h.registered_paths(), 1);
+        assert!(photo.exists());
+    }
+
+    #[test]
+    fn a_file_at_the_place_of_a_given_up_folder_does_not_make_it_gone() {
+        let h = SweepHarness::new();
+        let _volume = h.on_a_lasting_volume();
+        let now = SystemTime::now();
+        let orphan = h.with_a_deleted_given_up_folder(now);
+        let place = h.external_path.join("given-up");
+        fs::write(&place, b"").expect("a file at its place");
+        h.sweep(now).expect_err("something is there");
+        assert!(orphan.exists());
+        assert_eq!(h.registered_paths(), 1);
+        fs::remove_file(&place).expect("remove the file");
+        h.sweep(now).expect("nothing is there");
+        assert!(!orphan.exists());
+    }
+
+    /// After a restart another share can have the number of the recorded one, and its folder the
+    /// same inode.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replacement_on_a_volume_without_a_lasting_number_is_not_read_instead() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        for in_folder in [true, false] {
+            let photo = h.write_photo(&make_id('a'), old);
+            let new = h.external_path.join("new");
+            let place = if in_folder {
+                fs::create_dir(&new).expect("new folder");
+                h.register_external_db_root("db")
+            } else {
+                fs::write(&new, b"1. d4 *\n").expect("new file");
+                h.register_external_pgn("games.pgn", b"1. e4 *\n")
+            };
+            h.restart(None);
+            fs::rename(&place, h.external_path.join(format!("old-{in_folder}"))).expect("unmount");
+            fs::rename(&new, &place).expect("mount the other share");
+            h.sweep(now)
+                .expect_err("the recorded share may hold references");
+            assert!(photo.exists());
+        }
+        assert_eq!(h.registered_paths(), 2);
+    }
+
+    /// Another program that saves a file puts a new one in its place.
+    #[test]
+    fn an_unowned_entry_replaced_by_another_object_is_read_and_then_dropped() {
+        let h = SweepHarness::new();
+        let _volume = h.on_a_lasting_volume();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        let named = h.write_photo(&make_id('a'), old);
+        let orphan = h.write_photo(&make_id('b'), old);
+        let with_photo = h.register_external_pgn("with-photo.pgn", b"1. e4 *\n");
+        let without = h.register_external_pgn("without.pgn", b"1. d4 *\n");
+        let folder = h.register_external_db_root("given-up");
+        h.restart(None);
+        let content = format!("[ScoresheetPhotos \"{}\"]\n\n1. e4 *\n", make_id('a'));
+        for (path, content) in [(&with_photo, content.as_str()), (&without, "1. d4 d5 *\n")] {
+            let saved = h.external_path.join("saved");
+            fs::write(&saved, content).expect("save");
+            fs::rename(&saved, path).expect("replace");
+        }
+        let new_folder = h.external_path.join("new-folder");
+        fs::create_dir(&new_folder).expect("new folder");
+        fs::remove_dir(&folder).expect("delete the given up folder");
+        fs::rename(&new_folder, &folder).expect("same name again");
+
+        let summary = h.sweep(now).expect("the new objects are read");
+        assert_eq!(summary.missing_registered, 0);
+        assert!(named.exists(), "the saved file still names it");
+        assert!(!orphan.exists());
+        assert_eq!(h.registered_paths(), 1, "only the file with the photo");
+        h.restart(None);
+        h.sweep(now).expect("and at the next start again");
+        assert!(named.exists());
+    }
+
+    /// The mount point of a disk that is not connected can hold an empty folder of the same name.
+    #[test]
+    fn a_folder_that_only_covers_for_a_missing_disk_is_not_read_instead() {
+        let h = SweepHarness::new();
+        let _volume = h.on_a_lasting_volume();
+        let now = SystemTime::now();
+        let photo = h.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60));
+        let folder = h.register_external_db_root("disk");
+        h.restart(None);
+        h.record_on_volume(&folder, OTHER_VOLUME);
+        h.sweep(now).expect_err("the disk may hold references");
+        assert!(photo.exists());
+        assert_eq!(h.registered_paths(), 1);
+    }
+
+    #[test]
+    fn a_missing_databases_folder_in_use_stops_the_sweep() {
+        let h = SweepHarness::new();
+        let _volume = h.on_a_lasting_volume();
+        let now = SystemTime::now();
+        let orphan = h.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60));
+        let active = h.register_external_db_root("active");
+        h.restart(Some(&active));
+        fs::rename(&active, h.external_path.join("moved")).expect("move in the file manager");
+        let abort = h
+            .sweep(now)
+            .expect_err("the player can still choose it again");
+        assert_eq!(abort.location, SweepLocation::LibraryDatabase);
+        assert!(orphan.exists());
     }
 
     #[test]
@@ -3178,6 +3978,10 @@ mod tests {
         let now = SystemTime::now();
         let old = now - Duration::from_secs(25 * 60 * 60);
         let stale_temp_time = now - Duration::from_secs(120);
+        let all_unnamed = Marks {
+            unnamed: ('1'..='3').map(make_id).collect(),
+            ..Marks::default()
+        };
 
         // 1a. Photo-only fixture: cancellation after deleting 1 photo reports `deleted=1`
         //     instead of zero deletions and leaves the remaining photo untouched.
@@ -3190,7 +3994,7 @@ mod tests {
             let cancel_token = token.clone();
             let abort = sweep_photo_root_with_hook(
                 &harness.app_data,
-                &HashSet::new(),
+                &all_unnamed,
                 now,
                 &SweepLimits::default(),
                 &token,
@@ -3244,7 +4048,7 @@ mod tests {
             let cancel_token = token.clone();
             let abort = sweep_photo_root_with_hook(
                 &harness.app_data,
-                &HashSet::new(),
+                &all_unnamed,
                 now,
                 &SweepLimits::default(),
                 &token,
@@ -3290,7 +4094,7 @@ mod tests {
             let cancel_token = token.clone();
             let abort = sweep_photo_root_with_hook(
                 &harness.app_data,
-                &HashSet::new(),
+                &all_unnamed,
                 now,
                 &SweepLimits::default(),
                 &token,

@@ -18,6 +18,7 @@ const TOUCH_NO_PATH: &[&str] = &[
     "database_set_grant_name",
     "download_destination_is_known",
     "download_operations",
+    "drop_swept_entries",
     "engine_launch_root",
     "engine_refs",
     "ensure_pgn_not_trashed",

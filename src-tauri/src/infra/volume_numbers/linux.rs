@@ -58,6 +58,12 @@ pub(crate) fn stable_identity(device: u64, inode: u64) -> (u64, u64) {
         .unwrap_or((device, inode))
 }
 
+/// Whether `number` was given to a volume with an identity of its own. No other volume gets it, so
+/// two objects that carry it are on the same volume, whenever each of them was recorded.
+pub(crate) fn is_lasting(number: u64, _: &Path) -> bool {
+    with_numbers(|numbers| numbers.is_assigned(number)).unwrap_or(false)
+}
+
 /// Whether Linux makes up the inodes of the filesystem on `device` while it is mounted.
 pub(crate) fn has_made_up_inodes(device: u64) -> bool {
     with_numbers(|numbers| {

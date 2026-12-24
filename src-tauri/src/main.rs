@@ -765,6 +765,8 @@ pub struct AppState {
     pub pgn_path_authority: crate::infra::path_authority::SharedPathAuthority,
     pub(crate) folder_switch: crate::infra::path_authority::FolderSwitchCoordinator,
     pub(crate) workspace_mutation: Arc<std::sync::Mutex<()>>,
+    /// Told once the renderer's owners were reconciled; the photo sweep waits for it.
+    startup_owners_reconciled: Arc<tokio::sync::Notify>,
 
     engine_supervisor: Arc<EngineSupervisor>,
     auth: Arc<AuthLifecycle>,
@@ -826,6 +828,7 @@ impl AppState {
             pgn_path_authority: crate::infra::path_authority::SharedPathAuthority::uninitialized(),
             folder_switch,
             workspace_mutation: Arc::new(std::sync::Mutex::new(())),
+            startup_owners_reconciled: Arc::default(),
             engine_supervisor,
             auth: Arc::new(AuthLifecycle::default()),
             credentials,
@@ -1358,7 +1361,10 @@ async fn reconcile_startup_path_owners<'a>(
     owners: crate::infra::path_authority::StartupPathOwners,
     state: tauri::State<'a, AppState>,
 ) -> Result<(), Error> {
-    reconcile_startup_path_owners_core(owners, state.inner()).await
+    let reconciled = reconcile_startup_path_owners_core(owners, state.inner()).await;
+    // Also after a failure: no entry is held then, so the sweep keeps every file and root folder.
+    state.startup_owners_reconciled.notify_one();
+    reconciled
 }
 
 pub(crate) async fn reconcile_startup_path_owners_core(
@@ -2616,6 +2622,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 app.handle(),
                 app.state::<AppState>().pgn_path_authority.clone(),
                 app.state::<AppState>().folder_switch.clone(),
+                Arc::clone(&app.state::<AppState>().startup_owners_reconciled),
                 version_store,
                 startup_sweeps_enabled,
             ));
@@ -8904,6 +8911,12 @@ mod authority_unavailable_command_tests {
             )
             .await
             .unwrap_err();
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                app.state::<AppState>().startup_owners_reconciled.notified(),
+            )
+            .await
+            .expect("the photo sweep is told, also after a failure");
             let gateway = crate::db::create_indexes(
                 DatabaseHandle::new(PathRef {
                     id: "unavailable-database".into(),

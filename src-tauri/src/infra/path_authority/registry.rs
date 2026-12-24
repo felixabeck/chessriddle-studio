@@ -183,6 +183,7 @@ impl PathAuthority {
             completed_owner_families: BTreeSet::new(),
             startup_retained_ids: BTreeSet::new(),
             startup_unowned_roots_reconciled: false,
+            photo_holds: BTreeSet::new(),
             provisional_attachments,
             retired_attachments: BTreeMap::new(),
             image_cleanup,
@@ -510,6 +511,8 @@ impl PathAuthority {
             self.session_protected_ids
                 .retain(|id| self.persistent.contains_key(id));
             self.startup_retained_ids
+                .retain(|id| self.persistent.contains_key(id));
+            self.photo_holds
                 .retain(|id| self.persistent.contains_key(id));
             if let Some(dialog) = consumed_dialog {
                 self.dialogs.remove(&dialog.id);

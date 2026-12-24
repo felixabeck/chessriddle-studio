@@ -394,6 +394,11 @@ async fn restart_without_owners(state: &AppState, registry: &std::path::Path) {
     )
     .await
     .unwrap();
+    state
+        .pgn_path_authority
+        .with_mut(|authority| authority.drop_all_held_entries_for_test())
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

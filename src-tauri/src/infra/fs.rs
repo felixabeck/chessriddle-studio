@@ -5579,6 +5579,15 @@ pub(crate) fn open_parent_no_follow(path: &Path) -> Result<File, Error> {
     win::open_writable_parent(path)
 }
 
+/// Like [`open_parent_no_follow`], for a caller that only looks: Windows then asks for no right to
+/// write, which a player lacks for `C:\`.
+pub(crate) fn open_parent_to_read(path: &Path) -> Result<File, Error> {
+    #[cfg(unix)]
+    return unix::open_parent(path);
+    #[cfg(windows)]
+    win::open_directory_path(path.parent().unwrap_or_else(|| Path::new(".")), false)
+}
+
 #[cfg(unix)]
 pub(crate) fn open_verified_directory(
     path: &Path,

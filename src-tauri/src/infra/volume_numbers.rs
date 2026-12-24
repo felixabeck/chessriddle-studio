@@ -20,7 +20,7 @@
 //! registry.
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{has_made_up_inodes, initialize, is_stand_in, stable_identity};
+pub(crate) use linux::{has_made_up_inodes, initialize, is_lasting, is_stand_in, stable_identity};
 
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use linux::test_support;
@@ -31,6 +31,14 @@ pub(crate) fn stable_identity(device: u64, inode: u64) -> (u64, u64) {
     (device, inode)
 }
 
+/// Whether the number recorded for `path` can only ever mean one volume. Windows numbers are volume
+/// serials. macOS hands out device numbers anew like Linux, but mounts every other drive below
+/// `/Volumes`: elsewhere a path was on the startup disk.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn is_lasting(number: u64, path: &std::path::Path) -> bool {
+    number != 0 && (cfg!(windows) || cfg!(target_os = "macos") && !path.starts_with("/Volumes"))
+}
+
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn initialize(_: &std::path::Path) -> Result<(), crate::error::Error> {
     Ok(())
@@ -38,3 +46,16 @@ pub(crate) fn initialize(_: &std::path::Path) -> Result<(), crate::error::Error>
 
 #[cfg(target_os = "linux")]
 mod linux;
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::is_lasting;
+    use std::path::Path;
+
+    #[test]
+    fn only_the_startup_disk_has_a_lasting_number() {
+        assert!(is_lasting(7, Path::new("/Users/player/Chess")));
+        assert!(!is_lasting(7, Path::new("/Volumes/Stick/Chess")));
+        assert!(!is_lasting(0, Path::new("/Users/player/Chess")));
+    }
+}
