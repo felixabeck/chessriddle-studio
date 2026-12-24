@@ -38117,6 +38117,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Known limit:** pages with a diagram and only a few moves per side, and running text beside a large table, are read as before.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"82033a7eeadd53cc7bfffe3d71404d0e3dee77320e3f02aaec6876c5d0a953d7","header_sha256":"a0fd267e15094a0ced8bbe1edec3d81a39d9c8100cd735907275be52c793a952","header_status":"handled","input_sha256":"fd656d4a73f822415170aab051bd9dcba9180b95f40d8134192b7a9bc69dbb22","kind":"mutation-receipt","operation":"b0b481a51475266d09ecd4fd7e87322a34e08f6f828a94c1654b34795ba92140","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-32"],"target":"f-20261223-32","v":1} -->
 
+* **Commit after the rebase:** cc526928d (the resolution above names it by its hash before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"3c143fdd36d7565be7a004a4a501282686c4ed4e81234bd616a5b4de971bd8f6","input_sha256":"df2af53447d81ff54875b9aea4a2f28fc88e463545bb68c2da579fc8f01fb73f","kind":"mutation-receipt","operation":"058685b1e185fe847cd92fbae95f3a5d729cc463383eb885f48eaee45d6a745a","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-32"],"target":"f-20261223-32","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
