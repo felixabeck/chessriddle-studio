@@ -38592,3 +38592,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one rule in `src/utils/chessops.ts` with two entry points: `lastMoveSquares` where the node or its SAN is known, and a version by position (castling side, king's target square) for engine lines and tried moves, read before the move is played. Do not change stored moves or `uciNormalize`; other code compares them.
 * **Proof:** arrows for nodes read from `O-O`, `O-O-O` and `O-O+`, both colours, end on g or c. A cloud line `e1h1` draws e1 to g1, and one arrow, not two, beside the chooser. Controls: a rook move a2 to a3, the king move e1 to f1, a move stored as `e1g1`.
 * **Prior art:** f-20261112-14 fixed only the highlight on the main board.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Split `GameNotation.tsx` into scrolling, header and rows, and fix two view switches that lose the current move on the way
+
+* **ID:** f-20261224-23 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/common/GameNotation.tsx:134-527`, `:549-1443`, `:1198-1223`, `:1550-1845`, `:1657-1709`, `:1851-2391`
+* **Defect:** the file has 2,435 lines and does not fit into one read; one component function is almost 900 lines long. 47 commits touched it in the month before this review, and its scrolling was repaired several times.
+* **Defect inside it:** the effect that keeps the current move in view does not run for "Show engine lines" and "Only the current move's comment", although both change the rows. Switch engine lines off in a reviewed game with added lines above the cursor and the text jumps; the next arrow key repairs it.
+* **Benefit:** scrolling, the part that breaks most, can be read and tested alone.
+* **Fix direction:** move the scroll helpers, their eight refs and the virtualizer into one hook, the header with its menu into one file, the rows into another. The hook must return plain values (`virtualItems`, `totalSize`, `measureElement`), never the virtualizer: today the React Compiler skips the component because of `useVirtualizer`; once the call sits elsewhere it would cache `getVirtualItems()` and the list would stop following the scroll (probed with the project's compiler). For the two switches add `fixedView || showEngineLines` and `showReadLine && readCurrentCommentOnly` to the effect. Do not key it on the whole options object, which changes with every engine score.
+* **Pins:** `coverage-areas.json:80`, `coverage-baselines.json:55`, `.claude/rules/chess-tree-semantics.md:8`, `.claude/skills/push/SKILL.md:513`, `.claude/agents/review-chess-semantics.md:3`, `src/components/common/GameNotation.test.tsx:571`.
+* **Proof:** the notation tests stay green, and `notation-follow-scroll.spec.ts` in `e2e/` or the built app shows distant rows while scrolling; the unit tests mock the virtualizer and cannot show the compiler fault. The table of switches at `src/components/common/GameNotation.test.tsx:1918-1931` gets both. Control: the engine score tests at `:1885-1916`.
+* **Order:** easier after the finding about live engine scores in the tree, which removes the rebuilding of rows by scores.
