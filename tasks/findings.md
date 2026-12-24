@@ -38858,7 +38858,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The chess tree rule for agents names the wrong anchor for move numbers and does not load for many files that walk the tree
 
-* **ID:** f-20261224-36 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-36 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `.claude/rules/chess-tree-semantics.md:2-11`, `:26-29`, `:37-43`, `:65-74`; `.claude/agents/review-chess-semantics.md:3`, `:41-46`; `.claude/skills/push/SKILL.md:513`; `CLAUDE.md:35`; code `src/utils/treeReducer.ts:387-392`, `:902`, `:986-1000`
@@ -38867,6 +38867,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** correct the three statements, with function names instead of line numbers. Add to all four path lists in one commit: `src/utils/repertoire*.ts`, `src/utils/namedPosition*.ts`, `src/utils/practiceScope.ts`, `src/utils/preparationGraph.ts`, `src/utils/gameReviewRepertoire.ts`, `src/state/store/treeHistory.ts`, `src/state/store/shownTree.ts`, `src/state/repertoireDocument.ts`, `src/state/repertoireIndex.ts`, `src/state/chapterScan.ts`, `src/state/openVariations.ts`, `src/state/transpositionTarget.ts`, `src/components/files/opening.ts`, `src/components/common/notationRows.ts`.
 * **Proof:** a text search finds every named symbol and path, and "halfmove clock" only for the 50-move rule.
 * **Prior art:** f-20261223-34 does the same for the engine rule and the architecture map, f-20261222-71 did it for the PGN rule.
+* **Closed (Claude Code drain 597c7a59, 2026-12-24):** fixed in `f98847ddc`, together with the rule of f-20261224-10. The three statements are corrected with function names instead of line numbers, and all four path lists name the fourteen further patterns. Proof: every pattern matches a tracked file, "halfmove clock" stands only for the 50-move rule, `stripClock` only as removed.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"a47e597c1ff090de00f57f6fb594585749e18d01caff6821a463f2f02494f3c2","header_sha256":"f8cb662ebd268868a9ab3f919b72019eb94b162d443068e860421b0bd7284b9e","header_status":"handled","input_sha256":"401c4379b56247a614490de0db4b239eb5960db19a61208a17b988907be71d82","kind":"mutation-receipt","operation":"a004c8683aff777006e6cbd8b482df61cec1b3f4cf5a1880fafa80b23c6a0b6a","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-36"],"target":"f-20261224-36","v":1} -->
 
 ---
 
