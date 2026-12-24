@@ -316,6 +316,21 @@ describe("Read mode", () => {
         expect(store.getState().position).toEqual([1, 0, 0, 0]);
     });
 
+    test("a move held earlier on the same line is followed there, and the left arrow walks that line", () => {
+        const store = createTreeStore();
+        store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nf6", "Ng1", "Ng8"] });
+        store.getState().save();
+        store.getState().setEditMode("read");
+        // The position after 1. e4 e5 stands on the board again; by itself the line ends here.
+        store.getState().goToNext();
+        expect(store.getState().position).toEqual([0, 0, 0, 0, 0, 0]);
+        store.getState().makeMove({ payload: "Nf3" });
+        expect(store.getState().readLine).toBeNull();
+        expect(store.getState().position).toEqual([0, 0, 0]);
+        store.getState().goToPrevious();
+        expect(store.getState().position).toEqual([0, 0]);
+    });
+
     test("during a drill a move held only at another occurrence plays nothing", () => {
         const store = createTreeStore();
         store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });

@@ -120,6 +120,25 @@ test("a leaf that is not in a named part, or lies inside the name's own part, ne
     ]);
 });
 
+test("a leaf that repeats a position of its own line leads on to the other line, not back", () => {
+    // The Part's line repeats X and ends there; X also stands in an unnamed line with a name below.
+    const nodes = tree([
+        [-1, "root"],
+        [0, "X"],
+        [1, "a", "Part"],
+        [2, "X"],
+        [1, "b", "Beside the part"],
+        [0, "c"],
+        [5, "X"],
+        [6, "h4", "Reached from the part"],
+    ]);
+    expect(listed(nodes)).toEqual([
+        ["Part", 0],
+        ["Reached from the part", 1],
+        ["Beside the part", 0],
+    ]);
+});
+
 test("a nesting cycle through repetitions puts the later name at the top level", () => {
     const nodes = tree([
         [-1, "root"],

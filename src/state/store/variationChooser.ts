@@ -73,7 +73,7 @@ export function subscribeVariationChooser(tree: TreeStore, chooser: VariationCho
             const listed = continuation?.children.filter((child) =>
                 choice.children.some((opened) => opened.san === child.san),
             );
-            // Metadata writes can copy ancestor continuations without changing the listed moves.
+            // Metadata writes can copy the continuations without changing the listed moves.
             if (
                 !continuation ||
                 !listed ||

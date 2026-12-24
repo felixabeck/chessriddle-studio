@@ -716,6 +716,11 @@ function leadsIntoShownLine(root: TreeNode, path: readonly number[]): boolean {
     return false;
 }
 
+/**
+ * Where the game goes on from the cursor: its own children, else at a last move the first other
+ * node of the same position with moves. An earlier occurrence on the cursor's own line is a
+ * repetition, not a continuation: following it would walk the same moves in a circle.
+ */
 export function nextContinuation(
     state: Pick<TreeStoreState, "root" | "position" | "headers" | "practicePath">,
 ): { path: number[]; children: TreeNode[] } | null {
@@ -729,7 +734,7 @@ export function nextContinuation(
         getMemoizedBoardStateMap(state.root, state.headers.start ?? [])[currentFen] || [];
     const target = entries.find(
         (e) =>
-            e.node !== node &&
+            !isPrefix(e.path, state.position) &&
             e.node.children.length > 0 &&
             !leadsIntoShownLine(state.root, e.path),
     );
@@ -815,9 +820,10 @@ function dropStaleJumps(
 
 /**
  * Remembers the step from `position` into continuation `c` when it goes through a transposition
- * into another line, so the left arrow can come back. The cursor's own children and a repetition
- * on its own line (`c` an ancestor, the root included) are no jump: the left arrow walks that line
- * anyway, as the transposition marker treats own-line occurrences (d-20261124-06).
+ * into another line, so the left arrow can come back. The cursor's own children and, for a move
+ * played by hand in Read (`heldContinuation`), a repetition on its own line (`c` an ancestor, the
+ * root included) are no jump: the left arrow walks that line anyway, as the transposition marker
+ * treats own-line occurrences (d-20261124-06).
  */
 function rememberJump(
     jumps: TranspositionJump[],

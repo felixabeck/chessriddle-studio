@@ -86,7 +86,8 @@ test.each(
             [],
             [0, 0, 0, 0],
         ]);
-        expect(nextContinuation(restored)?.path).toEqual([]);
+        // The repeated start is no continuation of its own line.
+        expect(nextContinuation(restored)).toBeNull();
         expect(tabStorage.read<TreeStoreSnapshot>(id)?.state.root).toEqual(saved.root);
         expect(restored.headers.result).toBe("*");
         expect(restored.makeMoves({ payload: cycle }).success).toBe(true);

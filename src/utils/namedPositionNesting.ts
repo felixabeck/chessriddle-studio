@@ -24,8 +24,8 @@ export type NestedName = { index: number; depth: number };
  * - A name with a named ancestor on its own path sits below the nearest one, as before.
  * - A name without one sits below the named part whose line transposes into its own line: going up
  *   from the name, the first position that a leaf elsewhere continues at (the leaf's continuation
- *   is the first node in pre-order with that position and a continuation, the rule the right arrow
- *   follows) and whose leaf lies in a named part. Leaves inside the name's own part are ignored.
+ *   is the first node in pre-order with that position and a continuation outside the leaf's own
+ *   line, the rule the right arrow follows, `nextContinuation`) and whose leaf lies in a named part.
  * - A name nesting that would form a cycle (only possible through repetitions) falls back to the
  *   top level. The root's name is never listed and never counts.
  *
@@ -51,20 +51,24 @@ export function nestNamedPositions(nodes: readonly NestingNode[]): NestedName[] 
         }
     }
 
-    // Where a line continues after a leaf: the first node of its position with a continuation.
-    const firstContinuation = new Map<string, number>();
+    // Where a line continues after a leaf: the first node of its position with a continuation that
+    // is not on the leaf's own line, where it would be a repetition.
+    const continuations = new Map<string, number[]>();
     for (let index = 0; index < count; index += 1) {
         const node = nodes[index];
-        if (node.hasContinuation && !firstContinuation.has(node.boardState)) {
-            firstContinuation.set(node.boardState, index);
-        }
+        if (!node.hasContinuation) continue;
+        const same = continuations.get(node.boardState);
+        if (same) same.push(index);
+        else continuations.set(node.boardState, [index]);
     }
     const leavesInto = new Map<number, number[]>();
     for (let index = 1; index < count; index += 1) {
         const node = nodes[index];
         if (node.hasContinuation) continue;
-        const target = firstContinuation.get(node.boardState);
-        if (target === undefined || target === index) continue;
+        const target = continuations
+            .get(node.boardState)
+            ?.find((candidate) => index < candidate || index > subtreeEnd[candidate]);
+        if (target === undefined) continue;
         const leaves = leavesInto.get(target);
         if (leaves) leaves.push(index);
         else leavesInto.set(target, [index]);
@@ -73,7 +77,6 @@ export function nestNamedPositions(nodes: readonly NestingNode[]): NestedName[] 
     const transposedParent = (namedIndex: number): number => {
         for (let at = namedIndex; at > 0; at = nodes[at].parent) {
             for (const leaf of leavesInto.get(at) ?? []) {
-                if (leaf >= namedIndex && leaf <= subtreeEnd[namedIndex]) continue;
                 const part = isNamed(leaf) ? leaf : namedAbove[leaf];
                 if (part >= 0) return part;
             }

@@ -62,16 +62,11 @@ test("keeps the choice and selection when the current node's comment changes", (
     unsubscribe();
 });
 
-test("keeps the choice when a comment copies a transposed ancestor's continuations", () => {
+test("keeps the choice when a mark on a listed move copies the continuations", () => {
     const tree = createTreeStore();
-    tree.getState().makeMove({ payload: "d4", changePosition: false, changeHeaders: false });
-    expect(
-        tree.getState().makeMoves({
-            payload: ["Nf3", "Nf6", "Ng1", "Ng8"],
-            changeHeaders: false,
-        }).success,
-    ).toBe(true);
-    expect(tree.getState().position).toEqual([1, 0, 0, 0]);
+    tree.getState().makeMove({ payload: "d4", changePosition: false });
+    tree.getState().makeMove({ payload: "Nf3", changePosition: false });
+    expect(tree.getState().position).toEqual([]);
     const openedChildren = nextContinuation(tree.getState())!.children;
     expect(openedChildren).toBe(tree.getState().root.children);
     expect(openedChildren.map((child) => child.san)).toEqual(["d4", "Nf3"]);
@@ -82,7 +77,7 @@ test("keeps the choice when a comment copies a transposed ancestor's continuatio
     const choice = chooser.getState().choice;
     const previous = tree.getState();
 
-    tree.getState().setComment("changed");
+    tree.getState().toggleDiagram([1]);
 
     expect(tree.getState().root).not.toBe(previous.root);
     for (const field of ["position", "headers", "practicePath"] as const) {

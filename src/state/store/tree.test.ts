@@ -1007,23 +1007,15 @@ test.each(
                 clock: 121 - 4 * repetition,
             });
             expect(state.headers.result).toBe(repetition === 1 ? "*" : "1/2-1/2");
+            // The earlier occurrences on the own line are no continuation, whatever the start mark.
             const currentCyclePath = [...state.position];
-            expect(nextContinuation(state)?.path).toEqual([]);
-            expect(nextContinuation(state)?.children).toBe(state.root.children);
-            state.setPracticePath(currentCyclePath);
-            expect(nextContinuation(store.getState())).toBeNull();
-            store.getState().goToNext();
-            expect(store.getState().position).toEqual(currentCyclePath);
-            store.getState().setPracticePath(null);
-            store.getState().setHeaders({ ...store.getState().headers, start: [0] });
-            expect(nextContinuation(store.getState())?.path).toEqual(
-                repetition === 1 ? undefined : [0, 0, 0, 0],
-            );
-            store.getState().setHeaders({ ...store.getState().headers, start: undefined });
-            state.goToNext();
-            expect(store.getState().position).toEqual([0]);
-            store.getState().goToMove(currentCyclePath);
-            expect(store.getState().position).toEqual(currentCyclePath);
+            for (const start of [undefined, [0]]) {
+                state.setHeaders({ ...store.getState().headers, start });
+                expect(nextContinuation(store.getState())).toBeNull();
+                state.goToNext();
+                expect(store.getState().position).toEqual(currentCyclePath);
+            }
+            state.setHeaders({ ...store.getState().headers, start: undefined });
         }
     },
 );
@@ -2526,33 +2518,35 @@ test("an edit that removes the leaf the jump came from drops it", () => {
     expect(store.getState().position).toEqual([0]);
 });
 
-test("a repetition on the own line is no jump: the left arrow walks the line", () => {
-    const tree = defaultTree();
-    // root (X) ── [0] a ── [0,0] repeat (X, leaf), and [1] b: the leaf repeats the root.
-    const repeat = fixtureNode("repeat", { fen: tree.root.fen });
-    tree.root.children = [fixtureNode("a", { children: [repeat] }), fixtureNode("b")];
-    tree.position = [0, 0];
-    const store = createTreeStore(undefined, tree);
+test("at the end of a game drawn by repetition the right arrow stays there", () => {
+    const store = createTreeStore();
+    const moves = "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 Bb5 Ng8 Ba4 Nf6 Bb5 Ng8".split(" ");
+    expect(store.getState().makeMoves({ payload: moves }).success).toBe(true);
+    const end = store.getState().position;
+    expect(end).toHaveLength(14);
 
+    expect(nextContinuation(store.getState())).toBeNull();
     store.getState().goToNext();
-    expect(store.getState().position).toEqual([0]);
-    store.getState().goToMove([1]);
-    store.getState().goToPrevious();
-    expect(store.getState().position).toEqual([]);
+    expect(store.getState().position).toBe(end);
+    store.getState().goToContinuation(0);
+    expect(store.getState().position).toBe(end);
 });
 
-test("a repetition of an earlier move of the own line is no jump either", () => {
+test("a last move that repeats its own line still goes on in another line", () => {
     const tree = defaultTree();
-    // [0] a (A) ── [0,0] b ── [0,0,0] back (A, leaf): the continuation is the line's own [0].
-    const back = fixtureNode("back", { fen: "a w - - 0 1" });
-    tree.root.children = [fixtureNode("a", { children: [fixtureNode("b", { children: [back] })] })];
+    // [0] a (A) ── [0,0] b ── [0,0,0] back (A, leaf), and [1] other (A) ── [1,0] on.
+    const a = fixtureNode("a", {
+        children: [fixtureNode("b", { children: [fixtureNode("back", { fen: "a w - - 0 1" })] })],
+    });
+    const other = fixtureNode("other", { fen: "a w - - 0 1", children: [fixtureNode("on")] });
+    tree.root.children = [a, other];
     tree.position = [0, 0, 0];
     const store = createTreeStore(undefined, tree);
 
     store.getState().goToNext();
-    expect(store.getState().position).toEqual([0, 0]);
+    expect(store.getState().position).toEqual([1, 0]);
     store.getState().goToPrevious();
-    expect(store.getState().position).toEqual([0]);
+    expect(store.getState().position).toEqual([0, 0, 0]);
 });
 
 test("a practice drill drops a jump taken before it", () => {
