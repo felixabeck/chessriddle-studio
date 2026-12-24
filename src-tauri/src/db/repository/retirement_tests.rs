@@ -7,9 +7,6 @@ const SHORT_WAIT: Duration = Duration::from_millis(300);
 // Retirement completion stays bounded independently of the ordinary pool timeout.
 const COMPLETION_BOUND: Duration = Duration::from_millis(1500);
 const MULTI_PREDECESSOR_BUDGET: Duration = Duration::from_millis(700);
-const FIRST_PREDECESSOR_RELEASE_DELAY: Duration = Duration::from_millis(500);
-// Above the single retirement budget, below release delay + a refreshed retirement budget.
-const MULTI_PREDECESSOR_COMPLETION_BOUND: Duration = Duration::from_millis(1050);
 
 #[test]
 fn ordinary_empty_refusal_preserves_explicit_initialization() {
@@ -1847,6 +1844,9 @@ fn retirement_saturation_fails_closed_cancels_and_recovers_after_release() {
     assert!(repository.state.lock().unwrap().retired.is_empty());
 }
 
+/// The shared deadline runs out after the first predecessor drained, so the second is refused
+/// without one wait; with a budget of its own it would be waited for. No elapsed time is measured: a
+/// slow machine ends late with one budget too (f-20261011-03).
 #[test]
 fn multiple_predecessors_share_one_absolute_acquisition_deadline() {
     let root = tempfile::tempdir().unwrap();
@@ -1855,70 +1855,37 @@ fn multiple_predecessors_share_one_absolute_acquisition_deadline() {
     let next = first.with_file_name("cached.db3");
     let repository = DatabaseRepository::with_retire_wait(MULTI_PREDECESSOR_BUDGET);
     let (first_key, _, first_held) = held_handle(&repository, &first);
-    let (second_key, _, second_held) = held_handle(&repository, &second);
+    let (second_key, second_gate, second_held) = held_handle(&repository, &second);
     drop(repository.entry(&test_target(&next), None).unwrap());
     force_lru(&repository, &first_key, root.path(), "churn-a");
     force_lru(&repository, &second_key, root.path(), "churn-b");
     assert_retained(&repository, &first_key);
     assert_retained(&repository, &second_key);
-    let (waiting, waited) = signal();
     let (drained, drain_signal) = signal();
-    let acquisition_started = Arc::new(std::sync::OnceLock::<Instant>::new());
-    let hook_started = Arc::clone(&acquisition_started);
     let _hooks = configure_test_hooks(&next, |hooks| {
         let mut first_held = Some(first_held);
-        hooks.predecessor_wait = Some(Box::new(move || {
-            waiting.send(()).unwrap();
-            if let Some(first_held) = first_held.take() {
-                let release_at = *hook_started.get().expect("acquisition start was not set")
-                    + FIRST_PREDECESSOR_RELEASE_DELAY;
-                let delay = release_at.saturating_duration_since(Instant::now());
-                if !delay.is_zero() {
-                    std::thread::sleep(delay);
-                }
-                // Release before waiting, independently of the test thread's wakeup.
-                // The second predecessor stays held so refreshing its budget is visible.
-                drop(first_held);
-            }
-        }));
+        hooks.predecessor_wait = Some(Box::new(move || drop(first_held.take())));
         hooks.predecessor_drained = Some(Box::new(move || {
+            std::thread::sleep(MULTI_PREDECESSOR_BUDGET);
             drained.send(()).unwrap();
         }));
     });
-    std::thread::scope(|scope| {
-        let (done, result) = mpsc::channel();
-        let repository = &repository;
-        let next = &next;
-        let started = Instant::now();
-        acquisition_started.set(started).unwrap();
-        scope.spawn(move || {
-            let outcome = repository
-                .initialization_connection(&test_target(next), None)
-                .map(|_| ());
-            let elapsed = started.elapsed();
-            done.send((outcome, elapsed)).unwrap();
-        });
-        waited
-            .recv_timeout(SIGNAL_TIMEOUT)
-            .expect("predecessor-wait boundary was not reached");
-        drain_signal
-            .recv_timeout(SIGNAL_TIMEOUT)
-            .expect("first-predecessor drain boundary was not reached");
-        let (outcome, elapsed) = result.recv_timeout(COMPLETION_BOUND).unwrap();
-        let error = outcome.unwrap_err();
-        assert!(matches!(error, Error::Conflict(_)));
-        assert!(
-            elapsed < MULTI_PREDECESSOR_COMPLETION_BOUND,
-            "each predecessor received a fresh retirement budget: {:?}",
-            elapsed
-        );
-        assert_retained(repository, &second_key);
-        eprintln!(
-            "multiple predecessor acquisition completed in {:?} with one {:?} budget",
-            elapsed, MULTI_PREDECESSOR_BUDGET
-        );
-        drop(second_held);
-    });
+    let waits_before = second_gate.snapshot().waits;
+    let error = repository
+        .initialization_connection(&test_target(&next), None)
+        .map(|_| ())
+        .unwrap_err();
+    assert!(matches!(error, Error::Conflict(_)));
+    drain_signal
+        .try_recv()
+        .expect("the first predecessor drained before the deadline");
+    assert_eq!(
+        second_gate.snapshot().waits,
+        waits_before,
+        "the second predecessor received a fresh retirement budget"
+    );
+    assert_retained(&repository, &second_key);
+    drop(second_held);
     drop(
         repository
             .initialization_connection(&test_target(&next), None)

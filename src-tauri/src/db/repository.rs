@@ -142,6 +142,9 @@ struct DrainState {
     outstanding: usize,
     #[cfg(test)]
     waiting: usize,
+    /// Every wait entered so far.
+    #[cfg(test)]
+    waits: usize,
 }
 
 struct DrainTicket {
@@ -201,6 +204,7 @@ impl DrainGate {
             #[cfg(test)]
             {
                 state.waiting += 1;
+                state.waits += 1;
                 self.changed.notify_all();
             }
             self.changed.wait_for(
