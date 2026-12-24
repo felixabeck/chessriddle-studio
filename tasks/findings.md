@@ -37804,7 +37804,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The game report says "You followed your repertoire" for a move the repertoire marks as a mistake
 
-* **ID:** f-20261223-17 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-17 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/utils/gameReviewRepertoire.ts:121-197`; `src/components/panels/analysis/OpeningBlock.tsx`; mark set in `src/state/chapterScan.ts:78`; existing rule in `src/utils/preparationGraph.ts:139-145`, `:451-460`; also read by `src/utils/coach/reviewDocuments.ts:566` and `src/utils/coach/gameSheet.ts:199`
@@ -37813,6 +37813,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** when building the map, skip the player's own moves marked as mistakes and everything below them; a move left unmarked elsewhere at the same position still counts. Share the walk with `src/utils/preparationGraph.ts`, which has it twice. When only the marked move is held and it was played, report a deviation with a text that names no repertoire move. Stored summaries keep the old answer until the game is reviewed again.
 * **Proof:** `src/utils/tests/gameReviewRepertoire.test.ts`: position with Nf3 and Qh5 (`mistake: true`), the game plays Qh5: a deviation with `["Nf3"]`. Second case: only the marked move is held. Control: without the flag, followed.
 * **Prior art:** product decision B2 of 2026-12-02 in `docs/context/PRODUCT-DECISIONS.md`: Studio never says that a marked move belongs to the repertoire. d-20261202-79 applies it to practice.
+* **Handled 2026-12-24 (drain session, Claude Code Opus 5.6), 0c11af87b, with f-20261223-15, whose files it shares:** `onOwnMistakeLine` is the one walk that leaves out the user's moves marked as mistakes and everything below them; the preparation graph's two copies and the report's comparison use it. Playing such a move leaves the repertoire: the report names the moves it does hold, or says that the repertoire marks the played move as a mistake (20 languages, and the Coach's texts). A move left unmarked elsewhere still counts. Stored summaries keep the old answer until the game is reviewed again. Proof: `gameReviewRepertoire.test.ts`, `GameReview.test.tsx`, `gamesDigest.test.ts`, `reviewPacket.test.ts`. Review: agy lenses (correctness, root-cause, tests, code-quality, minimalism, error-handling, chess-semantics, persisted-state), three rounds, last verdicts APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e0a7b505cf0c001e765cddbcfe18ec92d88ef57d390fdd5595243276e0f2a2a0","header_sha256":"008f5b6765a1bdcba722552e772def40927cd8cc5186c4070824f66aa48acdde","header_status":"handled","input_sha256":"5741a8b2592014526cdafaba17588c933ec346c57effb74c56826a8f5c8e94e6","kind":"mutation-receipt","operation":"6b763a17848b0aec3f32d21ac990fce88f954928964f69040f7fa934b54b25da","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-17"],"target":"f-20261223-17","v":1} -->
 
 ---
 
