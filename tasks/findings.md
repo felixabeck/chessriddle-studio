@@ -37912,7 +37912,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### An own engine whose program file was replaced has to be added again and loses its settings
 
-* **ID:** f-20261223-22 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-22 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/engines/EngineSettings.tsx:485-547`; `src/state/engineCompletions.ts:104-160`; `src/utils/engines.ts:489-505`; `src-tauri/src/infra/path_authority/engine_attachments.rs:90-123`
@@ -37940,6 +37940,14 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Related:** f-20261223-21 links its message to this dialog. Do this one first or both together.
 * **Prior art (added):** d-20261027-15 allows a way to change the program only on a separate product order; this decision is that order. It does not bring the old edit dialog back.
 <!-- ledger-meta {"command":"annotate","effect_lines":11,"effect_sha256":"f702eb2248f330270b4e8924454a0333726a4a8bae981bbc8a4acb3940dbf47e","input_sha256":"67face29288e90f199a2f67f3a8523169873b0024259df466b352e7dc9a99947","kind":"mutation-receipt","operation":"7ec6135d9611efcb03d6c4548e55a7eedfdcbcee61c715686969b49ac0ca3faf","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-22"],"target":"f-20261223-22","v":1} -->
+
+* **Handled 2026-12-24 (Claude Code, drain session), together with f-20261223-21:** "Upgrade from catalog" is now "Change engine program" and also offers "Choose a file from this computer", which works when the catalog cannot be loaded. The engine keeps id, picture, colour, search limit, attached files and every option the new program offers. `version`, `elo`, `downloadLink` and `downloadSize` are cleared. The name follows the new program only when it still equals `filename`. The Play copies follow. A cancelled picker, a program that is no UCI engine and a closed dialog change nothing.
+  * After the save `retire_engine_binary` stops the old program for this engine id only; a duplicate and a running game keep theirs. The new command `admit_engine_binary` lets a program used before start again. It runs inside the record's serialized update, for catalog builds too, and only when the update changes the record.
+  * Rejected: retrying the analysis after a failed start (the retry can come before the failure), and allowing the program for every catalog upgrade (a replayed one would lift a later retirement).
+  * **Commit:** "fix(engines): take the user's own file for an engine and say when its program is gone". Help topic in 19 languages. Bundle ceilings: d-20261224-11.
+  * **Proof:** `src/state/engineProgramChange.test.ts`, `src/state/engineCompletions.test.ts`, `src/utils/engines.upgrade.test.ts`, `src/components/engines/UpgradeEngineModal.test.tsx`, `admitting_a_binary_again_lifts_only_that_retirement`, and the e2e test "an engine whose program was replaced takes another file".
+  * **Left open:** a catalog build still overwrites an edited name; filed on its own on 2026-12-24.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"cf26dc4cd8bb81f3f924b5e8bd15401d4d4061a082a1e20ffed56585ddb68d54","header_sha256":"0bd81ac40ef87e65b71751bf2f6621d55f811f5060b08b7be80cd9aab6ab497c","header_status":"handled","input_sha256":"f5fa78407b8b29590d5f3de1333bf1f9c3443d73de5459aa508900fcf00e869d","kind":"mutation-receipt","operation":"d812e8bc9b075a58385695c8a1e2d04ebed809dcde54c28e54613e14baa8a9d7","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-22"],"target":"f-20261223-22","v":1} -->
 
 ---
 
