@@ -75,7 +75,7 @@ impl CredentialProvider {
         match self {
             Self::Lichess => None,
             Self::ChessRiddle => Some(1),
-            Self::Coach => Some(crate::coach::connections::MAX_CONNECTIONS),
+            Self::Coach => Some(crate::coach::connections::MAX_STORED_CONNECTIONS),
         }
     }
 
@@ -195,8 +195,20 @@ impl ProviderCredentials<CoachConnectionHandle> {
     /// Initialized credentials over `store` in a temporary app data directory.
     #[cfg(test)]
     pub(crate) fn for_test(store: Arc<dyn CredentialStore>) -> (Self, tempfile::TempDir) {
+        Self::for_test_recorded(store, Arc::default())
+    }
+
+    /// [`Self::for_test`] whose registry writes go through `persistence`.
+    #[cfg(test)]
+    pub(crate) fn for_test_recorded(
+        store: Arc<dyn CredentialStore>,
+        persistence: Arc<tests::RecordingPersistence>,
+    ) -> (Self, tempfile::TempDir) {
         let directory = tempfile::tempdir().expect("temporary app data directory");
-        let credentials = Self::with_store(store);
+        let credentials = Self::from_manager(
+            CredentialManager::with_persistence(store, persistence),
+            CredentialProvider::Coach,
+        );
         credentials
             .initialize(&AppDataDir::for_test(directory.path()))
             .expect("coach credential registry");
@@ -1394,7 +1406,7 @@ fn chmod_registry_file(file: &crate::infra::inode_ownership::OwnedFile) -> Resul
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[cfg(unix)]
     use std::path::PathBuf;
@@ -1526,7 +1538,8 @@ mod tests {
             Some("second")
         );
 
-        for index in 2..16 {
+        let bound = crate::coach::connections::MAX_STORED_CONNECTIONS;
+        for index in 2..bound {
             credentials
                 .store(format!("Connection {index}"), "secret".into())
                 .await
@@ -1536,7 +1549,7 @@ mod tests {
             credentials.store("One more".into(), "secret".into()).await,
             Err(Error::CredentialRecoveryRequired)
         ));
-        assert_eq!(credentials.list().await.unwrap().len(), 16);
+        assert_eq!(credentials.list().await.unwrap().len(), bound);
     }
 
     #[tokio::test]
@@ -1932,7 +1945,7 @@ mod tests {
     type PersistenceHook = Box<dyn FnOnce(&AuthorizedDir) + Send>;
 
     #[derive(Default)]
-    struct RecordingPersistence {
+    pub(crate) struct RecordingPersistence {
         writes: std::sync::atomic::AtomicUsize,
         fail_on: Mutex<BTreeSet<usize>>,
         uncertain_on: Mutex<BTreeSet<usize>>,
@@ -1941,16 +1954,15 @@ mod tests {
     }
 
     impl RecordingPersistence {
-        #[cfg(unix)]
-        fn writes(&self) -> usize {
+        pub(crate) fn writes(&self) -> usize {
             self.writes.load(std::sync::atomic::Ordering::Relaxed)
         }
 
-        fn fail_on(&self, write: usize) {
+        pub(crate) fn fail_on(&self, write: usize) {
             self.fail_on.lock().unwrap().insert(write);
         }
 
-        fn return_uncertain_on(&self, write: usize) {
+        pub(crate) fn return_uncertain_on(&self, write: usize) {
             self.uncertain_on.lock().unwrap().insert(write);
         }
 

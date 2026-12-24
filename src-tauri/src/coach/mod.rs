@@ -596,6 +596,27 @@ impl Coach {
         Err(CoachError::ProviderFailure)
     }
 
+    /// Saves an API connection. One that moved to another provider came back under a new handle;
+    /// the old one is then removed with everything held for it. When that fails, the save still
+    /// stands and Settings lists both; the old one's conversations go either way.
+    async fn save_api(&self, input: ApiConnectionInput) -> Result<ConnectionSaved, CoachError> {
+        let edited = input.handle.clone();
+        let mut saved = self.connections.save_api(input).await?;
+        if let Some(old) = edited.filter(|old| *old != saved.connection.handle) {
+            match self.remove(old.clone()).await {
+                Ok(removed) => saved.durability_uncertain |= removed.durability_uncertain,
+                Err(error) => {
+                    self.conversations.remove_connection(&old);
+                    // An old one without a keyring entry is already dropped by the store.
+                    if error != CoachError::NotFound {
+                        log::warn!("coach: a moved connection's old entry stays: {error:?}");
+                    }
+                }
+            }
+        }
+        Ok(saved)
+    }
+
     /// Removes a connection: here first, durably, with whatever the token owner holds for it;
     /// then, for a sign-in, the provider is asked once to withdraw it. The token used for that
     /// is already gone from this computer.
@@ -782,7 +803,7 @@ pub(crate) async fn coach_save_api_connection(
     connection: ApiConnectionInput,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<ConnectionSaved, CoachError> {
-    coach(&state)?.connections.save_api(connection).await
+    coach(&state)?.save_api(connection).await
 }
 
 #[tauri::command]
@@ -1801,14 +1822,19 @@ mod tests {
         provider.api_calls.lock().unwrap().clone()
     }
 
-    #[tokio::test]
-    async fn removing_a_connection_drops_its_conversations_and_a_running_turn_commits_nothing() {
-        use conversation::{Block, Exchange, TurnCommit, TurnResult};
-        let (coach, _dir) = test_coach(true);
-        let removed = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-a")).await;
-        let kept = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-b")).await;
-        let commit = || TurnCommit {
-            exchange: Exchange {
+    fn edited(handle: &CoachConnectionHandle, label: &str, address: &str) -> ApiConnectionInput {
+        ApiConnectionInput {
+            handle: Some(handle.clone()),
+            label: label.into(),
+            address: address.into(),
+            key: Some("sk-new".into()),
+        }
+    }
+
+    /// A turn's commit: the question "q" answered with "a".
+    fn one_exchange() -> conversation::TurnResult {
+        conversation::TurnResult::Committed(Box::new(conversation::TurnCommit {
+            exchange: conversation::Exchange {
                 question: "q".into(),
                 lookups: None,
                 body: "briefing + q".into(),
@@ -1816,18 +1842,123 @@ mod tests {
             },
             seed: Vec::new(),
             lookups: None,
-            blocks: vec![(Block::Briefing, "briefing".into())],
-        };
+            blocks: vec![(conversation::Block::Briefing, "briefing".into())],
+        }))
+    }
+
+    /// Commits one exchange of `connection` to the conversation.
+    fn commit_exchange(coach: &Coach, conversation: &str, connection: &CoachConnectionHandle) {
+        let start = coach.conversations.begin(conversation, connection, &[]);
+        coach.conversations.finish(&start, one_exchange());
+    }
+
+    #[tokio::test]
+    async fn an_edit_to_another_origin_replaces_the_connection_and_drops_what_was_held_for_it() {
+        const CONVERSATION: &str = "00000000-0000-4000-8000-000000000001";
+        let (coach, _directory) = test_coach(true);
+        let old = local_connection(&coach, "http://localhost:11434/v1", None).await;
+        // As many as the user may add: the move needs no free place.
+        for _ in 1..connections::MAX_CONNECTIONS {
+            local_connection(&coach, "http://localhost:1/v1", None).await;
+        }
+        commit_exchange(&coach, CONVERSATION, &old);
+
+        // A new name and another path on the same origin are the same provider.
+        let same = coach
+            .save_api(edited(&old, "Renamed", "http://localhost:11434/v2"))
+            .await
+            .unwrap();
+        assert_eq!(same.connection.handle, old);
+        assert_eq!(coach.conversations.conversations(), 1);
+
+        let moved = coach
+            .save_api(edited(&old, "Renamed", "https://openrouter.ai/api/v1"))
+            .await
+            .unwrap();
+        assert_ne!(moved.connection.handle, old);
+        assert!(!moved.durability_uncertain);
+        let handles = coach.connections.handles().await.unwrap();
+        assert_eq!(handles.len(), connections::MAX_CONNECTIONS);
+        assert!(handles.contains(&moved.connection.handle));
+        assert!(!handles.contains(&old));
+        assert_eq!(coach.conversations.conversations(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_move_stands_when_the_old_connection_cannot_be_removed_or_only_uncertainly() {
+        use crate::credentials::tests::RecordingPersistence;
+        const CONVERSATION: &str = "00000000-0000-4000-8000-000000000001";
+        for old_stays in [true, false] {
+            let registry = Arc::new(RecordingPersistence::default());
+            let (credentials, _directory) = CoachCredentials::for_test_recorded(
+                Arc::new(MemoryCredentialStore::default()),
+                registry.clone(),
+            );
+            let coach = Coach::new(true, Arc::new(credentials)).unwrap();
+            let old = local_connection(&coach, "http://localhost:11434/v1", None).await;
+            commit_exchange(&coach, CONVERSATION, &old);
+
+            // Storing the new connection takes two registry writes; the third is the removal's.
+            let removal = registry.writes() + 3;
+            if old_stays {
+                registry.fail_on(removal);
+            } else {
+                registry.return_uncertain_on(removal);
+            }
+            let moved = coach
+                .save_api(edited(&old, "Moved", "https://openrouter.ai/api/v1"))
+                .await
+                .unwrap();
+
+            assert_ne!(moved.connection.handle, old);
+            assert_eq!(moved.durability_uncertain, !old_stays);
+            let handles = coach.connections.handles().await.unwrap();
+            assert!(handles.contains(&moved.connection.handle));
+            assert_eq!(handles.contains(&old), old_stays);
+            assert_eq!(coach.conversations.conversations(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_moved_connection_without_a_keyring_entry_is_replaced_and_its_conversations_go() {
+        const CONVERSATION: &str = "00000000-0000-4000-8000-000000000001";
+        let store = Arc::new(MemoryCredentialStore::default());
+        let (credentials, _directory) = CoachCredentials::for_test(store.clone());
+        let coach = Coach::new(true, Arc::new(credentials)).unwrap();
+        let old = local_connection(&coach, "http://localhost:11434/v1", None).await;
+        commit_exchange(&coach, CONVERSATION, &old);
+        crate::credentials::CredentialStore::delete(
+            store.as_ref(),
+            &format!("coach-connection:{}", old.0),
+        )
+        .unwrap();
+
+        // Storing the new one already drops the old one, so there is nothing left to remove.
+        let moved = coach
+            .save_api(edited(&old, "Entered again", "http://localhost:11434/v1"))
+            .await
+            .unwrap();
+        assert_ne!(moved.connection.handle, old);
+        assert_eq!(
+            coach.connections.handles().await.unwrap(),
+            [moved.connection.handle]
+        );
+        assert_eq!(coach.conversations.conversations(), 0);
+    }
+
+    #[tokio::test]
+    async fn removing_a_connection_drops_its_conversations_and_a_running_turn_commits_nothing() {
+        let (coach, _dir) = test_coach(true);
+        let removed = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-a")).await;
+        let kept = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-b")).await;
         let id = |n: u8| format!("00000000-0000-4000-8000-00000000000{n}");
         let store = &coach.conversations;
-        for (conversation, connection) in [(id(1), &removed), (id(2), &kept)] {
-            let start = store.begin(&conversation, connection, &[]);
-            store.finish(&start, TurnResult::Committed(Box::new(commit())));
-        }
+        commit_exchange(&coach, &id(1), &removed);
+        commit_exchange(&coach, &id(2), &kept);
         // A turn of the connection is running while it is removed.
         let running = store.begin(&id(3), &removed, &[]);
         coach.remove(removed.clone()).await.unwrap();
-        store.finish(&running, TurnResult::Committed(Box::new(commit())));
+        store.finish(&running, one_exchange());
 
         let history = [
             Message::User("q".into()),

@@ -47,6 +47,8 @@ Google has no sign-in for other apps: a Google AI Pro or Ultra subscription cann
 
 An API address is `https` to a public host, or `http` to this machine or a private-range address. A key is only ever attached to a request at the stored scheme, host and port, below the stored path.
 
+A connection's handle stands for one provider, because every notice's acceptance is stored by handle. An edit that keeps scheme, host and port keeps the handle. An edit that changes one of them, or that re-enters a connection whose stored secret is missing or damaged, stores a connection under a new handle and removes the old one with its conversations (`Coach::save_api`), so each notice is asked again; the chosen connection follows without its model.
+
 Removing a sign-in deletes it on this computer first and then asks the provider once to withdraw it. If the provider does not confirm within ten seconds, Settings says so.
 
 ### Which models the selector offers

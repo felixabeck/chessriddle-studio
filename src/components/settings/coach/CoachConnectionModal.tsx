@@ -75,9 +75,9 @@ export function CoachConnectionModal({
           address: draft.address,
           key: draft.key === "" ? undefined : draft.key,
         });
-        if (!isMounted()) return;
+        // The connection is stored natively, also when this page was left meanwhile.
         onSaved(saved);
-        onClose();
+        if (isMounted()) onClose();
       } catch (cause) {
         if (isMounted()) setError(coachErrorCode(cause));
       }

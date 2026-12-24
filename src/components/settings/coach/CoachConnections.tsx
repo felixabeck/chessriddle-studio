@@ -3,11 +3,23 @@ import { useAtom } from "jotai";
 import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CoachError, ConnectionKind, ConnectionSummary, ModelList } from "@/bindings";
+import type {
+  CoachError,
+  ConnectionKind,
+  ConnectionSaved,
+  ConnectionSummary,
+  ModelList,
+} from "@/bindings";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { coachConnectionsAtom, coachPlanNoticeSeenAtom, openCoachUsage } from "@/state/coach";
+import {
+  coachConnectionsAtom,
+  coachPlanNoticeSeenAtom,
+  coachSelectionAtom,
+  openCoachUsage,
+  selectCoachConnection,
+} from "@/state/coach";
 import AppModal from "../../common/AppModal";
 import { SignInLinkFallback } from "../../common/SignInLinkFallback";
 import ConfirmModal, { durabilityUncertainMessage } from "../../common/ConfirmModal";
@@ -169,10 +181,23 @@ export function CoachConnections() {
   } | null>(null);
   const [planNoticeSeen, setPlanNoticeSeen] = useAtom(coachPlanNoticeSeenAtom);
   const [planNotice, setPlanNotice] = useState(false);
+  // Not `useSetAtom`: only a mounted atom follows the stored value, which the move below reads.
+  const [, setSelection] = useAtom(coachSelectionAtom);
 
   const settled = (uncertain: boolean) => {
     setDurabilityUncertain(uncertain);
     void reload();
+  };
+  const onConnectionSaved = (edited: ConnectionSummary | null, saved: ConnectionSaved) => {
+    const { handle } = saved.connection;
+    // An edit to another provider's address is a new connection natively. The choice follows it,
+    // without the old provider's model.
+    if (edited && edited.handle !== handle) {
+      setSelection((current) =>
+        current.connection === edited.handle ? selectCoachConnection(handle) : current,
+      );
+    }
+    settled(saved.durabilityUncertain);
   };
   const signIn = useChatGptSignIn((saved) => {
     settled(saved.durabilityUncertain);
@@ -363,7 +388,9 @@ export function CoachConnections() {
         <CoachConnectionModal
           connection={dialog.kind === "edit" ? dialog.connection : null}
           onClose={() => setDialog(null)}
-          onSaved={(saved) => settled(saved.durabilityUncertain)}
+          onSaved={(saved) =>
+            onConnectionSaved(dialog.kind === "edit" ? dialog.connection : null, saved)
+          }
         />
       )}
       <ConfirmModal

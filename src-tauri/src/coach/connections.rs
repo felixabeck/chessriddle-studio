@@ -13,7 +13,11 @@ use specta::Type;
 use super::{address::Address, error::CoachError};
 use crate::credentials::{CoachConnectionHandle, CoachCredentials, MAX_KEYRING_SECRET_UTF16_UNITS};
 
+/// How many connections the user may add.
 pub(crate) const MAX_CONNECTIONS: usize = 16;
+/// How many the credential registry holds: one more, because a connection that moves to another
+/// provider is stored as a new one before the old one is removed.
+pub(crate) const MAX_STORED_CONNECTIONS: usize = MAX_CONNECTIONS + 1;
 /// The labels of the sign-in connections, of which there is one each. The account is shown
 /// beside the label.
 const CHATGPT_LABEL: &str = "ChatGPT";
@@ -350,6 +354,12 @@ impl Connections {
         Ok(connections)
     }
 
+    /// Stores an API connection as entered in Settings.
+    ///
+    /// The handle stands for one provider: what the user agreed to is remembered by it. An edit on
+    /// the stored origin therefore keeps the handle, and an edit to another origin stores a new
+    /// connection beside the old one, which the caller (`Coach::save_api`) then removes. A secret
+    /// that is missing or cannot be decoded has no known origin and counts as moved.
     pub(crate) async fn save_api(
         &self,
         input: ApiConnectionInput,
@@ -357,73 +367,68 @@ impl Connections {
         let label = valid_label(&input.label)?;
         let address = Address::parse(&input.address)?;
         let entered_key = valid_key(input.key.as_deref())?;
-        match input.handle {
-            None => {
-                let existing = self
-                    .credentials
-                    .list()
-                    .await
-                    .map_err(storage_failure("reading the connection registry"))?;
-                if existing.len() >= MAX_CONNECTIONS {
-                    return Err(CoachError::TooManyConnections);
-                }
-                let secret = Secret::Api {
-                    address: address.as_str().to_owned(),
-                    key: entered_key,
-                };
-                let (account, durability_uncertain) = self
-                    .credentials
-                    .store(label, secret.encode()?)
-                    .await
-                    .map_err(storage_failure("storing a new connection in the keyring"))?;
-                Ok(ConnectionSaved {
-                    connection: summary(account.handle, account.username, &secret),
-                    durability_uncertain,
-                })
-            }
-            Some(handle) => {
-                let key = match (entered_key, self.secret(handle.clone()).await) {
-                    (_, Err(CoachError::NotFound)) => return Err(CoachError::NotFound),
-                    // Without a look at what is stored, nothing is decided about its key.
-                    (_, Err(CoachError::Storage)) => return Err(CoachError::Storage),
-                    // A sign-in is not turned into an address by an edit.
-                    (_, Ok(Secret::ChatGpt(_) | Secret::Grok(_))) => {
-                        return Err(CoachError::InvalidInput)
-                    }
-                    (Some(key), _) => Some(key),
-                    // An unreadable connection is re-entered: nothing is carried over.
-                    (None, Err(_)) => None,
-                    (None, Ok(Secret::Api { key: None, .. })) => None,
-                    (
-                        None,
-                        Ok(Secret::Api {
-                            address: stored,
-                            key: Some(key),
-                        }),
-                    ) => {
-                        let same_origin = Address::parse(&stored)
-                            .is_ok_and(|stored| stored.same_origin(&address));
-                        if !same_origin {
-                            return Err(CoachError::KeyRequired);
-                        }
-                        Some(key)
-                    }
-                };
-                let secret = Secret::Api {
-                    address: address.as_str().to_owned(),
-                    key,
-                };
-                let durability_uncertain = self
-                    .credentials
-                    .update(handle.clone(), label.clone(), secret.encode()?)
-                    .await
-                    .map_err(storage_failure("updating a connection in the keyring"))?;
-                Ok(ConnectionSaved {
-                    connection: summary(handle, label, &secret),
-                    durability_uncertain,
-                })
-            }
+        let Some(handle) = input.handle else {
+            let secret = Secret::Api {
+                address: address.as_str().to_owned(),
+                key: entered_key,
+            };
+            return self.store_new(label, secret, MAX_CONNECTIONS).await;
+        };
+        let (same_origin, stored_key) = match self.secret(handle.clone()).await {
+            Ok(Secret::Api {
+                address: stored,
+                key,
+            }) => (
+                Address::parse(&stored).is_ok_and(|stored| stored.same_origin(&address)),
+                key,
+            ),
+            // A sign-in is not turned into an address by an edit.
+            Ok(Secret::ChatGpt(_) | Secret::Grok(_)) => return Err(CoachError::InvalidInput),
+            // An unreadable connection is re-entered: nothing is carried over.
+            Err(CoachError::NeedsRepair) => (false, None),
+            // Without a look at what is stored, nothing is decided about it.
+            Err(error) => return Err(error),
+        };
+        if entered_key.is_none() && stored_key.is_some() && !same_origin {
+            return Err(CoachError::KeyRequired);
         }
+        let secret = Secret::Api {
+            address: address.as_str().to_owned(),
+            key: entered_key.or(stored_key),
+        };
+        if !same_origin {
+            return self.store_new(label, secret, MAX_STORED_CONNECTIONS).await;
+        }
+        let durability_uncertain = self
+            .credentials
+            .update(handle.clone(), label.clone(), secret.encode()?)
+            .await
+            .map_err(storage_failure("updating a connection in the keyring"))?;
+        Ok(ConnectionSaved {
+            connection: summary(handle, label, &secret),
+            durability_uncertain,
+        })
+    }
+
+    /// Stores a connection under a new handle while fewer than `limit` connections exist.
+    async fn store_new(
+        &self,
+        label: String,
+        secret: Secret,
+        limit: usize,
+    ) -> Result<ConnectionSaved, CoachError> {
+        if self.handles().await?.len() >= limit {
+            return Err(CoachError::TooManyConnections);
+        }
+        let (account, durability_uncertain) = self
+            .credentials
+            .store(label, secret.encode()?)
+            .await
+            .map_err(storage_failure("storing a new connection in the keyring"))?;
+        Ok(ConnectionSaved {
+            connection: summary(account.handle, account.username, &secret),
+            durability_uncertain,
+        })
     }
 
     pub(crate) async fn remove(
@@ -496,34 +501,16 @@ impl Connections {
         label: &str,
         secret: Secret,
     ) -> Result<ConnectionSaved, CoachError> {
-        let encoded = secret.encode()?;
-        let (handle, durability_uncertain) = match existing {
-            Some(handle) => {
-                let uncertain = self
-                    .credentials
-                    .update(handle.clone(), label.to_owned(), encoded)
-                    .await
-                    .map_err(storage_failure("updating a sign-in in the keyring"))?;
-                (handle, uncertain)
-            }
-            None => {
-                let count = self
-                    .credentials
-                    .list()
-                    .await
-                    .map_err(storage_failure("reading the connection registry"))?
-                    .len();
-                if count >= MAX_CONNECTIONS {
-                    return Err(CoachError::TooManyConnections);
-                }
-                let (account, uncertain) = self
-                    .credentials
-                    .store(label.to_owned(), encoded)
-                    .await
-                    .map_err(storage_failure("storing a new sign-in in the keyring"))?;
-                (account.handle, uncertain)
-            }
+        let Some(handle) = existing else {
+            return self
+                .store_new(label.to_owned(), secret, MAX_CONNECTIONS)
+                .await;
         };
+        let durability_uncertain = self
+            .credentials
+            .update(handle.clone(), label.to_owned(), secret.encode()?)
+            .await
+            .map_err(storage_failure("updating a sign-in in the keyring"))?;
         Ok(ConnectionSaved {
             connection: summary(handle, label.to_owned(), &secret),
             durability_uncertain,
@@ -735,7 +722,9 @@ mod tests {
             "https://api.openai.com/v2"
         );
 
-        connections
+        // Another provider is another connection: nothing agreed to for the old one is carried
+        // over. The old one stays as it was until the caller removes it.
+        let moved = connections
             .save_api(api(
                 Some(&handle),
                 "Work",
@@ -743,10 +732,16 @@ mod tests {
                 Some("sk-two"),
             ))
             .await
-            .unwrap();
+            .unwrap()
+            .connection;
+        assert_ne!(moved.handle, handle);
+        assert_eq!(
+            stored_secret(&store, &moved.handle),
+            serde_json::json!({ "kind": "api", "address": "https://api.deepseek.com", "key": "sk-two" })
+        );
         assert_eq!(
             stored_secret(&store, &handle),
-            serde_json::json!({ "kind": "api", "address": "https://api.deepseek.com", "key": "sk-two" })
+            serde_json::json!({ "kind": "api", "address": "https://api.openai.com/v2", "key": "sk-one" })
         );
     }
 
@@ -846,7 +841,17 @@ mod tests {
                 .unwrap_err(),
             CoachError::TooManyConnections
         );
-        assert_eq!(connections.list().await.unwrap().len(), MAX_CONNECTIONS);
+        let listed = connections.list().await.unwrap();
+        assert_eq!(listed.len(), MAX_CONNECTIONS);
+
+        // One of them may still move to another provider: it is stored before the old one goes.
+        // While that old one stays, there is no room for a second move.
+        let moved = |index: usize| {
+            let handle = &listed[index].handle;
+            connections.save_api(api(Some(handle), "Moved", "http://localhost:1234/v1", None))
+        };
+        moved(0).await.unwrap();
+        assert_eq!(moved(1).await.unwrap_err(), CoachError::TooManyConnections);
     }
 
     #[tokio::test]
@@ -900,6 +905,9 @@ mod tests {
             .unwrap();
         assert_eq!(repaired.connection.status, ConnectionStatus::Ready);
         assert!(!repaired.connection.has_key);
+        // Where the unreadable one sent its questions is not known, so this counts as another
+        // provider, although the address happens to be the same.
+        assert_ne!(repaired.connection.handle, broken.connection.handle);
     }
 
     #[tokio::test]

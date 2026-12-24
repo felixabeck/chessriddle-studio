@@ -2,7 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ConnectionSummary, SignInLink } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -344,6 +344,55 @@ test("editing addresses the connection by handle and leaves an untouched key out
   expect(dialog()!.querySelector('[role="alert"]')?.textContent).toBe("Coach.Error.KeyRequired");
   expect(field("Settings.Coach.Form.Address").value).toBe("https://other.example.com/v1");
   expect(mocks.coachConnections).toHaveBeenCalledTimes(1);
+});
+
+describe("the chosen connection after an edit", () => {
+  const chosen = { connection: "handle-hosted", model: "gpt-x", effort: "high" };
+  const stored = () => JSON.parse(localStorage.getItem("coach-selection")!) as unknown;
+
+  /** Saves an edit of "Hosted" that the native side answers with a connection of `handle`. */
+  async function saveHosted(handle: string, selection = chosen) {
+    localStorage.setItem("coach-selection", JSON.stringify(selection));
+    await render();
+    await click(button(row("Hosted"), "Settings.Coach.Form.EditTitle"));
+    const saving = deferred<unknown>();
+    mocks.coachSaveApiConnection.mockReturnValue(saving.promise);
+    await click(button(dialog()!, "Common.Save"));
+    return () =>
+      act(async () =>
+        saving.resolve({ connection: { ...hosted, handle }, durabilityUncertain: false }),
+      );
+  }
+
+  test("follows a connection that moved to another provider, without its model", async () => {
+    const answer = await saveHosted("handle-moved");
+    await answer();
+    expect(stored()).toEqual({ connection: "handle-moved", model: null, effort: null });
+    expect(dialog()).toBeNull();
+    expect(mocks.coachConnections).toHaveBeenCalledTimes(2);
+  });
+
+  test("follows it also when the page was left while it was saved", async () => {
+    const answer = await saveHosted("handle-moved");
+    await act(async () => root.unmount());
+    await answer();
+    expect(stored()).toEqual({ connection: "handle-moved", model: null, effort: null });
+    expect(mocks.coachConnections).toHaveBeenCalledTimes(2);
+    root = createRoot(host);
+  });
+
+  test("stays when the edit kept the connection or another one is chosen", async () => {
+    const keep = await saveHosted("handle-hosted");
+    await keep();
+    expect(stored()).toEqual(chosen);
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    const other = { connection: "handle-ollama", model: "m", effort: "low" };
+    const move = await saveHosted("handle-moved", other);
+    await move();
+    expect(stored()).toEqual(other);
+  });
 });
 
 test("removing asks first, removes by handle and re-reads the native list", async () => {
