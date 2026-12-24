@@ -648,6 +648,16 @@ test("Escape closes the calendar, but not while an input method composes", async
   expect(store.getState().headers.date).toBe("1972.??.??");
 });
 
+test("a press outside closes the calendar and keeps the text being typed", async () => {
+  await renderDated();
+  await typeKeys(dateField(), "1972");
+  await act(async () =>
+    document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })),
+  );
+  expect(document.querySelector("[data-dates-dropdown]")).toBeNull();
+  expect(dateField().value).toBe("1972");
+});
+
 test("a day picked in the calendar replaces the typed text", async () => {
   await renderDated();
   await typeKeys(dateField(), "1972.05");

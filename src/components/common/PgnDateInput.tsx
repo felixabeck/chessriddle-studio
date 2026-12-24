@@ -1,4 +1,4 @@
-import { Popover, TextInput } from "@mantine/core";
+import { Combobox, TextInput, useCombobox } from "@mantine/core";
 import { Calendar } from "@mantine/dates";
 import { type KeyboardEvent, useState } from "react";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
@@ -59,6 +59,7 @@ export function PgnDateInput({
     setOpened(next);
     onOpenChange?.(next);
   };
+  const combobox = useCombobox({ opened, onOpenedChange: changeOpened });
   const store = (date: string) => {
     if (date !== stored) onChange(date === "" ? undefined : date);
   };
@@ -87,15 +88,15 @@ export function PgnDateInput({
     : shownDate?.slice(0, 7).replace("??", "01").replace(".", "-").concat("-01");
 
   return (
-    <Popover
-      opened={opened}
-      onChange={changeOpened}
-      trapFocus={false}
-      position="bottom-start"
+    // Not AppPopover: that one moves the focus into its dropdown, and here the player keeps typing.
+    <Combobox
+      store={combobox}
       disabled={readOnly}
-      withRoles={false}
+      position="bottom-start"
+      width="max-content"
+      keepMounted={false}
     >
-      <Popover.Target>
+      <Combobox.DropdownTarget>
         <TextInput
           variant="unstyled"
           autoComplete="off"
@@ -125,9 +126,15 @@ export function PgnDateInput({
           }}
           onKeyDown={handleKeyDown}
         />
-      </Popover.Target>
-      {/* A press in the calendar keeps the focus in the field, so it is no blur. */}
-      <Popover.Dropdown data-dates-dropdown onMouseDown={(event) => event.preventDefault()}>
+      </Combobox.DropdownTarget>
+      {/* A press in the calendar keeps the focus in the field, so it is no blur. The padding is a
+          popover's: a Combobox leaves only the 4px that suit a list of options. */}
+      <Combobox.Dropdown
+        data-dates-dropdown
+        px="md"
+        py="sm"
+        onMouseDown={(event) => event.preventDefault()}
+      >
         <Calendar
           key={calendarMonth}
           __preventFocus
@@ -149,7 +156,7 @@ export function PgnDateInput({
             },
           })}
         />
-      </Popover.Dropdown>
-    </Popover>
+      </Combobox.Dropdown>
+    </Combobox>
   );
 }

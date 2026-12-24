@@ -9,8 +9,8 @@
   "measurement": {
     "source": "pnpm build-vite",
     "date": "2026-12-24",
-    "entry": 771202,
-    "largestLazy": 824006,
-    "total": 5296425
+    "entry": 771205,
+    "largestLazy": 824030,
+    "total": 5296449
   }
 }
