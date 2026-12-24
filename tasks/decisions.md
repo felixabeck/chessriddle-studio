@@ -22678,3 +22678,16 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261218-26 as to which matches are answered and how letters, apostrophes and dashes are compared; its bound of 200 stays.
 * **Decided by:** Claude Code (Opus 5.6), 2026-12-23 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"f06f7f418437d47a2b9ca9085fca5570c30461080bac0f97c256387fd71cdb0e","input_sha256":"115bc09860f28ae2b778c7b5facc3bb48ecb62ae8f93a3112b27ce0ca7a76828","kind":"mutation-receipt","operation":"169c1e67c9cd83b593f618e51b817304d98cd5b5dfa0ea7dc32cea7f3419c0b8","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-01"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-24 — recorded through the decisions lock
+
+### d-20261224-02 — How long may a search stay silent, and when is a withheld live result sent?
+
+* **Question:** f-20261223-10 and f-20261223-11: an engine under `go infinite` prints its last line once a position is solved and then waits for `stop`. When does silence count as a failure, and what sends a result the rate limit held back?
+* **Governs:** f-20261223-10, f-20261223-11, `src-tauri/src/engine/process/actor.rs`, `src-tauri/src/chess.rs`
+* **Chosen:** After `deadlines.search` without a line the engine is asked for a sign of life with `isready`, in every mode. `readyok` or any other line lets the search go on; it fails only when neither comes within `deadlines.readyok`. `EngineRuntime::read_line` counts the unanswered probes and swallows exactly that many `readyok`, so a late one cannot close a later ready barrier (d-20260918-16 stands). A live result goes out at once when 200 ms have passed since the last one, otherwise when they have; the read of the next line stays pinned meanwhile.
+* **Rejected:** Exempting Infinite from the limit (a hung engine would never end). A shorter or longer limit without a probe (silence says nothing about health). Dropping and repeating the read to send a withheld result (loses a line already taken and restarts the silence limit). Keeping `governor` with a flush timer beside it (two clocks for one limit; it had no other user and is removed).
+* **Reason:** Measured with Stockfish 19: after `go infinite` on a mate in one it prints depth 245 and nothing more, answers `isready` at once during the search, and `bestmove` after `stop`. Reversal path: an engine that does not answer `isready` while searching and is silent for ten minutes, which would need another sign of life.
+* **Supersedes:** d-20260927-15 as to `deadlines.search` being a per-line stall bound because an infinite `go` streams `info` forever; its `stop`, `readyok` and `uciok` half stands.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"0f9ef88597ee15d7e334e3a586ffc86e289fbece3e3c50f7543f8b207c031225","input_sha256":"b2effb5bfe7de492013b1ac940a3b89059788af60916603a28e6f4fd4c891257","kind":"mutation-receipt","operation":"7ee920a87c5b1fa078359799cf083179cd2d6b33ab743f1fcc9d5450c9563521","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-02"],"target":"decisions-ledger","v":1} -->
