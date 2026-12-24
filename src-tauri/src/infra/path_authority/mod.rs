@@ -101,6 +101,7 @@ use listing::DirectoryListingSnapshot;
 #[cfg(all(test, unix))]
 use registry::read_registry_bytes;
 pub use shared::{AuthorityUnavailable, SharedPathAuthority};
+pub(crate) use workspace::SweepDirectory;
 
 /// Re-check only the chosen root after a failed listing; retain the original failure text.
 /// Callers run this on a blocking worker, after releasing their listing lock.

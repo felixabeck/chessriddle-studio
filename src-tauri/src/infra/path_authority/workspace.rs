@@ -1166,8 +1166,9 @@ impl PathAuthority {
     }
 }
 
-/// Read-only descriptor for a registered workspace or database root opened through
-/// [`PathAuthority`] for mark-and-sweep enumeration. Carries no write or removal capability.
+/// One folder of a mark-and-sweep walk, open for reading only: a registered workspace or database
+/// folder opened through [`PathAuthority`], a default folder, or a folder below either. Holding one
+/// does not say that the folder is registered, and it carries no write or removal capability.
 pub(crate) struct SweepDirectory {
     directory: fs::File,
     identity: (u64, u64),
@@ -1185,6 +1186,28 @@ impl SweepDirectory {
 
     pub(crate) fn database_target(&self, leaf: &OsStr) -> Result<DatabaseFileTarget, Error> {
         database_target_in(&self.directory, &self.path, leaf)
+    }
+
+    /// Opens the folder `leaf` of this folder without following a link.
+    pub(crate) fn open_child(&self, leaf: &OsStr) -> Result<Self, Error> {
+        let directory = crate::infra::fs::open_directory_at(&self.directory, leaf, false)?;
+        let identity = opened_file_identity(&directory)?;
+        Ok(Self {
+            directory,
+            identity,
+            path: self.path.join(leaf),
+        })
+    }
+}
+
+impl AuthorizedDir {
+    /// This folder as the start of a mark-and-sweep enumeration.
+    pub(crate) fn sweep_directory(&self) -> Result<SweepDirectory, Error> {
+        Ok(SweepDirectory {
+            directory: self.directory.as_file().try_clone()?,
+            identity: self.identity,
+            path: self.path.clone(),
+        })
     }
 }
 

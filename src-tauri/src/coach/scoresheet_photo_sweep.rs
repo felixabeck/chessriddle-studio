@@ -8,8 +8,11 @@
 //! - Library PGN files including the Library trash (`.en-croissant-trash`), enumerated
 //!   descriptor-relative, no-follow, depth- and entry-bounded, with ASCII case-insensitive `.pgn`
 //!   matching;
-//! - Library databases' `ScoresheetPhotos` tables (absent table = no references), opened read-only
-//!   through the bound SQLite database authority;
+//! - `ScoresheetPhotos` tables (absent table = no references) of the databases anywhere below the
+//!   default, legacy and registered database folders, whether or not Studio has listed the
+//!   subfolder before. The walk is the one used for PGN files, so hidden folders count too; only
+//!   Studio's own import staging folders are left out, because they hold unfinished copies that
+//!   another sweep deletes. Databases are opened read-only through the bound SQLite authority;
 //! - Every PGN file, PGN workspace, database root, and database currently registered in
 //!   [`PathAuthority`], opened through the authority rather than by stored pathname;
 //! - Native workspace-session leaves (`<app_data>/workspace-session/`), decoded from
@@ -26,16 +29,16 @@
 //! identity and no longer holds the file): it refers to nothing and is skipped and counted. A file
 //! whose folder is missing (an unmounted volume) or changed still aborts.
 //!
-//! Known limit: a PGN file or database copied or moved outside Studio to a location Studio does
-//! not know keeps only the reference; if every Studio-known copy is deleted or moved away, the
-//! photo is removed after the 24-hour grace period.
+//! Known limit: PGN files are looked for below the Library folders and databases below the Databases
+//! folders. A file copied or moved outside Studio to any other place that is not registered keeps
+//! only the reference; if every copy the sweep can find is deleted or moved away, the photo is
+//! removed after the 24-hour grace period.
 
 use crate::infra::path_authority::Place;
 use std::{
     collections::HashSet,
     ffi::OsStr,
     fmt,
-    fs::File,
     io::Read,
     time::{Duration, SystemTime},
 };
@@ -55,17 +58,20 @@ use crate::{
     infra::{
         blocking::BLOCKING_GATEWAY,
         fs::{
-            is_atomic_temp_name, open_directory_at, open_regular_at, probe_regular_file_at,
-            read_directory_entries_at, remove_atomic_temp_orphan_at, AtomicTempSweepOutcome,
-            DirectoryEntryKind, RegularFileAccess,
+            is_atomic_temp_name, open_regular_at, probe_regular_file_at, read_directory_entries_at,
+            remove_atomic_temp_orphan_at, AtomicTempSweepOutcome, DirectoryEntryKind,
+            RegularFileAccess,
         },
         path_authority::{
             open_existing_app_owned_default_dir, open_existing_visible_default_dir,
             opened_file_identity, with_app_default_lookups, AppDataDir, AppOwnedDefaultRoot,
             DatabaseFileTarget, DefaultDirLookups, FolderSwitchCoordinator, FolderSwitchKind,
-            PathOperation, SharedPathAuthority, VisibleDefaultKind,
+            PathOperation, SharedPathAuthority, SweepDirectory, VisibleDefaultKind,
+            MAX_DATABASE_TREE_DEPTH,
         },
+        staging_folders::is_staging_name,
     },
+    native_databases,
     workspace_session::{
         list_names_in, read_fixed_in, read_keys_in, WorkspaceSessionLeafState, QUARANTINE_PREFIX,
         WORKSPACE_SESSION_READ_MAX_KEYS,
@@ -80,7 +86,9 @@ const ATOMIC_TEMP_ORPHAN_GRACE: Duration = Duration::from_secs(60);
 const PGN_SCAN_CHUNK_BYTES: usize = 64 * 1024;
 /// Overlap window retained between PGN read chunks; must exceed the maximum valid tag line length.
 const PGN_SCAN_OVERLAP_BYTES: usize = 1024;
-const MAX_SCAN_DEPTH: usize = 32;
+/// As deep as Studio lists a Databases folder, so a file it shows is never out of reach. The Library
+/// listing has the same bound of its own (`MAX_WORKSPACE_LISTING_DEPTH` in `file_workspace.rs`).
+const MAX_SCAN_DEPTH: usize = MAX_DATABASE_TREE_DEPTH;
 const MAX_SCAN_ENTRIES: usize = 65_536;
 const MAX_SCAN_FILES: usize = 16_384;
 const MAX_PGN_FILE_BYTES: u64 = 512 * 1024 * 1024;
@@ -337,7 +345,8 @@ struct ScanCounters {
     entries: usize,
     files: usize,
     pgn_bytes: u64,
-    visited_dirs: HashSet<(u64, u64)>,
+    visited_pgn_dirs: HashSet<(u64, u64)>,
+    visited_db_dirs: HashSet<(u64, u64)>,
     visited_pgns: HashSet<(u64, u64)>,
     visited_dbs: HashSet<(u64, u64)>,
 }
@@ -348,7 +357,8 @@ impl ScanCounters {
             entries: 0,
             files: 0,
             pgn_bytes: 0,
-            visited_dirs: HashSet::new(),
+            visited_pgn_dirs: HashSet::new(),
+            visited_db_dirs: HashSet::new(),
             visited_pgns: HashSet::new(),
             visited_dbs: HashSet::new(),
         }
@@ -377,14 +387,12 @@ fn check_cancelled(
     Ok(())
 }
 
+/// Compares bytes, so a name that is not valid UTF-8 is read like any other.
 fn has_ascii_extension(name: &OsStr, expected: &str) -> bool {
-    let Some(text) = name.to_str() else {
-        return false;
-    };
-    let Some((_, ext)) = text.rsplit_once('.') else {
-        return false;
-    };
-    ext.eq_ignore_ascii_case(expected)
+    let name = name.as_encoded_bytes();
+    name.iter()
+        .rposition(|byte| *byte == b'.')
+        .is_some_and(|dot| name[dot + 1..].eq_ignore_ascii_case(expected.as_bytes()))
 }
 
 fn mark_tag_value(raw: &str, marked: &mut HashSet<String>) {
@@ -421,9 +429,12 @@ fn run_sweep(
         open_existing_visible_default_dir(lookups, VisibleDefaultKind::Pgn)
             .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?
     {
-        scan_pgn_directory_tree(
-            default_pgn_dir.descriptor(),
-            default_pgn_dir.identity().pair(),
+        let dir = default_pgn_dir
+            .sweep_directory()
+            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
+        scan_directory_tree(
+            TreeFiles::Pgn,
+            &dir,
             0,
             &mut marked,
             &mut counters,
@@ -441,9 +452,9 @@ fn run_sweep(
             })
             .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?
             .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
-        scan_pgn_directory_tree(
-            dir.descriptor(),
-            dir.identity(),
+        scan_directory_tree(
+            TreeFiles::Pgn,
+            &dir,
             0,
             &mut marked,
             &mut counters,
@@ -497,37 +508,26 @@ fn run_sweep(
         .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?;
     }
 
-    // 4. Library database roots: visible default, legacy app-data default, and registered roots.
-    let mut visited_db_roots = HashSet::new();
-    if let Some(default_db_dir) =
-        open_existing_visible_default_dir(lookups, VisibleDefaultKind::Databases)
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?
-    {
-        if visited_db_roots.insert(default_db_dir.identity().pair()) {
-            scan_database_directory(
-                default_db_dir.descriptor(),
-                |leaf| default_db_dir.database_target(leaf),
-                &mut marked,
-                &mut counters,
-                limits,
-                cancellation,
-            )?;
-        }
-    }
-    if let Some(legacy_db_dir) =
+    // 4. Library database folders with everything below them: visible default, legacy app-data
+    //    default, and registered roots and subfolders. A folder reached twice is read once.
+    let default_db_dir = open_existing_visible_default_dir(lookups, VisibleDefaultKind::Databases)
+        .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
+    let legacy_db_dir =
         open_existing_app_owned_default_dir(app_data, AppOwnedDefaultRoot::Databases, false)
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?
-    {
-        if visited_db_roots.insert(legacy_db_dir.identity().pair()) {
-            scan_database_directory(
-                legacy_db_dir.descriptor(),
-                |leaf| legacy_db_dir.database_target(leaf),
-                &mut marked,
-                &mut counters,
-                limits,
-                cancellation,
-            )?;
-        }
+            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
+    for root in [default_db_dir, legacy_db_dir].into_iter().flatten() {
+        let dir = root
+            .sweep_directory()
+            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
+        scan_directory_tree(
+            TreeFiles::Databases,
+            &dir,
+            0,
+            &mut marked,
+            &mut counters,
+            limits,
+            cancellation,
+        )?;
     }
     for root in &snapshot.database_roots {
         check_cancelled(SweepLocation::LibraryDatabase, cancellation)?;
@@ -537,16 +537,15 @@ fn run_sweep(
             })
             .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?
             .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
-        if visited_db_roots.insert(dir.identity()) {
-            scan_database_directory(
-                dir.descriptor(),
-                |leaf| dir.database_target(leaf),
-                &mut marked,
-                &mut counters,
-                limits,
-                cancellation,
-            )?;
-        }
+        scan_directory_tree(
+            TreeFiles::Databases,
+            &dir,
+            0,
+            &mut marked,
+            &mut counters,
+            limits,
+            cancellation,
+        )?;
     }
 
     // 5. Registered individual databases, opened through PathAuthority.
@@ -597,42 +596,86 @@ fn run_sweep(
     Ok(summary)
 }
 
-fn scan_pgn_directory_tree(
-    dir: &File,
-    dir_identity: (u64, u64),
+/// Which files of a folder tree hold photo references.
+#[derive(Clone, Copy)]
+enum TreeFiles {
+    Pgn,
+    Databases,
+}
+
+impl TreeFiles {
+    fn location(self) -> SweepLocation {
+        match self {
+            Self::Pgn => SweepLocation::LibraryPgn,
+            Self::Databases => SweepLocation::LibraryDatabase,
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Pgn => "pgn",
+            Self::Databases => "db3",
+        }
+    }
+
+    /// Whether the folder `name` can hold references. An import staging folder holds unfinished
+    /// copies Studio deletes itself, and one of them would fail to open and stop every sweep.
+    fn enters(self, name: &OsStr) -> bool {
+        match self {
+            Self::Pgn => true,
+            Self::Databases => !is_staging_name(name, &native_databases::SWEPT_PREFIXES),
+        }
+    }
+
+    fn visited_dirs(self, counters: &mut ScanCounters) -> &mut HashSet<(u64, u64)> {
+        match self {
+            Self::Pgn => &mut counters.visited_pgn_dirs,
+            Self::Databases => &mut counters.visited_db_dirs,
+        }
+    }
+}
+
+/// Marks the references of every matching file in `dir` and below it, hidden folders included.
+/// Links are never followed; an unreadable entry or a reached bound aborts.
+fn scan_directory_tree(
+    files: TreeFiles,
+    dir: &SweepDirectory,
     depth: usize,
     marked: &mut HashSet<String>,
     counters: &mut ScanCounters,
     limits: &SweepLimits,
     cancellation: &CancellationToken,
 ) -> Result<(), SweepAbort> {
-    check_cancelled(SweepLocation::LibraryPgn, cancellation)?;
+    let location = files.location();
+    let abort = |error: Error| SweepAbort::from_error(location, &error);
+    check_cancelled(location, cancellation)?;
     if depth > limits.max_scan_depth {
-        return Err(SweepAbort::new(
-            SweepLocation::LibraryPgn,
-            ErrorCategory::ResourceLimit,
-        ));
+        return Err(SweepAbort::new(location, ErrorCategory::ResourceLimit));
     }
-    if !counters.visited_dirs.insert(dir_identity) {
+    if !files.visited_dirs(counters).insert(dir.identity()) {
         return Ok(());
     }
     let remaining_entries = limits.max_scan_entries.saturating_sub(counters.entries);
-    let entries =
-        read_directory_entries_at(dir, cancellation, Some(remaining_entries), &mut |_| true)
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
+    let entries = read_directory_entries_at(
+        dir.descriptor(),
+        cancellation,
+        Some(remaining_entries),
+        &mut |_| true,
+    )
+    .map_err(abort)?;
     counters.entries = counters.entries.saturating_add(entries.len());
 
     for entry in entries {
-        check_cancelled(SweepLocation::LibraryPgn, cancellation)?;
+        check_cancelled(location, cancellation)?;
         match entry.kind {
             DirectoryEntryKind::Directory => {
-                let child = open_directory_at(dir, &entry.name, false)
-                    .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
-                let child_identity = opened_file_identity(&child)
-                    .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
-                scan_pgn_directory_tree(
+                if !files.enters(&entry.name) {
+                    continue;
+                }
+                let child = dir.open_child(&entry.name).map_err(abort)?;
+                scan_directory_tree(
+                    files,
                     &child,
-                    child_identity,
                     depth + 1,
                     marked,
                     counters,
@@ -641,66 +684,44 @@ fn scan_pgn_directory_tree(
                 )?;
             }
             DirectoryEntryKind::RegularFile => {
-                if !has_ascii_extension(&entry.name, "pgn") {
+                if !has_ascii_extension(&entry.name, files.extension()) {
                     continue;
                 }
-                let mut file = open_regular_at(dir, &entry.name, RegularFileAccess::ReadOnly)
-                    .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
-                let file_identity = opened_file_identity(&file)
-                    .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
-                if !counters.visited_pgns.insert(file_identity) {
-                    continue;
+                match files {
+                    TreeFiles::Pgn => {
+                        let mut file = open_regular_at(
+                            dir.descriptor(),
+                            &entry.name,
+                            RegularFileAccess::ReadOnly,
+                        )
+                        .map_err(abort)?;
+                        let identity = opened_file_identity(&file).map_err(abort)?;
+                        if !counters.visited_pgns.insert(identity) {
+                            continue;
+                        }
+                        counters.count_file(location, limits)?;
+                        scan_pgn_reader(
+                            &mut file,
+                            marked,
+                            &mut counters.pgn_bytes,
+                            limits,
+                            cancellation,
+                        )
+                        .map_err(abort)?;
+                    }
+                    TreeFiles::Databases => {
+                        let target = dir.database_target(&entry.name).map_err(abort)?;
+                        if !counters.visited_dbs.insert(target.identity()) {
+                            continue;
+                        }
+                        counters.count_file(location, limits)?;
+                        scan_database_target(&target, location, marked, cancellation)?;
+                    }
                 }
-                counters.count_file(SweepLocation::LibraryPgn, limits)?;
-                scan_pgn_reader(
-                    &mut file,
-                    marked,
-                    &mut counters.pgn_bytes,
-                    limits,
-                    cancellation,
-                )
-                .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryPgn, &error))?;
             }
             // Symlinks, FIFOs, sockets, etc. are never followed or opened by Studio.
             DirectoryEntryKind::Other => {}
         }
-    }
-    Ok(())
-}
-
-fn scan_database_directory(
-    dir: &File,
-    mut target_for: impl FnMut(&OsStr) -> Result<DatabaseFileTarget, Error>,
-    marked: &mut HashSet<String>,
-    counters: &mut ScanCounters,
-    limits: &SweepLimits,
-    cancellation: &CancellationToken,
-) -> Result<(), SweepAbort> {
-    check_cancelled(SweepLocation::LibraryDatabase, cancellation)?;
-    let remaining_entries = limits.max_scan_entries.saturating_sub(counters.entries);
-    let entries =
-        read_directory_entries_at(dir, cancellation, Some(remaining_entries), &mut |_| true)
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
-    counters.entries = counters.entries.saturating_add(entries.len());
-
-    for entry in entries {
-        check_cancelled(SweepLocation::LibraryDatabase, cancellation)?;
-        if entry.kind != DirectoryEntryKind::RegularFile || !has_ascii_extension(&entry.name, "db3")
-        {
-            continue;
-        }
-        let target = target_for(&entry.name)
-            .map_err(|error| SweepAbort::from_error(SweepLocation::LibraryDatabase, &error))?;
-        if !counters.visited_dbs.insert(target.identity()) {
-            continue;
-        }
-        counters.count_file(SweepLocation::LibraryDatabase, limits)?;
-        scan_database_target(
-            &target,
-            SweepLocation::LibraryDatabase,
-            marked,
-            cancellation,
-        )?;
     }
     Ok(())
 }
@@ -1988,6 +2009,177 @@ mod tests {
         assert!(!gone.exists(), "a deleted database refers to nothing");
     }
 
+    /// f-20261224-59: the file manager moved a listed database into a folder Studio never listed.
+    #[test]
+    fn a_database_moved_into_a_new_subfolder_keeps_its_photos() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let moved_id = make_id('a');
+        let top_id = make_id('b');
+        let listed_id = make_id('c');
+        let hidden_id = make_id('d');
+        let legacy_id = make_id('e');
+        let custom_id = make_id('f');
+        let kept = [
+            &moved_id, &top_id, &listed_id, &hidden_id, &legacy_id, &custom_id,
+        ]
+        .map(|id| h.write_photo(id, old));
+        let orphan = h.write_photo(&make_id('0'), old);
+
+        let root = h.default_db_dir();
+        create_sqlite_db(&root.join("games.db3"), Some(&moved_id));
+        create_sqlite_db(&root.join("top.db3"), Some(&top_id));
+        fs::create_dir(root.join("Listed")).expect("create listed folder");
+        create_sqlite_db(&root.join("Listed").join("listed.db3"), Some(&listed_id));
+        h.authority
+            .with_mut(|auth| {
+                let handle = auth.get_or_create_database_root(&root, "Databases", None)?;
+                auth.list_database_children_cancellable(&handle, &CancellationToken::new())
+            })
+            .expect("authority lock")
+            .expect("list databases");
+
+        let own = root.join("Own").join("2026");
+        fs::create_dir_all(&own).expect("create new folders");
+        fs::rename(root.join("games.db3"), own.join("games.db3")).expect("move database");
+        fs::create_dir(root.join(".private")).expect("create hidden folder");
+        create_sqlite_db(&root.join(".private").join("h.db3"), Some(&hidden_id));
+        let legacy = h.legacy_db_dir().join("Sub");
+        fs::create_dir(&legacy).expect("create legacy subfolder");
+        create_sqlite_db(&legacy.join("legacy.db3"), Some(&legacy_id));
+        let custom = h.register_external_db_root("custom").join("Sub");
+        fs::create_dir(&custom).expect("create custom subfolder");
+        create_sqlite_db(&custom.join("custom.db3"), Some(&custom_id));
+
+        let summary = h
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect("sweep completes");
+        assert_eq!(
+            summary.missing_registered_files, 1,
+            "the moved file's old entry is provably gone"
+        );
+        for (index, path) in kept.iter().enumerate() {
+            assert!(path.exists(), "referenced photo {index} must stay");
+        }
+        assert!(!orphan.exists(), "unreferenced photo is removed");
+    }
+
+    #[test]
+    fn a_folder_used_for_pgn_files_and_databases_is_read_for_both() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let (pgn_id, db_id) = (make_id('a'), make_id('b'));
+        let kept = [&pgn_id, &db_id].map(|id| h.write_photo(id, old));
+        let shared = h.register_external_pgn_workspace("shared");
+        assert_eq!(shared, h.register_external_db_root("shared"));
+        fs::write(
+            shared.join("g.pgn"),
+            format!("[ScoresheetPhotos \"{pgn_id}\"]\n\n*\n"),
+        )
+        .expect("write pgn");
+        create_sqlite_db(&shared.join("g.db3"), Some(&db_id));
+
+        h.run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect("sweep completes");
+        assert!(kept[0].exists(), "photo of the PGN file must stay");
+        assert!(kept[1].exists(), "photo of the database must stay");
+    }
+
+    /// The walk once stopped at 32 levels.
+    #[test]
+    fn a_database_as_deep_as_studio_lists_does_not_stop_the_sweep() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let id = make_id('a');
+        let kept = h.write_photo(&id, old);
+        let orphan = h.write_photo(&make_id('b'), old);
+        let deep = (0..MAX_DATABASE_TREE_DEPTH).fold(h.default_db_dir(), |path, _| path.join("d"));
+        fs::create_dir_all(&deep).expect("deep dir");
+        create_sqlite_db(&deep.join("g.db3"), Some(&id));
+
+        h.run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect("sweep completes");
+        assert!(kept.exists(), "photo of the deep database must stay");
+        assert!(!orphan.exists(), "unreferenced photo is removed");
+    }
+
+    /// Linux alone stores such names; macOS and Windows refuse to create them. A PGN file is read
+    /// like any other; a database SQLite cannot open under its name counts as unreadable.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn files_whose_names_are_not_utf8_never_lose_their_photos() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let (pgn_id, db_id) = (make_id('a'), make_id('b'));
+        let pgn_photo = h.write_photo(&pgn_id, old);
+        fs::write(
+            h.default_pgn_dir()
+                .join(OsStr::from_bytes(b"M\xfcller.pgn")),
+            format!("[ScoresheetPhotos \"{pgn_id}\"]\n\n*\n"),
+        )
+        .expect("write pgn");
+        h.run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect("sweep completes");
+        assert!(pgn_photo.exists(), "photo of the PGN file must stay");
+
+        let db_photo = h.write_photo(&db_id, old);
+        let dir = h.default_db_dir();
+        create_sqlite_db(&dir.join("m.db3"), Some(&db_id));
+        fs::rename(
+            dir.join("m.db3"),
+            dir.join(OsStr::from_bytes(b"M\xfcller.db3")),
+        )
+        .expect("rename database");
+        let abort = h
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect_err("a database that cannot be opened must abort");
+        assert_eq!(abort.location, SweepLocation::LibraryDatabase);
+        assert!(db_photo.exists(), "photo of the database must stay");
+    }
+
+    #[test]
+    fn an_import_staging_folder_does_not_stop_the_sweep_but_a_similar_name_does() {
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        for prefix in native_databases::SWEPT_PREFIXES {
+            for (name, read) in [
+                (format!("{prefix}-{id}"), false),
+                (format!("{prefix}-notes"), true),
+            ] {
+                let h = SweepHarness::new();
+                let orphan = h.write_photo(&make_id('a'), old);
+                let folder = h.default_db_dir().join(&name);
+                fs::create_dir(&folder).expect("create folder");
+                fs::write(folder.join("db.db3"), b"unfinished").expect("write unfinished copy");
+                let result = h.run_with(now, &SweepLimits::default(), &CancellationToken::new());
+                assert_eq!(result.is_err(), read, "{name}: {result:?}");
+                assert_eq!(orphan.exists(), read, "{name}");
+            }
+
+            // Imports are never staged in a Library folder, so there the name means nothing.
+            let h = SweepHarness::new();
+            let id_photo = make_id('b');
+            let kept = h.write_photo(&id_photo, old);
+            let folder = h.default_pgn_dir().join(format!("{prefix}-{id}"));
+            fs::create_dir(&folder).expect("create library folder");
+            fs::write(
+                folder.join("g.pgn"),
+                format!("[ScoresheetPhotos \"{id_photo}\"]\n\n*\n"),
+            )
+            .expect("write pgn");
+            h.run_with(now, &SweepLimits::default(), &CancellationToken::new())
+                .expect("sweep completes");
+            assert!(kept.exists(), "{prefix}: photo of the PGN file must stay");
+        }
+    }
+
     #[test]
     fn registered_database_with_a_missing_folder_still_aborts() {
         let h = SweepHarness::new();
@@ -2242,6 +2434,30 @@ mod tests {
             assert!(orphan.exists());
         }
 
+        // (a2) Depth bound below a database folder; the bound itself is still read.
+        for (max_scan_depth, aborts) in [(1, true), (2, false)] {
+            let h = SweepHarness::new();
+            let id = make_id('1');
+            let kept = h.write_photo(&id, old);
+            let deep = h.default_db_dir().join("a").join("b");
+            fs::create_dir_all(&deep).expect("deep dir");
+            create_sqlite_db(&deep.join("deep.db3"), Some(&id));
+            let limits = SweepLimits {
+                max_scan_depth,
+                ..SweepLimits::default()
+            };
+            let result = h.run_with(now, &limits, &CancellationToken::new());
+            match result {
+                Err(abort) => {
+                    assert!(aborts, "depth {max_scan_depth} must be read: {abort:?}");
+                    assert_eq!(abort.location, SweepLocation::LibraryDatabase);
+                    assert_eq!(abort.category, ErrorCategory::ResourceLimit);
+                }
+                Ok(_) => assert!(!aborts, "depth bound must abort"),
+            }
+            assert!(kept.exists());
+        }
+
         // (b) Entries bound.
         {
             let h = SweepHarness::new();
@@ -2275,6 +2491,26 @@ mod tests {
             let abort = h
                 .run_with(now, &limits, &CancellationToken::new())
                 .expect_err("files bound must abort");
+            assert_eq!(abort.category, ErrorCategory::ResourceLimit);
+            assert!(orphan.exists());
+        }
+
+        // (c2) Files bound reached by databases in a subfolder.
+        {
+            let h = SweepHarness::new();
+            let orphan = h.write_photo(&make_id('3'), old);
+            let folder = h.default_db_dir().join("Own");
+            fs::create_dir(&folder).expect("create folder");
+            create_sqlite_db(&folder.join("a.db3"), None);
+            create_sqlite_db(&folder.join("b.db3"), None);
+            let limits = SweepLimits {
+                max_scan_files: 1,
+                ..SweepLimits::default()
+            };
+            let abort = h
+                .run_with(now, &limits, &CancellationToken::new())
+                .expect_err("files bound must abort");
+            assert_eq!(abort.location, SweepLocation::LibraryDatabase);
             assert_eq!(abort.category, ErrorCategory::ResourceLimit);
             assert!(orphan.exists());
         }
@@ -2348,7 +2584,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn unix_symlinks_are_not_deleted_and_unreadable_pgn_aborts() {
+    fn unix_links_are_not_followed_and_unreadable_entries_abort() {
         use std::os::unix::fs::PermissionsExt;
 
         let now = SystemTime::now();
@@ -2370,6 +2606,29 @@ mod tests {
             assert!(outside.exists());
         }
 
+        // Linked folders are not entered: the files behind them would stop or feed the sweep.
+        {
+            let h = SweepHarness::new();
+            let id = make_id('d');
+            let unmarked = h.write_photo(&id, old);
+            let outside = h.external_path.join("outside");
+            fs::create_dir(&outside).expect("create outside folder");
+            fs::write(outside.join("corrupt.db3"), b"not sqlite").expect("write corrupt db");
+            fs::write(
+                outside.join("g.pgn"),
+                format!("[ScoresheetPhotos \"{id}\"]\n\n*\n"),
+            )
+            .expect("write outside pgn");
+            for root in [h.default_db_dir(), h.default_pgn_dir()] {
+                std::os::unix::fs::symlink(&outside, root.join("link")).expect("link folder");
+            }
+            let summary = h
+                .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+                .expect("a linked folder must not be read");
+            assert_eq!(summary.marked, 0);
+            assert!(!unmarked.exists());
+        }
+
         // Unreadable PGN file inside Library PGN dir aborts with zero deletions.
         {
             let h = SweepHarness::new();
@@ -2385,6 +2644,22 @@ mod tests {
             let abort = result.expect_err("unreadable pgn must abort");
             assert_eq!(abort.location, SweepLocation::LibraryPgn);
             assert!(orphan.exists(), "zero deletions on unreadable pgn");
+        }
+
+        // Unreadable subfolder of the Databases folder: it may hold references.
+        {
+            let h = SweepHarness::new();
+            let orphan = h.write_photo(&make_id('c'), old);
+            let locked = h.default_db_dir().join("Locked");
+            fs::create_dir(&locked).expect("create locked folder");
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+
+            let result = h.run_with(now, &SweepLimits::default(), &CancellationToken::new());
+            let _ = fs::set_permissions(&locked, fs::Permissions::from_mode(0o700));
+
+            let abort = result.expect_err("unreadable database folder must abort");
+            assert_eq!(abort.location, SweepLocation::LibraryDatabase);
+            assert!(orphan.exists(), "zero deletions on unreadable folder");
         }
     }
 
