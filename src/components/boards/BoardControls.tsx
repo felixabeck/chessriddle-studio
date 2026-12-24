@@ -109,6 +109,7 @@ function BoardControls({
   const copyPgn = useStore(store, (s) => s.copyPgn);
   // A repertoire in Read: its colour (the board orientation) and its position are not edited.
   const reading = useStore(store, (s) => s.editMode === "read");
+  const drilling = useStore(store, (s) => s.practicePath !== null);
 
   const keyMap = useAtomValue(keyMapAtom);
   const layoutList = useAtomValue(boardLayoutListAtom);
@@ -166,7 +167,9 @@ function BoardControls({
     }
   };
 
-  const canEdit = !disableVariations || Boolean(allowEditing);
+  // A practice drill plays on this board: in the position editor, dragging the answer would replace
+  // the whole repertoire. `BoardAnalysis` closes an open editor when a drill starts.
+  const canEdit = (!disableVariations || Boolean(allowEditing)) && !drilling;
   const showSave = Boolean(saveFile && dirty && (!autoSaveActive || autoSaveFailed));
   const showAutoSaveStatus = autoSaveActive && !autoSaveFailed;
   const showLayouts =

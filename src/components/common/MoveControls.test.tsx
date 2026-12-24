@@ -960,6 +960,54 @@ test.each([
   expect(store.getState().dirty).toBe(false);
 });
 
+test.each([
+  ["Delete", "Delete", {}],
+  ["Ctrl+Delete", "Delete", { ctrlKey: true }],
+  ["Shift+Delete", "Delete", { shiftKey: true }],
+  ["Ctrl+ArrowUp", "ArrowUp", { ctrlKey: true }],
+] as const)("%s leaves the repertoire alone during a practice drill", (_label, key, modifiers) => {
+  const tree = defaultTree();
+  tree.root.children = [
+    fixtureNode("e4", {
+      children: [
+        fixtureNode("e5", { halfMoves: 2 }),
+        fixtureNode("c5", {
+          halfMoves: 2,
+          children: [fixtureNode("Nf3", { halfMoves: 3 })],
+        }),
+      ],
+    }),
+  ];
+  tree.position = [0, 1];
+  store = createTreeStore(undefined, tree);
+  render();
+  act(() => store.getState().setPracticePath([0, 1]));
+  const before = store.getState().root;
+
+  press(key, modifiers);
+
+  expect(store.getState().root).toBe(before);
+  expect(store.getState().position).toEqual([0, 1]);
+  expect(store.getState().dirty).toBe(false);
+
+  // The same key edits again once the drill has ended.
+  act(() => store.getState().setPracticePath(null));
+  press(key, modifiers);
+  expect(store.getState().root).not.toBe(before);
+  expect(store.getState().dirty).toBe(true);
+});
+
+test("a deletion made by code during a practice drill still changes the repertoire", () => {
+  store = middleGameStore();
+  store.getState().goToMove([0, 1]);
+  render();
+  act(() => store.getState().setPracticePath([0, 1]));
+
+  act(() => store.getState().deleteMove([0, 1]));
+
+  expect(store.getState().root.children[0].children.map((child) => child.san)).toEqual(["e5"]);
+});
+
 test("opening a real commentary citation suspends background Delete and ArrowLeft", async () => {
   store = middleGameStore();
   store

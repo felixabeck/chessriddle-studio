@@ -1110,6 +1110,24 @@ describe("BoardControls", () => {
     expect(menuItem("Repertoire.AddLines.Action")).toBeNull();
   });
 
+  test("neither the key nor the More menu opens the position editor during a practice drill", async () => {
+    const toggleEditingMode = vi.fn();
+    await renderControls({ toggleEditingMode });
+    await act(async () => treeStore.getState().setPracticePath([]));
+
+    press("e");
+    expect(toggleEditingMode).not.toHaveBeenCalled();
+    await openMoreMenu();
+    expect(menuItem("Board.Action.TakeSnapshot")).not.toBeNull();
+    expect(menuItem("Board.Action.EditPosition")).toBeNull();
+
+    // Both are back once the drill has ended.
+    await act(async () => treeStore.getState().setPracticePath(null));
+    expect(menuItem("Board.Action.EditPosition")).not.toBeNull();
+    press("e", { target: document.body });
+    expect(toggleEditingMode).toHaveBeenCalledOnce();
+  });
+
   test("in Read Flip board and Edit position are disabled with the reason, and both work again in Edit", async () => {
     const toggleEditingMode = vi.fn();
     await renderControls({ toggleEditingMode });

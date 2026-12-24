@@ -127,6 +127,7 @@ const mocks = vi.hoisted(() => ({
       }
     | undefined,
   editingMode: false,
+  toggleEditingMode: vi.fn(),
 }));
 
 vi.mock("@/hooks/useScaledMaxWidth", () => ({ useScaledMaxWidth: () => mocks.compactPanels }));
@@ -141,7 +142,7 @@ vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.showNoti
 vi.mock("@mantine/hooks", () => ({
   useElementSize: () => ({ ref: { current: null }, width: 0, height: 0 }),
   useHotkeys: vi.fn(),
-  useToggle: () => [mocks.editingMode, vi.fn()],
+  useToggle: () => [mocks.editingMode, mocks.toggleEditingMode],
 }));
 
 vi.mock("@mantine/core", async (importOriginal) => {
@@ -615,6 +616,7 @@ describe("BoardAnalysis", () => {
     mocks.gameNameModal = undefined;
     mocks.savePositionModal = undefined;
     mocks.editingMode = false;
+    mocks.toggleEditingMode.mockReset();
     mocks.notationChapterSwitch = undefined;
     mocks.releaseFilePositionIndex.mockReset();
     mocks.requestFilePositionIndex.mockReset().mockImplementation(() => ({
@@ -1874,6 +1876,19 @@ describe("BoardAnalysis", () => {
     expect(treeStore.getState().currentNode().comment).toBe("");
     await press(keyMap.REDO.keys);
     expect(treeStore.getState().currentNode().comment).toBe("note");
+  });
+
+  test("a starting practice drill closes the position editor, and nothing else does", async () => {
+    await act(async () => treeStore.getState().goToStart());
+    expect(mocks.toggleEditingMode).not.toHaveBeenCalled();
+
+    await act(async () => treeStore.getState().setPracticePath([]));
+    expect(mocks.toggleEditingMode).toHaveBeenCalledExactlyOnceWith(false);
+
+    // The next card and the end of the drill leave the editor alone.
+    await act(async () => treeStore.getState().setPracticePath([0]));
+    await act(async () => treeStore.getState().setPracticePath(null));
+    expect(mocks.toggleEditingMode).toHaveBeenCalledOnce();
   });
 
   test("annotation shortcuts preserve all six glyphs and block every active practice phase", async () => {

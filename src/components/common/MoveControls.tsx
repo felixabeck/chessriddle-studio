@@ -105,6 +105,11 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
     action(event);
   };
 
+  // A practice drill hides the notation and refuses undo, so an edit key there would change the
+  // repertoire unseen. The keys are guarded, not the store: edits by code during a drill (the
+  // Coach, another panel) stay allowed. Read at the key press, so a drill does not re-render this.
+  const isDrilling = () => store.getState().practicePath !== null;
+
   const keyMap = useAtomValue(keyMapAtom);
   // An open engine-line preview board steps through its line with these keys instead.
   const stepOptions = {
@@ -119,7 +124,7 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
   useHotkeys(
     keyMap.DELETE_MOVE.keys,
     navigate(() => {
-      if (readOnly) return;
+      if (readOnly || isDrilling()) return;
       if (deletion) deletion.delete(store.getState().position);
       else deleteMove();
     }),
@@ -129,7 +134,9 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
   // and a disabled key keeps its default action.
   const lineEditOptions = shortcutOptions(!readOnly && !deletion);
   const editCurrentLine = (edit: (path: number[]) => void) =>
-    navigate(() => edit(store.getState().position));
+    navigate(() => {
+      if (!isDrilling()) edit(store.getState().position);
+    });
   useHotkeys(keyMap.DELETE_VARIATION.keys, editCurrentLine(deleteVariation), lineEditOptions);
   useHotkeys(keyMap.DELETE_MOVES_AFTER.keys, editCurrentLine(deleteMovesAfter), lineEditOptions);
   // preventDefault: the modified arrow must not also scroll the notation.
