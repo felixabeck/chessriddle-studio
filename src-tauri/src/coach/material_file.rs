@@ -47,7 +47,7 @@ use super::{
     },
     error::CoachError,
     note_import::markers_kept,
-    notebook::{NotebookError, NotebookStore, MAX_ID_CHARS, MAX_TRAINING_MATERIALS},
+    notebook::{EditBase, NotebookError, NotebookStore, MAX_ID_CHARS, MAX_TRAINING_MATERIALS},
     pdf_text::{read_pdf_text_in_helper, PageStatus, PdfText},
     picture_position::PictureReading,
     plain,
@@ -170,6 +170,11 @@ pub(crate) struct MaterialFileInfo {
     /// Whether the text names pictures of which none was kept: the file was attached before Studio
     /// kept them, and attaching it again adds them.
     pub(crate) pictures_missing: bool,
+    /// When this content was stored, in epoch milliseconds: the version an editor names with its
+    /// save ([`EditBase`]). Every write gives a new one; the undo of a Coach edit brings the old
+    /// one back with the old text.
+    #[specta(type = f64)]
+    pub(crate) added_at: i64,
 }
 
 /// A file chosen for a material that does not exist yet, read and held under the choice's
@@ -383,6 +388,8 @@ pub(crate) enum MaterialStoreError {
     /// The attach would pass [`MAX_MATERIAL_STORE_TEXT_BYTES`] or
     /// [`MAX_MATERIAL_STORE_PICTURE_BYTES`].
     Full,
+    /// The file is no longer the one the player's editor loaded; nothing was written.
+    Conflict,
 }
 
 impl MaterialStoreError {
@@ -392,6 +399,7 @@ impl MaterialStoreError {
             Self::Storage => "storage",
             Self::Cancelled => "cancelled",
             Self::Full => "full",
+            Self::Conflict => "conflict",
         }
     }
 }
@@ -403,6 +411,7 @@ impl From<MaterialStoreError> for CoachError {
             MaterialStoreError::Storage => CoachError::Storage,
             MaterialStoreError::Cancelled => CoachError::Cancelled,
             MaterialStoreError::Full => CoachError::MaterialStoreFull,
+            MaterialStoreError::Conflict => CoachError::Conflict,
         }
     }
 }
@@ -1288,9 +1297,33 @@ impl MaterialFileStore {
         source_bytes: u64,
         text: MaterialText,
     ) -> Result<MaterialFileInfo, MaterialStoreError> {
+        self.store_over(material_id, name, source_bytes, text, EditBase::Replace)
+            .await
+    }
+
+    /// [`Self::store_file`] over the file the player's editor loaded: refused with
+    /// [`MaterialStoreError::Conflict`] when `base` no longer names the stored file. The check and
+    /// the write are one transaction, because a Coach edit does not take the attach guard.
+    async fn store_over(
+        &self,
+        material_id: String,
+        name: String,
+        source_bytes: u64,
+        text: MaterialText,
+        base: EditBase,
+    ) -> Result<MaterialFileInfo, MaterialStoreError> {
         let bounds = self.bounds;
         self.run("store_file", move |open, cancel| {
-            write_file(open, material_id, name, source_bytes, &text, bounds, cancel)
+            write_file(
+                open,
+                material_id,
+                name,
+                source_bytes,
+                &text,
+                bounds,
+                base,
+                cancel,
+            )
         })
         .await
     }
@@ -1544,8 +1577,9 @@ impl MaterialFileStore {
     }
 }
 
-/// One attach or replace as one transaction: the material's earlier rows go, and the file row
-/// every part and every picture are written, or nothing is (a failure or a cancellation rolls back).
+/// One attach, replace or save as one transaction, refused when `base` does not name the stored
+/// file; see [`write_file_in`].
+#[allow(clippy::too_many_arguments)]
 fn write_file(
     connection: &Connection,
     material_id: String,
@@ -1553,12 +1587,57 @@ fn write_file(
     source_bytes: u64,
     text: &MaterialText,
     bounds: StoreBounds,
+    base: EditBase,
     cancel: &CancellationToken,
 ) -> Result<MaterialFileInfo, StoreOpError<MaterialStoreError>> {
     let tx = connection.unchecked_transaction()?;
+    if !base.allows(stored_version(&tx, &material_id)?.map(|version| version as f64)) {
+        return Err(StoreOpError::Domain(MaterialStoreError::Conflict));
+    }
     let info = write_file_in(&tx, material_id, name, source_bytes, text, bounds, cancel)?;
     tx.commit()?;
     Ok(info)
+}
+
+/// The version of a material's stored file ([`MaterialFileInfo::added_at`]), or `None` without one.
+fn stored_version(tx: &Connection, material_id: &str) -> rusqlite::Result<Option<i64>> {
+    tx.query_row(
+        "SELECT AddedAt FROM MaterialFiles WHERE MaterialId = ?1",
+        [material_id],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// The stored readings of a material's pictures by picture id, as JSON. Of a picture that occurs
+/// more than once with different readings, one that found boards is kept.
+fn readings_by_picture(
+    tx: &Connection,
+    material_id: &str,
+) -> rusqlite::Result<HashMap<String, String>> {
+    let mut select = tx.prepare(
+        "SELECT PhotoId, Reading FROM MaterialPictures \
+         WHERE MaterialId = ?1 AND PhotoId IS NOT NULL AND Reading IS NOT NULL ORDER BY Number",
+    )?;
+    let rows = select.query_map([material_id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let found_boards = |raw: &str| {
+        matches!(
+            serde_json::from_str(raw),
+            Ok(PictureReading::Boards(boards)) if !boards.is_empty()
+        )
+    };
+    let mut readings: HashMap<String, String> = HashMap::new();
+    for row in rows {
+        let (photo_id, reading) = row?;
+        if found_boards(&reading) {
+            readings.insert(photo_id, reading);
+        } else {
+            readings.entry(photo_id).or_insert(reading);
+        }
+    }
+    Ok(readings)
 }
 
 /// Deletes every row of one material: its file, the parts and the pictures.
@@ -1581,7 +1660,9 @@ fn fits_store_bound(others: i64, added: usize, max_total: u64) -> bool {
         <= max_total
 }
 
-/// Writes a material's file rows inside the caller's transaction.
+/// Writes a material's file rows inside the caller's transaction, which makes an attach or a
+/// replace one step: the earlier rows go, and the file row, every part and every picture are
+/// written, or nothing is. A picture the replaced file also had keeps its reading.
 fn write_file_in(
     tx: &Connection,
     material_id: String,
@@ -1607,6 +1688,11 @@ fn write_file_in(
     {
         return Err(StoreOpError::Domain(MaterialStoreError::Full));
     }
+    // Never the version of the file it replaces, also within one millisecond or after the clock
+    // was set back.
+    let added_at = stored_version(tx, &material_id)?
+        .map_or(now_millis(), |replaced| now_millis().max(replaced + 1));
+    let readings = readings_by_picture(tx, &material_id)?;
     delete_material_rows(tx, &material_id)?;
     let parts = u32::try_from(text.parts.len()).unwrap_or(u32::MAX);
     tx.execute(
@@ -1621,7 +1707,7 @@ fn write_file_in(
             parts,
             i32::from(text.cut),
             text.unreadable_pages,
-            now_millis(),
+            added_at,
         ],
     )?;
     {
@@ -1645,19 +1731,16 @@ fn write_file_in(
             ])?;
         }
         let mut insert = tx.prepare(
-            "INSERT INTO MaterialPictures (MaterialId, Number, Jpeg, PhotoId) \
-             VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO MaterialPictures (MaterialId, Number, Jpeg, PhotoId, Reading) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
         )?;
         for (index, picture) in text.pictures.iter().enumerate() {
             if cancel.is_cancelled() {
                 return Err(StoreOpError::Cancelled);
             }
-            insert.execute(params![
-                material_id,
-                index + 1,
-                picture,
-                picture.as_deref().map(photo_id)
-            ])?;
+            let photo_id = picture.as_deref().map(photo_id);
+            let reading = photo_id.as_ref().and_then(|id| readings.get(id));
+            insert.execute(params![material_id, index + 1, picture, photo_id, reading])?;
         }
     }
     Ok(MaterialFileInfo {
@@ -1670,6 +1753,7 @@ fn write_file_in(
         unreadable_pages: text.unreadable_pages,
         pictures: text.kept_pictures(),
         pictures_missing: false,
+        added_at,
     })
 }
 
@@ -1715,7 +1799,8 @@ const SUMMARY_SQL: &str = "SELECT MaterialId, Name, Kind, Parts, TextBytes, Cut,
             WHERE MaterialPictures.MaterialId = MaterialFiles.MaterialId) \
         AND EXISTS (SELECT 1 FROM MaterialParts \
             WHERE MaterialParts.MaterialId = MaterialFiles.MaterialId \
-              AND INSTR(MaterialParts.Text, '[picture ') > 0) \
+              AND INSTR(MaterialParts.Text, '[picture ') > 0), \
+    AddedAt \
     FROM MaterialFiles";
 
 /// One stored file's summary, or `None`.
@@ -1751,6 +1836,7 @@ fn row_to_info(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<MaterialFileI
         unreadable_pages: row.get(6)?,
         pictures: row.get(7)?,
         pictures_missing: row.get(8)?,
+        added_at: row.get(9)?,
     }))
 }
 
@@ -2305,16 +2391,19 @@ pub(crate) async fn read_material_file(
 }
 
 /// Replaces the text of a material's attached text file. Other kinds, a missing file, empty text
-/// and NUL are refused. The player's write clears the Coach's mark (step 21, C). A longer text is
-/// cut at the store's bound. Shares the material's attach busy guard.
+/// and NUL are refused. `base` is the file as the editor loaded it (its `addedAt`): when the Coach or
+/// another window wrote it since, the save is refused with `conflict` and the file stays. The
+/// player's write clears the Coach's mark (step 21, C). A longer text is cut at the store's bound.
+/// Shares the material's attach busy guard.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_save_material_text(
     material_id: String,
     text: String,
+    base: EditBase,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<MaterialFileInfo, CoachError> {
-    save_material_text(&state, material_id, text).await
+    save_material_text(&state, material_id, text, base).await
 }
 
 /// See [`coach_save_material_text`]: the store alone, never the Coach switch.
@@ -2322,6 +2411,7 @@ pub(crate) async fn save_material_text(
     state: &crate::AppState,
     material_id: String,
     text: String,
+    base: EditBase,
 ) -> Result<MaterialFileInfo, CoachError> {
     validate_material_id(&material_id)?;
     let _guard = state.material_files.begin_attach(&material_id)?;
@@ -2343,10 +2433,15 @@ pub(crate) async fn save_material_text(
     if parts.parts.is_empty() {
         return Err(CoachError::MaterialEmpty);
     }
+    // Asked before the mark goes, so a save refused here leaves the material the Coach's. The store
+    // asks again in the write's own transaction; a save refused only there has cleared the mark.
+    if !base.allows(Some(info.added_at as f64)) {
+        return Err(CoachError::Conflict);
+    }
     clear_coach_mark(&state.notebook, &material_id).await?;
     Ok(state
         .material_files
-        .store_file(material_id, info.name, text.len() as u64, parts)
+        .store_over(material_id, info.name, text.len() as u64, parts, base)
         .await?)
 }
 
@@ -3375,6 +3470,7 @@ mod tests {
                 1,
                 &with_pictures(pictures),
                 UNBOUNDED,
+                EditBase::Replace,
                 &CancellationToken::new(),
             )
         };
@@ -3871,6 +3967,7 @@ mod tests {
             1,
             &earlier,
             UNBOUNDED,
+            EditBase::Replace,
             &none,
         )
         .unwrap();
@@ -3885,6 +3982,7 @@ mod tests {
                 1,
                 &sample(5),
                 UNBOUNDED,
+                EditBase::Replace,
                 &cancelled
             ),
             Err(StoreOpError::Cancelled)
@@ -3904,6 +4002,7 @@ mod tests {
                 1,
                 &sample(5),
                 UNBOUNDED,
+                EditBase::Replace,
                 &none
             ),
             Err(StoreOpError::Sqlite(_))
@@ -4208,6 +4307,7 @@ mod tests {
                 unreadable_pages: 0,
                 pictures: 0,
                 pictures_missing: false,
+                added_at: info.added_at,
             }
         );
         let json = serde_json::to_string(&info).unwrap();
@@ -4720,6 +4820,187 @@ mod tests {
             CoachError::from(MaterialStoreError::Cancelled),
             CoachError::Cancelled
         );
+        assert_eq!(
+            CoachError::from(MaterialStoreError::Conflict),
+            CoachError::Conflict
+        );
+    }
+
+    /// What the editor that loaded `info` sends with its save.
+    fn base_of(info: &MaterialFileInfo) -> EditBase {
+        EditBase::Loaded {
+            updated_at: info.added_at as f64,
+        }
+    }
+
+    /// f-20261224-80: a save names the text it was based on, so what the Coach wrote while the
+    /// editor was open stays until the player replaces it on purpose.
+    #[tokio::test]
+    async fn a_save_over_text_written_since_the_load_is_refused_until_the_player_replaces_it() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Notes").await;
+        f.files
+            .store_file(id.clone(), "notes.txt".into(), 12, sample(1))
+            .await
+            .unwrap();
+        let coach_writes = |text: &'static str| {
+            f.files.replace_text_keeping(
+                id.clone(),
+                "change".into(),
+                "notes.txt".into(),
+                parts_from_text(text, MaterialFileKind::Text),
+            )
+        };
+        let load = || async {
+            read_material_file(&state, id.clone(), 1)
+                .await
+                .expect("read")
+        };
+
+        // Without a write in between the save goes through, and its answer is the next base.
+        let saved = save_material_text(
+            &state,
+            id.clone(),
+            "Mine".into(),
+            base_of(&load().await.info),
+        )
+        .await
+        .expect("saved");
+        assert_eq!(load().await.info, saved);
+        let loaded = base_of(&saved);
+
+        coach_writes("The Coach's").await.unwrap();
+        assert_eq!(
+            save_material_text(&state, id.clone(), "Mine again".into(), loaded).await,
+            Err(CoachError::Conflict)
+        );
+        assert_eq!(read_whole_text(&state, &id).await, "The Coach's");
+
+        // The Coach's text was undone: what the editor loaded is stored again.
+        assert!(f
+            .files
+            .swap_kept(id.clone(), "change".into())
+            .await
+            .unwrap());
+        save_material_text(&state, id.clone(), "Mine again".into(), loaded)
+            .await
+            .expect("saved over the text it loaded");
+        assert_eq!(read_whole_text(&state, &id).await, "Mine again");
+
+        // The second save of a refused draft replaces.
+        coach_writes("The Coach's second").await.unwrap();
+        save_material_text(&state, id.clone(), "Mine at last".into(), EditBase::Replace)
+            .await
+            .expect("replaced");
+        assert_eq!(read_whole_text(&state, &id).await, "Mine at last");
+    }
+
+    /// A version is never the one it replaces, also when the clock stands still or was set back.
+    #[tokio::test]
+    async fn a_replaced_file_gets_a_later_version_whatever_the_clock_says() {
+        let f = fixture();
+        let store = || {
+            f.files
+                .store_file("m".into(), "notes.txt".into(), 12, sample(1))
+        };
+        store().await.unwrap();
+        let ahead = now_millis() + 3_600_000;
+        Connection::open(store_path(&f.dir))
+            .unwrap()
+            .execute("UPDATE MaterialFiles SET AddedAt = ?1", [ahead])
+            .unwrap();
+        assert_eq!(store().await.unwrap().added_at, ahead + 1);
+        assert_eq!(store().await.unwrap().added_at, ahead + 2);
+    }
+
+    /// A Coach edit does not take the attach guard, so it can land after the command's own check:
+    /// the save then waits for the notebook, and the store refuses it.
+    #[tokio::test]
+    async fn a_coach_edit_between_the_check_and_the_write_of_a_save_stays() {
+        use crate::coach::notebook::CoachWriteEntryInput;
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Notes").await;
+        let loaded = f
+            .files
+            .store_file(id.clone(), "notes.txt".into(), 12, sample(1))
+            .await
+            .unwrap();
+        // A write that holds the notebook, for which the save waits after its own check.
+        let (entered, holds) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        f.notebook.set_coach_write_gate(entered, released);
+        let notebook = Arc::clone(&f.notebook);
+        let holder = tokio::spawn(async move {
+            notebook
+                .coach_write_entry(CoachWriteEntryInput {
+                    turn_id: "t-hold".into(),
+                    title: "Holds the notebook".into(),
+                    body: "x".into(),
+                    ..CoachWriteEntryInput::default()
+                })
+                .await
+        });
+        holds.await.unwrap();
+        let save = save_material_text(&state, id.clone(), "Mine".into(), base_of(&loaded));
+        let coach = async {
+            // Long enough for the save to pass its check. A slower save is refused by that check,
+            // so the test never fails for the time it takes.
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            f.files
+                .replace_text_keeping(
+                    id.clone(),
+                    "change".into(),
+                    "notes.txt".into(),
+                    parts_from_text("The Coach's", MaterialFileKind::Text),
+                )
+                .await
+                .unwrap();
+            release.send(()).unwrap();
+        };
+        let (saved, ()) = tokio::join!(save, coach);
+        assert_eq!(saved, Err(CoachError::Conflict));
+        assert_eq!(read_whole_text(&state, &id).await, "The Coach's");
+        holder.await.unwrap().expect("the held write went through");
+    }
+
+    /// The store's own check, for a file that was replaced or removed.
+    #[tokio::test]
+    async fn the_store_refuses_a_file_that_is_no_longer_the_loaded_one() {
+        let f = fixture();
+        let first = f
+            .files
+            .store_file("m".into(), "notes.txt".into(), 12, sample(1))
+            .await
+            .unwrap();
+        f.files
+            .store_file("m".into(), "notes.txt".into(), 12, sample(2))
+            .await
+            .unwrap();
+        for stale in [base_of(&first), EditBase::Nothing] {
+            assert_eq!(
+                f.files
+                    .store_over("m".into(), "notes.txt".into(), 12, sample(3), stale)
+                    .await,
+                Err(MaterialStoreError::Conflict)
+            );
+        }
+        assert_eq!(f.files.parts("m".into()).await.unwrap().len(), 2);
+        f.files.remove_file("m".into()).await.unwrap();
+        assert_eq!(
+            f.files
+                .store_over(
+                    "m".into(),
+                    "notes.txt".into(),
+                    12,
+                    sample(3),
+                    base_of(&first)
+                )
+                .await,
+            Err(MaterialStoreError::Conflict)
+        );
+        assert!(f.files.parts("m".into()).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -4741,9 +5022,14 @@ mod tests {
         assert_eq!(part.number, 1);
         assert_eq!(part.label, "Chapter 1");
         assert_eq!(part.text, "# Chapter 1\nText 1");
-        let saved = save_material_text(&state, id.clone(), "Edited body".into())
-            .await
-            .expect("saved");
+        let saved = save_material_text(
+            &state,
+            id.clone(),
+            "Edited body".into(),
+            base_of(&read.info),
+        )
+        .await
+        .expect("saved");
         assert_eq!(saved.name, "notes.md");
         assert_eq!(saved.kind, MaterialFileKind::Text);
         let again = read_material_file(&state, id, 1).await.expect("reread");
@@ -4762,7 +5048,7 @@ mod tests {
         let stored = f.files.parts(id.clone()).await.unwrap();
         let concatenated = format!("{}\n{}", stored[0].text, stored[1].text);
         assert_eq!(concatenated, "# Chapter 1\nText 1\n# Chapter 2\nText 2");
-        let info = save_material_text(&state, id.clone(), concatenated.clone())
+        let info = save_material_text(&state, id.clone(), concatenated.clone(), EditBase::Replace)
             .await
             .expect("saved");
         assert_eq!(info.parts, 2);
@@ -4832,7 +5118,7 @@ mod tests {
             .unwrap();
         let opened = read_whole_text(&state, &id).await;
         assert!(opened == text, "the editor shows the stored text");
-        save_material_text(&state, id.clone(), opened)
+        save_material_text(&state, id.clone(), opened, EditBase::Replace)
             .await
             .expect("saved");
         assert!(read_whole_text(&state, &id).await == text);
@@ -4923,7 +5209,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            save_material_text(&state, id.clone(), "new".into()).await,
+            save_material_text(&state, id.clone(), "new".into(), EditBase::Replace).await,
             Err(CoachError::InvalidInput)
         );
         assert_eq!(
@@ -4936,7 +5222,7 @@ mod tests {
             Err(CoachError::NotFound)
         );
         assert_eq!(
-            save_material_text(&state, missing, "text".into()).await,
+            save_material_text(&state, missing, "text".into(), EditBase::Replace).await,
             Err(CoachError::NotFound)
         );
         assert_eq!(
@@ -4944,7 +5230,7 @@ mod tests {
             Err(CoachError::InvalidInput)
         );
         assert_eq!(
-            save_material_text(&state, String::new(), "text".into()).await,
+            save_material_text(&state, String::new(), "text".into(), EditBase::Replace).await,
             Err(CoachError::InvalidInput)
         );
         let text_id = material(&f.notebook, "Text").await;
@@ -4953,18 +5239,54 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            save_material_text(&state, text_id.clone(), "  \n".into()).await,
+            save_material_text(&state, text_id.clone(), "  \n".into(), EditBase::Replace).await,
             Err(CoachError::MaterialEmpty)
         );
         assert_eq!(
-            save_material_text(&state, text_id.clone(), "ok\0no".into()).await,
+            save_material_text(&state, text_id.clone(), "ok\0no".into(), EditBase::Replace).await,
             Err(CoachError::InvalidInput)
         );
         let _guard = f.files.begin_attach(&text_id).unwrap();
         assert_eq!(
-            save_material_text(&state, text_id, "busy".into()).await,
+            save_material_text(&state, text_id, "busy".into(), EditBase::Replace).await,
             Err(CoachError::Busy)
         );
+    }
+
+    /// A refused save is no write of the player's: the material stays the Coach's to undo.
+    #[tokio::test]
+    async fn a_refused_save_keeps_the_coach_mark() {
+        use crate::coach::notebook::CoachCreateMaterialInput;
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let created = f
+            .notebook
+            .coach_create_material(CoachCreateMaterialInput {
+                turn_id: "t-refused".into(),
+                title: "Coach notes".into(),
+                kind: None,
+                area_id: None,
+                note: String::new(),
+                source: None,
+                series: None,
+                status: None,
+            })
+            .await
+            .unwrap();
+        let id = created.material.id;
+        f.files
+            .store_file(id.clone(), "notes.md".into(), 12, sample(1))
+            .await
+            .unwrap();
+        let stale = EditBase::Loaded { updated_at: 1.0 };
+        assert_eq!(
+            save_material_text(&state, id, "Mine".into(), stale).await,
+            Err(CoachError::Conflict)
+        );
+        f.notebook
+            .undo_coach_change(created.change_id)
+            .await
+            .expect("still the Coach's");
     }
 
     #[tokio::test]
@@ -4995,9 +5317,14 @@ mod tests {
             )
             .await
             .unwrap();
-        save_material_text(&state, created.material.id.clone(), "Mine now".into())
-            .await
-            .expect("saved");
+        save_material_text(
+            &state,
+            created.material.id.clone(),
+            "Mine now".into(),
+            EditBase::Replace,
+        )
+        .await
+        .expect("saved");
         assert_eq!(
             f.notebook.undo_coach_change(created.change_id).await,
             Err(NotebookError::InvalidInput)

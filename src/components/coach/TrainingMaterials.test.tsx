@@ -177,6 +177,7 @@ describe("TrainingMaterialsView", () => {
           unreadablePages: 0,
           pictures: 0,
           picturesMissing: false,
+          addedAt: 100,
         },
       ],
     });

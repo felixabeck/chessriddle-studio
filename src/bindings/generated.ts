@@ -699,12 +699,14 @@ async coachReadMaterialFile(materialId: string, part: number) : Promise<Result<M
 },
 /**
  * Replaces the text of a material's attached text file. Other kinds, a missing file, empty text
- * and NUL are refused. The player's write clears the Coach's mark (step 21, C). A longer text is
- * cut at the store's bound. Shares the material's attach busy guard.
+ * and NUL are refused. `base` is the file as the editor loaded it (its `addedAt`): when the Coach or
+ * another window wrote it since, the save is refused with `conflict` and the file stays. The
+ * player's write clears the Coach's mark (step 21, C). A longer text is cut at the store's bound.
+ * Shares the material's attach busy guard.
  */
-async coachSaveMaterialText(materialId: string, text: string) : Promise<Result<MaterialFileInfo, CoachError>> {
+async coachSaveMaterialText(materialId: string, text: string, base: EditBase) : Promise<Result<MaterialFileInfo, CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_save_material_text", { materialId, text }) };
+    return { status: "ok", data: await TAURI_INVOKE("coach_save_material_text", { materialId, text, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -4368,6 +4370,11 @@ export type CoachError =
  */
 "materialStoreFull" | 
 /**
+ * A player's save of a material's text was refused because the file changed after the editor
+ * loaded it (the Coach or another window wrote it meanwhile); nothing was written.
+ */
+"conflict" | 
+/**
  * The practice session a feedback turn names is not stored, has no attempts or cannot be
  * read, so the turn did not start (f-20261212-03).
  */
@@ -4677,7 +4684,7 @@ export type EarlierMonthlyRatings = { startDate: string; endDate: string; rating
  */
 export type EditBase = 
 /**
- * The editor loaded the item as stored at this `updatedAt`.
+ * The editor loaded the item as stored at this `updatedAt` (a material file's `addedAt`).
  */
 { kind: "loaded"; updatedAt: number } | 
 /**
@@ -5414,7 +5421,13 @@ pictures: number;
  * Whether the text names pictures of which none was kept: the file was attached before Studio
  * kept them, and attaching it again adds them.
  */
-picturesMissing: boolean }
+picturesMissing: boolean; 
+/**
+ * When this content was stored, in epoch milliseconds: the version an editor names with its
+ * save ([`EditBase`]). Every write gives a new one; the undo of a Coach edit brings the old
+ * one back with the old text.
+ */
+addedAt: number }
 /**
  * The kind of an attached file, as the player sees it.
  */

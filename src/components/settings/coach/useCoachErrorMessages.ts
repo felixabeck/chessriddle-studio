@@ -52,6 +52,7 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             materialEmpty: t("Coach.Error.MaterialEmpty"),
             materialNoText: t("Coach.Error.MaterialNoText"),
             materialStoreFull: t("Coach.Error.MaterialStoreFull"),
+            conflict: t("Coach.Notebook.Error.Conflict"),
             practiceSessionUnreadable: t("Coach.Error.PracticeSessionUnreadable"),
         }),
         [t],

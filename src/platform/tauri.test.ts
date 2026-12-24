@@ -554,7 +554,7 @@ test.each([
             case "coachReadMaterialFile":
                 return tauri.coachReadMaterialFile("material-1", 1);
             case "coachSaveMaterialText":
-                return tauri.coachSaveMaterialText("material-1", "body");
+                return tauri.coachSaveMaterialText("material-1", "body", { kind: "replace" });
             case "coachPracticeSessionAppend":
                 return tauri.coachPracticeSessionAppend(
                     { id: "s1", surface: "practice", subject: "Practice" },
@@ -602,6 +602,7 @@ test.each([
         "materialEmpty",
         "materialNoText",
         "materialStoreFull",
+        "conflict",
         "practiceSessionUnreadable",
         "cancelled",
         "notFound",

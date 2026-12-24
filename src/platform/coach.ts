@@ -89,6 +89,7 @@ const coachErrors: Record<CoachError, true> = {
     materialEmpty: true,
     materialNoText: true,
     materialStoreFull: true,
+    conflict: true,
     practiceSessionUnreadable: true,
 };
 

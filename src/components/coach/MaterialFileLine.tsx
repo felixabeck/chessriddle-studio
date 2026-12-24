@@ -8,6 +8,7 @@ import { AppModal } from "@/components/common/AppModal";
 import { useMaterialFileErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { CoachCommandError, coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { MaterialFileReading, useMaterialFileReading } from "./MaterialFileReading";
 
 /** A file's name and its parts, with its pictures when a Word document brought some. */
@@ -231,8 +232,20 @@ function missingPartError(): CoachCommandError {
   return new CoachCommandError("notFound");
 }
 
+/** Reads of a file that is written again and again while it loads, before the load gives up. */
+const MAX_LOAD_ATTEMPTS = 3;
+
 /** First part for the pager, and the concatenated text of a text file for the editor. */
 async function loadFirstAndDraft(materialId: string): Promise<LoadedMaterialFile> {
+  for (let attempt = 0; attempt < MAX_LOAD_ATTEMPTS; attempt += 1) {
+    const loaded = await readFirstAndDraft(materialId);
+    if (loaded !== null) return loaded;
+  }
+  throw new CoachCommandError("busy");
+}
+
+/** `null` when the file was written between two of the reads, so the parts do not belong together. */
+async function readFirstAndDraft(materialId: string): Promise<LoadedMaterialFile | null> {
   const first = await tauri.coachReadMaterialFile(materialId, 1);
   if (first.part == null) {
     throw missingPartError();
@@ -248,6 +261,7 @@ async function loadFirstAndDraft(materialId: string): Promise<LoadedMaterialFile
       tauri.coachReadMaterialFile(materialId, index + 2),
     ),
   );
+  if (rest.some((read) => read.info.addedAt !== first.info.addedAt)) return null;
   let draft = first.part.text;
   let previous = first.part;
   for (const read of rest) {
@@ -279,6 +293,9 @@ function MaterialFileReader({
   const [partNumber, setPartNumber] = useState(1);
   const [part, setPart] = useState<MaterialFilePartView | null>(null);
   const [draft, setDraft] = useState("");
+  // The version the draft was read from. A page turn may show a newer one, which `info` then names.
+  const [draftVersion, setDraftVersion] = useState<number | null>(null);
+  const [replaceChange, setReplaceChange] = useState(false);
   const [loading, setLoading] = useState(false);
   const [paging, setPaging] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -306,7 +323,15 @@ function MaterialFileReader({
     setPart(view);
   };
 
+  const applyLoaded = (loaded: LoadedMaterialFile) => {
+    applyRead(1, loaded.info, loaded.part);
+    if (loaded.draft != null) setDraft(loaded.draft);
+    setDraftVersion(loaded.info.addedAt);
+  };
+
   useEffect(() => {
+    setReplaceChange(false);
+    setDraftVersion(null);
     if (!opened) {
       loadSeqRef.current += 1;
       setLoading(false);
@@ -330,8 +355,7 @@ function MaterialFileReader({
       try {
         const loaded = await loadFirstAndDraft(materialId);
         if (loadSeqRef.current !== seq || !mountedRef.current) return;
-        applyRead(1, loaded.info, loaded.part);
-        if (loaded.draft != null) setDraft(loaded.draft);
+        applyLoaded(loaded);
       } catch (cause) {
         if (loadSeqRef.current !== seq || !mountedRef.current) return;
         showErrorRef.current(cause);
@@ -366,17 +390,24 @@ function MaterialFileReader({
     const seq = ++loadSeqRef.current;
     setSaving(true);
     try {
-      const saved = await tauri.coachSaveMaterialText(materialId, draft);
+      const saved = await tauri.coachSaveMaterialText(
+        materialId,
+        draft,
+        editBaseOf(draftVersion, replaceChange),
+      );
       if (!mountedRef.current) return;
       if (loadSeqRef.current !== seq) return;
       setInfo(saved);
+      setDraftVersion(saved.addedAt);
+      setReplaceChange(false);
       onChangedRef.current();
       const loaded = await loadFirstAndDraft(materialId);
       if (loadSeqRef.current !== seq || !mountedRef.current) return;
-      applyRead(1, loaded.info, loaded.part);
-      if (loaded.draft != null) setDraft(loaded.draft);
+      applyLoaded(loaded);
     } catch (cause) {
-      if (mountedRef.current) showErrorRef.current(cause);
+      if (!mountedRef.current) return;
+      if (isEditConflict(coachErrorCode(cause))) setReplaceChange(true);
+      else showErrorRef.current(cause);
     } finally {
       if (mountedRef.current) setSaving(false);
     }
@@ -454,6 +485,16 @@ function MaterialFileReader({
                   disabled={saving}
                   data-testid="training-material-file-editor"
                 />
+                {replaceChange && (
+                  <Text
+                    size="sm"
+                    c="danger"
+                    role="alert"
+                    data-testid="training-material-file-conflict"
+                  >
+                    {t("Coach.Notebook.Error.Conflict")}
+                  </Text>
+                )}
                 <Group justify="flex-end">
                   <Button
                     variant="filled"

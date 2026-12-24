@@ -2475,6 +2475,7 @@ const MATERIALS_WITH_FILES = {
             unreadablePages: 12,
             pictures: 0,
             picturesMissing: false,
+            addedAt: 1700000003000,
         },
     ],
     filesUnavailable: false,
@@ -2628,6 +2629,7 @@ const TEXT_MATERIAL_FOR_READER = {
             unreadablePages: 0,
             pictures: 0,
             picturesMissing: false,
+            addedAt: 1700000003000,
         },
     ],
     filesUnavailable: false,
@@ -2679,12 +2681,64 @@ test("Coach Training Materials reader opens a text file, edits it and saves the 
         const call = window.__E2E_TAURI__
             .invocations()
             .find(({ command }) => command === "coach_save_material_text");
-        return call?.args as { materialId?: string; text?: string } | undefined;
+        return call?.args as { materialId?: string; text?: string; base?: unknown } | undefined;
     });
     expect(saved).toEqual({
         materialId: "mat-1",
         text: "Lucena position.\nKeep the rook on the fourth.",
+        base: { kind: "loaded", updatedAt: 1700000003000 },
     });
+});
+
+test("Coach Training Materials reader keeps the draft of a save the Coach overtook", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    if (testInfo.project.name !== "coach-page") return;
+
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_materials: { result: TEXT_MATERIAL_FOR_READER },
+            coach_read_material_file: {
+                result: {
+                    info: LUCENA_FILE_INFO,
+                    part: {
+                        number: 1,
+                        label: "lucena.txt",
+                        text: "Lucena position.",
+                        lineContinues: false,
+                    },
+                },
+            },
+            coach_save_material_text: { error: "conflict" },
+        },
+    });
+
+    await page.goto("/coach?section=training&view=materials");
+    await page.getByTestId("training-material-file-open").click();
+    const editor = page.getByTestId("training-material-file-editor");
+    await expect(editor).toHaveValue("Lucena position.");
+    await editor.fill("My own wording.");
+    await page.getByTestId("training-material-file-save").click();
+    const conflict = page.getByTestId("training-material-file-conflict");
+    await expect(conflict).toContainText("Nothing was saved.");
+    await expect(conflict).toBeInViewport();
+    await expect(editor).toHaveValue("My own wording.");
+    await page.screenshot({ path: testInfo.outputPath("material-conflict.png") });
+    await page.getByTestId("training-material-file-save").click();
+    await expect
+        .poll(() =>
+            page.evaluate(() =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter(({ command }) => command === "coach_save_material_text")
+                    .map(({ args }) => (args as { base?: unknown }).base),
+            ),
+        )
+        .toEqual([{ kind: "loaded", updatedAt: 1700000003000 }, { kind: "replace" }]);
 });
 
 /** A Sunday with a weekend tournament, the weekly club evening of that week and two tasks. */

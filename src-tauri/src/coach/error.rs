@@ -96,6 +96,9 @@ pub(crate) enum CoachError {
     MaterialNoText,
     /// The store for attached files would pass its total bound.
     MaterialStoreFull,
+    /// A player's save of a material's text was refused because the file changed after the editor
+    /// loaded it (the Coach or another window wrote it meanwhile); nothing was written.
+    Conflict,
     /// The practice session a feedback turn names is not stored, has no attempts or cannot be
     /// read, so the turn did not start (f-20261212-03).
     PracticeSessionUnreadable,

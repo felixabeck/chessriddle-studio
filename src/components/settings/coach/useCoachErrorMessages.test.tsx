@@ -258,6 +258,7 @@ const MATERIAL_CODE_KEYS = {
   materialEmpty: "Coach.Error.MaterialEmpty",
   materialNoText: "Coach.Error.MaterialNoText",
   materialStoreFull: "Coach.Error.MaterialStoreFull",
+  conflict: "Coach.Notebook.Error.Conflict",
 } as const;
 
 test.each(catalogues.map(({ locale }) => locale))(

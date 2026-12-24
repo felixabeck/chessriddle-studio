@@ -66,9 +66,12 @@ function file(overrides: Partial<MaterialFileInfo> = {}): MaterialFileInfo {
     unreadablePages: 0,
     pictures: 0,
     picturesMissing: false,
+    addedAt: 100,
     ...overrides,
   };
 }
+
+const loadedAt = (updatedAt: number) => ({ kind: "loaded", updatedAt });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -375,7 +378,7 @@ describe("MaterialFileLine", () => {
     await act(async () => {
       byTestId("training-material-file-save")?.click();
     });
-    expect(mocks.save).toHaveBeenCalledWith("m1", "first\nsecond");
+    expect(mocks.save).toHaveBeenCalledWith("m1", "first\nsecond", loadedAt(100));
     expect(onChanged).toHaveBeenCalled();
   });
 
@@ -391,7 +394,7 @@ describe("MaterialFileLine", () => {
     await act(async () => {
       byTestId("training-material-file-save")?.click();
     });
-    expect(mocks.save).toHaveBeenCalledWith("m1", "intro\nlong line goes on\nend");
+    expect(mocks.save).toHaveBeenCalledWith("m1", "intro\nlong line goes on\nend", loadedAt(100));
   });
 
   test("Save sends the edited text and reloads the concatenated parts", async () => {
@@ -414,7 +417,7 @@ describe("MaterialFileLine", () => {
     await act(async () => {
       byTestId("training-material-file-save")?.click();
     });
-    expect(mocks.save).toHaveBeenCalledWith("m1", "rewritten");
+    expect(mocks.save).toHaveBeenCalledWith("m1", "rewritten", loadedAt(100));
     expect(mocks.read.mock.calls.length).toBeGreaterThan(readsBeforeSave);
     expect(editor()?.value).toBe("reloaded-a\nreloaded-b");
     expect(document.querySelector('[data-testid="training-material-file-part"]')?.textContent).toBe(
@@ -460,7 +463,7 @@ describe("MaterialFileLine", () => {
     await act(async () => {
       byTestId("training-material-file-save")?.click();
     });
-    expect(mocks.save).toHaveBeenCalledWith("m1", "edited");
+    expect(mocks.save).toHaveBeenCalledWith("m1", "edited", loadedAt(100));
     expect(editor()?.value).toBe("edited");
     expect(byTestId("training-material-file-save")?.disabled).toBe(false);
     expect(document.querySelector('[data-testid="training-material-file-reader"]')).not.toBeNull();
@@ -487,6 +490,143 @@ describe("MaterialFileLine", () => {
     expect(editor()?.value).toBe("unsaved");
     expect(byTestId("training-material-file-save")?.disabled).toBe(false);
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  const conflictText = () =>
+    document.querySelector('[data-testid="training-material-file-conflict"]')?.textContent;
+
+  test("a Save over text the Coach wrote meanwhile says so, keeps the draft and replaces next", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mockTextParts(info, { 1: "first", 2: "second" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    await act(async () => {
+      setEditorValue("mine");
+    });
+    // The Coach writes; a page turn then shows its text, but the draft is still the older one's.
+    mockTextParts({ ...info, addedAt: 200 }, { 1: "coach", 2: "coach 2" });
+    await act(async () => {
+      byTestId("training-material-file-part-next")?.click();
+    });
+    mocks.save.mockRejectedValueOnce(new CoachCommandError("conflict"));
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenLastCalledWith("m1", "mine", loadedAt(100));
+    expect(conflictText()).toBe("Coach.Notebook.Error.Conflict");
+    expect(mocks.notificationsShow).not.toHaveBeenCalled();
+    expect(editor()?.value).toBe("mine");
+    expect(onChanged).not.toHaveBeenCalled();
+
+    const saved = file({ kind: "text", parts: 1, name: "notes.md", addedAt: 300 });
+    mocks.save.mockImplementation(async () => {
+      mockTextParts(saved, { 1: "mine" });
+      return saved;
+    });
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenLastCalledWith("m1", "mine", { kind: "replace" });
+    expect(conflictText()).toBeUndefined();
+    // The replacement was for that one change: the next save names the new version again.
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenLastCalledWith("m1", "mine", loadedAt(300));
+  });
+
+  test("closing after a refused Save forgets it", async () => {
+    const info = file({ kind: "text", parts: 1, name: "notes.md" });
+    mockTextParts(info, { 1: "original" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    mocks.save.mockRejectedValue(new CoachCommandError("conflict"));
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(conflictText()).toBe("Coach.Notebook.Error.Conflict");
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>(".mantine-Modal-close")?.click();
+    });
+    mockTextParts({ ...info, addedAt: 200 }, { 1: "coach" });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(conflictText()).toBeUndefined();
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenLastCalledWith("m1", "coach", loadedAt(200));
+  });
+
+  test("a save whose reload fails still names the saved version next", async () => {
+    const info = file({ kind: "text", parts: 1, name: "notes.md" });
+    mockTextParts(info, { 1: "original" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    mocks.save.mockResolvedValue({ ...info, addedAt: 200 });
+    mocks.read.mockRejectedValue(new CoachCommandError("storage"));
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenLastCalledWith("m1", "original", loadedAt(200));
+  });
+
+  test("a file written while its parts load is read again, never joined from two versions", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    const texts: Record<number, string> = { 1: "new", 2: "new 2" };
+    let reads = 0;
+    mocks.read.mockImplementation(async (_id: string, part: number) => {
+      reads += 1;
+      // The Coach writes after the first part was read.
+      return {
+        info: { ...info, addedAt: reads === 1 ? 100 : 200 },
+        part: {
+          number: part,
+          label: `Part ${part}`,
+          text: reads === 1 ? "old" : texts[part],
+          lineContinues: false,
+        },
+      };
+    });
+    mocks.save.mockRejectedValue(new CoachCommandError("storage"));
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(editor()?.value).toBe("new\nnew 2");
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenLastCalledWith("m1", "new\nnew 2", loadedAt(200));
+  });
+
+  test("a file that keeps changing while it loads is given up as busy", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    let version = 100;
+    mocks.read.mockImplementation(async (_id: string, part: number) => ({
+      info: { ...info, addedAt: (version += 1) },
+      part: { number: part, label: `Part ${part}`, text: "text", lineContinues: false },
+    }));
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(mocks.read).toHaveBeenCalledTimes(6);
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Training.Materials.File.Error.Busy",
+    });
+    expect(document.querySelector('[data-testid="training-material-file-reader"]')).toBeNull();
   });
 
   test("a failed page turn names the store and keeps the current part", async () => {

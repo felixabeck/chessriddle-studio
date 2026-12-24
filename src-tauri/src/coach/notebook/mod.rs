@@ -170,7 +170,7 @@ impl std::error::Error for NotebookError {}
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum EditBase {
-    /// The editor loaded the item as stored at this `updatedAt`.
+    /// The editor loaded the item as stored at this `updatedAt` (a material file's `addedAt`).
     Loaded {
         #[serde(rename = "updatedAt")]
         updated_at: f64,
@@ -181,6 +181,18 @@ pub(crate) enum EditBase {
     Replace,
 }
 
+impl EditBase {
+    /// Whether the stored item is still the one the editor loaded, or the player replaces it on
+    /// purpose. `stored_version` is the item's current version, `None` when there is no item.
+    pub(crate) fn allows(self, stored_version: Option<f64>) -> bool {
+        match self {
+            Self::Replace => true,
+            Self::Nothing => stored_version.is_none(),
+            Self::Loaded { updated_at } => stored_version == Some(updated_at),
+        }
+    }
+}
+
 /// Refuses a player's save with [`NotebookError::Conflict`] when the stored item is no longer the
 /// one the editor loaded. `stored_updated_at` is the item's current `updatedAt`, `None` when there
 /// is none. Callers run it inside the same `run_db` operation as the write, so no other writer can
@@ -189,12 +201,7 @@ pub(super) fn ensure_edit_base(
     base: EditBase,
     stored_updated_at: Option<f64>,
 ) -> Result<(), StoreOpError<NotebookError>> {
-    let unchanged = match base {
-        EditBase::Replace => true,
-        EditBase::Nothing => stored_updated_at.is_none(),
-        EditBase::Loaded { updated_at } => stored_updated_at == Some(updated_at),
-    };
-    if unchanged {
+    if base.allows(stored_updated_at) {
         Ok(())
     } else {
         Err(StoreOpError::Domain(NotebookError::Conflict))

@@ -2139,8 +2139,60 @@ mod tests {
         assert!(f.progress(&id).await.contains("Not kept from the file: 1."));
     }
 
+    /// f-20261224-78: a newer version of a document keeps what was read of the pictures it still
+    /// has, wherever they stand now, so only the new ones go to the provider.
     #[tokio::test]
-    async fn a_replaced_file_forgets_its_readings_and_takes_no_old_one() {
+    async fn a_replaced_file_keeps_the_readings_of_the_pictures_it_still_has() {
+        let f = fixture();
+        let id = f.document(vec![one(ROOKS), one(PAWNS)]).await;
+        let mut tools = f.tools(&[]);
+        read(&mut tools, &id, json!([1, 2])).await.unwrap();
+        let readings = || async {
+            f.files
+                .picture_states(id.clone(), &f.cancellation)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|picture| picture.reading)
+                .collect::<Vec<_>>()
+        };
+        let before = readings().await;
+        assert!(before.iter().all(Option::is_some));
+        attach(
+            &f.files,
+            &id,
+            vec![Some(jpeg(9)), Some(jpeg(1)), None, Some(jpeg(2))],
+        )
+        .await;
+        assert_eq!(
+            readings().await,
+            [None, before[0].clone(), None, before[1].clone()]
+        );
+
+        // Three copies of one picture: the second keeps its board, the others get a reading without
+        // one. The board is kept for every copy of the next file.
+        attach(&f.files, &id, vec![Some(jpeg(1)); 3]).await;
+        for (number, reading) in [
+            (1, PictureReading::Unreadable),
+            (3, PictureReading::Boards(Vec::new())),
+        ] {
+            assert!(f
+                .files
+                .store_picture_reading(
+                    id.clone(),
+                    (number, photo_id(&jpeg(1))),
+                    &reading,
+                    &f.cancellation,
+                )
+                .await
+                .unwrap());
+        }
+        attach(&f.files, &id, vec![Some(jpeg(1)); 2]).await;
+        assert_eq!(readings().await, [before[0].clone(), before[0].clone()]);
+    }
+
+    #[tokio::test]
+    async fn a_picture_replaced_by_another_one_loses_its_reading_and_takes_no_old_one() {
         let f = fixture();
         let id = f.document(vec![one(ROOKS)]).await;
         let mut tools = f.tools(&[]);
