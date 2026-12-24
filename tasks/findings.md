@@ -38870,3 +38870,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** print an annotated game with text size Small: moves at 12 px, comments at 14 px, the result at 16 px. With the app at 150 % comments print at 21 px beside moves of 13 px. Every print of a commented game at Small or Large, or with another app font size.
 * **Fix direction:** on `.document` set `--mantine-font-size-sm: 1em`, `--mantine-font-size-md: 1em` and `--mantine-font-size-xs: .85em`. `em`, not `--print-font-size`, so that a comment in a side line follows the smaller size of its line.
 * **Proof:** `e2e/print-game.spec.ts` reads computed styles already: at Small and Large, and at an app font size of 150 %, the size of a comment equals that of the row it stands in. Control: the notation on screen keeps its size. Page snapshots change slightly.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### After a game against an engine has ended, its Logs button shows an empty or outdated list
+
+* **ID:** f-20261224-40 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/boards/BoardGame.tsx:280-285`, `:411`, `:1137`, `:1335-1343`; `src-tauri/src/game.rs:1702-1740`, `:2319-2342`, `:3611-3631`
+* **Defect:** logs can only be read from a running session. At the end the backend stops the engines and drops the session with its logs, the renderer forgets the game, and the button and Refresh stay active and do nothing.
+* **Failure scenario:** finish a game against Stockfish and press Logs to see why it played a move: an empty list, or the state of the last look during the game. Always after a finished engine game, but few users open the logs.
+* **Fix direction:** in the backend, take the logs of both engines before they are stopped, keep them with the completed snapshot, and let `get_engine_logs` answer for a completed session. One log is limited to 2,000 lines and 512 KiB, so keep them for a small fixed number of games. The renderer keeps game and session for this read; it cannot fetch the logs itself, that would race with the end of the session. If that is judged too much, hide the button once nothing can be read.
+* **Proof:** backend: after a finished game `get_engine_logs` returns the last lines. `src/components/boards/BoardGame.test.tsx`: finish a game, press Logs, the entries are there. Control: an interrupted game still shows its logs.
+* **Prior art:** d-20261012-04 rejected an archive of logs for failed engines; logs kept with one completed game are not that, but name the decision.
