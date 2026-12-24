@@ -37887,7 +37887,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### An engine whose program file was replaced or moved only says "Conflict" or "I/O failure"
 
-* **ID:** f-20261223-21 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-21 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/engines/EngineSettings.tsx:459-463`; `src/components/engines/EnginesPage.tsx:308-326`; `src/components/boards/EvalListener.tsx:496-512`; `src-tauri/src/fs.rs` (`resolve_engine_binary_for_inspection`); `src-tauri/src/infra/path_authority/mod.rs:6095-6100`
@@ -37898,6 +37898,13 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Prior art:** f-20261113-03 made adding the same path again possible and left the old entry alone.
 * **Fix direction (added 2026-12-23, after the decision on f-20261223-22):** the message no longer says "add the engine again". It says that the program file was replaced or moved and offers "Change engine program", which opens the dialog of f-20261223-22 for this engine, on the settings page and in the analysis failure. Do it after that finding or together with it.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"14587a8ef2f8d6e9ecb958d03f298af672860363be11a6423e97f2a0f2cd4a14","input_sha256":"b9056ca794ac6a5205d88e29c6cc8c4627f0f73a986c523277c02752bdbf6312","kind":"mutation-receipt","operation":"2d9a378858b09bdcd4b07947eca526e8fe502c61db5491c6b3a1b258cb72d205","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-21"],"target":"f-20261223-21","v":1} -->
+
+* **Handled 2026-12-24 (Claude Code, drain session), together with f-20261223-22:** native names a missing or replaced program with its own reason (`Error::EngineProgram`, `engineProgramUnavailable` in the error payload): the file is gone, its folder moved, its drive is not connected, or another file, a link or a folder took its place. A folder move in progress, a timeout and a refused permission keep their own errors. `file_exists` answers `false` for the same cases.
+  * One sentence in 20 languages, shown on the engine's settings page, in the engine list, in the analysis failure, when a game is started, and in every notice. The settings page and the analysis failure offer "Change engine program". The list's old "(file missing)" is gone.
+  * **Commit:** "fix(engines): take the user's own file for an engine and say when its program is gone".
+  * **Proof:** `a_launch_names_a_missing_or_replaced_program`, `only_a_missing_or_replaced_program_is_named_as_the_cause`, `file_exists_returns_false_when_another_file_took_the_place`, and tests of the settings page, list, analysis panel, notices and game start, each with a control that keeps its own text. The renderer tests are red without the fix. An e2e test drives the whole flow. The real window and the native file dialog were not driven.
+  * **Lenses (agy):** correctness, root-cause, engine-protocol, ipc-contract, persisted-state, tauri-security, platform-semantics, error-handling, tests, code-quality, minimalism.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"363dff5b329a321823e0e1de62afb7d2e83fa1bf0278840d3b93145ddc759e9e","header_sha256":"5eedf3582e3da013d010599ca99e5b616849eba1ec12f0437ac72c95d76845a0","header_status":"handled","input_sha256":"59b18ddb211287bc9f9c512c001c0181ef65da29e9a0579612df4f4ee57d5362","kind":"mutation-receipt","operation":"857f1897d2ad16a9e5f423f5920b4d82a42f4d64c494be4ed9f7802a453bf445","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-21"],"target":"f-20261223-21","v":1} -->
 
 ---
 
