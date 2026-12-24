@@ -38720,3 +38720,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** go on at an unknown position instead of ending. Probed with only that change: all three orders name 4...Bb4, a game that never comes back stays "followed", an unrelated game stays without a note. Stored reviews keep their answer until the game is reviewed again, as in f-20261223-17; do not raise `REVIEW_RULES_VERSION` for this. The player's own other move order still counts as a deviation (d-20261212-09).
 * **Proof:** `src/utils/tests/gameReviewRepertoire.test.ts`: the three orders expect the deviation; the third with 4...Be7 expects "followed" at half-move 8. Controls: "ends cleanly as followed when the opponent leaves the repertoire files", "returns none when no user move matched".
 * **Prior art:** f-20261212-13 did the same for coverage, d-20261220-23 for preparation. The plan of 2026-11-27 ends the walk without mentioning transpositions; Felix asked there for the place where he left his repertoire.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Creating a repertoire from a PGN and combining files do not say which chapters are left out of the tree
+
+* **ID:** f-20261224-31 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/tabs/createRepertoireFromPgn.ts:121-163`, `:321-360`; `src/components/tabs/combineRepertoireFiles.ts:131-164`, `:248-276`; `src/state/repertoireDocument.ts:150-199`; `src/utils/fileGameWrite.ts:474`, `:502-509`
+* **Defect:** games from another start position or for the other colour stay chapters but do not join the tree. Import PGN and Add lines say so; creating and combining report only the number of chapters. Creating is also silent when the PGN's own colour tag overrules the colour chosen in the dialog.
+* **Failure scenario:** New Repertoire from a course PGN with one game from the start position and four from set-up positions: "5 chapters", and the tree holds one line. Or choose Black for a PGN tagged White: the file is a White repertoire, without a word. Occasional; nothing is lost and the chapter list marks each row.
+* **Fix direction:** `runRepertoireCreation` judges the collected games with `buildDocument` and hands the tally to the notice, so creating, the import dialog and combining share one source. Report only, no refusal. The texts say "added chapter" and need a wording for all three. One more line when the colour differs from the chosen one; that the PGN's colour wins is intended. Update the create and combine paragraphs in `src/components/assistant/topics/repertoires.md`.
+* **Proof:** `src/components/tabs/CreateRepertoireModal.test.tsx` with both cases, and combining with a file whose chapters start elsewhere: each expects the extra line. Control: a plain multi-game PGN keeps its plain notice.
+* **Prior art:** f-20261212-07 added these lines for the append path only.
