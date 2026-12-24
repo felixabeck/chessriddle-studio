@@ -39125,6 +39125,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** hand the `change_id`, which the same transaction already creates, out of the store functions and put it into every write result under one name. In `LookupRecord` keep per write a compact list of item, outcome and change id instead of a byte cut, also in the short form as far as it fits. Fence that list last: today the cut also removes the closing tag of the data fence, already after one game note.
 * **Proof:** `write_note`, then `undo_changes` with the returned id undoes it (red: no such field). A `write_game_notes` result with five items leaves five ids in the record (red: one), and every tag the record opens is closed. Control: `last_answer` unchanged; a refused write leaves its reason.
 * **Prior art:** d-20261201-41, -43 and d-20261202-23 set the form and bounds of the record and do not weigh ids.
+* **Note 2026-12-24 (f-20261224-45, commit 7b7ee55ad):** the answer of `undo_changes` itself is now kept whole in `LookupRecord`; the write tools named above are unchanged. `CoachUndoReason::UnknownChange` tells the model that an id it gave is wrong or too old.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"d0e1399bbbd6dbb5bab3f145087f82cb17d2fa366e6e5223226376dc78188292","input_sha256":"64ba1e0e8e26d33f2609f20765a72e9245da3ad22488ae12942ed688fa0b3a7a","kind":"mutation-receipt","operation":"4b40137bffec61de7a5a3fde0b25326c93362466e6f43845835ecfef6c992541","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-47"],"target":"f-20261224-47","v":1} -->
 
 ### Undoing a removed training area brings it back empty, and a rename in the same patch can remove the wrong area
 
