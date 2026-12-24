@@ -37524,7 +37524,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 ## 2026-12-23 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261223-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-01 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 7509114d-0582-472d-a63b-816e9261adf7
 
 * **Impact class:** tooling
@@ -37543,6 +37543,13 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **CI run:** 51614296375
 * **Repair owner:** 38e2c6ac-4ef4-455a-a650-f5a0b9c248be on tuxedo-atlas, 2026-12-24T16:57:37Z
 <!-- ledger-meta {"command":"annotate","effect_lines":7,"effect_sha256":"ada4c8ded4de0ecb2b4f98b2d9563dde67a36d2259d218c54f5e6e6a5315ca47","input_sha256":"08f7fae3b453954f71dee528acd2c141f3b2d15b7048255f4049dd41ee27240b","kind":"mutation-receipt","operation":"316f27c05a520a826cd8c2af49e9ebb1165f2d62e3fadbc9692e4ade551b0002","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-01"],"target":"f-20261223-01","v":1} -->
+
+* **Handled (2026-12-24, drain session a13c118c-2817-474a-9a07-5a7b1ae8d7da):** both reds were a lost hosted runner, not a code defect. Both jobs carry the annotation "The hosted runner lost communication with the server"; in run 51614296375 the job stopped in `Cache Rust build artifacts`, before any test ran.
+  * **Proof:** attempt 2 of run 51614296375 reran only this job (159586644340) on the same commit 49e3155ec and concluded `success` at 2026-12-24T17:38:04Z. For the older run 51253341615, later `Test` runs were green in this job, for example 51599135111, 51605559339 and 51606586856.
+  * **Changed:** cf6825db4 lets a lost macOS job be rerun even when another job of the run is red (d-20261224-30). Before, the rerun was not allowed here because `e2e (3/3)` was red too, and two sessions waited for each other's repair.
+  * **Rejected:** a change to the workflow or the runner pool, because no commit lost the runner three times, which is the re-open condition of d-20261217-04.
+  * **Also:** the lost runner of run 51614296375 is noted in f-20261217-01 as well (f67766940). That note needs no further work.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"fd82ab9c4c26d10dc700b35eb188046e62b34e750bc0c8db64f4ae65b254c5f0","header_sha256":"2373e52cc4f4914b25e0602461f0437157439453996e3fdaa678d028d0cf7aab","header_status":"handled","input_sha256":"81877aeaaebacc4a776a153cfc9ffda80a924f78858c99a6e561a1ce606f8293","kind":"mutation-receipt","operation":"71b4345163e3ffcf2e8d5911888afdc1e3bc8926ae72cfbb93511c6adb8c3e0f","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-01"],"target":"f-20261223-01","v":1} -->
 
 ---
 
