@@ -38791,7 +38791,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The tree view of a repertoire accepts clock times, "Game ended here" and changed PGN tags, says "saved" and drops them
 
-* **ID:** f-20261224-34 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-34 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen save plan in Node; not in the running app.
 * **Where:** `src/utils/repertoireTreeSave.ts:64-92`, `:146-150`; `src/utils/treeTabSave.ts:106-115`; `src/components/panels/annotation/AnnotationPanel.tsx:75`, `:328`; `src/components/boards/BoardAnalysis.tsx:552-566`, `:937`; `src/components/common/CompleteMoveCell.tsx:734-745`; `src/components/panels/info/PgnInput.tsx:136-215`
@@ -38800,6 +38800,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in a tree tab hide the clock field and the "Game ended here" item, as "Set as start" already is, and let the double-click on a board clock do nothing. In the PGN editor keep the tab's own headers on Update, so that a changed tag visibly does not stick; the FEN tag stays, a custom start needs it.
 * **Proof:** a tree tab in Edit shows no clock field and no game-end item; a changed Event tag leaves headers and saved state alone. Control: all three work in a game tab.
 * **Prior art:** d-20261213-10 removed the same silent loss for flipping the board. That the merge drops clocks and game ends is intended.
+* **Handled (Claude Code drain session 77fd7404, 2026-12-24, inline):** a tree tab no longer offers the clock field, the clock double-click, "Game ended here" or the title rename (the review found that fourth one: it wrote tags the save drops). The PGN editor's Update passes through `resolveTreeTabEdit` (`src/utils/treeTabSave.ts`), which merges the text by the rules a tree is built with (`asSavedTree`): tags other than FEN, clock times, a game end from a mark or a Result tag, coach-line marks and new move counters are not taken. An Update with nothing else shows the old text again and leaves the tab saved; one no file can hold is refused with the reason and keeps the text.
+* **Proof:** tests in `BoardAnalysis`, `AnnotationPanel`, `CompleteMoveCell` and `PgnInput`, each failing with its source reverted, with game tabs as controls. Checked in a real browser (WebKit, throwaway spec).
+* **Commits:** bb3d36cde
+* **Rejected alternative:** dropping named fields from the parsed tree. Two review rounds each found a further field; the merge copies only what is saved.
+* **Left open:** the FEN field and the position editor in a tree tab are filed as their own finding (2026-12-24, "can only end in a refused save or an emptied repertoire"); the automatic result in a tree tab is annotated on f-20261224-06.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"df72ded75342ea7d0529c57b78fe39a1c5466e3c02bcc3cb90c16941afd122c2","header_sha256":"ad33aaf7a73d629fab606f1cb699e96f3e98b71a6b5f2081ee2920fddf22731f","header_status":"handled","input_sha256":"cfda8a7d984d681db7f8444c6ad3b6d19d8f0bb8893f8be5c6ec5cc15b3fe9c1","kind":"mutation-receipt","operation":"e108bec710acccf586130d45bcea8ac242ac4a3b4f79e6b12ad50f95e9283c6e","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-34"],"target":"f-20261224-34","v":1} -->
 
 ---
 
