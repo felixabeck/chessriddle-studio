@@ -39855,7 +39855,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### `rust-macos-test` red again on `multiple_predecessors_share_one_absolute_acquisition_deadline`
 
-* **ID:** f-20261224-97 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-97 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before pushing the move-number fix.
 * **CI run:** 51584994787
@@ -39864,3 +39864,5 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** 6443 tests passed and this one failed on the hosted macOS runner, which turns `Test` red and makes `ci:remote:check` refuse every code push.
 * **Defect:** the test measures real time against a deadline and misses it on a slow hosted runner. The same test failed hosted runs before; its earlier fix (d1e962cc, d-20261105-02) moved the first release into the wait hook, so what is still timing-bound here has to be measured.
 * **Proof:** the failing condition reproduced with an injected delay is red before the fix and green after it, and the hosted `rust-macos-test` job is green.
+* **Handled (2026-12-24, session d40ef223-f8b4-4a49-be48-39327e828afa):** a duplicate of the reopened f-20261011-03, same run 51584994787. 59a25b9a5 (d-20261224-28), by another session, makes the test prove the shared deadline without measuring time. Its hosted proof is the job `rust-macos-test` of `Test` run 51633272596 on a694e7a10, still running when this was written. Nothing was changed for this entry here.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1f1ba5d08c3085a8ad3bee5efd34621ac75264ecfd25ca056845da2ad993fbce","header_sha256":"f3237542e0073771af5786b3c4005c15c0411dec7aaded38952f65c22a4090e8","header_status":"handled","input_sha256":"d6fafd8240a44eb8dd8cd978bef0bef2131817bd2e9398b65e9ca3d20473a002","kind":"mutation-receipt","operation":"ec3d0933d98f9aba2727d215e0b9d02d35482b85c6629bd3f377c084f244753f","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-97"],"target":"f-20261224-97","v":1} -->
