@@ -38839,3 +38839,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one store action `finishGame(result, termination)` that sets the result and marks the last move of the main line in one step, called from `applyTerminalResult`; not for an interrupted or aborted game. Without a move only result and Termination are written. Add it to `UNDOABLE_EDITS` and `READ_ACCESS`. `gameResultToOutcome` returns result, Termination and reason with an exhaustive match: "Time forfeit" for time, "Normal" otherwise. The reason in words, translated, stands in the panel of the finished game and is kept per tab like an interruption. The backend needs its own draw reason for "time ran out, the opponent cannot mate", which it reports as missing material today.
 * **Proof:** `src/components/boards/BoardGame.test.tsx` with the real store: two moves, then `whiteWins/resignation`: the end is marked at half-move 2, and a line that mates for Black leaves `1-0`. `blackWins/timeout` gives "Time forfeit" in the PGN and a visible reason, `draw/threefoldRepetition` "Normal" and a visible reason. Controls: an interrupted game has no mark; the same line in a game with result `*` still sets the result; `checkmate` shows no text about time.
 * **Prior art:** f-20261223-15 made all readers of the report stop at the mark, which does not help where none is set. d-20261105-18 already says that the result no longer changes past the end.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Printing a large repertoire freezes Studio for seconds, because every column renders the whole game
+
+* **ID:** f-20261224-38 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Measured with the frozen print component in headless Chromium and Playwright's WebKit on a busy machine; not in the running app.
+* **Where:** `src/components/boards/print/PrintDocument.tsx:238-262`, `:386-397`; `src/components/boards/print/PrintGame.tsx:53-67`; `src/components/boards/print/PrintPreview.tsx`
+* **Defect:** each column is a window onto its own full copy of the notation, so the work grows with the square of the game.
+* **Failure scenario:** measured with the frozen print view: 1,500 moves take 0.4 s in Chromium and 1.0 s in WebKit, 3,000 take 1.4 and 2.9 s, 6,000 take 5.9 and 10.9 s and over a million elements. Ctrl+P in a combined repertoire of that size blocks the window that long, again after every click on text size, columns or variations, and Print adds a second document. Rare: ordinary games and chapters are not affected.
+* **Fix direction:** keep the page breaks of d-20261215-01. Build the rows once per snapshot, measure top and bottom of every row in the hidden flow, and let each column render only the rows that touch its part, at the measured top. Do not add up heights, row margins collapse. The repeated rendering while an engine runs belongs to the finding about live scores in the tree; add no second snapshot for it.
+* **Proof:** `src/components/boards/print/PrintDocument.test.tsx` with a stubbed measurement of 40 columns over 2,000 moves: fewer than twice as many `[data-print-move]` elements as moves, about 40 times today. Controls: every move appears, in order; `e2e/print-game.spec.ts` prints the same pages.
+* **Decision to narrow:** d-20261215-01 chose "its own copy of the flow" and says nothing about size.
