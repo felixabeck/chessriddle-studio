@@ -37845,7 +37845,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Changes to an engine on the Engines page never reach games against it
 
-* **ID:** f-20261223-19 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-19 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/boards/OpponentForm.tsx:119-158`; `src/components/boards/EnginesSelect.tsx:22-31`; `src/components/boards/playerConfig.ts:65-70`; `src/state/opponentSettings.ts:73-87`; `src/components/panels/analysis/EngineSettingsForm.tsx:90-136`; `src/utils/engines.ts` (`upgradeEngineSettings`)
@@ -37854,6 +37854,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** store overrides only. Choosing an engine leaves `engineSettings` undefined. Only what the Play form can write (Threads, Hash and the two strength options) counts as an override and is laid over the live settings by name, in one helper used by `toPlayerConfig` and the form. That also repairs stored copies when reading; do not rewrite them in the schema, because the owner store refuses a value that parsing changes (d-20261113-06). `upgradeOpponentEngine` must stop adding default options to the overrides.
 * **Proof:** choose an engine, change its Hash and Syzygy path, expect both in the player config. Control: a Hash set in Play still wins. `OpponentForm.test.tsx:330-340` and two tests in `playerConfig.test.ts` pin the copy and change on purpose.
 * **Prior art:** refines d-20260921-05: defaults come from the live engine and the player's own settings win. The copy stores as "the player's own" what nobody asked for. Do it with or after the finding on files and folders attached to an engine, otherwise Play stays blocked after the engine is repaired.
+* **Fixed (2026-12-24):** a player saves only what was changed in Play. Choosing an engine leaves `engineSettings` undefined. `gameEngineSettings` in `src/state/opponentSettings.ts` lays Threads, Hash, `UCI_LimitStrength` and `UCI_Elo` over the live engine's settings by name (case-insensitive); `toPlayerConfig` and both editors in `OpponentForm` read through it, and `updateGameEngineSettings` stores only options that changed or were already overridden. `upgradeOpponentEngine` keeps the advertised overrides and adds no defaults. The storage schema is unchanged (d-20261113-06).
+* **Old copies:** a folder, file, MultiPV or any other option in a copy stored by an older build no longer reaches a game. Threads, Hash and strength in such a copy cannot be told from a deliberate choice, so they keep winning until the side is switched to Human and back. The changelog says so.
+* **Rejected:** rewriting stored copies in the schema (the owner store refuses a value that parsing changes), and dropping a copied value that equals the engine's snapshot (the picker refreshes that snapshot, so the comparison proves nothing).
+* **Proof:** `playerConfig.test.ts` (changed Hash and Syzygy folder reach the player config; a Hash set in Play still wins; a dead folder in an old copy is ignored), `OpponentForm.test.tsx`, `engines.upgrade.test.ts`, `engineOwnerStorage.test.ts`. Not tried in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"ad603eb690d5b3768195b5a0b7c3bf211f962646b6fbed82472d6647a11e62b5","header_sha256":"dafaab7ad36c2c8910eb20208265f09268cb45096059dc38822960127e16ec0f","header_status":"handled","input_sha256":"b533442b6469b813208881777e62888516b437bf3db878003ac6deb862092571","kind":"mutation-receipt","operation":"09a37b6514058e3a8cc9461d2ac33f89e0e25dbf2963d07bd3953bca1f3a33da","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-19"],"target":"f-20261223-19","v":1} -->
 
 ---
 
