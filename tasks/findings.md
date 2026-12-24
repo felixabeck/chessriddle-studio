@@ -38482,3 +38482,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Benefit:** about 35 lines and three switches less in the function that every save goes through. Two later fixes (f-20261010-18, `d7f106a3c`) repaired this dead path.
 * **Fix direction:** remove the kind and its readers; `sameGameOrigin` becomes `sameOrigin`, `checkLoss` becomes unconditional, and the function ends with an exhaustive check on the origin kind. `pickPgnFile` stays, it has other callers. No migration is needed: tabs are kept across restarts only since `61c4b3954` (2026-11-25), three months after the last writer. Say so in the commit, because one invalid tab would discard a whole stored session (`src/state/workspaceSession.ts:296-303`).
 * **Proof:** no hit for `temp_file` in `src`, type check, and the remaining save tests unchanged. 13 test files use the kind: where it is only a second file origin, switch to `file`; tests of its own Save As path go.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Brackets, colons and arrows typed in a comment are saved with backslashes that other chess programs show
+
+* **ID:** f-20261224-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen serializer in Node; not in the running app.
+* **Where:** `src/utils/commentSerializer.ts:184-200`; `src/utils/chess.ts:179-181`; `src-tauri/src/db/game_comments.rs:12-63`; `src/utils/coach/gameHistory.ts:40-56`; `src/components/common/tests/commentDialectCases.ts:29`, `:33`, `:238`, `:297`, `:302`
+* **Defect:** `literal` puts a backslash before every `( ) [ ] : > < _ * ~ @ \`, also where the plain character reads back the same. The first edit of an imported comment does it to the whole text. PGN knows no escape inside a comment.
+* **Failure scenario:** type `Idea: Nf5 (or h4), 12...Rd8 -> d2` and save. The file holds `{Idea\: Nf5 \(or h4\), 12...Rd8 -\> d2}`, and a program that follows the PGN standard shows it that way. Inside Studio the text looks right, but the "Comment contains" filter does not find `(or h4)`, and an edited Lichess sentence beginning with `\(0.12` is no longer recognised as computer text for the Coach. Nearly every longer comment written in Studio.
+* **Fix direction:** escape only where the reader needs it and keep today's full escaping as the fallback when the plain spelling does not read back equal. Rules that held in a probe over 60,000 random documents: `(` never; `)` only after digits that follow a line break; `>` only after a line break; `:` only after http, https, ftp, mailto or xmpp; `]` only before `(`; `[` only after `!`; `_` only when not between two letters or digits; `* ~ < @ \` as today. The filter decodes a backslash before ASCII punctuation in stored text, for files already written. Untouched comments keep their spelling; do not rewrite files on opening.
+* **Proof:** `src/utils/commentSerializer.test.ts`: `Idea: Nf5 (or h4)`, `12...Rd8 -> d2`, `[Kasparov] better` and `a_b` are written as typed. The Rust filter finds `(or h4)` in stored `\(or h4\)`. Controls: literal `**x**`, `[a](https://b.c)`, `foo@bar.com` and `<b>` stay text after a round trip, and the fixed-seed test. The probe covered the notation parser only, so test the editor's own parser as well.
+* **Prior art:** f-20261013-02 and f-20261114-05 introduced and widened the set. No decision chose unconditional escaping; d-20261013-09 calls PGN comments plain text for every other program, and d-20261118-04 avoids a visible backslash for line breaks. Record the new spelling as a decision.
