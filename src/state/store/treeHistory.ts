@@ -8,6 +8,8 @@ export type TreeSnapshot = {
     headers: GameHeaders;
     position: number[];
     documentId: number;
+    /** `TreeStoreState.ownResultLine`: whether `headers.result` is Studio's own. */
+    ownResultLine: string[] | null;
     /** The report summary that describes `root`; the run flags are never part of a snapshot. */
     reportSummary: ReportSummary | null;
     /** The live engine's scores then: a step over a report or to another document restores them. */
@@ -44,6 +46,7 @@ function treeSnapshot(state: SnapshotSource): TreeSnapshot {
         headers: state.headers,
         position: state.position,
         documentId: state.documentId,
+        ownResultLine: state.ownResultLine,
         reportSummary: state.report.summary ?? null,
         engineScores: state.engineScores,
     };

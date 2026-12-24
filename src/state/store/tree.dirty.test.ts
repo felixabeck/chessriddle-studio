@@ -161,6 +161,17 @@ describe("the unsaved flag of an edit", () => {
         expect(store.getState().history.past).toHaveLength(steps + 1);
     });
 
+    test("makeMoves along the game sets it when the last move gives the game its result", () => {
+        const store = createTreeStore();
+        const moves = ["f3", "e5", "g4", "Qh4#"];
+        store.getState().makeMoves({ payload: moves, changeHeaders: false });
+        store.getState().goToMove([]);
+        store.getState().save();
+        store.getState().makeMoves({ payload: moves });
+        expect(store.getState().headers.result).toBe("0-1");
+        expect(store.getState().dirty).toBe(true);
+    });
+
     test("turning the board sets it without an undo step", () => {
         const store = savedGame();
         const steps = store.getState().history.past.length;

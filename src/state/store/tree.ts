@@ -118,6 +118,11 @@ async function copyPgnToClipboard(serialize: () => string): Promise<boolean> {
 export interface TreeStoreState extends TreeState {
     /** Identifies the installed document across ordinary edits. Never persisted. */
     documentId: number;
+    /**
+     * The main line up to the final position `makeMove` wrote `headers.result` for by itself, or
+     * `null` when the result is the player's or the file's. Session-only.
+     */
+    ownResultLine: string[] | null;
     linkedSource?: import("@/bindings").LinkedGameLocator | null;
     setLinkedSource: (source: import("@/bindings").LinkedGameLocator | null) => void;
     /** Refresh after an operation's own transition, combine with its live-position/token guard. */
@@ -437,6 +442,7 @@ export type ReadTakeBackPoint = Pick<
 /** Session-only fields: never written to tab storage. */
 type SessionOnlyField =
     | "documentId"
+    | "ownResultLine"
     | "history"
     | "editMode"
     | "readLine"
@@ -522,6 +528,7 @@ function treeReplacementState(tree: CompleteTreeState) {
         engineScores: undefined,
         ...tree,
         documentId: newDocumentId(),
+        ownResultLine: null,
         linkedSource: tree.linkedSource ?? null,
         practicePath: null,
         history: EMPTY_TREE_HISTORY,
@@ -1304,7 +1311,7 @@ function treeMutationActions(
                         move,
                         last: false,
                         changePosition,
-                        changeHeaders,
+                        changeHeaders: changeHeaders && holdsOneGame(state),
                         mainline,
                         clock,
                         sound: moveSoundEnabled(),
@@ -1320,6 +1327,7 @@ function treeMutationActions(
                         state,
                         move: payload,
                         last: true,
+                        changeHeaders: holdsOneGame(state),
                         clock,
                         sound: moveSoundEnabled(),
                     });
@@ -1341,7 +1349,7 @@ function treeMutationActions(
                             last: false,
                             mainline,
                             sound: i === payload.length - 1 && moveSoundEnabled(),
-                            changeHeaders,
+                            changeHeaders: changeHeaders && holdsOneGame(state),
                         });
                     }
                     // Moves that a report line already contains add no node, so `ownEditedReportLines` sees
@@ -1724,12 +1732,14 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
             let rootReplaced = false;
             set(
                 produce((state) => {
+                    const previousResult = state.headers.result;
                     // Store and compare the spelling a root is installed with, so a tag that only
                     // differs by a dropped en-passant square neither replaces the tree on an edit
                     // nor leaves headers.fen disagreeing with root.fen.
                     state.headers = headers.fen
                         ? { ...headers, fen: normalizeFen(headers.fen) }
                         : headers;
+                    if (state.headers.result !== previousResult) state.ownResultLine = null;
                     if (headers.fen && state.headers.fen !== normalizeFen(state.root.fen)) {
                         installRoot(state, defaultTree(headers.fen).root);
                         rootReplaced = true;
@@ -1742,6 +1752,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
             set(
                 produce((state) => {
                     state.headers.result = result;
+                    state.ownResultLine = null;
                 }),
             ),
         setShapes: (shapes) =>
@@ -2044,6 +2055,31 @@ function withCopiedClocks<Update extends Partial<TreeStoreState>>(
     return settled === root ? update : { ...update, root: settled, dirty: true };
 }
 
+/** Whether the tab shows one game, not a repertoire's tree of games (the only tabs with a mode). */
+function holdsOneGame(state: Pick<TreeStoreState, "editMode">): boolean {
+    return state.editMode === null;
+}
+
+/** Whether the main line of `root` still runs through the final position `ownResultLine` ends in. */
+function reachesOwnResult(root: TreeNode, ownResultLine: readonly string[]): boolean {
+    const mainLine = getMainLine(root);
+    return ownResultLine.every((move, index) => mainLine[index] === move);
+}
+
+/**
+ * `update` with the result Studio wrote by itself taken back once the main line no longer reaches
+ * the final position it was written for. A result the player chose or the file holds stays.
+ */
+function withoutStaleOwnResult<Update extends Partial<TreeStoreState>>(
+    state: TreeStoreState,
+    update: Update,
+): Update | (Update & Pick<TreeStoreState, "headers" | "ownResultLine">) {
+    const { root, headers, ownResultLine } = { ...state, ...update };
+    if (ownResultLine === null || root === state.root || reachesOwnResult(root, ownResultLine))
+        return update;
+    return { ...update, headers: { ...headers, result: "*" }, ownResultLine: null };
+}
+
 /**
  * Builds the mutation and markup actions on a setter that records the replaced document and marks
  * the game unsaved in the same state write, so an edit notifies subscribers and queues persistence
@@ -2064,11 +2100,12 @@ function recordingEditActions(
     const recordingSet = ((partial: Parameters<TreeSet>[0], replace?: boolean) =>
         set(
             (state) => {
-                const update = withCopiedClocks(
+                const written = withCopiedClocks(
                     state,
                     typeof partial === "function" ? partial(state) : partial,
                 );
-                if (active === null) return update;
+                if (active === null) return written;
+                const update = withoutStaleOwnResult(state, written);
                 const next = { ...state, ...update };
                 if (!documentChanged(state, next)) {
                     // The side the board is seen from is no undo step, but it is saved.
@@ -2383,6 +2420,7 @@ function applyHistoryStep(
         headers: withLiveOrientation(step.restore.headers, state.headers),
         position: step.restore.position,
         documentId: step.restore.documentId,
+        ownResultLine: step.restore.ownResultLine,
         // The summary belongs to the tree it describes; the run flags belong to the live run.
         report: { ...state.report, summary: step.restore.reportSummary },
         // Live scores are no edit and stay, except over a step that dropped them: a report, or one
@@ -2444,6 +2482,7 @@ export const createTreeStore = (
     ): TreeStoreState => ({
         ...initialTree,
         documentId: newDocumentId(),
+        ownResultLine: null,
         history: EMPTY_TREE_HISTORY,
         undo: () => set((state) => applyHistoryStep(state, "undo")),
         redo: () => set((state) => applyHistoryStep(state, "redo")),
@@ -2618,6 +2657,7 @@ export const createTreeStore = (
             storage: tabStorage.storageFor<PersistedTreeStoreState>(treeKey !== id),
             partialize: ({
                 documentId: _documentId,
+                ownResultLine: _ownResultLine,
                 history: _history,
                 editMode: _editMode,
                 readLine: _readLine,
@@ -2634,6 +2674,7 @@ export const createTreeStore = (
             merge: (persisted, current) => ({
                 ...current,
                 ...(persisted as Partial<PersistedTreeStoreState>),
+                ownResultLine: null,
                 editMode: null,
                 readLine: null,
                 readReturn: null,
@@ -2696,7 +2737,7 @@ export function makeMove({
     clock,
     sound = true,
 }: {
-    state: TreeState & { practicePath?: number[] | null };
+    state: TreeState & { practicePath?: number[] | null; ownResultLine?: string[] | null };
     move: Move;
     last: boolean;
     changePosition?: boolean;
@@ -2733,27 +2774,22 @@ export function makeMove({
         (end.position.length <= position.length ||
             (existingIndex === 0 && end.position.length === position.length + 1));
     const adjudicate = changeHeaders && endsMainLine && !endOnResultingPath;
-    const previousResult = state.headers.result;
-    if (adjudicate && pos.isEnd()) {
-        if (pos.isCheckmate()) {
-            state.headers.result = pos.turn === "white" ? "0-1" : "1-0";
-        }
-        if (pos.isStalemate() || pos.isInsufficientMaterial()) {
-            state.headers.result = "1/2-1/2";
-        }
-    }
-
     const newFen = makeFen(pos.toSetup());
-
-    if (
-        adjudicate &&
-        !pos.isCheckmate() &&
-        (isThreeFoldRepetition(state, newFen, position) || is50MoveRule(newFen))
-    ) {
-        state.headers.result = "1/2-1/2";
+    // The rules end a game by mate, stalemate or missing material. A draw by repetition or 50 moves
+    // needs a claim, so it never replaces a result the player or the file gave.
+    let finalResult: Outcome | null = null;
+    if (adjudicate) {
+        if (pos.isCheckmate()) finalResult = pos.turn === "white" ? "0-1" : "1-0";
+        else if (pos.isStalemate() || pos.isInsufficientMaterial()) finalResult = "1/2-1/2";
+        else if (
+            (state.headers.result === "*" || state.ownResultLine) &&
+            (isThreeFoldRepetition(state, newFen, position) || is50MoveRule(newFen))
+        )
+            finalResult = "1/2-1/2";
     }
-
-    if (state.headers.result !== previousResult) {
+    const writesResult = finalResult !== null && finalResult !== state.headers.result;
+    if (finalResult !== null && writesResult) {
+        state.headers.result = finalResult;
         state.dirty = true;
     }
 
@@ -2797,6 +2833,14 @@ export function makeMove({
             }
         }
     }
+
+    // Studio's own result belongs to the first final position on the main line that gave it.
+    if (
+        finalResult !== null &&
+        (writesResult ||
+            (state.ownResultLine && !reachesOwnResult(state.root, state.ownResultLine)))
+    )
+        state.ownResultLine = getMainLine(state.root);
 }
 
 function isThreeFoldRepetition(state: TreeState, fen: string, position: number[]): boolean {

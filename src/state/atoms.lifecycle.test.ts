@@ -478,6 +478,7 @@ function fileReplacementFixture(ownerActive = true) {
         serializeStorageValue({
             ...candidate.getState(),
             documentId: undefined,
+            ownResultLine: undefined,
             history: undefined,
             editMode: undefined,
             readLine: undefined,
