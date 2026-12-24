@@ -38498,3 +38498,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** escape only where the reader needs it and keep today's full escaping as the fallback when the plain spelling does not read back equal. Rules that held in a probe over 60,000 random documents: `(` never; `)` only after digits that follow a line break; `>` only after a line break; `:` only after http, https, ftp, mailto or xmpp; `]` only before `(`; `[` only after `!`; `_` only when not between two letters or digits; `* ~ < @ \` as today. The filter decodes a backslash before ASCII punctuation in stored text, for files already written. Untouched comments keep their spelling; do not rewrite files on opening.
 * **Proof:** `src/utils/commentSerializer.test.ts`: `Idea: Nf5 (or h4)`, `12...Rd8 -> d2`, `[Kasparov] better` and `a_b` are written as typed. The Rust filter finds `(or h4)` in stored `\(or h4\)`. Controls: literal `**x**`, `[a](https://b.c)`, `foo@bar.com` and `<b>` stay text after a round trip, and the fixed-seed test. The probe covered the notation parser only, so test the editor's own parser as well.
 * **Prior art:** f-20261013-02 and f-20261114-05 introduced and widened the set. No decision chose unconditional escaping; d-20261013-09 calls PGN comments plain text for every other program, and d-20261118-04 avoids a visible backslash for line breaks. Record the new spelling as a decision.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### A clock time typed for a move is lost when the next move is played on the board
+
+* **ID:** f-20261224-17 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the real panel and store mounted in jsdom, the focus rule in Chromium, WebKit and Firefox; not in the running app.
+* **Where:** `src/components/panels/annotation/AnnotationPanel.tsx:88-98`, `:120-143`, `:180-189`; `src/utils/boardFocus.ts:65-76`; `src/components/boards/Board.tsx:679-687`; `src/state/store/tree.ts:1601-1622`
+* **Defect:** the field saves on Enter, Tab and blur. A press on the board does not take the focus away, so the position changes first and the draft is replaced by the next move's empty value.
+* **Failure scenario:** play 1. e4, click Clock in Annotate, type `1:29:30`, play 1... e5 on the board: the time of e4 is gone, without a message. The same when stepping with the mouse wheel over the board. It hits everyone who enters times and plays the moves on the board without pressing Enter; clicking a move or a button saves.
+* **Fix direction:** leaving the move is leaving the field. `setClock` takes an optional path, and the cleanup of an effect keyed on document, path and FEN commits a valid open draft to the move it was typed for. Only when the document is the same, the node at that path still has that FEN and its stored clock is unchanged; otherwise drop the draft. No store write during render.
+* **Proof:** `src/components/panels/annotation/AnnotationPanel.test.tsx`: focus at e4, type `1:29:30`, `makeMove` without blur: e4 has 5370 seconds and the field is empty at e5. The same with `goToPrevious`. Controls: blur first; Escape still discards; an undo that removes the move writes nothing.
+* **Prior art:** d-20261128-40 keeps the focus in text fields on purpose; that stays.
