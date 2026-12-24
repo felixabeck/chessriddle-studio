@@ -38454,7 +38454,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Update" in the PGN editor silently deletes everything after a move it cannot play, and no Update can be undone
 
-* **ID:** f-20261224-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-11 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; two agents found it independently, a third tried to disprove it. The parser and the store were run in Node probes; not reproduced in the running app.
 * **Where:** `src/components/panels/info/PgnInput.tsx:74-86`, `:123-192`; `src/utils/chess.ts:743-751`, `:889-902`, `:953-972`; `src/state/store/tree.ts:512-528`, `:1276-1279`, `:1986-2002`; `src/utils/tabs.ts:1782-1789`, `:1817-1856`; `src/utils/treeTabSave.ts:67-150`
@@ -38463,6 +38463,13 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) parse with `parsePGNWithLossReport`. On any loss or an illegal start position install nothing, keep the typed text and show an error at the editor that names the move; the parser has to return the failing move for that. No untouched game gets trapped: text written by Studio read back without a loss in all seven cases tried. (2) Record the previous root and headers as one undo step and keep the older ones, as `setHeaders` does. Check that the new `documentId` and the cursor reset work with `stepHistory`.
 * **Proof:** `src/components/panels/info/PgnInput.test.tsx` with the real parser instead of the mocked `parsePGN`: an illegal move in the main line, one in a variation, an illegal FEN; tree and headers unchanged, not dirty, text kept, error shown. Store test: comment edit, `applyPgnEdit`, undo gives the old tree, a second undo removes the comment. Controls: a legal edit is installed and keeps `sourceStamp`; `setState` with another game still empties the history.
 * **Prior art:** d-20261103-13 refuses exactly this overwrite when a file is opened with losses; pasting on the board refuses too. f-20261222-40 made the parser end the line, so one typo now loses more than before. No decision to supersede.
+* **Handled (Claude Code drain, 2026-12-24):** commit 6497fa799.
+  * The PGN editor's Update reads `parsePGNWithLossReport`. On an illegal or unreadable move, an illegal start position or any other loss it installs nothing, keeps the text and names the reason under the editor (four new strings in 20 languages); an editor closed meanwhile reports by notification. The parser returns `firstIllegalMove` (text and ply).
+  * `applyPgnEdit` is in `UNDOABLE_EDITS` and keeps the earlier steps. The restored `documentId` and cursor work with `stepHistory` as they do for `setFen`. A scoresheet review that the edit ended is not brought back by undo, as with `setFen`.
+  * **Proof:** `PgnInput.test.tsx` with the real parser, `tree.history.test.ts`, `chess.test.ts` and `e2e/board-pgn-copy-paste.spec.ts` (Chromium, two widths, Ctrl+Z after an Update). Ten of the tests fail with the two mechanisms switched off. Not driven in the real app.
+  * **Decision:** d-20261224-15 (bundle total).
+  * **Rejected:** a separate message for each rare loss (two clocks, a wrong NAG); counting an unclosed "(" at the end of the text as a loss, because no move is lost and it would block saves of existing files.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"0bc589e4a8fec0ed3d825c2c21c8447279c100b8ed9316e2023e47f0e6862a23","header_sha256":"f197c2cdeccf2fe6ae6d394493a5911022a3c37ebe15cb6ece778ec9deae9735","header_status":"handled","input_sha256":"ab12657573549b6a4b8530105a21ef49f45e7687a844e1e4f2180255d2b1ea57","kind":"mutation-receipt","operation":"3da5c0eec9797cdde4ca2d89d3c2d5da3b119cd45bea6ffa7ee572110da96f0f","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-11"],"target":"f-20261224-11","v":1} -->
 
 ---
 
