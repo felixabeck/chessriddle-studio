@@ -1,6 +1,6 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, and Game tree and notation are finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, and Coach backend are finished. Continue with the next open area.
 
 ## One area per session
 
@@ -28,8 +28,8 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Database and PGN | Done at 829f4852c: f-20261222-34 to f-20261222-72 |
 | Engines and analysis | Done at 8f7b85b76: f-20261223-09 to f-20261223-36 |
 | Game tree and notation | Done at 89eb23963: f-20261224-02 to f-20261224-40 |
-| Coach backend | Next |
-| Coach UI | Open |
+| Coach backend | Done at 077e8647e: f-20261224-43 to f-20261224-94 |
+| Coach UI | Next |
 | Training and practice | Open; includes opponent preparation (`src/utils/preparation*.ts`, `src/utils/opponentPreparation.ts`), left out of the game tree area |
 | Library sync and accounts | Open; includes the LibrarySync files in `src/components/library/`, left out of the pilot |
 | App state and tabs | Open; includes the shared backend helpers in `src-tauri/src/infra/` that the pilot left out (operations, blocking, net, locks, game links) |
@@ -42,6 +42,8 @@ The database area did not open the CSS modules, most test files, or the parts of
 The engines area did not open the CSS modules, most e2e specs, or `src/utils/clock.ts` (the arithmetic behind the time strip). It read `src/state/store/tree.ts`, `src/utils/treeReducer.ts` and `src/components/boards/Board.tsx` only where the report, the scores or the engine arrows led there; they belong to the game tree area. In `src-tauri/src/game.rs` it read the engine and opening book parts, not session retirement and shutdown.
 
 The game tree area covered the tree store, PGN in the renderer, comments, clocks, the notation, the board, the board page with saving and game data, repertoires as trees, printing, scoresheet photos and played games, with `src-tauri/src/game.rs` up to its tests. It did not open the photo stylesheets, `src/state/scoresheetPhotos.ts`, the native photo reading in `src-tauri/src/coach/scoresheet.rs` (Coach backend) or most test files. It read `src/utils/tabs.ts`, `src/state/store/tabStorage.ts` and `src/components/tabs/FileFreshnessGate.tsx` only where a path led there or not at all; they belong to app state and tabs. Practice sessions and scheduling were read only where the tree store led there.
+
+The Coach backend area read the production code of `src-tauri/src/coach/` completely, with the sign-in and secrets code it uses (`src-tauri/src/credentials.rs`, `src-tauri/src/oauth_pkce.rs`, `src-tauri/src/infra/token_session.rs`), and a narrow pass on what is sent against what the notices say. Test files got targeted reads. It did not open `src-tauri/src/ctg/` (ChessBase books) or most of `src-tauri/src/book/`. The renderer (`src/components/coach/`, `src/utils/coach/`, the Coach's state files) was read only where a path led there; it belongs to the Coach UI area. Nobody asked a real provider, so entries that depend on how a model or provider answers say so.
 
 ## Method that worked
 
@@ -100,6 +102,16 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - Checkers corrected most fix directions; two proposed fixes would have made things worse (gaps inside marked lines, deleted practice history).
 - One cause often shows as several small faults. Live engine scores in the tree had already been worked around at four places before the cause was filed.
 - Use: about 6.3 million subagent tokens, 3.6 for finding and 2.7 for checking.
+
+## Lessons from the Coach backend area
+
+- Thirteen reviewers (twelve parts and one narrow pass on privacy), 103 candidates, 52 findings: none refuted, about 45 merged or folded into another entry, 5 dropped (cosmetic, not measurable, or a cut that does not pay). One product question was split off for Felix.
+- With parts cut by file, the same defect was found up to three times: once in the store, once in the tool, once in the caller. Tell the checkers which candidates overlap and let each check its own side; the merged entry is better for it.
+- Checkers corrected most fix directions again. Three obvious fixes would have lost data or made another finding worse (an early exit in the photo sweep, sparing practice sessions that hold notes, ending an open practice session natively).
+- A review of code that talks to a model needs a line in the brief on what may be claimed: the code proves the mechanism, never how often a model does it.
+- The ledger has two digits per day, so 99 ids. Before filing look at the highest id of the day and leave room for the running drains; join related small candidates first. The first try used the last id of the day and had to be redone before the push.
+- File a batch with `./scripts/findings.py file --spool-only <entry>` per entry and one `./scripts/findings.py merge-inbox` at the end: one commit, under two minutes for 52 entries instead of six.
+- Use: about 9.1 million subagent tokens, 5.6 for finding and 3.5 for checking.
 
 ## Report to Felix after each area
 
