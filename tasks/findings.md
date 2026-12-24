@@ -39507,7 +39507,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### With a full plan, week or notebook the Coach's briefing drops the wrong things: review questions, last week's totals, the oldest agreements
 
-* **ID:** f-20261224-68 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-68 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source; the sizes were computed from the real line formats.
 * **Where:** `src-tauri/src/coach/personal_briefing.rs:47-55`, `:115-116`, `:227-280`, `:496-655`, `:1310-1433`; `src-tauri/src/coach/personal_tools.rs:99-102`, `:3003-3052`; `src-tauri/src/coach/notebook/training.rs:7-9`; `src-tauri/src/coach/training_write_tools.rs:95-101`, `:828-862`
@@ -39516,6 +39516,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) Weekday, areas and questions before goal and note, and only the note is cut. A read of the whole plan, named in the cut line. `patch` gets a mode that adds to the note. (2) The four-week line and both week headers first, then sessions newest first, with a line that names `training_log`. (3) One function gives a note's length in the briefing; budget and packing both use it. A store above the new budget still accepts changes that do not grow it.
 * **Proof:** a 4 KiB note with five areas and four questions: all of them are in the briefing and one tool returns the whole note; 20 sessions this week: "Last week (" is there; notes written until the refusal: every accepted one is in the briefing (all red today). Controls: a short plan and a quiet week read as now.
 * **Prior art:** d-20261203-18 and d-20261209-08 want every note in every briefing.
+* **Handled 2026-12-24 (commit 84e66769c):** (1) The plan stands in the briefing as weekday, areas, questions, goal, note, so a cut takes the end of the note; the cut line names the new tool `read_training_plan`, which returns the whole plan (all bounds together fit one result). `write_plan` patch takes `note_add`, a paragraph after the stored note. (2) The four weeks' line and both weeks' totals (at most 768 bytes each) come first, then the sessions of both weeks, newest first, with a cut line that names `training_log`. (3) `coach_note_bytes` measures a note as the briefing writes it; the write budget counts with it, so every accepted note is in the briefing. A store above the budget still takes changes that do not grow it.
+* **Rejected:** goal and note first with only the note shortened (a second layout for the cut case); a bigger plan part (the note's bound alone fills it).
+* **Found in review and fixed here:** `restore_note` skipped the notes budget. Filed for its own run: a session's text and a profile field have the same cut-then-replace defect.
+* **Proof:** the new tests ran once with every fix undone and failed; five review rounds (Claude lenses, same family as the author).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"0bd8d0c45057a88241abdee380da28c42538e7e32e07e845712c50bfe25f2201","header_sha256":"48f3be4e1ad1eacbbbd8cb98716b473d0f18b0cdf8b803b15e708b19820b07dc","header_status":"handled","input_sha256":"a841339f44b4e2f0a3e23b8977d2c6d177b4214cecc6d27621f32a60fe2813ae","kind":"mutation-receipt","operation":"537ce6035a3910f5b47b9cad37905370779d9471360d9c473467bfa37e0bee75","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-68"],"target":"f-20261224-68","v":1} -->
 
 ### The Coach's notebook search stops at 20 hits and does not say that there are more
 
