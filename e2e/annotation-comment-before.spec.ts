@@ -89,7 +89,7 @@ test("annotation-comment-before: the first move of a variation takes a comment i
                     .at(-1),
             ),
         )
-        .toMatch(/\(\{Also playable\\:\} 1\.\.\. c5\s*\)/);
+        .toMatch(/\(\{Also playable:\} 1\.\.\. c5\s*\)/);
 
     await page.keyboard.press("Escape");
     await page.mouse.move(0, 0);
