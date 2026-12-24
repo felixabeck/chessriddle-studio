@@ -39804,3 +39804,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** the test is red before and green after in `pnpm test:e2e:container --project=coach-page` and its four variants.
 * **Handled (2026-12-24, drain session a13c118c-2817-474a-9a07-5a7b1ae8d7da):** a duplicate of the reopened f-20261224-44, which another drain session repaired. 2a4c77f1c records the five `coach-write-access` screenshots again, no other snapshot moved. Nothing was changed for this entry here. The hosted proof is the job `e2e (3/3)` of the `Test` run on a694e7a10, still running when this was written.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e0963534ee6dd87d814e72d2b12571939950ef2464ab506c47e4ffc690dafbea","header_sha256":"71d6aab45132bcdfe5f08115574c5b39787dc8cf78867adda6a9e422bdf5b7d0","header_status":"handled","input_sha256":"0ee725f57d4be5b896ecac9940fc43b338465530c0b1ad6b1b1d5d671c9026ba","kind":"mutation-receipt","operation":"95769fc2ade8a4780aa24fafc182aabc6507e4a962c67a285c7f06d6f6f2d574","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-99"],"target":"f-20261224-99","v":1} -->
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### `e2e (3/3)` red: the reworded Coach write-access sentence was pushed without its five re-recorded screenshots
+
+* **ID:** f-20261224-96 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before pushing the move-number fix.
+* **CI run:** 51606586856
+* **Repair owner:** d40ef223-f8b4-4a49-be48-39327e828afa on tuxedo-atlas, 2026-12-24T15:17:14Z
+* **First red:** undetermined, run 51605559339 on `a5e4ad736` is still queued; the red run is on `431c2c0d8`.
+* **Where:** `e2e/coach-page.spec.ts:3671` ("Coach Write access card lets the Coach write game notes, game comments and training until switched off"), snapshots `e2e/coach-page.spec.ts-snapshots/coach-write-access-coach-page{,-dark,-dim,-320,-scaled}.png`.
+* **Failure scenario:** the job fails on all five projects (2020 pixels in `coach-page`, 1814 in `coach-page-dark`), so `ci:remote:check` refuses every code push.
+* **Defect:** 8a2b649fb changed `Coach.WriteAccess.TrainingHint` ("... changes material details and writes notes on puzzles.") and did not re-record the screenshots that show it.
+* **Proof:** `pnpm test:e2e:container --grep "Coach Write access card lets the Coach write"` is red before and green after the re-recording, and only these five snapshots move.
