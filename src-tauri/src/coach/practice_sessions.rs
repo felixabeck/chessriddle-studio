@@ -7,11 +7,12 @@
 //! surface, what was practised, its start, its last attempt and its end; an attempt holds the
 //! exercise's identity on its surface, the position, the expected answer, the moves played,
 //! retries, hint and solution use, the response time and, for a ChessRiddle puzzle, the verdict with
-//! the whole record of what was submitted ([`PracticePuzzle`]) and the player's note about it.
+//! the whole record of what was submitted ([`PracticePuzzle`]). The player's notes about puzzles are
+//! in the notebook, which keeps them when their session is gone (`puzzle_notes.rs`).
 //!
 //! The renderer is the only writer, through [`coach_practice_session_append`],
-//! [`coach_practice_session_run`], [`coach_practice_session_end`] and [`coach_practice_attempt_note`], and opens a recorded puzzle
-//! with [`coach_practice_puzzle`]; the personal Coach reads the records with the
+//! [`coach_practice_session_run`] and [`coach_practice_session_end`], and opens a recorded puzzle
+//! with `coach_practice_puzzle` (`puzzle_notes.rs`); the personal Coach reads the records with the
 //! `practice_sessions` and `training_overview` tools ([`PracticeSessionTools`]; the second one's
 //! text is made in `training_overview.rs`, with the account's puzzles from `account_training.rs`)
 //! and a feedback turn carries one session
@@ -28,6 +29,9 @@
 //! A ChessRiddle training session is one session under an id that names it (`run_records.rs`): its
 //! puzzles and its coordinates rounds in their order, with its plan and results in `Run` once it is
 //! over. Only such a session goes on after its end, because a paused training session can be resumed.
+//!
+//! `Note` holds the notes from before the notebook had them; it is only read to copy them
+//! ([`PracticeSessionStore::old_notes`]).
 //!
 //! `Puzzle`, `Note`, `Round` and the sessions' `Run` are nullable columns added when the store opens, without a schema version:
 //! another version would recreate the file and lose every recorded session.
@@ -52,9 +56,10 @@ use super::{
     backend::{ToolCall, ToolSpec},
     coordinates_rounds::{round_text, rounds_text, valid_round, PracticeCoordinatesRound},
     error::CoachError,
-    notebook::MAX_CATEGORY_NAME_CHARS,
+    notebook::{NotebookEntryWriter, NotebookStore, OldPuzzleNote, MAX_CATEGORY_NAME_CHARS},
     personal::PersonalActivity,
     personal_tools::{bound_tool_result_with_tail, coded_error_result, MAX_TOOL_RESULT_BYTES},
+    puzzle_notes::{with_period_notes, with_session_notes, NotesCancelled},
     puzzle_records::{
         evaluation_text, facts_text, puzzle_id, puzzle_totals, reason_text, tree_text,
         valid_puzzle, PersonalPuzzleLink, PracticePuzzle, PuzzleRow, PuzzleTotals,
@@ -88,8 +93,8 @@ const MAX_SAN_BYTES: usize = 10;
 pub(crate) const MAX_MOVES_PLAYED: usize = 10;
 /// The most plies of a ChessRiddle verdict's shown line.
 pub(crate) const MAX_SHOWN_PLIES: usize = 40;
-/// The most characters of the player's note about a puzzle.
-const MAX_NOTE_CHARS: usize = 500;
+/// The most characters of a note about a puzzle.
+pub(crate) const MAX_NOTE_CHARS: usize = 500;
 /// The most of the time between two answers that counts as spent on the session; more is a break.
 pub(crate) const MAX_ACTIVE_GAP_MS: i64 = 10 * MS_PER_MINUTE;
 const MS_PER_MINUTE: i64 = 60_000;
@@ -187,7 +192,7 @@ impl PracticeAttemptResult {
         }
     }
 
-    fn from_key(key: &str) -> Option<Self> {
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
         match key {
             "right" => Some(Self::Right),
             "wrong" => Some(Self::Wrong),
@@ -266,6 +271,14 @@ pub(crate) struct PracticeAttemptNote {
     /// The kind of mistake by the name it had in the notebook when the note was written.
     pub category: Option<String>,
     pub text: String,
+}
+
+/// A stored note about a puzzle, with who wrote it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AttemptNote {
+    pub category: Option<String>,
+    pub text: String,
+    pub writer: NotebookEntryWriter,
 }
 
 /// A recorded puzzle, as the board opens it.
@@ -391,8 +404,21 @@ pub(crate) struct AttemptRow {
     pub at: i64,
     pub verdict: Option<PracticeVerdict>,
     pub puzzle: Option<PracticePuzzle>,
-    pub note: Option<PracticeAttemptNote>,
+    /// From the notebook; the store itself reads none (`puzzle_notes.rs`).
+    pub note: Option<AttemptNote>,
     pub round: Option<PracticeCoordinatesRound>,
+}
+
+impl AttemptRow {
+    /// Whether the player may write a note about it: a recorded puzzle that was judged, so not a
+    /// submission that was too short.
+    pub(crate) fn takes_note(&self) -> bool {
+        self.puzzle.is_some()
+            && matches!(
+                self.result,
+                PracticeAttemptResult::Right | PracticeAttemptResult::Wrong
+            )
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -431,7 +457,7 @@ fn validate_start(start: &PracticeSessionStart) -> Result<(), CoachError> {
 }
 
 /// Whether `note` says something within its bounds. Line breaks are the player's own.
-fn valid_note(note: &PracticeAttemptNote) -> bool {
+pub(crate) fn valid_note(note: &PracticeAttemptNote) -> bool {
     let words = |text: &str| !text.chars().any(|c| c.is_control() && c != '\n');
     note.category.as_ref().is_none_or(|category| {
         !category.trim().is_empty()
@@ -698,25 +724,63 @@ impl PracticeSessionStore {
         .await
     }
 
-    /// Writes the player's `note` about attempt `number` of session `id`, or removes it. Only a
-    /// recorded puzzle that was judged takes one, so not a submission that was too short; the
-    /// session may have ended.
-    pub(crate) async fn set_note(
+    /// Attempt `number` of session `id`, `None` when it is not stored.
+    pub(crate) async fn attempt(
         &self,
         id: String,
         number: u32,
-        note: Option<PracticeAttemptNote>,
-    ) -> Result<(), PracticeStoreError> {
-        self.run("note", move |open, _cancel| {
-            let changed = open.execute(
-                "UPDATE PracticeAttempts SET Note = ?3 WHERE SessionId = ?1 AND Ord = ?2 \
-                 AND Puzzle IS NOT NULL AND Result IN ('right', 'wrong')",
-                params![id, number, note.map(|note| json!(note).to_string())],
-            )?;
-            if changed == 0 {
-                return Err(StoreOpError::Domain(PracticeStoreError::NotFound));
+    ) -> Result<Option<AttemptRow>, PracticeStoreError> {
+        self.run("attempt", move |open, _cancel| {
+            Ok(open
+                .query_row(
+                    &format!(
+                        "SELECT {ATTEMPT_COLUMNS} FROM PracticeAttempts \
+                         WHERE SessionId = ?1 AND Ord = ?2"
+                    ),
+                    params![id, number],
+                    |row| attempt_row(row, &id),
+                )
+                .optional()?
+                .flatten())
+        })
+        .await
+    }
+
+    /// The notes written before the notebook held them, with their attempts. One that cannot be
+    /// read, or whose puzzle cannot, is logged and left out: it was not shown before either.
+    pub(crate) async fn old_notes(&self) -> Result<Vec<OldPuzzleNote>, PracticeStoreError> {
+        self.run("old notes", move |open, cancel| {
+            let mut select = open.prepare(&format!(
+                "SELECT {ATTEMPT_COLUMNS}, SessionId, Note FROM PracticeAttempts \
+                 WHERE Note IS NOT NULL ORDER BY At"
+            ))?;
+            let mut rows = select.query([])?;
+            let mut notes = Vec::new();
+            while let Some(row) = rows.next()? {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                let session: String = row.get(14)?;
+                let number: u32 = row.get(0)?;
+                let note = stored_json(
+                    format_args!("note of attempt {number} of session {session}"),
+                    row.get(15)?,
+                );
+                match (attempt_row(row, &session)?, note) {
+                    (Some(attempt), Some(note)) if attempt.takes_note() => {
+                        notes.push(OldPuzzleNote {
+                            session,
+                            attempt,
+                            note,
+                        });
+                    }
+                    _ => log::warn!(
+                        "practice sessions: the note on attempt {number} of session {session} is \
+                         not copied, it has no readable puzzle or text"
+                    ),
+                }
             }
-            Ok(())
+            Ok(notes)
         })
         .await
     }
@@ -745,7 +809,10 @@ impl PracticeSessionStore {
             let Some((exercise, fen, puzzle)) = row else {
                 return Err(StoreOpError::Domain(PracticeStoreError::NotFound));
             };
-            let Some(puzzle) = stored_json("puzzle", &id, Some(number), Some(puzzle)) else {
+            let Some(puzzle) = stored_json(
+                format_args!("puzzle of attempt {number} of session {id}"),
+                Some(puzzle),
+            ) else {
                 return Err(StoreOpError::Domain(PracticeStoreError::Storage));
             };
             let Some(puzzle_id) = puzzle_id(&exercise) else {
@@ -883,7 +950,7 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionSum
     let average: Option<f64> = row.get(13)?;
     let id: String = row.get(0)?;
     Ok(Some(SessionSummary {
-        run: stored_json("run", &id, None, row.get(17)?),
+        run: stored_json(format_args!("run of session {id}"), row.get(17)?),
         finished: row.get(16)?,
         id,
         surface,
@@ -906,22 +973,14 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionSum
     }))
 }
 
-/// A stored JSON column of attempt `number`, or of the session itself without one; a text this
-/// version cannot read is logged and reads as absent.
-fn stored_json<T: serde::de::DeserializeOwned>(
-    column: &str,
-    session: &str,
-    number: Option<u32>,
+/// A stored JSON column, named by `what` in the log; a text this version cannot read is logged and
+/// reads as absent. The notebook's notes on puzzles are read with it too.
+pub(crate) fn stored_json<T: serde::de::DeserializeOwned>(
+    what: std::fmt::Arguments<'_>,
     text: Option<String>,
 ) -> Option<T> {
     serde_json::from_str(&text?)
-        .map_err(|error| {
-            let attempt = number.map_or_else(String::new, |number| format!("attempt {number} of "));
-            log::warn!(
-                "practice sessions: the {column} of {attempt}session {session} cannot be read: \
-                 {error}"
-            );
-        })
+        .map_err(|error| log::warn!("coach stores: the {what} cannot be read: {error}"))
         .ok()
 }
 
@@ -947,7 +1006,14 @@ fn totals_in(
         let result: String = row.get(2)?;
         if let (Some(result), Some(puzzle)) = (
             PracticeAttemptResult::from_key(&result),
-            stored_json("puzzle", &summary.id, Some(row.get(0)?), row.get(4)?),
+            stored_json(
+                format_args!(
+                    "puzzle of attempt {} of session {}",
+                    row.get::<_, u32>(0)?,
+                    summary.id
+                ),
+                row.get(4)?,
+            ),
         ) {
             puzzles.push(PuzzleRow {
                 exercise: row.get(1)?,
@@ -979,10 +1045,12 @@ fn rounds_in(
         if cancel.is_cancelled() {
             return Err(StoreOpError::Cancelled);
         }
-        rounds.extend(stored_json(
-            "round",
-            &summary.id,
-            Some(row.get(0)?),
+        rounds.extend(stored_json::<PracticeCoordinatesRound>(
+            format_args!(
+                "round of attempt {} of session {}",
+                row.get::<_, u32>(0)?,
+                summary.id
+            ),
             row.get(1)?,
         ));
     }
@@ -1145,7 +1213,7 @@ fn read_in(
 
 /// The columns [`attempt_row`] reads, in its order.
 const ATTEMPT_COLUMNS: &str = "Ord, Exercise, Fen, Result, Expected, Moves, Retries, Hint, \
-                               SolutionShown, ResponseMs, At, Verdict, Puzzle, Note, Round";
+                               SolutionShown, ResponseMs, At, Verdict, Puzzle, Round";
 
 /// An attempt of session `id`; `None` for a row this version cannot read, which is left out rather
 /// than shown wrong.
@@ -1156,7 +1224,7 @@ fn attempt_row(row: &rusqlite::Row<'_>, id: &str) -> rusqlite::Result<Option<Att
     };
     let moves: String = row.get(5)?;
     let verdict: Option<String> = row.get(11)?;
-    let number = row.get(0)?;
+    let number: u32 = row.get(0)?;
     Ok(Some(AttemptRow {
         number,
         exercise: row.get(1)?,
@@ -1170,9 +1238,15 @@ fn attempt_row(row: &rusqlite::Row<'_>, id: &str) -> rusqlite::Result<Option<Att
         response_ms: row.get(9)?,
         at: row.get(10)?,
         verdict: verdict.and_then(|text| serde_json::from_str(&text).ok()),
-        puzzle: stored_json("puzzle", id, Some(number), row.get(12)?),
-        note: stored_json("note", id, Some(number), row.get(13)?),
-        round: stored_json("round", id, Some(number), row.get(14)?),
+        puzzle: stored_json(
+            format_args!("puzzle of attempt {number} of session {id}"),
+            row.get(12)?,
+        ),
+        note: None,
+        round: stored_json(
+            format_args!("round of attempt {number} of session {id}"),
+            row.get(13)?,
+        ),
     }))
 }
 
@@ -1183,6 +1257,8 @@ pub(crate) struct PeriodAttempt {
     /// The time spent up to this answer, as a session's active time counts it.
     pub active_ms: i64,
     pub row: AttemptRow,
+    /// Its session and number open this attempt and no other one.
+    pub linked: bool,
 }
 
 /// What the store holds of a period.
@@ -1193,6 +1269,10 @@ pub(crate) struct PeriodRecords {
     pub first_record: Option<i64>,
     /// Sessions of the period that reached their attempt bound.
     pub cut_sessions: u32,
+    /// The noted puzzles of the period whose attempt is no longer stored, oldest first.
+    pub kept_notes: Vec<PeriodAttempt>,
+    /// The notes could not be read.
+    pub notes_missing: bool,
 }
 
 fn period_in(
@@ -1225,8 +1305,8 @@ fn period_in(
         if cancel.is_cancelled() {
             return Err(StoreOpError::Cancelled);
         }
-        let session: String = row.get(15)?;
-        let surface: String = row.get(16)?;
+        let session: String = row.get(14)?;
+        let surface: String = row.get(15)?;
         if let (Some(surface), Some(attempt)) = (
             PracticeSurface::from_key(&surface),
             attempt_row(row, &session)?,
@@ -1234,8 +1314,9 @@ fn period_in(
             attempts.push(PeriodAttempt {
                 session,
                 surface,
-                active_ms: row.get(17)?,
+                active_ms: row.get(16)?,
                 row: attempt,
+                linked: true,
             });
         }
     }
@@ -1243,6 +1324,8 @@ fn period_in(
         attempts,
         first_record,
         cut_sessions,
+        kept_notes: Vec::new(),
+        notes_missing: false,
     })
 }
 
@@ -1410,62 +1493,6 @@ pub(crate) async fn describe_run(
         .map_err(|error| logged(error, "results of", &id))
 }
 
-/// The recorded puzzle of one attempt, for an analysis board. `notFound` when the attempt is not
-/// stored (any more) or holds no puzzle record.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn coach_practice_puzzle(
-    session: String,
-    attempt: u32,
-    state: tauri::State<'_, crate::AppState>,
-) -> Result<PracticePuzzleRecord, CoachError> {
-    recorded_puzzle(&state.practice_sessions, session, attempt).await
-}
-
-/// See [`coach_practice_puzzle`]: validation and the store.
-pub(crate) async fn recorded_puzzle(
-    store: &PracticeSessionStore,
-    session: String,
-    attempt: u32,
-) -> Result<PracticePuzzleRecord, CoachError> {
-    if !is_valid_session_id(&session) || attempt == 0 {
-        return Err(CoachError::InvalidInput);
-    }
-    store
-        .puzzle(session.clone(), attempt)
-        .await
-        .map_err(|error| logged(error, "puzzle of", &session))
-}
-
-/// Writes the player's note about a judged puzzle, or removes it (`null`). `notFound` when
-/// the attempt is not stored (any more) or is not such a puzzle.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn coach_practice_attempt_note(
-    session: String,
-    attempt: u32,
-    note: Option<PracticeAttemptNote>,
-    state: tauri::State<'_, crate::AppState>,
-) -> Result<(), CoachError> {
-    note_attempt(&state.practice_sessions, session, attempt, note).await
-}
-
-/// See [`coach_practice_attempt_note`]: validation and the store.
-pub(crate) async fn note_attempt(
-    store: &PracticeSessionStore,
-    session: String,
-    attempt: u32,
-    note: Option<PracticeAttemptNote>,
-) -> Result<(), CoachError> {
-    if !is_valid_session_id(&session) || attempt == 0 || !note.as_ref().is_none_or(valid_note) {
-        return Err(CoachError::InvalidInput);
-    }
-    store
-        .set_note(session.clone(), attempt, note)
-        .await
-        .map_err(|error| logged(error, "note on", &session))
-}
-
 /// See [`coach_practice_session_end`]: validation and the store.
 pub(crate) async fn end_session(
     store: &PracticeSessionStore,
@@ -1483,7 +1510,7 @@ pub(crate) async fn end_session(
 
 /// A write's failure as the command answers it. An unavailable store is not logged per write:
 /// the store logs once when it closes, and Practice writes once per card (up to 500 times).
-fn logged(error: PracticeStoreError, operation: &str, id: &str) -> CoachError {
+pub(crate) fn logged(error: PracticeStoreError, operation: &str, id: &str) -> CoachError {
     if error != PracticeStoreError::Unavailable {
         log::warn!(
             "practice sessions: {operation} {id} failed: {}",
@@ -1750,16 +1777,17 @@ pub(crate) fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &Prac
     }
 }
 
-/// The player's note on one line, with the kind of mistake it names in front.
-pub(crate) fn note_text(note: &PracticeAttemptNote) -> String {
+/// A puzzle's note on one line, with the kind of mistake it names in front.
+pub(crate) fn note_text(note: &AttemptNote) -> String {
+    let whose = match note.writer {
+        NotebookEntryWriter::User => "the player's own note",
+        NotebookEntryWriter::Coach => "your note for the player",
+    };
     let category = note
         .category
         .as_ref()
         .map_or_else(String::new, |category| format!("[{category}] "));
-    format!(
-        "the player's own note: {category}{}",
-        note.text.replace('\n', " ")
-    )
+    format!("{whose}: {category}{}", note.text.replace('\n', " "))
 }
 
 /// Room a page of a session leaves for the fence and the tail inside the tool bound.
@@ -1842,16 +1870,26 @@ pub(crate) fn format_list(
     (title + &heads, tail)
 }
 
+/// What a session or an overview says when the notes could not be read.
+pub(crate) const NOTES_MISSING: &str =
+    "The notes on the puzzles could not be read just now and are \
+     missing here: say so when they matter for the answer.";
+
 /// The fenced tool result of one session's page, cut to the tool bound with the tail kept.
+/// `notes_read` is `false` when the notes on its puzzles could not be read.
 fn session_result(
     tag: &str,
     summary: &SessionSummary,
     attempts: &[AttemptRow],
+    notes_read: bool,
     offset: u32,
     time: &dyn Fn(i64) -> String,
 ) -> String {
     let max_bytes = MAX_TOOL_RESULT_BYTES - PAGE_RESERVE_BYTES;
-    let (text, tail) = format_session(summary, attempts, offset, time, max_bytes);
+    let (mut text, tail) = format_session(summary, attempts, offset, time, max_bytes);
+    if !notes_read {
+        text.insert_str(0, &format!("{NOTES_MISSING}\n"));
+    }
     bound_tool_result_with_tail(tag, &text, tail.as_deref())
 }
 
@@ -1866,6 +1904,7 @@ pub(crate) enum PacketFailure {
 /// session that is not stored, has no attempts or cannot be read is [`PacketFailure::Unreadable`].
 pub(crate) async fn feedback_packet(
     store: Option<&PracticeSessionStore>,
+    notebook: &Arc<NotebookStore>,
     id: &str,
     turn_id: &str,
     cancellation: &CancellationToken,
@@ -1877,10 +1916,23 @@ pub(crate) async fn feedback_packet(
         .read(id.to_owned(), 0, ATTEMPTS_PER_READ, cancellation)
         .await
     {
-        Ok(Some((summary, attempts))) if !attempts.is_empty() => Ok(format!(
-            "The practice session to give feedback on:\n{}",
-            session_result("practice_session", &summary, &attempts, 0, &local_time)
-        )),
+        Ok(Some((summary, mut attempts))) if !attempts.is_empty() => {
+            let notes_read =
+                with_session_notes(store, notebook, id, &mut attempts, turn_id, cancellation)
+                    .await
+                    .map_err(|NotesCancelled| PacketFailure::Cancelled)?;
+            Ok(format!(
+                "The practice session to give feedback on:\n{}",
+                session_result(
+                    "practice_session",
+                    &summary,
+                    &attempts,
+                    notes_read,
+                    0,
+                    &local_time
+                )
+            ))
+        }
         Ok(_) => {
             log::warn!(
                 "personal_coach: turn {turn_id}: the practice session {id} for feedback is not stored \
@@ -1947,6 +1999,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
 /// turn.
 pub(crate) struct PracticeSessionTools {
     store: Option<Arc<PracticeSessionStore>>,
+    /// Holds the notes on the puzzles.
+    notebook: Arc<NotebookStore>,
     account: AccountTraining,
     turn_id: String,
     cancellation: CancellationToken,
@@ -1956,12 +2010,14 @@ pub(crate) struct PracticeSessionTools {
 impl PracticeSessionTools {
     pub(crate) fn new(
         store: Option<Arc<PracticeSessionStore>>,
+        notebook: Arc<NotebookStore>,
         account: Option<Arc<OnceLock<AccountOwner>>>,
         turn_id: String,
         cancellation: CancellationToken,
     ) -> Self {
         Self {
             store,
+            notebook,
             account: AccountTraining::new(account, turn_id.clone(), cancellation.clone()),
             turn_id,
             cancellation,
@@ -2003,13 +2059,23 @@ impl PracticeSessionTools {
         let Some(store) = self.store.as_ref() else {
             return Ok(unavailable());
         };
-        let records = match store
+        let mut records = match store
             .period(request.before_from, request.to, &self.cancellation)
             .await
         {
             Ok(records) => records,
             Err(error) => return self.failure(error, None),
         };
+        with_period_notes(
+            store,
+            &self.notebook,
+            &mut records,
+            (request.before_from, request.to),
+            &self.turn_id,
+            &self.cancellation,
+        )
+        .await
+        .map_err(|NotesCancelled| CoachError::Cancelled)?;
         let history = self
             .account
             .history(request.before_from, request.to)
@@ -2077,13 +2143,26 @@ impl PracticeSessionTools {
             Ok(Some((summary, _))) if offset > 0 && offset >= summary.attempts => {
                 Ok(past_the_end(summary.attempts, "this session"))
             }
-            Ok(Some((summary, attempts))) => Ok(session_result(
-                "practice_sessions_result",
-                &summary,
-                &attempts,
-                offset,
-                &time,
-            )),
+            Ok(Some((summary, mut attempts))) => {
+                let notes_read = with_session_notes(
+                    store,
+                    &self.notebook,
+                    &summary.id,
+                    &mut attempts,
+                    &self.turn_id,
+                    &self.cancellation,
+                )
+                .await
+                .map_err(|NotesCancelled| CoachError::Cancelled)?;
+                Ok(session_result(
+                    "practice_sessions_result",
+                    &summary,
+                    &attempts,
+                    notes_read,
+                    offset,
+                    &time,
+                ))
+            }
             Ok(None) => Ok(coded_error_result(
                 "notFound",
                 "No practice session has this id. List the sessions first.",

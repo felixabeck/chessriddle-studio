@@ -88,7 +88,8 @@ import {
   notebookKindDescription,
   notebookKindDescriptionId,
 } from "./NotebookKindDescription";
-import { formatNotebookErrorMessage, NotebookEntryDialog } from "./NotebookEntryDialog";
+import { NotebookEntryDialog } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage } from "./notebookErrorText";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
 import { playerNameWithinQueryBounds } from "./openReviewedGame";
 import { useOpenReviewedGame } from "./useOpenReviewedGame";

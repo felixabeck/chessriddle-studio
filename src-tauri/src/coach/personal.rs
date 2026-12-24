@@ -1497,7 +1497,7 @@ struct PersonalExecutor<'a, 'b> {
     /// `create_repertoire`, while the player lets the Coach write into games and repertoires
     /// (area 2, d-20261220-20); `read_repertoire` in every turn.
     game_comments: CommentWriteTools<'a>,
-    /// `write_plan`, `write_calendar`, `write_review`, `edit_material` and `sort_materials`, while the player lets
+    /// `write_plan`, `write_calendar`, `write_review`, `edit_material`, `sort_materials` and `write_puzzle_notes`, while the player lets
     /// the Coach write the training side (area 3).
     training: TrainingWriteTools,
     /// Counts the executed calls for the turn's log line (step 7, S5).
@@ -1869,6 +1869,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let practice_packet = match &request.practice_session {
         Some(id) => match practice_sessions::feedback_packet(
             context.practice_sessions.as_deref(),
+            notebook,
             id,
             turn_id,
             cancellation,
@@ -2081,6 +2082,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         },
         practice: PracticeSessionTools::new(
             context.practice_sessions.clone(),
+            Arc::clone(notebook),
             context.chessriddle.clone(),
             turn_id.to_owned(),
             cancellation.clone(),
@@ -2138,7 +2140,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             Some(request.question.clone()),
             cancellation.clone(),
         )
-        .with_copy_messages(copy_messages),
+        .with_copy_messages(copy_messages)
+        .with_practice(context.practice_sessions.clone()),
         board,
         usage: &context.usage,
         record: LookupRecord::default(),
@@ -2238,6 +2241,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let segments = match puzzle_records::link_puzzles(
         segments,
         context.practice_sessions.as_ref(),
+        notebook,
         turn_id,
         cancellation,
     )
@@ -8245,6 +8249,57 @@ pub(crate) mod tests {
             let result = format!("{:?}", messages[1].last().unwrap());
             assert!(result.contains(expected), "{result}");
         }
+    }
+
+    /// The turn hands its practice store to the note tool, which knows the puzzle from it.
+    #[tokio::test]
+    async fn a_turn_writes_a_note_on_a_puzzle() {
+        let (store, _dir) = test_notebook();
+        let (sessions, _sessions_dir) = practice_sessions::tests::store();
+        practice_sessions::append_session(
+            &sessions,
+            practice_sessions::tests::riddle("r1"),
+            vec![practice_sessions::tests::recorded(1_765_756_800_000.0, 7)],
+        )
+        .await
+        .unwrap();
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "call-1".into(),
+                    name: training_write_tools::WRITE_PUZZLE_NOTES.into(),
+                    arguments: json!({
+                        "notes": [{ "session": "r1", "attempt": 1, "text": "Not seen" }]
+                    })
+                    .to_string(),
+                    extra_content: None,
+                }],
+                ..Default::default()
+            }),
+            Ok(Round {
+                text: "Noted.".into(),
+                ..Default::default()
+            }),
+        ]);
+        let mut request = base_request("Note that I did not see it.");
+        request.writes_training = true;
+        let outcome = run_turn_with_board_tools(
+            "turn-note",
+            &backend,
+            &store,
+            &Arc::new(ReviewCache::new()),
+            &unavailable_material_files(),
+            &request,
+            None,
+            NaiveDate::from_ymd_opt(2025, 12, 21).unwrap(),
+            &TurnContext::new(None).with_practice_sessions(sessions),
+            &mut RecordedSink::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        let note = store.puzzle_note("r1".into(), 1, None).await.unwrap();
+        assert_eq!(note.unwrap().attempt.note.unwrap().text, "Not seen");
     }
 
     /// An ordinary turn offers `training_options` and answers the call from the turn's context.

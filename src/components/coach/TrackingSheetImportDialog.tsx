@@ -62,7 +62,7 @@ import {
   GameImportSourcesStatus,
   useGameImportSources,
 } from "./GameImportSources";
-import { formatNotebookFailureDetail } from "./NotebookEntryDialog";
+import { formatNotebookFailureDetail } from "./notebookErrorText";
 
 /** The run's model calls, one part after another. */
 const queueSheetCall = createCoachCallQueue();

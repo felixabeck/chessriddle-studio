@@ -1,5 +1,6 @@
 //! The Coach writes the player's training side directly (Coach write access, area 3): the plan,
-//! calendar tasks and dates, logged sessions, weekly and monthly reviews, and material details.
+//! calendar tasks and dates, logged sessions, weekly and monthly reviews, material details, and
+//! notes on puzzles.
 //!
 //! Every Coach write is one change in `CoachChanges`, undone like the other kinds:
 //! - an item the Coach adds is `written`, carries `Writer = 'coach'` and its change id as mark
@@ -33,21 +34,26 @@ use super::{
         update_event_tx, update_task_tx, validate_event, validate_task_fields, CalendarEvent,
         CalendarEventInput, NewTask, TrainingTask, MAX_TASK_COMMENT_BYTES,
     },
-    ensure_as_left, fetch_material_by_id, fetch_session_note_by_id, fetch_training_plan,
-    insert_session_note_tx, maybe_run_daily_backup, parse_calendar_date, record_coach_change,
-    update_material_tx, update_session_note_tx, validate_bounded_text, validate_id,
-    validate_material_fields, validate_optional_short, validate_review_answers,
-    validate_review_ratings, validate_session_note_fields, validate_training_plan_input,
-    write_training_plan_tx, CoachChangeAction, CoachChangeKind, MaterialFields, NewCoachChange,
-    NotebookEntryWriter, NotebookError, NotebookStore, SaveTrainingAreaInput,
-    SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow, TrainingMaterial,
-    TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer, TrainingReviewPeriodKind,
-    TrainingReviewRatingLine, TrainingSessionNote, UndoStop, MAX_MATERIAL_GROUP_CHARS,
-    MAX_MATERIAL_NOTE_BYTES,
+    ensure_as_left, fetch_all_mistake_categories, fetch_material_by_id, fetch_session_note_by_id,
+    fetch_training_plan, insert_session_note_tx, maybe_run_daily_backup, parse_calendar_date,
+    puzzle_notes, record_coach_change, update_material_tx, update_session_note_tx,
+    validate_bounded_text, validate_id, validate_material_fields, validate_optional_short,
+    validate_review_answers, validate_review_ratings, validate_session_note_fields,
+    validate_training_plan_input, write_training_plan_tx, CoachChangeAction, CoachChangeKind,
+    MaterialFields, NewCoachChange, NotebookEntryWriter, NotebookError, NotebookStore, PuzzleNote,
+    SaveTrainingAreaInput, SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow,
+    TrainingMaterial, TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer,
+    TrainingReviewPeriodKind, TrainingReviewRatingLine, TrainingSessionNote, UndoStop,
+    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES,
 };
-use crate::coach::practice_sessions::PracticeSurface;
+use crate::coach::{
+    practice_sessions::{
+        valid_note, AttemptRow, PracticeAttemptNote, PracticeAttemptResult, PracticeSurface,
+    },
+    puzzle_records::puzzle_label,
+};
 
-/// Most training changes (plan, tasks, dates, sessions, reviews, material edits) the Coach makes
+/// Most training changes (plan, tasks, dates, sessions, reviews, material edits, puzzle notes) the Coach makes
 /// in one turn: a week of tasks with comments, dates and a review fit.
 pub(crate) const MAX_COACH_TRAINING_CHANGES_PER_TURN: usize = 60;
 
@@ -61,7 +67,8 @@ const SORTED_KEY: &str = "_sorted";
 
 /// The `EntryKind`s of training changes, as an SQL list (material edits are counted beside them
 /// by their action).
-pub(super) const TRAINING_KINDS_SQL: &str = "('plan', 'task', 'event', 'sessionNote', 'review')";
+pub(super) const TRAINING_KINDS_SQL: &str =
+    "('plan', 'task', 'event', 'sessionNote', 'review', 'puzzleNote')";
 
 /// Most characters of a change record's title taken from an item's text.
 const MAX_CHANGE_TITLE_CHARS: usize = 80;
@@ -78,6 +85,7 @@ pub(crate) enum OwnedTable {
     SessionNotes,
     Reviews,
     Materials,
+    PuzzleNotes,
 }
 
 impl OwnedTable {
@@ -89,6 +97,7 @@ impl OwnedTable {
             Self::SessionNotes => "TrainingSessionNotes",
             Self::Reviews => "TrainingReviews",
             Self::Materials => "TrainingMaterials",
+            Self::PuzzleNotes => "PuzzleNotes",
         }
     }
 
@@ -100,6 +109,7 @@ impl OwnedTable {
             Self::SessionNotes => CoachChangeKind::SessionNote,
             Self::Reviews => CoachChangeKind::Review,
             Self::Materials => CoachChangeKind::Material,
+            Self::PuzzleNotes => CoachChangeKind::PuzzleNote,
         }
     }
 
@@ -112,6 +122,7 @@ impl OwnedTable {
             CoachChangeKind::SessionNote => Some(Self::SessionNotes),
             CoachChangeKind::Review => Some(Self::Reviews),
             CoachChangeKind::Material => Some(Self::Materials),
+            CoachChangeKind::PuzzleNote => Some(Self::PuzzleNotes),
             _ => None,
         }
     }
@@ -607,6 +618,17 @@ fn to_json(snapshot: &Map<String, Value>) -> String {
 /// A field the Coach sets or leaves: `None` keeps it, `Some(None)` clears it.
 pub(crate) type Patch<T> = Option<Option<T>>;
 
+/// What the Coach does with a note on a puzzle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CoachPuzzleNoteWrite {
+    /// `category` names one of the player's kinds of mistake; what is `None` stays.
+    Set {
+        category: Patch<String>,
+        text: Option<String>,
+    },
+    Remove,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CoachTaskPatch {
     pub(crate) date: Option<String>,
@@ -1094,6 +1116,105 @@ impl NotebookStore {
                 change_id,
             }))
         })
+        .await
+    }
+
+    // --- Notes on puzzles ----------------------------------------------------------------------
+
+    /// Writes, changes or removes the note that `session` and `number` name
+    /// ([`puzzle_notes::named_note`]). `attempt` is the judged attempt while it is stored; without
+    /// it only a note that exists can be changed. The note read back is `None` after a removal.
+    pub(crate) async fn coach_write_puzzle_note(
+        self: &Arc<Self>,
+        turn_id: String,
+        (session, number): (String, u32),
+        attempt: Option<AttemptRow>,
+        write: CoachPuzzleNoteWrite,
+        player_agreed: bool,
+    ) -> Result<CoachTrainingOutcome<Option<PuzzleNote>>, NotebookError> {
+        const TABLE: OwnedTable = OwnedTable::PuzzleNotes;
+        self.coach_training_write(
+            "coach_write_puzzle_note",
+            turn_id,
+            move |tx, log, cancel| {
+                let at = attempt.as_ref().map(|attempt| attempt.at);
+                let stored = puzzle_notes::named_note(tx, &session, number, at)?;
+                let snapshot = match &stored {
+                    Some(stored) => match check_change(tx, TABLE, &stored.id, true, player_agreed)?
+                    {
+                        Ok(snapshot) => Some(snapshot),
+                        Err(refusal) => return Ok(Err(refusal)),
+                    },
+                    None => None,
+                };
+                let judged = match (&stored, &attempt) {
+                    (Some(stored), _) => &stored.attempt,
+                    (None, Some(attempt)) => attempt,
+                    (None, None) => return Ok(Err(CoachTrainingRefusal::NotFound)),
+                };
+                let title = puzzle_label(&judged.exercise);
+                let (id, action) = match (write, &stored) {
+                    (CoachPuzzleNoteWrite::Remove, None) => {
+                        return Ok(Err(CoachTrainingRefusal::NotFound))
+                    }
+                    (CoachPuzzleNoteWrite::Remove, Some(stored)) => {
+                        puzzle_notes::delete_note(tx, &stored.id)?;
+                        (stored.id.clone(), CoachChangeAction::Deleted)
+                    }
+                    (CoachPuzzleNoteWrite::Set { category, text }, stored) => {
+                        let before = stored.as_ref().and_then(|note| note.attempt.note.as_ref());
+                        let category = match category {
+                            Some(Some(named)) => {
+                                let kinds = fetch_all_mistake_categories(tx, cancel)?;
+                                let lower = named.trim().to_lowercase();
+                                let kind =
+                                    kinds.into_iter().find(|k| k.name.to_lowercase() == lower);
+                                // Only a puzzle that was not solved names a kind of mistake.
+                                match kind {
+                                    Some(kind) if judged.result == PracticeAttemptResult::Wrong => {
+                                        Some(kind.name)
+                                    }
+                                    _ => return Ok(Err(CoachTrainingRefusal::Invalid)),
+                                }
+                            }
+                            Some(None) => None,
+                            None => before.and_then(|note| note.category.clone()),
+                        };
+                        let note = PracticeAttemptNote {
+                            category,
+                            text: match text {
+                                Some(text) => text.trim().to_owned(),
+                                None => before.map(|note| note.text.clone()).unwrap_or_default(),
+                            },
+                        };
+                        if !valid_note(&note) {
+                            return Ok(Err(CoachTrainingRefusal::Invalid));
+                        }
+                        match stored {
+                            Some(stored) => {
+                                puzzle_notes::update_note(tx, &stored.id, &note, log.now)?;
+                                (stored.id.clone(), CoachChangeAction::Changed)
+                            }
+                            None => {
+                                let added =
+                                    puzzle_notes::add_note(tx, &session, judged, &note, log.now);
+                                match refusal_of(added)? {
+                                    Ok(id) => (id, CoachChangeAction::Written),
+                                    Err(refusal) => return Ok(Err(refusal)),
+                                }
+                            }
+                        }
+                    }
+                };
+                let previous = snapshot.as_ref().map(to_json);
+                let change_id = log.record(tx, action, TABLE, &id, &title, previous.as_deref())?;
+                let added = action == CoachChangeAction::Written;
+                // Nothing is left to mark after a removal.
+                set_coach_mark(tx, TABLE, &id, &change_id, added)?;
+                let item = puzzle_notes::note_by_id(tx, &id)?;
+                Ok(Ok(CoachTrainingDone { item, change_id }))
+            },
+        )
         .await
     }
 
@@ -2043,7 +2164,7 @@ fn relink_task_notes(
 /// SQL: whether a training change can still be undone (beside "no later live change"), and the
 /// day it falls on. `c` is the `CoachChanges` row.
 pub(super) const TRAINING_CAN_UNDO_SQL: &str = "\
-    (c.EntryKind IN ('plan', 'task', 'event', 'sessionNote', 'review') \
+    (c.EntryKind IN ('plan', 'task', 'event', 'sessionNote', 'review', 'puzzleNote') \
      OR (c.EntryKind = 'material' AND c.Action IN ('changed', 'deleted'))) \
     AND CASE c.Action \
         WHEN 'deleted' THEN NOT EXISTS ( \
@@ -2052,7 +2173,9 @@ pub(super) const TRAINING_CAN_UNDO_SQL: &str = "\
             UNION ALL SELECT 1 FROM TrainingSessionNotes \
                 WHERE c.EntryKind = 'sessionNote' AND Id = c.EntryId \
             UNION ALL SELECT 1 FROM TrainingMaterials \
-                WHERE c.EntryKind = 'material' AND Id = c.EntryId) \
+                WHERE c.EntryKind = 'material' AND Id = c.EntryId \
+            UNION ALL SELECT 1 FROM PuzzleNotes \
+                WHERE c.EntryKind = 'puzzleNote' AND Id = c.EntryId) \
         ELSE COALESCE(( \
             SELECT CoachChangeId FROM TrainingTasks WHERE c.EntryKind = 'task' AND Id = c.EntryId \
             UNION ALL SELECT CoachChangeId FROM CalendarEvents \
@@ -2063,6 +2186,8 @@ pub(super) const TRAINING_CAN_UNDO_SQL: &str = "\
                 WHERE c.EntryKind = 'review' AND Id = c.EntryId \
             UNION ALL SELECT CoachChangeId FROM TrainingMaterials \
                 WHERE c.EntryKind = 'material' AND Id = c.EntryId \
+            UNION ALL SELECT CoachChangeId FROM PuzzleNotes \
+                WHERE c.EntryKind = 'puzzleNote' AND Id = c.EntryId \
             UNION ALL SELECT CoachChangeId FROM TrainingPlan \
                 WHERE c.EntryKind = 'plan' AND Id = 1), '') = c.Id \
     END";

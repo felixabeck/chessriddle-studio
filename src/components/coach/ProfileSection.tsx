@@ -33,7 +33,7 @@ import {
   type NotebookStoreFatalState,
 } from "./coachPageState";
 import { editBaseOf, isEditConflict } from "./editBase";
-import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage } from "./notebookErrorText";
 import { NotebookSection } from "./NotebookSection";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
 import { PROFILE_FIELDS, useProfileFieldLabel } from "./profileFields";

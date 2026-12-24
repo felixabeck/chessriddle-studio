@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use chrono::{offset::LocalResult, FixedOffset, NaiveDateTime, Offset, Utc};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -7,14 +9,19 @@ use crate::chessriddle_training::history::{AccountPeriod, ArenaPeriod};
 use crate::coach::{
     account_training::tests::attempt,
     backend::ToolCall,
+    notebook::NotebookStore,
     practice_sessions::{
-        append_session, note_attempt,
+        append_session,
         tests::{
             changed, coordinates, estimate, finished_round, practice, puzzle, recorded, riddle,
             right, solved, store, too_short, tools,
         },
-        PracticeAttemptInput, PracticeAttemptNote, PracticeSessionStart, PracticeSessionStore,
-        PracticeSessionTools, PracticeSurface, MAX_ATTEMPTS_PER_SESSION,
+        PracticeAttemptInput, PracticeSessionStart, PracticeSessionStore, PracticeSessionTools,
+        PracticeSurface, MAX_ATTEMPTS_PER_SESSION, MAX_SESSIONS,
+    },
+    puzzle_notes::{
+        tests::{note, notebook},
+        with_period_notes,
     },
 };
 
@@ -61,14 +68,21 @@ async fn append(store: &PracticeSessionStore, id: &str, attempts: Vec<PracticeAt
     }
 }
 
-async fn note(store: &PracticeSessionStore, id: &str, number: u32, kind: Option<&str>, text: &str) {
-    let note = PracticeAttemptNote {
-        category: kind.map(Into::into),
-        text: text.into(),
-    };
-    note_attempt(store, id.into(), number, Some(note))
+/// A page of the overview with the notes of `notebook`.
+async fn noted_page(
+    store: &PracticeSessionStore,
+    notebook: &Arc<NotebookStore>,
+    history: &AccountHistory,
+    offset: u32,
+) -> (String, Option<String>) {
+    let request = week(offset);
+    let cancel = CancellationToken::new();
+    let period = (request.before_from, request.to);
+    let mut records = store.period(period.0, period.1, &cancel).await.unwrap();
+    with_period_notes(store, notebook, &mut records, period, "turn-1", &cancel)
         .await
         .unwrap();
+    overview(&request, &records, history, &stamp).unwrap()
 }
 
 #[tokio::test]
@@ -159,7 +173,8 @@ async fn a_period_is_added_up_over_its_sessions_beside_the_one_before() {
 
 #[tokio::test]
 async fn notes_come_first_also_on_a_solved_puzzle_and_their_kinds_are_counted() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
+    let notebook = notebook(&dir);
     append(
         &store,
         "r1",
@@ -171,16 +186,24 @@ async fn notes_come_first_also_on_a_solved_puzzle_and_their_kinds_are_counted() 
         ],
     )
     .await;
-    note(&store, "r1", 2, Some("Missed reply"), "Did not see\n3.Bc4").await;
-    note(&store, "r1", 3, None, "Only a guess").await;
-    note(&store, "r1", 4, Some("Missed reply"), "").await;
-    let (text, _) = page(&store, 0).await;
+    note(
+        &store,
+        &notebook,
+        "r1",
+        2,
+        Some("Missed reply"),
+        "Did not see\n3.Bc4",
+    )
+    .await;
+    note(&store, &notebook, "r1", 3, None, "Only a guess").await;
+    note(&store, &notebook, "r1", 4, Some("Missed reply"), "").await;
+    let (text, _) = noted_page(&store, &notebook, &AccountHistory::NotConnected, 0).await;
     assert!(
         text.contains("named in the notes\n- This period: Missed reply (2).\n- Before: none."),
         "{text}"
     );
     let places: Vec<usize> = [
-        "with a note of the player",
+        "with a note",
         "[[puzzle:r1:2]]",
         "; the player's own note: [Missed reply] Did not see 3.Bc4\n",
         "[[puzzle:r1:3]], d0, tactical, rating 2010, solved; the player's own note: Only a guess",
@@ -215,17 +238,19 @@ async fn enough_puzzles_in_both_periods_can_be_compared() {
 
 #[tokio::test]
 async fn every_listed_puzzle_is_on_exactly_one_page() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
+    let notebook = notebook(&dir);
     let attempts = (0..200).map(|n| recorded(MONDAY + f64::from(n), n + 1));
     append(&store, "r1", attempts.collect()).await;
     for number in [5, 190] {
-        note(&store, "r1", number, None, &"ä".repeat(500)).await;
+        note(&store, &notebook, "r1", number, None, &"ä".repeat(500)).await;
     }
     let mut offset = 0;
     let mut pages = 0;
     let mut seen = Vec::new();
     loop {
-        let (text, tail) = page(&store, offset).await;
+        let (text, tail) =
+            noted_page(&store, &notebook, &AccountHistory::NotConnected, offset).await;
         assert!(text.len() <= MAX_TOOL_RESULT_BYTES - PAGE_RESERVE_BYTES);
         assert_eq!(text.contains("Puzzle type tactical"), offset == 0);
         for mark in text.split("[[puzzle:r1:").skip(1) {
@@ -266,7 +291,8 @@ async fn an_unfinished_rating_is_left_out_of_the_change() {
 
 #[tokio::test]
 async fn what_is_no_plain_answer_is_named_for_what_it_is() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
+    let notebook = notebook(&dir);
     let hinted = changed(MONDAY + 1.0, 2, |attempt, puzzle| {
         attempt.result = PracticeAttemptResult::Right;
         attempt.hint = true;
@@ -279,11 +305,11 @@ async fn what_is_no_plain_answer_is_named_for_what_it_is() {
     // The first one is a record of an older Studio, without what was submitted.
     let attempts = vec![puzzle(MONDAY), hinted, estimate(MONDAY + 2.0, 3)];
     append(&store, "r1", attempts).await;
-    note(&store, "r1", 2, None, "Needed help").await;
+    note(&store, &notebook, "r1", 2, None, "Needed help").await;
     append_session(&store, practice("cards"), vec![introduced])
         .await
         .unwrap();
-    let (text, _) = page(&store, 0).await;
+    let (text, _) = noted_page(&store, &notebook, &AccountHistory::NotConnected, 0).await;
     for expected in [
         "3 answered, 1 right, 2 wrong; 1 of them stored without details",
         "0 answered, 0 right, 0 wrong, 1 new cards shown first.",
@@ -315,7 +341,7 @@ async fn a_session_that_outgrew_the_store_is_named() {
 
 #[tokio::test]
 async fn the_tool_answers_and_refuses_what_is_no_period() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     let run = async |arguments: serde_json::Value| {
         let call = ToolCall {
             id: "c1".into(),
@@ -323,7 +349,7 @@ async fn the_tool_answers_and_refuses_what_is_no_period() {
             arguments: arguments.to_string(),
             extra_content: None,
         };
-        tools(&store)
+        tools(&store, &dir)
             .execute(&call, &mut |_| {})
             .await
             .expect("training_overview is this executor's tool")
@@ -388,7 +414,7 @@ async fn the_tool_asks_for_both_periods_and_counts_its_own_puzzles_once() {
         chessriddle_training::history::tests::{changed, PERIOD},
         coach::account_training::tests::{connected, Server},
     };
-    let (store, _dir) = store();
+    let (store, dir) = store();
     let sent = changed(PERIOD, |period| {
         for attempt in period["attempts"].as_array_mut().unwrap() {
             attempt["client_surface"] = "desktop".into();
@@ -415,6 +441,7 @@ async fn the_tool_asks_for_both_periods_and_counts_its_own_puzzles_once() {
     };
     let text = PracticeSessionTools::new(
         Some(store),
+        notebook(&dir),
         Some(account),
         "turn-1".into(),
         CancellationToken::new(),
@@ -532,6 +559,64 @@ async fn puzzles_solved_elsewhere_stand_beside_this_studios() {
         text.find("[[puzzle:r1:2]]") < text.find("(attempt 94)"),
         "{text}"
     );
+}
+
+/// The note outlives its session (f-20261224-44): the puzzle is listed once with its link, its kind
+/// of mistake counts, and the account goes on counting the puzzle.
+#[tokio::test]
+async fn a_noted_puzzle_whose_session_is_gone_is_listed_and_in_no_total_of_this_studio() {
+    let (store, dir) = store();
+    let notebook = notebook(&dir);
+    append(
+        &store,
+        "old",
+        vec![recorded(MONDAY, 1), recorded(MONDAY + 1.0, 2)],
+    )
+    .await;
+    note(
+        &store,
+        &notebook,
+        "old",
+        1,
+        Some("Missed reply"),
+        "Not seen",
+    )
+    .await;
+    for index in 0..MAX_SESSIONS {
+        append(
+            &store,
+            &format!("s{index}"),
+            vec![solved(MONDAY + 1.5 * DAY + index as f64, 3)],
+        )
+        .await;
+    }
+    let now = MONDAY as i64;
+    let history = account(vec![
+        attempt(91, 1, now + 400, AttemptPlace::Studio),
+        attempt(92, 2, now + 500, AttemptPlace::Studio),
+    ]);
+    let (text, _) = noted_page(&store, &notebook, &history, 0).await;
+    for expected in [
+        "\nThis Studio's records begin at d1.",
+        "\n1 of the puzzles with a note are from sessions this Studio no longer keeps.",
+        "named in the notes\n- This period: Missed reply (1).",
+        "\n\nPuzzle type tactical\n- This period: 200 judged, 200 solved",
+        "solved elsewhere with the account\n- This period: 2 judged",
+        "\n\nPuzzles with a note, oldest first:\n- puzzle #1 [[puzzle:old:1]], d0, tactical, ",
+        "; the player's own note: [Missed reply] Not seen",
+        "\n- puzzle #2 (attempt 92)",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n\n{text}");
+    }
+    assert!(!text.contains("(attempt 91)"), "{text}");
+    let unusable = Arc::new(NotebookStore::new());
+    for offset in [0, 1] {
+        let (text, _) = noted_page(&store, &unusable, &history, offset).await;
+        assert!(
+            text.contains("The notes on the puzzles could not be read"),
+            "{text}"
+        );
+    }
 }
 
 #[tokio::test]

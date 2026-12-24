@@ -15,7 +15,7 @@ import {
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
-import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage } from "./notebookErrorText";
 
 type ChangeDay = { day: CalendarDate; changes: CoachChangeRecord[] };
 

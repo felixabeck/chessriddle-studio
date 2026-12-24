@@ -1105,7 +1105,11 @@ export function createChessRiddleTrainingSessions(
             };
         },
         /** Shows the note stored about `attempt`, unless the tab has moved on to another one. */
-        noted(tabId: string, attempt: CoachAttempt, note: PracticeAttemptNote | null) {
+        noted(
+            tabId: string,
+            attempt: Pick<CoachAttempt, "session" | "number">,
+            note: PracticeAttemptNote | null,
+        ) {
             const entry = entries.get(tabId);
             const shown = entry?.state.coachAttempt;
             if (entry && shown?.session === attempt.session && shown.number === attempt.number)

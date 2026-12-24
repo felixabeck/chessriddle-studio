@@ -177,7 +177,7 @@ fn undo_spec() -> ToolSpec {
     ToolSpec {
         name: UNDO_CHANGES,
         description: "Undo your changes of any kind: notebook entries, focus, kinds of mistake, game \
-                      notes, profile, materials, training plan, calendar, training log and reviews, \
+                      notes, profile, materials, training plan, calendar, training log and reviews, notes on puzzles, \
                       game comments and details, games you created, repertoire lines and chapters. \
                       last_answer takes your most recent earlier answer with a change that is not \
                       undone yet, and only that one; change_ids takes the changes you name (ids from \

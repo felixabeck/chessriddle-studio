@@ -210,11 +210,12 @@ impl AccountTraining {
 /// Studio's attempts reach the server from every computer alike, so one made here is recognised by
 /// its record: the same puzzle, judged at nearly the same time. The closest pairs go first, so a
 /// puzzle solved here in one week and on another computer in the next keeps both attempts.
-pub(crate) fn solved_elsewhere<'a>(
+pub(crate) fn solved_elsewhere<'a, 'b>(
     account: &'a [AccountAttempt],
-    records: &[PeriodAttempt],
+    records: impl IntoIterator<Item = &'b PeriodAttempt>,
 ) -> Vec<&'a AccountAttempt> {
     let mut here: HashMap<i32, Vec<(usize, i64)>> = HashMap::new();
+    let records: Vec<_> = records.into_iter().collect();
     for (index, record) in records.iter().enumerate() {
         let judged = matches!(
             record.row.result,

@@ -17,7 +17,7 @@ import {
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
-import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage } from "./notebookErrorText";
 import { PROFILE_FIELDS, useProfileFieldLabel } from "./profileFields";
 
 type UndoState =
@@ -81,6 +81,8 @@ function formatChangeKind(
       return t("Coach.Notebook.Changes.Kind.Game");
     case "repertoire":
       return t("Coach.Notebook.Changes.Kind.Repertoire");
+    case "puzzleNote":
+      return t("Coach.Notebook.Changes.Kind.PuzzleNote");
     case "principle":
     case "note":
     case "coachNote":
@@ -89,10 +91,10 @@ function formatChangeKind(
   }
 }
 
-/** Whether "Open" has something to show: no game (the answer links it), and of a deleted item only
- * its day or list. */
+/** Whether "Open" has something to show: no game and no puzzle (the answer links them), and of a
+ * deleted item only its day or list. */
 function canOpenChange(change: CoachChangeRecord): boolean {
-  if (isInGameStore(change.entryKind)) return false;
+  if (isInGameStore(change.entryKind) || change.entryKind === "puzzleNote") return false;
   if (change.action !== "deleted" || change.undone) return true;
   // The day of a deleted task, date or session and the list of kinds are still there.
   return (

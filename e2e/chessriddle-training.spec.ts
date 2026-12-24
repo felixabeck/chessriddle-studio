@@ -2782,6 +2782,7 @@ for (const layout of ["desktop", "window"] as const) {
                     result: { stored: 1, cut: false, lastNumber: 1 },
                 },
                 coach_practice_attempt_note: { result: null },
+                coach_practice_attempt_note_read: { result: null },
                 notebook_list_mistake_categories: {
                     result: [
                         { id: "c1", name: "Calculation error", sortOrder: 0 },
@@ -2845,17 +2846,19 @@ for (const layout of ["desktop", "window"] as const) {
         await expect(
             panel.getByRole("button", { name: "Edit your note", exact: true }),
         ).toBeVisible();
-        const [append, note] = await page.evaluate(() =>
+        const [append, read, note] = await page.evaluate(() =>
             window.__E2E_TAURI__
                 .invocations()
                 .filter((call) => call.command.startsWith("coach_practice"))
                 .map((call) => call.args),
         );
         const { session } = append as { session: { id: string } };
+        expect(read).toEqual({ session: session.id, attempt: 1 });
         expect(note).toEqual({
             session: session.id,
             attempt: 1,
             note: { category: "Opponent's candidate move missed", text: "I only saw Nf3." },
+            base: { kind: "nothing" },
         });
     });
 }
@@ -2873,6 +2876,7 @@ test("a solved puzzle takes a note with the keyboard alone, then Enter goes on",
             coach_connection_handles: { result: ["conn-1"] },
             coach_practice_session_append: { result: { stored: 1, cut: false, lastNumber: 1 } },
             coach_practice_attempt_note: { result: null },
+            coach_practice_attempt_note_read: { result: null },
             chessriddle_training_submit: { result: verdict },
         },
     });

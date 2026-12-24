@@ -1,6 +1,6 @@
 //! The Coach writes the player's training side directly (Coach write access, area 3):
 //! `write_plan`, `write_calendar` (tasks, dates, logged sessions), `write_review`,
-//! `edit_material` and `sort_materials`. Offered only while the player lets the Coach write training; the store
+//! `edit_material`, `sort_materials` and `write_puzzle_notes`. Offered only while the player lets the Coach write training; the store
 //! (`notebook::coach_training`) applies the ownership rules and records every change for undo.
 
 use std::{collections::HashSet, sync::Arc};
@@ -22,8 +22,9 @@ use super::{
         },
         coach_training::{
             CoachAreaChange, CoachMaterialPatch, CoachMaterialSort, CoachPlanPatch, CoachPlanWrite,
-            CoachReviewAnswer, CoachReviewWrite, CoachSessionPatch, CoachTaskPatch, CoachTextMode,
-            CoachTrainingOutcome, CoachTrainingRefusal, MAX_COACH_SORTED_MATERIALS_PER_TURN,
+            CoachPuzzleNoteWrite, CoachReviewAnswer, CoachReviewWrite, CoachSessionPatch,
+            CoachTaskPatch, CoachTextMode, CoachTrainingOutcome, CoachTrainingRefusal,
+            MAX_COACH_SORTED_MATERIALS_PER_TURN,
         },
         truncate_chars, CoachChangeKind, NotebookEntryWriter, NotebookError, NotebookStore,
         SaveTrainingAreaInput, SaveTrainingPlanInput, TrainingMaterial, TrainingMaterialStatus,
@@ -36,7 +37,11 @@ use super::{
         bound_tool_result, error_result, material_text, parse_status, resolve_area, CopySpeaker,
         CopyableMessage, TextSource,
     },
-    practice_sessions::PracticeSurface,
+    practice_sessions::{
+        is_valid_session_id, PracticeSessionStore, PracticeStoreError, PracticeSurface,
+        MAX_NOTE_CHARS,
+    },
+    puzzle_notes::{copy_old_notes, judged_attempt},
 };
 
 pub(crate) const WRITE_PLAN: &str = "write_plan";
@@ -44,8 +49,11 @@ pub(crate) const WRITE_CALENDAR: &str = "write_calendar";
 pub(crate) const WRITE_REVIEW: &str = "write_review";
 pub(crate) const EDIT_MATERIAL: &str = "edit_material";
 pub(crate) const SORT_MATERIALS: &str = "sort_materials";
+pub(crate) const WRITE_PUZZLE_NOTES: &str = "write_puzzle_notes";
 /// Most ids without a material that a `sort_materials` result names.
 const MAX_UNKNOWN_IDS_NAMED: usize = 20;
+/// Most notes on puzzles one call writes.
+const MAX_PUZZLE_NOTES_PER_CALL: usize = 20;
 /// The operations one `write_calendar` call makes at most: six weeks of one task a day.
 pub(crate) const MAX_CALENDAR_OPS: usize = 42;
 
@@ -71,6 +79,7 @@ pub(crate) fn tool_specs(writes_training: bool) -> Vec<ToolSpec> {
         review_spec(),
         material_spec(),
         sort_spec(),
+        puzzle_notes_spec(),
     ]
 }
 
@@ -302,6 +311,43 @@ fn material_spec() -> ToolSpec {
                 "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
             },
             "required": ["id"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+fn puzzle_notes_spec() -> ToolSpec {
+    ToolSpec {
+        name: WRITE_PUZZLE_NOTES,
+        description: "Write, change or remove the notes on the player's judged ChessRiddle \
+                      puzzles, the ones the player writes with \"What happened?\" in the trainer, \
+                      1 to 20 per call. training_overview and practice_sessions show the notes \
+                      and name each puzzle by session and attempt. Fields left out stay as they \
+                      are, '' clears one. The result says per note what was done or refused, with \
+                      the change id. undo_changes takes it back.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "notes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_PUZZLE_NOTES_PER_CALL,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "session": { "type": "string", "description": "The session's id, the first part of [[puzzle:<session>:<attempt>]]." },
+                            "attempt": { "type": "integer", "minimum": 1, "description": "The attempt's number in the session, the last part of that mark." },
+                            "text": { "type": "string", "description": "The whole note, at most 500 characters." },
+                            "kind": { "type": "string", "description": "One of the player's kinds of mistake by its name; only on a puzzle that was not solved." },
+                            "remove": { "type": "boolean", "description": "true removes the note; then without text and kind." }
+                        },
+                        "required": ["session", "attempt"],
+                        "additionalProperties": false
+                    }
+                },
+                "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
+            },
+            "required": ["notes"],
             "additionalProperties": false
         }),
     }
@@ -550,6 +596,27 @@ struct SortArgs {
     player_agreed: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PuzzleNoteArg {
+    session: String,
+    attempt: u32,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    remove: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PuzzleNotesArgs {
+    notes: Vec<PuzzleNoteArg>,
+    #[serde(default)]
+    player_agreed: bool,
+}
+
 /// The groups to sort as the store takes them, or the refusal the model reads: every group sets
 /// something, every status is known and no id is named twice.
 fn sort_groups(args: Vec<SortGroupArg>) -> Result<Vec<CoachMaterialSort>, String> {
@@ -720,6 +787,23 @@ fn refused(reason: &str) -> Written {
     Written::Value(json!({ "outcome": "refused", "reason": reason }))
 }
 
+/// What was asked of a puzzle's note cannot be done, in words for the model.
+fn puzzle_note_refusal(refusal: CoachTrainingRefusal) -> String {
+    match refusal {
+        CoachTrainingRefusal::NotFound => "No judged ChessRiddle puzzle, or no note to remove, is \
+             stored under this session and attempt. training_overview and practice_sessions name \
+             them."
+            .to_owned(),
+        CoachTrainingRefusal::Full => "The notebook holds the most notes it can.".to_owned(),
+        CoachTrainingRefusal::Invalid => format!(
+            "A note has a text of up to {MAX_NOTE_CHARS} characters, or one of the player's kinds \
+             of mistake by its name, or both. A solved puzzle takes a text alone. Use remove to \
+             take a note away."
+        ),
+        other => refusal_text(other).to_owned(),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The tools
 // ---------------------------------------------------------------------------
@@ -727,6 +811,8 @@ fn refused(reason: &str) -> Written {
 pub(crate) struct TrainingWriteTools {
     notebook: Arc<NotebookStore>,
     files: Arc<MaterialFileStore>,
+    /// Holds the puzzles a note is about.
+    practice: Option<Arc<PracticeSessionStore>>,
     turn_id: String,
     writes_training: bool,
     /// Newest-first copyable messages of the running conversation.
@@ -746,6 +832,7 @@ impl TrainingWriteTools {
         Self {
             notebook,
             files,
+            practice: None,
             turn_id,
             writes_training,
             copy_messages: question
@@ -766,6 +853,11 @@ impl TrainingWriteTools {
         self
     }
 
+    pub(crate) fn with_practice(mut self, practice: Option<Arc<PracticeSessionStore>>) -> Self {
+        self.practice = practice;
+        self
+    }
+
     /// Runs `call` when it is one of these tools; `None` otherwise. A call while the player does
     /// not let the Coach write training is refused.
     pub(crate) async fn execute(
@@ -780,6 +872,7 @@ impl TrainingWriteTools {
             WRITE_REVIEW,
             EDIT_MATERIAL,
             SORT_MATERIALS,
+            WRITE_PUZZLE_NOTES,
         ]
         .contains(&name)
         {
@@ -796,6 +889,7 @@ impl TrainingWriteTools {
             WRITE_CALENDAR => self.write_calendar(&call.arguments).await,
             WRITE_REVIEW => self.write_review(&call.arguments).await,
             SORT_MATERIALS => self.sort_materials(&call.arguments).await,
+            WRITE_PUZZLE_NOTES => self.write_puzzle_notes(&call.arguments).await,
             _ => self.edit_material(&call.arguments).await,
         })
     }
@@ -1304,6 +1398,106 @@ impl TrainingWriteTools {
         Ok(self.finish(TAG, written))
     }
 
+    async fn write_puzzle_notes(&self, arguments: &str) -> Result<String, CoachError> {
+        const TAG: &str = "write_puzzle_notes_result";
+        let args = match serde_json::from_str::<PuzzleNotesArgs>(arguments) {
+            Ok(args) if (1..=MAX_PUZZLE_NOTES_PER_CALL).contains(&args.notes.len()) => args,
+            _ => {
+                return Ok(error_result(&format!(
+                    "Invalid arguments: expected {{ notes: [1 to {MAX_PUZZLE_NOTES_PER_CALL} of \
+                     {{ session, attempt, text?, kind?, remove? }}], player_agreed? }}."
+                )))
+            }
+        };
+        let Some(practice) = self.practice.as_deref() else {
+            return Ok(self.finish(TAG, Written::StoreFailed(NotebookError::Unavailable)));
+        };
+        // Without the old notes a puzzle would seem to have none, and one could be written over.
+        match copy_old_notes(practice, &self.notebook).await {
+            Ok(()) => {}
+            Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+            Err(error) => return Ok(self.finish(TAG, Written::StoreFailed(error))),
+        }
+        let mut items = Vec::with_capacity(args.notes.len());
+        let mut failed = false;
+        for note in args.notes {
+            let (session, attempt) = (note.session.clone(), note.attempt);
+            let mut value = if failed {
+                json!({ "outcome": "notAttempted" })
+            } else {
+                // A stopped turn writes nothing more, also between the notes of one call.
+                self.check_cancelled()?;
+                match self.puzzle_note(practice, note, args.player_agreed).await {
+                    Ok(value) => value,
+                    Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+                    Err(error) => {
+                        log::warn!(
+                            "personal_coach: write_puzzle_notes stopped (turn_id={}): a store \
+                             failed: {error}",
+                            self.turn_id
+                        );
+                        failed = true;
+                        json!({ "outcome": "failed", "reason": "Studio could not read or write \
+                            its notes; this note and the ones after it were not changed." })
+                    }
+                }
+            };
+            value["session"] = json!(session);
+            value["attempt"] = json!(attempt);
+            items.push(value);
+        }
+        Ok(bound_tool_result(
+            TAG,
+            &serde_json::to_string_pretty(&json!({ "notes": items })).unwrap_or_default(),
+        ))
+    }
+
+    async fn puzzle_note(
+        &self,
+        practice: &PracticeSessionStore,
+        note: PuzzleNoteArg,
+        player_agreed: bool,
+    ) -> Result<Value, NotebookError> {
+        let refused =
+            |refusal| Ok(json!({ "outcome": "refused", "reason": puzzle_note_refusal(refusal) }));
+        if !is_valid_session_id(&note.session) {
+            return refused(CoachTrainingRefusal::NotFound);
+        }
+        let write = match (note.remove, note.text, note.kind) {
+            (true, None, None) => CoachPuzzleNoteWrite::Remove,
+            (false, text, kind) if text.is_some() || kind.is_some() => CoachPuzzleNoteWrite::Set {
+                category: clearable(kind),
+                text,
+            },
+            _ => return refused(CoachTrainingRefusal::Invalid),
+        };
+        let attempt = match judged_attempt(practice, &note.session, note.attempt).await {
+            Ok(attempt) => attempt,
+            Err(PracticeStoreError::NotFound) => return refused(CoachTrainingRefusal::NotFound),
+            Err(error) => return Err(error.into()),
+        };
+        let done = match self
+            .notebook
+            .coach_write_puzzle_note(
+                self.turn_id.clone(),
+                (note.session, note.attempt),
+                attempt,
+                write,
+                player_agreed,
+            )
+            .await?
+        {
+            Ok(done) => done,
+            Err(refusal) => return refused(refusal),
+        };
+        let stored = done.item.and_then(|item| item.attempt.note);
+        Ok(json!({
+            "outcome": "done",
+            "change_id": done.change_id,
+            "note": stored.map(|note| json!({ "kind": note.category, "text": note.text })),
+        }))
+    }
+
     async fn edit_material(&self, arguments: &str) -> Result<String, CoachError> {
         let Ok(args) = serde_json::from_str::<MaterialArgs>(arguments) else {
             return Ok(error_result(
@@ -1508,7 +1702,7 @@ mod tests {
         },
     };
     use super::*;
-    use crate::infra::path_authority::AppDataDir;
+    use crate::{coach::notebook::EditBase, infra::path_authority::AppDataDir};
 
     const TURN: &str = "turn-tools";
 
@@ -1577,6 +1771,7 @@ mod tests {
                 WRITE_REVIEW,
                 EDIT_MATERIAL,
                 SORT_MATERIALS,
+                WRITE_PUZZLE_NOTES,
             ]
         );
     }
@@ -2083,6 +2278,255 @@ mod tests {
         let outcome = undo_turn(&fx).await;
         assert_eq!(outcome.undone(), 2, "{outcome:?}");
         assert_eq!(file_text(&fx, &id).await.as_deref(), Some("Old text."));
+    }
+
+    /// The Coach sets, changes and removes a note on a judged puzzle; each write is undone.
+    #[tokio::test]
+    async fn a_puzzles_note_is_written_changed_removed_and_undone() {
+        use crate::coach::{
+            practice_sessions::{
+                append_session,
+                tests::{recorded, riddle, solved, too_short},
+            },
+            puzzle_notes::{tests::note, write_note},
+        };
+        let fx = fixture();
+        let practice = PracticeSessionStore::for_test(AppDataDir::for_test(fx._dir.path()));
+        let at = 1_765_756_800_000.0;
+        let attempts = vec![recorded(at, 7), solved(at + 1.0, 8), too_short(at + 2.0, 9)];
+        append_session(&practice, riddle("r1"), attempts)
+            .await
+            .unwrap();
+        fx.notebook
+            .list_mistake_categories(vec!["Missed reply".into()])
+            .await
+            .unwrap();
+        let tools = tools(&fx, true, "", CancellationToken::new())
+            .with_practice(Some(Arc::clone(&practice)));
+        let write = |notes: Value, agreed: bool| {
+            let arguments = json!({ "notes": notes, "player_agreed": agreed });
+            let tools = &tools;
+            async move { call(tools, WRITE_PUZZLE_NOTES, arguments).await["notes"].clone() }
+        };
+        let stored = || async {
+            let note = fx.notebook.puzzle_note("r1".into(), 1, None).await.unwrap();
+            note.map(|note| {
+                let note = note.attempt.note.unwrap();
+                (note.category, note.text, note.writer)
+            })
+        };
+        let undo = |change: &Value| {
+            let id = change["change_id"].as_str().unwrap().to_owned();
+            fx.notebook.undo_coach_change(id)
+        };
+        let missed = || Some("Missed reply".to_owned());
+        let (coach, player) = (NotebookEntryWriter::Coach, NotebookEntryWriter::User);
+
+        let done = write(
+            json!([
+                { "session": "r1", "attempt": 1, "text": " Saw it late ", "kind": "missed REPLY" },
+                { "session": "r1", "attempt": 2, "text": "A guess", "kind": "Missed reply" },
+                { "session": "r1", "attempt": 3, "text": "Short" },
+                { "session": "gone", "attempt": 1, "text": "Unknown" },
+                { "session": "r1", "attempt": 1, "kind": "No such kind" },
+                { "session": "r1", "attempt": 1 },
+                { "session": "r1", "attempt": 2, "remove": true }
+            ]),
+            false,
+        )
+        .await;
+        assert_eq!(done[0]["outcome"], "done", "{done}");
+        for refused in 1..=6 {
+            assert_eq!(done[refused]["outcome"], "refused", "{refused}: {done}");
+        }
+        assert_eq!(
+            stored().await,
+            Some((missed(), "Saw it late".into(), coach))
+        );
+        // A change keeps what it does not name; its undo and the first one's take both back.
+        let changed = write(
+            json!([{ "session": "r1", "attempt": 1, "text": "Saw it too late" }]),
+            false,
+        )
+        .await;
+        assert_eq!(
+            stored().await,
+            Some((missed(), "Saw it too late".into(), coach))
+        );
+        assert_eq!(undo(&done[0]).await, Err(NotebookError::InvalidInput));
+        let listed = fx.notebook.list_coach_changes(None).await.unwrap();
+        assert_eq!(listed[0].entry_kind, CoachChangeKind::PuzzleNote);
+        assert_eq!(listed[0].entry_title, "#7");
+        assert_eq!(
+            listed
+                .iter()
+                .map(|change| change.can_undo)
+                .collect::<Vec<_>>(),
+            [true, false]
+        );
+        undo(&changed[0]).await.unwrap();
+        assert_eq!(
+            stored().await,
+            Some((missed(), "Saw it late".into(), coach))
+        );
+        undo(&done[0]).await.unwrap();
+        assert_eq!(stored().await, None);
+
+        // The player's own note needs their agreement, and comes back whole.
+        note(&practice, &fx.notebook, "r1", 1, None, "Mine").await;
+        let mine = Some((None, "Mine".to_owned(), player));
+        let remove = json!([{ "session": "r1", "attempt": 1, "remove": true }]);
+        let refused = write(remove.clone(), false).await;
+        assert!(refused[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("player_agreed"));
+        assert_eq!(stored().await, mine);
+        let removed = write(remove.clone(), true).await;
+        assert_eq!(stored().await, None);
+        undo(&removed[0]).await.unwrap();
+        assert_eq!(stored().await, mine);
+        // A note the player wrote since is not touched by an undo.
+        let removed = write(remove, true).await;
+        note(&practice, &fx.notebook, "r1", 1, None, "Mine again").await;
+        assert!(undo(&removed[0]).await.is_err());
+        let changed = write(
+            json!([{ "session": "r1", "attempt": 1, "kind": "Missed reply" }]),
+            true,
+        )
+        .await;
+        note(&practice, &fx.notebook, "r1", 1, None, "Mine at last").await;
+        assert!(undo(&changed[0]).await.is_err());
+        assert_eq!(stored().await.unwrap().1, "Mine at last");
+        let at = ("r1".to_owned(), 1);
+        write_note(&practice, &fx.notebook, at, None, EditBase::Replace)
+            .await
+            .unwrap();
+
+        // Empty and too long notes are refused; '' clears one field and keeps the other.
+        let one = |note: Value| {
+            let mut item = json!({ "session": "r1", "attempt": 1 });
+            item.as_object_mut()
+                .unwrap()
+                .extend(note.as_object().unwrap().clone());
+            write(json!([item]), true)
+        };
+        for refused in [json!({ "text": " " }), json!({ "text": "x".repeat(501) })] {
+            assert_eq!(one(refused).await[0]["outcome"], "refused");
+        }
+        one(json!({ "text": "Both", "kind": "Missed reply" })).await;
+        one(json!({ "kind": "" })).await;
+        assert_eq!(stored().await, Some((None, "Both".into(), coach)));
+        assert_eq!(one(json!({ "text": "" })).await[0]["outcome"], "refused");
+        // Whose note it is shows in what the Coach reads and in the export.
+        let packet = crate::coach::practice_sessions::feedback_packet(
+            Some(&practice),
+            &fx.notebook,
+            "r1",
+            "t",
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            packet.contains("; your note for the player: Both"),
+            "{packet}"
+        );
+        let export = fx.notebook.export_markdown_with_files(None).await.unwrap();
+        assert!(export.contains(" · written by the Coach: Both"), "{export}");
+        // The note outlives its attempt for the Coach as well.
+        rusqlite::Connection::open(fx._dir.path().join("coach").join("practice-sessions.db3"))
+            .unwrap()
+            .execute("DELETE FROM PracticeAttempts WHERE Ord = 1", [])
+            .unwrap();
+        let gone = one(json!({ "text": "Kept" })).await;
+        assert_eq!(gone[0]["outcome"], "done", "{gone}");
+        assert_eq!(gone[0]["note"]["text"], "Kept");
+        let gone = one(json!({ "remove": true })).await;
+        assert_eq!(gone[0]["outcome"], "done", "{gone}");
+        assert_eq!(one(json!({ "text": "x" })).await[0]["outcome"], "refused");
+    }
+
+    /// What stops a note is told apart: the turn's cap, a store that cannot be read, a stopped turn
+    /// and an old note that could not be copied.
+    #[tokio::test]
+    async fn a_puzzles_note_that_cannot_be_written_says_why_and_changes_nothing() {
+        use crate::coach::practice_sessions::{
+            append_session,
+            tests::{recorded, riddle},
+        };
+        let fx = fixture();
+        let practice = PracticeSessionStore::for_test(AppDataDir::for_test(fx._dir.path()));
+        let attempts = vec![recorded(1_765_756_800_000.0, 7)];
+        append_session(&practice, riddle("r1"), attempts)
+            .await
+            .unwrap();
+        let note = |text: String| json!({ "session": "r1", "attempt": 1, "text": text });
+        let with = |practice: &Arc<PracticeSessionStore>, token: &CancellationToken| {
+            tools(&fx, true, "", token.clone()).with_practice(Some(Arc::clone(practice)))
+        };
+        let running = CancellationToken::new();
+        let usable = with(&practice, &running);
+        let stopped = CancellationToken::new();
+        stopped.cancel();
+        let call_of = |notes: Value| ToolCall {
+            id: "c".into(),
+            name: WRITE_PUZZLE_NOTES.into(),
+            arguments: json!({ "notes": notes }).to_string(),
+            extra_content: None,
+        };
+        let one = call_of(json!([note("x".into())]));
+        let answer = with(&practice, &stopped).execute(&one, &mut |_| {}).await;
+        assert!(matches!(answer, Some(Err(CoachError::Cancelled))));
+        let stored = || async { fx.notebook.puzzle_note("r1".into(), 1, None).await.unwrap() };
+        assert!(stored().await.is_none());
+
+        for call_number in 0..3 {
+            let notes: Vec<Value> = (0..20)
+                .map(|index| note(format!("{call_number} {index}")))
+                .collect();
+            let done = call(&usable, WRITE_PUZZLE_NOTES, json!({ "notes": notes })).await;
+            assert_eq!(done["notes"][19]["outcome"], "done", "{done}");
+        }
+        let full = call(
+            &usable,
+            WRITE_PUZZLE_NOTES,
+            json!({ "notes": [note("x".into())] }),
+        )
+        .await;
+        let reason = full["notes"][0]["reason"].as_str().unwrap();
+        assert!(reason.contains("the most training changes"), "{reason}");
+
+        // The old notes were copied, so only the attempt's read fails.
+        let unreadable = with(&Arc::new(PracticeSessionStore::new()), &running);
+        let notes = json!([note("x".into()), note("y".into())]);
+        let failed = call(&unreadable, WRITE_PUZZLE_NOTES, json!({ "notes": notes })).await;
+        assert_eq!(failed["notes"][0]["outcome"], "failed", "{failed}");
+        assert_eq!(failed["notes"][1]["outcome"], "notAttempted", "{failed}");
+        assert_eq!(stored().await.unwrap().attempt.note.unwrap().text, "2 19");
+        fx.notebook.undo_coach_turn_for_test(TURN).await.unwrap();
+        assert!(stored().await.is_none());
+
+        // A note from before that cannot be copied is never written over.
+        let db = |name: &str| {
+            rusqlite::Connection::open(fx._dir.path().join("coach").join(name)).unwrap()
+        };
+        db("practice-sessions.db3")
+            .execute(
+                "UPDATE PracticeAttempts SET Note = '{\"text\":\"old\"}' WHERE Ord = 1",
+                [],
+            )
+            .unwrap();
+        db("notebook.db3")
+            .execute_batch(
+                "DELETE FROM NotebookMeta WHERE Key = 'puzzle_notes_copied'; \
+                 CREATE TRIGGER refuse BEFORE INSERT ON PuzzleNotes \
+                 BEGIN SELECT RAISE(ABORT, 'no'); END;",
+            )
+            .unwrap();
+        let failed = usable.execute(&one, &mut |_| {}).await.unwrap().unwrap();
+        assert!(failed.contains("nothing was written"), "{failed}");
+        assert!(stored().await.is_none());
     }
 
     #[tokio::test]

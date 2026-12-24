@@ -11546,6 +11546,42 @@ async fn migrates_a_v18_notebook_and_keeps_its_change_log() {
     assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V18);
 }
 
+/// Schema 21 adds the notes on puzzles and widens the change log once more.
+#[tokio::test]
+async fn migrates_a_v20_notebook_and_keeps_its_change_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let coach_dir = dir.path().join("coach");
+    fs::create_dir_all(&coach_dir).unwrap();
+    let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+    Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(&format!(
+            "{} INSERT INTO CoachChanges (Id, ChangedAt, TurnId, Action, EntryId, EntryKind, \
+                 EntryTitle, PreviousRow) \
+             VALUES ('c-1', 3, 't-1', 'deleted', 'task-1', 'task', 'Old', '[]');",
+            notebook_v20_schema_sql()
+        ))
+        .unwrap();
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    let changes = store.list_coach_changes(Some("t-1".into())).await.unwrap();
+    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+    assert_eq!(changes.len(), 1);
+    assert!(store
+        .puzzle_notes_between(0, i64::MAX)
+        .await
+        .unwrap()
+        .is_empty());
+    let kept: String = Connection::open(&db_path)
+        .unwrap()
+        .query_row("SELECT PreviousRow FROM CoachChanges", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, "[]");
+    let backup = coach_dir
+        .join(BACKUPS_DIR_NAME)
+        .join(MIGRATION_V21_BACKUP_NAME);
+    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V20);
+}
+
 /// Rapid notes neither count in a classical statistic nor push classical ones out of its
 /// window; a note saved again without a time control keeps the class it has.
 #[tokio::test]

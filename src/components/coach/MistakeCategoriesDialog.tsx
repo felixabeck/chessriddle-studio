@@ -14,7 +14,7 @@ import {
   validateMistakeCategoryName,
 } from "@/utils/coach/notebook";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
-import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage } from "./notebookErrorText";
 
 function formatCategoryNameError(
   t: ReturnType<typeof useTranslation>["t"],

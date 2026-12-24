@@ -47,7 +47,7 @@ import {
 } from "./GameImportSources";
 import { GameNoteImportReview } from "./GameNoteImportReview";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
-import { formatNotebookFailureDetail } from "./NotebookEntryDialog";
+import { formatNotebookFailureDetail } from "./notebookErrorText";
 
 /** The run's model calls, one after another (see `createCoachCallQueue`). */
 const queueGameCall = createCoachCallQueue();

@@ -14,11 +14,13 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    notebook::{NotebookError, NotebookStore},
     personal_game_links::{marked_targets, with_links, LinkingCancelled, PersonalSegment},
     practice_sessions::{
         is_valid_session_id, PracticeAttemptResult, PracticeSessionStore, PracticeStoreError,
         MAX_FEN_BYTES, MAX_SHOWN_PLIES,
     },
+    puzzle_notes::kept_puzzle_links,
 };
 use crate::chessriddle_training::{
     canonical_tree, game_position, history::AccountAttempt, play_san, same_position,
@@ -246,6 +248,11 @@ pub(crate) fn puzzle_id(exercise: &str) -> Option<i32> {
         .parse()
         .ok()
         .filter(|id| *id > 0)
+}
+
+/// The puzzle as a change line and the export name it: its number, else its exercise as stored.
+pub(crate) fn puzzle_label(exercise: &str) -> String {
+    puzzle_id(exercise).map_or_else(|| exercise.to_owned(), |id| format!("#{id}"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -755,21 +762,23 @@ fn marked_puzzle(written: &str) -> Option<(String, u32)> {
     is_valid_session_id(session).then(|| (session.to_owned(), attempt))
 }
 
-/// Resolves the puzzle marks of a final answer's `segments` against the stored sessions in one
-/// read, as [`super::personal_game_links::link_games`] does for games: a mark that names no
+/// Resolves the puzzle marks of a final answer's `segments` against the stored sessions, then the
+/// notes that keep their puzzle, as [`super::personal_game_links::link_games`] does for games: a mark that names no
 /// recorded puzzle is dropped, so is every mark when the store cannot be read (logged once), and
 /// only a cancellation ends the turn.
 pub(crate) async fn link_puzzles(
     segments: Vec<PersonalSegment>,
     store: Option<&Arc<PracticeSessionStore>>,
+    notebook: &Arc<NotebookStore>,
     turn_id: &str,
     cancellation: &CancellationToken,
 ) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
     let marked = marked_targets(&segments, MAX_ANSWER_PUZZLE_LINKS, marked_puzzle);
     let mut targets = HashMap::new();
+    let mut readable = true;
     if !marked.is_empty() {
         let found = match store {
-            Some(store) => store.puzzle_links(marked, cancellation).await,
+            Some(store) => store.puzzle_links(marked.clone(), cancellation).await,
             None => Err(PracticeStoreError::Unavailable),
         };
         match found {
@@ -780,9 +789,32 @@ pub(crate) async fn link_puzzles(
             ),
             Err(PracticeStoreError::Cancelled) => return Err(LinkingCancelled),
             Err(error) => {
+                readable = false;
                 log::warn!(
                     "personal_coach: puzzle links not resolved (turn_id={turn_id}): {error:?}"
                 );
+            }
+        }
+    }
+    // The puzzle of a session that is no longer stored is kept by its note. A practice store that
+    // could not be read may still hold the attempt a mark means, so its marks are dropped.
+    let gone: Vec<_> = marked
+        .into_iter()
+        .filter(|mark| readable && !targets.contains_key(mark))
+        .collect();
+    if !gone.is_empty() {
+        let kept = kept_puzzle_links(notebook, gone).await;
+        if cancellation.is_cancelled() {
+            return Err(LinkingCancelled);
+        }
+        match kept {
+            Ok(kept) => targets.extend(
+                kept.into_iter()
+                    .map(|link| ((link.session.clone(), link.attempt), link)),
+            ),
+            Err(NotebookError::Cancelled) => return Err(LinkingCancelled),
+            Err(error) => {
+                log::warn!("personal_coach: noted puzzles not linked (turn_id={turn_id}): {error}");
             }
         }
     }

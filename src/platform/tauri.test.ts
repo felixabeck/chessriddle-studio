@@ -76,6 +76,7 @@ const mocks = vi.hoisted(() => ({
     coachPracticeSessionRun: vi.fn(),
     coachPracticePuzzle: vi.fn(),
     coachPracticeAttemptNote: vi.fn(),
+    coachPracticeAttemptNoteRead: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCacheSettledGames: vi.fn(),
     reviewCachePruneSources: vi.fn(),
@@ -477,7 +478,6 @@ test.each([
     "coachPracticeSessionEnd",
     "coachPracticeSessionRun",
     "coachPracticePuzzle",
-    "coachPracticeAttemptNote",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -574,8 +574,6 @@ test.each([
                 });
             case "coachPracticePuzzle":
                 return tauri.coachPracticePuzzle("s1", 1);
-            case "coachPracticeAttemptNote":
-                return tauri.coachPracticeAttemptNote("s1", 1, null);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -754,6 +752,8 @@ test.each([
 );
 
 test.each([
+    "coachPracticeAttemptNote",
+    "coachPracticeAttemptNoteRead",
     "notebookListEntries",
     "notebookCreateEntry",
     "notebookImportCheck",
@@ -884,6 +884,10 @@ test.each([
                     },
                     { kind: "replace" },
                 );
+            case "coachPracticeAttemptNote":
+                return tauri.coachPracticeAttemptNote("s1", 1, null, { kind: "nothing" });
+            case "coachPracticeAttemptNoteRead":
+                return tauri.coachPracticeAttemptNoteRead("s1", 1);
             case "notebookSetEntryArchived":
                 return tauri.notebookSetEntryArchived("entry-1", true);
             case "notebookSetPrincipleFocus":
@@ -1453,6 +1457,7 @@ vi.mock("@/bindings/generated", () => ({
         coachPracticeSessionRun: mocks.coachPracticeSessionRun,
         coachPracticePuzzle: mocks.coachPracticePuzzle,
         coachPracticeAttemptNote: mocks.coachPracticeAttemptNote,
+        coachPracticeAttemptNoteRead: mocks.coachPracticeAttemptNoteRead,
         coachImportCompare: mocks.coachImportCompare,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCacheSettledGames: mocks.reviewCacheSettledGames,

@@ -43,7 +43,7 @@ import {
 import { MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import classes from "./GameNoteDialog.module.css";
-import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage } from "./notebookErrorText";
 import { editBaseOf, isEditConflict } from "./editBase";
 
 const WHOLE_GAME_VALUE = "__whole__";

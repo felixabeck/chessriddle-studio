@@ -23,7 +23,8 @@ pub(super) const SCHEMA_VERSION_V17: i32 = 17;
 pub(super) const SCHEMA_VERSION_V18: i32 = 18;
 pub(super) const SCHEMA_VERSION_V19: i32 = 19;
 pub(super) const SCHEMA_VERSION_V20: i32 = 20;
-pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V20;
+pub(super) const SCHEMA_VERSION_V21: i32 = 21;
+pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V21;
 pub(super) const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 pub(super) const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -143,6 +144,26 @@ pub(super) const NOTEBOOK_V19_REQUIRED_TABLES: &[&str] = &[
     "CalendarEvents",
     "LessonReviews",
 ];
+pub(super) const NOTEBOOK_V20_REQUIRED_TABLES: &[&str] = &[
+    "Entries",
+    "NotebookMeta",
+    "MistakeCategories",
+    "GameNotes",
+    "GameNoteTakeaways",
+    "GameNotePrincipleMarks",
+    "TrainingPlan",
+    "TrainingAreas",
+    "TrainingReviewQuestions",
+    "TrainingMaterials",
+    "TrainingSessionNotes",
+    "TrainingReviews",
+    "CoachChanges",
+    "PlayerProfile",
+    "TrainingTasks",
+    "CalendarEvents",
+    "LessonReviews",
+    "AutoLoggedSessions",
+];
 pub(super) const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -162,6 +183,7 @@ pub(super) const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "CalendarEvents",
     "LessonReviews",
     "AutoLoggedSessions",
+    "PuzzleNotes",
 ];
 pub(super) const MIGRATION_V2_BACKUP_NAME: &str = "notebook-before-v2.db3";
 pub(super) const MIGRATION_V2_TMP_NAME: &str = "notebook-before-v2.tmp";
@@ -201,6 +223,8 @@ pub(super) const MIGRATION_V19_BACKUP_NAME: &str = "notebook-before-v19.db3";
 pub(super) const MIGRATION_V19_TMP_NAME: &str = "notebook-before-v19.tmp";
 pub(super) const MIGRATION_V20_BACKUP_NAME: &str = "notebook-before-v20.db3";
 pub(super) const MIGRATION_V20_TMP_NAME: &str = "notebook-before-v20.tmp";
+pub(super) const MIGRATION_V21_BACKUP_NAME: &str = "notebook-before-v21.db3";
+pub(super) const MIGRATION_V21_TMP_NAME: &str = "notebook-before-v21.tmp";
 
 pub(super) const V2_ADDITIONS_SQL: &str = "\
     CREATE TABLE NotebookMeta ( \
@@ -914,6 +938,76 @@ pub(super) const V19_ADDITIONS_SQL: &str = "\
     CREATE INDEX CoachChangesByEntry \
         ON CoachChanges(EntryId, Seq DESC);";
 
+/// Schema 21: the notes on puzzles ([`super::puzzle_notes`]), and `CoachChanges` rebuilt to admit
+/// the Coach's changes of them. `Id` is `<session>:<attempt>:<at>`. No foreign key to
+/// `MistakeCategories`: a note keeps the kind's name it was written with.
+pub(super) const V21_ADDITIONS_SQL: &str = "\
+    CREATE TABLE PuzzleNotes ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        SessionId TEXT NOT NULL, \
+        Attempt INTEGER NOT NULL CHECK (Attempt > 0), \
+        At INTEGER NOT NULL, \
+        Exercise TEXT NOT NULL, \
+        Fen TEXT NOT NULL, \
+        Result TEXT NOT NULL CHECK (Result IN ('right', 'wrong')), \
+        Hint INTEGER NOT NULL CHECK (Hint IN (0, 1)), \
+        SolutionShown INTEGER NOT NULL CHECK (SolutionShown IN (0, 1)), \
+        ResponseMs INTEGER NOT NULL, \
+        Verdict TEXT, \
+        Puzzle TEXT NOT NULL, \
+        Category TEXT, \
+        Text TEXT NOT NULL, \
+        Writer TEXT NOT NULL DEFAULT 'user' CHECK (Writer IN ('user', 'coach')), \
+        CoachChangeId TEXT, \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL \
+    ); \
+    CREATE INDEX PuzzleNotesByAttempt ON PuzzleNotes(SessionId, Attempt, At DESC); \
+    CREATE INDEX PuzzleNotesByTime ON PuzzleNotes(At); \
+    CREATE TABLE CoachChanges_v21 ( \
+        Seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+        Id TEXT NOT NULL UNIQUE, \
+        ChangedAt INTEGER NOT NULL, \
+        TurnId TEXT NOT NULL, \
+        Action TEXT NOT NULL CHECK (Action IN ( \
+            'written', 'changed', 'archived', 'deleted', 'focused', 'unfocused', 'restored' \
+        )), \
+        EntryId TEXT NOT NULL, \
+        EntryKind TEXT NOT NULL CHECK (EntryKind IN ( \
+            'principle', 'lesson', 'note', 'coachNote', 'profile', 'material', 'gameNote', \
+            'gameComment', 'plan', 'task', 'event', 'sessionNote', 'review', 'procedure', \
+            'mistakeKind', 'game', 'repertoire', 'puzzleNote' \
+        )), \
+        EntryTitle TEXT NOT NULL, \
+        PreviousTitle TEXT, \
+        PreviousBody TEXT, \
+        PreviousGroup TEXT, \
+        PreviousWriter TEXT CHECK (PreviousWriter IS NULL OR PreviousWriter IN ('user', 'coach')), \
+        PreviousCoachChangeId TEXT, \
+        PreviousGameNote TEXT, \
+        PreviousGame TEXT, \
+        PreviousRow TEXT, \
+        PreviousWhenToUse TEXT, \
+        PreviousLesson TEXT, \
+        Undone INTEGER NOT NULL DEFAULT 0 CHECK (Undone IN (0, 1)) \
+    ); \
+    INSERT INTO CoachChanges_v21 ( \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, PreviousRow, PreviousWhenToUse, PreviousLesson, Undone \
+    ) \
+    SELECT \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, PreviousRow, PreviousWhenToUse, PreviousLesson, Undone \
+    FROM CoachChanges; \
+    DROP TABLE CoachChanges; \
+    ALTER TABLE CoachChanges_v21 RENAME TO CoachChanges; \
+    CREATE INDEX CoachChangesByTurn \
+        ON CoachChanges(TurnId, Seq DESC); \
+    CREATE INDEX CoachChangesByEntry \
+        ON CoachChanges(EntryId, Seq DESC);";
+
 pub(super) fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -940,17 +1034,28 @@ pub(super) fn notebook_schema_sql() -> String {
          {V18_ADDITIONS_SQL} \
          {V19_ADDITIONS_SQL} \
          {V20_ADDITIONS_SQL} \
+         {V21_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
 }
 
 #[cfg(test)]
-pub(super) fn notebook_v19_schema_sql() -> String {
+pub(super) fn notebook_v20_schema_sql() -> String {
     notebook_schema_sql()
-        .replace(V20_ADDITIONS_SQL, "")
+        .replace(V21_ADDITIONS_SQL, "")
         .replace(
             &format!("user_version = {SCHEMA_VERSION}"),
+            &format!("user_version = {SCHEMA_VERSION_V20}"),
+        )
+}
+
+#[cfg(test)]
+pub(super) fn notebook_v19_schema_sql() -> String {
+    notebook_v20_schema_sql()
+        .replace(V20_ADDITIONS_SQL, "")
+        .replace(
+            &format!("user_version = {SCHEMA_VERSION_V20}"),
             &format!("user_version = {SCHEMA_VERSION_V19}"),
         )
 }
@@ -1441,11 +1546,19 @@ pub(super) const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V19,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V20,
         from_required_tables: NOTEBOOK_V19_REQUIRED_TABLES,
         additions_sql: V20_ADDITIONS_SQL,
         backup_name: MIGRATION_V20_BACKUP_NAME,
         tmp_name: MIGRATION_V20_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V20,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V20_REQUIRED_TABLES,
+        additions_sql: V21_ADDITIONS_SQL,
+        backup_name: MIGRATION_V21_BACKUP_NAME,
+        tmp_name: MIGRATION_V21_TMP_NAME,
     },
 ];
 
@@ -1766,7 +1879,7 @@ pub(super) fn open_notebook_store(
                     | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12
                     | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14 | SCHEMA_VERSION_V15
                     | SCHEMA_VERSION_V16 | SCHEMA_VERSION_V17 | SCHEMA_VERSION_V18
-                    | SCHEMA_VERSION_V19),
+                    | SCHEMA_VERSION_V19 | SCHEMA_VERSION_V20),
                 ..
             }) => migrate_notebook_from(
                 dir,

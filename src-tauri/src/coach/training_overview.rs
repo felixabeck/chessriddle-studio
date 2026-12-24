@@ -3,7 +3,8 @@
 //! The Coach could read a period session by session with `practice_sessions`, but a turn has a
 //! bounded number of look-ups, so a week with many sessions stayed incomplete. Here Studio adds up
 //! every stored attempt of the period beside the same number of days before it, and lists all of
-//! the player's notes and then the other puzzles not solved, in pages. The ChessRiddle puzzles the
+//! the notes and then the other puzzles not solved, in pages. A note outlives the session it was
+//! written in, so a noted puzzle can be listed without being in the totals. The ChessRiddle puzzles the
 //! player solved elsewhere with the connected account follow from `account_training.rs`, and their
 //! answers in finished Arenas apart from all training. Nothing is stored or prepared ahead: the
 //! overview is made when the Coach asks.
@@ -19,8 +20,8 @@ use super::{
     notebook::{parse_calendar_date, MAX_MISTAKE_CATEGORIES},
     personal_tools::{MAX_TOOL_RESULT_BYTES, MAX_TRAINING_LOG_DAYS},
     practice_sessions::{
-        active_minutes, note_text, PeriodAttempt, PeriodRecords, PracticeAttemptResult,
-        PracticeSurface, MAX_ACTIVE_GAP_MS, PAGE_RESERVE_BYTES,
+        active_minutes, note_text, AttemptRow, PeriodAttempt, PeriodRecords, PracticeAttemptResult,
+        PracticeSurface, MAX_ACTIVE_GAP_MS, NOTES_MISSING, PAGE_RESERVE_BYTES,
     },
     puzzle_records::{
         evaluation_text, kind_text, puzzle_id, puzzle_totals, reason_counts, reason_text,
@@ -46,8 +47,8 @@ pub(crate) fn tool_spec() -> ToolSpec {
         description: "The player's training over a period, beside the same number of days before \
                       it. From Studio's own sessions (ChessRiddle puzzles, repertoire Practice, \
                       offline puzzles, endgames, coordinates): time, results by type of puzzle with the rating change and the \
-                      reasons for failures, every note the player wrote about a puzzle and every \
-                      other puzzle not solved, each with its link. With a connected ChessRiddle \
+                      reasons for failures, every note about a puzzle and every \
+                      other puzzle not solved, with their links. With a connected ChessRiddle \
                       account also the puzzles solved elsewhere: on the website, in the app or in \
                       Studio on another computer, and apart from them the answers in finished \
                       Arenas. Use it first for a review of a week or any \
@@ -131,8 +132,19 @@ pub(crate) fn overview(
         .attempts
         .partition_point(|attempt| attempt.row.at < request.from);
     let (before, now) = records.attempts.split_at(split);
+    let kept = &records.kept_notes;
+    let kept = kept.split_at(kept.partition_point(|attempt| attempt.row.at < request.from));
     let elsewhere = match history {
         AccountHistory::Read(period) => solved_elsewhere(&period.attempts, &records.attempts),
+        AccountHistory::NotConnected | AccountHistory::Unreadable => Vec::new(),
+    };
+    // The totals count what this Studio no longer holds as solved elsewhere, the list names a
+    // noted puzzle once.
+    let elsewhere_unnoted = match history {
+        AccountHistory::Read(period) => solved_elsewhere(
+            &period.attempts,
+            records.attempts.iter().chain(&records.kept_notes),
+        ),
         AccountHistory::NotConnected | AccountHistory::Unreadable => Vec::new(),
     };
     let arenas: Vec<&AccountAttempt> = match history {
@@ -145,20 +157,34 @@ pub(crate) fn overview(
     let now_begins = |attempts: &[&AccountAttempt]| {
         attempts.partition_point(|attempt| attempt.at < request.from)
     };
+    let elsewhere_unnoted = &elsewhere_unnoted[now_begins(&elsewhere_unnoted)..];
     let elsewhere = elsewhere.split_at(now_begins(&elsewhere));
     let arenas = arenas.split_at(now_begins(&arenas));
-    let puzzles = listed_puzzles(now, elsewhere.1, arenas.1);
+    let puzzles = listed_puzzles(now, kept.1, elsewhere_unnoted, arenas.1);
     if request.offset > 0 && request.offset >= puzzles.len() {
         return Err(puzzles.len() as u32);
     }
+    let missing = if records.notes_missing {
+        format!("\n{NOTES_MISSING}")
+    } else {
+        String::new()
+    };
     let mut text = if request.offset == 0 {
-        let mut text = totals_text(request, records, history, before, now, time);
+        let mut text = totals_text(
+            request,
+            records,
+            history,
+            (before, kept.0),
+            (now, kept.1),
+            time,
+        );
         text.push_str(&elsewhere_totals(elsewhere, before, now));
         text.push_str(&arena_totals(arenas));
+        text.push_str(&missing);
         text
     } else {
         format!(
-            "Training from {} to {}, the listed puzzles from offset {}:",
+            "Training from {} to {}, the listed puzzles from offset {}:{missing}",
             request.start, request.end, request.offset
         )
     };
@@ -200,7 +226,7 @@ pub(crate) fn overview(
 
 /// A puzzle the overview names by itself.
 enum ListedPuzzle<'a> {
-    /// With a note of the player, solved or not.
+    /// With a note, solved or not.
     Noted(&'a PeriodAttempt, &'a PracticePuzzle),
     /// Not solved, without a note.
     Failed(&'a PeriodAttempt, &'a PracticePuzzle),
@@ -213,7 +239,7 @@ enum ListedPuzzle<'a> {
 impl ListedPuzzle<'_> {
     fn heading(&self) -> &'static str {
         match self {
-            Self::Noted(..) => "Puzzles with a note of the player, oldest first:",
+            Self::Noted(..) => "Puzzles with a note, oldest first:",
             Self::Failed(..) => "Puzzles not solved, without a note, oldest first:",
             Self::Elsewhere(_) => {
                 "Puzzles solved elsewhere with the account and not solved right, oldest first. \
@@ -231,6 +257,7 @@ impl ListedPuzzle<'_> {
 /// those not solved elsewhere and in Arenas.
 fn listed_puzzles<'a>(
     now: &'a [PeriodAttempt],
+    kept: &'a [PeriodAttempt],
     elsewhere: &[&'a AccountAttempt],
     arenas: &[&'a AccountAttempt],
 ) -> Vec<ListedPuzzle<'a>> {
@@ -239,15 +266,23 @@ fn listed_puzzles<'a>(
     ) -> impl Iterator<Item = &'a AccountAttempt> + use<'a, 'b> {
         attempts.iter().copied().filter(|attempt| !attempt.correct)
     }
-    let recorded = || {
-        now.iter()
+    fn recorded(
+        attempts: &[PeriodAttempt],
+    ) -> impl Iterator<Item = (&PeriodAttempt, &PracticePuzzle)> {
+        attempts
+            .iter()
             .filter_map(|attempt| Some((attempt, attempt.row.puzzle.as_ref()?)))
-    };
-    recorded()
+    }
+    let mut noted: Vec<_> = recorded(now)
         .filter(|(attempt, _)| attempt.row.note.is_some())
+        .chain(recorded(kept))
+        .collect();
+    noted.sort_by_key(|(attempt, _)| attempt.row.at);
+    noted
+        .into_iter()
         .map(|(attempt, puzzle)| ListedPuzzle::Noted(attempt, puzzle))
         .chain(
-            recorded()
+            recorded(now)
                 .filter(|(attempt, _)| {
                     attempt.row.note.is_none() && attempt.row.result == PracticeAttemptResult::Wrong
                 })
@@ -285,22 +320,41 @@ fn puzzle_line(
 ) -> String {
     let row = &attempt.row;
     let number = puzzle_id(&row.exercise).map_or_else(String::new, |id| format!(" #{id}"));
+    let link = if attempt.linked {
+        format!(
+            " [[{PUZZLE_MARK_PREFIX}{}:{}]]",
+            attempt.session, row.number
+        )
+    } else {
+        String::new()
+    };
     let mut line = format!(
-        "- puzzle{number} [[{PUZZLE_MARK_PREFIX}{}:{}]], {}, {}, rating {}, ",
-        attempt.session,
-        row.number,
+        "- puzzle{number}{link}, {}, {}",
         time(row.at),
+        listed_puzzle_text(row, puzzle)
+    );
+    if let Some(note) = &row.note {
+        line.push_str(&format!("; {}", note_text(note)));
+    }
+    line
+}
+
+/// What a listed puzzle was and how it went: its type and rating, the result with its reason, the
+/// right move and the estimate.
+pub(crate) fn listed_puzzle_text(row: &AttemptRow, puzzle: &PracticePuzzle) -> String {
+    let mut text = format!(
+        "{}, rating {}, ",
         kind_text(puzzle.kind),
         puzzle.verdict.puzzle_rating.round(),
     );
     let verdict = row.verdict.as_ref();
     if row.result == PracticeAttemptResult::Right {
-        line.push_str("solved");
+        text.push_str("solved");
         if row.hint {
-            line.push_str(" with a hint");
+            text.push_str(" with a hint");
         }
     } else {
-        line.push_str(&format!(
+        text.push_str(&format!(
             "not solved, {}",
             reason_text(
                 &row.fen,
@@ -310,16 +364,13 @@ fn puzzle_line(
             )
         ));
         if let Some(correct) = verdict.and_then(|verdict| verdict.correct_move.as_deref()) {
-            line.push_str(&format!(", right move {correct}"));
+            text.push_str(&format!(", right move {correct}"));
         }
     }
     if let Some(evaluation) = &puzzle.verdict.evaluation {
-        line.push_str(&format!("; {}", evaluation_text(evaluation)));
+        text.push_str(&format!("; {}", evaluation_text(evaluation)));
     }
-    if let Some(note) = &row.note {
-        line.push_str(&format!("; {}", note_text(note)));
-    }
-    line
+    text
 }
 
 /// The totals of the period beside the one before it.
@@ -327,8 +378,8 @@ fn totals_text(
     request: &OverviewRequest,
     records: &PeriodRecords,
     history: &AccountHistory,
-    before: &[PeriodAttempt],
-    now: &[PeriodAttempt],
+    (before, kept_before): (&[PeriodAttempt], &[PeriodAttempt]),
+    (now, kept_now): (&[PeriodAttempt], &[PeriodAttempt]),
     time: &dyn Fn(i64) -> String,
 ) -> String {
     let days = (request.end - request.start).num_days() + 1;
@@ -354,6 +405,14 @@ fn totals_text(
         text.push_str(&format!(
             "\n{} sessions were longer than Studio stores; their last attempts are missing.",
             records.cut_sessions
+        ));
+    }
+    let kept = kept_before.len() + kept_now.len();
+    if kept > 0 {
+        text.push_str(&format!(
+            "\n{kept} of the puzzles with a note are from sessions this Studio no longer keeps. \
+             Their notes and kinds of mistakes are here, but they are in none of this Studio's \
+             totals.",
         ));
     }
     for (surface, name) in [
@@ -387,10 +446,10 @@ fn totals_text(
             text.push_str(&too_few(count(before), count(now)).unwrap_or_default());
         }
     }
-    if let Some(line) = both(before, now, named_mistakes) {
-        text.push_str(&format!(
-            "\n\nKinds of mistakes the player named in the notes{line}"
-        ));
+    let mistakes = [(now, kept_now), (before, kept_before)]
+        .map(|(stored, kept)| named_mistakes(stored.iter().chain(kept)));
+    if let Some(line) = beside(mistakes) {
+        text.push_str(&format!("\n\nKinds of mistakes named in the notes{line}"));
     }
     text
 }
@@ -682,7 +741,11 @@ fn elsewhere_kind(kind: TrainingPuzzleType, part: &[&AccountAttempt]) -> Option<
 
 /// What `part` says about both periods; `None` when it says nothing about either.
 fn both<T>(before: &[T], now: &[T], part: impl Fn(&[T]) -> Option<String>) -> Option<String> {
-    let (now, before) = (part(now), part(before));
+    beside([part(now), part(before)])
+}
+
+/// The period's part and the one of the period before it; `None` without either.
+fn beside([now, before]: [Option<String>; 2]) -> Option<String> {
     if now.is_none() && before.is_none() {
         return None;
     }
@@ -775,10 +838,8 @@ fn kind_totals(kind: TrainingPuzzleType, part: &[PeriodAttempt]) -> Option<Strin
 }
 
 /// How often the notes name each kind of mistake, the most frequent first.
-fn named_mistakes(part: &[PeriodAttempt]) -> Option<String> {
-    let named = part
-        .iter()
-        .filter_map(|attempt| attempt.row.note.as_ref()?.category.as_deref());
+fn named_mistakes<'a>(part: impl Iterator<Item = &'a PeriodAttempt>) -> Option<String> {
+    let named = part.filter_map(|attempt| attempt.row.note.as_ref()?.category.as_deref());
     most_frequent(named, MAX_MISTAKE_CATEGORIES).map(|names| format!("{names}."))
 }
 

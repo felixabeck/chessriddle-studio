@@ -1960,8 +1960,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::practice_sessions::coach_practice_session_append,
             coach::practice_sessions::coach_practice_session_end,
             coach::practice_sessions::coach_practice_session_run,
-            coach::practice_sessions::coach_practice_puzzle,
-            coach::practice_sessions::coach_practice_attempt_note,
+            coach::puzzle_notes::coach_practice_puzzle,
+            coach::puzzle_notes::coach_practice_attempt_note,
+            coach::puzzle_notes::coach_practice_attempt_note_read,
             coach::saved_conversations::coach_conversations_list,
             coach::saved_conversations::coach_conversation_read,
             coach::saved_conversations::coach_conversation_save,
@@ -2610,6 +2611,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 version_store,
                 startup_sweeps_enabled,
             ));
+            if app_data_locked {
+                // Bounded by its two stores: their shutdown ends it.
+                let state = app.state::<AppState>();
+                tauri::async_runtime::spawn(coach::puzzle_notes::copy_old_notes_at_start(
+                    Arc::clone(&state.practice_sessions),
+                    Arc::clone(&state.notebook),
+                ));
+            }
             infra::archive_staging_sweep::start(
                 crate::infra::path_authority::AppDataDir::for_app(app.handle()),
                 &app.state::<AppState>(),
@@ -5484,6 +5493,21 @@ mod blocking_offload_scans {
         assert!(setup.contains("let startup_sweeps_enabled = app_data_locked;"));
     }
 
+    /// Later practice deletes a note from before schema 21 with its session unless it was copied.
+    #[test]
+    fn the_old_puzzle_notes_are_copied_at_start_with_the_stores_in_place() {
+        let setup = body_at_indent(include_str!("main.rs"), ".setup(move |app| {");
+        let call = "tauri::async_runtime::spawn(coach::puzzle_notes::copy_old_notes_at_start(";
+        assert_eq!(setup.matches(call).count(), 1, "{setup}");
+        let start = setup.find(call).unwrap();
+        for store in [".notebook\n", ".practice_sessions\n"] {
+            assert!(setup.find(store).unwrap() < start, "{store}");
+        }
+        let guard = setup[..start].rfind("if ").unwrap();
+        assert!(setup[guard..].starts_with("if app_data_locked {"));
+        assert!(!setup[guard..start].contains('}'));
+    }
+
     #[test]
     fn appimage_handler_reconciliation_runs_after_admission_and_before_launch_link_intake() {
         let setup = body_at_indent(include_str!("main.rs"), ".setup(move |app| {");
@@ -7584,6 +7608,10 @@ mod blocking_offload_scans {
             (
                 "coach_practice_attempt_note",
                 "stores the player's note on a practice attempt in the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_practice_attempt_note_read",
+                "reads the note on a practice attempt from the app-owned Coach root; touches no user file",
             ),
             (
                 "coach_conversations_list",

@@ -2,7 +2,7 @@
 id: puzzles
 title: 谜题与战术训练
 summary: 使用 ChessRiddle 在线训练或离线谜题数据库解答战术题。
-source: 70dd32fc0eae4d99
+source: dc627a97678d2902
 ---
 
 要开始解题，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Puzzle.Title}}。
@@ -22,7 +22,7 @@ source: 70dd32fc0eae4d99
 - 在{{label:Training.Conversion.Mode}}中你的局面明显更好，在{{label:Training.Resistance.Mode}}中你的局面较差。找出最强的一步。两种模式都只走一步，这一步最多可以比最佳着法差 1 兵，并且都计入你的局面等级分。
 - 完成局面题以及{{label:Training.Evaluation.Mode}}、{{label:Training.Conversion.Mode}}或{{label:Training.Resistance.Mode}}题后，如果 chessriddle.com 有相应文字，{{label:Training.Explanation.Title}}会用文字说明答案为什么正确。点击旁边的着法即可在棋盘上查看。
 - 在棋盘上输入双方的着法，然后提交您的解答。
-- 有 AI 连接时，{{label:Training.CoachFeedback}} 让教练查看你当前这一轮的题目。教练能看到你提交的每个变例以及题目做错的原因。每道题之后都可以给教练写一条简短备注：做错后点击 {{label:Training.Note.Title}}，做对后点击 {{label:Training.Note.Add}}，或按 `N`。保存备注不会启动教练。你可以随时让教练回顾你一周或任何其他时段的训练：它会得到你的成绩与前一时段的对照、你的所有备注以及没做对的题目。连接 ChessRiddle 账户后，还包括你在 chessriddle.com、应用或其他电脑上的 Studio 中做过的题目。计分对决也算在内，已结束的竞技场单独列出，Riddle Streak 和不计分对决不包括在内。当教练提到你的某道题目时，点击题号即可在分析棋盘上打开它。
+- 有 AI 连接时，{{label:Training.CoachFeedback}} 让教练查看你当前这一轮的题目。教练能看到你提交的每个变例以及题目做错的原因。每道题之后都可以给教练写一条简短备注：做错后点击 {{label:Training.Note.Title}}，做对后点击 {{label:Training.Note.Add}}，或按 `N`。保存备注不会启动教练。你提出要求时，教练也可以撰写、修改或删除这样的备注。你可以随时让教练回顾你一周或任何其他时段的训练：它会得到你的成绩与前一时段的对照、你的所有备注以及没做对的题目。连接 ChessRiddle 账户后，还包括你在 chessriddle.com、应用或其他电脑上的 Studio 中做过的题目。计分对决也算在内，已结束的竞技场单独列出，Riddle Streak 和不计分对决不包括在内。当教练提到你的某道题目时，点击题号即可在分析棋盘上打开它。
 - 点击 {{label:Training.Settings.Title}} 选择 {{label:Training.Settings.Difficulty}}、{{label:Training.Settings.Motif}}、{{label:Training.Settings.ShowSolutionLength}}、{{label:Training.Settings.ShowTimer}} 和 {{label:Training.Settings.TimerMode}}。
 - 点击 {{label:Training.Shortcuts.Title}}（或按 `?`）查看训练键盘快捷键。
 

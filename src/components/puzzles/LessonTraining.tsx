@@ -36,7 +36,7 @@ import dockClasses from "@/components/chessriddle/TrainingActionDock.module.css"
 import treeClasses from "@/components/chessriddle/VariationTreeCard.module.css";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { tabsAtom } from "@/state/atoms";
-import { formatNotebookErrorMessage } from "@/components/coach/NotebookEntryDialog";
+import { formatNotebookErrorMessage } from "@/components/coach/notebookErrorText";
 import { trainingHotkeyOptions } from "@/components/chessriddle/trainingHotkeys";
 import { nextContinuation } from "@/state/store/tree";
 import {

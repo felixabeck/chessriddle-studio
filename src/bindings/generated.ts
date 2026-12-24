@@ -748,8 +748,8 @@ async coachPracticeSessionRun(id: string, run: PracticeRun) : Promise<Result<boo
 }
 },
 /**
- * The recorded puzzle of one attempt, for an analysis board. `notFound` when the attempt is not
- * stored (any more) or holds no puzzle record.
+ * The recorded puzzle of one attempt, for an analysis board: from the practice store, else from
+ * the note about it. `notFound` when neither holds one.
  */
 async coachPracticePuzzle(session: string, attempt: number) : Promise<Result<PracticePuzzleRecord, CoachError>> {
     try {
@@ -760,12 +760,24 @@ async coachPracticePuzzle(session: string, attempt: number) : Promise<Result<Pra
 }
 },
 /**
- * Writes the player's note about a judged puzzle, or removes it (`null`). `notFound` when
- * the attempt is not stored (any more) or is not such a puzzle.
+ * Writes the player's note about a judged puzzle, or removes it (`null`). `notFound` when the
+ * attempt is neither stored nor noted, or is not such a puzzle; `conflict` when the stored note is
+ * not the one the dialog showed (`base`).
  */
-async coachPracticeAttemptNote(session: string, attempt: number, note: PracticeAttemptNote | null) : Promise<Result<null, CoachError>> {
+async coachPracticeAttemptNote(session: string, attempt: number, note: PracticeAttemptNote | null, base: EditBase) : Promise<Result<null, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_practice_attempt_note", { session, attempt, note }) };
+    return { status: "ok", data: await TAURI_INVOKE("coach_practice_attempt_note", { session, attempt, note, base }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The note about attempt `attempt` of `session`, or null.
+ */
+async coachPracticeAttemptNoteRead(session: string, attempt: number) : Promise<Result<StoredPuzzleNote | null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_practice_attempt_note_read", { session, attempt }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -4162,7 +4174,11 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
 /**
  * A chapter or line the Coach added to a repertoire file (schema 19).
  */
-"repertoire"
+"repertoire" | 
+/**
+ * A note on a ChessRiddle puzzle (schema 21); `entry_id` is the note's id.
+ */
+"puzzleNote"
 /**
  * One record from the Coach's change log (C2, C7).
  */
@@ -5504,7 +5520,7 @@ export type NotebookError =
  */
 "notFound" | 
 /**
- * A notebook capacity limit was reached (5,000 entries, 5,000 game notes, 16 mistake categories, 500 materials, 20,000 session notes, or 1,000 reviews).
+ * A notebook capacity limit was reached (5,000 entries, 5,000 game notes, 16 mistake categories, 500 materials, 20,000 session notes, 1,000 reviews, or 5,000 notes on puzzles).
  */
 "full" | 
 /**
@@ -7201,6 +7217,14 @@ export type StartupPathOwners = { retainedIds: PathRef[]; trustedFamilies: PathO
  * Outcome for one requested photo id in a [`read_photos`] batch.
  */
 export type StoredPhotoRead = { status: "ok"; dataUrl: string } | { status: "missing" } | { status: "unreadable" }
+/**
+ * The stored note about a puzzle, as the trainer's dialog opens it.
+ */
+export type StoredPuzzleNote = { note: PracticeAttemptNote; 
+/**
+ * What a save names as the version it was based on ([`EditBase`]).
+ */
+updatedAt: number }
 /**
  * A page of Studio.
  */

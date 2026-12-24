@@ -6,7 +6,8 @@
 //! (newest 500 Coach writes/changes/archives ordered monotonically by `Seq`, with undo), game notes
 //! (with takeaways and principle marks), mistake categories, and Training records (one training
 //! plan with areas and review questions, up to 500 materials, up to 20,000 session notes, and up
-//! to 1,000 weekly/monthly review records, written or skipped) in a single descriptor-bound SQLite
+//! to 1,000 weekly/monthly review records, written or skipped), and the notes on ChessRiddle
+//! puzzles, each with its own copy of the puzzle (`puzzle_notes.rs`), in a single descriptor-bound SQLite
 //! file inside the private app-owned `coach` root (`0o700` on Unix), with Markdown export,
 //! rotating daily backups before the first validated write of each local calendar day, and
 //! explicit user-driven recovery from a damaged file.
@@ -43,6 +44,7 @@ mod entries;
 mod export;
 mod game_notes;
 pub(crate) mod profile;
+mod puzzle_notes;
 mod recovery;
 mod schema;
 mod training;
@@ -54,6 +56,7 @@ pub(crate) use entries::*;
 pub(crate) use export::*;
 pub(crate) use game_notes::*;
 pub(crate) use profile::PlayerProfile;
+pub(crate) use puzzle_notes::*;
 pub(crate) use recovery::*;
 use schema::*;
 pub(crate) use training::*;
@@ -68,7 +71,9 @@ use crate::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
             MaterialFileStore, MaterialStoreError,
         },
-        practice_sessions::PracticeSurface,
+        practice_sessions::{PracticeSessionStore, PracticeSurface},
+        puzzle_notes::copy_old_notes,
+        puzzle_records::puzzle_label,
         review_cache::{
             is_valid_date_key, is_valid_sha256_hex, ReviewCache, ReviewTimeClass,
             MAX_SOURCE_ID_BYTES,
@@ -79,6 +84,7 @@ use crate::{
             open_existing_and_validate, validate_existing_readonly, CoachSqliteStore,
             OpenExistingError, OpenOutcome, StoreLifecycle, StoreOpError, StoreRunError,
         },
+        training_overview::listed_puzzle_text,
     },
     db::{
         bound_sqlite::{
@@ -117,9 +123,9 @@ pub(crate) enum NotebookError {
     TooNew,
     /// An argument failed validation (bounds, empty title, focus on non-principle/archived).
     InvalidInput,
-    /// The referenced entry, game note, mistake category, training material, session note, or review id does not exist.
+    /// The referenced entry, game note, mistake category, training material, session note, or review id does not exist, or no puzzle to note is stored there.
     NotFound,
-    /// A notebook capacity limit was reached (5,000 entries, 5,000 game notes, 16 mistake categories, 500 materials, 20,000 session notes, or 1,000 reviews).
+    /// A notebook capacity limit was reached (5,000 entries, 5,000 game notes, 16 mistake categories, 500 materials, 20,000 session notes, 1,000 reviews, or 5,000 notes on puzzles).
     Full,
     /// At most five principles may be in focus at the same time.
     FocusLimit,

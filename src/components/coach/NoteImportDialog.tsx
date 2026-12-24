@@ -58,7 +58,7 @@ import { DocumentSourceStep, type ImportTarget } from "./DocumentSourceStep";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
 import { coachNotebookRevisionAtom } from "./coachPageState";
-import { formatNotebookErrorMessage, formatNotebookFailureDetail } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage, formatNotebookFailureDetail } from "./notebookErrorText";
 import type { ReviewPictureReads } from "./NoteImportPictures";
 import { NoteImportReview } from "./NoteImportReview";
 import { trackPositionRead, usePositionReadUnsettled } from "./positionReads";

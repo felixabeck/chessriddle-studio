@@ -2,10 +2,12 @@ import { Button, Group, Select, Stack, Text, Textarea } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
-import type { MistakeCategory, PracticeAttemptNote } from "@/bindings";
+import type { MistakeCategory, NotebookError, PracticeAttemptNote } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
 import { getDefaultMistakeCategoryNames } from "@/components/coach/mistakeCategoryNames";
-import { coachErrorCode } from "@/platform/coach";
+import { editBaseOf, isEditConflict } from "@/components/coach/editBase";
+import { formatNotebookErrorMessage } from "@/components/coach/notebookErrorText";
+import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { type CoachAttempt, chessRiddleTrainingSessions } from "@/state/chessRiddleTraining";
 import { trainingHotkeyOptions } from "./trainingHotkeys";
@@ -64,42 +66,83 @@ function TrainingNoteDialog({
   const [categories, setCategories] = useState<MistakeCategory[] | "failed">([]);
   const [category, setCategory] = useState(attempt.note?.category ?? null);
   const [text, setText] = useState(attempt.note?.text ?? "");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<"gone" | "failed" | null>(null);
-  const { solved } = attempt;
+  // The stored note's `updatedAt`, null without one, and undefined until it was read.
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<number | null>();
+  const [replaceChange, setReplaceChange] = useState(false);
+  // The stored note a save was refused for.
+  const [newer, setNewer] = useState<PracticeAttemptNote | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<NotebookError | null>(null);
+  const { solved, session, number } = attempt;
+  // The Coach may have written the note since this tab showed it, so the dialog opens the stored
+  // one and saves nothing before it has.
+  useEffect(() => {
+    let current = true;
+    tauri.coachPracticeAttemptNoteRead(session, number).then(
+      (stored) => {
+        if (!current) return;
+        setCategory(stored?.note.category ?? null);
+        setText(stored?.note.text ?? "");
+        setLoadedUpdatedAt(stored?.updatedAt ?? null);
+        chessRiddleTrainingSessions.noted(id, { session, number }, stored?.note ?? null);
+      },
+      (cause) => current && setError(notebookErrorCode(cause)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, session, number]);
   useEffect(() => {
     if (solved) return;
     let current = true;
     tauri.notebookListMistakeCategories(getDefaultMistakeCategoryNames(tRef.current)).then(
-      (loaded) => current && setCategories(loaded),
+      (listed) => current && setCategories(listed),
       () => current && setCategories("failed"),
     );
     return () => {
       current = false;
     };
   }, [solved]);
+  const pending = saving || loadedUpdatedAt === undefined;
   const names = categories === "failed" ? [] : categories.map(({ name }) => name);
   // The note keeps the name it was written with, also after the notebook renamed the kind.
   if (category !== null && !names.includes(category)) names.unshift(category);
   const empty = category === null && text.trim() === "";
   const save = async (note: PracticeAttemptNote | null) => {
-    setPending(true);
+    if (loadedUpdatedAt === undefined) return;
+    setSaving(true);
     setError(null);
     try {
-      await tauri.coachPracticeAttemptNote(attempt.session, attempt.number, note);
+      const base = editBaseOf(loadedUpdatedAt, replaceChange);
+      await tauri.coachPracticeAttemptNote(session, number, note, base);
       chessRiddleTrainingSessions.noted(id, attempt, note);
       onClose();
     } catch (cause) {
-      setError(coachErrorCode(cause) === "notFound" ? "gone" : "failed");
-      setPending(false);
+      const code = notebookErrorCode(cause);
+      if (isEditConflict(code)) {
+        // Shown beside the player's words, so that the next save replaces it knowingly. While it
+        // cannot be read, the next save is refused again.
+        try {
+          const stored = await tauri.coachPracticeAttemptNoteRead(session, number);
+          setNewer(stored?.note ?? null);
+          setReplaceChange(true);
+        } catch (unread) {
+          setError(notebookErrorCode(unread));
+          setSaving(false);
+          return;
+        }
+      }
+      setError(code);
+      setSaving(false);
     }
   };
-  const saveShown = () => void save({ category, text: text.trim() });
+  // A pasted tab or another control character is a space; the store takes line breaks only.
+  const saveShown = () => void save({ category, text: text.replace(/[^\P{Cc}\n]/gu, " ").trim() });
   return (
     <AppModal
       opened
       onClose={onClose}
-      pending={pending}
+      pending={saving}
       title={solved ? t("Training.Note.Add") : t("Training.Note.Title")}
     >
       <Stack
@@ -138,11 +181,18 @@ function TrainingNoteDialog({
           autosize
           minRows={3}
           maxRows={8}
-          disabled={pending}
+          disabled={saving}
+          // Not disabled while the note loads, which would take the focus from the field.
+          readOnly={pending}
         />
         {error && (
           <Text size="sm" c="danger" role="alert">
-            {error === "gone" ? t("Training.Note.Gone") : t("Training.Note.SaveFailed")}
+            {error === "notFound" ? t("Training.Note.Gone") : formatNotebookErrorMessage(t, error)}
+          </Text>
+        )}
+        {error && isEditConflict(error) && newer && (
+          <Text size="sm" data-training-note-newer>
+            {[newer.category, newer.text].filter(Boolean).join(": ")}
           </Text>
         )}
         <Group justify="flex-end">
@@ -156,12 +206,12 @@ function TrainingNoteDialog({
               {t("Training.Note.Remove")}
             </Button>
           )}
-          <Button variant="default" disabled={pending} onClick={onClose}>
+          <Button variant="default" disabled={saving} onClick={onClose}>
             {t("Common.Cancel")}
           </Button>
           <Button
-            loading={pending}
-            disabled={empty}
+            loading={saving}
+            disabled={empty || pending}
             aria-keyshortcuts="Control+Enter Meta+Enter"
             onClick={saveShown}
           >

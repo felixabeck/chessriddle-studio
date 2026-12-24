@@ -24,7 +24,7 @@ import { CoachMeter } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
-import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage } from "./notebookErrorText";
 
 /** One kind of mistake in the summary: its total over the window, `id` null for takeaways without a kind. */
 interface TallyKindTotal {

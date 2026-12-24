@@ -9,7 +9,8 @@ pub(crate) async fn notebook_export_markdown(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
     let files = summaries_or_unavailable(&state.material_files, &state.notebook, None).await?;
-    let markdown = state.notebook.export_markdown_with_files(files).await?;
+    let markdown =
+        markdown_with_old_notes(&state.practice_sessions, &state.notebook, files).await?;
     workspace_commands::save_native_export(
         &app,
         &state.operations,
@@ -20,6 +21,61 @@ pub(crate) async fn notebook_export_markdown(
     )
     .await
     .map_err(|error| map_native_export_error("markdown", error))
+}
+
+/// The export once the notes on puzzles from before schema 21 are in the notebook. It fails when
+/// they cannot be copied, so that no export leaves a note out without a word.
+pub(crate) async fn markdown_with_old_notes(
+    practice: &PracticeSessionStore,
+    notebook: &Arc<NotebookStore>,
+    files: Option<HashMap<String, MaterialFileInfo>>,
+) -> Result<String, NotebookError> {
+    copy_old_notes(practice, notebook).await?;
+    notebook.export_markdown_with_files(files).await
+}
+
+/// The notes on puzzles, newest first.
+fn append_markdown_puzzle_notes(
+    out: &mut String,
+    notes: &[PuzzleNote],
+    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
+) {
+    if notes.is_empty() {
+        return;
+    }
+    out.push_str("## Notes on puzzles\n\n");
+    for PuzzleNote { attempt, .. } in notes {
+        let day = local_day(attempt.at as f64).map(calendar::format_date);
+        out.push_str("- **");
+        out.push_str(&escape_markdown_inline(&format!(
+            "{}Puzzle {}",
+            day.map_or_else(String::new, |day| format!("{day}, ")),
+            puzzle_label(&attempt.exercise)
+        )));
+        out.push_str("**");
+        if let Some(puzzle) = &attempt.puzzle {
+            out.push_str(" · ");
+            out.push_str(&escape_markdown_inline(&listed_puzzle_text(
+                attempt, puzzle,
+            )));
+        }
+        out.push_str(&format!(" · FEN `{}`", attempt.fen));
+        if let Some(note) = &attempt.note {
+            if let Some(category) = &note.category {
+                out.push_str(" · Kind of mistake: ");
+                out.push_str(&escape_markdown_inline(category));
+            }
+            if note.writer == NotebookEntryWriter::Coach {
+                out.push_str(" · written by the Coach");
+            }
+            if !note.text.trim().is_empty() {
+                out.push_str(": ");
+                out.push_str(&indent_list_item_text(note.text.trim()));
+            }
+        }
+        out.push('\n');
+    }
+    out.push('\n');
 }
 
 impl NotebookStore {
@@ -142,6 +198,8 @@ impl NotebookStore {
                 local_day.as_ref(),
             );
             calendar::append_markdown_calendar(&mut markdown, &events, &tasks);
+            let notes = puzzle_notes::all_notes(&open.connection, cancel)?;
+            append_markdown_puzzle_notes(&mut markdown, &notes, local_day.as_ref());
             Ok(markdown)
         })
         .await

@@ -2,19 +2,25 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CoachCommandError } from "@/platform/coach";
+import { NotebookCommandError } from "@/platform/coach";
 import type { CoachAttempt } from "@/state/chessRiddleTraining";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import { chooseSelectOption } from "@/tests/select";
 
-const mocks = vi.hoisted(() => ({ categories: vi.fn(), save: vi.fn(), noted: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  categories: vi.fn(),
+  read: vi.fn(),
+  save: vi.fn(),
+  noted: vi.fn(),
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/platform/tauri", () => ({
   tauri: {
     notebookListMistakeCategories: mocks.categories,
     coachPracticeAttemptNote: mocks.save,
+    coachPracticeAttemptNoteRead: mocks.read,
   },
 }));
 vi.mock("@/state/chessRiddleTraining", () => ({
@@ -37,6 +43,7 @@ beforeEach(() => {
     { id: "c1", name: "Calculation error", sortOrder: 0 },
     { id: "c2", name: "Missed reply", sortOrder: 1 },
   ]);
+  mocks.read.mockResolvedValue(null);
   mocks.save.mockResolvedValue(null);
   host = document.createElement("div");
   document.body.append(host);
@@ -86,13 +93,15 @@ test("a kind of mistake and a text are saved for the shown attempt", async () =>
   await type("  I did not see Nd5 ");
   await click(button("Common.Save"));
   const note = { category: "Missed reply", text: "I did not see Nd5" };
-  expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, note);
-  expect(mocks.noted).toHaveBeenCalledExactlyOnceWith("tab", attempt, note);
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, note, { kind: "nothing" });
+  expect(mocks.noted).toHaveBeenLastCalledWith("tab", attempt, note);
   expect(dialog()).toBeNull();
 });
 
 test("a stored note opens again, with a kind the notebook no longer has, and can be removed", async () => {
-  await render({ ...attempt, note: { category: "Old name", text: "Too fast" } });
+  const note = { category: "Old name", text: "Too fast" };
+  mocks.read.mockResolvedValue({ note, updatedAt: 12 });
+  await render({ ...attempt, note });
   expect(opener()!.textContent).toBe("Training.Note.Edit");
   await click(opener()!);
   expect(document.querySelector<HTMLInputElement>('input[aria-haspopup="listbox"]')!.value).toBe(
@@ -100,7 +109,10 @@ test("a stored note opens again, with a kind the notebook no longer has, and can
   );
   expect(textarea().value).toBe("Too fast");
   await click(button("Training.Note.Remove"));
-  expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, null);
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, null, {
+    kind: "loaded",
+    updatedAt: 12,
+  });
   expect(dialog()).toBeNull();
 });
 
@@ -110,18 +122,86 @@ test("a failed save keeps what was typed and says what failed", async () => {
   await click(opener()!);
   expect(dialog()!.textContent).toContain("Training.Note.CategoriesFailed");
   await type("Too fast");
-  mocks.save.mockRejectedValueOnce(new CoachCommandError("storage"));
+  mocks.save.mockRejectedValueOnce(new NotebookCommandError("storage"));
   await click(button("Common.Save"));
-  expect(dialog()!.textContent).toContain("Training.Note.SaveFailed");
+  expect(dialog()!.textContent).toContain("Coach.Notebook.Error.Storage");
   expect(textarea().value).toBe("Too fast");
-  expect(mocks.noted).not.toHaveBeenCalled();
-  mocks.save.mockRejectedValueOnce(new CoachCommandError("notFound"));
+  expect(mocks.noted).toHaveBeenCalledTimes(1);
+  mocks.save.mockRejectedValueOnce(new NotebookCommandError("notFound"));
   await click(button("Common.Save"));
   expect(dialog()!.textContent).toContain("Training.Note.Gone");
   // Without the notebook the words alone can be saved.
   await click(button("Common.Save"));
-  expect(mocks.save).toHaveBeenLastCalledWith("run-1", 4, { category: null, text: "Too fast" });
+  expect(mocks.save).toHaveBeenLastCalledWith(
+    "run-1",
+    4,
+    { category: null, text: "Too fast" },
+    { kind: "nothing" },
+  );
   expect(dialog()).toBeNull();
+});
+
+test("the dialog shows the note the Coach wrote since, and saves nothing before it was read", async () => {
+  let answer = (_: unknown) => {};
+  mocks.read.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  await render();
+  await click(opener()!);
+  // Not disabled, which would take the focus from the field.
+  expect(textarea().readOnly).toBe(true);
+  expect(button("Common.Save").disabled).toBe(true);
+  const note = { category: "Missed reply", text: "By the Coach" };
+  await act(async () => answer({ note, updatedAt: 7 }));
+  expect(textarea().value).toBe("By the Coach");
+  expect(mocks.noted).toHaveBeenCalledExactlyOnceWith("tab", { session: "run-1", number: 4 }, note);
+  await type("By me");
+  await click(button("Common.Save"));
+  expect(mocks.save.mock.lastCall![3]).toEqual({ kind: "loaded", updatedAt: 7 });
+});
+
+test("a note that could not be read is never written over", async () => {
+  mocks.read.mockRejectedValue(new NotebookCommandError("damaged"));
+  await render({ ...attempt, note: { category: null, text: "Mine" } });
+  await click(opener()!);
+  expect(dialog()!.textContent).toContain("Coach.Notebook.Error.Damaged");
+  expect(button("Common.Save").disabled).toBe(true);
+  expect(button("Training.Note.Remove").disabled).toBe(true);
+  expect(button("Common.Cancel").disabled).toBe(false);
+});
+
+test("a save over a newer note is refused once, names it, and then replaces it", async () => {
+  await render();
+  await click(opener()!);
+  await type("By me");
+  const note = { category: null, text: "By the Coach" };
+  mocks.save.mockRejectedValueOnce(new NotebookCommandError("conflict"));
+  mocks.read.mockResolvedValue({ note, updatedAt: 9 });
+  await click(button("Common.Save"));
+  expect(dialog()!.textContent).toContain("Coach.Notebook.Error.Conflict");
+  expect(dialog()!.textContent).toContain("By the Coach");
+  expect(textarea().value).toBe("By me");
+  await click(button("Common.Save"));
+  expect(mocks.save.mock.lastCall!.slice(2)).toEqual([
+    { category: null, text: "By me" },
+    { kind: "replace" },
+  ]);
+  expect(dialog()).toBeNull();
+});
+
+test("a newer note that cannot be shown is not replaced", async () => {
+  await render();
+  await click(opener()!);
+  await type("By\tme\nagain");
+  mocks.save.mockRejectedValue(new NotebookCommandError("conflict"));
+  mocks.read.mockRejectedValue(new NotebookCommandError("storage"));
+  await click(button("Common.Save"));
+  expect(dialog()!.textContent).toContain("Coach.Notebook.Error.Storage");
+  await click(button("Common.Save"));
+  expect(mocks.save).toHaveBeenCalledTimes(2);
+  // Still the version the dialog showed; a pasted tab is a space and a line break stays.
+  expect(mocks.save.mock.lastCall!.slice(2)).toEqual([
+    { category: null, text: "By me\nagain" },
+    { kind: "nothing" },
+  ]);
 });
 
 test("a solved puzzle takes words alone, and asks for no kind of mistake", async () => {
@@ -133,10 +213,8 @@ test("a solved puzzle takes words alone, and asks for no kind of mistake", async
   expect(mocks.categories).not.toHaveBeenCalled();
   await type("Only a guess");
   await click(button("Common.Save"));
-  expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, {
-    category: null,
-    text: "Only a guess",
-  });
+  const note = { category: null, text: "Only a guess" };
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, note, { kind: "nothing" });
 });
 
 const press = async (target: EventTarget, key: string, init: KeyboardEventInit = {}) => {
@@ -170,10 +248,8 @@ test("N opens the note and Ctrl or Cmd with Enter saves it, but not an empty one
       await type("Too fast");
     }
     await press(textarea(), "Enter", { [modifier]: true });
-    expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, {
-      category: null,
-      text: "Too fast",
-    });
+    const note = { category: null, text: "Too fast" };
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, note, { kind: "nothing" });
     expect(dialog()).toBeNull();
   }
 });

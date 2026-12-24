@@ -1,8 +1,11 @@
 use super::*;
 use crate::{
     chessriddle_training::{TrainingDrawDetail, TrainingDrawKind, TrainingExplanation},
-    coach::practice_sessions::{
-        append_session, PracticeAttemptInput, PracticeSessionStart, PracticeSurface,
+    coach::{
+        practice_sessions::{
+            append_session, PracticeAttemptInput, PracticeSessionStart, PracticeSurface,
+        },
+        puzzle_notes::tests::notebook,
     },
     infra::path_authority::AppDataDir,
 };
@@ -528,7 +531,8 @@ fn text(value: &str) -> PersonalSegment {
 
 #[tokio::test]
 async fn a_mark_of_a_recorded_puzzle_becomes_its_link_and_any_other_is_dropped() {
-    let (store, _dir) = stored().await;
+    let (store, dir) = stored().await;
+    let notebook = notebook(&dir);
     let cancel = CancellationToken::new();
     let answer = || {
         vec![text(
@@ -537,7 +541,7 @@ async fn a_mark_of_a_recorded_puzzle_becomes_its_link_and_any_other_is_dropped()
         )]
     };
     assert_eq!(
-        link_puzzles(answer(), Some(&store), "t", &cancel).await,
+        link_puzzles(answer(), Some(&store), &notebook, "t", &cancel).await,
         Ok(vec![
             text("See #770261 "),
             PersonalSegment::Puzzle {
@@ -552,24 +556,26 @@ async fn a_mark_of_a_recorded_puzzle_becomes_its_link_and_any_other_is_dropped()
     );
     // Without a store no mark stays in the prose.
     assert_eq!(
-        link_puzzles(answer(), None, "t", &cancel).await,
+        link_puzzles(answer(), None, &notebook, "t", &cancel).await,
         Ok(vec![text("See #770261 , not    but [[Nf3]].")])
     );
     cancel.cancel();
     assert_eq!(
-        link_puzzles(answer(), Some(&store), "t", &cancel).await,
+        link_puzzles(answer(), Some(&store), &notebook, "t", &cancel).await,
         Err(LinkingCancelled)
     );
 }
 
 #[tokio::test]
 async fn an_answer_shows_a_bounded_number_of_puzzle_links() {
-    let (store, _dir) = stored().await;
+    let (store, dir) = stored().await;
+    let notebook = notebook(&dir);
     let segments = link_puzzles(
         vec![text(
             &"[[puzzle:s-1:1]] ".repeat(MAX_ANSWER_PUZZLE_LINKS + 3),
         )],
         Some(&store),
+        &notebook,
         "t",
         &CancellationToken::new(),
     )

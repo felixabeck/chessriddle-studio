@@ -11,7 +11,11 @@ use crate::{
         CoordinatesMode, EvaluationVerdict, TrainingFeedback, TrainingPuzzleType, TrainingSide,
         TrainingTreeNode, TrainingVerdict,
     },
-    coach::{backend::ToolCall, puzzle_records::PracticeAnnounced},
+    coach::{
+        backend::ToolCall,
+        puzzle_notes::{recorded_puzzle, tests::notebook},
+        puzzle_records::PracticeAnnounced,
+    },
     infra::path_authority::AppDataDir,
 };
 
@@ -126,9 +130,13 @@ async fn run_tool(tools: &PracticeSessionTools, arguments: serde_json::Value) ->
     result
 }
 
-pub(crate) fn tools(store: &Arc<PracticeSessionStore>) -> PracticeSessionTools {
+pub(crate) fn tools(
+    store: &Arc<PracticeSessionStore>,
+    dir: &tempfile::TempDir,
+) -> PracticeSessionTools {
     PracticeSessionTools::new(
         Some(Arc::clone(store)),
+        notebook(dir),
         None,
         "turn-1".into(),
         CancellationToken::new(),
@@ -292,7 +300,7 @@ async fn an_oversized_or_malformed_field_is_refused_and_nothing_is_stored() {
 
 #[tokio::test]
 async fn attempts_past_the_bound_are_not_stored_and_the_session_says_it_was_cut() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     for batch in 0..10 {
         let attempts = (0..50)
             .map(|index| right(T0 + f64::from(batch * 50 + index)))
@@ -327,7 +335,7 @@ async fn attempts_past_the_bound_are_not_stored_and_the_session_says_it_was_cut(
         .unwrap();
     assert_eq!(summary.attempts, MAX_ATTEMPTS_PER_SESSION);
     assert!(summary.cut);
-    let text = run_tool(&tools(&store), json!({ "session": "s1" })).await;
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "s1" })).await;
     assert!(
         text.contains("Attempts after 500 were not stored."),
         "{text}"
@@ -390,8 +398,8 @@ async fn a_session_left_open_by_an_earlier_run_ends_at_its_last_attempt_when_the
 
 #[tokio::test]
 async fn the_tool_lists_sessions_and_reads_a_practice_session_exactly() {
-    let (store, _dir) = store();
-    let tools = tools(&store);
+    let (store, dir) = store();
+    let tools = tools(&store, &dir);
     assert_eq!(
         run_tool(&tools, json!({})).await,
         "<practice_sessions_result>\nNo practice sessions are stored yet.\n</practice_sessions_result>"
@@ -431,11 +439,11 @@ async fn the_tool_lists_sessions_and_reads_a_practice_session_exactly() {
 
 #[tokio::test]
 async fn the_tool_reads_a_chessriddle_session_with_its_verdict() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     append_session(&store, riddle("r1"), vec![puzzle(T0)])
         .await
         .unwrap();
-    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "r1" })).await;
     assert!(
         text.contains("Session r1 (ChessRiddle Training): ChessRiddle tactics, tactic mode\n"),
         "{text}"
@@ -456,7 +464,7 @@ async fn the_tool_reads_a_chessriddle_session_with_its_verdict() {
 
 #[tokio::test]
 async fn a_long_session_is_read_in_pages_that_name_the_next_offset() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     let long = |at: f64| PracticeAttemptInput {
         exercise: "x".repeat(400),
         moves: vec!["Nf3".into(); 10],
@@ -470,7 +478,7 @@ async fn a_long_session_is_read_in_pages_that_name_the_next_offset() {
             .await
             .unwrap();
     }
-    let tools = tools(&store);
+    let tools = tools(&store, &dir);
     let first = run_tool(&tools, json!({ "session": "s1" })).await;
     assert!(first.len() <= MAX_TOOL_RESULT_BYTES);
     let shown = first
@@ -493,11 +501,11 @@ async fn a_long_session_is_read_in_pages_that_name_the_next_offset() {
 
 #[tokio::test]
 async fn the_tool_answers_coded_errors() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     append_session(&store, practice("s1"), vec![right(T0)])
         .await
         .unwrap();
-    let tools = tools(&store);
+    let tools = tools(&store, &dir);
     for arguments in [
         json!({ "session": 3 }),
         json!({ "other": true }),
@@ -513,11 +521,18 @@ async fn the_tool_answers_coded_errors() {
     let text = run_tool(&tools, json!({ "session": "missing" })).await;
     assert!(text.contains("\"code\":\"notFound\""), "{text}");
 
-    let without = PracticeSessionTools::new(None, None, "turn-1".into(), CancellationToken::new());
+    let without = PracticeSessionTools::new(
+        None,
+        notebook(&dir),
+        None,
+        "turn-1".into(),
+        CancellationToken::new(),
+    );
     let text = run_tool(&without, json!({})).await;
     assert!(text.contains("\"code\":\"unavailable\""), "{text}");
     let unconfigured = PracticeSessionTools::new(
         Some(Arc::new(PracticeSessionStore::new())),
+        notebook(&dir),
         None,
         "turn-1".into(),
         CancellationToken::new(),
@@ -536,20 +551,20 @@ async fn the_tool_answers_coded_errors() {
 
 #[tokio::test]
 async fn a_feedback_packet_is_the_first_page_and_an_unreadable_session_has_none() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     let cancel = CancellationToken::new();
     assert_eq!(
-        feedback_packet(Some(&store), "s1", "turn-1", &cancel).await,
+        feedback_packet(Some(&store), &notebook(&dir), "s1", "turn-1", &cancel).await,
         Err(PacketFailure::Unreadable)
     );
     assert_eq!(
-        feedback_packet(None, "s1", "turn-1", &cancel).await,
+        feedback_packet(None, &notebook(&dir), "s1", "turn-1", &cancel).await,
         Err(PacketFailure::Unreadable)
     );
     append_session(&store, practice("s1"), vec![wrong_reveal_retry(T0)])
         .await
         .unwrap();
-    let packet = feedback_packet(Some(&store), "s1", "turn-1", &cancel)
+    let packet = feedback_packet(Some(&store), &notebook(&dir), "s1", "turn-1", &cancel)
         .await
         .unwrap();
     assert!(packet.starts_with(
@@ -561,7 +576,7 @@ async fn a_feedback_packet_is_the_first_page_and_an_unreadable_session_has_none(
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     assert_eq!(
-        feedback_packet(Some(&store), "s1", "turn-1", &cancelled).await,
+        feedback_packet(Some(&store), &notebook(&dir), "s1", "turn-1", &cancelled).await,
         Err(PacketFailure::Cancelled)
     );
 }
@@ -593,7 +608,7 @@ async fn a_newer_store_is_left_untouched_and_answered_unavailable() {
         Err(CoachError::Unavailable)
     );
     assert_eq!(
-        recorded_puzzle(&store, "s1".into(), 1).await,
+        recorded_puzzle(&store, &notebook(&dir), "s1".into(), 1).await,
         Err(CoachError::Unavailable)
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -676,7 +691,7 @@ async fn an_append_of_more_than_fifty_attempts_is_refused() {
 
 #[tokio::test]
 async fn a_new_card_shown_first_is_counted_apart_and_read_without_a_response_time() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     let introduced = PracticeAttemptInput {
         result: PracticeAttemptResult::Introduced,
         response_ms: 900,
@@ -685,7 +700,7 @@ async fn a_new_card_shown_first_is_counted_apart_and_read_without_a_response_tim
     append_session(&store, practice("s1"), vec![introduced, right(T0 + 5000.0)])
         .await
         .unwrap();
-    let text = run_tool(&tools(&store), json!({ "session": "s1" })).await;
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "s1" })).await;
     assert!(
         text.contains("2 attempts: 1 right, 0 wrong, 1 new shown first;"),
         "{text}"
@@ -804,11 +819,11 @@ pub(crate) fn solved(at: f64, number: i32) -> PracticeAttemptInput {
 
 #[tokio::test]
 async fn a_recorded_puzzle_reads_with_every_branch_its_ratings_and_its_reason() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     append_session(&store, riddle("r1"), vec![recorded(T0, 770261)])
         .await
         .unwrap();
-    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "r1" })).await;
     assert!(
         text.contains(&format!(
             "1. [wrong] puzzle tactics#770261, tactical, puzzle rating 2010, player's rating \
@@ -831,7 +846,7 @@ async fn a_recorded_puzzle_reads_with_every_branch_its_ratings_and_its_reason() 
 
 #[tokio::test]
 async fn a_too_short_submission_is_its_own_row_and_counted_apart() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     let stored = append_session(&store, riddle("r1"), vec![too_short(T0, 7)])
         .await
         .unwrap();
@@ -843,7 +858,7 @@ async fn a_too_short_submission_is_its_own_row_and_counted_apart() {
     )
     .await
     .unwrap();
-    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "r1" })).await;
     for expected in [
         "2 attempts: 2 right, 0 wrong, 0 new shown first;",
         // The short submission's 5 s are no answer time.
@@ -856,7 +871,11 @@ async fn a_too_short_submission_is_its_own_row_and_counted_apart() {
         assert!(text.contains(expected), "{expected}: {text}");
     }
     // The totals cover the whole session on a later page too.
-    let page = run_tool(&tools(&store), json!({ "session": "r1", "offset": 2 })).await;
+    let page = run_tool(
+        &tools(&store, &dir),
+        json!({ "session": "r1", "offset": 2 }),
+    )
+    .await;
     assert!(page.contains("1 right after one"), "{page}");
     assert!(!page.contains("\n2. [right]"), "{page}");
 }
@@ -885,11 +904,11 @@ pub(crate) fn estimate(at: f64, number: i32) -> PracticeAttemptInput {
 
 #[tokio::test]
 async fn an_estimate_reaches_the_coach_as_a_comparison() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     append_session(&store, riddle("r1"), vec![estimate(T0, 7)])
         .await
         .unwrap();
-    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "r1" })).await;
     for expected in [
         "; estimated +0.5, Stockfish at depth 26 -1.2 (",
         "reason: position estimated too good for White",
@@ -902,7 +921,7 @@ async fn an_estimate_reaches_the_coach_as_a_comparison() {
 
 #[tokio::test]
 async fn a_record_that_does_not_hold_together_is_refused() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     let cases = [
         changed(T0, 7, |_, puzzle| puzzle.tree = node("b8b6", vec![])),
         changed(T0, 7, |_, puzzle| puzzle.tree = node("", vec![])),
@@ -941,7 +960,7 @@ async fn a_record_that_does_not_hold_together_is_refused() {
     append_session(&store, riddle("r1"), vec![shown])
         .await
         .unwrap();
-    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "r1" })).await;
     assert!(
         text.contains("; nothing submitted; submitted after 41.0 s; reason: solution shown"),
         "{text}"
@@ -971,14 +990,14 @@ async fn a_store_from_before_the_records_keeps_its_sessions_and_takes_new_ones()
     append_session(&store, riddle("new"), vec![recorded(T0, 7)])
         .await
         .unwrap();
-    let old = run_tool(&tools(&store), json!({ "session": "old" })).await;
+    let old = run_tool(&tools(&store, &dir), json!({ "session": "old" })).await;
     assert!(old.contains("played Rh8+ Kd7; hint used"), "{old}");
     assert!(!old.contains("Puzzles:"), "{old}");
-    let new = run_tool(&tools(&store), json!({ "session": "new" })).await;
+    let new = run_tool(&tools(&store, &dir), json!({ "session": "new" })).await;
     assert!(new.contains("(3.Bc4 Nf6)"), "{new}");
     // An old attempt holds no record to open.
     assert_eq!(
-        recorded_puzzle(&store, "old".into(), 1).await,
+        recorded_puzzle(&store, &notebook(&dir), "old".into(), 1).await,
         Err(CoachError::NotFound)
     );
 }
@@ -989,7 +1008,9 @@ async fn a_recorded_puzzle_opens_and_its_failures_have_their_codes() {
     append_session(&store, riddle("r1"), vec![recorded(T0, 770261)])
         .await
         .unwrap();
-    let record = recorded_puzzle(&store, "r1".into(), 1).await.unwrap();
+    let record = recorded_puzzle(&store, &notebook(&dir), "r1".into(), 1)
+        .await
+        .unwrap();
     assert_eq!(record.puzzle_id, 770261);
     assert_eq!(record.fen, BLACK_TO_MOVE);
     assert_eq!(Some(record.puzzle), recorded(T0, 770261).puzzle);
@@ -1000,91 +1021,21 @@ async fn a_recorded_puzzle_opens_and_its_failures_have_their_codes() {
         ("bad id", 1, CoachError::InvalidInput),
     ] {
         assert_eq!(
-            recorded_puzzle(&store, session.into(), attempt).await,
+            recorded_puzzle(&store, &notebook(&dir), session.into(), attempt).await,
             Err(code)
         );
     }
     let connection = rusqlite::Connection::open(store_path(&dir)).unwrap();
     connection
-        .execute(
-            "UPDATE PracticeAttempts SET Puzzle = '{}', Note = 'not json'",
-            [],
-        )
+        .execute("UPDATE PracticeAttempts SET Puzzle = '{}'", [])
         .unwrap();
     assert_eq!(
-        recorded_puzzle(&store, "r1".into(), 1).await,
+        recorded_puzzle(&store, &notebook(&dir), "r1".into(), 1).await,
         Err(CoachError::Storage)
     );
     // The session itself still reads, as one without the record.
-    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "r1" })).await;
     assert!(text.contains("; played Nc6 Bb5 a6;"), "{text}");
-    // A note that cannot be read is left out, and the record beside it still reads.
-    connection
-        .execute(
-            "UPDATE PracticeAttempts SET Puzzle = ?1",
-            [json!(recorded(T0, 770261).puzzle).to_string()],
-        )
-        .unwrap();
-    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
-    assert!(text.contains("(3.Bc4 Nf6)"), "{text}");
-    assert!(!text.contains("own note"), "{text}");
-}
-
-#[tokio::test]
-async fn a_note_is_written_replaced_and_removed_on_a_judged_puzzle_only() {
-    let (store, _dir) = store();
-    append_session(
-        &store,
-        riddle("r1"),
-        vec![recorded(T0, 7), solved(T0 + 1.0, 8), too_short(T0 + 2.0, 9)],
-    )
-    .await
-    .unwrap();
-    end_session(&store, "r1".into(), T0 as i64 + 10)
-        .await
-        .unwrap();
-    let note = |category: Option<&str>, text: &str| {
-        Some(PracticeAttemptNote {
-            category: category.map(Into::into),
-            text: text.into(),
-        })
-    };
-    let write = |number, note| note_attempt(&store, "r1".into(), number, note);
-    write(1, note(None, "first")).await.unwrap();
-    write(
-        1,
-        note(Some("Calculation error"), "I stopped\nafter 3.Bb5."),
-    )
-    .await
-    .unwrap();
-    let read = || async { run_tool(&tools(&store), json!({ "session": "r1" })).await };
-    let text = read().await;
-    assert!(
-        text.contains("; the player's own note: [Calculation error] I stopped after 3.Bb5.\n"),
-        "{text}"
-    );
-    assert!(!text.contains("first\n"), "{text}");
-    write(1, None).await.unwrap();
-    assert!(!read().await.contains("own note"));
-    // A solved puzzle takes one as well; a submission that was too short and an unknown one do not.
-    write(2, note(None, "Only a guess")).await.unwrap();
-    assert!(read()
-        .await
-        .contains("; the player's own note: Only a guess"));
-    for number in [3, 4] {
-        assert_eq!(
-            write(number, note(None, "x")).await,
-            Err(CoachError::NotFound)
-        );
-    }
-    for refused in [
-        note(None, " "),
-        note(Some(""), "x"),
-        note(None, &"x".repeat(501)),
-        note(None, "a\u{7}"),
-    ] {
-        assert_eq!(write(1, refused).await, Err(CoachError::InvalidInput));
-    }
 }
 
 #[tokio::test]
@@ -1114,7 +1065,7 @@ async fn a_session_starts_when_its_first_exercise_is_shown_and_counts_no_breaks(
 
 #[tokio::test]
 async fn every_stored_session_can_be_listed() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     for index in 1..=45 {
         append_session(
             &store,
@@ -1124,7 +1075,7 @@ async fn every_stored_session_can_be_listed() {
         .await
         .unwrap();
     }
-    let tools = tools(&store);
+    let tools = tools(&store, &dir);
     let mut offset = 0;
     let mut seen = Vec::new();
     loop {
@@ -1323,7 +1274,7 @@ fn training_session(id: &str) -> PracticeSessionStart {
 
 #[tokio::test]
 async fn a_training_session_reads_as_one_with_its_rounds_its_results_and_its_plan() {
-    let (store, _dir) = store();
+    let (store, dir) = store();
     let run = crate::coach::run_records::tests::finished_run();
     assert_eq!(
         describe_run(&store, "run-7".into(), run.clone()).await,
@@ -1363,7 +1314,7 @@ async fn a_training_session_reads_as_one_with_its_rounds_its_results_and_its_pla
     ] {
         assert!(text.contains(part), "{part} in {text}");
     }
-    let listed = run_tool(&tools(&store), json!({})).await;
+    let listed = run_tool(&tools(&store, &dir), json!({})).await;
     assert!(listed.contains("warm-up 2 of 3 right"));
     assert!(
         !listed.contains("Plan of the session"),
