@@ -38665,6 +38665,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** unit tests in clock, gameReview, clockTimes, Clock.render and GameInfo; e2e/clock-times.spec.ts "a base in minutes and a daily game of Chess.com"; related Vitest run 628 files green; clock-times and game-report e2e green.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"4db10f37904160ec216a283aa53a3f922468af7bdf1e91af9fb28f28077c393e","header_sha256":"f1976fb8b66aab0f581db747a1dc7e4cc15628a34646986c0fc6f5d4f9760f50","header_status":"handled","input_sha256":"6e45817e713d8ec7c743af3161b04821956ec6264d5be0c7baf011c64316c1ec","kind":"mutation-receipt","operation":"fdd4cc38e1a7eaf6b8a722c358d348cda0de342e40235a9b65a0d9250fb61405","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-20"],"target":"f-20261224-20","v":1} -->
 
+* **Correction (2026-12-24):** the decision of this finding is d-20261224-21, not the d-20261224-17 named above, and the published commit is 67880ed59 (6ec3f195a before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"9d8a0045dea1638667180d2bfd20de187584897654b9ce41114088a3e737e30b","input_sha256":"3488f0e9c87d5ed7bbdecd5a48e29a55d6d724032775437b32a47beb45ba8c5f","kind":"mutation-receipt","operation":"2f8582b78fb99b4f7bd19321d42f0f9aba685a12b142fdf8d596119cbb810cc5","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-20"],"target":"f-20261224-20","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
