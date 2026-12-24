@@ -56,11 +56,11 @@ pub(crate) async fn send_bounded(
         .timeout(REQUEST_TIMEOUT)
         .send()
         .await
-        .map_err(|error| transport_error(&error))?;
+        .map_err(transport_error)?;
     let status = response.status().as_u16();
     match read_bounded_body(response, max_bytes).await {
         Ok(body) => Ok((status, body)),
-        Err(BoundedBodyError::Transport(error)) => Err(transport_error(&error)),
+        Err(BoundedBodyError::Transport(error)) => Err(transport_error(error)),
         Err(BoundedBodyError::TooLarge) => Err(CoachError::ProviderFailure),
     }
 }
@@ -68,12 +68,20 @@ pub(crate) async fn send_bounded(
 /// What a failed request means for the user. A timeout after the connection was made is the
 /// provider taking too long; a connection that could not be made — including one that timed out
 /// while connecting, which reqwest reports as both — is a service that cannot be reached.
-pub(crate) fn transport_error(error: &reqwest::Error) -> CoachError {
-    if !error.is_connect() && error.is_timeout() {
+///
+/// The cause goes to the native log here, without the address: it may name a private host.
+pub(crate) fn transport_error(error: reqwest::Error) -> CoachError {
+    let code = if !error.is_connect() && error.is_timeout() {
         CoachError::ProviderTimeout
     } else {
         CoachError::Network
-    }
+    };
+    let causes = crate::error::Error::from(error.without_url()).diagnostic();
+    log::warn!(
+        "coach: a request failed with {code:?}: {}",
+        diagnostic(&causes, None)
+    );
+    code
 }
 
 /// Whether an HTTP status says that the provider, or a gateway in front of it, gave up waiting:
@@ -362,10 +370,20 @@ mod tests {
             super::super::test_server::UNREACHABLE_ORIGIN
         );
         let plain = reqwest::Client::builder().no_proxy().build().unwrap();
+        let capture = crate::error::LogCaptureScope::start();
         assert_eq!(
             send_bounded(plain.get(&url), 1024).await,
             Err(CoachError::Network)
         );
+        // The log names the cause, never the address.
+        let logged = capture.messages();
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert!(
+            logged[0].starts_with("coach: a request failed with Network: ")
+                && logged[0].to_ascii_lowercase().contains("connect"),
+            "{logged:?}"
+        );
+        assert!(!logged[0].contains("v1/models"), "{logged:?}");
         drop(silent);
     }
 

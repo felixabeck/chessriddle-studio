@@ -9886,7 +9886,10 @@ pub(crate) mod tests {
                 ..
             }
         ));
-        assert_eq!(driven.ending, TurnEnding::Failed);
+        assert_eq!(
+            driven.ending,
+            TurnEnding::Failed(CoachError::ProviderFailure)
+        );
         assert_eq!((driven.counts.rounds, driven.counts.tool_calls), (2, 1));
         assert_eq!(driven.counts.input_tokens, Some(1000));
 
@@ -9962,7 +9965,7 @@ pub(crate) mod tests {
                 ..
             }
         ));
-        assert_eq!(driven.ending, TurnEnding::Failed);
+        assert_eq!(driven.ending, TurnEnding::Failed(CoachError::LimitExceeded));
         let rounds = u32::try_from(model_loop::MAX_ROUNDS).unwrap();
         assert_eq!(
             (driven.counts.rounds, driven.counts.tool_calls),

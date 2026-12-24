@@ -688,7 +688,7 @@ mod tests {
         let (result, ending, counts) =
             counted_call(&backend, &CancellationToken::new(), Duration::from_secs(10)).await;
         assert_eq!(result, Err(CoachError::RateLimited));
-        assert_eq!(ending, TurnEnding::Failed);
+        assert_eq!(ending, TurnEnding::Failed(CoachError::RateLimited));
         assert_eq!((counts.rounds, counts.input_tokens), (2, Some(500)));
 
         // Cancelled after the first round: the second is never asked.
@@ -768,7 +768,12 @@ mod tests {
             "coach_read_position",
             "scoresheet_read",
         ];
-        const ENDINGS: [&str; 4] = ["answered", "failed", "cancelled", "past_deadline"];
+        const ENDINGS: [&str; 4] = [
+            "answered",
+            "failed:ProviderFailure",
+            "cancelled",
+            "past_deadline",
+        ];
         const KEYS: [&str; 6] = [
             "kind",
             "outcome",
@@ -789,7 +794,7 @@ mod tests {
         for kind in KINDS {
             for ending in [
                 TurnEnding::Answered,
-                TurnEnding::Failed,
+                TurnEnding::Failed(CoachError::ProviderFailure),
                 TurnEnding::Cancelled,
                 TurnEnding::PastDeadline,
             ] {

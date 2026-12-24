@@ -15,7 +15,7 @@ use super::{
     },
     error::CoachError,
     http::{classify_refusal, diagnostic, error_text, transport_error, MAX_ERROR_BODY_BYTES},
-    sse::SseStream,
+    sse::{event_json, SseStream},
 };
 use crate::infra::net::read_bounded_body;
 
@@ -149,14 +149,14 @@ struct Accumulator {
 }
 
 impl Accumulator {
-    /// Takes one event. `Err` carries the code only; the caller adds the text kept so far.
+    /// Takes one event. `Err` carries the code and, for the log, what went wrong; the caller adds
+    /// the text kept so far.
     fn accept(
         &mut self,
         data: &str,
         on_text: &mut TextSink<'_>,
     ) -> Result<(), (CoachError, Option<String>)> {
-        let event: Value =
-            serde_json::from_str(data).map_err(|_| (CoachError::ProviderFailure, None))?;
+        let event = event_json(data)?;
         if let Some(error) = event.get("error").filter(|error| !error.is_null()) {
             let message = error
                 .get("message")
@@ -336,7 +336,7 @@ impl ModelBackend for ChatCompletions {
             let response = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(RoundFailure::new(CoachError::Cancelled)),
-                response = builder.send() => response.map_err(|error| RoundFailure::new(transport_error(&error)))?,
+                response = builder.send() => response.map_err(|error| RoundFailure::new(transport_error(error)))?,
             };
             let status = response.status();
             if status.is_success() {
@@ -390,19 +390,24 @@ impl ModelBackend for ChatCompletions {
                 break;
             }
             if let Err((error, message)) = round.accept(&data, on_text) {
-                if let Some(message) = message {
-                    log::warn!(
-                        "coach: chat completions stream failed: {}",
-                        self.diagnostic(&message)
-                    );
-                }
+                log::warn!(
+                    "coach: chat completions stream failed with {error:?}: {}",
+                    self.diagnostic(message.as_deref().unwrap_or("no message"))
+                );
                 return Err(RoundFailure {
                     error,
                     text: round.text,
                 });
             }
         }
-        round.finish(&taken)
+        let reason = round.finish_reason.clone();
+        round.finish(&taken).inspect_err(|failure| {
+            log::warn!(
+                "coach: chat completions round ended with {:?}, finish_reason={}",
+                failure.error,
+                self.diagnostic(reason.as_deref().unwrap_or("none"))
+            );
+        })
     }
 }
 
@@ -825,15 +830,34 @@ mod tests {
 
     #[tokio::test]
     async fn a_round_is_complete_only_when_the_provider_says_so() {
-        for (chunks, expected) in [
-            (vec![text_delta("Half an ans")], CoachError::ProviderFailure),
+        let nameless = event(json!({ "choices": [{ "index": 0, "delta": { "tool_calls": [
+            { "index": 0, "id": "c", "function": { "arguments": "{}" } }
+        ] } }] }));
+        for (chunks, expected, logged) in [
+            (
+                vec![text_delta("Half an ans")],
+                CoachError::ProviderFailure,
+                "round ended with ProviderFailure, finish_reason=none",
+            ),
+            (
+                vec![text_delta("Half an ans"), finish("sk-test\nodd")],
+                CoachError::ProviderFailure,
+                "round ended with ProviderFailure, finish_reason=[key] odd",
+            ),
+            (
+                vec![text_delta("Half an ans"), nameless, finish("tool_calls")],
+                CoachError::ProviderFailure,
+                "round ended with ProviderFailure, finish_reason=tool_calls",
+            ),
             (
                 vec![text_delta("Half an ans"), finish("length")],
                 CoachError::AnswerCutOff,
+                "round ended with AnswerCutOff, finish_reason=length",
             ),
             (
                 vec![text_delta("Half an ans"), finish("content_filter")],
                 CoachError::ContentFiltered,
+                "round ended with ContentFiltered, finish_reason=content_filter",
             ),
             (
                 vec![
@@ -841,12 +865,15 @@ mod tests {
                     event(json!({ "error": { "message": "upstream sk-test died", "code": 502 } })),
                 ],
                 CoachError::ProviderFailure,
+                "stream failed with ProviderFailure: upstream [key] died",
             ),
             (
                 vec![text_delta("Half an ans"), "data: not json\n\n".into()],
                 CoachError::ProviderFailure,
+                "stream failed with ProviderFailure: an event is not JSON (column 2)",
             ),
         ] {
+            let capture = crate::error::LogCaptureScope::start();
             let (server, _) = provider(chunks);
             let (result, streamed) =
                 run(&backend(&server, Some("sk-test")), &user(), None, &tools()).await;
@@ -859,7 +886,28 @@ mod tests {
                 }
             );
             assert_eq!(streamed, "Half an ans");
+            // One line says what ended the round, without the key or the answer.
+            assert_eq!(
+                capture.messages(),
+                [format!("coach: chat completions {logged}")]
+            );
         }
+    }
+
+    #[tokio::test]
+    async fn an_event_beyond_the_streams_bound_ends_the_round_and_is_logged() {
+        let capture = crate::error::LogCaptureScope::start();
+        let line = format!("data: {}\n\n", "x".repeat(crate::coach::sse::MAX_SSE_BYTES));
+        let (server, _) = provider(vec![line]);
+        let error = run(&backend(&server, None), &user(), None, &tools())
+            .await
+            .0
+            .unwrap_err();
+        assert_eq!(error, RoundFailure::new(CoachError::ProviderFailure));
+        assert_eq!(
+            capture.messages(),
+            ["coach: a stream event could not be read: TooLarge"]
+        );
     }
 
     #[tokio::test]
@@ -883,12 +931,18 @@ mod tests {
             ],
             vec![too_many, finish("tool_calls")],
         ] {
+            let capture = crate::error::LogCaptureScope::start();
             let (server, _) = provider(chunks);
             let error = run(&backend(&server, None), &user(), None, &tools())
                 .await
                 .0
                 .unwrap_err();
             assert_eq!(error.error, CoachError::LimitExceeded);
+            // The code says which bound it was; there is nothing of the provider's to add.
+            assert_eq!(
+                capture.messages(),
+                ["coach: chat completions stream failed with LimitExceeded: no message"]
+            );
         }
     }
 
@@ -1166,6 +1220,7 @@ mod tests {
             cancel.cancel();
         });
         let messages = user();
+        let capture = crate::error::LogCaptureScope::start();
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             backend.round(
@@ -1193,6 +1248,8 @@ mod tests {
                 text: "Thinking".into()
             }
         );
+        // A stop is no failure: nothing is logged.
+        assert!(capture.messages().is_empty());
     }
 
     #[tokio::test]

@@ -30,7 +30,7 @@ use super::{
         classify_refusal, diagnostic_without, error_text, timed_out, transport_error,
         MAX_ERROR_BODY_BYTES,
     },
-    sse::SseStream,
+    sse::{event_json, SseStream},
 };
 use crate::infra::net::read_bounded_body;
 
@@ -393,14 +393,13 @@ impl Accumulator {
         Ok(())
     }
 
-    /// Takes one event. `Err` carries the code and, for the log, what the provider said.
+    /// Takes one event. `Err` carries the code and, for the log, what went wrong.
     fn accept(
         &mut self,
         data: &str,
         on_text: &mut TextSink<'_>,
     ) -> Result<(), (CoachError, Option<String>)> {
-        let event: Value =
-            serde_json::from_str(data).map_err(|_| (CoachError::ProviderFailure, None))?;
+        let event = event_json(data)?;
         let said = |error: &Value| {
             let (code, _) = error_fields(error);
             let message = error
@@ -578,7 +577,7 @@ impl<B: BearerSource> Responses<B> {
             let response = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(CoachError::Cancelled),
-                response = request.send() => response.map_err(|error| transport_error(&error))?,
+                response = request.send() => response.map_err(transport_error)?,
             };
             if response.status().as_u16() == 401 && !retry {
                 bearer = self.tokens.rejected(bearer.generation).await?;
@@ -691,12 +690,13 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
                 break;
             }
             if let Err((error, message)) = round.accept(&data, on_text) {
-                if let Some(message) = message {
-                    log::warn!(
-                        "coach: responses stream failed: {}",
-                        diagnostic_without(&message, &secrets(&token, ids.as_ref()))
-                    );
-                }
+                log::warn!(
+                    "coach: responses stream failed with {error:?}: {}",
+                    diagnostic_without(
+                        message.as_deref().unwrap_or("no message"),
+                        &secrets(&token, ids.as_ref())
+                    )
+                );
                 return Err(RoundFailure {
                     error,
                     text: round.text,
@@ -706,7 +706,13 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
                 break;
             }
         }
-        round.finish()
+        let completed = round.completed;
+        round.finish().inspect_err(|failure| {
+            log::warn!(
+                "coach: responses round ended with {:?}, completed={completed}",
+                failure.error
+            );
+        })
     }
 }
 
@@ -2025,12 +2031,36 @@ pub(crate) mod tests {
                 "response": { "incomplete_details": { "reason": reason } },
             }))
         };
-        for (chunks, expected) in [
+        let nameless = event(json!({
+            "type": "response.output_item.done",
+            "item": { "type": "function_call", "call_id": "c", "arguments": "{}" },
+        }));
+        for (chunks, expected, logged) in [
+            // A failure the provider gives no reason for.
+            (
+                vec![
+                    text_delta("Half"),
+                    event(json!({ "type": "response.failed", "response": {} })),
+                ],
+                CoachError::ProviderFailure,
+                "stream failed with ProviderFailure: no message",
+            ),
             // The stream just ends.
-            (vec![text_delta("Half")], CoachError::ProviderFailure),
+            (
+                vec![text_delta("Half")],
+                CoachError::ProviderFailure,
+                "round ended with ProviderFailure, completed=false",
+            ),
+            // A call without a name.
+            (
+                vec![text_delta("Half"), nameless, completed()],
+                CoachError::ProviderFailure,
+                "round ended with ProviderFailure, completed=true",
+            ),
             (
                 vec![text_delta("Half"), failed("server_error")],
                 CoachError::ProviderFailure,
+                "stream failed with ProviderFailure: server_error: failed",
             ),
             // The plan's limit can be hit while an answer is being written.
             (
@@ -2039,14 +2069,18 @@ pub(crate) mod tests {
                     failed("subscription_sharing_usage_limit_exceeded"),
                 ],
                 CoachError::UsageLimitReached,
+                "stream failed with UsageLimitReached: \
+                 subscription_sharing_usage_limit_exceeded: failed",
             ),
             (
                 vec![text_delta("Half"), incomplete("max_output_tokens")],
                 CoachError::AnswerCutOff,
+                "stream failed with AnswerCutOff: incomplete: max_output_tokens",
             ),
             (
                 vec![text_delta("Half"), incomplete("content_filter")],
                 CoachError::ContentFiltered,
+                "stream failed with ContentFiltered: incomplete: content_filter",
             ),
             (
                 vec![
@@ -2054,12 +2088,15 @@ pub(crate) mod tests {
                     event(json!({ "type": "error", "code": "server_error", "message": "x" })),
                 ],
                 CoachError::ProviderFailure,
+                "stream failed with ProviderFailure: server_error: x",
             ),
             (
                 vec![text_delta("Half"), "data: not json\n\n".to_owned()],
                 CoachError::ProviderFailure,
+                "stream failed with ProviderFailure: an event is not JSON (column 2)",
             ),
         ] {
+            let capture = crate::error::LogCaptureScope::start();
             let (server, _) = provider(vec![Answer::Stream(chunks)]);
             let (result, streamed) =
                 ask(&backend(&server, Arc::default()), &question(), None).await;
@@ -2071,6 +2108,7 @@ pub(crate) mod tests {
                 }
             );
             assert_eq!(streamed, "Half");
+            assert_eq!(capture.messages(), [format!("coach: responses {logged}")]);
         }
     }
 
@@ -2174,6 +2212,7 @@ pub(crate) mod tests {
         let cancellation = CancellationToken::new();
         cancellation.cancel();
         let tools = [tool()];
+        let capture = crate::error::LogCaptureScope::start();
         let result = backend
             .round(
                 RoundRequest {
@@ -2193,6 +2232,8 @@ pub(crate) mod tests {
             result.unwrap_err(),
             RoundFailure::new(CoachError::Cancelled)
         );
+        // A stop is no failure: nothing is logged.
+        assert!(capture.messages().is_empty());
     }
 
     #[tokio::test]

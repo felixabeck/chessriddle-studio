@@ -79,6 +79,15 @@ impl SseDecoder {
     }
 }
 
+/// A stream event's payload as JSON; otherwise the failure and, for the log, what is wrong with
+/// it. The position only: the event's text may hold the answer.
+pub(crate) fn event_json(data: &str) -> Result<serde_json::Value, (CoachError, Option<String>)> {
+    serde_json::from_str(data).map_err(|error| {
+        let message = format!("an event is not JSON (column {})", error.column());
+        (CoachError::ProviderFailure, Some(message))
+    })
+}
+
 /// The events of one streaming response.
 pub(crate) struct SseStream {
     response: reqwest::Response,
@@ -108,14 +117,17 @@ impl SseStream {
             let chunk = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(CoachError::Cancelled),
-                chunk = self.response.chunk() => chunk.map_err(|error| super::http::transport_error(&error))?,
+                chunk = self.response.chunk() => chunk.map_err(super::http::transport_error)?,
             };
             let Some(chunk) = chunk else {
                 return Ok(None);
             };
             self.decoder
                 .push(&chunk, &mut self.events)
-                .map_err(|_| CoachError::ProviderFailure)?;
+                .map_err(|error| {
+                    log::warn!("coach: a stream event could not be read: {error:?}");
+                    CoachError::ProviderFailure
+                })?;
         }
     }
 }

@@ -412,7 +412,12 @@ impl Grok {
         if status == 200 {
             return TokenResponse::parse(&body)
                 .and_then(|tokens| tokens.issued(Some(refresh)))
-                .ok_or(RefreshError::Other(CoachError::ProviderFailure));
+                .ok_or_else(|| {
+                    log::warn!(
+                        "coach: Grok's token endpoint answered HTTP 200 without valid tokens"
+                    );
+                    RefreshError::Other(CoachError::ProviderFailure)
+                });
         }
         let code = error_code(&body).unwrap_or_else(|| "unknown".into());
         log::warn!("coach: Grok's token endpoint refused a refresh with HTTP {status}: {code}");
@@ -1097,6 +1102,23 @@ pub(crate) mod tests {
                 .await,
             Err(RefreshError::Other(CoachError::ProviderTimeout))
         ));
+
+        // An answer without tokens is a failure whose cause is in the log.
+        fixture.double.answers([(StatusCode::OK, Value::Null)]);
+        let capture = crate::error::LogCaptureScope::start();
+        assert!(matches!(
+            fixture
+                .sign_in
+                .grok
+                .refresh(&token_endpoint, "refresh")
+                .await,
+            Err(RefreshError::Other(CoachError::ProviderFailure))
+        ));
+        assert_eq!(
+            capture.messages(),
+            ["coach: Grok's token endpoint answered HTTP 200 without valid tokens"]
+        );
+        drop(capture);
 
         // The first poll gets no answer before the read timeout; the sign-in asks again.
         let before = fixture.double.polls();

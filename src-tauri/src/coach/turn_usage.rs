@@ -128,7 +128,7 @@ impl ModelBackend for MeteredBackend<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TurnEnding {
     Answered,
-    Failed,
+    Failed(CoachError),
     Cancelled,
     PastDeadline,
 }
@@ -141,16 +141,17 @@ impl TurnEnding {
             None => Self::Answered,
             Some(CoachError::Cancelled) => Self::Cancelled,
             Some(_) if deadline_passed => Self::PastDeadline,
-            Some(_) => Self::Failed,
+            Some(error) => Self::Failed(error),
         }
     }
 
-    fn as_str(self) -> &'static str {
+    /// The ending's fixed word; a failure carries its code, for example `failed:ProviderFailure`.
+    fn word(self) -> String {
         match self {
-            Self::Answered => "answered",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-            Self::PastDeadline => "past_deadline",
+            Self::Answered => "answered".into(),
+            Self::Failed(error) => format!("failed:{error:?}"),
+            Self::Cancelled => "cancelled".into(),
+            Self::PastDeadline => "past_deadline".into(),
         }
     }
 }
@@ -178,7 +179,7 @@ pub(crate) fn format_line(
         "personal_coach: turn kind={} outcome={} context={} rounds={} tool_calls={} \
          input_tokens={} cached_input_tokens={} output_tokens={} first_request_bytes={} first_request_pictures={}",
         if board { "board" } else { "page" },
-        ending.as_str(),
+        ending.word(),
         match context {
             ConversationContext::Transcript => "transcript",
             ConversationContext::NewEpoch => "new_epoch",
@@ -205,7 +206,7 @@ pub(crate) fn format_call_line(
         format!(
             "coach: model_call kind={kind} outcome={} rounds={} input_tokens={} \
              cached_input_tokens={} output_tokens={}",
-            ending.as_str(),
+            ending.word(),
             counts.rounds,
             count_text(counts.input_tokens),
             count_text(counts.cached_input_tokens),
@@ -291,11 +292,18 @@ mod tests {
         );
         assert_eq!(
             TurnEnding::of(Some(CoachError::LimitExceeded), false),
-            TurnEnding::Failed
+            TurnEnding::Failed(CoachError::LimitExceeded)
         );
         assert_eq!(
             TurnEnding::of(Some(CoachError::ProviderFailure), false),
-            TurnEnding::Failed
+            TurnEnding::Failed(CoachError::ProviderFailure)
         );
+        assert!(format_line(
+            true,
+            TurnEnding::Failed(CoachError::ProviderFailure),
+            ConversationContext::NewEpoch,
+            TurnCounts::default()
+        )
+        .starts_with("personal_coach: turn kind=board outcome=failed:ProviderFailure context="));
     }
 }
