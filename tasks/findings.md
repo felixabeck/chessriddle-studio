@@ -38471,6 +38471,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Rejected:** a separate message for each rare loss (two clocks, a wrong NAG); counting an unclosed "(" at the end of the text as a loss, because no move is lost and it would block saves of existing files.
 <!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"0bc589e4a8fec0ed3d825c2c21c8447279c100b8ed9316e2023e47f0e6862a23","header_sha256":"f197c2cdeccf2fe6ae6d394493a5911022a3c37ebe15cb6ece778ec9deae9735","header_status":"handled","input_sha256":"ab12657573549b6a4b8530105a21ef49f45e7687a844e1e4f2180255d2b1ea57","kind":"mutation-receipt","operation":"3da5c0eec9797cdde4ca2d89d3c2d5da3b119cd45bea6ffa7ee572110da96f0f","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-11"],"target":"f-20261224-11","v":1} -->
 
+* **After the rebase (2026-12-24):** the commit is 8b15f63bf. It merges with e3f211b1c (f-20261224-08, f-20261224-09): there is no `firstIllegalMove`; every entry of `moveLegalityFailures` carries its `text` and `halfMoves`, and the editor names the first one. Pasting still accepts a game with an unplayable sideline; the editor refuses it, because Update would delete moves of a game that is already stored.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"5724b60f559daae526797a6775c754f0a9d1deea07b06dae4f7b4af4e5fa59e0","input_sha256":"534d101bbac205d8dafb1e14e743f0e027f684b1445aaf88226c6d460024fb10","kind":"mutation-receipt","operation":"968802d88b7efbd94cb64fe0f208977e374fea0e093b128e8e83a74d39001800","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-11"],"target":"f-20261224-11","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
