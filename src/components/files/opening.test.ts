@@ -461,6 +461,7 @@ test.each(identityRefreshes)(
             removed: 0,
             updated: 0,
             reordered: false,
+            dropped: [],
         });
     },
 );
@@ -543,6 +544,62 @@ test("removing a line from the tree still drops its card", () => {
         buildFromTree(shorter, "white", []).map(({ answer }) => answer),
     );
     expect(result.positions.some((position) => position.answer === "Ba4")).toBe(false);
+});
+
+test("a remembered card returns with its schedule only when its position is in a tree again", () => {
+    const root = openingLine([...ruyLopez]);
+    const existing = scheduleWhiteCards(root);
+    const shorter = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+    const removed = syncDeck(existing, [{ root: shorter, color: "white", start: [] }]);
+    expect(removed.dropped.map(({ answer }) => answer)).toEqual(["Ba4"]);
+
+    const stillGone = syncDeck(
+        removed.positions,
+        [{ root: shorter, color: "white", start: [] }],
+        new Set(),
+        removed.dropped,
+    );
+    expect(stillGone).toMatchObject({ added: 0, removed: 0, updated: 0, reordered: false });
+    expect(stillGone.dropped).toEqual([]);
+    expect(stillGone.positions).toEqual(removed.positions);
+
+    const undone = syncDeck(
+        removed.positions,
+        [{ root, color: "white", start: [] }],
+        new Set(),
+        removed.dropped,
+    );
+    expect(undone).toMatchObject({ added: 1, removed: 0 });
+    expect(undone.positions).toEqual(existing);
+
+    // The history belongs to the position: another answer or move number keeps it, as in a deck.
+    const [ba4Position] = removed.dropped;
+    const changed = syncDeck(removed.positions, [{ root, color: "white", start: [] }], new Set(), [
+        { ...ba4Position, answer: "Bxc6", fen: ba4Position.fen.replace(/ \d+$/, " 40") },
+    ]);
+    expect(changed.positions).toEqual(existing);
+
+    // Undone while the board is flipped: the card is kept for the other side.
+    const flipped = syncDeck(
+        removed.positions,
+        [{ root, color: "black", start: [] }],
+        new Set(),
+        removed.dropped,
+    );
+    const ba4 = flipped.positions.find(({ answer }) => answer === "Ba4");
+    expect(ba4).toEqual({ ...existing.at(-1), outOfScope: true });
+});
+
+test("a card the deck holds wins over the remembered one", () => {
+    const root = openingLine([...ruyLopez]);
+    const existing = scheduleWhiteCards(root);
+    const older = existing.map((position) => ({
+        ...position,
+        card: { ...position.card, reps: 1 },
+    }));
+    const result = syncDeck(existing, [{ root, color: "white", start: [] }], new Set(), older);
+    expect(result).toMatchObject({ added: 0, removed: 0, updated: 0 });
+    expect(result.positions).toEqual(existing);
 });
 
 test("positionSchema keeps the outOfScope flag", () => {

@@ -1,7 +1,12 @@
 import { useAtom, useStore as useAtomStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { buildFromSources, syncDeck } from "@/components/files/opening";
-import { deckAtomFamily, practiceSegmentGateFamily, tabsAtom } from "@/state/atoms";
+import { syncDeck } from "@/components/files/opening";
+import {
+    deckAtomFamily,
+    practiceSegmentGateFamily,
+    removedPracticeCardsAtom,
+    tabsAtom,
+} from "@/state/atoms";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { practiceColorOf, type RepertoireDocument } from "@/state/repertoireDocument";
@@ -15,6 +20,7 @@ import {
     fileDeckSources,
     TREE_TAB_GAME,
 } from "./fileDeckSources";
+import { removedCardsKey, removedCardsOf, withRemovedCards } from "./removedCards";
 
 export const SYNC_MESSAGE_DISMISS_MS = 5000;
 
@@ -111,8 +117,8 @@ export function useDeckSync({
         syncedRecord?.root === root &&
         syncedRecord.scope === renderScope &&
         syncedRecord.document === document;
-    const deckPositionsRef = useRef(deck.positions);
-    deckPositionsRef.current = deck.positions;
+    const deckRef = useRef(deck);
+    deckRef.current = deck;
     // The tree, deck scope (orientation, start) and deck identity last diffed into the deck. A
     // remount renders the atom's previous "ready" snapshot before hydration starts, and a sync
     // diffed from it is dropped while the deck loads, so a new hydration (loading or read-failed)
@@ -174,30 +180,33 @@ export function useDeckSync({
                 file: deckIdentity.file,
             }),
         });
-        if (deckPositionsRef.current.length === 0) {
-            const newDeck = buildFromSources(sources);
-            if (newDeck.length > 0) setDeck({ type: "sync", positions: newDeck });
-        } else {
-            const existing = deckPositionsRef.current;
-            const { positions, added, removed, updated, reordered } = syncDeck(
-                existing,
-                sources,
-                // A card of a source that could not be read is neither flagged nor removed.
-                complete
-                    ? new Set<string>()
-                    : new Set(existing.map((position) => getBoardState(position.fen))),
+        const existing = deckRef.current.positions;
+        const deckKey = removedCardsKey(deckIdentity.file, deckRef.current);
+        const removedCards = atomStore.get(removedPracticeCardsAtom);
+        const { positions, added, removed, updated, reordered, dropped } = syncDeck(
+            existing,
+            sources,
+            // A card of a source that could not be read is neither flagged nor removed.
+            new Set(complete ? [] : existing.map((position) => getBoardState(position.fen))),
+            removedCardsOf(removedCards, deckKey),
+        );
+        if (dropped.length > 0) {
+            atomStore.set(
+                removedPracticeCardsAtom,
+                withRemovedCards(removedCards, deckKey, dropped),
             );
-            if (added > 0 || removed > 0 || updated > 0 || reordered) {
-                setDeck((prev) => ({ ...prev, positions }));
-            }
-            if (added > 0 || removed > 0) {
-                setSyncMessage({ added, removed });
-                if (syncMessageTimerRef.current) clearTimeout(syncMessageTimerRef.current);
-                syncMessageTimerRef.current = setTimeout(() => {
-                    syncMessageTimerRef.current = null;
-                    setSyncMessage(null);
-                }, SYNC_MESSAGE_DISMISS_MS);
-            }
+        }
+        if (added > 0 || removed > 0 || updated > 0 || reordered) {
+            setDeck((prev) => ({ ...prev, positions }));
+        }
+        // Cards for an empty deck, its first or all undone, need no notice.
+        if (existing.length > 0 && (added > 0 || removed > 0)) {
+            setSyncMessage({ added, removed });
+            clearSyncMessageTimer();
+            syncMessageTimerRef.current = setTimeout(() => {
+                syncMessageTimerRef.current = null;
+                setSyncMessage(null);
+            }, SYNC_MESSAGE_DISMISS_MS);
         }
         lastSyncedRef.current = { root, scope, document };
         recordSynced(lastSyncedRef.current);
@@ -214,6 +223,7 @@ export function useDeckSync({
         atomStore,
         currentTabId,
         recordSynced,
+        clearSyncMessageTimer,
     ]);
 
     useEffect(() => {

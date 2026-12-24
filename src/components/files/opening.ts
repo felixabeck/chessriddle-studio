@@ -256,16 +256,26 @@ export function updateCardPerformance(
 }
 
 /**
- * Brings a deck up to date with its sources: their cards, in source order, keep the existing
+ * Brings the `held` cards of a deck up to date with its sources: their cards, in source order, keep the existing
  * schedules by board state; a card in no source's card set but in some source's tree (any scope)
  * stays `outOfScope`; one in no tree is removed. A card `retained` holds and no source asks is
- * kept unchanged.
+ * kept unchanged. `remembered` holds cards earlier syncs removed: one whose position is in a tree
+ * again (an undone deletion) comes back with its schedule and counts as added. `dropped` lists the
+ * cards whose position left the deck.
  */
 export function syncDeck(
-    existing: Position[],
+    held: readonly Position[],
     sources: readonly PracticeSource[],
     retained: ReadonlySet<string> = new Set(),
-): { positions: Position[]; added: number; removed: number; updated: number; reordered: boolean } {
+    remembered: readonly Position[] = [],
+): {
+    positions: Position[];
+    added: number;
+    removed: number;
+    updated: number;
+    reordered: boolean;
+    dropped: Position[];
+} {
     const freshPositions = buildFromSources(sources);
     const inTree = new Set<string>();
     for (const source of sources) {
@@ -275,11 +285,19 @@ export function syncDeck(
     }
 
     const existingByFen = new Map<string, Position>();
-    for (const pos of existing) {
+    for (const pos of held) {
         existingByFen.set(getBoardState(pos.fen), pos);
     }
+    const returned: Position[] = [];
+    for (const pos of remembered) {
+        const boardState = getBoardState(pos.fen);
+        if (existingByFen.has(boardState) || !inTree.has(boardState)) continue;
+        existingByFen.set(boardState, pos);
+        returned.push(pos);
+    }
+    const existing = [...held, ...returned];
 
-    let added = 0;
+    let created = 0;
     // A retained card whose answer moved (a promoted variation) or whose full FEN changed (the same
     // board state reached at another move number) is a change to persist even though no position
     // was added or removed. The rebuilt FEN is carried forward so the persisted card stays equal
@@ -297,7 +315,7 @@ export function syncDeck(
             merged.push({ ...rest, fen: pos.fen, answer: pos.answer });
         } else {
             merged.push(pos);
-            added++;
+            created++;
         }
         mergedBoardStates.add(boardState);
     }
@@ -323,7 +341,7 @@ export function syncDeck(
 
     // Each merged board state keeps one existing card, discarding equivalent duplicates.
     // `removed` counts only cards absent from the tree for every scope (and not retained).
-    let removed = existing.length - (merged.length - added);
+    let removed = existing.length - (merged.length - created);
     if (removed > 0) {
         for (const pos of existing) {
             const boardState = getBoardState(pos.fen);
@@ -337,11 +355,13 @@ export function syncDeck(
 
     // Out-of-scope and retained cards follow the tree-ordered in-scope cards in existing order.
     // Reordering the same cards is also a change to persist (full-repertoire order, due-date ties).
+    const added = created + returned.length;
     const reordered =
         added === 0 &&
         removed === 0 &&
         merged.some((pos, index) => getBoardState(pos.fen) !== getBoardState(existing[index].fen));
-    return { positions: merged, added, removed, updated, reordered };
+    const dropped = existing.filter((pos) => !mergedBoardStates.has(getBoardState(pos.fen)));
+    return { positions: merged, added, removed, updated, reordered, dropped };
 }
 
 export function getNextReviewTimes(

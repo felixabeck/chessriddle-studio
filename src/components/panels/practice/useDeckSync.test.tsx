@@ -2,7 +2,7 @@ import { Provider, createStore, useAtomValue } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { buildFromTree } from "@/components/files/opening";
+import { buildFromTree, getStats } from "@/components/files/opening";
 import { deckAtomFamily, practiceSegmentGateFamily, tabsAtom } from "@/state/atoms";
 import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceStorage";
 import { buildDocument } from "@/state/repertoireDocument";
@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   native: {
     loadPracticeDeck: vi.fn(),
     syncPracticePositions: vi.fn(),
+    resetPracticeDeck: vi.fn(),
     listPracticeDecks: vi.fn(),
   },
 }));
@@ -59,6 +60,9 @@ beforeEach(() => {
   mocks.native.syncPracticePositions.mockImplementation(
     async (_file, _game, _generation, revision) => revision + 1,
   );
+  mocks.native.resetPracticeDeck.mockImplementation(
+    async (_file, _game, _generation, revision) => revision + 1,
+  );
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -76,23 +80,30 @@ afterEach(async () => {
   localStorage.clear();
 });
 
-async function mountSyncedDeck() {
+/** Mounts the hook on `first.tree` (by default the initial tree plus one reply) over a stored deck. */
+async function mountSyncedDeck(first?: {
+  tree: ReturnType<typeof createTreeStore>;
+  stored: ReturnType<typeof buildFromTree>;
+}) {
   const initialTree = createTreeStore(undefined, defaultTree());
   initialTree.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
   const initialCards = buildFromTree(initialTree.getState().root, "white", []);
   expect(initialCards.length).toBeGreaterThan(0);
 
-  mocks.native.loadPracticeDeck.mockResolvedValue({
+  // The deck on disk: what the last write left there.
+  const written = mocks.native.syncPracticePositions.mock.calls;
+  mocks.native.loadPracticeDeck.mockImplementation(async () => ({
     epoch: "no-map",
     deck: {
-      positionsDocument: JSON.stringify({ positions: initialCards }),
+      positionsDocument:
+        written.at(-1)?.[4] ?? JSON.stringify({ positions: first?.stored ?? initialCards }),
       revision: 1,
       generation: 0,
       migrated: false,
       unappliedReviews: 0,
       orphansAcknowledged: true,
     },
-  });
+  }));
 
   // Tree has an extra White reply so syncDeck reports added: 1, removed: 0.
   const updatedTree = createTreeStore(undefined, defaultTree());
@@ -143,9 +154,15 @@ async function mountSyncedDeck() {
     });
   }
 
-  await renderTree(updatedTree);
+  /** Closes the Practice panel, the deck's last reader: its atom is loaded anew afterwards. */
+  async function closePanel() {
+    await act(async () => root.render(<Provider store={atomStore}>{null}</Provider>));
+  }
+
+  await renderTree(first?.tree ?? updatedTree);
 
   return {
+    closePanel,
     getLatest: () => latest,
     renderTree,
     renders,
@@ -237,6 +254,13 @@ test("reports synced with the current tree and scope on the tab gate", async () 
 
 const keysOf = (positions: readonly { fen: string }[]) => positions.map(({ fen }) => fen).sort();
 
+const lastWrittenPositions = () =>
+  (
+    JSON.parse(String(mocks.native.syncPracticePositions.mock.calls.at(-1)![4])) as {
+      positions: { fen: string }[];
+    }
+  ).positions;
+
 // Lets the debounced deck write and its queued persistence finish.
 async function settleWrites() {
   for (let round = 0; round < 5; round++) {
@@ -294,9 +318,86 @@ test("successive edits leave the deck synced with the last tree", async () => {
   const last = trees.at(-1)!.getState().root;
   expect(getLatest().deck.status).toBe("ready");
   expect(keysOf(getLatest().deck.positions)).toEqual(keysOf(buildFromTree(last, "white", [])));
-  const written = mocks.native.syncPracticePositions.mock.calls.at(-1)!;
-  const document = JSON.parse(String(written[4])) as { positions: { fen: string }[] };
-  expect(keysOf(document.positions)).toEqual(keysOf(buildFromTree(last, "white", [])));
+  expect(keysOf(lastWrittenPositions())).toEqual(keysOf(buildFromTree(last, "white", [])));
+});
+
+/** 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 with its White cards rated, the last line's cards deletable. */
+async function mountRatedDeck() {
+  const tree = createTreeStore(undefined, defaultTree());
+  tree.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"] });
+  const due = "2027-03-01T00:00:00.000Z";
+  const stored = buildFromTree(tree.getState().root, "white", []).map((position, index) => ({
+    ...position,
+    card: { ...position.card, reps: 5 + index, stability: 30, due: due as unknown as Date },
+  }));
+  expect(stored.map(({ answer }) => answer)).toEqual(["Nf3", "Bb5", "Ba4"]);
+  const mount = await mountSyncedDeck({ tree, stored });
+  await settleWrites();
+  const deleteFromBb5 = async () => {
+    tree.getState().deleteMove([0, 0, 0, 0, 0]);
+    await mount.renderTree(tree);
+    await settleWrites();
+  };
+  const undo = async () => {
+    tree.getState().undo();
+    await mount.renderTree(tree);
+    await settleWrites();
+  };
+  return { ...mount, tree, stored: JSON.parse(JSON.stringify(stored)), deleteFromBb5, undo };
+}
+
+test("undoing a deletion after its sync brings the cards back with their schedules", async () => {
+  const { getLatest, stored, deleteFromBb5, undo } = await mountRatedDeck();
+  await deleteFromBb5();
+  // Without an undo the cards are gone: from the deck, its counts and the stored document.
+  expect(getLatest().deck.positions.map(({ answer }) => answer)).toEqual(["Nf3"]);
+  expect(getStats(getLatest().deck.positions)).toMatchObject({ total: 1, learned: 1 });
+  expect(lastWrittenPositions()).toEqual([stored[0]]);
+
+  await undo();
+  expect(getLatest().deck.status).toBe("ready");
+  expect(getLatest().deck.positions).toEqual(stored);
+  expect(lastWrittenPositions()).toEqual(stored);
+});
+
+test("the cards return after the Practice panel was closed in between", async () => {
+  const { getLatest, stored, deleteFromBb5, undo, closePanel } = await mountRatedDeck();
+  await deleteFromBb5();
+  await closePanel();
+  const loads = mocks.native.loadPracticeDeck.mock.calls.length;
+  await undo();
+  expect(mocks.native.loadPracticeDeck.mock.calls.length).toBeGreaterThan(loads);
+  expect(getLatest().deck.positions).toEqual(stored);
+});
+
+test("a deck whose every card was deleted gets them back", async () => {
+  const { getLatest, stored, tree, renderTree } = await mountRatedDeck();
+  tree.getState().deleteMove([0]);
+  await renderTree(tree);
+  await settleWrites();
+  expect(getLatest().deck.positions).toEqual([]);
+  tree.getState().undo();
+  await renderTree(tree);
+  expect(getLatest().syncMessage).toBeNull();
+  await settleWrites();
+  expect(getLatest().deck.positions).toEqual(stored);
+});
+
+test("a reset forgets the removed cards", async () => {
+  const { getLatest, deleteFromBb5, undo, tree } = await mountRatedDeck();
+  await deleteFromBb5();
+  await act(async () => {
+    await getLatest().setDeck({
+      type: "reset",
+      positions: buildFromTree(tree.getState().root, "white", []),
+    });
+  });
+  await undo();
+  expect(getLatest().deck.positions.map(({ answer, card }) => [answer, card.reps])).toEqual([
+    ["Nf3", 0],
+    ["Bb5", 0],
+    ["Ba4", 0],
+  ]);
 });
 
 test("returning to an already-loaded deck of the same tree and scope diffs it", async () => {

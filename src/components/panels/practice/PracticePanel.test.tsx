@@ -30,7 +30,7 @@ const fixtures = vi.hoisted(() => ({
   },
   deck: null as any,
   setDeck: vi.fn(),
-  atomStore: { get: vi.fn(), set: vi.fn() },
+  atomStore: { get: vi.fn((): unknown[] => []), set: vi.fn() },
   collectOpenTabTrees: vi.fn(() => ({ trees: [] as unknown[], unreadable: false })),
   // The tab's file document: a file without other games unless a test says otherwise.
   repertoireDocument: {
@@ -61,6 +61,7 @@ const fixtures = vi.hoisted(() => ({
     removed: 0,
     updated: 0,
     reordered: false,
+    dropped: [] as unknown[],
   })),
   updateCardPerformance: vi.fn(),
   loadPracticeReviews: vi.fn(),
@@ -118,6 +119,7 @@ vi.mock("@/state/atoms", () => ({
   timedRunAtom: fixtures.atoms.timedRun,
   practiceRunSummaryFamily: () => fixtures.atoms.runSummary,
   practiceSegmentGateFamily: () => Symbol("gate"),
+  removedPracticeCardsAtom: Symbol("removed-cards"),
   notationFocusFamily: () => fixtures.atoms.notationFocus,
 }));
 vi.mock("jotai", () => ({
@@ -458,9 +460,14 @@ beforeEach(() => {
   fixtures.grading = "auto";
   fixtures.getNextReviewTimes.mockReset().mockReturnValue(null);
   fixtures.updateCardPerformance.mockReset();
-  fixtures.syncDeck
-    .mockReset()
-    .mockReturnValue({ added: 0, positions: [], removed: 0, updated: 0, reordered: false });
+  fixtures.syncDeck.mockReset().mockReturnValue({
+    added: 0,
+    positions: [],
+    removed: 0,
+    updated: 0,
+    reordered: false,
+    dropped: [],
+  });
   fixtures.tree.headers = { orientation: "white", start: [] };
   fixtures.tabFile = practiceFile;
   fixtures.treeTab = false;
@@ -680,6 +687,7 @@ test("re-diffs the same tree once a new hydration lands", async () => {
     removed: 0,
     updated: 0,
     reordered: false,
+    dropped: [],
   });
   fixtures.setDeck.mockClear();
 
@@ -790,6 +798,7 @@ test("persists a changed answer even when no position was added or removed", asy
     removed: 0,
     updated: 1,
     reordered: false,
+    dropped: [],
   });
   fixtures.setDeck.mockClear();
   fixtures.tree.root = {};
@@ -808,6 +817,7 @@ test("persists a reordering of the same cards", async () => {
     removed: 0,
     updated: 0,
     reordered: true,
+    dropped: [],
   });
   fixtures.setDeck.mockClear();
   fixtures.tree.root = {};
@@ -834,12 +844,10 @@ test("defers deck sync until the retained view is released", async () => {
   const deferredStore = store as unknown as Parameters<typeof deferTreeView>[0];
   deferTreeView(deferredStore);
   fixtures.syncDeck.mockClear();
-  fixtures.buildFromSources.mockClear();
   fixtures.tree.root = { children: [] };
   await rerenderPracticePanel();
 
   expect(fixtures.syncDeck).not.toHaveBeenCalled();
-  expect(fixtures.buildFromSources).not.toHaveBeenCalled();
 
   releaseTreeView(deferredStore);
   await act(async () => {});
@@ -848,12 +856,12 @@ test("defers deck sync until the retained view is released", async () => {
 
 test("does not create a native deck when an empty tree yields no positions", async () => {
   fixtures.setDeck.mockClear();
-  fixtures.buildFromSources.mockClear();
+  fixtures.syncDeck.mockClear();
   fixtures.deck = deck({ positions: [] });
   fixtures.tree.root = {};
   await rerenderPracticePanel();
 
-  expect(fixtures.buildFromSources).toHaveBeenCalledOnce();
+  expect(fixtures.syncDeck).toHaveBeenCalledOnce();
   expect(fixtures.setDeck).not.toHaveBeenCalled();
 });
 

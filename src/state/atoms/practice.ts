@@ -10,6 +10,7 @@ import { initializeRendererState } from "./rendererState";
 import { tabAtomFamily } from "./tabFamilies";
 import type { FileMetadata } from "@/components/files/file";
 import type { RepertoireDocument } from "@/state/repertoireDocument";
+import type { RemovedPracticeCard } from "@/components/panels/practice/removedCards";
 import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/practice/runPlanner";
 import type { MoveOrder } from "@/utils/opponentPreparation";
 
@@ -28,6 +29,12 @@ export const deckAtomFamily = atomFamily(
 
     sameDeckIdentity,
 );
+
+/**
+ * The rated cards that syncs removed this session, newest last, so an undone deletion brings them
+ * back with their schedules (f-20261224-05). Bounded by `withRemovedCards`, never persisted.
+ */
+export const removedPracticeCardsAtom = atom<readonly RemovedPracticeCard[]>([]);
 
 export type PracticePhase =
     | "idle" // Not practicing
