@@ -38764,6 +38764,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Commits:** 5ed4033a2
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c3f07b9adf0da9986c68559ca3a652d2d734346ed7f041cd28248223b60a5215","header_sha256":"92f8b054721639937f11db89f5964adfa7127956d34eb210da2df54479bcc119","header_status":"handled","input_sha256":"5e0fc0939dc06ba02cfdc6bacd0ebf96eafb5e8a4320daa7c78aa94d4e34d476","kind":"mutation-receipt","operation":"42ff992c9dfd32c76803ed223b4842d4d45af2ab09ae1bb6f388936f7fd494ea","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-27"],"target":"f-20261224-27","v":1} -->
 
+* **Commit after the rebase (2026-12-24):** 32ff6b418 replaces 5ed4033a2, which was never pushed.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"9fed8dd58df1d12b6fd11a6ee5cfbeb51bfd7809265fdc480fa08034fa8d89b1","input_sha256":"583a2530dcb196bb38ef29d5433b475198c61cdbc115252fa99b7e8aeaead6b2","kind":"mutation-receipt","operation":"4e0efd6c2194d0b7f1e9c1d3e1f9342c0478f581b638063ee421ad1def129d4e","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-27"],"target":"f-20261224-27","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
