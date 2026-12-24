@@ -473,6 +473,7 @@
     "Board.Paste.NotChess": "Utklippstavlen inneholder verken PGN eller FEN.",
     "Board.Paste.TooLarge": "Teksten på utklippstavlen er for stor til å limes inn.",
     "Board.Paste.Unavailable": "Utklippstavlen kunne ikke leses.",
+    "Board.Paste.VariationShortened": "Noen trekk i variantene ble utelatt fordi de ikke kan spilles.",
     "Board.PgnCopied": "PGN kopiert",
     "Board.Practice.Again": "Igjen",
     "Board.Practice.AgainHint": "Vis igjen snart (1)",

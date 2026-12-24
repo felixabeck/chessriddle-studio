@@ -476,6 +476,7 @@
     "Board.Paste.NotChess": "Gli appunti non contengono né un PGN né un FEN.",
     "Board.Paste.TooLarge": "Il testo negli appunti è troppo grande per essere incollato.",
     "Board.Paste.Unavailable": "Impossibile leggere gli appunti.",
+    "Board.Paste.VariationShortened": "Alcune mosse delle varianti sono state omesse perché non possono essere giocate.",
     "Board.PgnCopied": "PGN copiato",
     "Board.Practice.Again": "Riprova",
     "Board.Practice.AgainHint": "Mostra di nuovo a breve (1)",

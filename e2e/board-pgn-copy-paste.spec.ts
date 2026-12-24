@@ -79,3 +79,35 @@ test("board-pgn-copy-paste: the board's ⋯ menu copies the game and pastes a PG
     await expect(page.getByText("2 games were on the clipboard", { exact: false })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("pasted-board.png") });
 });
+
+test("board-pgn-copy-paste: a null move in a sideline ends that sideline and is reported", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    const tokens = [
+        { type: "San", value: "d4" },
+        { type: "San", value: "d5" },
+        { type: "ParenOpen" },
+        { type: "San", value: "Nf6" },
+        { type: "San", value: "--" },
+        { type: "San", value: "Ne4" },
+        { type: "ParenClose" },
+        { type: "San", value: "c4" },
+        { type: "Outcome", value: "*" },
+    ];
+    await mockScenario({
+        commands: { read_clipboard_game: { result: { kind: "pgn", gameCount: 1, tokens } } },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await chooseBoardMoreAction(page, /^Paste PGN or FEN/);
+
+    const notation = page.locator("[data-notation-rows]");
+    await expect(notation).toContainText("c4");
+    await expect(notation).toContainText("f6");
+    await expect(notation).not.toContainText("e4");
+    await expect(
+        page.getByText("Some moves in the variations were left out", { exact: false }),
+    ).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("shortened-variation.png") });
+});

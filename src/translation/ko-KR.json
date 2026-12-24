@@ -470,6 +470,7 @@
     "Board.Paste.NotChess": "클립보드에 PGN이나 FEN이 없습니다.",
     "Board.Paste.TooLarge": "클립보드의 텍스트가 너무 커서 붙여넣을 수 없습니다.",
     "Board.Paste.Unavailable": "클립보드를 읽을 수 없습니다.",
+    "Board.Paste.VariationShortened": "변형 수순의 일부 수는 둘 수 없어 제외되었습니다.",
     "Board.PgnCopied": "PGN 복사됨",
     "Board.Practice.Again": "다시 해야함",
     "Board.Practice.AgainHint": "조금 있다가 다시 보여주세요 (1)",

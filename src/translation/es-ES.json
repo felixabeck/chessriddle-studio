@@ -476,6 +476,7 @@
     "Board.Paste.NotChess": "El portapapeles no contiene ningún PGN ni FEN.",
     "Board.Paste.TooLarge": "El texto del portapapeles es demasiado grande para pegarlo.",
     "Board.Paste.Unavailable": "No se pudo leer el portapapeles.",
+    "Board.Paste.VariationShortened": "Se han omitido algunas jugadas de las variantes porque no se pueden jugar.",
     "Board.PgnCopied": "PGN copiado",
     "Board.Practice.Again": "De nuevo",
     "Board.Practice.AgainHint": "Mostrar de nuevo pronto (1)",

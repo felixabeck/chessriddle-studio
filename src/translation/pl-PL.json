@@ -479,6 +479,7 @@
     "Board.Paste.NotChess": "W schowku nie ma PGN ani FEN.",
     "Board.Paste.TooLarge": "Tekst w schowku jest za duży, aby go wkleić.",
     "Board.Paste.Unavailable": "Nie udało się odczytać schowka.",
+    "Board.Paste.VariationShortened": "Pominięto niektóre ruchy w wariantach, ponieważ nie można ich wykonać.",
     "Board.PgnCopied": "Skopiowano PGN",
     "Board.Practice.Again": "Ponownie",
     "Board.Practice.AgainHint": "Pokaż ponownie wkrótce (1)",

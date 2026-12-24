@@ -75,7 +75,7 @@ describe("readPastedGame", () => {
         expect(read.game.tree.root.children[0]?.children[0]?.children[0]?.san).toBe("Nf3");
     });
 
-    test("an illegal move anywhere in the game is refused", async () => {
+    test("an illegal move in the main line is refused", async () => {
         readClipboardGame.mockResolvedValue({
             kind: "pgn",
             gameCount: 1,
@@ -85,6 +85,49 @@ describe("readPastedGame", () => {
             kind: "refused",
             message: "Board.Paste.IllegalMove",
         });
+    });
+
+    test("a null move in the main line is refused", async () => {
+        readClipboardGame.mockResolvedValue({
+            kind: "pgn",
+            gameCount: 1,
+            tokens: [san("e4"), san("e5"), san("--"), san("Nc6")],
+        });
+        await expect(readPastedGame(t)).resolves.toEqual({
+            kind: "refused",
+            message: "Board.Paste.IllegalMove",
+        });
+    });
+
+    test("a null move in a sideline ends only that sideline and is reported", async () => {
+        const line = (...sideline: Token[]) => ({
+            kind: "pgn",
+            gameCount: 1,
+            tokens: [
+                san("e4"),
+                san("e5"),
+                san("Nf3"),
+                san("Nc6"),
+                { type: "ParenOpen" },
+                san("Nf6"),
+                ...sideline,
+                { type: "ParenClose" },
+                san("Bb5"),
+            ],
+        });
+        readClipboardGame.mockResolvedValue(line(san("--"), san("Nxe4")));
+        const read = await readPastedGame(t);
+        if (read.kind !== "game") throw new Error(read.message);
+        expect(read.game.shortened).toBe(true);
+        const knight = read.game.tree.root.children[0]!.children[0]!.children[0]!;
+        expect(knight.children.map((node) => node.san)).toEqual(["Nc6", "Nf6"]);
+        expect(knight.children[0]!.children[0]?.san).toBe("Bb5");
+        expect(knight.children[1]!.children).toEqual([]);
+
+        readClipboardGame.mockResolvedValue(line(san("Nxe5")));
+        const whole = await readPastedGame(t);
+        if (whole.kind !== "game") throw new Error(whole.message);
+        expect(whole.game.shortened).toBe(false);
     });
 
     test("an illegal start position is refused", async () => {

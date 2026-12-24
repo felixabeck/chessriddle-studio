@@ -2198,6 +2198,45 @@ test("an evaluation depth round-trips with its score", async () => {
     expect(getPGN(root, { ...ALL_MARKUPS, headers: null })).toBe("1. e4 {[%eval +0.34,61] }");
 });
 
+test.each([
+    // ChessBase: whole centipawns with a depth, White's view.
+    ["40,29", { type: "cp", value: 40 }, 29, "+0.40,29"],
+    ["-228,28", { type: "cp", value: -228 }, 28, "-2.28,28"],
+    ["0,0", { type: "cp", value: 0 }, 0, "0.00,0"],
+    ["31999,20", { type: "cp", value: 31999 }, 20, "+319.99,20"],
+    ["32000,20", { type: "mate", value: 767 }, 20, "#767,20"],
+    ["32765,20", { type: "mate", value: 2 }, 20, "#2,20"],
+    ["-32765,20", { type: "mate", value: -2 }, 20, "#-2,20"],
+    ["32766,20", { type: "mate", value: 1 }, 20, "#1,20"],
+    // Lichess and Studio: pawns.
+    ["0.29,20", { type: "cp", value: 29 }, 20, "+0.29,20"],
+    ["40.00,29", { type: "cp", value: 4000 }, 29, "+40.00,29"],
+    ["3", { type: "cp", value: 300 }, null, "+3.00"],
+    ["#-3,24", { type: "mate", value: -3 }, 24, "#-3,24"],
+])("[%%eval %s] is read in its own unit", async (body, value, depth, written) => {
+    const { root } = await parseTokens([san("e4"), comment(`Good [%eval ${body}]`)]);
+    const e4 = root.children[0];
+
+    expect(e4.score).toEqual({ value, wdl: null });
+    expect(e4.depth).toBe(depth);
+    expect(e4.comment).toBe("Good");
+    expect(e4.commands).toBeUndefined();
+    expect(getPGN(root, { ...ALL_MARKUPS, headers: null })).toBe(`1. e4 {[%eval ${written}] Good}`);
+});
+
+test.each(["-32767,0", "32767,0", "32768,0"])(
+    "[%%eval %s] states no score and is kept as it stands",
+    async (body) => {
+        const { root } = await parseTokens([san("e4"), comment(`[%eval ${body}] Good`)]);
+        const e4 = root.children[0];
+
+        expect(e4.score).toBeNull();
+        expect(e4.commands).toBe(`[%eval ${body}]`);
+        expect(e4.comment).toBe("Good");
+        expect(getPGN(root, { ...ALL_MARKUPS, headers: null })).toContain(`[%eval ${body}]`);
+    },
+);
+
 test("a comment before a variation's first move stays in front of that move", async () => {
     const { root } = await parseTokens([
         san("e4"),
@@ -2509,7 +2548,10 @@ test("parsePgnTokens separates move-legality failures from preservation-only los
         { type: "Unparsed", value: "???" },
     ];
     const result = parsePgnTokens(tokens);
-    expect(result.moveLegalityFailures).toEqual(["Unplayable move", "Unparsed content"]);
+    expect(result.moveLegalityFailures.map(({ reason }) => reason)).toEqual([
+        "Unplayable move",
+        "Unparsed content",
+    ]);
     expect(result.losses).toEqual(["Multiple clocks", "Unplayable move", "Unparsed content"]);
 
     const preservationOnly = parsePgnTokens([
@@ -2527,7 +2569,9 @@ test("parsePgnTokens separates move-legality failures from preservation-only los
         { type: "ParenClose" },
         { type: "San", value: "e5" },
     ]);
-    expect(illegalVariation.moveLegalityFailures).toEqual(["Unplayable move"]);
+    expect(illegalVariation.moveLegalityFailures.map(({ reason }) => reason)).toEqual([
+        "Unplayable move",
+    ]);
 
     const unparsedVariation = parsePgnTokens([
         { type: "San", value: "e4" },
@@ -2536,7 +2580,9 @@ test("parsePgnTokens separates move-legality failures from preservation-only los
         { type: "Unparsed", value: "???" },
         { type: "ParenClose" },
     ]);
-    expect(unparsedVariation.moveLegalityFailures).toEqual(["Unparsed content"]);
+    expect(unparsedVariation.moveLegalityFailures.map(({ reason }) => reason)).toEqual([
+        "Unparsed content",
+    ]);
 });
 
 describe("an unplayable move ends its own line", () => {
@@ -2571,7 +2617,24 @@ describe("an unplayable move ends its own line", () => {
         );
         expect(tree.root).toEqual(root("e4 e5 *"));
         expect(losses.filter((loss) => loss === "Content after unplayable move")).toHaveLength(8);
-        expect(moveLegalityFailures).toEqual(["Unplayable move", "Unparsed content"]);
+        expect(moveLegalityFailures.map(({ reason }) => reason)).toEqual([
+            "Unplayable move",
+            "Unparsed content",
+        ]);
+    });
+
+    test("a failure says whether it cuts the main line short", () => {
+        const flags = (text: string) =>
+            parse(text).moveLegalityFailures.map(({ mainLine }) => mainLine);
+        expect(flags("e4 e5 -- Nc6 *")).toEqual([true]);
+        expect(flags("e4 e5 Nf3 ( Bc4 -- ( Qh5 Ke4 ) d3 ) Nc6 *")).toEqual([false]);
+        expect(flags("e4 ( d4 ( c4 ??? ) d5 -- ) e5 *")).toEqual([false, false]);
+        expect(flags("e4 ( d4 -- ??? ) e5 *")).toEqual([false, false]);
+        // A variation that opens a sideline is no main line either.
+        expect(flags("e4 ( ( c4 -- ) d4 ) e5 *")).toEqual([false]);
+        expect(flags("e4 ??? e5 *")).toEqual([true]);
+        // Nothing stands before this variation, so it becomes the main line.
+        expect(flags("( e4 -- ) *")).toEqual([true]);
     });
 
     test("a playable variation and a line with unread text keep their moves", () => {

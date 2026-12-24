@@ -479,6 +479,7 @@
     "Board.Paste.NotChess": "В буфере обмена нет ни PGN, ни FEN.",
     "Board.Paste.TooLarge": "Текст в буфере обмена слишком большой для вставки.",
     "Board.Paste.Unavailable": "Не удалось прочитать буфер обмена.",
+    "Board.Paste.VariationShortened": "Некоторые ходы в вариантах пропущены, так как их невозможно сделать.",
     "Board.PgnCopied": "PGN скопирован",
     "Board.Practice.Again": "Снова",
     "Board.Practice.AgainHint": "Показать снова в ближайшее время (1)",

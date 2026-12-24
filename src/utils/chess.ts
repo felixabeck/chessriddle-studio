@@ -4,7 +4,6 @@ import { isAbsentHeader } from "@/state/gameSignature";
 import { type Color, type Move, makeUci, parseUci, type Role } from "chessops";
 import { type Chess, normalizeMove } from "chessops/chess";
 import { INITIAL_FEN, makeFen, parseFen } from "chessops/fen";
-import { isPawns } from "chessops/pgn";
 import { makeSan } from "chessops/san";
 import { match } from "ts-pattern";
 import type { FileWorkspaceHandle, Outcome, Score, Token } from "@/bindings";
@@ -716,10 +715,15 @@ export function isNoOpeningFound(error: unknown): boolean {
     return normalizeError(error).message === NO_OPENING_FOUND;
 }
 
+/** Why a move could not be read or played, and whether that happened on the main line. */
+export type MoveLegalityFailure = { reason: string; mainLine: boolean };
+
 function innerParsePGN(
     tokens: Token[],
     losses: string[],
-    moveLegalityFailures: string[],
+    moveLegalityFailures: MoveLegalityFailure[],
+    // Whether these tokens end up as the game's main line.
+    mainLine: boolean,
     fen: string = INITIAL_FEN,
     halfMoves?: number,
 ): TreeState {
@@ -743,7 +747,7 @@ function innerParsePGN(
         if (unplayable) {
             if (token.type === "Unparsed") {
                 losses.push("Unparsed content");
-                moveLegalityFailures.push("Unparsed content");
+                moveLegalityFailures.push({ reason: "Unparsed content", mainLine });
             } else if (token.type !== "Outcome") {
                 losses.push("Content after unplayable move");
             }
@@ -783,25 +787,9 @@ function innerParsePGN(
             }
 
             if (comment.evaluation) {
-                if (isPawns(comment.evaluation)) {
-                    node.score = {
-                        value: {
-                            type: "cp",
-                            value: comment.evaluation.pawns * 100,
-                        },
-                        wdl: null,
-                    };
-                } else {
-                    node.score = {
-                        value: {
-                            type: "mate",
-                            value: comment.evaluation.mate,
-                        },
-                        wdl: null,
-                    };
-                }
+                node.score = { value: comment.evaluation.score, wdl: null };
                 // Paired with the score it came with, so a save writes `[%eval x,depth]` back.
-                node.depth = comment.evaluation.depth ?? null;
+                node.depth = comment.evaluation.depth;
             }
 
             if (comment.shapes.length > 0) {
@@ -856,6 +844,9 @@ function innerParsePGN(
                 variation,
                 losses,
                 moveLegalityFailures,
+                // A variation with nothing before it becomes the main move. Only malformed text has
+                // one, so any failure in it counts as the main line's.
+                mainLine && prevNode.children.length === 0,
                 prevNode.fen,
                 prevNode.halfMoves,
             );
@@ -877,7 +868,7 @@ function innerParsePGN(
             losses.push("Unmatched variation close");
         } else if (token.type === "Unparsed") {
             losses.push("Unparsed content");
-            moveLegalityFailures.push("Unparsed content");
+            moveLegalityFailures.push({ reason: "Unparsed content", mainLine });
         } else if (token.type === "Nag") {
             const code = /^\$\d+$/.test(token.value) ? Number(token.value.slice(1)) : NaN;
             if (isNagCode(code)) {
@@ -890,13 +881,13 @@ function innerParsePGN(
             const [pos, error] = positionFromFen(node.fen);
             if (error) {
                 losses.push("Invalid move position");
-                moveLegalityFailures.push("Invalid move position");
+                moveLegalityFailures.push({ reason: "Invalid move position", mainLine });
                 continue;
             }
             const move = parseSanOrUci(pos, token.value);
             if (!move) {
                 losses.push("Unplayable move");
-                moveLegalityFailures.push("Unplayable move");
+                moveLegalityFailures.push({ reason: "Unplayable move", mainLine });
                 unplayable = true;
                 continue;
             }
@@ -931,13 +922,13 @@ function innerParsePGN(
 export function parsePgnTokens(
     tokens: Token[],
     initialFen?: string,
-): { tree: TreeState; losses: string[]; moveLegalityFailures: string[] } {
+): { tree: TreeState; losses: string[]; moveLegalityFailures: MoveLegalityFailure[] } {
     const headers = getPgnHeaders(tokens);
     const fen = initialFen?.trim() || headers.fen.trim();
 
     const losses: string[] = [];
-    const moveLegalityFailures: string[] = [];
-    const tree = innerParsePGN(tokens, losses, moveLegalityFailures, fen);
+    const moveLegalityFailures: MoveLegalityFailure[] = [];
+    const tree = innerParsePGN(tokens, losses, moveLegalityFailures, true, fen);
     // The validated path replaces the raw tag, so an unresolvable Start never reaches the store.
     const start = parseStartHeader(headers.start, tree.root);
     tree.headers = { ...headers, fen: tree.root.fen, start };
@@ -947,11 +938,17 @@ export function parsePgnTokens(
 }
 
 /**
- * A playable tree from already-lexed tokens, or null when any move is illegal or unreadable or
- * the start position is not legal. Repertoire import and pasting a game share this rule.
+ * A game whose main line is legal from a legal start, or null. `shortened` says that a sideline
+ * holds a move that cannot be played or read, so not all of it is in the tree.
  */
-export function parseValidGameTokens(tokens: Token[]): TreeState | null {
-    return parseGameTokens(tokens)?.tree ?? null;
+export function parseMainLineLegalGame(
+    tokens: Token[],
+): { tree: TreeState; shortened: boolean } | null {
+    const { tree, moveLegalityFailures } = parsePgnTokens(tokens);
+    if (moveLegalityFailures.some((failure) => failure.mainLine)) return null;
+    const [pos] = positionFromFen(tree.root.fen);
+    if (!pos) return null;
+    return { tree, shortened: moveLegalityFailures.length > 0 };
 }
 
 /** A game with legal moves from a legal start, and whether saving it would lose content. */

@@ -1018,11 +1018,12 @@ test.each([
 
 // --- Paste PGN or FEN -------------------------------------------------------------------------
 
-function pastedGame(gameCount = 1) {
+function pastedGame(gameCount = 1, shortened = false) {
   return {
     tree: { root: { fen: "pasted" } } as never,
     name: "Carlsen - Nakamura",
     gameCount,
+    shortened,
   };
 }
 
@@ -1089,6 +1090,20 @@ test("Paste of several games names the count only after the game is on the board
   );
   expect(fixtures.showNotification.mock.invocationCallOrder[0]).toBeGreaterThan(
     fixtures.replaceWorkspaceTab.mock.invocationCallOrder[0]!,
+  );
+});
+
+test("Paste says when moves of a variation were left out", async () => {
+  seedAnalysisTabs();
+  fixtures.readPastedGame.mockResolvedValue({ kind: "game", game: pastedGame(1, true) });
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() =>
+    expect(fixtures.showNotification).toHaveBeenCalledExactlyOnceWith({
+      message: "Board.Paste.VariationShortened",
+    }),
   );
 });
 

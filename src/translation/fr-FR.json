@@ -476,6 +476,7 @@
     "Board.Paste.NotChess": "Le presse-papiers ne contient ni PGN ni FEN.",
     "Board.Paste.TooLarge": "Le texte du presse-papiers est trop volumineux pour être collé.",
     "Board.Paste.Unavailable": "Le presse-papiers n’a pas pu être lu.",
+    "Board.Paste.VariationShortened": "Certains coups des variantes ont été omis, car ils ne peuvent pas être joués.",
     "Board.PgnCopied": "PGN copié",
     "Board.Practice.Again": "Réessayer",
     "Board.Practice.AgainHint": "Afficher réessayer bientôt (1)",

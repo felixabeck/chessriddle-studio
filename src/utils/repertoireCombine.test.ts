@@ -1,15 +1,15 @@
 import { createEmptyCard, type Card } from "ts-fsrs";
 import { expect, test } from "vitest";
 import { lex } from "@/state/tests/lexPgn";
-import { parseValidGameTokens } from "./chess";
+import { parseGameTokens } from "./chess";
 import type { Position } from "./practicePosition";
 import { carryPracticeProgress } from "./repertoireCombine";
 import { getBoardState, type TreeState } from "./treeReducer";
 
 function game(pgn: string): TreeState {
-    const parsed = parseValidGameTokens(lex(pgn));
+    const parsed = parseGameTokens(lex(pgn));
     if (!parsed) throw new Error(`unparsable fixture: ${pgn}`);
-    return parsed;
+    return parsed.tree;
 }
 
 function card(lastReview: string | undefined, reps: number): Card {

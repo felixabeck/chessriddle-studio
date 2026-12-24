@@ -5,7 +5,7 @@ import { gameStateFamily, pendingGameStartFamily } from "@/state/atoms";
 import { tauri } from "@/platform/tauri";
 import { normalizeError } from "@/platform/errors";
 import { prepareTreeForStorage } from "@/state/store/tabStorage";
-import { parseValidGameTokens } from "@/utils/chess";
+import { parseMainLineLegalGame } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import type { Tab } from "@/utils/tabs";
 import { defaultTree, getGameName, type TreeState } from "@/utils/treeReducer";
@@ -19,6 +19,8 @@ export type PastedGame = {
     name: string;
     /** How many games the clipboard held; only the first is pasted. */
     gameCount: number;
+    /** A sideline holds a move that cannot be played or read; not all of it is in the tree. */
+    shortened: boolean;
 };
 
 export type PasteRead = { kind: "game"; game: PastedGame } | { kind: "refused"; message: string };
@@ -31,6 +33,7 @@ export async function readPastedGame(t: TFunction): Promise<PasteRead> {
     const outcome = await tauri.readClipboardGame();
     let tree: TreeState;
     let gameCount = 1;
+    let shortened = false;
     switch (outcome.kind) {
         case "empty":
             return { kind: "refused", message: t("Board.Paste.Empty") };
@@ -47,9 +50,10 @@ export async function readPastedGame(t: TFunction): Promise<PasteRead> {
             break;
         }
         case "pgn": {
-            const parsed = parseValidGameTokens(outcome.tokens);
+            const parsed = parseMainLineLegalGame(outcome.tokens);
             if (!parsed) return { kind: "refused", message: t("Board.Paste.IllegalMove") };
-            tree = parsed;
+            tree = parsed.tree;
+            shortened = parsed.shortened;
             gameCount = outcome.gameCount;
             break;
         }
@@ -66,6 +70,7 @@ export async function readPastedGame(t: TFunction): Promise<PasteRead> {
             tree,
             name: gameName === "Unknown" ? t("Home.Card.AnalysisBoard.Title") : gameName,
             gameCount,
+            shortened,
         },
     };
 }

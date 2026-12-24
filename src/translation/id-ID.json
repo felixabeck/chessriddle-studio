@@ -470,6 +470,7 @@
     "Board.Paste.NotChess": "Papan klip tidak berisi PGN atau FEN.",
     "Board.Paste.TooLarge": "Teks di papan klip terlalu besar untuk ditempel.",
     "Board.Paste.Unavailable": "Papan klip tidak dapat dibaca.",
+    "Board.Paste.VariationShortened": "Beberapa langkah dalam varian dihilangkan karena tidak dapat dimainkan.",
     "Board.PgnCopied": "PGN disalin",
     "Board.Practice.Again": "Ulangi",
     "Board.Practice.AgainHint": "Tampilkan lagi segera (1)",

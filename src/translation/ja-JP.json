@@ -470,6 +470,7 @@
     "Board.Paste.NotChess": "クリップボードに PGN または FEN がありません。",
     "Board.Paste.TooLarge": "クリップボードのテキストが大きすぎて貼り付けられません。",
     "Board.Paste.Unavailable": "クリップボードを読み取れませんでした。",
+    "Board.Paste.VariationShortened": "変化の一部の手は、指すことができないため省かれました。",
     "Board.PgnCopied": "PGN をコピーしました",
     "Board.Practice.Again": "もう一度",
     "Board.Practice.AgainHint": "すぐにもう一度出題（1）",

@@ -473,6 +473,7 @@
     "Board.Paste.NotChess": "Panoda PGN veya FEN yok.",
     "Board.Paste.TooLarge": "Panodaki metin yapıştırmak için çok büyük.",
     "Board.Paste.Unavailable": "Pano okunamadı.",
+    "Board.Paste.VariationShortened": "Varyasyonlardaki bazı hamleler oynanamadığı için atlandı.",
     "Board.PgnCopied": "PGN kopyalandı",
     "Board.Practice.Again": "Tekrar",
     "Board.Practice.AgainHint": "Yakında yeniden göster (1)",

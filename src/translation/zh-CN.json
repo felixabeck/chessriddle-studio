@@ -470,6 +470,7 @@
     "Board.Paste.NotChess": "剪贴板中没有 PGN 或 FEN。",
     "Board.Paste.TooLarge": "剪贴板中的文本过大，无法粘贴。",
     "Board.Paste.Unavailable": "无法读取剪贴板。",
+    "Board.Paste.VariationShortened": "变着中的部分着法无法走出，已被略去。",
     "Board.PgnCopied": "已复制 PGN",
     "Board.Practice.Again": "再来",
     "Board.Practice.AgainHint": "很快再看一次 (1)",

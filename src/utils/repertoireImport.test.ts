@@ -1481,8 +1481,8 @@ describe("mergeIntoRepertoire (O2)", () => {
 describe("a merger with a fixed root", () => {
     test("keeps the standard root: a game from another position attaches where it occurs or is unplaced", async () => {
         const { lex } = await import("@/state/tests/lexPgn");
-        const { parseValidGameTokens } = await import("./chess");
-        const game = (pgn: string) => parseValidGameTokens(lex(pgn))!;
+        const { parseGameTokens } = await import("./chess");
+        const game = (pgn: string) => parseGameTokens(lex(pgn))!.tree;
         const afterE4E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
         const merger = createRepertoireMerger(defaultTree(), { fixedRoot: true });
         const anchors: TreeNode[] = [];

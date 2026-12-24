@@ -331,11 +331,15 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
     [copyTabEngineSettings, replaceWorkspaceTab, t, workspaceStore],
   );
 
-  // Names the games left on the clipboard, once the pasted (first) game is on a board.
-  const announceOtherGames = useCallback(
+  // Names the games left on the clipboard and says when moves of a variation were left out, once the
+  // pasted (first) game is on a board.
+  const announcePasteNotes = useCallback(
     (game: PastedGame) => {
       if (game.gameCount > 1) {
         notifications.show({ message: t("Board.Paste.FirstOfMany", { count: game.gameCount }) });
+      }
+      if (game.shortened) {
+        notifications.show({ message: t("Board.Paste.VariationShortened") });
       }
     },
     [t],
@@ -436,7 +440,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
             value,
             origin.kind === "database" ? origin.gameId : undefined,
           );
-          if (pasted) announceOtherGames(pasted);
+          if (pasted) announcePasteNotes(pasted);
         } catch (error) {
           if (staged) rollbackStagedTab(staged);
           restoreReportOwner(value, reportInvalidation);
@@ -451,7 +455,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [announceOtherGames, closeWorkspaceTab, replaceWithAnalysisBoard, showTab, t, tabs],
+    [announcePasteNotes, closeWorkspaceTab, replaceWithAnalysisBoard, showTab, t, tabs],
   );
 
   const closeTab = useCallback(
@@ -509,13 +513,13 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
             initialTree: game.tree,
           }),
         onSuccess: async () => {
-          announceOtherGames(game);
+          announcePasteNotes(game);
           await navigate({ to: "/" });
         },
         onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
       });
     },
-    [announceOtherGames, navigate, refuseGameInProgress, retireTab, setTabs, shownBoardTab, t],
+    [announcePasteNotes, navigate, refuseGameInProgress, retireTab, setTabs, shownBoardTab, t],
   );
 
   const pasteGame = useCallback(() => {

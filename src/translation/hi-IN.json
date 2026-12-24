@@ -473,6 +473,7 @@
     "Board.Paste.NotChess": "क्लिपबोर्ड पर कोई PGN या FEN नहीं है।",
     "Board.Paste.TooLarge": "क्लिपबोर्ड का पाठ पेस्ट करने के लिए बहुत बड़ा है।",
     "Board.Paste.Unavailable": "क्लिपबोर्ड पढ़ा नहीं जा सका।",
+    "Board.Paste.VariationShortened": "वेरिएशन की कुछ चालें छोड़ दी गईं क्योंकि उन्हें खेला नहीं जा सकता।",
     "Board.PgnCopied": "PGN कॉपी हो गया",
     "Board.Practice.Again": "फिर से",
     "Board.Practice.AgainHint": "जल्द फिर दिखाएँ (1)",

@@ -473,6 +473,7 @@
     "Board.Paste.NotChess": "Die Zwischenablage enthält weder PGN noch FEN.",
     "Board.Paste.TooLarge": "Der Text in der Zwischenablage ist zu groß zum Einfügen.",
     "Board.Paste.Unavailable": "Die Zwischenablage konnte nicht gelesen werden.",
+    "Board.Paste.VariationShortened": "Einige Züge in den Varianten wurden weggelassen, weil sie nicht spielbar sind.",
     "Board.PgnCopied": "PGN kopiert",
     "Board.Practice.Again": "Erneut",
     "Board.Practice.AgainHint": "Bald erneut zeigen (1)",

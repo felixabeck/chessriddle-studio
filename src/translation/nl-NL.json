@@ -473,6 +473,7 @@
     "Board.Paste.NotChess": "Het klembord bevat geen PGN of FEN.",
     "Board.Paste.TooLarge": "De tekst op het klembord is te groot om te plakken.",
     "Board.Paste.Unavailable": "Het klembord kon niet worden gelezen.",
+    "Board.Paste.VariationShortened": "Enkele zetten in de varianten zijn weggelaten omdat ze niet gespeeld kunnen worden.",
     "Board.PgnCopied": "PGN gekopieerd",
     "Board.Practice.Again": "Opnieuw",
     "Board.Practice.AgainHint": "Binnenkort opnieuw tonen (1)",

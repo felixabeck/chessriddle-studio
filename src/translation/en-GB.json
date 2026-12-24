@@ -473,6 +473,7 @@
     "Board.Paste.NotChess": "The clipboard holds no PGN or FEN.",
     "Board.Paste.TooLarge": "The clipboard text is too large to paste.",
     "Board.Paste.Unavailable": "The clipboard could not be read.",
+    "Board.Paste.VariationShortened": "Some moves in the variations were left out because they cannot be played.",
     "Board.PgnCopied": "PGN copied",
     "Board.Practice.Again": "Again",
     "Board.Practice.AgainHint": "Show again soon (1)",

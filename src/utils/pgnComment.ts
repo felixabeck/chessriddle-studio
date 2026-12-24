@@ -1,4 +1,5 @@
-import { type Evaluation, parseComment } from "chessops/pgn";
+import { type Evaluation, isPawns, parseComment } from "chessops/pgn";
+import type { ScoreValue } from "@/bindings";
 import { extractPgnDrawings, PGN_COMMENT_COMMAND, type PgnDrawing } from "./drawings";
 import {
     COACH_COMMENT_COMMAND,
@@ -39,13 +40,16 @@ export function extractDiagramMarker(comment: string): { text: string; diagram: 
     return { text: comment.replace(DIAGRAM_MARKER_PATTERN, " ").trim(), diagram: true };
 }
 
+/** A `[%eval]` as the tree stores it: centipawns or a mate, White's view, with its depth if given. */
+export type CommentEvaluation = { score: ScoreValue; depth: number | null };
+
 export type SplitComment = {
     /** What a reader sees: the comment without any `[%…]` command. */
     text: string;
     /** Every command the tree does not model, verbatim, for writing back. Never longer than the
      *  comment it came from: the slices are concatenated with the whitespace they had. */
     commands: string;
-    evaluation?: Evaluation;
+    evaluation?: CommentEvaluation;
     shapes: PgnDrawing[];
     clock?: number;
     gameEnds: NonNullable<TreeNode["gameEnd"]>[];
@@ -285,16 +289,38 @@ export function nodeMarkCommands(
     return marks;
 }
 
-/** A modeled command chessops accepts: parsing it alone leaves no text behind. */
-function isWellFormedModeled(command: string): boolean {
-    return parseComment(command).text === "";
+/** ChessBase's evaluation: a whole number with a depth. With a depth, Lichess and Studio write decimals. */
+const CHESSBASE_EVAL = /^\[%eval\s([+-]?\d+),\d+\]$/;
+/** ChessBase writes a mate in n as this number minus n, with the sign of the winning side; the
+ *  number itself, or a larger one, states no score. */
+const CHESSBASE_MATE = 32767;
+/** The lowest magnitude read as a mate; below it the number is centipawns. */
+const CHESSBASE_MATE_MIN = 32000;
+
+/**
+ * The score of one well-formed `[%eval …]`, which chessops read as `evaluation`. A whole number with a depth is ChessBase's spelling and
+ * counts centipawns; every other number counts pawns. `undefined` when it states no score:
+ * ChessBase writes -32767 in won and in drawn games alike.
+ */
+function readEvaluation(command: string, evaluation: Evaluation): CommentEvaluation | undefined {
+    const depth = evaluation.depth ?? null;
+    if (!isPawns(evaluation)) return { score: { type: "mate", value: evaluation.mate }, depth };
+    const chessBase = CHESSBASE_EVAL.exec(command);
+    if (!chessBase) {
+        return { score: { type: "cp", value: Math.round(evaluation.pawns * 100) }, depth };
+    }
+    const value = Number(chessBase[1]);
+    const size = Math.abs(value);
+    if (size >= CHESSBASE_MATE) return undefined;
+    if (size < CHESSBASE_MATE_MIN) return { score: { type: "cp", value }, depth };
+    return { score: { type: "mate", value: Math.sign(value) * (CHESSBASE_MATE - size) }, depth };
 }
 
 /**
  * Splits one PGN comment into its prose and its embedded commands. Commands the tree does not
  * model (`%evp`, `%emt`, `%timestamp`, …) are kept verbatim so a save writes them back; a modeled
- * command chessops refuses as malformed is kept the same way rather than shown as prose. One pass
- * in source order, so the kept commands keep their order.
+ * command chessops refuses as malformed, or an evaluation that states no score, is kept the same
+ * way rather than shown as prose. One pass in source order, so the kept commands keep their order.
  *
  * `modelNodeMarks` lifts a decodable `[%crname …]` (unless the node is already `named`), the
  * first well-formed `[%crorder …]` when the node is or becomes named (unless already `ordered`;
@@ -327,6 +353,7 @@ export function splitPgnComment(
     let pendingOrder: number | undefined;
     let coachComment: string | undefined;
     let coachLine = false;
+    let evaluation: CommentEvaluation | undefined;
     const marker = extractDiagramMarker(drawings.text);
     const rest = marker.text.replace(PGN_COMMENT_COMMAND, (match, name: string, body?: string) => {
         if (modelGameEnd && name === GAME_END_COMMAND) {
@@ -397,7 +424,19 @@ export function splitPgnComment(
             coachLine = true;
             return " ";
         }
-        if (MODELED_COMMANDS.has(name) && isWellFormedModeled(match.trim())) return match;
+        if (MODELED_COMMANDS.has(name)) {
+            const command = match.trim();
+            const single = parseComment(command);
+            // A command chessops accepts leaves no text behind when it is parsed alone.
+            if (single.text === "") {
+                if (!single.evaluation) return match;
+                const read = readEvaluation(command, single.evaluation);
+                if (read) {
+                    evaluation = read;
+                    return match;
+                }
+            }
+        }
         commands.push(match);
         return " ";
     });
@@ -409,7 +448,7 @@ export function splitPgnComment(
     return {
         text: gameEnds.length > 0 && parsed.text.trim() === GAME_END_PROSE ? "" : parsed.text,
         commands: commands.join("").trim(),
-        evaluation: parsed.evaluation,
+        evaluation,
         shapes: drawings.shapes,
         clock: parsed.clock,
         gameEnds,

@@ -476,6 +476,7 @@
     "Board.Paste.NotChess": "A área de transferência não contém nenhum PGN nem FEN.",
     "Board.Paste.TooLarge": "O texto da área de transferência é demasiado grande para colar.",
     "Board.Paste.Unavailable": "Não foi possível ler a área de transferência.",
+    "Board.Paste.VariationShortened": "Alguns lances das variantes foram omitidos porque não podem ser jogados.",
     "Board.PgnCopied": "PGN copiado",
     "Board.Practice.Again": "Novamente",
     "Board.Practice.AgainHint": "Mostrar novamente em breve (1)",
