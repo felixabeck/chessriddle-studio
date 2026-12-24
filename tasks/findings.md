@@ -38315,7 +38315,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### At the end of a game drawn by repetition the right arrow jumps back into the game and goes round for ever
 
-* **ID:** f-20261224-03 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-03 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store in Node; not in the running app.
 * **Where:** `src/state/store/tree.ts:713-736`, `:817-829`, `:1001-1031`; `src/components/common/MoveControls.tsx:67-93`; `src/components/boards/Board.tsx:680-688`
@@ -38324,6 +38324,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in `nextContinuation` skip entries whose path is a prefix of the current position. The search goes on, so a real transposition is still found. The first `isPrefix` test in `rememberJump` becomes dead. The guards in `src/components/panels/annotation/AnnotationPanel.tsx:149` and `AnnotationEditor.tsx:271` must stay, they also stop jumps into other branches while typing.
 * **Proof:** store test with the game above: `goToNext()` at the end leaves the cursor. Control: a last move that transposes into another line still goes on there, and the left arrow returns. Tests that use the present behaviour and change: `src/state/store/tree.test.ts:1007-1020`, `:2525`, `:2540`; `src/state/store/tree.hydration.test.ts:89`.
 * **Prior art:** `docs/context/PRODUCT-DECISIONS.md:1627` and the Guide speak of another branch; d-20261124-06 and d-20261206-16 already exclude the own line for markers and open variations.
+* **Closed (Claude Code drain, 2026-12-24):** `nextContinuation` skips earlier places on the cursor's own line, so the right arrow, Next, the wheel and the previews stop at the last move of a game drawn by repetition. A transposition into another line is still followed and the left arrow returns. Commit "fix(tree): stop at the last move of a game that ends by repetition".
+* **Also:** `nestNamedPositions` copied the old rule and nested names below a repetition of the same line; it follows the new one. The first `isPrefix` test in `rememberJump` is not dead, as this entry assumed: a move played by hand in Read can still lead to an earlier place of the line. It stays and has a test now.
+* **Proof:** tests in `tree.test.ts`, `tree.readMode.test.ts`, `namedPositionNesting.test.ts`, red without the change.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"5411153339163595015be5c86b8f9eb3f776a204e929c242e9ed50b2d9f9e865","header_sha256":"f03e82fbe71f228d80784fc0b2cb6bcf63532189c81c12376f58bfe35bf47570","header_status":"handled","input_sha256":"259d75e17a6b387be310eafb629c9db8c524778e622349f72f6561fc5e9f7450","kind":"mutation-receipt","operation":"52a83f25c19724251467968c65abf0bc196d2ff367ea32e6a1fa12f920520cc3","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-03"],"target":"f-20261224-03","v":1} -->
 
 ---
 
