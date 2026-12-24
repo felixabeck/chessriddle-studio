@@ -38988,7 +38988,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### In a repertoire's tree tab the FEN field and the position editor can only end in a refused save or an emptied repertoire
 
-* **ID:** f-20261224-41 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-41 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 77fd7404-974a-4a31-b119-61f243bef937
 * **Impact class:** data-loss
 * **Found by:** Claude Code (drain session 77fd7404), 2026-12-24, review of f-20261224-34; two agy lenses named it independently. Read from source and the existing save tests; not reproduced in the running app.
@@ -38998,6 +38998,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** the start position belongs to the games, like the tags (f-20261224-34). In a tree tab do not offer Edit position, its key and the FEN field as edits; keep looking up and copying the FEN. Decide whether an empty repertoire may still take a start position: its first game would have to carry it. In the store or the save, a root replaced without its moves must not count as "delete every move".
 * **Proof:** a tree tab in Edit offers neither control; a tree save after `setHeaders` with new counters leaves the file's games alone. Control: both work in a game tab, and deleting every move by hand still saves.
 * **Prior art:** f-20261224-34 removed the clock field, "Game ended here", the title rename and tag edits from tree tabs; d-20261213-10.
+* **Handled (Claude Code drain session 52bbddd5, 2026-12-24, lens):** a tree tab shows the board's FEN read-only (it can be selected and copied, in Read too) and offers neither Edit position nor its key; an editor left open closes when the tab becomes a tree tab. The store refuses `setFen` and a `setHeaders` with another FEN while the tab holds a tree, and `planTreeSave` refuses a root whose full FEN is not the document's, which also covers a tab restored with such a root. The PGN editor's Update refuses another start position with the reason and keeps the text; before, it took one that no save could write. An empty repertoire takes no start position either.
+* **Proof:** tests in `BoardControls`, `BoardAnalysis`, `InfoPanel`, `PgnInput`, `tree.dirty`, `tree.readMode` and `repertoireTreeSave`, each failing with its source reverted, and a browser test in `e2e/repertoire-single-tree.spec.ts`. Deleting every move by hand still saves (existing test).
+* **Commits:** 5ed4033a2
+* **Rejected alternative:** the guard in the save alone. Three review lenses named the root replaced at the same FEN, which looks like a tree emptied by hand.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"7cd0126843f73c8a916efaecb7cac564f2fcd9824bbe013a7c6dd0d8585d4fa8","header_sha256":"4dd2971431561c212d2664ba3c32784cf77a6bbc80493d1b2b40ca5fc9d75c77","header_status":"handled","input_sha256":"4f5bf319c36277aa942399f3af1eed056b984371ee33b5b73cda0e250863b9f0","kind":"mutation-receipt","operation":"e676a4d4261e0fca4b22a883e2a02af38c476eb58c0ada04d9dbebc9ca2a6675","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-41"],"target":"f-20261224-41","v":1} -->
 
 ---
 
