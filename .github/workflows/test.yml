@@ -312,7 +312,7 @@ jobs:
 
   rust:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -321,7 +321,7 @@ jobs:
         uses: ./.github/actions/setup-ci
         with:
           desktop: "true"
-          # 18 min network + ~1 min other setup + <=10 min observed job work stays under the 30-minute job timeout.
+          # 18 min network + ~1 min other setup + 29 min observed job work (a slow runner, run 51476994127) stays under the 60-minute job timeout.
           desktop-timeout-minutes: "18"
 
       - name: Install Rust toolchain
