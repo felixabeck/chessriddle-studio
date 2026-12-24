@@ -38657,3 +38657,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** (1) start position without the g1 knight, Edit position, drag the king to g1: the f1 bishop is gone. (2) Position search: click the pawn e2, choose the queen, click d4: the pawn stands on d4 and there is no queen. (3) no piece can be removed. (1) and (2) happen now and then and are easy to miss, (3) only with that setting. (2) was seen in the database search editor and the Coach dialogs' component; the main board is probably safe and was not run.
 * **Fix direction:** one shared set of free-editing options for both editors: `autoCastle: false` (send it explicitly both ways, chessground keeps the last value), `movable.color` undefined while a palette piece is chosen, and dragging enabled whenever `movable.free` is true. All three were probed together.
 * **Proof:** a Playwright test of (1) and (2) in the position search. `src/components/boards/FreeBoardEditor.test.tsx` mocks chessground and can only pin the options. Controls: a playing board still castles by king onto rook; with nothing chosen, e2 to e4 moves the pawn; dragging stays off on a playing board with "Click".
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The Flip board button of a repertoire says "Switch to Edit to change this" although flipping changes nothing
+
+* **ID:** f-20261224-27 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/boards/BoardControls.tsx:110-111`, `:227-241`; `src/components/boards/useToggleOrientation.ts:13-27`; `src/components/boards/BoardControls.test.tsx:1113-1145`
+* **Defect:** the button is disabled in Read. In a repertoire's tree tab flipping only turns the view, and the F key does it without complaint.
+* **Failure scenario:** open a repertoire, which starts in Read, and click Flip board: grey, with a hint to switch to Edit. Everyone who flips a repertoire with the mouse.
+* **Fix direction:** remove the lock and its label from this button only. Edit position stays locked.
+* **Proof:** tree tab in Read: the button works, the view turns, `headers.orientation` and the unsaved mark stay. Control: Edit position stays disabled. The existing test pins the lock and is rebuilt on a tree tab.
+* **Prior art:** d-20261213-10 made flipping a view-only action eleven hours after the lock was built.
