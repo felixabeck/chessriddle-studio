@@ -38807,3 +38807,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** put both values into `PrintSnapshot`, pass `showEngineLines` to `buildNotationRows` and print `shownNags(node, showEngineMarks)`. The player's own marks and lines always print. No new option in the dialog. The box "Include engine evaluations" stays as it is.
 * **Proof:** `src/components/boards/print/PrintDocument.test.tsx`: with both switches off neither a report mark nor a report line prints. Controls: own marks and variations print; with both on everything prints.
 * **Prior art:** Felix chose on 2026-12-22 that engine lines and marks can be hidden without hiding the player's own (`docs/context/PRODUCT-DECISIONS.md:2144`). d-20261202-60 ("annotation symbols always printed") dates from before reports were only shown; record that it means the player's symbols.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The chess tree rule for agents names the wrong anchor for move numbers and does not load for many files that walk the tree
+
+* **ID:** f-20261224-36 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `.claude/rules/chess-tree-semantics.md:2-11`, `:26-29`, `:37-43`, `:65-74`; `.claude/agents/review-chess-semantics.md:3`, `:41-46`; `.claude/skills/push/SKILL.md:513`; `CLAUDE.md:35`; code `src/utils/treeReducer.ts:387-392`, `:902`, `:986-1000`
+* **Defect:** the sentence marked as the single rule anchors move numbers to the halfmove clock; the code uses the fullmove number and the side to move. `getBoardState` is described as the first four FEN fields, but it also normalises castling rights and drops an en passant square no pawn can use. The review lens still calls `stripClock` a key in use.
+* **Benefit:** an agent that follows the rule to the letter writes a wrong move number. The rule is loaded in every session on these files, and missing where the tree is walked today.
+* **Fix direction:** correct the three statements, with function names instead of line numbers. Add to all four path lists in one commit: `src/utils/repertoire*.ts`, `src/utils/namedPosition*.ts`, `src/utils/practiceScope.ts`, `src/utils/preparationGraph.ts`, `src/utils/gameReviewRepertoire.ts`, `src/state/store/treeHistory.ts`, `src/state/store/shownTree.ts`, `src/state/repertoireDocument.ts`, `src/state/repertoireIndex.ts`, `src/state/chapterScan.ts`, `src/state/openVariations.ts`, `src/state/transpositionTarget.ts`, `src/components/files/opening.ts`, `src/components/common/notationRows.ts`.
+* **Proof:** a text search finds every named symbol and path, and "halfmove clock" only for the 50-move rule.
+* **Prior art:** f-20261223-34 does the same for the engine rule and the architecture map, f-20261222-71 did it for the PGN rule.
