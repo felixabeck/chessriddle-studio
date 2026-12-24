@@ -39008,6 +39008,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected alternative:** the guard in the save alone. Three review lenses named the root replaced at the same FEN, which looks like a tree emptied by hand.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"7cd0126843f73c8a916efaecb7cac564f2fcd9824bbe013a7c6dd0d8585d4fa8","header_sha256":"4dd2971431561c212d2664ba3c32784cf77a6bbc80493d1b2b40ca5fc9d75c77","header_status":"handled","input_sha256":"4f5bf319c36277aa942399f3af1eed056b984371ee33b5b73cda0e250863b9f0","kind":"mutation-receipt","operation":"e676a4d4261e0fca4b22a883e2a02af38c476eb58c0ada04d9dbebc9ca2a6675","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-41"],"target":"f-20261224-41","v":1} -->
 
+* **Commit after the rebase (2026-12-24):** 32ff6b418 replaces 5ed4033a2, which was never pushed.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"9fed8dd58df1d12b6fd11a6ee5cfbeb51bfd7809265fdc480fa08034fa8d89b1","input_sha256":"583a2530dcb196bb38ef29d5433b475198c61cdbc115252fa99b7e8aeaead6b2","kind":"mutation-receipt","operation":"783ddfbf1487279c353a760e2ae33d59777000f4368a17ee78b0e151f05ea9a2","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-41"],"target":"f-20261224-41","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
