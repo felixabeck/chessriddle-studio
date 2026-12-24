@@ -39156,7 +39156,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A weekly date in the training calendar cannot leave out a single week
 
-* **ID:** f-20261224-51 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261224-51 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/notebook/calendar.rs` (`expand_occurrences`, the `.ics` export); `src-tauri/src/coach/training_write_tools.rs:145-168`; `src/components/coach/TrainingEventDialog.tsx`; `src/translation/en-US.json:1555`
@@ -39171,6 +39171,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Recommend:** a. Holidays and tournaments hit every weekly club evening a few times a year. The strongest case against it: every reader of the calendar has to know one more rule.
   * **Product impact:** with (a) a player can cancel one club evening and keep the others; with (b) the calendar keeps showing an evening that does not take place, or the player rebuilds the series.
   * **Session:** full review "Coach backend", Claude Code, 2026-12-24 (28f7ac41-41f2-4ab5-94ef-50135b67d756)
+* **Decision made:** (a) One week of a weekly date can be left out, by hand ("only this week" when deleting) and through the Coach. — Felix: Felix, 2026-12-24: "yes, allow leaving out a single week". He accepted the recommendation and gave no further reason.
 
 ### The Coach cannot save a weekly review without a plan's questions, and a review saved before its week is over keeps unfinished figures
 
