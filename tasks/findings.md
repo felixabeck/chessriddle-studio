@@ -38561,3 +38561,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one resolver per side on `readTimeControl`, used by all these callers, in place of `readSideTimeControl`. Studio itself writes `60+5` in seconds, so when the minutes rule fires and the side has recorded clocks, take seconds if every clock fits them, else minutes; without clocks take the reading of the list. The editable field keeps the strict value, the text beside it takes the resolver. One helper for the time of a move, used by `moveTimeSpent` and `getMoveTimeUsage`, which hold the calculation twice today: a single period of one move gives the used time back; for a site that `onlinePlatformOfSite` calls Lichess a side's first move costs nothing. No time trouble in daily games.
 * **Proof:** `src/utils/clock.test.ts`: `90+30` without clocks starts at 5400; `90 min + 30 sec` too. `src/utils/gameReview.test.ts`: 4:00 under `90+30` with a first clock of 1:30:20 is time trouble; `1/86400` with 23:00:00, 20:00:00, 22:30:00 gives 3600, 14400, 5400; clocks 900, 900, 905, 908 at `900+10` on Lichess give 0, 0, 5, 2. Controls: `60+5` with a first clock of 1:03 stays 60 s; `5400+30`, `180+2` and `40/7200:3600` unchanged; a Lichess broadcast at `5400+30` with a first clock of 1:30:00 keeps 30 s.
 * **Prior art:** f-20261218-13 and d-20261219-01 fixed the reading for explorer, Coach classes, FIDE kinds and the player card, not for the clocks. Extends that decision, supersedes nothing.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### After a comment on White's move, Black's reply is shown and printed without "1..."
+
+* **ID:** f-20261224-21 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen row model in Node; not in the running app.
+* **Where:** `src/components/common/notationRows.ts:587`, `:837-848`, `:871-882`, `:1129-1146`; `src/utils/format.ts:107-118`; `src/components/common/CompleteMoveCell.tsx:181`, `:356-358`; `src/components/common/GameNotation.tsx:2064`; `src/components/boards/print/PrintDocument.tsx:85`, `:107-113`
+* **Defect:** the flag that repeats the move number is set after a side line, not after prose. `format.ts` says "after an interruption", and the table view already does it.
+* **Failure scenario:** 1. e4 with a comment, answer e5. The notation reads `1. e4 Best by test. Black has many replies e5 2. Nf3`. Every annotated game with a comment on a White move, in the default view and on paper.
+* **Fix direction:** one helper "prose was shown after this move" that feeds the flag at all three places. It uses `commentsShown`, the text part of `splitPgnComment` and the Coach comment; `hasMoveComment` also counts comments that hold only commands. A comment hidden in Read adds no number.
+* **Proof:** `src/components/common/notationRows.test.ts`: a comment on e4 repeats the number on e5, also in the Read line and after a row break at 32 moves. Controls: comments off, a comment with only commands, a hidden comment, a comment on a Black move. The test at `:536-552` pins the missing number by accident and changes; so do notation snapshots with White comments.
