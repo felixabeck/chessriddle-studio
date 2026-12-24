@@ -99,142 +99,133 @@ function LivePanel() {
   ) : null;
 }
 
-test.each([false, true])(
-  "parent sync admission persists retained local defaults with absent globals, refusal %s",
-  async (refused) => {
+test.each([
+  { name: "no stored limit", go: undefined, shown: { t: "Infinite" as const } },
+  {
+    name: "a stored limit",
+    go: { t: "Depth" as const, c: 20 },
+    shown: { t: "Depth" as const, c: 20 },
+  },
+])(
+  "returning to the global settings takes over an engine's values with $name and saves none",
+  async ({ go, shown }) => {
+    const engineSettings = [{ type: "string" as const, name: "Hash", value: "64" }];
     const local = {
       enabled: true,
       synced: false,
       go: { t: "Depth" as const, c: 17 },
-      settings: [{ type: "string" as const, name: "Hash", value: "128" }],
+      // A name stored twice counts as unchanged too, although its entries differ.
+      settings: [
+        { type: "string" as const, name: "Hash", value: "128" },
+        { type: "string" as const, name: "MultiPV", value: "2" },
+        { type: "string" as const, name: "MultiPV", value: "4" },
+      ],
     };
-    await h.store.set(enginesAtom, [displayEngine]);
+    await h.store.set(enginesAtom, [{ ...displayEngine, settings: engineSettings, go }]);
     h.store.set(h.settingsAtom, local);
     const other = tabEngineSettingsFamily({ tab: "another-tab", engineId: displayEngine.id });
     h.store.set(other, { ...local, enabled: false, go: { t: "Depth", c: 5 } });
     const otherBefore = h.store.get(other);
     publication.realForm = true;
     await h.render(<LivePanel />);
+    const before = h.store.get(enginesAtom);
     const bytes = localStorage.getItem("engines");
-    let release!: () => void;
-    let reject!: (error: Error) => void;
-    publication.reconcile.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve, refuse) => {
-          release = resolve;
-          reject = refuse;
-        }),
-    );
+    publication.reconcile.mockClear();
     const syncLabel = [...h.host.querySelectorAll("label")].find(
       (label) => label.textContent === "Board.Analysis.SyncGlobally",
     )!;
     const sync = document.getElementById(syncLabel.htmlFor) as HTMLInputElement;
     expect(sync.checked).toBe(false);
     await act(async () => sync.click());
-    // Drain even the syncing=false fault, which admits no native save.
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    const pending = publication.displayed;
-    const committed = h.store.get(h.settingsAtom);
-    const pendingBytes = localStorage.getItem("engines");
-    await act(async () => {
-      if (refused) reject?.(new Error("sync refused"));
-      else release?.();
-    });
-    // A dropped action leaves its one-shot transport unused. The drain must stay independent.
-    publication.reconcile.mockReset().mockResolvedValue(undefined);
+    const bytesAfterClick = localStorage.getItem("engines");
+    const admitted = publication.reconcile.mock.calls.length;
+    // Any save the click had admitted would finish before this one.
     await act(async () => {
       await h.store.set(enginesAtom, (current) => current);
     });
-    const saved = h.store.get(enginesAtom)![0];
-    expect(saved.go).toEqual(refused ? undefined : local.go);
-    expect(saved.settings).toEqual(refused ? undefined : local.settings);
-    expect(
-      decodeEngineOwnerValue(decodeCompressedOrJson(localStorage.getItem("engines")!))?.value,
-    ).toEqual([saved]);
-    expect(pending?.go).toEqual(local.go);
-    expect(pending?.settings).toEqual(local.settings);
-    expect(committed).toEqual({ ...local, synced: true, go: { t: "Infinite" }, settings: [] });
-    expect(pendingBytes).toBe(bytes);
-    expect(h.store.get(h.settingsAtom)).toEqual({
-      ...local,
-      synced: true,
-      go: refused ? { t: "Infinite" } : local.go,
-      settings: refused ? [] : local.settings,
-    });
+    expect(sync.checked).toBe(true);
+    expect(admitted).toBe(0);
+    expect(h.store.get(enginesAtom)).toEqual(before);
+    expect(bytesAfterClick).toBe(bytes);
+    const effective = { enabled: true, synced: true, go: shown, settings: engineSettings };
+    expect(publication.displayed).toEqual(effective);
+    expect(h.store.get(h.settingsAtom)).toEqual(effective);
     expect(h.store.get(other)).toBe(otherBefore);
+
+    // A limit changed while synced is still the engine's new default.
+    await act(async () =>
+      publication.setSettings!((current) => ({ ...current, go: { t: "Depth", c: 25 } })),
+    );
+    await act(async () => {
+      await h.store.set(enginesAtom, (current) => current);
+    });
+    expect(h.store.get(enginesAtom)![0].go).toEqual({ t: "Depth", c: 25 });
   },
 );
 
-test.each(["sync", "options"] as const)(
-  "one parent %s settings action refuses all members and a later action saves independently",
-  async (action) => {
-    const hash = { type: "string" as const, name: "Hash", value: "64" };
-    const threads = { type: "string" as const, name: "Threads", value: "1" };
-    await h.store.set(enginesAtom, [
-      { ...displayEngine, settings: [hash, threads], go: { t: "Depth", c: 10 } },
-    ]);
-    h.store.set(h.settingsAtom, {
-      enabled: true,
-      synced: action !== "sync",
-      settings: [hash, threads],
-      go: { t: "Depth", c: 17 },
-    });
-    await h.render(<LivePanel />);
-    const before = h.store.get(enginesAtom)![0];
-    let reject!: (error: Error) => void;
-    publication.reconcile.mockClear();
-    publication.reconcile.mockImplementationOnce(
-      () =>
-        new Promise<void>((_resolve, refuse) => {
-          reject = refuse;
-        }),
-    );
-    await act(async () =>
-      publication.setSettings!((current) => ({
-        ...current,
-        synced: true,
-        settings: [
-          { ...hash, value: "128" },
-          { ...threads, value: "8" },
-        ],
-        go: { t: "Depth", c: 21 },
-      })),
-    );
-    await vi.waitFor(() => expect(reject).toBeTypeOf("function"));
-    expect(publication.displayed).toMatchObject({
+test("one parent settings action refuses all members and a later action saves independently", async () => {
+  const hash = { type: "string" as const, name: "Hash", value: "64" };
+  const threads = { type: "string" as const, name: "Threads", value: "1" };
+  await h.store.set(enginesAtom, [
+    { ...displayEngine, settings: [hash, threads], go: { t: "Depth", c: 10 } },
+  ]);
+  h.store.set(h.settingsAtom, {
+    enabled: true,
+    synced: true,
+    settings: [hash, threads],
+    go: { t: "Depth", c: 17 },
+  });
+  await h.render(<LivePanel />);
+  const before = h.store.get(enginesAtom)![0];
+  let reject!: (error: Error) => void;
+  publication.reconcile.mockClear();
+  publication.reconcile.mockImplementationOnce(
+    () =>
+      new Promise<void>((_resolve, refuse) => {
+        reject = refuse;
+      }),
+  );
+  await act(async () =>
+    publication.setSettings!((current) => ({
+      ...current,
       settings: [
         { ...hash, value: "128" },
         { ...threads, value: "8" },
       ],
       go: { t: "Depth", c: 21 },
-    });
-    expect(h.store.get(enginesAtom)![0]).toEqual(before);
-    await act(async () => reject(new Error("whole action refused")));
-    await act(async () => {
-      await h.store.set(enginesAtom, (current) => current);
-    });
-    const settled = h.store.get(enginesAtom)![0];
-    const settledBytes = decodeEngineOwnerValue(
-      decodeCompressedOrJson(localStorage.getItem("engines")!),
-    )?.value;
-    await act(async () =>
-      publication.setSettings!((current) => ({ ...current, go: { t: "Depth", c: 30 } })),
-    );
-    await act(async () => {
-      await h.store.set(enginesAtom, (current) => current);
-    });
-    expect(settled).toEqual(before);
-    expect(settledBytes).toEqual([before]);
-    expect(h.store.get(enginesAtom)![0]).toEqual({ ...before, go: { t: "Depth", c: 30 } });
-    expect(publication.displayed).toMatchObject({
-      settings: before.settings,
-      go: { t: "Depth", c: 30 },
-    });
-  },
-);
+    })),
+  );
+  await vi.waitFor(() => expect(reject).toBeTypeOf("function"));
+  expect(publication.displayed).toMatchObject({
+    settings: [
+      { ...hash, value: "128" },
+      { ...threads, value: "8" },
+    ],
+    go: { t: "Depth", c: 21 },
+  });
+  expect(h.store.get(enginesAtom)![0]).toEqual(before);
+  await act(async () => reject(new Error("whole action refused")));
+  await act(async () => {
+    await h.store.set(enginesAtom, (current) => current);
+  });
+  const settled = h.store.get(enginesAtom)![0];
+  const settledBytes = decodeEngineOwnerValue(
+    decodeCompressedOrJson(localStorage.getItem("engines")!),
+  )?.value;
+  await act(async () =>
+    publication.setSettings!((current) => ({ ...current, go: { t: "Depth", c: 30 } })),
+  );
+  await act(async () => {
+    await h.store.set(enginesAtom, (current) => current);
+  });
+  expect(settled).toEqual(before);
+  expect(settledBytes).toEqual([before]);
+  expect(h.store.get(enginesAtom)![0]).toEqual({ ...before, go: { t: "Depth", c: 30 } });
+  expect(publication.displayed).toMatchObject({
+    settings: before.settings,
+    go: { t: "Depth", c: 30 },
+  });
+});
 
 test("rapid synced Hash reversal uses latest pending input while search settings remain committed", async () => {
   const hash = (value: string) => ({ type: "string" as const, name: "Hash", value });

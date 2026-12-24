@@ -43,7 +43,6 @@ import {
   type LocalEngine,
   engineOptionValue,
   retireEngine,
-  requiredEngineSettings,
   requiredEngineSettingsDefaults,
 } from "@/utils/engines";
 import { errorUnlessCancelled } from "@/platform/errors";
@@ -53,6 +52,7 @@ import { searchLimitHelp } from "../common/searchLimitHelp";
 import UpgradeEngineModal from "./UpgradeEngineModal";
 import { EnginePortraitPicker } from "./EnginePortraitPicker";
 import { getEngineOptionPresentation } from "./engineOptionCatalog";
+import { requiredEngineSettings } from "./engineOptions";
 import classes from "./EnginesPage.module.css";
 
 export default function EngineSettings({

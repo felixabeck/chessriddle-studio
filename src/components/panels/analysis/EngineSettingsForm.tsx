@@ -3,7 +3,7 @@ import { Checkbox, Group, type MantineColor, Stack, Text } from "@mantine/core";
 import { Square, Settings } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { GoMode } from "@/bindings";
 import type { AnalysisSettings } from "@/state/analysisSettings";
@@ -136,7 +136,15 @@ function EngineSettingsForm({
       )}
       {!minimal && (
         <Group>
-          <SyncSettings settings={settings} engineId={engine.id} setSettings={setSettings} />
+          <Checkbox
+            label={t("Board.Analysis.SyncGlobally")}
+            checked={settings.synced}
+            onChange={(e) => {
+              // Only the flag: a synced tab reads the engine's own options and limit.
+              const synced = e.currentTarget.checked;
+              setSettings((prev) => ({ ...prev, synced }));
+            }}
+          />
           <Group gap={0}>
             {/* A cloud engine has no process to stop. */}
             {engine.type === "local" && (
@@ -163,47 +171,6 @@ function EngineSettingsForm({
         </Group>
       )}
     </Stack>
-  );
-}
-
-function SyncSettings({
-  engineId,
-  settings,
-  setSettings,
-}: {
-  engineId: string;
-  settings: Settings;
-  setSettings: (fn: (prev: Settings) => Settings) => void;
-}) {
-  const { t } = useTranslation();
-
-  const engines = useAtomValue(enginesAtom);
-  const engineDefault = useMemo(
-    () => (engines ?? []).find((o) => o.id === engineId),
-    [engines, engineId],
-  );
-
-  return (
-    <Checkbox
-      label={t("Board.Analysis.SyncGlobally")}
-      checked={settings.synced}
-      onChange={(e) => {
-        if (e.currentTarget.checked) {
-          if (!engineDefault) return;
-          setSettings((prev) => ({
-            ...prev,
-            go: engineDefault.go || prev.go,
-            settings: engineDefault.settings || prev.settings,
-            synced: true,
-          }));
-        } else {
-          setSettings((prev) => ({
-            ...prev,
-            synced: false,
-          }));
-        }
-      }}
-    />
   );
 }
 

@@ -1,3 +1,4 @@
+import { requiredEngineSettings } from "@/components/engines/engineOptions";
 import { engineColorSchema } from "@/utils/engineColors";
 import { tauri } from "@/platform/tauri";
 import type { Platform } from "@/platform/native";
@@ -15,8 +16,6 @@ import type {
     GoMode,
     InstalledEngineResult,
 } from "@/bindings";
-
-export const requiredEngineSettings = ["MultiPV", "Threads", "Hash"];
 
 /**
  * How many lines the engine is asked for (UCI `MultiPV`), read with `parseInt` semantics (a

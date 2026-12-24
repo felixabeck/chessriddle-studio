@@ -5,6 +5,12 @@ import { useEffect, useState } from "react";
 import useSWRImmutable from "swr/immutable";
 import { formatBytes } from "@/utils/format";
 
+/** The slider runs over powers of two. Its right end is the memory limit, so the size is rounded to
+ * whole MiB: an engine ignores a fractional Hash without a message. */
+function hashSize(exponent: number): number {
+  return Math.round(2 ** exponent);
+}
+
 export default function HashSlider(props: {
   value: number;
   setValue: (v: number) => void;
@@ -21,17 +27,21 @@ export default function HashSlider(props: {
     return (await tauri.memorySize()) / 2;
   });
 
+  const max = Math.log2(Math.floor(memorySize || 16));
+  // The slider's arrow keys round to a whole step after its own limit, which can pass the limit.
+  const withinLimit = (exponent: number) => Math.min(exponent, max);
+
   return (
     <Group wrap="nowrap" gap="sm">
       <Slider
         flex={1}
         min={0}
-        max={Math.log2(memorySize || 16)}
+        max={max}
         color={props.color}
         value={tempValue}
-        onChange={setTempValue}
-        onChangeEnd={(v) => props.setValue(2 ** v)}
-        label={(v) => formatBytes(2 ** v * 1024 * 1024)}
+        onChange={(v) => setTempValue(withinLimit(v))}
+        onChangeEnd={(v) => props.setValue(hashSize(withinLimit(v)))}
+        label={(v) => formatBytes(hashSize(v) * 1024 * 1024)}
         thumbLabel={props.ariaLabel}
         thumbChildren={<GripVertical style={{ width: rem(20), height: rem(20) }} strokeWidth={2} />}
         styles={(theme) => ({
@@ -49,7 +59,7 @@ export default function HashSlider(props: {
       />
       {/* The size stays readable without hovering the thumb. */}
       <Text size="sm" c="dimmed" miw="4.5rem" ta="right">
-        {formatBytes(2 ** tempValue * 1024 * 1024)}
+        {formatBytes(hashSize(tempValue) * 1024 * 1024)}
       </Text>
     </Group>
   );

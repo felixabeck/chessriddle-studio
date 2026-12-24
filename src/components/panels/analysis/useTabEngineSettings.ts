@@ -42,27 +42,24 @@ export function useTabEngineSettings(engine: Engine) {
                 synced: newSettings.synced,
             }));
             remember();
-            const syncing = !previous.synced;
-            const changedOptions = newSettings.settings.filter(
-                (option) =>
-                    syncing ||
-                    !equal(
-                        option,
-                        previous.settings.find((old) => old.name === option.name),
-                    ),
-            );
+            // The whole list first: names stored twice would each look changed against the other.
+            const changedOptions = equal(newSettings.settings, previous.settings)
+                ? []
+                : newSettings.settings.filter(
+                      (option) =>
+                          !equal(
+                              option,
+                              previous.settings.find((old) => old.name === option.name),
+                          ),
+                  );
             const removedOptions = previous.settings
                 .filter((old) => !newSettings.settings.some((option) => option.name === old.name))
                 .map((option) => option.name);
-            const goChanged = syncing || !equal(newSettings.go, previous.go);
+            const goChanged = !equal(newSettings.go, previous.go);
             const intents: EngineEditIntent[] = [];
-            if (syncing) intents.push({ kind: "reset", settings: newSettings.settings });
-            else {
-                for (const option of changedOptions)
-                    intents.push({ kind: "option", name: option.name, value: option });
-                for (const name of removedOptions)
-                    intents.push({ kind: "option", name, value: null });
-            }
+            for (const option of changedOptions)
+                intents.push({ kind: "option", name: option.name, value: option });
+            for (const name of removedOptions) intents.push({ kind: "option", name, value: null });
             if (goChanged) intents.push({ kind: "field", field: "go", value: newSettings.go });
             submit(intents);
         },

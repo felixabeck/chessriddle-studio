@@ -151,7 +151,7 @@ async function render(
   return setSettings;
 }
 
-test("uses last-wins settings and immutable ids for sync and engine-page navigation", async () => {
+test("uses last-wins settings, sync changes only its flag, and navigation uses immutable ids", async () => {
   const setSettings = await render();
 
   expect(host.querySelector('[data-testid="multipv"]')?.textContent).toBe("4");
@@ -159,7 +159,7 @@ test("uses last-wins settings and immutable ids for sync and engine-page navigat
     (host.querySelector('[aria-label="Board.Analysis.SyncGlobally"]') as HTMLInputElement).click();
   });
   const update = setSettings.mock.calls[0][0] as (value: Settings) => Settings;
-  expect(update(settings).settings).toEqual(engines[1].settings);
+  expect(update(settings)).toEqual({ ...settings, synced: true });
 
   await act(async () => {
     (
@@ -167,6 +167,16 @@ test("uses last-wins settings and immutable ids for sync and engine-page navigat
     ).click();
   });
   expect(mocks.navigate).toHaveBeenCalledWith({ to: "/engines", search: { selected: 1 } });
+});
+
+test("leaving the global settings changes only the flag", async () => {
+  const synced = { ...settings, synced: true };
+  const setSettings = await render(vi.fn(), synced);
+  await act(async () => {
+    (host.querySelector('[aria-label="Board.Analysis.SyncGlobally"]') as HTMLInputElement).click();
+  });
+  const update = setSettings.mock.calls[0][0] as (value: Settings) => Settings;
+  expect(update(synced)).toEqual({ ...synced, synced: false });
 });
 
 test("the analysis engine explains the limit for the position on the board", async () => {
