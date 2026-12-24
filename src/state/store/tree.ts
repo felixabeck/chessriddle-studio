@@ -3,6 +3,7 @@ import { notifications } from "@mantine/notifications";
 import type { Move } from "chessops";
 import { makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
+import equal from "fast-deep-equal";
 import { type Draft, freeze, produce } from "immer";
 import { createStore, type StateCreator, type StoreApi } from "zustand";
 import { persist, type PersistStorage } from "zustand/middleware";
@@ -1278,7 +1279,6 @@ function treeMutationActions(
         setFen: (fen) => {
             set(
                 produce((state) => {
-                    state.dirty = true;
                     installRoot(state, defaultTree(fen).root);
                 }),
             );
@@ -1405,7 +1405,6 @@ function treeMutationActions(
         deleteMove: (path) =>
             set(
                 produce((state) => {
-                    state.dirty = true;
                     deleteMove(state, path ?? state.position);
                 }),
             ),
@@ -1419,7 +1418,6 @@ function treeMutationActions(
                         removed += countNodes(getNodeAtPath(state.root, path));
                         deleteMove(state, path);
                     }
-                    state.dirty = true;
                 }),
             );
             return removed;
@@ -1429,7 +1427,6 @@ function treeMutationActions(
                 produce((state) => {
                     const start = variationStartPath(path);
                     if (!start) return;
-                    state.dirty = true;
                     deleteMove(state, start);
                 }),
             ),
@@ -1441,7 +1438,6 @@ function treeMutationActions(
                     if (getResolvedPathLength(state.root, path) !== path.length) return;
                     const node = getNodeAtPath(state.root, path);
                     if (node.children.length === 0) return;
-                    state.dirty = true;
                     node.children = [];
                     rebaseTrackedPaths(
                         state,
@@ -1457,14 +1453,12 @@ function treeMutationActions(
             set(
                 produce((state) => {
                     if (!variationStartPath(path)) return;
-                    state.dirty = true;
                     promoteVariation(state, path);
                 }),
             ),
         promoteToMainline: (path) =>
             set(
                 produce((state) => {
-                    state.dirty = true;
                     let p = path;
                     while (p.some((v) => v !== 0)) {
                         p = promoteVariation(state, p);
@@ -1493,7 +1487,6 @@ function treeMutationActions(
                         settleScoresheetUserMove(tail, stuck.stoppedPlyClock);
                     }
                     state.position = [...endPath, ...Array.from({ length: replayed }, () => 0)];
-                    state.dirty = true;
                 }),
             ),
         continueScoresheet: () =>
@@ -1508,9 +1501,8 @@ function treeMutationActions(
 
                     if (plan.kind === "after-stop") {
                         const userNode = getNodeAtPath(state.root, state.position);
-                        const settled = settleScoresheetUserMove(userNode, plan.stoppedPlyClock);
-                        const replayed = replayScoresheetMoves(userNode, plan.moves);
-                        if (replayed > 0 || settled) state.dirty = true;
+                        settleScoresheetUserMove(userNode, plan.stoppedPlyClock);
+                        replayScoresheetMoves(userNode, plan.moves);
                         return;
                     }
 
@@ -1552,7 +1544,6 @@ function treeMutationActions(
                             if (node.unsure !== undefined) delete node.unsure;
                         }
                     }
-                    state.dirty = true;
                 }),
             ),
     };
@@ -1589,7 +1580,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
         setStart: (start) =>
             set(
                 produce((state) => {
-                    state.dirty = true;
                     state.headers.start = start;
                 }),
             ),
@@ -1599,7 +1589,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     if (state.position.length === 0) {
                         return;
                     }
-                    state.dirty = true;
                     const node = getNodeAtPath(state.root, state.position);
                     if (node) {
                         // The user set, changed or removed the move-quality mark: from now on it
@@ -1635,7 +1624,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     if (node.clock === normalized && !node.clockCopied) return;
                     // A blank time stays the time above while the review copies it.
                     if (normalized === undefined && node.clockCopied) return;
-                    state.dirty = true;
                     delete node.clockCopied;
                     if (normalized === undefined) delete node.clock;
                     else node.clock = normalized;
@@ -1644,7 +1632,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
         setComment: (payload) =>
             set(
                 produce((state) => {
-                    state.dirty = true;
                     const node = getNodeAtPath(state.root, state.position);
                     if (node) {
                         node.comment = payload;
@@ -1656,7 +1643,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                 produce((state) => {
                     const node = getNodeAtPath(state.root, state.position);
                     if (node?.coachComment === undefined) return;
-                    state.dirty = true;
                     delete node.coachComment;
                 }),
             ),
@@ -1665,7 +1651,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                 produce((state) => {
                     const node = getNodeAtPath(state.root, state.position);
                     if (node?.coachComment === undefined) return;
-                    state.dirty = true;
                     node.comment =
                         node.comment.trim() === ""
                             ? node.coachComment
@@ -1680,7 +1665,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     const node = getNodeAtPath(state.root, state.position);
                     const next = replacePgnCommentText(node.startingComment ?? "", payload);
                     if (next === (node.startingComment ?? "")) return;
-                    state.dirty = true;
                     if (next === "") delete node.startingComment;
                     else node.startingComment = next;
                 }),
@@ -1697,7 +1681,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     const node = getNodeAtPath(state.root, target);
                     if (node.diagram) delete node.diagram;
                     else node.diagram = true;
-                    state.dirty = true;
                 }),
             ),
         setGameEnd: (path) =>
@@ -1711,17 +1694,18 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     )
                         return;
                     const termination = getEffectiveTermination(state);
-                    for (const { node } of treeIterator(state.root)) delete node.gameEnd;
-                    getNodeAtPath(state.root, path).gameEnd =
-                        termination === undefined ? {} : { termination };
-                    state.dirty = true;
+                    const target = getNodeAtPath(state.root, path);
+                    for (const { node } of treeIterator(state.root)) {
+                        if (node !== target) delete node.gameEnd;
+                    }
+                    const gameEnd = termination === undefined ? {} : { termination };
+                    if (!equal(target.gameEnd, gameEnd)) target.gameEnd = gameEnd;
                 }),
             ),
         clearGameEnd: () =>
             set(
                 produce((state) => {
                     for (const { node } of treeIterator(state.root)) delete node.gameEnd;
-                    state.dirty = true;
                 }),
             ),
         setTermination: (text) =>
@@ -1731,16 +1715,15 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         return;
                     const end = getEffectiveGameEnd(state.root);
                     if (!end) return;
-                    end.node.gameEnd = text === "" ? {} : { termination: text };
+                    const gameEnd = text === "" ? {} : { termination: text };
+                    if (!equal(end.node.gameEnd, gameEnd)) end.node.gameEnd = gameEnd;
                     if (state.headers.other) delete state.headers.other.Termination;
-                    state.dirty = true;
                 }),
             ),
         setHeaders: (headers) => {
             let rootReplaced = false;
             set(
                 produce((state) => {
-                    state.dirty = true;
                     // Store and compare the spelling a root is installed with, so a tag that only
                     // differs by a dropped en-passant square neither replaces the tree on an edit
                     // nor leaves headers.fen disagreeing with root.fen.
@@ -1758,14 +1741,12 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
         setResult: (result) =>
             set(
                 produce((state) => {
-                    state.dirty = true;
                     state.headers.result = result;
                 }),
             ),
         setShapes: (shapes) =>
             set(
                 produce((state) => {
-                    state.dirty = true;
                     setShapes(state, shapes);
                 }),
             ),
@@ -1782,7 +1763,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
             set(
                 produce((state: Draft<TreeStoreState>) => {
                     applied = applyReport(state, result, request);
-                    if (applied) state.dirty = true;
                 }),
             );
             return applied;
@@ -1819,7 +1799,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     }
                     delete summary.shownOnly;
                     delete summary.lines;
-                    state.dirty = true;
                 }),
             ),
 
@@ -1844,7 +1823,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                 produce((state) => {
                     const node = getNodeAtPath(state.root, state.position);
                     if (node && node.shapes.length > 0) {
-                        state.dirty = true;
                         node.shapes = [];
                     }
                 }),
@@ -1905,7 +1883,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     }
                     if (next === undefined) delete node.positionName;
                     else node.positionName = next;
-                    state.dirty = true;
                 }),
             ),
 
@@ -1926,13 +1903,9 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         if (node.positionName === undefined || nodes.has(node)) return;
                         nodes.add(node);
                     }
-                    let changed = false;
                     [...nodes].forEach((node, index) => {
-                        if (node.positionOrder === index + 1) return;
                         node.positionOrder = index + 1;
-                        changed = true;
                     });
-                    if (changed) state.dirty = true;
                 }),
             ),
 
@@ -1952,14 +1925,10 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                             return;
                         targets.push([getNodeAtPath(state.root, path), folder]);
                     }
-                    let changed = false;
                     for (const [node, folder] of targets) {
-                        if (node.folder === folder) continue;
                         if (folder === undefined) delete node.folder;
                         else node.folder = folder;
-                        changed = true;
                     }
-                    if (changed) state.dirty = true;
                 }),
             ),
     };
@@ -1969,7 +1938,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
  * Tree and header edits a user can undo. The other mutation and markup actions are listed in
  * `NOT_UNDOABLE`. Navigation actions never change the document and are in neither list.
  */
-const UNDOABLE_EDITS = [
+export const UNDOABLE_EDITS = [
     "setFen",
     "applyPgnEdit",
     "makeMove",
@@ -2076,12 +2045,13 @@ function withCopiedClocks<Update extends Partial<TreeStoreState>>(
 }
 
 /**
- * Builds the mutation and markup actions on a setter that records the replaced document in the
- * same state write, so an edit notifies subscribers and queues persistence once. Only a call to an
- * action in `UNDOABLE_EDITS` records, with the action's name; the `NOT_UNDOABLE` actions write
- * through the same setter with no edit active, so they never record. In a Read tab every action
- * passes the `READ_ACCESS` guard first; its move actions follow held continuations instead
- * (`readMoveActions`, which records transposition steps in `jumps`).
+ * Builds the mutation and markup actions on a setter that records the replaced document and marks
+ * the game unsaved in the same state write, so an edit notifies subscribers and queues persistence
+ * once, and a call that changed nothing leaves both alone. Only a call to an action in
+ * `UNDOABLE_EDITS` does so, with the action's name; the `NOT_UNDOABLE` actions write through the
+ * same setter with no edit active. In a Read tab every action passes the `READ_ACCESS` guard
+ * first; its move actions follow held continuations instead (`readMoveActions`, which records
+ * transposition steps in `jumps`).
  */
 function recordingEditActions(
     set: TreeSet,
@@ -2100,13 +2070,21 @@ function recordingEditActions(
                 );
                 if (active === null) return update;
                 const next = { ...state, ...update };
-                if (!documentChanged(state, next)) return update;
+                if (!documentChanged(state, next)) {
+                    // The side the board is seen from is no undo step, but it is saved.
+                    return next.headers.orientation === state.headers.orientation
+                        ? update
+                        : { ...update, dirty: true };
+                }
                 // A report writes its own lines; every other edit of one makes it the player's.
                 if (!REPORT_EDITS.has(active) && state.report.summary)
                     next.root = ownEditedReportLines(state.root, next.root);
                 return {
                     ...update,
                     root: next.root,
+                    // Following moves the game holds can make a saved report line the player's own.
+                    // That mark is not in the file, so `makeMoves` says itself what is unsaved.
+                    dirty: active === "makeMoves" ? next.dirty : true,
                     history: recordEdit(
                         state.history,
                         state,
@@ -3044,6 +3022,7 @@ function setShapes(state: TreeState, shapes: DrawShape[]) {
 
     // Chessground reports the complete user drawing state, not a delta. Keeping it as
     // such preserves multiple arrows and square markers through any rerender/save cycle.
+    if (equal(node.shapes, shapes)) return state;
     node.shapes = shapes.map((shape) =>
         shape.modifiers ? { ...shape, modifiers: { ...shape.modifiers } } : { ...shape },
     );

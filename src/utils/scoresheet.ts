@@ -490,15 +490,11 @@ function stoppedPlyClockFor(stopped: ScoresheetReviewStop, mainLineLength: numbe
 
 /**
  * Settles the user's own move at the main line's end before the sheet is replayed after it: it
- * takes the stopped sheet move's clock when it has none, and loses its unsure mark. Returns
- * whether it changed.
+ * takes the stopped sheet move's clock when it has none, and loses its unsure mark.
  */
 export function settleScoresheetUserMove(node: TreeNode, stoppedPlyClock: number | undefined) {
-    const rescuedClock = node.clock === undefined && stoppedPlyClock !== undefined;
-    if (rescuedClock) node.clock = stoppedPlyClock;
-    const hadMark = node.unsure !== undefined;
+    if (node.clock === undefined && stoppedPlyClock !== undefined) node.clock = stoppedPlyClock;
     delete node.unsure;
-    return rescuedClock || hadMark;
 }
 
 function isPlayableSan(fen: string, san: string): boolean {

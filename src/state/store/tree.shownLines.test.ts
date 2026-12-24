@@ -255,6 +255,20 @@ test("deleting the game's continuation never lets a shown line take its place", 
     expect(alone.getState().currentNode().san).toBe("e5");
 });
 
+test("following a saved report line makes it the player's own without an unsaved change", () => {
+    const store = reviewed();
+    store.getState().saveShownReview();
+    store.getState().save();
+    const saved = pgn(store);
+    expect(at(store, [0, 0, 1]).reportLine).toBe(true);
+
+    store.getState().goToMove([0, 0]);
+    store.getState().makeMoves({ payload: ["Nf3", "Nc6"] });
+    expect(at(store, [0, 0, 1]).reportLine).toBeUndefined();
+    expect(pgn(store)).toBe(saved);
+    expect(store.getState().dirty).toBe(false);
+});
+
 describe("saveShownReview", () => {
     test("writes evaluations, marks and lines into the game as one undo step", () => {
         const store = reviewed();

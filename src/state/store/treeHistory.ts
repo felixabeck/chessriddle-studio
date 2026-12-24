@@ -1,3 +1,4 @@
+import equal from "fast-deep-equal";
 import type { EngineScores } from "@/utils/engineScores";
 import type { GameHeaders, ReportState, ReportSummary, TreeNode } from "@/utils/treeReducer";
 
@@ -58,7 +59,7 @@ export function editedHeaderFields(a: GameHeaders, b: GameHeaders): string[] {
         .filter(
             (key) =>
                 key !== "orientation" &&
-                a[key as keyof GameHeaders] !== b[key as keyof GameHeaders],
+                !equal(a[key as keyof GameHeaders], b[key as keyof GameHeaders]),
         )
         .sort();
 }

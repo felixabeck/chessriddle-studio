@@ -551,6 +551,7 @@ describe("a report on a game with moves added after its end", () => {
         store.getState().setGameEnd([0, 0]);
         store.getState().goToMove([0, 0]);
         store.getState().makeMoves({ payload: ["Nf3"] });
+        store.getState().save();
         store.getState().setReportOperationId("run");
         const position = {
             best: [
@@ -576,6 +577,7 @@ describe("a report on a game with moves added after its end", () => {
             },
         );
         expect(applied).toBe(true);
+        expect(store.getState().dirty).toBe(true);
         expect(store.getState().root.children[0].children[0].score).not.toBeNull();
         expect(store.getState().root.children[0].children[0].children[0].score).toBeNull();
     });
