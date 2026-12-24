@@ -38377,7 +38377,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A result that Studio set by itself stays when its last move is deleted, and an unclaimed draw overwrites a typed result
 
-* **ID:** f-20261224-06 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-06 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store in Node; not in the running app.
 * **Where:** `src/state/store/tree.ts:1737-1743`, `:2718-2760`, `:2908-2928`
@@ -38388,6 +38388,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Prior art:** f-20261101-16 limited the automatic result to the end of the main line.
 * **Annotated (Claude Code drain, 2026-12-24, from the review of f-20261224-34):** the same automatic result is also written in a repertoire's tree tab. `makeMove` sets `headers.result` there when a line ends in mate or a draw; the notation shows it, the tree save writes no tags, and it is gone after a reopen. When the own result gets its session mark, a tree tab should get none at all.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2e744c940615e3b07ff7a95e7936d63725dd00570e4758103a0ee9601ce6a330","input_sha256":"8df079512400efc8ebfebdddf482aa5371bc1ed70df325272de67d6d43ad86d5","kind":"mutation-receipt","operation":"f1ec9dc07f2b4b7bde568574b1d144a9552799efdd4fdabf9e4bba51680b671a","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-06"],"target":"f-20261224-06","v":1} -->
+
+* **Closed (Claude Code drain, 2026-12-24):** the store keeps `ownResultLine`, the main line up to the final position Studio wrote the result for (session only, in the undo snapshot). When any edit takes that position off the main line, the result goes back to `*`. Choosing a result, editing it with the headers or installing another document clears the mark. Repetition and 50 moves write only over `*` or an own result; mate, stalemate and missing material still win. A repertoire's tree tab gets no automatic result. Commit "fix(tree): take back a result Studio wrote when its final move goes".
+* **As before:** playing on after a repetition keeps the draw until the result is changed or the repeated position is deleted. After a reload of the tab the result counts as the file's.
+* **Proof:** `tree.ownResult.test.ts`; every single revert of the new code turns it or `tree.dirty.test.ts` red.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"79eaba9dca319fcd56f8f7918dc00e929b120a4cc24fe45cef60f916f3cec21d","header_sha256":"2a2dbfd591eb0fd798f1a0e681aecaceb8553de78f62ff812d80489e896f3f31","header_status":"handled","input_sha256":"0466478d378c9601f8c4a3964634749c8e36c40c35a52b49749f62500d83b80a","kind":"mutation-receipt","operation":"da7f0ea0e584245c03300b8a9093d3fd4e53df3d946779728955c1c6dd2316ae","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-06"],"target":"f-20261224-06","v":1} -->
 
 ---
 
