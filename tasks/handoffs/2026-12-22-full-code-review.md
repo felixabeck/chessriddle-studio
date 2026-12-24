@@ -1,6 +1,6 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. Files and workspace (the pilot), Database and PGN, and Engines and analysis are finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, and Game tree and notation are finished. Continue with the next open area.
 
 ## One area per session
 
@@ -27,10 +27,10 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Files and workspace | Done at 1e658387: f-20261222-01 to f-20261222-33 |
 | Database and PGN | Done at 829f4852c: f-20261222-34 to f-20261222-72 |
 | Engines and analysis | Done at 8f7b85b76: f-20261223-09 to f-20261223-36 |
-| Game tree and notation | Next |
-| Coach backend | Open |
+| Game tree and notation | Done at 89eb23963: f-20261224-02 to f-20261224-40 |
+| Coach backend | Next |
 | Coach UI | Open |
-| Training and practice | Open |
+| Training and practice | Open; includes opponent preparation (`src/utils/preparation*.ts`, `src/utils/opponentPreparation.ts`), left out of the game tree area |
 | Library sync and accounts | Open; includes the LibrarySync files in `src/components/library/`, left out of the pilot |
 | App state and tabs | Open; includes the shared backend helpers in `src-tauri/src/infra/` that the pilot left out (operations, blocking, net, locks, game links) |
 | Remaining UI | Open |
@@ -40,6 +40,8 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 The database area did not open the CSS modules, most test files, or the parts of `src-tauri/src/infra/` that its files call (`inode_ownership.rs`, the registry side of `path_authority/`); the latter belong to the app state area. The Coach's use of databases (`src-tauri/src/coach/personal_databases.rs`, `src/utils/coach/`) was read only where a candidate led there.
 
 The engines area did not open the CSS modules, most e2e specs, or `src/utils/clock.ts` (the arithmetic behind the time strip). It read `src/state/store/tree.ts`, `src/utils/treeReducer.ts` and `src/components/boards/Board.tsx` only where the report, the scores or the engine arrows led there; they belong to the game tree area. In `src-tauri/src/game.rs` it read the engine and opening book parts, not session retirement and shutdown.
+
+The game tree area covered the tree store, PGN in the renderer, comments, clocks, the notation, the board, the board page with saving and game data, repertoires as trees, printing, scoresheet photos and played games, with `src-tauri/src/game.rs` up to its tests. It did not open the photo stylesheets, `src/state/scoresheetPhotos.ts`, the native photo reading in `src-tauri/src/coach/scoresheet.rs` (Coach backend) or most test files. It read `src/utils/tabs.ts`, `src/state/store/tabStorage.ts` and `src/components/tabs/FileFreshnessGate.tsx` only where a path led there or not at all; they belong to app state and tabs. Practice sessions and scheduling were read only where the tree store led there.
 
 ## Method that worked
 
@@ -90,6 +92,14 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - Two checkers contradicted a reviewer's ledger search. A test that pins a behaviour can rest on an agent's decision that new evidence supersedes.
 - Tell reviewers whether they may send requests to outside services. Two of them sent a few made-up positions to ChessDB unasked.
 - Use: about 5.15 million subagent tokens, 3.2 for finding and 1.95 for checking.
+
+## Lessons from the game tree area
+
+- Nine reviewers, 52 candidates, 39 findings: 11 merged (4 of them found twice by different reviewers), 2 dropped (cuts of `tree.ts` and `game.rs` that still leave more than one read). The checkers added 4 defects of their own, which got a second check and went into entries that were being filed anyway.
+- Bundling the frozen functions with esbuild and running them in Node, or mounting the real component in jsdom, Chromium and WebKit, settled most doubts. About ten entries rest on reading alone and say so.
+- Checkers corrected most fix directions; two proposed fixes would have made things worse (gaps inside marked lines, deleted practice history).
+- One cause often shows as several small faults. Live engine scores in the tree had already been worked around at four places before the cause was filed.
+- Use: about 6.3 million subagent tokens, 3.6 for finding and 2.7 for checking.
 
 ## Report to Felix after each area
 
