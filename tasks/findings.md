@@ -38529,3 +38529,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** Annotate, first move of a variation, "Before": type `good move`, delete `move`, type `idea`. Editor and game hold `goodidea`. Every correction of the last word, or deletion of the first, in a comment before a move.
 * **Fix direction:** compare what the store would hold for the editor's text: for the before slot trim the outer white space of the editor document before the comparison at `:257-261`. A "last written value" flag is not enough: undo followed by redo returns to that value while the editor shows another text.
 * **Proof:** `src/components/panels/annotation/AnnotationEditor.test.tsx`: the keys above give `good idea` with the caret unmoved. Controls: the same in the comment after a move; an undo of the before-comment still changes the editor.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### A link entered without "https://" is ignored or stops the whole comment from being saved
+
+* **ID:** f-20261224-19 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the installed editor library in Node; not in the running app.
+* **Where:** `src/components/panels/annotation/AnnotationEditor.tsx:130`, `:184-186`, `:214-221`; `src/utils/commentNotation.ts:32-35`
+* **Defect:** the editor's link extension and the reader of comments accept different addresses. What the extension takes and the reader refuses blocks every save of that comment.
+* **Failure scenario:** mark a word, press the link button, enter `www.chess.com`: the word looks like a link, "This annotation was not saved" appears without naming the link, and all further typing in this comment is lost on the next step. `lichess.org/study/abc`: the dialog closes and nothing happens. Rare: most people paste a full address.
+* **Fix direction:** override `setLink` in the configured Link extension: trim, add `https://` when there is no scheme and `mailto:` for an e-mail address, encode spaces. `isAllowedUri` uses the reader's rule (`http`, `https`, `mailto`), exported from `src/utils/commentNotation.ts`. Set `defaultProtocol: "https"` there too.
+* **Proof:** `src/components/panels/annotation/AnnotationEditor.test.tsx`: `www.chess.com` is stored as `https://www.chess.com` without an alert, `lichess.org/study/abc` becomes a link. Controls: a full address and `mailto:` unchanged; a pasted `ftp:` link arrives as text and the comment saves.
