@@ -38197,7 +38197,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The game report gives "!!" and "!?" to moves whose material was lost whatever was played
 
-* **ID:** f-20261223-36 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-36 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The marks were counted in stored reports of real games with a script that repeats the rule; the app itself was not run.
 * **Where:** `src-tauri/src/chess.rs:1852-1991` (`is_sacrifice`, `CaptureSearch`, `sacrifice_flags_blocking`), `:1584-1596`; `src/utils/score.ts:211-253`; `src/utils/gameReview.ts:33-39`, `:361`, `:793-803`
@@ -38206,6 +38206,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** when today's test is true, also require a legal move that ends at least 200 above the played one. That can only remove marks. Give this step its own node budget; when it runs out, no mark, as today. Do not raise `REVIEW_RULES_VERSION` for this alone: it sends every stored game through the engine again, which d-20261130-65 avoided. Stored marks can be corrected without the engine: compute the flag again from the moves, drop a false "!?", and turn a false "!!" into "!" or nothing from the stored evaluations. Marks saved in PGN files stay until a new report with "All moves".
 * **Proof:** the position above and `r2q1rk1/ppp2Bpp/2n5/4N3/3P1Pb1/1Q6/PP1N2PP/R4nK1 b - - 0 15` (Kh8) give no sacrifice (both do today). A `judgeReport` case where the only good move out of check gets no "!!". Controls: `bishop_takes_h7_check_is_a_sacrifice`, `an_exchange_sacrifice_is_a_sacrifice` and `report_aligns_sacrifice_flags_with_their_positions` stay green.
 * **Decision to supersede:** the "measured against" part of d-20261122-07, an agent's decision that does not consider unavoidable loss. The thresholds (d-20261122-10) stay.
+* **Resolution (2026-12-24, drain session 803cadca):** fixed in 082de98d5, decision d-20261224-09. `gives_up_avoidable_material` in `src-tauri/src/chess.rs` also requires a legal move that ends at least 200 above the played one, with a node budget of its own. Both named positions give no sacrifice and the three controls stay green. Over 150 real games 151 of 246 flags remain; the added search never used more than 5,672 of its 20,000 nodes.
+* **Stored reports:** `correctStoredSacrificeMarks` corrects them each time they are read, on the board and for the Coach's sheets (`GAME_SHEET_VERSION` 6), without the engine. `REVIEW_RULES_VERSION` stays 1.
+* **Not corrected:** marks already written into a game or PGN file stay until a new report with "All moves". A report already shown in a tab that is restored from the last session is not read from the store again, so it keeps its marks there.
+* **Rejected:** raising the rules version, and writing corrected reports back.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"81c10844a364c79af568d1f9fb3791bcfeafce1dae69ff2f029e4f46b3c8829b","header_sha256":"602daf8788f3626cbd44f7cd8d2e1545c70cce6c93b5f4e469b29b3a46d64f53","header_status":"handled","input_sha256":"91c1b0df6d0a4d46e0bcf5f32619aa532c7c7e283602c729c9dda03e6a2327ba","kind":"mutation-receipt","operation":"351a62509064344a5c4bb28b50f39bd3acfe2b98dbb4d0d6f26f606469c80c0e","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-36"],"target":"f-20261223-36","v":1} -->
 
 ---
 
