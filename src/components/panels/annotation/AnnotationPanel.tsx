@@ -18,7 +18,8 @@ import { useStore } from "zustand";
 import Comment from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { clockEntryFocusFamily } from "@/state/atoms";
-import { useTabAtom } from "@/state/tabScope";
+import { useOwnerTab, useTabAtom } from "@/state/tabScope";
+import { isTreeTab } from "@/utils/tabFiles";
 import { IconAction } from "@/components/common/IconAction";
 import { ANNOTATION_INFO, type Annotation, isBasicAnnotation, nagGlyphs } from "@/utils/annotation";
 import { formatClockInput, parseClockInput } from "@/utils/clock";
@@ -257,6 +258,8 @@ function AnnotationPanel() {
   // A move played in Read beside the repertoire (row 75) is no node of the tree: it has nothing
   // to show, and every control here addresses the tree's node at the cursor.
   const onTrialMove = useStore(store, (s) => s.readLine !== null && s.readLine.ply > 0);
+  const [ownerTab] = useOwnerTab();
+  const treeTab = isTreeTab(ownerTab);
 
   if (onTrialMove) {
     return (
@@ -325,7 +328,8 @@ function AnnotationPanel() {
           </Box>
         </Collapse>
 
-        <ClockInput />
+        {/* A time belongs to one game; saving a repertoire's tree writes none. */}
+        {!treeTab && <ClockInput />}
       </Box>
       {/* In Read nothing in the comment can be focused, so its scrolled area is the tab stop; it
           stays outside the disabled fieldset, which would make it unfocusable. */}

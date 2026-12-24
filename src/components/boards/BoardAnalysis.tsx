@@ -552,8 +552,6 @@ function BoardAnalysis() {
   const focusClockEntry = (color: "white" | "black") => {
     if (practicing) return;
     const state = store.getState();
-    // A move played in Read beside a repertoire has no clock to edit.
-    if (state.readLine !== null && state.readLine.ply > 0) return;
     const [pos] = positionFromFen(state.currentNode().fen);
     if (!pos) return;
     const target = clockEntryTarget(state.position, pos.turn, color);
@@ -934,12 +932,13 @@ function BoardAnalysis() {
         <Paper withBorder h="100%" style={{ overflow: "hidden" }}>
           <Board
             repertoire={isRepertoire}
-            onRenameLine={() => setNameDialog("rename")}
+            // A tree tab's tags and times belong to its games, and its save writes neither.
+            onRenameLine={treeTab ? undefined : () => setNameDialog("rename")}
             practiceMove={practicing ? (practiceMoveController ?? undefined) : undefined}
             editingMode={editingMode}
             boardRef={boardRef}
             selectedPiece={selectedPiece}
-            onClockDoubleClick={focusClockEntry}
+            onClockDoubleClick={treeTab ? undefined : focusClockEntry}
             actions={
               <BoardControls
                 boardRef={boardRef}

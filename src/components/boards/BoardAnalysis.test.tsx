@@ -1041,26 +1041,24 @@ describe("BoardAnalysis", () => {
       expect(jotaiStore.get(clockEntryFocusFamily(tabId))).toEqual([0]);
     });
 
-    test("does nothing on a move played beside a repertoire in Read (row 75)", async () => {
+    test("like renaming the title, is offered on a repertoire's game tab but not on its tree tab", async () => {
       if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
       const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };
       const treeTab: Tab = { ...tab, gameOrigin: { kind: "repertoireTree", file } };
       await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
-      await playE4E5();
-      await act(async () => {
-        treeStore.getState().save();
-        treeStore.getState().setEditMode("read");
-      });
-      jotaiStore.set(tabFamily(tabId), "info");
       await renderWithArrangement([]);
-      await act(async () => treeStore.getState().makeMove({ payload: "Qh5" }));
-      expect(treeStore.getState().readLine?.ply).toBe(1);
+      expect(board.mock.lastCall?.[0].repertoire).toBe(true);
+      for (const mode of ["read", "edit"] as const) {
+        await act(async () => treeStore.getState().setEditMode(mode));
+        expect(treeStore.getState().editMode).toBe(mode);
+        expect(board.mock.lastCall?.[0].onClockDoubleClick).toBeUndefined();
+        expect(board.mock.lastCall?.[0].onRenameLine).toBeUndefined();
+      }
 
-      await doubleClickClock("white");
-      expect(treeStore.getState().position).toEqual([0, 0]);
-      expect(treeStore.getState().readLine?.ply).toBe(1);
-      expect(jotaiStore.get(tabFamily(tabId))).toBe("info");
-      expect(jotaiStore.get(clockEntryFocusFamily(tabId))).toBeNull();
+      const gameTab: Tab = { ...tab, gameOrigin: { ...tab.gameOrigin, file } };
+      await act(async () => jotaiStore.set(tabsAtom, [gameTab], tabId));
+      expect(board.mock.lastCall?.[0].onClockDoubleClick).toBeTypeOf("function");
+      expect(board.mock.lastCall?.[0].onRenameLine).toBeTypeOf("function");
     });
 
     test("leaves the strip's selection alone when Annotate has its own area", async () => {

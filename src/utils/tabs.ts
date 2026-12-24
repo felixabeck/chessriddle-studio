@@ -1660,6 +1660,9 @@ export function saveToFile(args: SaveArguments): Promise<SaveResult> {
     return result;
 }
 
+/** What a tree tab's save takes and writes, outside every initial bundle: loaded only here. */
+export const loadTreeTabSave = () => import("./treeTabSave");
+
 async function saveToFileNow({
     tab,
     updateTab,
@@ -1705,7 +1708,7 @@ async function saveToFileNow({
         }
         if (isTreeTab(tab)) {
             // A tree tab saves into the games of its file (f-20261212-08, C4).
-            const { saveTreeTab } = await import("./treeTabSave");
+            const { saveTreeTab } = await loadTreeTabSave();
             return await saveTreeTab({ tab, store, owns, onUncertainWrite });
         }
         const fileOrigin = isFileBackedTab(tab) ? tab.gameOrigin : undefined;

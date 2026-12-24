@@ -731,8 +731,9 @@ function OpenMoveMenu({
                 }
               : undefined,
             toggleDiagram: () => actions.toggleDiagram(path),
+            // A game end belongs to one game; saving a tree tab writes none.
             markGameEnd:
-              currentTab && mainline
+              currentTab && !isTreeTab(currentTab) && mainline
                 ? () => {
                     if (isGameEnd) actions.clearGameEnd();
                     else actions.setGameEnd(path);

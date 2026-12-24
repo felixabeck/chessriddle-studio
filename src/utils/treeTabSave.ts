@@ -1,13 +1,14 @@
 /**
  * Saving a repertoire tree tab (f-20261212-08, C4): the document of the file is read again, the
  * edit is planned into the games that hold each changed move (`planTreeSave`) and written as one
- * batch. Loaded on the first tree save, outside the entry bundle.
+ * batch. `resolveTreeTabEdit` applies the same rules to a whole tree typed as PGN. Loaded on the
+ * first use of either (`loadTreeTabSave`), outside the entry bundle.
  */
 import { getDefaultStore } from "jotai";
 import type { StoreApi } from "zustand";
 import i18n from "@/i18n";
 import { pgnBatchRefusalMessage } from "@/components/files/workspaceError";
-import { normalizeError } from "@/platform/errors";
+import { normalizeError, type AppError } from "@/platform/errors";
 import { tabsAtom } from "@/state/atoms";
 import { setFileFreshness } from "@/state/fileFreshness";
 import {
@@ -22,7 +23,13 @@ import {
     runFileStructureWrite,
 } from "@/utils/fileGameWrite";
 import { applyFileBatch } from "@/utils/files";
-import { planTreeSave, type TreeSaveRefusalReason } from "@/utils/repertoireTreeSave";
+import {
+    asSavedTree,
+    compareRepertoireTrees,
+    planTreeSave,
+    type TreeSaveRefusalReason,
+} from "@/utils/repertoireTreeSave";
+import type { TreeState } from "@/utils/treeReducer";
 import type { SaveResult, SetTabs, TreeTab } from "@/utils/tabs";
 
 /** Why a tree save wrote nothing, as the tab shows it. */
@@ -56,8 +63,28 @@ function refusalMessage(reason: TreeSaveRefusalReason | "blocked" | "busy", tab?
     }
 }
 
+function validationError(message: string): AppError {
+    return { category: "validation", message };
+}
+
 function failed(message: string): SaveResult {
-    return { status: "failed", error: { category: "validation", message } };
+    return { status: "failed", error: validationError(message) };
+}
+
+/**
+ * `edited`, a whole tree typed as PGN, as a tree tab takes it in place of `current`: only what a
+ * save writes, so nothing is called saved and then lost, under the tab's own tags. `null` when
+ * that changes nothing. Throws a validation error with the reason when no file could hold it.
+ */
+export function resolveTreeTabEdit<T extends TreeState>(
+    edited: T,
+    current: Pick<TreeState, "root" | "headers">,
+): T | null {
+    const saved = asSavedTree(edited.root, current.root);
+    if (!saved.ok) throw validationError(refusalMessage("bound"));
+    const { root } = saved.tree;
+    if (compareRepertoireTrees(root, current.root) === "equal") return null;
+    return { ...edited, root, headers: { ...current.headers, fen: root.fen } };
 }
 
 /**

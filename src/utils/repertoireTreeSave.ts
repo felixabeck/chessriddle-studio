@@ -28,6 +28,7 @@ import {
     createRepertoireMerger,
     repertoireSizeRefusal,
     shapeKey,
+    type RepertoireMergeResult,
 } from "@/utils/repertoireImport";
 import {
     createNode,
@@ -248,6 +249,20 @@ type EditedGame = {
     touched: boolean;
     deleted: boolean;
 };
+
+/**
+ * `edited`, the root of a whole tree from outside the tab, as a save and a reopen would give it
+ * back in place of `current`: merged by the document's rules, so what no save writes (clock times,
+ * a game end, the move counters of the start position) is not in it.
+ */
+export function asSavedTree(edited: TreeNode, current: TreeNode): RepertoireMergeResult {
+    const sameStart = getBoardState(edited.fen) === getBoardState(current.fen);
+    const merger = createRepertoireMerger(defaultTree(sameStart ? current.fen : edited.fen), {
+        fixedRoot: true,
+    });
+    merger.add({ ...defaultTree(edited.fen), root: edited });
+    return merger.finish();
+}
 
 /** Merges `games` in order with the document's rules, recording which game nodes form each node. */
 function mergeGames(

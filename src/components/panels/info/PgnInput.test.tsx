@@ -2,7 +2,7 @@ import { act } from "react";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider, createStore } from "jotai";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import { tabStorage, TabStorageRepository } from "@/state/store/tabStorage";
@@ -14,11 +14,20 @@ import {
   updateTabById,
 } from "@/state/atoms";
 import { loadWorkspace, WORKSPACE_STORAGE_KEY } from "@/state/workspace";
-import { getTabTreeKey, replaceFileGame, saveToFile, type FileBackedTab } from "@/utils/tabs";
+import {
+  getTabTreeKey,
+  loadTreeTabSave,
+  replaceFileGame,
+  saveToFile,
+  type FileBackedTab,
+} from "@/utils/tabs";
+import type { Tab } from "@/state/workspaceTypes";
 import ConfirmChangesModal from "@/components/tabs/ConfirmChangesModal";
 import { TabCommandsProvider } from "@/components/tabs/TabCommands";
 import { defaultTree, type TreeState } from "@/utils/treeReducer";
 import { cancellationError } from "@/platform/tauri";
+import { MAX_PGN_SCANNER_LINE_BYTES } from "@/utils/chess";
+import { initializeI18n } from "@/i18n";
 import PgnInput from "./PgnInput";
 
 const mocks = vi.hoisted(() => ({
@@ -33,7 +42,10 @@ vi.mock("@/utils/chess", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/chess")>()),
   parsePGN: mocks.parsePGN,
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-i18next")>()),
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
 vi.mock("@/platform/tauri", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/tauri")>();
   return {
@@ -167,7 +179,8 @@ function parsedTree(event: string) {
   tree.getState().makeMoves({ payload: ["e4", "e5"] });
   return {
     ...defaultTree(),
-    root: tree.getState().root,
+    // The parser hands out a tree of its own, never the store's frozen one.
+    root: structuredClone(tree.getState().root),
     headers: { ...tree.getState().headers, event },
   };
 }
@@ -181,7 +194,7 @@ function annotatedTree(event: string) {
   tree.getState().makeMove({ payload: "c5" });
   return {
     ...defaultTree(),
-    root: tree.getState().root,
+    root: structuredClone(tree.getState().root),
     headers: { ...tree.getState().headers, event },
   };
 }
@@ -888,4 +901,154 @@ test("in Edit updating the PGN routes the replacement through applyPgnEdit rathe
   expect(setStateSpy).not.toHaveBeenCalled();
   expect(fixture.store.getState().root).not.toBe(rootBefore);
   expect(fixture.store.getState().headers.event).toBe("Edited via applyPgnEdit");
+});
+
+// The tree tab's Update loads the save's code lazily; its first load must not count as waiting.
+beforeAll(async () => {
+  await initializeI18n();
+  await loadTreeTabSave();
+});
+
+async function setupTreeTab(tree = parsedTree("Initial game")) {
+  const fixture = await setup({ linked: false, tree });
+  const { file } = fixture.owner.gameOrigin;
+  const treeTab: Tab = { ...fixture.owner, gameOrigin: { kind: "repertoireTree", file } };
+  await act(async () => fixture.workspace.set(tabsAtom, [treeTab], fixture.id));
+  return fixture;
+}
+
+/** Marks the last main-line move as the end of a game that lost on time, with a clock on 1. e4. */
+function withSingleGameFields(tree: ReturnType<typeof parsedTree>) {
+  tree.root.children[0].clock = 300;
+  tree.root.children[0].children[0].gameEnd = { termination: "Time forfeit" };
+  return tree;
+}
+
+/** Waits for a tree tab's Update, which passes a lazy import before it installs anything. */
+const settled = (check: () => void) => act(async () => vi.waitFor(check));
+
+test.each([
+  ["a changed tag", () => parsedTree("Changed tag")],
+  // A result tag puts the game's end on the last move when the text is read.
+  ["a clock time and a result", () => withSingleGameFields(parsedTree("Initial game"))],
+  [
+    "new move counters in the FEN tag",
+    () => {
+      const tree = parsedTree("Initial game");
+      tree.root.fen = tree.root.fen.replace("0 1", "3 7");
+      return { ...tree, headers: { ...tree.headers, fen: tree.root.fen } };
+    },
+  ],
+])(
+  "in a repertoire's tree tab %s alone changes nothing, and the editor shows the old text again",
+  async (_label, edited) => {
+    const fixture = await setupTreeTab();
+    const before = fixture.store.getState();
+    const text = editor().querySelector("textarea")!.value;
+    mocks.parsePGN.mockResolvedValueOnce(edited());
+
+    await draft(`${text} edited`);
+    await update();
+
+    await settled(() => expect(editor().querySelector("textarea")!.value).toBe(text));
+    expect(fixture.store.getState().headers).toBe(before.headers);
+    expect(fixture.store.getState().root).toBe(before.root);
+    expect(fixture.store.getState().dirty).toBe(false);
+  },
+);
+
+test("in a repertoire's tree tab a new move is taken without what no save writes beside it", async () => {
+  const fixture = await setupTreeTab();
+  const fen = fixture.store.getState().root.fen;
+  const edited = withSingleGameFields(annotatedTree("Changed tag"));
+  // The side line 1... c5, with new move counters in the FEN tag: 7. e4 instead of 1. e4.
+  const [e4] = edited.root.children;
+  Object.assign(e4.children[1], { clock: 60, gameEnd: {}, coachLine: true });
+  edited.root.fen = edited.root.fen.replace("0 1", "3 7");
+  edited.headers.fen = edited.root.fen;
+  for (const node of [edited.root, e4, ...e4.children]) node.halfMoves += 12;
+  mocks.parsePGN.mockResolvedValueOnce(edited);
+
+  await draft("a new move with a clock time");
+  await update();
+  await settled(() => expect(fixture.store.getState().dirty).toBe(true));
+
+  const { root: after, headers } = fixture.store.getState();
+  const moves = [after.children[0], ...after.children[0].children];
+  expect(moves.map((node) => [node.san, node.halfMoves])).toEqual([
+    ["e4", 1],
+    ["e5", 2],
+    ["c5", 2],
+  ]);
+  expect(after.children[0].comment).toBe("Key idea");
+  for (const node of moves) {
+    expect(node.clock).toBeUndefined();
+    expect(node.gameEnd).toBeUndefined();
+    expect(node.coachLine).toBeUndefined();
+  }
+  expect([after.fen, headers.fen, headers.event]).toEqual([fen, fen, "Initial game"]);
+});
+
+test("in a repertoire's tree tab a changed order of the lines alone is an edit", async () => {
+  const fixture = await setupTreeTab(annotatedTree("Initial game"));
+  const edited = annotatedTree("Initial game");
+  edited.root.children[0].children.reverse();
+  mocks.parsePGN.mockResolvedValueOnce(edited);
+
+  await draft("the side line first");
+  await update();
+  await settled(() => expect(fixture.store.getState().dirty).toBe(true));
+
+  const { root: after } = fixture.store.getState();
+  expect(after.children[0].children.map((child) => child.san)).toEqual(["c5", "e5"]);
+});
+
+test("in a repertoire's tree tab a text the file cannot hold is refused with the reason and kept", async () => {
+  const fixture = await setupTreeTab();
+  const before = fixture.store.getState();
+  const edited = annotatedTree("Initial game");
+  edited.root.children[0].comment = "x".repeat(MAX_PGN_SCANNER_LINE_BYTES);
+  mocks.parsePGN.mockResolvedValueOnce(edited);
+
+  await draft("a comment too long for one line");
+  await update();
+
+  await settled(() => expect(mocks.showNotification).toHaveBeenCalledOnce());
+  expect(mocks.showNotification.mock.calls[0][0].message).toBe(
+    "Not saved: a chapter would become larger than a file can hold.",
+  );
+  expect(fixture.store.getState().root).toBe(before.root);
+  expect(fixture.store.getState().dirty).toBe(false);
+  expect(editor().querySelector("textarea")!.value).toBe("a comment too long for one line");
+});
+
+test("a game tab still takes tags, clock times and the game's end", async () => {
+  const fixture = await setup({ linked: false });
+  mocks.parsePGN.mockResolvedValueOnce(withSingleGameFields(parsedTree("Changed tag")));
+
+  await draft("a clock time in a game");
+  await update();
+
+  const { root: after, headers } = fixture.store.getState();
+  expect(after.children[0].clock).toBe(300);
+  expect(after.children[0].children[0].gameEnd).toEqual({ termination: "Time forfeit" });
+  expect(headers.event).toBe("Changed tag");
+});
+
+test("in a repertoire's tree tab a new start position is taken, the tags are not", async () => {
+  const fixture = await setupTreeTab();
+  const before = fixture.store.getState().headers;
+  const fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+  const custom = defaultTree(fen);
+  mocks.parsePGN.mockResolvedValueOnce({
+    ...custom,
+    headers: { ...custom.headers, event: "Changed tag", orientation: "black" },
+  });
+
+  await draft("a custom start");
+  await update();
+  await settled(() => expect(fixture.store.getState().dirty).toBe(true));
+
+  expect(fixture.store.getState().root.fen).toBe(fen);
+  expect(fixture.store.getState().headers).toEqual({ ...before, fen });
 });

@@ -1105,9 +1105,15 @@ test.each([
   ["workspace", false, true],
   ["preview", false, false],
   ["preview", true, false],
+  ["tree tab", false, false],
+  ["tree tab", true, false],
 ] as const)(
   "game-end menu visibility and calls for %s, marked %s, variation %s",
   async (scope, marked, variation) => {
+    if (scope === "tree tab")
+      mocks.tabs = [
+        { value: "tab", name: "Rep", type: "analysis", gameOrigin: { kind: "repertoireTree" } },
+      ];
     const tree = defaultTree();
     const node = createNode({
       fen: "end b - - 0 1",
@@ -1126,7 +1132,7 @@ test.each([
     const setGameEnd = vi.fn();
     const clearGameEnd = vi.fn();
     store.setState({ root: tree.root, setGameEnd, clearGameEnd });
-    const Scope = scope === "workspace" ? WorkspaceTabScope : EphemeralTabScope;
+    const Scope = scope === "preview" ? EphemeralTabScope : WorkspaceTabScope;
     await act(async () =>
       root.render(
         <TreeStateContext.Provider value={store}>

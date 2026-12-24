@@ -15,7 +15,7 @@ import { closingTabsAtom, pgnOptionsFamily, tabsAtom } from "@/state/atoms";
 import { getCachedTreeStore, type TreeStore } from "@/state/store/tree";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { getPGN, parsePGN } from "@/utils/chess";
-import { sameTabOwner, useTabActions } from "@/utils/tabs";
+import { isTreeTab, loadTreeTabSave, sameTabOwner, useTabActions } from "@/utils/tabs";
 
 // Accepted edits belong to the cached document across panel remounts. One pending edit per
 // store is retired by newer intent or document changes, and releases every subscription.
@@ -168,22 +168,26 @@ function PgnInput() {
       subscriptions.push(workspace.sub(tabsAtom, retireChangedDocument));
       subscriptions.push(workspace.sub(closingTabsAtom, retireChangedDocument));
       if (!isCurrent()) return;
-      const tree = await parsePGN(tmp, undefined, { signal: controller.signal });
+      const resolveEdit = isTreeTab(owner) ? (await loadTreeTabSave()).resolveTreeTabEdit : null;
+      const parsed = await parsePGN(tmp, undefined, { signal: controller.signal });
       if (!isCurrent()) return;
+      const next = resolveEdit
+        ? resolveEdit(parsed, captured)
+        : deepEqual(parsed.root, captured.root) && deepEqual(parsed.headers, captured.headers)
+          ? null
+          : parsed;
       // Release before publishing so our own accepted edit cannot retire its operation.
       operation.retire();
-      if (deepEqual(tree.root, captured.root) && deepEqual(tree.headers, captured.headers)) {
-        if (mounted.current) setTmp(pgn);
-      } else {
+      if (next) {
         applyPgnEdit({
-          ...tree,
+          ...next,
           linkedSource: source.linkedSource,
           sourceStamp: source.sourceStamp,
           appendAttempted: source.appendAttempted,
           dirty: true,
           position: [],
         });
-      }
+      } else if (mounted.current) setTmp(pgn);
     } catch (error) {
       if (isCurrent()) notifyUnlessCancelled(t("Common.Error"), error);
     } finally {

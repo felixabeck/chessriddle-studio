@@ -5,12 +5,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import MoveControls from "@/components/common/MoveControls";
 import { TreeStateContext, VariationChooserContext } from "@/components/common/TreeStateContext";
-import { chooseVariationAtom, clockEntryFocusFamily } from "@/state/atoms";
+import { chooseVariationAtom, clockEntryFocusFamily, tabsAtom } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { createVariationChooserStore } from "@/state/store/variationChooser";
 import { EphemeralTabScope, WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import type { FileMetadata } from "@/components/files/file";
+import type { Tab } from "@/state/workspaceTypes";
 import AnnotationPanel from "./AnnotationPanel";
 
 const mocks = vi.hoisted(() => ({ useActualEditor: false }));
@@ -432,6 +434,39 @@ test("a board clock's request focuses and selects the field at its move once; a 
   });
   expect(document.activeElement).not.toBe(input);
   expect(atoms.get(clockEntryFocusFamily(PANEL_TAB))).toBeNull();
+});
+
+test("a repertoire's tree tab shows no clock field, a game tab of the same file does", async () => {
+  tree = createTreeStore();
+  tree.getState().makeMove({ payload: "e4" });
+  await renderPanel();
+  const file: FileMetadata = {
+    type: "file",
+    handle: { kind: "fileWorkspace", id: { id: "annotated-repertoire" } },
+    name: "repertoire.pgn",
+    numGames: 1,
+    metadata: { type: "repertoire", tags: [] },
+    lastModified: 1,
+  };
+  const owner = (gameOrigin: Tab["gameOrigin"]): Tab => ({
+    value: PANEL_TAB,
+    name: "Repertoire",
+    type: "analysis",
+    gameOrigin,
+  });
+  const clockLabels = () =>
+    [...host.querySelectorAll("label")].filter(
+      (label) => label.textContent === "Board.Annotate.Clock",
+    );
+
+  await act(async () => atoms.set(tabsAtom, [owner({ kind: "repertoireTree", file })], PANEL_TAB));
+  expect(clockLabels()).toHaveLength(0);
+  expect(goodButton().disabled).toBe(false);
+
+  await act(async () =>
+    atoms.set(tabsAtom, [owner({ kind: "file", gameNumber: 0, file })], PANEL_TAB),
+  );
+  expect(clockLabels()).toHaveLength(1);
 });
 
 test("in Read the comment editor is not editable, symbols are disabled, and clicking Edit unlocks both", async () => {
