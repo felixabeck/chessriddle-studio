@@ -5,9 +5,11 @@ import { act, type SVGProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider as JotaiProvider, createStore as createJotaiStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { FileMetadata } from "@/components/files/file";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import {
   activeTabAtom,
+  boardTurnedFamily,
   currentTabAtom,
   pendingGameStartFamily,
   enginesAtom,
@@ -1128,47 +1130,54 @@ describe("BoardControls", () => {
     expect(toggleEditingMode).toHaveBeenCalledOnce();
   });
 
-  test("in Read Flip board and Edit position are disabled with the reason, and both work again in Edit", async () => {
+  test("a repertoire's tree tab turns its board in Read and never offers the position editor", async () => {
+    const file: FileMetadata = {
+      type: "file",
+      handle: { id: { id: "tree-tab" }, kind: "fileWorkspace" },
+      name: "Repertoire.pgn",
+      numGames: 2,
+      metadata: { type: "repertoire", tags: [] },
+      lastModified: 1,
+    };
     const toggleEditingMode = vi.fn();
-    await renderControls({ toggleEditingMode });
-
     await act(async () => {
-      treeStore.getState().setEditMode("read");
+      jotaiStore.set(tabsAtom, [{ ...tab, gameOrigin: { kind: "repertoireTree", file } }], tabId);
     });
+    await renderControls({ toggleEditingMode });
+    const { headers } = treeStore.getState();
 
-    const lockedFlip = actionButton("Repertoire.Mode.SwitchToEdit");
-    expect(lockedFlip).not.toBeNull();
-    expect(lockedFlip!.disabled).toBe(true);
-    expect(actionButton("Board.Action.FlipBoard")).toBeNull();
+    for (const [mode, turned] of [
+      ["read", true],
+      ["edit", false],
+    ] as const) {
+      await act(async () => treeStore.getState().setEditMode(mode));
+      const flip = actionButton("Board.Action.FlipBoard")!;
+      expect(flip.disabled).toBe(false);
+      await act(async () => flip.click());
+      expect(jotaiStore.get(boardTurnedFamily(tabId))).toBe(turned);
+      expect(treeStore.getState().headers).toBe(headers);
+      expect(treeStore.getState().dirty).toBe(false);
 
-    await openMoreMenu();
-    const lockedEdit = menuItem("Board.Action.EditPosition") as HTMLButtonElement | null;
-    expect(lockedEdit).not.toBeNull();
-    expect(lockedEdit!.disabled || lockedEdit!.getAttribute("data-disabled") === "true").toBe(true);
-    expect(lockedEdit!.getAttribute("data-tooltip")).toBe("Repertoire.Mode.SwitchToEdit");
-    expect(lockedEdit!.getAttribute("aria-description")).toBe("Repertoire.Mode.SwitchToEdit");
-
-    press("e");
+      press("e", { target: document.body });
+      await openMoreMenu();
+      expect(menuItem("Board.Action.TakeSnapshot")).not.toBeNull();
+      expect(menuItem("Board.Action.EditPosition")).toBeNull();
+      await act(async () => moreButton()!.click());
+    }
     expect(toggleEditingMode).not.toHaveBeenCalled();
 
-    // Close the menu before switching to Edit so the re-opened menu renders fresh items.
-    await act(async () => moreButton()!.click());
+    // A single game of the same file keeps the editor.
     await act(async () => {
-      treeStore.getState().setEditMode("edit");
+      treeStore.getState().setEditMode(null);
+      jotaiStore.set(
+        tabsAtom,
+        [{ ...tab, gameOrigin: { kind: "file", file, gameNumber: 0 } }],
+        tabId,
+      );
     });
-
-    const flip = actionButton("Board.Action.FlipBoard");
-    expect(flip).not.toBeNull();
-    expect(flip!.disabled).toBe(false);
-    await act(async () => flip!.click());
-    expect(treeStore.getState().headers.orientation).toBe("black");
-
-    await openMoreMenu();
-    const editItem = menuItem("Board.Action.EditPosition") as HTMLButtonElement | null;
-    expect(editItem).not.toBeNull();
-    expect(editItem!.disabled).toBe(false);
-    expect(editItem!.getAttribute("data-disabled")).toBeNull();
-    await act(async () => editItem!.click());
+    press("e", { target: document.body });
     expect(toggleEditingMode).toHaveBeenCalledOnce();
+    await openMoreMenu();
+    expect(menuItem("Board.Action.EditPosition")).not.toBeNull();
   });
 });

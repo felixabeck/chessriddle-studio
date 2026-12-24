@@ -1048,22 +1048,21 @@ test("a game tab still takes tags, clock times and the game's end", async () => 
   expect(headers.event).toBe("Changed tag");
 });
 
-test("in a repertoire's tree tab a new start position is taken, the tags are not", async () => {
+test("in a repertoire's tree tab a new start position is refused with the reason and kept as text", async () => {
   const fixture = await setupTreeTab();
-  const before = fixture.store.getState().headers;
-  const fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
-  const custom = defaultTree(fen);
-  mocks.parsePGN.mockResolvedValueOnce({
-    ...custom,
-    headers: { ...custom.headers, event: "Changed tag", orientation: "black" },
-  });
+  const before = fixture.store.getState();
+  mocks.parsePGN.mockResolvedValueOnce(defaultTree("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"));
 
   await draft("a custom start");
   await update();
-  await settled(() => expect(fixture.store.getState().dirty).toBe(true));
 
-  expect(fixture.store.getState().root.fen).toBe(fen);
-  expect(fixture.store.getState().headers).toEqual({ ...before, fen });
+  await settled(() => expect(mocks.showNotification).toHaveBeenCalledOnce());
+  expect(mocks.showNotification.mock.calls[0][0].message).toBe(
+    "Not saved: the chapters of this repertoire cannot hold this change.",
+  );
+  expect(fixture.store.getState().root).toBe(before.root);
+  expect(fixture.store.getState().dirty).toBe(false);
+  expect(editor().querySelector("textarea")!.value).toBe("a custom start");
 });
 
 const alertText = () => editor().querySelector('[role="alert"]')?.textContent;

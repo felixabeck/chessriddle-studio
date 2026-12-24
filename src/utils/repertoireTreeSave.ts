@@ -35,6 +35,7 @@ import {
     defaultTree,
     getBoardState,
     longestBoardStatePath,
+    normalizeFen,
     type GameHeaders,
     type TreeNode,
     type TreeState,
@@ -252,14 +253,12 @@ type EditedGame = {
 
 /**
  * `edited`, the root of a whole tree from outside the tab, as a save and a reopen would give it
- * back in place of `current`: merged by the document's rules, so what no save writes (clock times,
- * a game end, the move counters of the start position) is not in it.
+ * back in place of `current`, which starts from the same board state: merged by the document's
+ * rules, so what no save writes (clock times, a game end, the move counters of the start position)
+ * is not in it.
  */
 export function asSavedTree(edited: TreeNode, current: TreeNode): RepertoireMergeResult {
-    const sameStart = getBoardState(edited.fen) === getBoardState(current.fen);
-    const merger = createRepertoireMerger(defaultTree(sameStart ? current.fen : edited.fen), {
-        fixedRoot: true,
-    });
+    const merger = createRepertoireMerger(defaultTree(current.fen), { fixedRoot: true });
     merger.add({ ...defaultTree(edited.fen), root: edited });
     return merger.finish();
 }
@@ -305,7 +304,9 @@ export async function planTreeSave(
     if (signal?.aborted) throw cancellationError();
     const base = document.tree;
     if (!base || !document.membership) return { status: "refused", reason: "no-tree" };
-    if (getBoardState(base.root.fen) !== getBoardState(edited.root.fen)) {
+    // The start position belongs to the games. A root with another FEN, if only its move counters,
+    // was installed in place of this tree: its missing moves are not deletions (f-20261224-41).
+    if (normalizeFen(base.root.fen) !== normalizeFen(edited.root.fen)) {
         return { status: "refused", reason: "merge" };
     }
     const membership = document.membership;

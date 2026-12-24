@@ -151,21 +151,4 @@ test("a disabled control still says why", async ({ page, mockScenario }) => {
     await item.hover({ force: true });
     const tooltip = page.getByRole("tooltip");
     await expect(tooltip).toHaveText(reason!);
-
-    // The Info tab's locked fields share one hint on a fieldset without a box of its own, so it
-    // stands at the field the pointer is on.
-    await page.keyboard.press("Escape");
-    await expect(tooltip).toHaveCount(0);
-    await page.getByRole("tab", { name: "Info", exact: true }).click();
-    const field = page.locator("fieldset[data-read-locked] input:visible").first();
-    await expect(field).toBeDisabled();
-    await field.hover({ force: true });
-    await expect(tooltip).toHaveText(reason!);
-    const [fieldBox, hint] = [(await field.boundingBox())!, (await tooltip.boundingBox())!];
-    const gap = Math.max(
-        fieldBox.y - (hint.y + hint.height),
-        hint.y - (fieldBox.y + fieldBox.height),
-    );
-    expect(gap).toBeGreaterThanOrEqual(0);
-    expect(gap).toBeLessThan(40);
 });

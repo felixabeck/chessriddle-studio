@@ -53,6 +53,32 @@ const inLine =
         return call(state);
     };
 
+test("a repertoire's tree takes no other start position, in its place no empty tree", () => {
+    const store = savedGame();
+    const { fen } = store.getState().root;
+    const starts: Call[] = [
+        (state) => state.setFen(fen),
+        (state) => state.setFen("8/8/8/8/8/8/8/K6k w - - 0 1"),
+        (state) => state.setHeaders({ ...state.headers, fen: fen.replace("0 1", "3 7") }),
+    ];
+    store.getState().setEditMode("edit");
+    const { root, headers } = store.getState();
+    for (const start of starts) {
+        start(store.getState());
+        expect(store.getState().root).toBe(root);
+        expect(store.getState().headers).toBe(headers);
+        expect(store.getState().dirty).toBe(false);
+    }
+    // The tree's own FEN is no other start, and a game takes each of them.
+    store.getState().setHeaders({ ...headers, orientation: "black" });
+    expect(store.getState().headers.orientation).toBe("black");
+    for (const start of starts) {
+        const game = savedGame();
+        start(game.getState());
+        expect(game.getState().root.children).toEqual([]);
+    }
+});
+
 /** Calls that change nothing. `setFen` and `applyPgnEdit` always install another document. */
 const WITHOUT_EFFECT: Record<Exclude<Edit, "setFen" | "applyPgnEdit">, Call> = {
     makeMove: (state) => state.makeMove({ payload: "Nf3" }),

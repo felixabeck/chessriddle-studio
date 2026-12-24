@@ -622,11 +622,12 @@ function BoardAnalysis() {
       setPracticePath(null);
     }
   }, [practicing, setPracticePath]);
-  // The position editor must not stay open into a drill (see `canEdit` in BoardControls).
+  // The position editor must not stay open into a drill or a tree tab (see `canEdit` in
+  // BoardControls).
   const drilling = useStore(store, (s) => s.practicePath !== null);
   useEffect(() => {
-    if (drilling) toggleEditingMode(false);
-  }, [drilling, toggleEditingMode]);
+    if (drilling || treeTab) toggleEditingMode(false);
+  }, [drilling, treeTab, toggleEditingMode]);
 
   useHotkeys(
     withKeyboardOwnership([

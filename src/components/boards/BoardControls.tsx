@@ -44,6 +44,7 @@ import { enginesAtom } from "@/state/atoms";
 import { boardLayoutFamily, boardLayoutListAtom, findActiveLayoutId } from "@/state/layoutStorage";
 import { formatKeymap } from "@/utils/formatKeymap";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
+import { isTreeTab } from "@/utils/tabFiles";
 import { useTabCommands } from "@/components/tabs/TabCommands";
 import { usePlayFromHere } from "./usePlayFromHere";
 import { useBoardClipboardShortcuts } from "./useBoardClipboardShortcuts";
@@ -107,8 +108,6 @@ function BoardControls({
   const headers = useStore(store, (s) => s.headers);
   const root = useStore(store, (s) => s.root);
   const copyPgn = useStore(store, (s) => s.copyPgn);
-  // A repertoire in Read: its colour (the board orientation) and its position are not edited.
-  const reading = useStore(store, (s) => s.editMode === "read");
   const drilling = useStore(store, (s) => s.practicePath !== null);
 
   const keyMap = useAtomValue(keyMapAtom);
@@ -168,8 +167,10 @@ function BoardControls({
   };
 
   // A practice drill plays on this board: in the position editor, dragging the answer would replace
-  // the whole repertoire. `BoardAnalysis` closes an open editor when a drill starts.
-  const canEdit = (!disableVariations || Boolean(allowEditing)) && !drilling;
+  // the whole repertoire. A repertoire's tree tab takes its start position from its games, so no
+  // save could hold another one (f-20261224-41). `BoardAnalysis` closes an editor left open.
+  const canEdit =
+    (!disableVariations || Boolean(allowEditing)) && !drilling && !isTreeTab(currentTab);
   const showSave = Boolean(saveFile && dirty && (!autoSaveActive || autoSaveFailed));
   const showAutoSaveStatus = autoSaveActive && !autoSaveFailed;
   const showLayouts =
@@ -177,7 +178,7 @@ function BoardControls({
 
   useHotkeys(keyMap.EDIT_POSITION.keys, () => toggleEditingMode(), {
     ...backgroundHotkeyOptions,
-    enabled: canEdit && !reading,
+    enabled: canEdit,
     preventDefault: true,
   });
   useHotkeys(
@@ -228,16 +229,11 @@ function BoardControls({
         {isAnalysis ? <Target size="1rem" /> : <ScanSearch size="1rem" />}
       </IconAction>
       <IconAction
-        label={
-          reading
-            ? t("Repertoire.Mode.SwitchToEdit")
-            : t("Board.Action.FlipBoard", {
-                key: formatKeymap(keyMap.SWAP_ORIENTATION.keys),
-              })
-        }
+        label={t("Board.Action.FlipBoard", {
+          key: formatKeymap(keyMap.SWAP_ORIENTATION.keys),
+        })}
         size="sm"
         variant="subtle"
-        disabled={reading}
         onClick={() => toggleOrientation()}
       >
         <ArrowUpDown size="1rem" />
@@ -397,9 +393,6 @@ function BoardControls({
                   </Text>
                 </Group>
               }
-              disabled={reading}
-              data-tooltip={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
-              aria-description={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
               onClick={() => toggleEditingMode()}
             >
               {t("Board.Action.EditPosition")}

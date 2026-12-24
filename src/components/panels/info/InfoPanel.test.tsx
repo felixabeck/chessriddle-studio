@@ -2550,53 +2550,43 @@ describe("InfoPanel game loading and cancellation", () => {
     expect(addGame).toHaveBeenCalledTimes(1);
   });
 
-  test("in Read the game data and FEN search fields sit in a disabled fieldset and are enabled in Edit", async () => {
-    mocks.useActualGameInfo = true;
+  test("a repertoire's tree tab only shows the board's FEN; a game tab of the file edits it", async () => {
     mocks.useActualFenSearch = true;
     if (tabA.gameOrigin.kind !== "file") throw new Error("Expected a file fixture");
-    jotaiStore.set(tabsAtom, [
-      {
-        ...tabA,
-        gameOrigin: {
-          ...tabA.gameOrigin,
-          file: {
-            ...tabA.gameOrigin.file,
-            numGames: 1,
-            metadata: { type: "repertoire", tags: [] },
-          },
-        },
-      },
-      tabB,
-    ]);
-    treeStore.getState().setEditMode("read");
+    const file = {
+      ...tabA.gameOrigin.file,
+      metadata: { type: "repertoire" as const, tags: [] },
+    };
+    const shownFen = () => container.querySelector<HTMLInputElement>('input[aria-label="FEN"]');
+    const fenSearch = () =>
+      container.querySelector<HTMLInputElement>('input[placeholder="Fen.Enter"]');
+    jotaiStore.set(tabsAtom, [{ ...tabA, gameOrigin: { kind: "repertoireTree", file } }, tabB]);
     await act(async () => root.render(renderPanel()));
 
-    const lockedFieldset = container.querySelector<HTMLFieldSetElement>(
-      "fieldset[data-read-locked]",
-    );
-    expect(lockedFieldset).not.toBeNull();
-    expect(lockedFieldset!.disabled).toBe(true);
-    expect(lockedFieldset!.getAttribute("data-tooltip")).toBe("Repertoire.Mode.SwitchToEdit");
-    expect(lockedFieldset!.getAttribute("aria-description")).toBe("Repertoire.Mode.SwitchToEdit");
+    for (const mode of ["read", "edit"] as const) {
+      await act(async () => treeStore.getState().setEditMode(mode));
+      expect(fenSearch()).toBeNull();
+      expect(container.querySelector('[data-testid="game-info"]')).toBeNull();
+      expect(shownFen()!.readOnly).toBe(true);
+      // Never disabled: the text can be selected and copied in Read too.
+      expect(shownFen()!.matches(":disabled")).toBe(false);
+      expect(shownFen()!.value).toBe(treeStore.getState().root.fen);
+    }
 
-    const lineNameInput = container.querySelector<HTMLInputElement>(
-      'input[aria-label="GameInfo.LineName"]',
-    )!;
-    const fenInput = container.querySelector<HTMLInputElement>('input[placeholder="Fen.Enter"]')!;
-    expect(lockedFieldset!.contains(lineNameInput)).toBe(true);
-    expect(lockedFieldset!.contains(fenInput)).toBe(true);
-    expect(lineNameInput.matches(":disabled")).toBe(true);
-    expect(fenInput.matches(":disabled")).toBe(true);
+    // A move tried in Read stands on the board, not in the document.
+    await act(async () => {
+      treeStore.getState().setEditMode("read");
+      treeStore.getState().makeMove({ payload: "e4" });
+    });
+    expect(treeStore.getState().root.children).toHaveLength(0);
+    expect(shownFen()!.value).toContain("/4P3/");
 
     await act(async () => {
-      treeStore.getState().setEditMode("edit");
+      treeStore.getState().setEditMode(null);
+      jotaiStore.set(tabsAtom, [{ ...tabA, gameOrigin: { ...tabA.gameOrigin, file } }, tabB]);
     });
-
-    expect(container.querySelector("fieldset[data-read-locked]")).toBeNull();
-    const unlockedFieldset = container.querySelector<HTMLFieldSetElement>("fieldset")!;
-    expect(unlockedFieldset.disabled).toBe(false);
-    expect(unlockedFieldset.hasAttribute("data-tooltip")).toBe(false);
-    expect(lineNameInput.matches(":disabled")).toBe(false);
-    expect(fenInput.matches(":disabled")).toBe(false);
+    expect(shownFen()).toBeNull();
+    expect(container.querySelector('[data-testid="game-info"]')).not.toBeNull();
+    expect(fenSearch()!.matches(":disabled, :read-only")).toBe(false);
   });
 });

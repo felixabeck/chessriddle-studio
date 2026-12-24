@@ -2093,6 +2093,19 @@ describe("BoardAnalysis", () => {
     expect(mocks.addGameActivation).toBeTypeOf("function");
   });
 
+  test("a position editor left open closes when the tab becomes a repertoire's tree tab", async () => {
+    if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
+    const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };
+    const gameTab: Tab = { ...tab, gameOrigin: { ...tab.gameOrigin, file } };
+    mocks.editingMode = true;
+    await act(async () => jotaiStore.set(tabsAtom, [gameTab], tabId));
+    expect(board.mock.lastCall?.[0].editingMode).toBe(true);
+    expect(mocks.toggleEditingMode).not.toHaveBeenCalled();
+    const treeTab: Tab = { ...tab, gameOrigin: { kind: "repertoireTree", file } };
+    await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
+    expect(mocks.toggleEditingMode).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   test("a clean tree tab opens in Read: no autosave, a command saves at once", async () => {
     if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
     const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };

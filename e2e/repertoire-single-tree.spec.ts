@@ -1011,6 +1011,42 @@ test("repertoire-single-tree: a file of three games opens as one tree, lists the
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
+test("repertoire-single-tree: the start position is only shown, and the board turns in Read (f-20261224-41)", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    await openThreeGameTree(page, mockScenario);
+    const notation = page.locator("#bottomRight");
+    const panel = page.locator("#topRight");
+    const board = page.locator(".cg-wrap").first();
+    await panel.getByRole("tab", { name: "Info", exact: true }).click();
+    const fen = panel.getByLabel("FEN", { exact: true });
+    for (const [mode, side] of [
+        ["read", "black"],
+        ["edit", "white"],
+    ]) {
+        await expect(notation.locator(`[data-repertoire-mode="${mode}"]`)).toBeVisible();
+        await expect(fen).not.toBeEditable();
+        await fen.selectText();
+        const selected = await fen.evaluate((field: HTMLInputElement) =>
+            field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0),
+        );
+        expect(selected).toBe(await fen.inputValue());
+
+        await page.getByRole("button", { name: "Flip board", exact: false }).click();
+        await expect(board).toHaveClass(new RegExp(`orientation-${side}`));
+        await page.getByRole("button", { name: "More actions", exact: true }).click();
+        await expect(
+            page.getByRole("menuitem", { name: "Take Snapshot", exact: false }),
+        ).toBeVisible();
+        await expect(page.getByText("Edit Position", { exact: true })).toHaveCount(0);
+        await page.screenshot({ path: testInfo.outputPath(`tree-tab-info-${mode}.png`) });
+        await page.keyboard.press("Escape");
+        if (mode === "read") await notation.locator('[data-repertoire-mode="read"]').click();
+    }
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
 test("repertoire-single-tree: a tree tab follows its file on disk: unsaved changes meet a conflict, a file past the bound lists its games", async ({
     page,
     mockScenario,

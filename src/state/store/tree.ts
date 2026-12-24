@@ -1284,6 +1284,7 @@ function treeMutationActions(
 ): TreeMutationActions {
     return {
         setFen: (fen) => {
+            if (!holdsOneGame(get())) return;
             set(
                 produce((state) => {
                     installRoot(state, defaultTree(fen).root);
@@ -1729,6 +1730,13 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                 }),
             ),
         setHeaders: (headers) => {
+            const current = get();
+            if (
+                headers.fen &&
+                !holdsOneGame(current) &&
+                normalizeFen(headers.fen) !== normalizeFen(current.root.fen)
+            )
+                return;
             let rootReplaced = false;
             set(
                 produce((state) => {
@@ -2055,7 +2063,11 @@ function withCopiedClocks<Update extends Partial<TreeStoreState>>(
     return settled === root ? update : { ...update, root: settled, dirty: true };
 }
 
-/** Whether the tab shows one game, not a repertoire's tree of games (the only tabs with a mode). */
+/**
+ * Whether the tab shows one game, not a repertoire's tree of games (the only tabs with a mode).
+ * Only a game takes a new start position: in a tree it belongs to the games, and the empty root
+ * put in place of the tree would read as every move deleted (f-20261224-41).
+ */
 function holdsOneGame(state: Pick<TreeStoreState, "editMode">): boolean {
     return state.editMode === null;
 }

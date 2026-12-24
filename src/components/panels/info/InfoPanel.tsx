@@ -1,5 +1,5 @@
 import { useOwnerTab } from "@/state/tabScope";
-import { Box, Divider, Group, ScrollArea, Stack, Text } from "@mantine/core";
+import { Box, Divider, Group, ScrollArea, Stack, Text, TextInput } from "@mantine/core";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import type { DatabaseGameOrigin } from "@/utils/tabs";
 import { formatNumber } from "@/utils/format";
 import { TreeStatsBar } from "@/components/common/TreeStatsBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { shownNode } from "@/state/store/shownTree";
 import {
   getTabFile,
   isFileBackedTab,
@@ -32,11 +33,8 @@ import { getFileGameName } from "@/utils/files";
 import type { GameSelectorRow } from "./GameSelector";
 
 function InfoPanel({ addGame }: { addGame?: () => void }) {
-  const { t } = useTranslation();
   const store = use(TreeStateContext)!;
   const headers = useStore(store, (s) => s.headers);
-  // A repertoire in Read: its game data and position are shown, not edited.
-  const reading = useStore(store, (s) => s.editMode === "read");
   const [games, setGames] = useState<Map<number, GameSelectorRow>>(new Map());
   const [currentTab, setCurrentTab] = useOwnerTab();
   const tabFile = getTabFile(currentTab);
@@ -76,17 +74,15 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
       <ScrollArea pb="sm">
         <FileInfo setGames={setGames} />
         <Stack px="sm">
-          {/* A fieldset only to disable its controls in Read; display: contents adds no box. */}
-          <fieldset
-            disabled={reading}
-            data-tooltip={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
-            aria-description={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
-            data-read-locked={reading || undefined}
-            style={{ display: "contents" }}
-          >
-            {!treeTab && <GameInfo headers={headers} simplified={isRepertoire} />}
-            <FenSearch />
-          </fieldset>
+          {/* A tree tab's tags and start position belong to its games: the FEN is only shown. */}
+          {treeTab ? (
+            <ShownFen />
+          ) : (
+            <>
+              <GameInfo headers={headers} simplified={isRepertoire} />
+              <FenSearch />
+            </>
+          )}
           <PgnInput />
 
           <TreeStatsBar store={store} />
@@ -94,6 +90,13 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
       </ScrollArea>
     </Stack>
   );
+}
+
+/** The FEN of the position on the board, to read and copy. */
+function ShownFen() {
+  const store = use(TreeStateContext)!;
+  const fen = useStore(store, (s) => shownNode(s).fen);
+  return <TextInput mt="sm" aria-label="FEN" readOnly value={fen} />;
 }
 
 function DatabaseInfo({ origin }: { origin: DatabaseGameOrigin }) {

@@ -11,6 +11,7 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
 
 import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { PGN_TEXT_MAX } from "@/state/store/tabStorage";
+import { createTreeStore } from "@/state/store/tree";
 import { formatPgnEval, parsePGNWithLossReport } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { compareRepertoireTrees, planTreeSave } from "@/utils/repertoireTreeSave";
@@ -370,6 +371,23 @@ describe("planTreeSave", () => {
         at(huge.root, "e4").comment = "x".repeat(PGN_TEXT_MAX);
         expect(await planTreeSave(document, huge)).toEqual({ status: "refused", reason: "bound" });
     });
+
+    test.each([
+        ["new move counters", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 3 7"],
+        ["another position", "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"],
+    ])(
+        "a root replaced through the headers by %s never deletes the file's moves",
+        async (_label, fen) => {
+            const document = await documentOf([W("1. e4 e5"), W("1. d4 d5")]);
+            const store = createTreeStore(undefined, edited(document));
+            store.getState().setHeaders({ ...store.getState().headers, fen });
+            expect(store.getState().root.children).toEqual([]);
+            expect(await planTreeSave(document, store.getState())).toEqual({
+                status: "refused",
+                reason: "merge",
+            });
+        },
+    );
 
     test("a file without games gets its first game from the first move", async () => {
         const document = await documentOf([]);

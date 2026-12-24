@@ -29,7 +29,7 @@ import {
     planTreeSave,
     type TreeSaveRefusalReason,
 } from "@/utils/repertoireTreeSave";
-import type { TreeState } from "@/utils/treeReducer";
+import { getBoardState, type TreeState } from "@/utils/treeReducer";
 import type { SaveResult, SetTabs, TreeTab } from "@/utils/tabs";
 
 /** Why a tree save wrote nothing, as the tab shows it. */
@@ -74,12 +74,16 @@ function failed(message: string): SaveResult {
 /**
  * `edited`, a whole tree typed as PGN, as a tree tab takes it in place of `current`: only what a
  * save writes, so nothing is called saved and then lost, under the tab's own tags. `null` when
- * that changes nothing. Throws a validation error with the reason when no file could hold it.
+ * that changes nothing. Throws a validation error with the reason when the file could not hold it:
+ * a game too large, or another start position, which belongs to the games.
  */
 export function resolveTreeTabEdit<T extends TreeState>(
     edited: T,
     current: Pick<TreeState, "root" | "headers">,
 ): T | null {
+    if (getBoardState(edited.root.fen) !== getBoardState(current.root.fen)) {
+        throw validationError(refusalMessage("merge"));
+    }
     const saved = asSavedTree(edited.root, current.root);
     if (!saved.ok) throw validationError(refusalMessage("bound"));
     const { root } = saved.tree;

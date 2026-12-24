@@ -117,9 +117,11 @@ describe("Read mode", () => {
         });
         // These need a scoresheet review or a finished report to change anything; the table
         // still classifies them, and the loop below checks that Read leaves them without effect.
+        // A repertoire's tree takes no start position in Edit either.
         expect(
             Object.keys(EDIT_CALLS).filter((name) => !edited.some(([edit]) => edit === name)),
         ).toEqual([
+            "setFen",
             "continueScoresheet",
             "fixScoresheetStop",
             "applyReport",
