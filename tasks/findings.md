@@ -38306,6 +38306,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Kept:** the rule that ends Read's trial moves still tests the history and not the root; only its engine-score reason was removed. `changedDuringCheck` (d-20261221-06) stays, because showing a stored review still replaces the root without an edit.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"471fe3974144b9b0d94d61f71ae9e87647f41b1f1dd2c5704bccf71487e9424a","header_sha256":"13f06169bb371fd6c4f3dfc379a30ea0b5b8247b74f38984487c39abd0150b14","header_status":"handled","input_sha256":"c4de1a04bea823fbb9024a9ce1f27315f653327491fbaa5d252c2620dfe0cde3","kind":"mutation-receipt","operation":"a9a959cb5896bc32ddc7f32ba5bdf8e425a9d321457eac17c5a6c946cfa9d72e","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-02"],"target":"f-20261224-02","v":1} -->
 
+* **Commits after the rebase:** 1d75bc204 (named 1937b391c above) and 67a384175. The rebase met 8b15f63bf in `PgnInput.tsx`: its refusal message stays, the root tracking is gone. Undoing an edit of the PGN text brings the live scores back.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"6c316ba77bf6f5c76c789c6771dd37cd4deb373b8146612e316bc5f11c7575c1","input_sha256":"26f225c175971e96c0b7ca0cd26fcd4f40387e42d4440e4e3a1183f1f5b5495b","kind":"mutation-receipt","operation":"b12f9c6b7532466a39175df4b021e349c55f7ec9d304c11dcd4706136b9537e9","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-02"],"target":"f-20261224-02","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
