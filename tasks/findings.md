@@ -39274,7 +39274,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Moving a database into a new subfolder outside Studio deletes the scoresheet photos of its games at the next start
 
-* **ID:** f-20261224-59 · **Status:** open · **Area:** native-fs · **Root:** photo-sweep-sources · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-59 · **Status:** handled · **Area:** native-fs · **Root:** photo-sweep-sources · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Root evidence:** the start-up sweep (`src-tauri/src/coach/scoresheet_photo_sweep.rs:405-597`) deletes every photo older than 24 hours that none of its places names, and takes its own list of places as complete. Each entry with this root is a place that can hold a live reference and is missing from the list.
@@ -39284,6 +39284,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** walk the default, legacy and registered database roots recursively, like the PGN folders: no links followed, a bound reached means abort. The bounds differ: the database tree allows 64 levels, `MAX_SCAN_DEPTH` is 32. Include hidden folders.
 * **Proof:** an unregistered `Own/games.db3` below the default root with a photo row, the old entry registered and gone: the photo stays (red today). Controls: the same file at the top level and in a listed folder, both kept today.
 * **Prior art:** d-20261203-09 accepts the loss for files moved to a place Studio does not know. A subfolder of the Databases folder is a place Studio lists, so this is a gap against that decision.
+* **Closed:** 2026-12-24, commit `4122595e6`. One walk (`scan_directory_tree`) now reads PGN files and databases below the default, legacy and registered folders, hidden folders included, without following links and to the 64 levels Studio lists (`MAX_DATABASE_TREE_DEPTH`). An unreadable folder or a reached bound still aborts with zero deletions. Two things beyond the fix direction: Studio's own import staging folders (`.database-import-<uuid>`, `.chessbase-import-<uuid>`) are left out, because an unfinished copy in one would stop every sweep; and a file whose name is not valid UTF-8 is no longer skipped silently (a PGN file is read, a database SQLite cannot open under that name aborts). Rejected: a second, database-only walk (a copy of the PGN one). Consequence for f-20261224-61: an unreadable subfolder below a Databases folder now stops the sweep, as it already did below a Library folder. Proof: `a_database_moved_into_a_new_subfolder_keeps_its_photos` and further sweep tests, each red under its own mutation; 718 sweep and path-authority tests green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d9ab5b28202817b4688b906c33533e49fa2cc820fc3d9acc821909e02aa050f0","header_sha256":"6c67eba2f022971d03723d0576b819c315cd0ea5ae281d623fa695094a870dd3","header_status":"handled","input_sha256":"80ff6051cd6282d8c65ce41a12bb20f3e87c7a217a17548856ef34221b347f0d","kind":"mutation-receipt","operation":"6abda5b88f8d144c192939f705880b28e20841fc355b5ca1048d73f324bbc7b8","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-59"],"target":"f-20261224-59","v":1} -->
 
 ### Restoring an earlier version of a file brings the game back without its scoresheet photo
 
