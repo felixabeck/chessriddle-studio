@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi i suoi capitoli come un unico albero o come elenco, ordina le sue linee in gruppi, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: edc3e1afd032b10c
+source: e30ed500ff0a4d5f
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Le partite di un file di repertorio si chiamano capitoli, ad esempio uno per variante. Aprendo un file di repertorio, tutti i suoi capitoli vengono mostrati uniti in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Esercita il tuo repertorio nella scheda {{label:Board.Tabs.Practice}}:
 - Fai clic su {{label:Board.Practice.StartPractice}} per ripassare le posizioni in scadenza e nuove con la ripetizione dilazionata, oppure su {{label:Board.Practice.PracticeFullRepertoire}} per allenare ogni posizione del repertorio.
 - La scheda di un capitolo allena solo quel capitolo: {{label:Board.Practice.PracticeWholeChapter}} ripassa tutte le sue posizioni e {{label:Board.Practice.TrainWholeRepertoire}} allena le posizioni in scadenza e nuove di tutti i capitoli.
 - In [[page:library]], {{label:Files.Folder.Train}} su un repertorio e {{label:Files.Folder.TrainFolder}} su una cartella avviano subito una sessione a tempo. Dura quanto hai scelto l'ultima volta in {{label:Home.Card.TrainOpenings.Title}}.
+- Per allenare solo una parte, fai clic destro su un capitolo nell'elenco in [[page:library]] e scegli {{label:Files.Folder.Train}}; sul primo capitolo di una sezione con nome, {{label:Files.LineSection.Train}} allena l'intera sezione. {{label:Home.Card.TrainOpenings.Title}} offre la stessa scelta quando selezioni un repertorio. Nella notazione, fai clic destro su una mossa e scegli {{label:Notation.TrainFromHere}} per allenare tutto ciò che segue. Prima arrivano le posizioni in scadenza e quelle nuove, poi il resto della parte, finché scade il tempo o ogni posizione è stata chiesta una volta.
 - Gioca la tua mossa preparata sulla scacchiera. Se resti bloccato dopo una mossa sbagliata, fai clic su {{label:Board.Practice.ShowMove}}.
 - Esamina tutte le schede con {{label:Board.Practice.ShowAll}}, consulta la cronologia con {{label:Board.Practice.ShowLogs}} oppure azzera i progressi con {{label:Common.Reset}}.
 - I progressi di allenamento appartengono all'intero file di repertorio: tutti i suoi capitoli condividono un unico insieme di schede. L’albero allena e conta le schede dell’intero albero; la scheda di un capitolo allena e conta le schede di quel capitolo, nel colore proprio del capitolo o, se non ne ha uno, nel colore del repertorio. {{label:Common.Reset}} riporta all'inizio tutti i capitoli del file e {{label:Board.Practice.ShowLogs}} mostra i ripassi dell'intero file.

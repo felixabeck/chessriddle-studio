@@ -2,7 +2,7 @@
 id: repertoires
 title: Openingsrepertoires
 summary: Maak een repertoire, bekijk de hoofdstukken als boom of lijst, verdeel varianten over groepen, importeer en voeg varianten toe, benoem stellingen en werk aan één deel, bouw dekking op met een referentiedatabase, oefen met gespreid herhalen, houd meerdere eigen antwoorden in één stelling, en volg open varianten en zetverwisselingen. Lijsten tonen de varianten na een stelling en de stellingen met meerdere antwoorden van jou.
-source: edc3e1afd032b10c
+source: e30ed500ff0a4d5f
 ---
 
 Repertoires zijn PGN-bestanden van het type Repertoire die de tabs {{label:Board.Tabs.Repertoire}} en {{label:Board.Tabs.Practice}} aan het analysebord toevoegen. De partijen van een repertoirebestand heten hoofdstukken, bijvoorbeeld één per variant. Als je een repertoirebestand opent, worden alle hoofdstukken samengevoegd tot één boom getoond (zie hieronder). Het bord van een repertoire opent met {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Oefen je repertoire in de tab {{label:Board.Tabs.Practice}}:
 - Klik op {{label:Board.Practice.StartPractice}} om nieuwe en te herhalen stellingen met gespreid herhalen te oefenen, of op {{label:Board.Practice.PracticeFullRepertoire}} om elke stelling van het repertoire te oefenen.
 - Het tabblad van een hoofdstuk oefent alleen dat hoofdstuk: {{label:Board.Practice.PracticeWholeChapter}} neemt al zijn stellingen door en {{label:Board.Practice.TrainWholeRepertoire}} traint de te herhalen en nieuwe stellingen van alle hoofdstukken.
 - In [[page:library]] starten {{label:Files.Folder.Train}} bij een repertoire en {{label:Files.Folder.TrainFolder}} bij een map meteen een training op tijd. Die duurt zo lang als je het laatst hebt gekozen onder {{label:Home.Card.TrainOpenings.Title}}.
+- Wil je maar een deel trainen, klik dan met rechts op een hoofdstuk in de lijst in [[page:library]] en kies {{label:Files.Folder.Train}}; bij het eerste hoofdstuk van een sectie met een naam traint {{label:Files.LineSection.Train}} de hele sectie. {{label:Home.Card.TrainOpenings.Title}} biedt dezelfde keuze zodra je één repertoire kiest. Klik in de notatie met rechts op een zet en kies {{label:Notation.TrainFromHere}} om alles te trainen wat erop volgt. Eerst komen de stellingen die aan de beurt zijn en de nieuwe, daarna de rest van het deel, tot de tijd om is of elke stelling één keer is gevraagd.
 - Speel je voorbereide zet op het bord. Kom je er na een foute zet niet uit, klik dan op {{label:Board.Practice.ShowMove}}.
 - Bekijk alle kaarten met {{label:Board.Practice.ShowAll}}, de geschiedenis met {{label:Board.Practice.ShowLogs}}, of zet de voortgang terug met {{label:Common.Reset}}.
 - De oefenvoortgang hoort bij het hele repertoirebestand: alle hoofdstukken delen één set kaarten. De boom oefent en telt de kaarten van de hele boom; het tabblad van een hoofdstuk oefent en telt de kaarten van dat hoofdstuk, in de eigen kleur van het hoofdstuk of, als het er geen heeft, in die van het repertoire. {{label:Common.Reset}} laat elk hoofdstuk van het bestand opnieuw beginnen, en {{label:Board.Practice.ShowLogs}} toont de herhalingen van het hele bestand.

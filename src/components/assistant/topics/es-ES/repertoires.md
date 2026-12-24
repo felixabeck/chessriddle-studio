@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, consulta sus capítulos como un solo árbol o como una lista, ordena sus líneas en grupos, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: edc3e1afd032b10c
+source: e30ed500ff0a4d5f
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. Las partidas de un archivo de repertorio se llaman capítulos, por ejemplo uno por variante. Al abrir un archivo de repertorio, todos sus capítulos se muestran combinados en un solo árbol (ver más abajo). El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Practica tu repertorio en la pestaña {{label:Board.Tabs.Practice}}:
 - Haz clic en {{label:Board.Practice.StartPractice}} para entrenar posiciones pendientes y nuevas con repetición espaciada, o en {{label:Board.Practice.PracticeFullRepertoire}} para repasar cada posición del repertorio.
 - La pestaña de un capítulo practica solo ese capítulo: {{label:Board.Practice.PracticeWholeChapter}} repasa todas sus posiciones y {{label:Board.Practice.TrainWholeRepertoire}} entrena las posiciones pendientes y nuevas de todos los capítulos.
 - En [[page:library]], {{label:Files.Folder.Train}} en un repertorio y {{label:Files.Folder.TrainFolder}} en una carpeta inician enseguida una sesión con tiempo. Dura lo que elegiste por última vez en {{label:Home.Card.TrainOpenings.Title}}.
+- Para entrenar solo una parte, haz clic derecho en un capítulo de la lista en [[page:library]] y elige {{label:Files.Folder.Train}}; en el primer capítulo de una sección con nombre, {{label:Files.LineSection.Train}} entrena toda la sección. {{label:Home.Card.TrainOpenings.Title}} ofrece la misma elección cuando seleccionas un repertorio. En la notación, haz clic derecho en una jugada y elige {{label:Notation.TrainFromHere}} para entrenar todo lo que sigue. Primero salen las posiciones pendientes y nuevas, y después el resto de la parte, hasta que se acaba el tiempo o cada posición ha salido una vez.
 - Juega tu jugada preparada en el tablero. Si te quedas bloqueado tras una jugada incorrecta, haz clic en {{label:Board.Practice.ShowMove}}.
 - Revisa todas las tarjetas con {{label:Board.Practice.ShowAll}}, consulta el historial con {{label:Board.Practice.ShowLogs}} o reinicia el progreso con {{label:Common.Reset}}.
 - El progreso de práctica pertenece a todo el archivo de repertorio: todos sus capítulos comparten un mismo conjunto de tarjetas. El árbol practica y cuenta las tarjetas de todo el árbol; la pestaña de un capítulo practica y cuenta las tarjetas de ese capítulo, en el color propio del capítulo o, si no tiene, en el color del repertorio. {{label:Common.Reset}} reinicia todos los capítulos del archivo, y {{label:Board.Practice.ShowLogs}} muestra los repasos de todo el archivo.

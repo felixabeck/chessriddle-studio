@@ -147,6 +147,8 @@ export type RepertoireNotationActions = {
     focusAt: (path: number[]) => void;
     /** "Name this position…" and "Rename…": asks for the name of the position at `path`. */
     editName: (path: number[]) => void;
+    /** "Train from here": a timed run over the cards at and below `path`; absent without a file. */
+    trainFrom?: (path: number[]) => void;
 };
 
 /**

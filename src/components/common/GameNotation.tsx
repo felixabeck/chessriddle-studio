@@ -131,6 +131,7 @@ import { inlineMoveNumber } from "@/utils/format";
 import OpeningName from "./OpeningName";
 import { GameReferenceProvider } from "./GameReference";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
+import { useTrainFromHere } from "@/components/panels/practice/useTrainFromHere";
 import {
   hasNamedPosition,
   namedPositionsAlong,
@@ -1299,9 +1300,10 @@ function GameNotation({
   // The move menu's "Name this position…" and "Rename…" ask here.
   const naming = usePositionNameDialog();
   const editName = naming.open;
+  const trainFrom = useTrainFromHere(store);
   const repertoireActions = useMemo<RepertoireNotationActions | null>(
-    () => (repertoireView ? { focusAt, editName } : null),
-    [editName, focusAt, repertoireView],
+    () => (repertoireView ? { focusAt, editName, trainFrom } : null),
+    [editName, focusAt, repertoireView, trainFrom],
   );
 
   const focusHeader: FocusHeaderState | null = focusNode

@@ -290,12 +290,19 @@ async function driveRun(options: {
       else options.signal.addEventListener("abort", onRunAbort);
       try {
         const tabs = options.store.get(tabsAtom);
+        const origin = options.store.get(activeTabAtom);
+        const closing = options.store.get(closingTabsAtom);
+        // A chapter open in two tabs is trained in the one on screen: "Train from here" starts from
+        // that tab's own moves.
+        const chapterTabs = [
+          ...tabs.filter((tab) => tab.value === origin),
+          ...tabs.filter((tab) => tab.value !== origin),
+        ].filter((tab) => !closing.has(tab.value));
         const existing = !chapter
           ? undefined
           : plan.game === "tree"
-            ? findTreeTab(tabs, plan.file, options.store.get(closingTabsAtom))
-            : findChapterTab(tabs, plan.file, plan.game);
-        const origin = options.store.get(activeTabAtom);
+            ? findTreeTab(tabs, plan.file, closing)
+            : findChapterTab(chapterTabs, plan.file, plan.game);
         const target = existing?.value;
         const present = new Set(options.store.get(tabsAtom).map((tab) => tab.value));
         type OpenOutcome =

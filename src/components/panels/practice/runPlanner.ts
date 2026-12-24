@@ -79,6 +79,29 @@ export type RunCandidatePool = {
     reserve: TimedRunCandidate[];
 };
 
+/**
+ * The tiers a run over a part the player picked goes on with once its due and new cards are done:
+ * the practised cards that are not due, then the new ones beyond the cap.
+ */
+const PRACTISED_REST_TIER = 2;
+const NEW_REST_TIER = 3;
+
+/** The pool of a run over a picked part: its other cards follow as later tiers, none in reserve. */
+function withRest(
+    { candidates, reserve }: RunCandidatePool,
+    practised: TimedRunCandidate[],
+): RunCandidatePool {
+    const inTier = (tier: number) => (candidate: TimedRunCandidate) => ({ ...candidate, tier });
+    return {
+        candidates: [
+            ...candidates,
+            ...practised.sort(compareDue).map(inTier(PRACTISED_REST_TIER)),
+            ...reserve.map(inTier(NEW_REST_TIER)),
+        ],
+        reserve: [],
+    };
+}
+
 function rankPool(
     due: TimedRunCandidate[],
     unseen: TimedRunCandidate[],
@@ -91,13 +114,16 @@ function rankPool(
     };
 }
 
+/** With `everyCard` (a picked part) the due and new cards are followed by all the others. */
 export function collectRunCandidates(
     chapters: readonly TimedRunChapterPositions[],
     now: Date,
     newPerSession: number,
+    everyCard = false,
 ): RunCandidatePool {
     const due: TimedRunCandidate[] = [];
     const unseen: TimedRunCandidate[] = [];
+    const rest: TimedRunCandidate[] = [];
     for (const chapter of chapters) {
         const scoped = inScopeCards(chapter.positions);
         scoped.forEach((position, treeIndex) => {
@@ -112,12 +138,14 @@ export function collectRunCandidates(
             };
             if (candidate.kind === "due") {
                 if (new Date(position.card.due) <= now) due.push(candidate);
+                else rest.push(candidate);
             } else {
                 unseen.push(candidate);
             }
         });
     }
-    return rankPool(due, unseen, Math.max(0, newPerSession));
+    const pool = rankPool(due, unseen, Math.max(0, newPerSession));
+    return everyCard ? withRest(pool, rest) : pool;
 }
 
 /**
@@ -134,12 +162,17 @@ export function reweighRunCandidates(
             validWeight(weights.get(candidate.file)?.get(candidate.positionKey)) ??
             candidate.weight,
     });
-    const due = candidates.filter((candidate) => candidate.kind === "due").map(weighed);
-    const unseen = [
-        ...candidates.filter((candidate) => candidate.kind === "unseen"),
-        ...reserve,
-    ].map(weighed);
-    return rankPool(due, unseen, candidates.length - due.length);
+    const later = (candidate: TimedRunCandidate) => candidateTier(candidate) >= PRACTISED_REST_TIER;
+    const known = candidates.filter((candidate) => candidate.kind === "due").map(weighed);
+    const due = known.filter((candidate) => !later(candidate));
+    const fresh = candidates.filter((candidate) => candidate.kind === "unseen");
+    const unseen = [...fresh, ...reserve].map((candidate) => ({
+        ...weighed(candidate),
+        tier: undefined,
+    }));
+    const newCards = fresh.filter((candidate) => !later(candidate)).length;
+    const pool = rankPool(due, unseen, newCards);
+    return candidates.some(later) ? withRest(pool, known.filter(later)) : pool;
 }
 
 /**

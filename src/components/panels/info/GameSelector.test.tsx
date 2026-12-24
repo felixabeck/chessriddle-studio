@@ -135,12 +135,14 @@ vi.mock("./LineSectionEditor", () => ({
     onSaved,
     onRefresh,
     onRename,
+    onTrain,
     onTrainingSaved,
   }: {
     target: { index: number; trainingPaused?: boolean };
     onSaved: (index: number, section: string | undefined, written: object) => void;
     onRefresh: () => void;
     onRename?: () => void;
+    onTrain?: (kind: "chapter" | "section") => void;
     onTrainingSaved?: (index: number, paused: boolean, written: object) => void;
   }) => (
     <div>
@@ -163,6 +165,7 @@ vi.mock("./LineSectionEditor", () => ({
         onClick={() => onSaved(target.index, "Neu", { stamp: null, revision: null })}
       />
       <button data-testid="refresh" onClick={onRefresh} />
+      <button data-testid="train-section" onClick={() => onTrain?.("section")} />
     </div>
   ),
 }));
@@ -1406,6 +1409,41 @@ test("reads the section from the line's headers", async () => {
     renderPageLoader(vi.fn());
   });
   expect(host.textContent).toContain("Aus der Datei");
+});
+
+test("training from the menu names the picked chapter or section and closes the menu", async () => {
+  mocks.visibleIndices = [0, 1];
+  const onTrain = vi.fn();
+  await act(async () =>
+    root.render(
+      <GameSelector
+        games={
+          new Map([
+            [0, { name: "First", identity }],
+            [1, { name: "Second", section: "1.d4", identity: { stamp: "s9", revision: "r1" } }],
+          ])
+        }
+        setGames={vi.fn()}
+        setPage={vi.fn()}
+        total={2}
+        path={path}
+        activePage={0}
+        repertoire
+        editableSections
+        onTrain={onTrain}
+      />,
+    ),
+  );
+  await act(async () =>
+    host
+      .querySelectorAll('[role="listitem"]')[1]
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-testid="train-section"]')!.click(),
+  );
+  expect(onTrain).toHaveBeenCalledExactlyOnceWith({ kind: "section", index: 1, stamp: "s9" });
+  expect(host.querySelector('[data-testid="section-editor"]')).toBeNull();
 });
 
 test("right-clicking a loaded line opens the section editor where allowed", async () => {

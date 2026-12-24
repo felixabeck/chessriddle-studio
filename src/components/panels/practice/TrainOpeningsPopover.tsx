@@ -7,6 +7,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
@@ -28,6 +29,8 @@ import AppPopover, { FORM_POPOVER_WIDTH } from "@/components/common/AppPopover";
 import { practiceNewPerSessionAtom, practiceTrainMinutesAtom } from "@/state/atoms";
 import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import type { PracticeDeckValue } from "@/state/practiceStorage";
+import type { RepertoireDocument } from "@/state/repertoireDocument";
+import { getStats } from "@/components/files/opening";
 import type { FilePauseState } from "@/utils/trainingPause";
 import {
   ALL_OPENINGS,
@@ -36,6 +39,7 @@ import {
   openingsScopeFiles,
 } from "./openingsScope";
 import { collectRunCandidates } from "./runPlanner";
+import { ALL_CHAPTERS, chapterCards, chapterScopeData } from "./trainingScope";
 import type { TrainOpeningsLaunch } from "./startOpeningsRun";
 import { useOpeningsRun } from "./useOpeningsRun";
 import type { SavedPreparation } from "@/state/savedPreparations";
@@ -55,6 +59,8 @@ export type TrainOpeningsDue = {
   discoveryPending: boolean;
   /** Each repertoire file's deck (one per file). */
   decks: ReadonlyMap<string, PracticeDeckValue>;
+  /** Each repertoire file's document as read, for the chapters a run can be limited to. */
+  documents: ReadonlyMap<string, RepertoireDocument | null>;
 };
 
 export function trainOpeningsHasEligible(
@@ -99,6 +105,7 @@ export default function TrainOpeningsPopover({
   const hasSaved = useAtomValue(savedPreparationsAtom).length > 0;
   const [opened, setOpened] = useState(false);
   const [scope, setScope] = useState(ALL_OPENINGS);
+  const [chapterChoice, setChapterChoice] = useState(ALL_CHAPTERS);
 
   /** A saved preparation being opened on its card; stopped by anything else started here. */
   const openRef = useRef<AbortController | null>(null);
@@ -120,8 +127,41 @@ export default function TrainOpeningsPopover({
     : due.decks;
   const scopedTotal = scopedRows.reduce((sum, row) => sum + (row.count ?? 0), 0);
 
+  // One repertoire, picked or the only one, can be narrowed to a section or a chapter of it. A
+  // choice whose chapter was edited or moved meanwhile falls back to all of them.
+  const onlyKey = scopeFiles.length === 1 ? scopeFiles[0].key : undefined;
+  const pickedKey = scopeKeys && !isFolderScope(scope) ? [...scopeKeys][0] : onlyKey;
+  const document = pickedKey === undefined ? undefined : due.documents.get(pickedKey);
+  const chapterData = useMemo(
+    () =>
+      document?.status === "ready" && document.complete ? chapterScopeData(t, document) : null,
+    [document, t],
+  );
+  const chapterScope = chapterData?.scopes.get(chapterChoice);
+  const picked = useMemo(
+    () => (chapterScope ? chapterCards(chapterScope) : undefined),
+    [chapterScope],
+  );
+  const pickedDeck = pickedKey === undefined ? undefined : scopedDecks.get(pickedKey);
+  const pickedPositions = useMemo(
+    () =>
+      picked &&
+      document?.status === "ready" &&
+      pickedKey !== undefined &&
+      pickedDeck &&
+      deckCountable(pickedDeck)
+        ? (picked(pickedKey, document, pickedDeck.positions) ?? []).flatMap(
+            (part) => part.positions,
+          )
+        : null,
+    [document, picked, pickedDeck, pickedKey],
+  );
+
   const inFlight = listingInFlight || due.discoveryPending;
-  const hasEligible = trainOpeningsHasEligible(scopedDecks, new Date(), newPerSession);
+  // A picked part goes on after its due and new cards, so any card of it is enough.
+  const hasEligible = pickedPositions
+    ? pickedPositions.length > 0
+    : trainOpeningsHasEligible(scopedDecks, new Date(), newPerSession);
   const nothingDue = !inFlight && !hasEligible;
   const startDisabled = inFlight || nothingDue || run.preparing;
   const incomplete = due.incomplete || discoveryFailed;
@@ -136,8 +176,12 @@ export default function TrainOpeningsPopover({
     if (startDisabled) return;
     openRef.current?.abort();
     const files = due.rows
-      .filter(({ file }) => scopedDecks.has(file.key))
-      .map(({ file }) => ({ key: file.key, metadata: libraryFileMetadata(file.file) }));
+      .filter(({ file }) => (picked ? file.key === pickedKey : scopedDecks.has(file.key)))
+      .map(({ file }) => ({
+        key: file.key,
+        metadata: libraryFileMetadata(file.file),
+        ...(picked ? { picked } : {}),
+      }));
     void run.start(files, { onLaunched: () => setOpened(false) });
   };
 
@@ -186,16 +230,35 @@ export default function TrainOpeningsPopover({
                 aria-label={t("Home.TrainOpenings.Scope")}
                 data={openingsScopeData(t, scopeFiles, folders)}
                 value={scopeKeys ? scope : ALL_OPENINGS}
-                onChange={(next) => next !== null && setScope(next)}
+                onChange={(next) => {
+                  if (next === null) return;
+                  setScope(next);
+                  setChapterChoice(ALL_CHAPTERS);
+                }}
                 allowDeselect={false}
                 disabled={run.preparing}
                 // Inside the popover's own layer: a click on an option must not close it.
                 comboboxProps={{ withinPortal: false }}
               />
             )}
+            {chapterData && (
+              <Select
+                size="sm"
+                aria-label={t("Repertoire.View.Games")}
+                data={chapterData.data}
+                value={chapterScope ? chapterChoice : ALL_CHAPTERS}
+                onChange={(next) => next !== null && setChapterChoice(next)}
+                allowDeselect={false}
+                disabled={run.preparing}
+                comboboxProps={{ withinPortal: false }}
+                data-train-chapter
+              />
+            )}
             <TrainMinutesControl fullWidth value={minutes} onChange={setMinutes} />
             <Text size="sm" c="dimmed">
-              {dueTotalLabel(t, scopedTotal, dueRepertoireCount(scopedRows))}
+              {pickedPositions
+                ? t("Home.DuePractice.Positions", { count: getStats(pickedPositions).due })
+                : dueTotalLabel(t, scopedTotal, dueRepertoireCount(scopedRows))}
               {scopeIncomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
             </Text>
             {nothingDue && (

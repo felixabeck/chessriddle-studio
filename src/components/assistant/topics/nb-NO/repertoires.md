@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se kapitlene som ett tre eller som en liste, sorter linjene i grupper, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: edc3e1afd032b10c
+source: e30ed500ff0a4d5f
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Partiene i en repertoarfil kalles kapitler, for eksempel ett per variant. Når du åpner en repertoarfil, vises alle kapitlene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Bygg repertoaret ditt i fanen {{label:Board.Tabs.Repertoire}}:
 - Klikk {{label:Board.Practice.StartPractice}} for å øve på forfalte og nye stillinger med tidsfordelt repetisjon, eller {{label:Board.Practice.PracticeFullRepertoire}} for å gå gjennom hver stilling i repertoaret.
 - Fanen til et kapittel øver bare på det kapitlet: {{label:Board.Practice.PracticeWholeChapter}} går gjennom alle stillingene i det, og {{label:Board.Practice.TrainWholeRepertoire}} trener forfalte og nye stillinger i alle kapitlene.
 - I [[page:library]] starter {{label:Files.Folder.Train}} på et repertoar og {{label:Files.Folder.TrainFolder}} på en mappe en økt på tid med en gang. Den varer så lenge du sist valgte under {{label:Home.Card.TrainOpenings.Title}}.
+- Vil du bare trene en del, høyreklikker du på et kapittel i listen i [[page:library]] og velger {{label:Files.Folder.Train}}; på det første kapittelet i en seksjon med navn trener {{label:Files.LineSection.Train}} hele seksjonen. {{label:Home.Card.TrainOpenings.Title}} gir samme valg når du har valgt ett repertoar. I notasjonen høyreklikker du på et trekk og velger {{label:Notation.TrainFromHere}} for å trene alt som følger etter det. Først kommer stillingene som står for tur, og de nye, deretter resten av delen, til tiden er ute eller hver stilling er spurt én gang.
 - Spill det forberedte trekket ditt på brettet. Hvis du står fast etter et feiltrekk, klikker du {{label:Board.Practice.ShowMove}}.
 - Se over alle kort med {{label:Board.Practice.ShowAll}}, sjekk historikken med {{label:Board.Practice.ShowLogs}} eller nullstill fremdriften med {{label:Common.Reset}}.
 - Treningsframdriften hører til hele repertoarfilen: alle kapitlene i den deler ett sett med kort. Treet trener og teller kortene i hele treet; fanen til et kapittel trener og teller kortene til det kapittelet, i kapittelets egen farge eller, for et kapittel uten farge, i repertoarets farge. {{label:Common.Reset}} starter alle kapitlene i filen på nytt, og {{label:Board.Practice.ShowLogs}} viser repetisjonene for hele filen.

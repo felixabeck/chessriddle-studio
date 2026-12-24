@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, affichez ses chapitres en un seul arbre ou en liste, classez ses lignes en groupes, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
-source: edc3e1afd032b10c
+source: e30ed500ff0a4d5f
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. Les parties d’un fichier de répertoire s’appellent des chapitres, par exemple un par variante. Ouvrir un fichier de répertoire affiche tous ses chapitres fusionnés en un seul arbre (voir ci-dessous). L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Entraînez votre répertoire dans l’onglet {{label:Board.Tabs.Practice}} :
 - Cliquez sur {{label:Board.Practice.StartPractice}} pour réviser les positions à revoir et nouvelles par répétition espacée, ou sur {{label:Board.Practice.PracticeFullRepertoire}} pour réviser chaque position du répertoire.
 - L'onglet d'un chapitre n'entraîne que ce chapitre : {{label:Board.Practice.PracticeWholeChapter}} parcourt toutes ses positions, et {{label:Board.Practice.TrainWholeRepertoire}} entraîne les positions à revoir et nouvelles de tous les chapitres.
 - Dans [[page:library]], {{label:Files.Folder.Train}} sur un répertoire et {{label:Files.Folder.TrainFolder}} sur un dossier lancent aussitôt une séance chronométrée. Elle dure le temps choisi en dernier sous {{label:Home.Card.TrainOpenings.Title}}.
+- Pour ne travailler qu’une partie, faites un clic droit sur un chapitre de la liste dans [[page:library]] et choisissez {{label:Files.Folder.Train}} ; sur le premier chapitre d’une section nommée, {{label:Files.LineSection.Train}} travaille toute la section. {{label:Home.Card.TrainOpenings.Title}} propose le même choix dès que vous sélectionnez un répertoire. Dans la notation, faites un clic droit sur un coup et choisissez {{label:Notation.TrainFromHere}} pour travailler tout ce qui suit. Les positions à réviser et nouvelles viennent d’abord, puis le reste de la partie, jusqu’à la fin du temps ou jusqu’à ce que chaque position ait été posée une fois.
 - Jouez votre coup préparé sur l’échiquier. Si vous bloquez après un mauvais coup, cliquez sur {{label:Board.Practice.ShowMove}}.
 - Consultez toutes les cartes avec {{label:Board.Practice.ShowAll}}, l’historique avec {{label:Board.Practice.ShowLogs}} ou réinitialisez la progression avec {{label:Common.Reset}}.
 - La progression d’entraînement appartient à tout le fichier de répertoire : tous ses chapitres partagent un même jeu de cartes. L’arbre entraîne et compte les cartes de tout l’arbre ; l’onglet d’un chapitre entraîne et compte les cartes de ce chapitre, dans la couleur propre du chapitre ou, s’il n’en a pas, dans la couleur du répertoire. {{label:Common.Reset}} remet à zéro tous les chapitres du fichier, et {{label:Board.Practice.ShowLogs}} montre les révisions de tout le fichier.

@@ -172,22 +172,27 @@ export function fileDeckSources({
     };
 }
 
-type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
+export type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
 
 /**
  * Each card's training target (A10, C6): `"tree"` for a card of the merged tree under the
  * repertoire's colour, trained in the tree tab; else the first usable game of the file, in file
  * order, in which the position is a card under that game's colour and Start. A card no game on
  * disk asks has none. A paused game (`[Training "paused"]`) is no target, and while any game is
- * paused no card goes to the merged tree, which would also ask the paused game's moves.
+ * paused no card goes to the merged tree, which would also ask the paused game's moves. With
+ * `picked` only those games are targets, each card in the first of them that asks it.
  */
-export function cardTrainingGames(document: ReadyDocument): Map<string, TrainingTarget> {
+export function cardTrainingGames(
+    document: ReadyDocument,
+    picked?: ReadonlySet<number>,
+): Map<string, TrainingTarget> {
     const games = new Map<string, TrainingTarget>();
-    if (!document.games.some((game) => game.trainingPaused)) {
+    if (!picked && !document.games.some((game) => game.trainingPaused)) {
         for (const boardState of mergedTreeCardKeys(document) ?? []) games.set(boardState, "tree");
     }
     for (const game of document.games) {
         if (!game.usable || !game.tree || game.trainingPaused) continue;
+        if (picked && !picked.has(game.index)) continue;
         const cards = buildFromSources([
             { root: game.tree.root, color: game.color, start: game.start, stable: true },
         ]);

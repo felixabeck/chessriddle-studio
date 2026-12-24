@@ -20,6 +20,7 @@ import {
     trainingGameChapters,
     type TimedRunChapterPositions,
 } from "./runPlanner";
+import type { PickedCards } from "./trainingScope";
 import { fileNeedsWeights, updateWeighing } from "./weighTimedRun";
 
 type JotaiStore = ReturnType<typeof createStore>;
@@ -46,14 +47,24 @@ export type TrainOpeningsLaunch =
           prepare: () => void;
       };
 
-/** A repertoire file a run trains, by its workspace key. */
-export type OpeningsRunFile = { key: string; metadata: FileMetadata };
+/**
+ * A repertoire file a run trains, by its workspace key. With `picked` it trains only that part, and
+ * goes on with the part's other cards once the due and new ones are done.
+ */
+export type OpeningsRunFile = { key: string; metadata: FileMetadata; picked?: PickedCards };
 
 /**
- * How a start ended; `nothing`: no card is due or new; `unreadable`: no file could be read;
- * `refused`: the board tab could not be opened.
+ * How a start ended; `nothing`: no card is due or new, or a picked part has no card at all; `unreadable`: no file could be read;
+ * `changed`: the picked part is no longer where the player picked it; `refused`: the board tab
+ * could not be opened.
  */
-export type OpeningsRunOutcome = "started" | "nothing" | "unreadable" | "refused" | "cancelled";
+export type OpeningsRunOutcome =
+    | "started"
+    | "nothing"
+    | "unreadable"
+    | "changed"
+    | "refused"
+    | "cancelled";
 
 /** The file's deck once it was read (whatever came of it). */
 function settledDeck(
@@ -73,8 +84,9 @@ function settledDeck(
 }
 
 /**
- * Starts a timed run over the due and new cards of `files`: all repertoires, a folder's or one.
- * Paused chapters are left out. A file whose deck or document cannot be read in full offers
+ * Starts a timed run over the due and new cards of `files`: all repertoires, a folder's, one, or
+ * a picked part of one, which goes on with its other cards afterwards.
+ * Paused chapters are left out, except by "Train from here" in a paused chapter's own tab. A file whose deck or document cannot be read in full offers
  * nothing and is counted for `onSkipped`. `onLaunched` runs once the run is handed over, before
  * its tab is shown. A failed read, tab or navigation is thrown.
  */
@@ -99,7 +111,7 @@ export async function startOpeningsRun({
     const unweighed: TimedRunWeightFile[] = [];
     let skipped = 0;
     try {
-        for (const { key: file, metadata } of files) {
+        for (const { key: file, metadata, picked } of files) {
             const document = await currentRepertoireDocument(metadata.handle);
             signal.throwIfAborted();
             const deck = await settledDeck(store, file, signal);
@@ -107,21 +119,31 @@ export async function startOpeningsRun({
                 skipped += 1;
                 continue;
             }
-            // Cards only paused chapters train are left out; a wholly paused file offers nothing.
-            const positions = trainablePositions(document, deck.positions);
+            // Without a pick, cards only paused chapters train are left out; a wholly paused file
+            // offers nothing.
+            const parts = picked
+                ? picked(file, document, deck.positions)
+                : trainingGameChapters(
+                      file,
+                      trainablePositions(document, deck.positions),
+                      cardTrainingGames(document),
+                  );
+            if (parts === null) return "changed";
+            const positions = parts.flatMap((part) => part.positions);
             if (positions.length === 0) continue;
             if (fileNeedsWeights(document, positions)) unweighed.push({ file, document });
-            for (const chapter of trainingGameChapters(
-                file,
-                positions,
-                cardTrainingGames(document),
-            )) {
+            for (const chapter of parts) {
                 sources.push(chapter);
                 chapters.push({ file: chapter.file, game: chapter.game, metadata });
             }
         }
         if (skipped > 0) onSkipped?.(skipped);
-        const run = collectRunCandidates(sources, new Date(), store.get(practiceNewPerSessionAtom));
+        const run = collectRunCandidates(
+            sources,
+            new Date(),
+            store.get(practiceNewPerSessionAtom),
+            files.some((file) => file.picked),
+        );
         if (run.candidates.length === 0) {
             return skipped > 0 && skipped === files.length ? "unreadable" : "nothing";
         }

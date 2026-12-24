@@ -308,6 +308,33 @@ function unweightedLaunch(): TimedRunLaunch {
   });
 }
 
+test("a chapter open in two tabs is trained in the one on screen", async () => {
+  await renderOwner();
+  await act(async () => {
+    admitOpenedTab("second", "a");
+    admitOpenedTab("first", "a", [fileTab("second", "a")]);
+    store.set(activeTabAtom, "second");
+  });
+  await act(async () => store.set(timedRunLaunchAtom, { ...launch(), newTabId: null }));
+  await flush();
+  expect(harness.openFile).not.toHaveBeenCalled();
+  expect(store.get(timedRunAtom)?.currentSegment?.tabId).toBe("second");
+  expect(store.get(activeTabAtom)).toBe("second");
+});
+
+test("a chapter tab that is closing is not trained in", async () => {
+  await renderOwner();
+  await act(async () => {
+    admitOpenedTab("second", "a");
+    admitOpenedTab("first", "a", [fileTab("second", "a"), homeTab()]);
+    store.set(activeTabAtom, "home");
+    store.set(closingTabsAtom, new Set(["first"]));
+  });
+  await act(async () => store.set(timedRunLaunchAtom, launch()));
+  await flush();
+  expect(store.get(timedRunAtom)?.currentSegment?.tabId).toBe("second");
+});
+
 /** c is the most played. */
 function countedWeights(launchId: string) {
   const weightOf = { a: 0.1, b: 0.2, c: 0.9 };

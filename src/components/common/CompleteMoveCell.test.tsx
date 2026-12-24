@@ -2434,9 +2434,12 @@ test("the repertoire view's move menu names, renames and removes names and shows
     san: "d4",
     halfMoves: 1,
   });
+  named.children.push(
+    createNode({ fen: "reply w - - 0 2", move: parseUci("e7e5")!, san: "e5", halfMoves: 2 }),
+  );
   tree.root.children.push(named, plain);
   const store = createTreeStore(undefined, tree);
-  const actions = { focusAt: vi.fn(), editName: vi.fn() };
+  const actions = { focusAt: vi.fn(), editName: vi.fn(), trainFrom: vi.fn() };
 
   moveCell.useReal = true;
   try {
@@ -2498,8 +2501,14 @@ test("the repertoire view's move menu names, renames and removes names and shows
       expect.arrayContaining(["Notation.Focus.ShowLinesFromHere", "Notation.Name.NamePosition"]),
     );
     expect(items()).not.toContain("Notation.Name.Rename");
+    // Nothing follows this move, so there is nothing to train from it.
+    expect(items()).not.toContain("Notation.TrainFromHere");
     await click("Notation.Name.NamePosition");
     expect(actions.editName).toHaveBeenCalledWith([1]);
+
+    await openMenu(0);
+    await click("Notation.TrainFromHere");
+    expect(actions.trainFrom).toHaveBeenCalledWith([0]);
 
     await openMenu(0);
     expect(items()).toEqual(

@@ -49,6 +49,69 @@ function candidate(
     };
 }
 
+describe("a run over a picked part", () => {
+    const later = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
+    const chapter = {
+        file: "a",
+        game: 0,
+        positions: [
+            card({ fen: "8/8/8/8/8/8/8/K6k w - - 0 1", reps: 2, due: later(9) }),
+            card({ fen: "8/8/8/8/8/8/K7/7k w - - 0 1", reps: 2, due: later(2) }),
+            card({ fen: "8/8/8/8/8/K7/8/7k w - - 0 1", reps: 2, due: later(-1) }),
+            card({ fen: "8/8/8/8/K7/8/8/7k w - - 0 1", reps: 0 }),
+            card({ fen: "8/8/8/K7/8/8/8/7k w - - 0 1", reps: 0 }),
+        ],
+    };
+    const order = (entries: readonly TimedRunCandidate[]) =>
+        entries.map((entry) => entry.treeIndex);
+
+    /** The cards in the order a run hands them out, one segment after the other. */
+    const segments = (candidates: TimedRunCandidate[]) => {
+        const order: number[][] = [];
+        for (;;) {
+            const segment = planNextSegment(candidates, 600, 0, 0);
+            if (!segment) return order;
+            order.push(
+                segment.positionKeys.map((key) =>
+                    chapter.positions.findIndex(({ fen }) => getBoardState(fen) === key),
+                ),
+            );
+            candidates = removeSegmentCandidates(candidates, segment);
+        }
+    };
+
+    it("asks due and new cards, then the practised ones, then the new ones beyond the cap", () => {
+        const pool = collectRunCandidates([chapter], NOW, 1, true);
+        expect(segments(pool.candidates)).toEqual([[2], [3], [0, 1], [4]]);
+        // Of the practised ones the soonest due come first when the time runs short.
+        expect(order(pool.candidates)).toEqual([2, 3, 1, 0, 4]);
+    });
+
+    it("is the only run that goes on", () => {
+        const pool = collectRunCandidates([chapter], NOW, 1);
+        expect(segments(pool.candidates)).toEqual([[2], [3]]);
+        expect(order(pool.reserve)).toEqual([4]);
+    });
+
+    it("keeps its order of tiers when weights are counted later", () => {
+        const pool = collectRunCandidates([chapter], NOW, 1, true);
+        const weights = new Map([
+            [
+                "a",
+                new Map([
+                    [getBoardState(chapter.positions[0].fen), 0.5],
+                    [getBoardState(chapter.positions[4].fen), 0.9],
+                ]),
+            ],
+        ]);
+        const weighed = reweighRunCandidates(pool, weights);
+        // The most played new card takes the one place under the cap; no other card moves up.
+        expect(order(weighed.candidates)).toEqual([2, 4, 0, 1, 3]);
+        expect(segments(weighed.candidates)).toEqual([[2], [4], [0, 1], [3]]);
+        expect(weighed.reserve).toEqual([]);
+    });
+});
+
 describe("collectRunCandidates", () => {
     it("orders weighted due first, then unweighted due by earliest date, then unseen by weight", () => {
         const { candidates: collected } = collectRunCandidates(

@@ -175,6 +175,10 @@ vi.mock("@/state/tabScope", async (original) => ({
 }));
 // The document of a tree tab's file, as a test sets it (f-20261212-07, G4).
 const lineDocument = vi.hoisted(() => ({ value: null as unknown }));
+const trainFrom = vi.hoisted(() => vi.fn());
+vi.mock("@/components/panels/practice/useTrainFromHere", () => ({
+  useTrainFromHere: () => trainFrom,
+}));
 vi.mock("@/components/panels/practice/useRepertoireDocument", () => ({
   useTabRepertoireDocument: (handle: unknown) => (handle ? lineDocument.value : null),
 }));
@@ -408,6 +412,7 @@ vi.mock("./CompleteMoveCell", async () => ({
             type="button"
             data-edit-name={props.node.san}
             onClick={() => repertoireView.editName(path)}
+            onDoubleClick={() => repertoireView.trainFrom?.(path)}
           />
         )}
         <button
@@ -4636,6 +4641,12 @@ describe("repertoire view: focus and folding", () => {
     naming.open.mockClear();
     await renderNotation();
     expect(host.querySelector("[data-name-dialog]")).not.toBeNull();
+    await act(async () =>
+      host
+        .querySelector('[data-edit-name="e5"]')!
+        .dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
+    );
+    expect(trainFrom).toHaveBeenCalledWith([0, 0]);
     await act(async () => host.querySelector<HTMLButtonElement>('[data-edit-name="e5"]')!.click());
     expect(naming.open).toHaveBeenCalledWith([0, 0]);
   });

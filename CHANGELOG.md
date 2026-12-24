@@ -9,6 +9,12 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The menu behind the ChessRiddle logo is shorter. Three kinds of entries moved into "View": "Toggle Fullscreen", "Hide the header" and the entries for board layouts. "Help" holds the Guide, the Assistant, feedback and About. The Coach entry is gone, because the Coach tab is always beside the menu. The menu bar on macOS is unchanged.
 - The menu is as wide as its longest entry, so entries no longer break onto a second line in a normal window.
 
+### Opening training
+
+- You can now train a single chapter of a repertoire for a set time. Right-click the chapter in the Library and choose "Train", or pick the repertoire and then the chapter under "Train openings".
+- "Train section" does the same for a named section of chapters, and "Train from here" in the notation's right-click menu trains everything after a move.
+- Such a session starts with the due and new positions and then goes on with the rest of the part, until the time is up or every position was asked once.
+
 ### Opening explorer
 
 - In a large local database, the explorer answers positions beyond the first moves faster: it reads only the games that can contain the position instead of every game.

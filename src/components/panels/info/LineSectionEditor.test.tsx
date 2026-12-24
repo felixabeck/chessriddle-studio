@@ -134,6 +134,32 @@ test("a line without a section only offers starting one", async () => {
   expect(host.textContent).toBe("Files.LineSection.Start");
 });
 
+test("a chapter can be trained, and with a named section that section", async () => {
+  const onTrain = vi.fn();
+  const show = (section: string | undefined) =>
+    act(async () =>
+      root.render(
+        <LineSectionEditor
+          file={file}
+          target={{ ...target, section, sections: false }}
+          onClose={onClose}
+          onSaved={onSaved}
+          onRefresh={onRefresh}
+          onTrain={onTrain}
+        />,
+      ),
+    );
+  // An unnamed section is a gap in the list, not something to train.
+  for (const section of [undefined, ""]) {
+    await show(section);
+    expect(host.textContent).toBe("Files.Folder.Train");
+  }
+  await clickItem("Files.Folder.Train");
+  await show("1.d4");
+  await clickItem("Files.LineSection.Train");
+  expect(onTrain.mock.calls).toEqual([["chapter"], ["section"]]);
+});
+
 test("a line with a section offers renaming and removal", async () => {
   await render({ ...target, section: "" });
   expect(host.textContent).toBe("Files.LineSection.RenameFiles.LineSection.Remove");

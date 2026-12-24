@@ -99,6 +99,8 @@ export function useOpeningsRun(launch: TrainOpeningsLaunch) {
                 await onNothing(controller.signal);
             } else if (outcome === "nothing") {
                 notifications.show({ message: t("Home.DuePractice.NothingDue") });
+            } else if (outcome === "changed") {
+                notifications.show({ color: "danger", message: t("Files.LineSection.Stale") });
             } else if (outcome === "refused") {
                 notifications.show({
                     color: "danger",

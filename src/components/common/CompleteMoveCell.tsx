@@ -11,6 +11,7 @@ import {
   Flag,
   Grid2x2,
   Crosshair,
+  Dumbbell,
   Eraser,
   Tag,
   TagPlus,
@@ -455,6 +456,7 @@ type MoveMenuActions = {
   showLinesFromHere?: () => void;
   /** A repertoire in Read: switches to Edit and shows the lines from this move. */
   editLinesFromHere?: () => void;
+  trainFromHere?: () => void;
   namePosition?: () => void;
   renamePosition?: () => void;
   removeName?: () => void;
@@ -503,6 +505,14 @@ function MoveActionItems({
           onClick={() => onAction(actions.editLinesFromHere!)}
         >
           {t("Repertoire.Mode.EditLinesFromHere")}
+        </Menu.Item>
+      )}
+      {actions.trainFromHere && (
+        <Menu.Item
+          leftSection={<Dumbbell size="0.875rem" />}
+          onClick={() => onAction(actions.trainFromHere!)}
+        >
+          {t("Notation.TrainFromHere")}
         </Menu.Item>
       )}
       {actions.namePosition && (
@@ -710,6 +720,10 @@ function OpenMoveMenu({
                 ? () => {
                     if (store.getState().setEditMode("edit")) repertoireView.focusAt(path);
                   }
+                : undefined,
+            trainFromHere:
+              repertoireView?.trainFrom && menuNode.children.length > 0
+                ? () => repertoireView.trainFrom!(path)
                 : undefined,
             namePosition:
               repertoireView && positionName === undefined

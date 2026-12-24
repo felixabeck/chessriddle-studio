@@ -238,5 +238,5 @@ export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
         (counts) => counts.nextDue,
         identity,
     );
-    return { ...result, decks, discoveryPending: pending };
+    return { ...result, decks, documents, discoveryPending: pending };
 }

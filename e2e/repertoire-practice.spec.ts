@@ -70,15 +70,45 @@ const commentedTokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
-function buildCommands(text = pgn, lexed = tokens) {
-    const chapters = [{ pgn: text, stamp: "d".repeat(64), revision: REVISION, present: true }];
-    return filesWorkspaceCommands([[repertoireFile]], {
-        count_pgn_games: { result: 1 },
-        read_games: { pgnGames: chapters },
-        read_game: { pgnGames: chapters },
+function chapterCommands(chapters: { text: string; lexed: Token[] }[]) {
+    const games = chapters.map(({ text }, index) => ({
+        pgn: text,
+        stamp: "def"[index].repeat(64),
+        revision: REVISION,
+        present: true,
+    }));
+    return filesWorkspaceCommands([[{ ...repertoireFile, gameCount: chapters.length }]], {
+        count_pgn_games: { result: chapters.length },
+        read_games: { pgnGames: games },
+        read_game: { pgnGames: games },
         file_revision: { result: REVISION },
-        lex_pgn: { pgnTokens: { [text]: lexed } },
+        lex_pgn: {
+            pgnTokens: Object.fromEntries(chapters.map(({ text, lexed }) => [text, lexed])),
+        },
     });
+}
+
+function buildCommands(text = pgn, lexed = tokens) {
+    return chapterCommands([{ text, lexed }]);
+}
+
+/** A White chapter of plain moves, named and optionally starting a section. */
+function plainChapter(white: string, black: string, moves: string[], section?: string) {
+    const headers = Object.entries({
+        White: white,
+        Black: black,
+        Result: "*",
+        Orientation: "white",
+        ...(section ? { Section: section } : {}),
+    });
+    return {
+        text: `${headers.map(([tag, value]) => `[${tag} "${value}"]`).join("\n")}\n\n${moves.join(" ")} *`,
+        lexed: [
+            ...headers.map(([tag, value]) => ({ type: "Header", value: { tag, value } })),
+            ...moves.map((value) => ({ type: "San", value })),
+            { type: "Outcome", value: "*" },
+        ] as Token[],
+    };
 }
 
 async function openRepertoirePanel(page: Page) {
@@ -277,5 +307,81 @@ test("repertoire-practice: a commented move waits with a prompt that names its k
     await page.keyboard.press("Space");
     await expect(prompt).toHaveCount(0);
     await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-practice: one chapter trains from the Library, from Train openings and from a move", async ({
+    page,
+    mockScenario,
+}) => {
+    test.setTimeout(90_000);
+    await mockScenario({
+        commands: chapterCommands([
+            plainChapter("Open games", "Italian", ["e4", "e5", "Nf3", "Nc6", "Bc4"], "1.e4"),
+            plainChapter("Open games", "Petroff", ["e4", "e5", "Nf3", "Nf6", "Nxe5"]),
+            plainChapter("English", "Four knights", ["c4", "e5", "Nc3", "Nf6", "Nf3"], "1.c4"),
+        ]),
+    });
+    await seedBoardLayouts(page);
+    await page.addInitScript(() => {
+        localStorage.setItem("mantine-color-scheme", "dark");
+        localStorage.setItem("letters", JSON.stringify("letters"));
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, repertoireFile.name);
+    const newMove = (move: string) => page.getByText(`New move: ${move}`, { exact: false });
+
+    // A chapter that starts a section offers both; the others only themselves.
+    await page.locator('[data-line-index="1"]').click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Train", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Train section" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-line-index="2"] [role="button"]').click({ button: "right" });
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Train section", exact: true })).toBeVisible();
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await expect(menu).toHaveScreenshot("repertoire-practice-chapter-menu.png");
+    await menu.getByRole("menuitem", { name: "Train", exact: true }).click();
+    await expect(page).toHaveURL("/");
+    // The run asks in the chapter's own tab, against the clock.
+    await expect(newMove("2. Nc3")).toBeVisible();
+    await expect(page.getByText(/^(30:00|29:\d\d) remaining$/)).toBeVisible();
+    expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({ gameNumber: 2 });
+
+    // The only repertoire of the Library: its chapters are offered at once.
+    await page
+        .getByRole("button", { name: /^New tab/i })
+        .first()
+        .click();
+    await page.getByRole("button", { name: /Train openings/ }).click();
+    const popover = page.locator("[data-train-openings]");
+    await popover.locator('input[aria-label="Chapters"]').click();
+    await expect(page.getByRole("option")).toHaveText([
+        "All chapters",
+        "1.e4",
+        "1.c4",
+        "1. Open games – Italian",
+        "2. Open games – Petroff",
+        "3. English – Four knights",
+    ]);
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await expect(popover).toHaveScreenshot("repertoire-practice-train-chapter.png");
+    await page.getByRole("option", { name: "2. Open games – Petroff", exact: true }).click();
+    await popover.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(newMove("2. Nf3")).toBeVisible();
+    expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({ gameNumber: 1 });
+
+    // From 2... Nf6 on only 3. Nxe5 is asked, not 2. Nf3 before it.
+    await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
+    const notation = page.locator("#bottomRight");
+    await notation.getByRole("button", { name: "Nf6", exact: true }).click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Train from here" })).toBeVisible();
+    await waitForFontsSettled(page);
+    await expect(page.getByRole("menu")).toHaveScreenshot("repertoire-practice-move-menu.png");
+    await page.getByRole("menuitem", { name: "Train from here", exact: true }).click();
+    await expect(newMove("3. Nxe5")).toBeVisible();
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

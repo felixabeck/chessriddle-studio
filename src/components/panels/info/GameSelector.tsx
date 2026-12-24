@@ -16,6 +16,7 @@ import { moveKeyReleasesFocus } from "@/components/common/MoveCell";
 import { GameTitle } from "@/components/files/GameTitle";
 import { lineSectionOf } from "@/components/files/lineSection";
 import { lineTitleOf, type LineTitle } from "@/utils/lineTitle";
+import type { ChapterScope } from "@/components/panels/practice/trainingScope";
 import type { MoveLines } from "@/components/files/reorderLines";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useVirtualPageLoader } from "@/hooks/useVirtualPageLoader";
@@ -120,6 +121,7 @@ export default function GameSelector({
   reloadGeneration = 0,
   onMoveLines,
   onCopyGame,
+  onTrain,
   maxHeight,
   repertoire = false,
   activeTitle,
@@ -151,6 +153,8 @@ export default function GameSelector({
   onMoveLines?: MoveLines;
   /** Copies a dragged line into the database it was released on (the Library only). */
   onCopyGame?: (line: DraggedLine, database: DatabaseDropTarget) => void;
+  /** Trains a chapter, or the section it starts, from the row's context menu. */
+  onTrain?: (scope: ChapterScope) => void;
   reloadGeneration?: number;
   maxHeight?: string | number;
   repertoire?: boolean;
@@ -589,6 +593,15 @@ export default function GameSelector({
                   const { index, stamp, revision } = menuTarget;
                   setMenuTarget(null);
                   setRenameTarget({ index, stamp, revision });
+                }
+              : undefined
+          }
+          onTrain={
+            onTrain
+              ? (kind) => {
+                  const { index, stamp } = menuTarget;
+                  setMenuTarget(null);
+                  onTrain({ kind, index, stamp });
                 }
               : undefined
           }

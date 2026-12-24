@@ -12,6 +12,11 @@ import { createEmptyCard } from "ts-fsrs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Tab } from "@/utils/tabs";
 import type { Directory, Entry, FileMetadata } from "./file";
+import type { OpeningsRunFile } from "@/components/panels/practice/startOpeningsRun";
+import * as fileDeckSources from "@/components/panels/practice/fileDeckSources";
+import { buildDocument } from "@/state/repertoireDocument";
+import { createTreeStore } from "@/state/store/tree";
+import { useChapterTraining } from "./TrainRepertoires";
 import type { FileWorkspace } from "./useFileWorkspace";
 
 const mocks = vi.hoisted(() => ({
@@ -540,6 +545,61 @@ describe("the folder pane", () => {
     expect(runKeys()).toEqual([key(openGames)]);
     await render(games, [black]);
     expect(container.querySelector("[data-train-repertoire]")).toBeNull();
+  });
+
+  test("a chapter or section trains that part, or opens its Practice when it has nothing", async () => {
+    let train: ReturnType<typeof useChapterTraining>;
+    function Probe() {
+      train = useChapterTraining(openGames);
+      return null;
+    }
+    mocks.startRun.mockResolvedValueOnce("started");
+    await act(async () =>
+      root.render(
+        <Provider store={createStore()}>
+          <Probe />
+        </Provider>,
+      ),
+    );
+    await act(async () => train({ kind: "section", index: 1, stamp: "s1" }));
+    const [file] = (mocks.startRun.mock.lastCall![0] as { files: OpeningsRunFile[] }).files;
+    type ReadyDocument = fileDeckSources.ReadyDocument;
+    expect(file).toMatchObject({ key: key(openGames), metadata: openGames });
+    const builder = createTreeStore();
+    builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
+    const chapter = (index: number) => ({
+      index,
+      stamp: `s${index}`,
+      parsed: { tree: { ...builder.getState() }, losses: [] },
+    });
+    const document = buildDocument("r1", [0, 1, 2].map(chapter), null) as ReadyDocument;
+    const cardTrainers = vi.spyOn(fileDeckSources, "cardTrainingGames");
+    file.picked!("file", document, []);
+    // The whole section, not only the chapter that starts it.
+    expect(cardTrainers.mock.lastCall![1]).toEqual(new Set([1, 2]));
+    cardTrainers.mockRestore();
+    // The pick is bound to the chapter as it was listed.
+    expect(file.picked!("file", { games: [{}, { stamp: "other" }] } as never, [])).toBeNull();
+    expect(mocks.openFile).not.toHaveBeenCalled();
+
+    // A list that no longer matches the file says so instead of opening another chapter.
+    const notify = vi.spyOn(notifications, "show").mockReturnValue("");
+    mocks.startRun.mockResolvedValueOnce("changed");
+    await act(async () => train({ kind: "chapter", index: 1, stamp: "s1" }));
+    expect(notify).toHaveBeenCalledWith({
+      color: "danger",
+      message: "The file changed. Check the list and try again.",
+    });
+    expect(mocks.openFile).not.toHaveBeenCalled();
+    notify.mockRestore();
+
+    mocks.startRun.mockResolvedValueOnce("nothing");
+    await act(async () => train({ kind: "chapter", index: 1, stamp: "s1" }));
+    expect(mocks.openFile).toHaveBeenCalledWith(openGames, expect.any(Function), {
+      gameNumber: 1,
+      panel: "practice",
+      signal: expect.any(AbortSignal),
+    });
   });
 
   test("with nothing to run, Train opens the chapter where the due cards are, with practice shown", async () => {

@@ -42,6 +42,7 @@ import { collectNamedPositions, type NamedPosition } from "@/utils/namedPosition
 import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 import type { FileMetadata } from "./file";
 import { reorderFileLines, type MoveLines } from "./reorderLines";
+import { useChapterTraining } from "./TrainRepertoires";
 import { markFileTabsFreshness } from "@/state/fileStructureEffects";
 import classes from "./FileCard.module.css";
 
@@ -292,6 +293,8 @@ function FileCard({
     }
   };
 
+  const trainPicked = useChapterTraining(selected);
+
   const onCopyGame: ComponentProps<typeof GameSelector>["onCopyGame"] = (line, database) => {
     void copyGameToDatabase({
       store: workspace,
@@ -437,6 +440,11 @@ function FileCard({
             }}
             onMoveLines={selected.metadata.type === "repertoire" ? onMoveLines : undefined}
             onCopyGame={onCopyGame}
+            onTrain={
+              selected.metadata.type === "repertoire"
+                ? (scope) => void trainPicked(scope)
+                : undefined
+            }
             reloadGeneration={reloadGeneration}
           />
           <Divider />

@@ -94,8 +94,8 @@ vi.mock("./fileDeckSources", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./fileDeckSources")>();
   return {
     ...actual,
-    cardTrainingGames: (document: Parameters<typeof actual.cardTrainingGames>[0]) =>
-      mocks.realTraining ? actual.cardTrainingGames(document) : { get: () => 0 },
+    cardTrainingGames: (...args: Parameters<typeof actual.cardTrainingGames>) =>
+      mocks.realTraining ? actual.cardTrainingGames(...args) : { get: () => 0 },
   };
 });
 vi.mock("./useReferenceResolution", async (importOriginal) => ({
@@ -207,6 +207,7 @@ function dueState(overrides: Partial<TrainOpeningsDue> = {}): TrainOpeningsDue {
     incomplete: false,
     discoveryPending: false,
     decks,
+    documents: new Map(),
     ...overrides,
   };
 }
@@ -306,6 +307,171 @@ afterEach(async () => {
   host.remove();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+test("one chapter of a repertoire can be picked, also with nothing due", async () => {
+  const { buildDocument } = await import("@/state/repertoireDocument");
+  const { document: single, deck, row } = await whiteRepertoire("file-a");
+  const { tree } = single.games[0];
+  const document = buildDocument(
+    "r1",
+    ["Italian", "Copy"].map((white, index) => ({
+      index,
+      stamp: `s${index}`,
+      parsed: {
+        tree: {
+          ...tree!,
+          headers: {
+            ...tree!.headers,
+            white,
+            ...(index === 0 ? { other: { Section: "Open games" } } : {}),
+          },
+        },
+        losses: [],
+      },
+    })),
+    null,
+  );
+  // Both cards are practised and not due: the whole file has nothing to train.
+  const practised: PracticeDeckValue = {
+    ...deck,
+    positions: deck.positions.map((position) => ({
+      ...position,
+      card: { ...position.card, reps: 2, due: new Date(Date.now() + 86_400_000) },
+    })),
+  };
+  const other = repertoireRow("file-b");
+  mocks.realTraining = true;
+  mocks.documents.set(row.key, document);
+  store.set(deckAtomFamily(fileDeckKey(row.key)), practised);
+  await renderPopover(
+    dueState({
+      rows: [row, other].map((file) => ({ file, count: 0, failed: false })),
+      total: 0,
+      decks: new Map([[row.key, practised]]),
+      documents: new Map([[row.key, document]]),
+    }),
+  );
+  await open();
+  const choose = async (select: string, label: string) => {
+    await act(async () => dropdown()!.querySelector<HTMLElement>(select)!.click());
+    const option = [...optionNodes()].find((node) => node.textContent === label)!;
+    await act(async () => option.click());
+  };
+  const optionNodes = () => globalThis.document.querySelectorAll<HTMLElement>('[role="option"]');
+  const chapters = 'input[aria-label="Repertoire.View.Games"]';
+  const startButton = () =>
+    [...dropdown()!.querySelectorAll("button")].find(
+      (button) => button.textContent === "Home.TrainOpenings.Start",
+    )!;
+  // Chapters belong to one repertoire.
+  expect(dropdown()!.querySelector(chapters)).toBeNull();
+  await choose('input[aria-label="Home.TrainOpenings.Scope"]', "file-a");
+  expect(startButton().disabled).toBe(true);
+
+  await choose(chapters, "2. Copy");
+  expect(startButton().disabled).toBe(false);
+  expect(dropdown()!.textContent).toContain("Home.DuePractice.Positions#0");
+  await clickStart();
+  const launch = store.get(timedRunLaunchAtom);
+  expect(launch?.chapters.map(({ game }) => game)).toEqual([1]);
+  expect(launch?.candidates.map(({ game, positionKey }) => [game, positionKey])).toEqual(
+    deck.positions.map(({ fen }) => [1, getBoardState(fen)]),
+  );
+
+  // A section holds all its chapters; a shared card is asked in the first.
+  store.set(timedRunLaunchAtom, null);
+  await open();
+  await choose(chapters, "Open games");
+  await clickStart();
+  expect(store.get(timedRunLaunchAtom)?.chapters.map(({ game }) => game)).toEqual([0]);
+
+  // Another repertoire, or this one again, starts from all chapters.
+  await open();
+  await choose('input[aria-label="Home.TrainOpenings.Scope"]', "file-b");
+  await choose('input[aria-label="Home.TrainOpenings.Scope"]', "file-a");
+  expect(dropdown()!.querySelector<HTMLInputElement>(chapters)!.value).toBe(
+    "Home.TrainOpenings.AllChapters",
+  );
+
+  // The file changed after the list was read: nothing starts, and the player hears why.
+  store.set(timedRunLaunchAtom, null);
+  await choose(chapters, "2. Copy");
+  mocks.documents.set(row.key, {
+    ...document,
+    games: document.games.map((game) => ({ ...game, stamp: `new-${game.stamp}` })),
+  });
+  await clickStart();
+  expect(store.get(timedRunLaunchAtom)).toBeNull();
+  expect(mocks.notify).toHaveBeenCalledWith({
+    color: "danger",
+    message: "Files.LineSection.Stale",
+  });
+  mocks.documents.set(row.key, document);
+
+  // The only repertoire that is not paused needs no picking first.
+  store.set(timedRunLaunchAtom, null);
+  await act(async () => root.render(null));
+  const paused = { file: other, count: 0, failed: false, pauseState: "all" as const };
+  await renderPopover(
+    dueState({
+      rows: [{ file: row, count: 0, failed: false }, paused],
+      total: 0,
+      decks: new Map([
+        [row.key, practised],
+        [other.key, { ...practised, positions: [] }],
+      ]),
+      documents: new Map([[row.key, document]]),
+    }),
+  );
+  await open();
+  expect(dropdown()!.querySelector('input[aria-label="Home.TrainOpenings.Scope"]')).toBeNull();
+  await choose(chapters, "2. Copy");
+  await clickStart();
+  expect(store.get(timedRunLaunchAtom)?.chapters.map(({ game }) => game)).toEqual([1]);
+
+  // A deck that takes no ratings keeps its cards but trains nothing.
+  await act(async () => root.render(null));
+  await renderPopover(
+    dueState({
+      rows: [{ file: row, count: null, failed: true }],
+      total: 0,
+      decks: new Map([[row.key, { ...practised, status: "write-blocked" as const }]]),
+      documents: new Map([[row.key, document]]),
+    }),
+  );
+  await open();
+  await choose(chapters, "2. Copy");
+  expect(startButton().disabled).toBe(true);
+});
+
+test("a run over a whole repertoire leaves out the cards that are not due", async () => {
+  const { document, deck, row } = await whiteRepertoire("file-a");
+  const [due, later] = deck.positions.map((position, index) => ({
+    ...position,
+    card: {
+      ...position.card,
+      reps: 2,
+      due: new Date(Date.now() + (index === 0 ? -1000 : 86_400_000)),
+    },
+  }));
+  const reviewed: PracticeDeckValue = { ...deck, positions: [due, later] };
+  mocks.realTraining = true;
+  mocks.documents.set(row.key, document);
+  store.set(deckAtomFamily(fileDeckKey(row.key)), reviewed);
+  await renderPopover(
+    dueState({
+      decks: new Map([[row.key, reviewed]]),
+      documents: new Map([[row.key, document]]),
+    }),
+  );
+  await open();
+  await clickStart();
+  const launch = store.get(timedRunLaunchAtom);
+  expect(launch?.candidates.map(({ positionKey }) => positionKey)).toEqual([
+    getBoardState(due.fen),
+  ]);
+  expect(launch?.reserve).toEqual([]);
 });
 
 test("the minute choice persists", async () => {

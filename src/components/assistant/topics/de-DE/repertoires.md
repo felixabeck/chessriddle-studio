@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, seine Kapitel als einen Baum oder als Liste sehen, seine Varianten in Gruppen ordnen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
-source: edc3e1afd032b10c
+source: e30ed500ff0a4d5f
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Die Partien einer Repertoiredatei heißen Kapitel, zum Beispiel eines pro Variante. Öffnest du eine Repertoiredatei, werden alle ihre Kapitel zu einem Baum zusammengeführt (siehe unten). Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Baue dein Repertoire im Reiter {{label:Board.Tabs.Repertoire}} auf:
 - Klicke auf {{label:Board.Practice.StartPractice}}, um fällige und neue Stellungen per verteilter Wiederholung zu trainieren, oder auf {{label:Board.Practice.PracticeFullRepertoire}}, um jede Stellung im Repertoire durchzugehen.
 - Der Reiter eines Kapitels übt nur dieses Kapitel: {{label:Board.Practice.PracticeWholeChapter}} geht alle seine Stellungen durch, und {{label:Board.Practice.TrainWholeRepertoire}} trainiert die fälligen und neuen Stellungen aller Kapitel.
 - In [[page:library]] starten {{label:Files.Folder.Train}} bei einem Repertoire und {{label:Files.Folder.TrainFolder}} bei einem Ordner sofort ein Training auf Zeit. Es dauert so lange, wie du zuletzt unter {{label:Home.Card.TrainOpenings.Title}} gewählt hast.
+- Um nur einen Teil zu trainieren, klicke in der [[page:library]] mit rechts auf ein Kapitel in der Liste und wähle {{label:Files.Folder.Train}}; beim ersten Kapitel eines benannten Abschnitts trainiert {{label:Files.LineSection.Train}} den ganzen Abschnitt. {{label:Home.Card.TrainOpenings.Title}} bietet dieselbe Auswahl, sobald du ein Repertoire wählst. Klicke in der Notation mit rechts auf einen Zug und wähle {{label:Notation.TrainFromHere}}, um alles zu trainieren, was darauf folgt. Zuerst kommen die fälligen und neuen Stellungen, dann der Rest des Teils, bis die Zeit um ist oder jede Stellung einmal dran war.
 - Spiele deinen vorbereiteten Zug auf dem Brett. Wenn du nach einem falschen Zug nicht weiterkommst, klicke auf {{label:Board.Practice.ShowMove}}.
 - Prüfe alle Lernkarten mit {{label:Board.Practice.ShowAll}}, sieh dir den Verlauf mit {{label:Board.Practice.ShowLogs}} an oder setze den Fortschritt mit {{label:Common.Reset}} zurück.
 - Der Übungsfortschritt gehört zur ganzen Repertoiredatei: Alle ihre Kapitel teilen sich einen Satz Lernkarten. Der Baum übt und zählt die Lernkarten des ganzen Baums; der Reiter eines Kapitels übt und zählt die Lernkarten dieses Kapitels, in seiner eigenen Farbe oder, wenn es keine hat, in der Farbe des Repertoires. {{label:Common.Reset}} setzt alle Kapitel der Datei zurück, und {{label:Board.Practice.ShowLogs}} zeigt die Wiederholungen der ganzen Datei.

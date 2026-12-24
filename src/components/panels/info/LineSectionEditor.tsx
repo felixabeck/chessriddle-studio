@@ -5,13 +5,14 @@ import type { FileWorkspaceHandle, WriteStamp } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
 import PointerContextMenu from "@/components/common/PointerContextMenu";
 import { LINE_SECTION_MAX_LENGTH, normalizeLineSection } from "@/components/files/lineSection";
+import type { ChapterScope } from "@/components/panels/practice/trainingScope";
 import { libraryButtonProps } from "@/components/library/presentation";
 import { readFileGame, setFileGameSection, setFileTrainingPaused } from "@/utils/files";
 import { STALE_LINE, UNREAD_LINE, useLineTagWrite } from "./lineTagWrite";
 
 /**
- * A line's context menu, opened at a point: renaming it, where editable its section, and in a
- * repertoire's list its training pause.
+ * A line's context menu, opened at a point: renaming it, training it or the section it starts, where
+ * editable its section, and in a repertoire's list its training pause.
  */
 export type LineMenuTarget = {
   index: number;
@@ -39,6 +40,7 @@ export default function LineSectionEditor({
   onSaved,
   onRefresh,
   onRename,
+  onTrain,
   onTrainingSaved,
 }: {
   file: FileWorkspaceHandle;
@@ -46,6 +48,8 @@ export default function LineSectionEditor({
   onClose: () => void;
   /** Offered first in the menu: renames the line. */
   onRename?: () => void;
+  /** Trains the chapter, or the named section it starts. */
+  onTrain?: (kind: ChapterScope["kind"]) => void;
   onSaved: (index: number, section: string | undefined, written: WriteStamp) => void;
   /** The chapter's training was paused or resumed. */
   onTrainingSaved?: (index: number, paused: boolean, written: WriteStamp) => void;
@@ -97,6 +101,14 @@ export default function LineSectionEditor({
     return (
       <PointerContextMenu point={target} onClose={onClose} closeOnItemClick={false}>
         {onRename && <Menu.Item onClick={onRename}>{t("GameNameModal.RenameLine")}</Menu.Item>}
+        {onTrain && (
+          <Menu.Item onClick={() => onTrain("chapter")}>{t("Files.Folder.Train")}</Menu.Item>
+        )}
+        {onTrain && target.section && (
+          <Menu.Item onClick={() => onTrain("section")}>
+            {t("Files.LineSection.Train", { defaultValue: "Train section" })}
+          </Menu.Item>
+        )}
         {target.trainingPaused !== undefined && (
           <Menu.Item
             onClick={() => {

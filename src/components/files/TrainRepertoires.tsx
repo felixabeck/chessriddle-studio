@@ -10,6 +10,7 @@ import {
   useLibraryDueCounts,
 } from "@/components/library/useLibraryDueCounts";
 import { useOpenTabLaunch, useOpeningsRun } from "@/components/panels/practice/useOpeningsRun";
+import { chapterCards, type ChapterScope } from "@/components/panels/practice/trainingScope";
 import { tabsAtom } from "@/state/atoms";
 import { formatNumber } from "@/utils/format";
 import { openFile } from "@/utils/openFile";
@@ -30,22 +31,15 @@ function repertoireRow(file: FileMetadata): Extract<LibraryRow, { kind: "file" }
 }
 
 /**
- * Due counts of Library repertoires and the timed run that trains them, for the minutes last
- * chosen under Train openings. A single file with nothing to run (all practised, wholly paused,
- * or unreadable) opens with its Practice panel instead, which says why.
+ * Opens a repertoire with its Practice panel shown, which says why a run had nothing to train: a
+ * chapter's tab, or the tree tab without a chapter.
  */
-export function useRepertoireTraining(files: readonly FileMetadata[]) {
+function useOpenPractice() {
   const { t } = useTranslation();
   const setTabs = useSetAtom(tabsAtom);
   const navigate = useNavigate();
-  const due = useLibraryDueCounts(files.map(repertoireRow));
-  const run = useOpeningsRun(useOpenTabLaunch());
-
-  // The chapter where the due cards are, else the tree tab, with Practice shown.
-  const openPractice = async (file: FileMetadata, signal: AbortSignal) => {
-    const chapter = await duePracticeChapterOf(file, due.decks.get(fileWorkspaceKey(file.handle)));
-    if (signal.aborted) return;
-    await runTabCreation({
+  return (file: FileMetadata, chapter: number | undefined, signal: AbortSignal) =>
+    runTabCreation({
       create: () =>
         openFile(file, setTabs, {
           ...(chapter !== undefined ? { gameNumber: chapter } : {}),
@@ -59,6 +53,38 @@ export function useRepertoireTraining(files: readonly FileMetadata[]) {
         if (!signal.aborted) notifyUnlessCancelled(t("Common.Error"), error);
       },
     });
+}
+
+/**
+ * Starts a timed run over one chapter of a repertoire, or one section, for the minutes last chosen
+ * under Train openings. With nothing to train (paused, or without moves of the player's) the
+ * chapter opens with its Practice panel instead.
+ */
+export function useChapterTraining(file: FileMetadata) {
+  const run = useOpeningsRun(useOpenTabLaunch());
+  const openPractice = useOpenPractice();
+  return (scope: ChapterScope) =>
+    run.start(
+      [{ key: fileWorkspaceKey(file.handle), metadata: file, picked: chapterCards(scope) }],
+      { onNothing: async (signal) => void (await openPractice(file, scope.index, signal)) },
+    );
+}
+
+/**
+ * Due counts of Library repertoires and the timed run that trains them, for the minutes last
+ * chosen under Train openings. A single file with nothing to run (all practised, wholly paused,
+ * or unreadable) opens with its Practice panel instead, which says why.
+ */
+export function useRepertoireTraining(files: readonly FileMetadata[]) {
+  const openTab = useOpenPractice();
+  const due = useLibraryDueCounts(files.map(repertoireRow));
+  const run = useOpeningsRun(useOpenTabLaunch());
+
+  // The chapter where the due cards are, else the tree tab, with Practice shown.
+  const openPractice = async (file: FileMetadata, signal: AbortSignal) => {
+    const chapter = await duePracticeChapterOf(file, due.decks.get(fileWorkspaceKey(file.handle)));
+    if (signal.aborted) return;
+    await openTab(file, chapter, signal);
   };
   const runFiles = (trained: readonly FileMetadata[]) =>
     trained.map((file) => ({ key: fileWorkspaceKey(file.handle), metadata: file }));
