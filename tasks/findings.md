@@ -38576,3 +38576,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** 1. e4 with a comment, answer e5. The notation reads `1. e4 Best by test. Black has many replies e5 2. Nf3`. Every annotated game with a comment on a White move, in the default view and on paper.
 * **Fix direction:** one helper "prose was shown after this move" that feeds the flag at all three places. It uses `commentsShown`, the text part of `splitPgnComment` and the Coach comment; `hasMoveComment` also counts comments that hold only commands. A comment hidden in Read adds no number.
 * **Proof:** `src/components/common/notationRows.test.ts`: a comment on e4 repeats the number on e5, also in the Read line and after a row break at 32 moves. Controls: comments off, a comment with only commands, a hidden comment, a comment on a Black move. The test at `:536-552` pins the missing number by accident and changes; so do notation snapshots with White comments.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Arrows and highlights for castling point at the rook's square instead of the king's
+
+* **ID:** f-20261224-22 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. The squares were reproduced with the frozen functions in Node; not seen in the running app.
+* **Where:** `src/components/boards/continuationArrows.ts:26-75`; `src/components/boards/Board.tsx:361-407`; `src/utils/chess.ts:233-251`; `src/utils/lichess/api.tsx:297`; `src/utils/chessdb/api.ts:136`; `src/components/panels/analysis/EngineLinePreview.tsx:46-52`; `src/components/panels/analysis/MistakePractice.tsx:83-93`; `src/components/puzzles/PuzzleBoardSurface.tsx:91`, `:114`; `src/components/coach/LessonBoardPreview.tsx:150`; `src/utils/chessops.ts`
+* **Defect:** chessops writes castling as king takes own rook (e1 to h1). `lastMoveSquares` turns that into e1 to g1, but only the main, notation and print boards call it. The variation chooser, review arrows, the practice hint, lines from Lichess Cloud and ChessDB, and the last-move highlight of the other boards draw the raw squares.
+* **Failure scenario:** a repertoire from a PGN where 0-0 is one of two continuations; press the right arrow: the chooser, on by default, draws e1 to h1. When a local engine suggests castling too, the board shows two arrows for one move, because the check for doubles compares squares. Common in opening work; the move that is played is right.
+* **Fix direction:** one rule in `src/utils/chessops.ts` with two entry points: `lastMoveSquares` where the node or its SAN is known, and a version by position (castling side, king's target square) for engine lines and tried moves, read before the move is played. Do not change stored moves or `uciNormalize`; other code compares them.
+* **Proof:** arrows for nodes read from `O-O`, `O-O-O` and `O-O+`, both colours, end on g or c. A cloud line `e1h1` draws e1 to g1, and one arrow, not two, beside the chooser. Controls: a rook move a2 to a3, the king move e1 to f1, a move stored as `e1g1`.
+* **Prior art:** f-20261112-14 fixed only the highlight on the main board.
