@@ -39870,3 +39870,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** the failing condition reproduced with an injected delay is red before the fix and green after it, and the hosted `rust-macos-test` job is green.
 * **Handled (2026-12-24, session d40ef223-f8b4-4a49-be48-39327e828afa):** a duplicate of the reopened f-20261011-03, same run 51584994787. 59a25b9a5 (d-20261224-28), by another session, makes the test prove the shared deadline without measuring time. Its hosted proof is the job `rust-macos-test` of `Test` run 51633272596 on a694e7a10, still running when this was written. Nothing was changed for this entry here.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1f1ba5d08c3085a8ad3bee5efd34621ac75264ecfd25ca056845da2ad993fbce","header_sha256":"f3237542e0073771af5786b3c4005c15c0411dec7aaded38952f65c22a4090e8","header_status":"handled","input_sha256":"d6fafd8240a44eb8dd8cd978bef0bef2131817bd2e9398b65e9ca3d20473a002","kind":"mutation-receipt","operation":"ec3d0933d98f9aba2727d215e0b9d02d35482b85c6629bd3f377c084f244753f","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-97"],"target":"f-20261224-97","v":1} -->
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Closing Studio saves a running puzzle's time and a fresh book zoom too late for the restored tab
+
+* **ID:** f-20261224-98 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** agy `review-persisted-state` lens on the f-20260830-50 change, 2026-12-24, confirmed by reading the code; not reproduced in the app.
+* **Where:** `src/state/quitGate.ts` (`runQuitGate` drains `host.recovery`, then `proceedQuit` destroys the window), `src/components/puzzles/Puzzles.tsx` (`unload`), `src/components/panels/book/useBookView.ts` (`flush`), `src/state/workspaceSession.ts` (`WORKSPACE_SESSION_WRITE_DELAY_MS` = 1000).
+* **Failure scenario:** close Studio with an unsolved puzzle whose timer runs, or within the settle time after zooming a book. The restored puzzle tab shows an older time, the restored book tab the older zoom.
+* **Defect:** both write on `pagehide`, which runs after the quit gate has drained the durable workspace mirror. The mirror schedules those writes one second later, and the page is gone by then. All platforms, and older than f-20260830-50's change.
+* **Fix shape:** run the page's closing work in `proceedQuit` before a last bounded drain, on every platform; `quitWindow.ts` already dispatches `pagehide` on Linux and would take over from there.
+* **Proof:** a `quitGate` test in which a `pagehide` writer's value reaches the mirror before `destroyWindow`, and `verify-app.mjs --workspace-restore` with a running puzzle timer, both red before the fix.
