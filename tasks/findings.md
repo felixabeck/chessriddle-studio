@@ -38467,3 +38467,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** in a book, Analyse a diagram, play one move, Analyse the next diagram: the wrong question every time, also with autosave on, because such a board belongs to no file. With games of a file only when autosave is off or a save failed.
 * **Fix direction:** the book passes the existing intent `newAnalysis`. The game switch gets its own intent with three texts ("before opening the other game?", "Continue without saving", "Save and continue"), chapter wording through the existing context. Replace the nested conditions in `ConfirmChangesModal.tsx` by one table from intent to its three keys.
 * **Proof:** `src/components/boards/FileChapterSwitch.test.tsx` expects the switch wording, a new test for `BookAnalyse` the new-analysis wording. Control: the closing texts in `src/components/tabs/ConfirmChangesModal.test.tsx`.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Remove the `temp_file` tab kind, which nothing has created since August
+
+* **ID:** f-20261224-15 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/state/workspaceTypes.ts:91`; `src/utils/tabFiles.ts:9`, `:13`; `src/utils/tabs.ts:237`, `:669-673`, `:1027-1052`, `:1693`, `:1713-1721`, `:1774-1804`, `:1847-1891`, `:1923`; `src/state/quitSave.ts:16`; `src/state/fileFreshness.ts:474`; `src/state/pathOwners.ts:215`; `src/state/coachGameTabs.ts:43`, `:71`; `src/components/tabs/BoardTab.tsx:135`; `src/components/panels/info/FileInfo.tsx:58`
+* **Defect:** the only two writers went away with `3afed0317` (2026-08-13). Everything in `saveToFileNow` after the file branch and every reader of the kind is dead.
+* **Benefit:** about 35 lines and three switches less in the function that every save goes through. Two later fixes (f-20261010-18, `d7f106a3c`) repaired this dead path.
+* **Fix direction:** remove the kind and its readers; `sameGameOrigin` becomes `sameOrigin`, `checkLoss` becomes unconditional, and the function ends with an exhaustive check on the origin kind. `pickPgnFile` stays, it has other callers. No migration is needed: tabs are kept across restarts only since `61c4b3954` (2026-11-25), three months after the last writer. Say so in the commit, because one invalid tab would discard a whole stored session (`src/state/workspaceSession.ts:296-303`).
+* **Proof:** no hit for `temp_file` in `src`, type check, and the remaining save tests unchanged. 13 test files use the kind: where it is only a second file origin, switch to `file`; tests of its own Save As path go.
