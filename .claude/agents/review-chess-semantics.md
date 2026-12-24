@@ -76,7 +76,7 @@ Read the root `CLAUDE.md` and `CHESS_LOGIC_MAP.md` too; a subagent loads none of
    mutated subtree.
 3. **Parity from a non-standard root.** Anything deriving move number, side to move, or
    annotation colour from an index, a loop counter, or `% 2` must be anchored to the root FEN's
-   side to move and halfmove number, not to ply 0 being White. Test the review mentally against a
+   side to move and fullmove number (`rootHalfMoves`), not to ply 0 being White. Test the review mentally against a
    game starting from a Black-to-move FEN.
 4. **Variation versus mainline.** Any `children[0]`, `candidates[0]` or first-element pick: is
    there a defined reason the intended continuation is first, or is the order incidental? Follow

@@ -9,9 +9,15 @@ import {
 } from "ts-fsrs";
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
-import { isInPracticeScope } from "@/utils/practiceScope";
+import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { hasMistakeNag } from "@/utils/annotation";
-import { getBoardState, practiceCardNodes, type TreeNode, treeIterator } from "@/utils/treeReducer";
+import {
+    getBoardState,
+    practiceCardNodes,
+    repertoireNodes,
+    type TreeNode,
+    treeIterator,
+} from "@/utils/treeReducer";
 
 const DEFAULT_RETENTION = 0.9;
 const MIN_RETENTION = 0.85;
@@ -209,7 +215,8 @@ export function getStats(positions: Position[], now: Date = new Date()) {
  * as a mistake (`?`, `??`, `?!`), which counts as wrong. Elsewhere at the same position in the
  * practice scope (another branch, d-20261201-16): a reply held there that is not a mistake is an
  * `"alternative"` the session cannot continue from; one held only as a mistake is a `"mistake"`.
- * Anything else is wrong.
+ * Anything else is wrong, also a reply that only stands below an own move marked as a mistake
+ * (`repertoireNodes`).
  */
 export type PracticeAnswer = "answer" | "own" | "mistake" | "alternative" | "wrong";
 
@@ -223,8 +230,10 @@ export function classifyPracticeAnswer(
     const played = card.node.children.find((child) => child.san === san);
     if (played) return hasMistakeNag(played.nags) ? "mistake" : "own";
     const boardState = getBoardState(card.fen);
+    // A card stands where its own side is to move.
+    const color = isUserToMove(card.node.halfMoves, "white") ? "white" : "black";
     let mistake = false;
-    for (const frame of treeIterator(root)) {
+    for (const frame of repertoireNodes(root, color)) {
         if (
             !isInPracticeScope(frame.position, start) ||
             getBoardState(frame.node.fen) !== boardState

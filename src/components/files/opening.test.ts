@@ -951,3 +951,42 @@ test("a move held as a mistake in one branch and plainly in a later one is the a
     );
     expect(classifyPracticeAnswer(card, "Bb5", root, [])).toBe("alternative");
 });
+
+test.each([
+    {
+        color: "white" as const,
+        line: ["e4", "e5", "Nf3", "Nc6", "Bb5"],
+        // 1. Nf3 Nc6 2. e4 e5 reaches the card's position, too.
+        other: ["Nf3", "Nc6", "e4", "e5", "Bc4"],
+        reply: "Bc4",
+    },
+    {
+        color: "black" as const,
+        line: ["e4", "e6", "d4", "d5", "Nc3", "Nf6"],
+        other: ["e4", "d5", "d4", "e6", "Nc3", "Bb4"],
+        reply: "Bb4",
+    },
+])(
+    "a reply held only below an own marked mistake is no alternative ($color)",
+    ({ color, line, other, reply }) => {
+        const root = openingLine(line);
+        const branch = openingLine(other);
+        const shared = root.children[0].san === branch.children[0].san;
+        if (shared) root.children[0].children.push(...branch.children[0].children);
+        else root.children.push(...branch.children);
+        const marked = shared ? root.children[0].children[1] : root.children[1];
+        const position = getBoardState(openingLineEnd(root, line.length - 1).fen);
+        const card = resolvePracticeCard(root, position, color, [])!;
+        const played = { ...card, node: card.frame.node };
+        expect(classifyPracticeAnswer(played, reply, root, [])).toBe("alternative");
+        marked.nags = [2];
+        expect(classifyPracticeAnswer(played, reply, root, [])).toBe("wrong");
+    },
+);
+
+/** The node `plies` moves down the main line. */
+function openingLineEnd(root: TreeNode, plies: number): TreeNode {
+    let node = root;
+    for (let ply = 0; ply < plies; ply++) node = node.children[0];
+    return node;
+}
