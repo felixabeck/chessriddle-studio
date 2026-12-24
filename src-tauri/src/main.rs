@@ -2523,8 +2523,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Err(error) = &version_directory {
                 log::warn!("version history is unavailable: {error}");
             }
-            if let Ok(directory) = version_directory {
-                let store = Arc::new(crate::version_history::store::VersionStore::open(directory));
+            let version_store = version_directory
+                .ok()
+                .map(|directory| Arc::new(crate::version_history::store::VersionStore::open(directory)));
+            if let Some(store) = version_store.clone() {
                 app.state::<AppState>()
                     .pgn_repository
                     .initialize_version_history(Arc::clone(&store))?;
@@ -2605,6 +2607,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 app.handle(),
                 app.state::<AppState>().pgn_path_authority.clone(),
                 app.state::<AppState>().folder_switch.clone(),
+                version_store,
                 startup_sweeps_enabled,
             ));
             infra::archive_staging_sweep::start(

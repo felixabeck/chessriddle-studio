@@ -19,7 +19,12 @@
 //!   `LZString.compressToUTF16(JSON)` or legacy plain JSON, reading `headers.other`;
 //! - The Coach notebook's lesson pictures (`coach/notebook.db3`, `Entries.PictureId` since schema
 //!   6), read only through [`lesson_picture_ids_for_sweep`]. Its backups are not read: a restored
-//!   older backup can name a picture that was removed after its lesson was deleted.
+//!   older backup can name a picture that was removed after its lesson was deleted;
+//! - Every version the version history keeps, because restoring one brings its games back. The ids
+//!   of a PGN version are recorded beside it, so a later start need not read it again. Versions
+//!   are read after the live files: a version Studio takes for a change is stored before the file
+//!   changes, so such a change during the sweep cannot hide a reference from both. Not every change
+//!   takes a version (at most one an hour), and only what a kept version names is kept for it.
 //!
 //! Fail-closed invariant: any unreadable or undecodable location, any skipped, quarantined, or
 //! omitted session leaf, any unresolved database folder-switch journal, or any exceeded scan bound
@@ -36,10 +41,11 @@
 
 use crate::infra::path_authority::Place;
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     ffi::OsStr,
     fmt,
     io::Read,
+    sync::Arc,
     time::{Duration, SystemTime},
 };
 
@@ -72,6 +78,7 @@ use crate::{
         staging_folders::is_staging_name,
     },
     native_databases,
+    version_history::store::{StoredPayload, VersionKind, VersionStore},
     workspace_session::{
         list_names_in, read_fixed_in, read_keys_in, WorkspaceSessionLeafState, QUARANTINE_PREFIX,
         WORKSPACE_SESSION_READ_MAX_KEYS,
@@ -143,6 +150,7 @@ enum SweepLocation {
     RegisteredDatabase,
     WorkspaceSession,
     Notebook,
+    VersionHistory,
     PhotoStore,
 }
 
@@ -157,6 +165,7 @@ impl fmt::Display for SweepLocation {
             Self::RegisteredDatabase => f.write_str("registered_database"),
             Self::WorkspaceSession => f.write_str("workspace_session"),
             Self::Notebook => f.write_str("notebook"),
+            Self::VersionHistory => f.write_str("version_history"),
             Self::PhotoStore => f.write_str("photo_store"),
         }
     }
@@ -243,10 +252,12 @@ struct SweepOwner {
 impl ScoresheetPhotoSweep {
     /// Starts the background sweep once when the application-data instance lock is held.
     /// Returns an inactive handle without spawning anything when `app_data_locked` is false.
+    /// `versions` is `None` when the version history could not be opened; the sweep then aborts.
     pub(crate) fn start<R: tauri::Runtime>(
         app: &tauri::AppHandle<R>,
         authority: SharedPathAuthority,
         folder_switch: FolderSwitchCoordinator,
+        versions: Option<Arc<VersionStore>>,
         app_data_locked: bool,
     ) -> Self {
         if !app_data_locked {
@@ -265,6 +276,7 @@ impl ScoresheetPhotoSweep {
                     &app_data,
                     lookups,
                     &authority,
+                    versions.as_deref(),
                     SystemTime::now(),
                     &SweepLimits::default(),
                     token,
@@ -409,6 +421,7 @@ fn run_sweep(
     app_data: &AppDataDir,
     lookups: &DefaultDirLookups<'_>,
     authority: &SharedPathAuthority,
+    versions: Option<&VersionStore>,
     now: SystemTime,
     limits: &SweepLimits,
     cancellation: &CancellationToken,
@@ -590,7 +603,10 @@ fn run_sweep(
         .map_err(|category| SweepAbort::new(SweepLocation::Notebook, category))?;
     marked.extend(lesson_pictures);
 
-    // 8. Sweep phase: only reached when every mark source completed cleanly.
+    // 8. Kept versions, after every live file (see the module documentation).
+    scan_version_history(versions, &mut marked, limits, cancellation)?;
+
+    // 9. Sweep phase: only reached when every mark source completed cleanly.
     let mut summary = sweep_photo_root(app_data, &marked, now, limits, cancellation)?;
     summary.missing_registered_files = missing_registered_files;
     Ok(summary)
@@ -774,6 +790,75 @@ fn scan_database_target(
         mark_tag_value(&raw, marked);
     }
     Ok(())
+}
+
+/// Marks the references of every kept version. The number of versions and their total size are
+/// bounded by the version store.
+fn scan_version_history(
+    versions: Option<&VersionStore>,
+    marked: &mut HashSet<String>,
+    limits: &SweepLimits,
+    cancellation: &CancellationToken,
+) -> Result<(), SweepAbort> {
+    let location = SweepLocation::VersionHistory;
+    let abort = |error: Error| SweepAbort::from_error(location, &error);
+    let versions =
+        versions.ok_or_else(|| SweepAbort::new(location, ErrorCategory::MissingResource))?;
+    for name in versions.payloads().map_err(abort)? {
+        check_cancelled(location, cancellation)?;
+        let scanned = versions
+            .with_payload(&name, |payload| match payload.kind {
+                VersionKind::Pgn => {
+                    marked.extend(pgn_version_photo_ids(payload, limits, cancellation)?);
+                    Ok(())
+                }
+                VersionKind::Database => {
+                    let target = payload.database_target().map_err(abort)?;
+                    scan_database_target(&target, location, marked, cancellation)
+                }
+            })
+            .map_err(abort)
+            // A version removed since it was listed can no longer be restored.
+            .and_then(|scanned| scanned.unwrap_or(Ok(())));
+        if let Err(failure) = scanned {
+            if failure.category != ErrorCategory::Cancellation {
+                log::warn!("scoresheet photo sweep could not read version {name}");
+            }
+            return Err(failure);
+        }
+    }
+    Ok(())
+}
+
+/// The photo ids a PGN version names: the recorded ones, or read from the version and recorded.
+fn pgn_version_photo_ids(
+    payload: &StoredPayload<'_>,
+    limits: &SweepLimits,
+    cancellation: &CancellationToken,
+) -> Result<BTreeSet<String>, SweepAbort> {
+    if let Some(recorded) = payload.photo_ids() {
+        return Ok(recorded);
+    }
+    let abort = |error: Error| SweepAbort::from_error(SweepLocation::VersionHistory, &error);
+    // The byte limits bound work that is repeated at every start. This read is not repeated once
+    // its result is recorded, so a version of any size is read to its end.
+    let limits = SweepLimits {
+        max_pgn_file_bytes: u64::MAX,
+        max_total_pgn_bytes: u64::MAX,
+        ..*limits
+    };
+    let mut found = HashSet::new();
+    scan_pgn_reader(
+        &mut payload.open_payload().map_err(abort)?,
+        &mut found,
+        &mut 0,
+        &limits,
+        cancellation,
+    )
+    .map_err(abort)?;
+    let found: BTreeSet<String> = found.into_iter().collect();
+    payload.record_photo_ids(found.clone());
+    Ok(found)
 }
 
 /// Streams a PGN reader in bounded chunks with an overlap window at least the maximum tag-line
@@ -1361,6 +1446,7 @@ mod tests {
             ensure_app_owned_default_dir, ensure_home_owned_default_dir, AuthorizedDir, HomeDir,
             LegacyMigrationCandidate, PathAuthority, PathClass, PathOperation, PathRef,
         },
+        version_history::store::{bytes_writer, CaptureMode, VersionReason},
         workspace_session::{self, WORKSPACE_SESSION_NAMES_MAX},
     };
     use std::{
@@ -1369,7 +1455,7 @@ mod tests {
         path::{Path, PathBuf},
         sync::{
             atomic::{AtomicBool, Ordering},
-            mpsc, Arc,
+            mpsc,
         },
     };
 
@@ -1391,6 +1477,7 @@ mod tests {
         external_path: PathBuf,
         app_data: AppDataDir,
         authority: SharedPathAuthority,
+        versions: Arc<VersionStore>,
     }
 
     impl SweepHarness {
@@ -1408,8 +1495,13 @@ mod tests {
             let authority = SharedPathAuthority::installed(
                 PathAuthority::open(registry, Vec::new()).expect("open authority"),
             );
+            let versions = Arc::new(VersionStore::open(
+                ensure_app_owned_default_dir(&app_data, AppOwnedDefaultRoot::VersionHistory)
+                    .expect("version history dir"),
+            ));
             Self {
                 _temp: temp,
+                versions,
                 app_data_path,
                 home_path,
                 external_path,
@@ -1437,6 +1529,7 @@ mod tests {
                 &self.app_data,
                 &lookups,
                 &self.authority,
+                Some(&self.versions),
                 now,
                 limits,
                 cancellation,
@@ -1928,6 +2021,226 @@ mod tests {
         assert!(picture.exists(), "nothing is deleted");
     }
 
+    fn capture_pgn_version(harness: &SweepHarness, key: &str, content: String) {
+        harness
+            .versions
+            .capture(
+                key,
+                VersionKind::Pgn,
+                "games.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                bytes_writer(content, 1),
+            )
+            .expect("capture version")
+            .expect("version taken");
+    }
+
+    fn capture_database_version(harness: &SweepHarness, key: &str, path: &Path) {
+        crate::version_history::capture_database(
+            &harness.versions,
+            key,
+            &DatabaseFileTarget::for_test_path(path).expect("database target"),
+            CaptureMode::Forced,
+            VersionReason::Edit,
+            None,
+            &CancellationToken::new(),
+        )
+        .expect("capture version")
+        .expect("version taken");
+    }
+
+    /// The files of the version history whose name ends in `suffix`.
+    fn version_files(harness: &SweepHarness, suffix: &str) -> Vec<PathBuf> {
+        let root = harness.app_data_path.join("version-history");
+        let mut files = Vec::new();
+        for bucket in fs::read_dir(root).expect("version history") {
+            for file in fs::read_dir(bucket.expect("bucket").path()).expect("bucket files") {
+                let path = file.expect("version file").path();
+                if path.to_string_lossy().ends_with(suffix) {
+                    files.push(path);
+                }
+            }
+        }
+        files
+    }
+
+    /// f-20261224-60: the live file no longer names the photo, but restoring a version would.
+    #[test]
+    fn photos_named_only_by_kept_versions_stay_until_the_versions_go() {
+        let harness = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(30 * 60 * 60);
+        let in_pgn = harness.write_photo(&make_id('a'), old);
+        let in_database = harness.write_photo(&make_id('b'), old);
+        let orphan = harness.write_photo(&make_id('c'), old);
+
+        let tag = make_id('a');
+        capture_pgn_version(
+            &harness,
+            "pgn",
+            format!("[Event \"Club\"]\n[ScoresheetPhotos \"{tag}\"]\n\n1. e4 *\n"),
+        );
+        fs::write(
+            harness.default_pgn_dir().join("games.pgn"),
+            "[Event \"Other\"]\n\n1. d4 *\n",
+        )
+        .expect("live file without the game");
+        let live = harness.external_path.join("live.db3");
+        create_sqlite_db(&live, Some(&make_id('b')));
+        capture_database_version(&harness, "database", &live);
+
+        let sweep = || {
+            harness
+                .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+                .expect("sweep completes")
+        };
+        assert_eq!((sweep().marked, sweep().marked), (2, 2));
+        assert!(in_pgn.exists(), "a kept PGN version names this photo");
+        assert!(in_database.exists(), "a kept database version names it");
+        assert!(!orphan.exists(), "nothing names this photo");
+
+        harness.versions.delete_bucket("pgn").expect("delete");
+        sweep();
+        assert!(!in_pgn.exists(), "its version is gone");
+        assert!(in_database.exists());
+        harness.versions.delete_bucket("database").expect("delete");
+        sweep();
+        assert!(!in_database.exists(), "its version is gone");
+    }
+
+    #[test]
+    fn a_pgn_version_is_read_once_and_again_when_its_photo_list_is_unusable() {
+        let harness = SweepHarness::new();
+        let now = SystemTime::now();
+        let photo = harness.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60));
+        let tag = make_id('a');
+        let content = format!("[ScoresheetPhotos \"{tag}\"]\n\n1. e4 *\n");
+        capture_pgn_version(&harness, "pgn", content.clone());
+        // Versions are read whatever their size, unlike the Library files.
+        let limits = SweepLimits {
+            max_pgn_file_bytes: 1,
+            max_total_pgn_bytes: 1,
+            ..SweepLimits::default()
+        };
+        let marked = || {
+            harness
+                .run_with(now, &limits, &CancellationToken::new())
+                .expect("sweep completes")
+                .marked
+        };
+        let index = version_files(&harness, "index.json").remove(0);
+        let index_before = fs::read(&index).expect("index");
+        assert_eq!(marked(), 1);
+        assert_eq!(
+            fs::read(&index).expect("index"),
+            index_before,
+            "the ids stay out of the size-limited index"
+        );
+
+        let payload = version_files(&harness, ".pgn").remove(0);
+        let list = version_files(&harness, "-photos.json").remove(0);
+        fs::write(&payload, "[Event \"no photo\"]\n").expect("replace payload");
+        assert_eq!(marked(), 1, "the recorded list is used");
+
+        fs::write(&payload, content).expect("restore payload");
+        for unusable in ["", "{\"version\":2,\"photos\":[]}"] {
+            fs::write(&list, unusable).expect("damage list");
+            assert_eq!(marked(), 1, "the version is read again");
+            assert!(fs::read_to_string(&list)
+                .expect("list written again")
+                .contains(&tag));
+        }
+        assert!(photo.exists());
+    }
+
+    #[test]
+    fn a_pgn_version_whose_reading_was_cancelled_records_no_photo_list() {
+        let harness = SweepHarness::new();
+        let tag = make_id('a');
+        capture_pgn_version(&harness, "pgn", format!("[ScoresheetPhotos \"{tag}\"]\n"));
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let name = harness.versions.payloads().expect("payloads").remove(0);
+        let abort = harness
+            .versions
+            .with_payload(&name, |payload| {
+                pgn_version_photo_ids(payload, &SweepLimits::default(), &cancelled)
+            })
+            .expect("open version")
+            .expect("version present")
+            .expect_err("a cancelled read fails");
+        assert_eq!(abort.category, ErrorCategory::Cancellation);
+        assert!(version_files(&harness, "-photos.json").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pgn_version_or_version_folder_that_cannot_be_opened_aborts() {
+        use std::os::unix::fs::PermissionsExt;
+        let harness = SweepHarness::new();
+        let now = SystemTime::now();
+        let photo = harness.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60));
+        let tag = make_id('a');
+        capture_pgn_version(&harness, "pgn", format!("[ScoresheetPhotos \"{tag}\"]\n"));
+        let payload = version_files(&harness, ".pgn").remove(0);
+        let bucket = payload.parent().expect("bucket").to_path_buf();
+        for (path, open_mode) in [(payload, 0o600), (bucket, 0o700)] {
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+            let result = harness.run_with(now, &SweepLimits::default(), &CancellationToken::new());
+            fs::set_permissions(&path, fs::Permissions::from_mode(open_mode)).expect("chmod back");
+            let abort = result.expect_err("an unreadable version aborts");
+            assert_eq!(abort.location, SweepLocation::VersionHistory);
+            assert!(photo.exists(), "nothing is deleted");
+            assert!(version_files(&harness, "-photos.json").is_empty());
+        }
+    }
+
+    #[test]
+    fn a_version_without_a_usable_index_keeps_its_photos() {
+        let harness = SweepHarness::new();
+        let now = SystemTime::now();
+        let photo = harness.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60));
+        let tag = make_id('a');
+        capture_pgn_version(&harness, "pgn", format!("[ScoresheetPhotos \"{tag}\"]\n"));
+        fs::write(version_files(&harness, "index.json").remove(0), "{broken")
+            .expect("damage index");
+        harness
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect("sweep completes");
+        assert!(photo.exists());
+    }
+
+    #[test]
+    fn an_unreadable_version_or_version_history_aborts_with_zero_deletions() {
+        let harness = SweepHarness::new();
+        let now = SystemTime::now();
+        let photo = harness.write_photo(&make_id('a'), now - Duration::from_secs(30 * 60 * 60));
+        let live = harness.external_path.join("live.db3");
+        create_sqlite_db(&live, None);
+        capture_database_version(&harness, "database", &live);
+        fs::write(
+            version_files(&harness, ".db3").remove(0),
+            "not a database".repeat(100),
+        )
+        .expect("damage version");
+        let abort = harness
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect_err("a damaged version aborts");
+        assert_eq!(abort.location, SweepLocation::VersionHistory);
+
+        let abort = scan_version_history(
+            None,
+            &mut HashSet::new(),
+            &SweepLimits::default(),
+            &CancellationToken::new(),
+        )
+        .expect_err("an unavailable version history aborts");
+        assert_eq!(abort.location, SweepLocation::VersionHistory);
+        assert!(photo.exists(), "nothing is deleted");
+    }
+
     #[test]
     fn database_without_scoresheet_photos_table_counts_as_no_references() {
         let harness = SweepHarness::new();
@@ -2402,6 +2715,7 @@ mod tests {
                 &h.app_data,
                 &lookups,
                 &h.authority,
+                Some(&h.versions),
                 now,
                 &SweepLimits::default(),
                 &CancellationToken::new(),
@@ -2708,6 +3022,7 @@ mod tests {
         let app_data_path = harness.app_data_path.clone();
         let home_path = harness.home_path.clone();
         let authority = harness.authority.clone();
+        let versions = Arc::clone(&harness.versions);
         let (started_tx, started_rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
         let sweep_thread = std::thread::spawn(move || {
@@ -2720,6 +3035,7 @@ mod tests {
                 &app_data,
                 &lookups,
                 &authority,
+                Some(&versions),
                 now,
                 &SweepLimits::default(),
                 &CancellationToken::new(),
@@ -2767,6 +3083,7 @@ mod tests {
             app.handle(),
             harness.authority.clone(),
             FolderSwitchCoordinator::default(),
+            None,
             false,
         );
         assert!(sweep.0.is_none(), "sweep must stay disabled when unlocked");

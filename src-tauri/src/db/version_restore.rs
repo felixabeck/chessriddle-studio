@@ -142,7 +142,7 @@ pub(crate) fn restore_database_version_blocking(
         cancellation,
         |target| {
             store.with_version(key, id, |access| {
-                if access.kind != VersionKind::Database {
+                if access.kind() != VersionKind::Database {
                     return Err(Error::InvalidInput("unknown version".into()));
                 }
                 let previous = live_data_revision(target);

@@ -1,7 +1,7 @@
 use super::version_restore::restore_database_version_blocking;
 use super::*;
 use crate::infra::path_authority::{ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot};
-use crate::version_history::store::{VersionReason, VersionStore};
+use crate::version_history::store::{bytes_writer, VersionReason, VersionStore};
 use tauri::Manager;
 
 fn insert_game(state: &AppState, handle: &DatabaseHandle, white: &str) {
@@ -353,22 +353,7 @@ fn the_overview_lists_only_versions_whose_file_is_gone() {
             crate::version_history::store::CaptureMode::Forced,
             VersionReason::Edit,
             None,
-            Box::new(|bucket, leaf, _| {
-                std::io::Write::write_all(
-                    &mut crate::infra::fs::create_regular_at(
-                        bucket.descriptor(),
-                        leaf,
-                        crate::infra::fs::NewEntryAccess::Private,
-                    )?
-                    .0,
-                    b"[Event \"x\"]",
-                )?;
-                Ok(crate::version_history::store::CapturedPayload {
-                    game_count: 1,
-                    has_practice: false,
-                    display_name: None,
-                })
-            }),
+            bytes_writer(b"[Event \"x\"]", 1),
         )
         .unwrap();
 
@@ -752,22 +737,7 @@ fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
             crate::version_history::store::CaptureMode::Forced,
             VersionReason::Edit,
             None,
-            Box::new(move |bucket, leaf, _| {
-                std::io::Write::write_all(
-                    &mut crate::infra::fs::create_regular_at(
-                        bucket.descriptor(),
-                        leaf,
-                        crate::infra::fs::NewEntryAccess::Private,
-                    )?
-                    .0,
-                    saved.as_bytes(),
-                )?;
-                Ok(crate::version_history::store::CapturedPayload {
-                    game_count: 1,
-                    has_practice: false,
-                    display_name: None,
-                })
-            }),
+            bytes_writer(saved, 1),
         )
         .unwrap()
         .unwrap();

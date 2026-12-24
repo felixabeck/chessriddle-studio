@@ -46,6 +46,11 @@ pub(crate) const MAX_DATABASE_VERSIONS: usize = 5;
 pub(crate) const PGN_BUDGET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub(crate) const DATABASE_BUDGET_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const PRACTICE_DIR_SUFFIX: &str = "-practice";
+const PHOTO_LIST_SUFFIX: &str = "-photos.json";
+/// Raised when photo tags are read differently, so every list is made again from its version.
+const PHOTO_LIST_VERSION: u32 = 1;
+/// Room for more ids than the photo sweep accepts photos (`MAX_PHOTO_SWEEP_ENTRIES`).
+const MAX_PHOTO_LIST_BYTES: u64 = 2 * 1024 * 1024;
 const SQLITE_SIDECAR_SUFFIXES: [&str; 3] = ["-wal", "-shm", "-journal"];
 const TEMP_PREFIX: &str = ".tmp-";
 const STAGING_PREFIX: &str = ".restore-";
@@ -80,6 +85,15 @@ impl VersionKind {
             Self::Database => DATABASE_BUDGET_BYTES,
         }
     }
+}
+
+/// The scoresheet photo ids one PGN version names, kept beside it so the version is read for
+/// them only once. Not part of the index: many games with photos would push that over
+/// `MAX_INDEX_BYTES` and make the whole history unreadable.
+#[derive(Serialize, Deserialize)]
+struct PhotoList {
+    version: u32,
+    photos: BTreeSet<String>,
 }
 
 /// Why a version was taken.
@@ -214,8 +228,21 @@ fn practice_leaf(id: &str) -> OsString {
     OsString::from(format!("{id}{PRACTICE_DIR_SUFFIX}"))
 }
 
-/// The version id a payload, SQLite side file or practice copy in a bucket belongs to; `None` for
-/// every other name.
+fn photo_list_leaf(id: &str) -> String {
+    format!("{id}{PHOTO_LIST_SUFFIX}")
+}
+
+/// The version id and kind of a payload leaf; `None` for every other name, side files included.
+fn payload_of_leaf(name: &OsStr) -> Option<(&str, VersionKind)> {
+    let (id, extension) = name.to_str()?.split_once('.')?;
+    let kind = [VersionKind::Pgn, VersionKind::Database]
+        .into_iter()
+        .find(|kind| kind.extension() == extension)?;
+    is_valid_version_id(id).then_some((id, kind))
+}
+
+/// The version id a payload, SQLite side file, practice copy or photo list in a bucket belongs to;
+/// `None` for every other name.
 fn version_id_of_leaf(name: &OsStr) -> Option<&str> {
     let name = name.to_str()?;
     let (id, rest) = name.split_at_checked(VERSION_ID_LEN)?;
@@ -228,6 +255,7 @@ fn version_id_of_leaf(name: &OsStr) -> Option<&str> {
             .is_some_and(|suffix| suffix.is_empty() || SQLITE_SIDECAR_SUFFIXES.contains(&suffix))
     };
     let is_version_data = rest == PRACTICE_DIR_SUFFIX
+        || rest == PHOTO_LIST_SUFFIX
         || is_payload(VersionKind::Pgn)
         || is_payload(VersionKind::Database);
     is_version_data.then_some(id)
@@ -247,12 +275,12 @@ fn read_json<T: for<'de> Deserialize<'de>>(
     (&mut file).take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(Error::ResourceLimit(
-            "version history index is too large".into(),
+            "version history file is too large".into(),
         ));
     }
     serde_json::from_slice(&bytes)
         .map(Some)
-        .map_err(|_| Error::Conflict("version history index is unreadable".into()))
+        .map_err(|_| Error::Conflict("version history file is unreadable".into()))
 }
 
 fn write_json<T: Serialize>(directory: &AuthorizedDir, leaf: &str, value: &T) -> Result<(), Error> {
@@ -263,7 +291,7 @@ fn write_json<T: Serialize>(directory: &AuthorizedDir, leaf: &str, value: &T) ->
         Ok(())
     })?;
     if let AtomicFileOutcome::CommittedDurabilityUncertain(error) = outcome {
-        log::warn!("version history index durability uncertain: {error}");
+        log::warn!("version history file durability uncertain: {error}");
     }
     Ok(())
 }
@@ -676,6 +704,10 @@ impl VersionStore {
         if let Err(error) = remove_dir_if_present(bucket, &practice_leaf(id)) {
             log::warn!("version practice copy could not be removed: {error}");
         }
+        if let Err(error) = remove_entry_if_present(bucket, OsStr::new(&photo_list_leaf(id)), false)
+        {
+            log::warn!("version photo list could not be removed: {error}");
+        }
     }
 
     /// Evicts the oldest versions of `kind` across buckets until the kind's budget holds.
@@ -788,10 +820,74 @@ impl VersionStore {
             (index.kind, version)
         };
         operation(&VersionAccess {
-            bucket: &bucket,
-            kind,
+            payload: StoredPayload {
+                bucket: &bucket,
+                id,
+                kind,
+            },
             version,
         })
+    }
+
+    /// Every payload in the store, found by its name: one whose index is unreadable or was written
+    /// by a newer Studio is listed too. Bounded by the store's own limits.
+    pub(crate) fn payloads(&self) -> Result<Vec<PayloadName>, Error> {
+        let mut payloads = Vec::new();
+        for leaf in self.bucket_leaves()? {
+            payloads.extend(self.payloads_in(&leaf).inspect_err(|error| {
+                log::warn!(
+                    "versions in {} could not be listed: {}",
+                    leaf.to_string_lossy(),
+                    error.diagnostic()
+                );
+            })?);
+        }
+        Ok(payloads)
+    }
+
+    fn payloads_in(&self, leaf: &OsStr) -> Result<Vec<PayloadName>, Error> {
+        let bucket_lock = self.bucket_lock(&leaf.to_string_lossy());
+        let _bucket_guard = bucket_lock.lock();
+        let Some(bucket) = existing_child(&self.root, leaf)? else {
+            return Ok(Vec::new());
+        };
+        let entries = bucket.entries(&mut |name| payload_of_leaf(name).is_some())?;
+        Ok(entries
+            .iter()
+            .filter_map(|entry| payload_of_leaf(&entry.name))
+            .map(|(id, kind)| PayloadName {
+                bucket: leaf.to_owned(),
+                id: id.to_owned(),
+                kind,
+            })
+            .collect())
+    }
+
+    /// Runs `operation` with a listed payload while the bucket lock keeps it in place, or returns
+    /// `None` when it was removed since it was listed.
+    pub(crate) fn with_payload<T>(
+        &self,
+        name: &PayloadName,
+        operation: impl FnOnce(&StoredPayload<'_>) -> T,
+    ) -> Result<Option<T>, Error> {
+        let bucket_lock = self.bucket_lock(&name.bucket.to_string_lossy());
+        let _bucket_guard = bucket_lock.lock();
+        let Some(bucket) = existing_child(&self.root, &name.bucket)? else {
+            return Ok(None);
+        };
+        match entry_identity_at(
+            bucket.descriptor(),
+            &payload_leaf(&name.id, name.kind),
+            false,
+        ) {
+            Ok(_) => Ok(Some(operation(&StoredPayload {
+                bucket: &bucket,
+                id: &name.id,
+                kind: name.kind,
+            }))),
+            Err(error) if error.is_missing_entry() => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Copies a version's payload (and practice copy) out of its bucket into a private staging
@@ -810,7 +906,7 @@ impl VersionStore {
                 store: Arc::clone(self),
                 leaf,
                 dir,
-                kind: access.kind,
+                kind: access.kind(),
                 version: access.version.clone(),
             };
             let mut source = access.open_payload()?;
@@ -980,29 +1076,98 @@ fn copy_flat_dir(
     Ok(())
 }
 
-/// A version's payload, valid while [`VersionStore::with_version`] runs.
-pub(crate) struct VersionAccess<'a> {
-    bucket: &'a AuthorizedDir,
-    pub kind: VersionKind,
-    pub version: StoredVersion,
+/// One payload as [`VersionStore::payloads`] lists it.
+pub(crate) struct PayloadName {
+    bucket: OsString,
+    id: String,
+    kind: VersionKind,
 }
 
-impl VersionAccess<'_> {
+impl std::fmt::Display for PayloadName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} in {}", self.id, self.bucket.to_string_lossy())
+    }
+}
+
+/// A payload in its bucket, valid while [`VersionStore::with_payload`] or
+/// [`VersionStore::with_version`] runs.
+pub(crate) struct StoredPayload<'a> {
+    bucket: &'a AuthorizedDir,
+    id: &'a str,
+    pub kind: VersionKind,
+}
+
+impl StoredPayload<'_> {
     pub(crate) fn open_payload(&self) -> Result<OwnedFile, Error> {
         self.bucket
-            .open_regular_relative(Path::new(&payload_leaf(&self.version.id, self.kind)))
+            .open_regular_relative(Path::new(&payload_leaf(self.id, self.kind)))
     }
 
     pub(crate) fn database_target(&self) -> Result<DatabaseFileTarget, Error> {
         self.bucket
-            .database_target(&payload_leaf(&self.version.id, self.kind))
+            .database_target(&payload_leaf(self.id, self.kind))
+    }
+
+    /// The photo ids recorded for this payload, or `None` when they must be read from it. A list
+    /// that cannot be used is not an error: the payload never changes and still holds the ids.
+    pub(crate) fn photo_ids(&self) -> Option<BTreeSet<String>> {
+        let leaf = photo_list_leaf(self.id);
+        match read_json::<PhotoList>(self.bucket, &leaf, MAX_PHOTO_LIST_BYTES) {
+            Ok(list) => list
+                .filter(|list| list.version == PHOTO_LIST_VERSION)
+                .map(|list| list.photos),
+            Err(error) => {
+                log::warn!(
+                    "photo list of version {} could not be read: {}",
+                    self.id,
+                    error.diagnostic()
+                );
+                None
+            }
+        }
+    }
+
+    /// Records the photo ids read from this payload. Without the list they are read again.
+    pub(crate) fn record_photo_ids(&self, photos: BTreeSet<String>) {
+        let list = PhotoList {
+            version: PHOTO_LIST_VERSION,
+            photos,
+        };
+        let leaf = photo_list_leaf(self.id);
+        if let Err(error) = write_json(self.bucket, &leaf, &list) {
+            log::warn!(
+                "photo list of version {} could not be saved: {}",
+                self.id,
+                error.diagnostic()
+            );
+        }
+    }
+}
+
+/// A version's payload, valid while [`VersionStore::with_version`] runs.
+pub(crate) struct VersionAccess<'a> {
+    payload: StoredPayload<'a>,
+    pub version: StoredVersion,
+}
+
+impl VersionAccess<'_> {
+    pub(crate) fn kind(&self) -> VersionKind {
+        self.payload.kind
+    }
+
+    pub(crate) fn open_payload(&self) -> Result<OwnedFile, Error> {
+        self.payload.open_payload()
+    }
+
+    pub(crate) fn database_target(&self) -> Result<DatabaseFileTarget, Error> {
+        self.payload.database_target()
     }
 
     pub(crate) fn practice_dir(&self) -> Result<Option<AuthorizedDir>, Error> {
         if !self.version.has_practice {
             return Ok(None);
         }
-        existing_child(self.bucket, &practice_leaf(&self.version.id))
+        existing_child(self.payload.bucket, &practice_leaf(&self.version.id))
     }
 }
 
@@ -1036,6 +1201,21 @@ pub(crate) fn write_database_payload(
     crate::version_history::database_version_info(&destination)
 }
 
+/// Writes `bytes` as a payload of `games` games without a practice copy.
+#[cfg(test)]
+pub(crate) fn bytes_writer(bytes: impl Into<Vec<u8>>, games: u64) -> PayloadWriter<'static> {
+    let bytes = bytes.into();
+    Box::new(move |bucket, leaf, _| {
+        let (mut file, _) = create_regular_at(bucket.descriptor(), leaf, NewEntryAccess::Private)?;
+        file.write_all(&bytes)?;
+        Ok(CapturedPayload {
+            game_count: games,
+            has_practice: false,
+            display_name: None,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1066,19 +1246,6 @@ mod tests {
             VersionStore::with_clock(root, Arc::new(move || reader.load(Ordering::SeqCst))),
             Clock(now),
         )
-    }
-
-    fn bytes_writer(bytes: &'static [u8], games: u64) -> PayloadWriter<'static> {
-        Box::new(move |bucket, leaf, _| {
-            let (mut file, _) =
-                create_regular_at(bucket.descriptor(), leaf, NewEntryAccess::Private)?;
-            file.write_all(bytes)?;
-            Ok(CapturedPayload {
-                game_count: games,
-                has_practice: false,
-                display_name: None,
-            })
-        })
     }
 
     fn read_payload(store: &VersionStore, key: &str, id: &str) -> Vec<u8> {
@@ -1565,6 +1732,7 @@ mod tests {
                 format!("{id}{PRACTICE_DIR_SUFFIX}"),
                 format!("{id}.db3"),
                 format!("{id}.db3-wal"),
+                format!("{id}{PHOTO_LIST_SUFFIX}"),
             ]
         };
         let kept = version_data(&version.id);
@@ -1585,6 +1753,82 @@ mod tests {
         }
         std::fs::write(bucket.join("notes.txt"), b"not ours").unwrap();
         (kept, unindexed)
+    }
+
+    #[test]
+    fn retention_removes_the_photo_list_with_its_version() {
+        let (_temp, store, clock) = store_with_clock();
+        for step in 0..=MAX_PGN_VERSIONS as i64 {
+            clock.store(50_000_000 + step, Ordering::SeqCst);
+            store
+                .capture(
+                    "p",
+                    VersionKind::Pgn,
+                    "p.pgn",
+                    CaptureMode::Forced,
+                    VersionReason::Edit,
+                    None,
+                    bytes_writer(b"x", 1),
+                )
+                .unwrap();
+            for name in store.payloads().unwrap() {
+                store
+                    .with_payload(&name, |payload| payload.record_photo_ids(BTreeSet::new()))
+                    .unwrap()
+                    .expect("the payload is there");
+            }
+        }
+        let lists: BTreeSet<String> = bucket_entries(&store, "p")
+            .into_iter()
+            .filter_map(|name| name.strip_suffix(PHOTO_LIST_SUFFIX).map(str::to_owned))
+            .collect();
+        let kept: BTreeSet<String> = store
+            .list("p")
+            .unwrap()
+            .into_iter()
+            .map(|version| version.id)
+            .collect();
+        assert_eq!(kept.len(), MAX_PGN_VERSIONS);
+        assert_eq!(lists, kept);
+    }
+
+    #[test]
+    fn only_a_payload_that_is_gone_counts_as_removed_after_it_was_listed() {
+        let (_temp, store, _clock) = store_with_clock();
+        store
+            .capture(
+                "p",
+                VersionKind::Pgn,
+                "p.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                bytes_writer(b"x", 1),
+            )
+            .unwrap();
+        let listed = store.payloads().unwrap();
+        assert_eq!(listed.len(), 1);
+        let version = store.list("p").unwrap().remove(0);
+        let bucket = store.existing_bucket("p").unwrap().unwrap();
+        VersionStore::remove_payload(&bucket, &version.id, VersionKind::Pgn);
+        drop(bucket);
+        assert!(store.with_payload(&listed[0], |_| ()).unwrap().is_none());
+        let in_its_place = store
+            .root
+            .path()
+            .join(bucket_leaf("p"))
+            .join(payload_leaf(&version.id, VersionKind::Pgn));
+        std::fs::create_dir(&in_its_place).unwrap();
+        assert!(
+            store.with_payload(&listed[0], |_| ()).is_err(),
+            "a version that cannot be looked at is not taken for a removed one"
+        );
+        store.delete_bucket("p").unwrap();
+        assert!(store.with_payload(&listed[0], |_| ()).unwrap().is_none());
+        assert!(
+            store.existing_bucket("p").unwrap().is_none(),
+            "looking for it does not bring its folder back"
+        );
     }
 
     fn sorted(names: impl IntoIterator<Item = String>) -> Vec<String> {

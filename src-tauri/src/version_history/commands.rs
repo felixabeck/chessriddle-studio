@@ -314,10 +314,10 @@ pub(crate) fn restore_version_as_copy_blocking(
 ) -> Result<RestoredCopy, Error> {
     let (key, expected) = source_key(store, &context.authority, source)?;
     store.with_version(&key, id, |access| {
-        if expected.is_some_and(|kind| kind != access.kind) {
+        if expected.is_some_and(|kind| kind != access.kind()) {
             return Err(Error::InvalidInput("unknown version".into()));
         }
-        match (access.kind, destination) {
+        match (access.kind(), destination) {
             (
                 VersionKind::Pgn,
                 CopyDestination::File {
