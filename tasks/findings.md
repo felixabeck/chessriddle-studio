@@ -38642,3 +38642,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one shared hook for both boards on top of `wheelPixels` in `src/utils/bookLayout.ts`: step on the first event of a movement, then once per distance of a wheel notch; start over after a pause or a change of direction; ignore sideways movement and Ctrl. Do not reuse `createPageTurner`: its 200 ms pause would swallow quick notches of a mouse wheel. The preview respects the setting.
 * **Proof:** `src/components/boards/Board.test.tsx`: twenty events with `deltaY: 4` give far fewer than twenty steps, `{deltaX: 40, deltaY: 0}` none. Controls: one event of 100 is one step, five quick events of 100 are five.
 * **Prior art:** d-20261218-25 solved the same stream for the book pages.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Setting up a position can castle by itself, delete a bishop, or move another piece instead of placing the chosen one
+
+* **ID:** f-20261224-26 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the real editor component and mouse input in headless Chromium and WebKit; not in the running app.
+* **Where:** `src/components/boards/FreeBoardEditor.tsx:41-61`; `src/components/boards/Board.tsx:747-752`, `:807-810`; `src/chessground/Chessground.tsx:198-208`; hosts `src/components/panels/database/options/PositionSearchEditor.tsx`, `src/components/coach/LessonPositionSetup.tsx`, `src/components/coach/PicturePositionDialog.tsx`
+* **Defect:** the editors hand chessground the options of a playing board. (1) `autoCastle` stays on: a king moved from e1 to g1 pulls the rook to f1 and overwrites the piece there. (2) While a palette piece is chosen the board still accepts moves, so one click can both place a piece and move an earlier selected one; the second result overwrites the first. (3) With "Ways to Move Pieces" on Click, dragging is off for free editing too, and dragging off the board is the only way to remove a piece.
+* **Failure scenario:** (1) start position without the g1 knight, Edit position, drag the king to g1: the f1 bishop is gone. (2) Position search: click the pawn e2, choose the queen, click d4: the pawn stands on d4 and there is no queen. (3) no piece can be removed. (1) and (2) happen now and then and are easy to miss, (3) only with that setting. (2) was seen in the database search editor and the Coach dialogs' component; the main board is probably safe and was not run.
+* **Fix direction:** one shared set of free-editing options for both editors: `autoCastle: false` (send it explicitly both ways, chessground keeps the last value), `movable.color` undefined while a palette piece is chosen, and dragging enabled whenever `movable.free` is true. All three were probed together.
+* **Proof:** a Playwright test of (1) and (2) in the position search. `src/components/boards/FreeBoardEditor.test.tsx` mocks chessground and can only pin the options. Controls: a playing board still castles by king onto rook; with nothing chosen, e2 to e4 moves the pawn; dragging stays off on a playing board with "Click".
