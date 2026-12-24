@@ -658,6 +658,7 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     [{ source: "searchingDatabase" as const, text: null }, "Looking through your databases…"],
     [{ source: "readingRepertoire" as const, text: null }, "Looking through your repertoire…"],
     [{ source: "readingPractice" as const, text: null }, "Reading your practice results…"],
+    [{ source: "readingOpeningBooks" as const, text: null }, "Looking in your opening books…"],
     [
       { source: "readingTrainingOptions" as const, text: null },
       "Looking at the ways you can train…",

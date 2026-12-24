@@ -5704,6 +5704,10 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "readingPractice" | 
 /**
+ * The Coach looks a position up in the player's ChessBase opening books (`opening_books`).
+ */
+"readingOpeningBooks" | 
+/**
  * The Coach reads what the player can train with (`training_options`).
  */
 "readingTrainingOptions" | 
@@ -5961,6 +5965,11 @@ export type PersonalToolCall =
  */
 { kind: "practiceResults"; days: number; file?: string | null } | 
 /**
+ * What the ChessBase opening books in the explorer's list hold at a position: every book, or
+ * only the ones called `book`.
+ */
+{ kind: "openingBooks"; fen: string; book?: string | null } | 
+/**
  * The player's own games that have no review, and why. Dates are keys (`YYYYMMDD`), the
  * opponent's name is folded to lower case.
  */
@@ -5998,7 +6007,15 @@ export type PersonalToolCancel = { turn: string; call: string }
 /**
  * Why the renderer could not answer, as the model reads it.
  */
-export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "repertoirePaused" | "reviewsUnavailable" | 
+export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "repertoirePaused" | 
+/**
+ * The explorer's list holds no ChessBase opening book.
+ */
+"noOpeningBooks" | 
+/**
+ * No book of the explorer's list has that name; nothing was read.
+ */
+"unknownOpeningBook" | "reviewsUnavailable" | 
 /**
  * A file of that name is there already; nothing was created.
  */

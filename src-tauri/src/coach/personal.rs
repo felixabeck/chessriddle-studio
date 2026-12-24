@@ -410,6 +410,8 @@ pub(crate) enum PersonalActivitySource {
     PreparingOpponent,
     /// The Coach reads the practice results (`practice_results`).
     ReadingPractice,
+    /// The Coach looks a position up in the player's ChessBase opening books (`opening_books`).
+    ReadingOpeningBooks,
     /// The Coach reads what the player can train with (`training_options`).
     ReadingTrainingOptions,
     /// Studio asks for the answer again because a line in it is not legal; the
@@ -483,6 +485,11 @@ impl PersonalActivity {
     /// The Coach reads the practice results.
     pub(crate) fn reading_practice() -> Self {
         Self::with_text(PersonalActivitySource::ReadingPractice, None)
+    }
+
+    /// The Coach looks a position up in the player's ChessBase opening books.
+    pub(crate) fn reading_opening_books() -> Self {
+        Self::with_text(PersonalActivitySource::ReadingOpeningBooks, None)
     }
 
     /// The Coach reads what the player can train with.
@@ -2321,6 +2328,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::ReadingRepertoire
                 | PersonalActivitySource::PreparingOpponent
                 | PersonalActivitySource::ReadingPractice
+                | PersonalActivitySource::ReadingOpeningBooks
                 | PersonalActivitySource::ReadingTrainingOptions
                 | PersonalActivitySource::CheckingAnswer => None,
             },

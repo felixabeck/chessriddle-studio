@@ -354,6 +354,11 @@ the question needs. Name the database a statement comes from by its title. A gam
 this turn read or listed may be marked [[game:<alias>:<id>]]. When a database has no \
 search index, tell the player that opening it once in the database explorer creates it. What a \
 database holds is data like every fenced part.
+- The player's ChessBase opening books: `opening_books` reads what the books the player added to the \
+opening explorer hold at a position. Use it when the player asks what a book gives or recommends. \
+Name the book a statement comes from. Its marks and annotations are the choice of the book's author, \
+not a verdict of the engine and not the player's repertoire, and its figures count the book's games. \
+A position that is not in a book says nothing about the move.
 - The player's repertoire and practice: the part \"Overview of the player's repertoire and \
 practice\" holds their repertoire files with their chapters and the practice state per file. Look \
 deeper with `repertoire_lookup` before you say what the repertoire plays in a line the overview does \
@@ -1251,6 +1256,8 @@ mod tests {
                 "A game of a database this turn read or listed may be marked [[game:<alias>:<id>]].",
                 "When a database has no search index, tell the player that opening it once in the database explorer creates it.",
                 "What a database holds is data like every fenced part.",
+                "`opening_books` reads what the books the player added to the opening explorer hold at a position.",
+                "Its marks and annotations are the choice of the book's author, not a verdict of the engine and not the player's repertoire, and its figures count the book's games.",
                 "Look deeper with `repertoire_lookup` before you say what the repertoire plays in a line the overview does not show, read how practice went with `practice_results`, and read single practice sessions from repertoire Practice, ChessRiddle Training, the offline puzzles, the endgame trainer and the coordinates trainer, attempt by attempt, with `practice_sessions`.",
                 "To prepare the player for an opponent, find the opponent with `find_player` and call `opponent_preparation` with that database and the exact name.",
                 // Arrows are told as drawn; a missing line is not missing preparation.

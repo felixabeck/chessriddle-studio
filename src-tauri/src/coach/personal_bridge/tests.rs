@@ -365,7 +365,37 @@ async fn the_tools_validate_resolve_the_alias_and_fence_the_answer() {
         }
     );
 
+    // Every book of the player's list, or one by its name; which there are the window knows.
+    let (result, activities) = run(&tools, call(OPENING_BOOKS, json!({ "line": "e4" }))).await;
+    assert!(result.unwrap().contains("<opening_books_result>"));
+    assert_eq!(activities[0], PersonalActivity::reading_opening_books());
+    run(
+        &tools,
+        call(OPENING_BOOKS, json!({ "fen": fen, "book": " Power Book " })),
+    )
+    .await
+    .0
+    .unwrap();
+    assert_eq!(
+        fake.asked.lock().unwrap()[5..],
+        [None, Some("Power Book".to_owned())].map(|book| PersonalToolCall::OpeningBooks {
+            fen: fen.into(),
+            book,
+        })
+    );
+
     for (name, bad) in [
+        (OPENING_BOOKS, json!({ "line": "e5" })),
+        (OPENING_BOOKS, json!({ "line": "e4", "book": " " })),
+        (OPENING_BOOKS, json!({ "line": "e4", "book": "a\nb" })),
+        (
+            OPENING_BOOKS,
+            json!({ "line": "e4", "book": "x".repeat(MAX_FILE_NAME_CHARS + 1) }),
+        ),
+        (
+            OPENING_BOOKS,
+            json!({ "line": "e4", "path": "/books/a.ctg" }),
+        ),
         (REPERTOIRE_LOOKUP, json!({ "line": "e5" })),
         (REPERTOIRE_LOOKUP, json!({ "line": "e4", "fen": "x" })),
         (REPERTOIRE_LOOKUP, json!({ "color": "green" })),
@@ -406,7 +436,8 @@ async fn the_tools_validate_resolve_the_alias_and_fence_the_answer() {
     )
     .await;
     assert!(result.unwrap().contains("unknownDatabase"));
-    assert_eq!(fake.asked.lock().unwrap().len(), 5);
+    assert_eq!(fake.asked.lock().unwrap().len(), 7);
+    assert!(tool_specs().iter().any(|spec| spec.name == OPENING_BOOKS));
     // No handle in what the model reads.
     assert!(!tool_specs()
         .iter()
@@ -440,6 +471,18 @@ async fn failures_reach_the_model_as_codes_and_a_cancelled_turn_ends() {
                 code: PersonalToolErrorCode::NotFound,
             }),
             "notFound",
+        ),
+        (
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::NoOpeningBooks,
+            }),
+            "noOpeningBooks",
+        ),
+        (
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::UnknownOpeningBook,
+            }),
+            "unknownOpeningBook",
         ),
         (
             Ok(PersonalToolOutcome::Error {

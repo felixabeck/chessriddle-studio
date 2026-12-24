@@ -13,6 +13,7 @@ import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/a
 import { coachToolHostAtom } from "@/state/coachToolHost";
 import { createFile } from "@/utils/files";
 import { reconcileWorkspaceListing } from "@/utils/workspaceListing";
+import { openingBooks } from "@/utils/coach/openingBooksTool";
 import { ownGames } from "@/utils/coach/ownGamesTool";
 import { openInStudio, studioSettings } from "@/utils/coach/studioTools";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -715,6 +716,8 @@ export async function answerPersonalTool(
                     return await opponentPreparation(atoms, workspace, request, controller.signal);
                 case "practiceResults":
                     return await practiceResults(workspace, request, controller.signal);
+                case "openingBooks":
+                    return await openingBooks(atoms, request, controller.signal);
                 case "unreviewedGames":
                 case "requestReviews":
                     return await answerReviewTool(atoms, request, controller.signal);

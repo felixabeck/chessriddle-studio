@@ -49,8 +49,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * `-v25` of the Arenas, whose notice names rated Duels and finished Arenas,
  * `-v26` of full access (d-20261220-20), whose notice names the offline puzzles and the endgame
  * trainer among the practice sessions and Studio's settings,
- * and `-v27` of the own games, whose notice names the own names, the connected accounts' names and
- * the sources that count as the player's games.
+ * `-v27` of the own games, whose notice names the own names, the connected accounts' names and
+ * the sources that count as the player's games,
+ * and `-v28` of the opening books, whose notice names the ChessBase books in the explorer's list.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -102,6 +103,8 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v26",
     // Own games: the Coach reads and changes the own names and the sources of the player's games.
     "personal-coach-notice-accepted-v27",
+    // Opening books: the Coach looks positions up in the ChessBase books of the explorer's list.
+    "personal-coach-notice-accepted-v28",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

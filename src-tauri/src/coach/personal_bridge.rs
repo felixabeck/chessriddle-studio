@@ -43,6 +43,7 @@ pub(crate) const OPPONENT_PREPARATION: &str = "opponent_preparation";
 pub(crate) const PRACTICE_RESULTS: &str = "practice_results";
 pub(crate) const UNREVIEWED_GAMES: &str = "unreviewed_games";
 pub(crate) const REQUEST_REVIEWS: &str = "request_reviews";
+pub(crate) const OPENING_BOOKS: &str = "opening_books";
 
 /// How long native code waits for the window's answer; the renderer answers `tooSlow` itself
 /// after 20 s, before this.
@@ -58,7 +59,7 @@ const MAX_PRACTICE_DAYS: u32 = 90;
 const DEFAULT_PRACTICE_DAYS: u32 = 30;
 /// Most games a line may need in `opponent_preparation`, the Preparation tab's largest choice.
 const MAX_PREPARATION_MIN_GAMES: u32 = 20;
-/// Most characters of a repertoire file name in `practice_results`.
+/// Most characters of a file's name in `practice_results` and `opening_books`.
 const MAX_FILE_NAME_CHARS: usize = 200;
 /// Most games one `request_reviews` call takes.
 const MAX_REQUESTED_REVIEWS: usize = 20;
@@ -103,6 +104,14 @@ pub(crate) enum PersonalToolCall {
         days: u32,
         #[specta(optional)]
         file: Option<String>,
+    },
+    /// What the ChessBase opening books in the explorer's list hold at a position: every book, or
+    /// only the ones called `book`.
+    #[serde(rename_all = "camelCase")]
+    OpeningBooks {
+        fen: String,
+        #[specta(optional)]
+        book: Option<String>,
     },
     /// The player's own games that have no review, and why. Dates are keys (`YYYYMMDD`), the
     /// opponent's name is folded to lower case.
@@ -176,6 +185,10 @@ pub(crate) enum PersonalToolErrorCode {
     NoRepertoire,
     // Every repertoire chapter that would answer is paused for training.
     RepertoirePaused,
+    /// The explorer's list holds no ChessBase opening book.
+    NoOpeningBooks,
+    /// No book of the explorer's list has that name; nothing was read.
+    UnknownOpeningBook,
     ReviewsUnavailable,
     /// A file of that name is there already; nothing was created.
     NameTaken,
@@ -487,6 +500,17 @@ struct PracticeResultsArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct OpeningBooksArgs {
+    #[serde(default)]
+    line: Option<String>,
+    #[serde(default)]
+    fen: Option<String>,
+    #[serde(default)]
+    book: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UnreviewedGamesArgs {
     #[serde(default)]
     start_date: Option<String>,
@@ -508,6 +532,14 @@ fn color_parameter(description: &str) -> Value {
     json!({ "type": "string", "enum": ["white", "black"], "description": description })
 }
 
+fn line_parameter() -> Value {
+    json!({ "type": "string", "description": "Moves in SAN from the starting position, such as \"e4 c5 Nf3\"." })
+}
+
+fn fen_parameter() -> Value {
+    json!({ "type": "string", "description": "The position as a FEN, instead of a line." })
+}
+
 /// The renderer-served tools, declared on every personal turn so the tool list stays the same
 /// within a conversation (step 18, D).
 pub(crate) fn tool_specs() -> Vec<ToolSpec> {
@@ -523,8 +555,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "line": { "type": "string", "description": "Moves in SAN from the starting position, such as \"e4 c5 Nf3\"." },
-                    "fen": { "type": "string", "description": "The position as a FEN, instead of a line." },
+                    "line": line_parameter(),
+                    "fen": fen_parameter(),
                     "color": color_parameter("Only the repertoire files for this colour.")
                 },
                 "additionalProperties": false
@@ -561,6 +593,25 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "properties": {
                     "days": { "type": "integer", "description": format!("How many days back (1 to {MAX_PRACTICE_DAYS}, default {DEFAULT_PRACTICE_DAYS}).") },
                     "file": { "type": "string", "description": "Only this repertoire file, by its name." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: OPENING_BOOKS,
+            description: "What the player's ChessBase opening books hold at a position: for each \
+                          book the games there with their results and average rating, and every \
+                          move of the book with the same figures and what the book's author set \
+                          for it: an annotation, main move, or not to be played. Only the books \
+                          the player added to the opening explorer can be read, and none is \
+                          changed. Give the position as a line of SAN moves from the start or as \
+                          a FEN.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "line": line_parameter(),
+                    "fen": fen_parameter(),
+                    "book": { "type": "string", "description": "Only this book, by its name; every book of the player's list when absent." }
                 },
                 "additionalProperties": false
             }),
@@ -636,6 +687,16 @@ pub(crate) fn error_code_result(code: PersonalToolErrorCode) -> String {
              chapters stay in the repertoire but are left out of training and preparations \
              until the player resumes them.",
         ),
+        PersonalToolErrorCode::NoOpeningBooks => coded_error_result(
+            "noOpeningBooks",
+            "The player has added no ChessBase opening book to the opening explorer. They can \
+             add one there in the list of sources.",
+        ),
+        PersonalToolErrorCode::UnknownOpeningBook => coded_error_result(
+            "unknownOpeningBook",
+            "No opening book of this name is in the player's list; nothing was read. Leave the \
+             name out to read every book of the list.",
+        ),
         PersonalToolErrorCode::ReviewsUnavailable => coded_error_result(
             "reviewsUnavailable",
             "Studio's store of reviews cannot be read right now. Nothing was requested.",
@@ -701,6 +762,7 @@ impl<'a> BridgeTools<'a> {
                 "preparation_result",
             ),
             PRACTICE_RESULTS => (self.practice_results(&call.arguments), "practice_result"),
+            OPENING_BOOKS => (opening_books(&call.arguments), "opening_books_result"),
             UNREVIEWED_GAMES => (unreviewed_games(&call.arguments), "unreviewed_games_result"),
             REQUEST_REVIEWS => (request_reviews(&call.arguments), "request_reviews_result"),
             _ => return None,
@@ -779,16 +841,31 @@ impl<'a> BridgeTools<'a> {
         if !(1..=MAX_PRACTICE_DAYS).contains(&days) {
             return Err(invalid());
         }
-        let file = args.file.map(|file| file.trim().to_owned());
-        if file.as_ref().is_some_and(|file| {
-            file.is_empty()
-                || file.chars().count() > MAX_FILE_NAME_CHARS
-                || file.chars().any(char::is_control)
-        }) {
-            return Err(invalid());
-        }
+        let file = file_name(args.file).ok_or_else(invalid)?;
         Ok(PersonalToolCall::PracticeResults { days, file })
     }
+}
+
+/// An optional file name of a call, trimmed; `None` when it is empty, too long or no line of text.
+fn file_name(written: Option<String>) -> Option<Option<String>> {
+    let name = written.map(|name| name.trim().to_owned());
+    let valid = name.as_ref().is_none_or(|name| {
+        !name.is_empty()
+            && name.chars().count() <= MAX_FILE_NAME_CHARS
+            && !name.chars().any(char::is_control)
+    });
+    valid.then_some(name)
+}
+
+/// Checks `opening_books`' arguments; which books the player's list holds only the window knows.
+fn opening_books(arguments: &str) -> Result<PersonalToolCall, String> {
+    let invalid = |detail: &str| error_result(&format!("Invalid arguments: {detail}"));
+    let expected = || invalid("expected { line?: SAN moves, fen?: FEN, book?: name of a book }.");
+    let args = serde_json::from_str::<OpeningBooksArgs>(arguments).map_err(|_| expected())?;
+    let book = file_name(args.book).ok_or_else(expected)?;
+    let fen = resolve_position(args.line.as_deref(), args.fen.as_deref())
+        .map_err(|detail| invalid(&detail))?;
+    Ok(PersonalToolCall::OpeningBooks { fen, book })
 }
 
 /// Checks `unreviewed_games`' arguments with the rules of `find_games`.
@@ -892,6 +969,7 @@ pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
             PersonalActivity::preparing_opponent(Some(player))
         }
         PersonalToolCall::PracticeResults { .. } => PersonalActivity::reading_practice(),
+        PersonalToolCall::OpeningBooks { .. } => PersonalActivity::reading_opening_books(),
         PersonalToolCall::UnreviewedGames { .. } | PersonalToolCall::RequestReviews { .. } => {
             PersonalActivity::finding_games()
         }
