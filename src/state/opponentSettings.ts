@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { EngineConfig, EngineOption } from "@/bindings";
 import type { TimeType } from "@/components/common/TimeInput";
-import type { TimeControlField } from "@/utils/clock";
+import type { TimeControlField } from "@/utils/timeControl";
 import {
     DEFAULT_GAME_ENGINE_GO,
     engineSettingsSchema,

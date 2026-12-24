@@ -673,6 +673,7 @@ function headersWithTc(
     >,
 ) {
     return {
+        site: "?",
         time_control: null,
         white_time_control: null,
         black_time_control: null,
@@ -785,6 +786,38 @@ test("getMoveTimeUsage never marks a filled opening move as time trouble", () =>
     const usage = getMoveTimeUsage(root, headersWithTc({ time_control: "15+1" }));
     expect(usage.moves[0]).toMatchObject({ clock: 16, estimated: true, inTimeTrouble: false });
     expect(usage.moves[2].inTimeTrouble).toBe(true);
+});
+
+test("getMoveTimeUsage reads a base in minutes for time trouble", () => {
+    const root = clockedLine(INITIAL_FEN, ["e2e4", "e7e5", "g1f3"], [5420, 5420, 240]);
+    const usage = getMoveTimeUsage(root, headersWithTc({ time_control: "90+30" }));
+    expect(usage.moves.map((m) => m.inTimeTrouble)).toEqual([false, false, true]);
+    expect(usage.moves.map((m) => m.spent)).toEqual([10, 10, 5210]);
+});
+
+test("getMoveTimeUsage gives every move of a daily game its own time and no time trouble", () => {
+    const ucis = ["e2e4", "e7e5", "g1f3"];
+    const daily = clockedLine(INITIAL_FEN, ucis, [82_800, 72_000, 81_000]);
+    const usage = getMoveTimeUsage(daily, headersWithTc({ time_control: "1/86400" }));
+    expect(usage.moves.map((m) => m.spent)).toEqual([3600, 14_400, 5400]);
+
+    // Chess.com records a tenth of the time used; past the limit nothing is left.
+    const chesscom = getMoveTimeUsage(clockedLine(INITIAL_FEN, ucis, [8.7, 0, 9000]), {
+        ...headersWithTc({ time_control: "1/86400" }),
+        site: "https://www.chess.com/game/daily/1",
+    });
+    expect(chesscom.moves.map((m) => m.spent)).toEqual([87, 0, 90_000]);
+    expect(chesscom.moves.map((m) => m.clock)).toEqual([86_313, 86_400, 0]);
+    expect(chesscom.moves.some((m) => m.inTimeTrouble)).toBe(false);
+});
+
+test("getMoveTimeUsage counts nothing for a side's first move on Lichess", () => {
+    const root = clockedLine(INITIAL_FEN, ["e2e4", "e7e5", "g1f3", "b8c6"], [900, 900, 905, 908]);
+    const headers = headersWithTc({ time_control: "900+10" });
+    const spent = (site: string) =>
+        getMoveTimeUsage(root, { ...headers, site }).moves.map((m) => m.spent);
+    expect(spent("https://lichess.org/AbCdEfGh")).toEqual([0, 0, 5, 2]);
+    expect(spent("Berlin GER")).toEqual([10, 10, 5, 2]);
 });
 
 test("isTimeTrouble enforces both the 30 s floor and the 5% of base threshold", () => {

@@ -458,6 +458,64 @@ test("untimed moves show the opening fill and the carried last clock, marked as 
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
+test("a base in minutes and a daily game of Chess.com show the time each side really has", async ({
+    page,
+    mockScenario,
+}) => {
+    const game = (headers: Record<string, string>, clocks: (string | null)[]) => {
+        const sans = ["e4", "e5", "Nf3"];
+        const tags = { Event: "E2E", White: "Weiss", Black: "Schwarz", Result: "*", ...headers };
+        const clk = (ply: number) => (clocks[ply] ? ` {[%clk ${clocks[ply]}]}` : "");
+        return {
+            pgn: `${Object.entries(tags)
+                .map(([tag, value]) => `[${tag} "${value}"]\n`)
+                .join("")}\n1. e4${clk(0)} e5${clk(1)} 2. Nf3${clk(2)} *`,
+            tokens: [
+                ...Object.entries(tags).map(
+                    ([tag, value]): Token => ({ type: "Header", value: { tag, value } }),
+                ),
+                ...sans.flatMap((san, ply): Token[] => [
+                    { type: "San", value: san },
+                    ...(clocks[ply]
+                        ? [{ type: "Comment", value: `[%clk ${clocks[ply]}]` } as Token]
+                        : []),
+                ]),
+                { type: "Outcome", value: "*" } as Token,
+            ],
+        };
+    };
+    const whiteBar = page.locator('[data-board-bar="below"]');
+    const blackBar = page.locator('[data-board-bar="above"]');
+
+    await openClockGame(page, mockScenario, game({ TimeControl: "90+30" }, [null, null, null]));
+    for (const bar of [whiteBar, blackBar]) {
+        await expect(clockPill(bar)).toHaveText("1:30:00");
+        await expect(clockPill(bar)).toHaveAttribute("data-tooltip", "90 min + 30 s per move");
+    }
+
+    // Chess.com records a tenth of the time each move took: 87 s, 44:24 and 34:05 of three days.
+    await openClockGame(
+        page,
+        mockScenario,
+        game({ Site: "Chess.com", TimeControl: "1/259200" }, [
+            "0:00:08.7",
+            "0:04:26.4",
+            "0:03:24.5",
+        ]),
+    );
+    const notation = page.locator("#bottomRight");
+    await expect(notation.locator("[data-notation-clock]")).toHaveText([
+        "71:58:33",
+        "71:15:36",
+        "71:25:55",
+    ]);
+    await notation.getByRole("button", { name: "♘f3", exact: true }).click();
+    await expect(clockPill(whiteBar)).toHaveText("71:25:55");
+    await expect(clockPill(blackBar)).toHaveText("71:15:36");
+    await expect(whiteBar.getByLabel("Time spent on this move: 34:05")).toBeVisible();
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
 test("read-only database preview fits the resolved time control at 20rem", async ({
     page,
     mockScenario,

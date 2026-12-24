@@ -388,6 +388,7 @@ vi.mock("./CompleteMoveCell", async () => ({
   NotationMoveActionsContext: (await import("react")).createContext<
     import("./CompleteMoveCell").NotationMoveActions | undefined
   >(undefined),
+  NotationClockTimingContext: (await import("react")).createContext(undefined),
   NotationFixedViewContext: (fixedViewContext.current = (await import("react")).createContext(
     false,
   )),

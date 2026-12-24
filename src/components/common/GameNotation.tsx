@@ -82,6 +82,7 @@ import {
 } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { nagGlyphs } from "@/utils/annotation";
+import { sideTiming } from "@/utils/clock";
 import type { Score } from "@/bindings";
 import { displayedScore } from "@/utils/displayedScore";
 import { formatScore } from "@/utils/score";
@@ -97,6 +98,7 @@ import {
 } from "@/utils/treeReducer";
 import CompleteMoveCell, {
   NotationBinMoveContext,
+  NotationClockTimingContext,
   NotationFixedViewContext,
   NotationMoveActionsContext,
   type NotationMoveActions,
@@ -596,6 +598,11 @@ function GameNotation({
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
   const { root, headers } = useTreeView(store);
+  // Without the tree: a cell shows the time left, which a base in minutes does not change.
+  const clockTiming = useMemo(
+    () => ({ white: sideTiming(headers, "white"), black: sideTiming(headers, "black") }),
+    [headers],
+  );
   const gameEnd = useMemo(
     () => (isTreeViewDeferred(store) ? undefined : getEffectiveGameEnd(root)),
     [root, store],
@@ -1432,10 +1439,12 @@ function GameNotation({
     <NotationMoveActionsContext.Provider value={moveActions}>
       <NotationBinMoveContext.Provider value={binMove}>
         <NotationFixedViewContext.Provider value={fixedView === true}>
-          <RepertoireNotationContext.Provider value={repertoireActions}>
-            <GameReferenceProvider>{content}</GameReferenceProvider>
-            {naming.dialog}
-          </RepertoireNotationContext.Provider>
+          <NotationClockTimingContext.Provider value={clockTiming}>
+            <RepertoireNotationContext.Provider value={repertoireActions}>
+              <GameReferenceProvider>{content}</GameReferenceProvider>
+              {naming.dialog}
+            </RepertoireNotationContext.Provider>
+          </NotationClockTimingContext.Provider>
         </NotationFixedViewContext.Provider>
       </NotationBinMoveContext.Provider>
     </NotationMoveActionsContext.Provider>

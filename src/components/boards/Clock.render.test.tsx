@@ -69,6 +69,21 @@ test("shows a hint from the resolved time control, including side-specific and u
   expect(blackPaper.getAttribute("data-tooltip")).toBe("90 min + 30 s per move");
 });
 
+test("the hint names the base the clock counts from: seconds when the recorded clocks fit them", async () => {
+  const store = createTreeStore();
+  store.getState().setHeaders({ ...store.getState().headers, time_control: "60+5" });
+  expect((await renderClock(store, "white")).getAttribute("data-tooltip")).toBe(
+    "60 min + 5 s per move",
+  );
+  await act(async () => {
+    store.getState().makeMove({ payload: parseUci("e2e4")! });
+    store.getState().setClock(63);
+  });
+  expect((await renderClock(store, "white")).getAttribute("data-tooltip")).toBe(
+    "1 min + 5 s per move",
+  );
+});
+
 test("shows no hint when no time control resolves (node clocks only or unparseable tags)", async () => {
   const store = createTreeStore();
   await act(async () => {

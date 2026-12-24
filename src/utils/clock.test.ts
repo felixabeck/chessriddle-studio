@@ -6,15 +6,15 @@ import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import {
     clockEntryTarget,
     formatClockInput,
-    formatTimeControl,
     getClockInfo,
     hasTreeClock,
     instantMovesClock,
     MAX_CLOCK_SECONDS,
     parseClockInput,
-    parseTimeControl,
     resolveTimeControl,
 } from "./clock";
+import { PRODUCT_NAME } from "./product.json";
+import { formatTimeControl, parseTimeControl } from "./timeControl";
 import { createNode, defaultTree, type GameHeaders, type TreeNode } from "./treeReducer";
 
 function clockAfterE4(
@@ -681,21 +681,146 @@ describe("parseTimeControl and resolveTimeControl", () => {
         expect(parseTimeControl("31536000")).toEqual([{ seconds: 31_536_000_000 }]);
     });
 
-    test("resolveTimeControl falls back to the shared tag when the side tag is unparseable", () => {
+    test("resolveTimeControl takes the side tag when it names a time, else the shared tag", () => {
         const headers = {
+            site: "?",
             time_control: "600+5",
             white_time_control: "90 min",
             black_time_control: "300+2",
         };
         expect(resolveTimeControl(headers, "white")).toEqual([
-            { seconds: 600_000, increment: 5000 },
+            { seconds: 5_400_000, increment: 0 },
         ]);
+        expect(
+            resolveTimeControl(
+                { site: "?", time_control: "600+5", white_time_control: "garbage" },
+                "white",
+            ),
+        ).toEqual([{ seconds: 600_000, increment: 5000 }]);
         expect(resolveTimeControl(headers, "black")).toEqual([
             { seconds: 300_000, increment: 2000 },
         ]);
         expect(
-            resolveTimeControl({ time_control: "?", white_time_control: "garbage" }, "white"),
+            resolveTimeControl(
+                { site: "?", time_control: "?", white_time_control: "garbage" },
+                "white",
+            ),
         ).toBeNull();
+    });
+});
+
+describe("a base time written in minutes", () => {
+    const base = (control: string, clocks: (number | undefined)[], site = "Berlin GER") => {
+        const built = playStandardMoves(clocks.length, clocks);
+        return resolveTimeControl({ time_control: control, site }, "white", built.tree.root)![0]
+            .seconds;
+    };
+
+    test.each(["90+30", "90 + 30", "90 min + 30 sec"])(
+        "%s without clocks starts both clocks at 90 minutes",
+        (time_control) => {
+            const { tree } = playStandardMoves(0, []);
+            const info = getClockInfo({
+                headers: { ...tree.headers, time_control },
+                root: tree.root,
+                currentClock: undefined,
+                pos: Chess.default(),
+                position: [],
+            });
+            expect(info).toEqual({ white: { value: 5400 }, black: { value: 5400 } });
+        },
+    );
+
+    test("stays in seconds when every recorded clock of the side fits them", () => {
+        // An online 60+5: 1:03 after the first move, up to 1:10 after the second.
+        expect(base("60+5", [63_000, 61_000, 70_000])).toBe(60_000);
+        expect(base("60+5", [63_000, 61_000, 70_100])).toBe(3_600_000);
+        expect(base("90+30", [5_420_000, 5_400_000])).toBe(5_400_000);
+        // Only the side's own clocks count, and without one the list's reading stays.
+        expect(base("60+5", [undefined, 61_000])).toBe(3_600_000);
+        expect(base("60+5", [Number.NaN, 61_000])).toBe(3_600_000);
+    });
+
+    test("reads Black's clocks for Black, a gap after its first one included", () => {
+        const built = playStandardMoves(6, [
+            undefined,
+            63_000,
+            undefined,
+            undefined,
+            undefined,
+            74_000,
+        ]);
+        const headers = { site: "?", time_control: "60+5" };
+        const seconds = (side: "white" | "black") =>
+            resolveTimeControl(headers, side, built.tree.root)![0].seconds;
+        // 1:14 on Black's third move fits 60 s only with the increment of the untimed second one.
+        expect(seconds("black")).toBe(60_000);
+        expect(seconds("white")).toBe(3_600_000);
+    });
+
+    test("clocks that start later, in time trouble, prove no base in seconds", () => {
+        // 1:45 on move 8 would also fit 90 s + 8 x 30 s.
+        const clocks = Array<number | undefined>(14).fill(undefined);
+        expect(base("90+30", [...clocks, 105_000])).toBe(5_400_000);
+    });
+
+    test("stays in seconds in a game played in Studio before any clock is recorded", () => {
+        expect(base("60+5", [], PRODUCT_NAME)).toBe(60_000);
+    });
+
+    test.each([
+        ["5400+30", 5_400_000],
+        ["180+2", 180_000],
+        ["40/7200:3600", 7_200_000],
+    ])("%s keeps its seconds", (control, seconds) => {
+        expect(base(control, [])).toBe(seconds);
+        expect(base(control, [9_000_000])).toBe(seconds);
+    });
+});
+
+describe("time spent under the rules of a site", () => {
+    const at = (
+        built: ReturnType<typeof playStandardMoves>,
+        ply: number,
+        headers: Partial<GameHeaders>,
+    ) =>
+        getClockInfo({
+            headers: { ...built.tree.headers, ...headers },
+            root: built.tree.root,
+            currentClock: built.nodes[ply - 1].node.clock,
+            pos: built.nodes[ply - 1].pos,
+            position: Array(ply).fill(0),
+        });
+
+    test("a daily game of Chess.com records a tenth of the time each move took", () => {
+        const built = playStandardMoves(3, [8_700, 266_400, 204_500]);
+        const daily = { time_control: "1/259200", site: "Chess.com" };
+        expect(at(built, 1, daily).white).toEqual({ value: 259_113, spent: 87 });
+        expect(at(built, 2, daily).black).toEqual({ value: 256_536, spent: 2664 });
+        expect(at(built, 3, daily).white).toEqual({ value: 257_155, spent: 2045 });
+        expect(at(built, 3, daily).black).toEqual({ value: 256_536 });
+        const gap = playStandardMoves(3, [8_700, 266_400, undefined]);
+        expect(at(gap, 3, daily).white).toEqual({ value: 259_113, estimated: true });
+    });
+
+    test("another daily game records the time left, full again on every move", () => {
+        const built = playStandardMoves(3, [82_800_000, 80_000_000, 72_000_000]);
+        const daily = { time_control: "1/86400" };
+        expect(at(built, 1, daily).white).toEqual({ value: 82_800, spent: 3600 });
+        expect(at(built, 3, daily).white).toEqual({ value: 72_000, spent: 14_400 });
+    });
+
+    test("on Lichess a side's first move costs nothing, in a broadcast it does", () => {
+        const built = playStandardMoves(3, [900_000, 900_000, 905_000]);
+        const lichess = { time_control: "900+10", site: "https://lichess.org/AbCdEfGh" };
+        expect(at(built, 1, lichess).white.spent).toBe(0);
+        expect(at(built, 2, lichess).black.spent).toBe(0);
+        expect(at(built, 3, lichess).white.spent).toBe(5);
+        const broadcast = {
+            time_control: "5400+30",
+            site: "https://lichess.org/broadcast/open/round-1/AbCdEfGh",
+        };
+        expect(at(playStandardMoves(1, [5_400_000]), 1, broadcast).white.spent).toBe(30);
     });
 });
 

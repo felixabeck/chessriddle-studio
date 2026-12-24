@@ -5,12 +5,8 @@ import type { Outcome, ScoresheetGame, ScoresheetMove } from "@/bindings";
 import { headersToPGN, makeClk, parsePGN } from "@/utils/chess";
 import { COLORS, squareRank } from "chessops";
 import { positionFromFen } from "@/utils/chessops";
-import {
-    clockMoveNumber,
-    earnsPeriodBonus,
-    parseTimeControl,
-    resolveTimeControl,
-} from "@/utils/clock";
+import { clockMoveNumber, earnsPeriodBonus, moverOf, resolveTimeControl } from "@/utils/clock";
+import { parseTimeControl } from "@/utils/timeControl";
 import {
     ENGLISH_PIECE_LETTERS,
     formatSanForDisplay,
@@ -257,8 +253,7 @@ function blankClockCopies(root: TreeNode, headers: GameHeaders): Map<TreeNode, n
         const timeControl = resolveTimeControl(headers, color);
         const moves: TreeNode[] = [];
         for (const { position, node } of treeIteratorMainLine(root)) {
-            const mover = node.halfMoves % 2 === 1 ? "white" : "black";
-            if (position.length > 0 && mover === color) moves.push(node);
+            if (position.length > 0 && moverOf(node) === color) moves.push(node);
         }
         const isWritten = (node: TreeNode) => writtenClock(node) !== undefined;
         const first = moves.findIndex(isWritten);

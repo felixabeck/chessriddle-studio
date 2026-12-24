@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { CoachError, StoredPhotoRead } from "@/bindings";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { parseTimeControl } from "@/utils/clock";
+import { parseTimeControl } from "@/utils/timeControl";
 import { formatSkippedAndFailed } from "@/utils/format";
 import { MAX_SCORESHEET_PHOTOS } from "@/utils/scoresheet";
 import { registerTabDisposer } from "./atoms/tabFamilies";

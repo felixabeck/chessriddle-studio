@@ -75,7 +75,7 @@ import {
 } from "./gameCommandError";
 import { OpponentForm, type OpponentSettings } from "./OpponentForm";
 import { timeControlLinkApplies, withLinkedTimeControl } from "@/state/opponentSettings";
-import { NO_TIME_CONTROL_TAG } from "@/utils/clock";
+import { NO_TIME_CONTROL_TAG } from "@/utils/timeControl";
 import { hasStartableTimeControl, toPlayerConfig } from "./playerConfig";
 import { PRODUCT_NAME } from "@/utils/product.json";
 import { pgnDateTags } from "@/utils/pgnDate";

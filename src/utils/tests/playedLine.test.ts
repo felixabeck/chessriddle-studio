@@ -44,7 +44,12 @@ function finishedGame({ added }: { added: boolean }) {
     return store;
 }
 
-const HEADERS = { time_control: "300+0", white_time_control: null, black_time_control: null };
+const HEADERS = {
+    site: "?",
+    time_control: "300+0",
+    white_time_control: null,
+    black_time_control: null,
+};
 const LIMIT = { engine: "Stockfish", goMode: { t: "Depth", c: 12 } } as const;
 
 function report(root: ReturnType<ReturnType<typeof finishedGame>["getState"]>["root"]) {

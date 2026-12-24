@@ -1,3 +1,4 @@
+import { parseUci } from "chessops";
 import { MantineProvider } from "@mantine/core";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
@@ -1172,10 +1173,38 @@ test("displays both-sides-unresolved and one-side-unresolved per-side texts", as
   expect(host.textContent).toContain("minutes=10");
 });
 
-test("the editor keeps the strict PGN reading of a base written in minutes", async () => {
-  store.getState().setHeaders({ ...defaultTree().headers, time_control: "3+2" });
+test("the editor says how the clocks read the tag, and its field keeps the strict value", async () => {
+  store.getState().setHeaders({ ...defaultTree().headers, time_control: "60+5" });
   await act(async () => root.render(<Editor />));
-  expect(host.textContent).toContain("base=Common.SecondsShort(value=3)");
+  expect(customField("GameInfo.TimeControlMinutes")!.value).toBe("1");
+  expect(host.textContent).toContain("base=TimeControl.MinutesShort(minutes=60)");
+
+  // A recorded clock that fits 60 seconds plus 5 shows that the tag is in seconds.
+  await act(async () => {
+    store.getState().makeMove({ payload: parseUci("e2e4")! });
+    store.getState().setClock(63);
+    store.getState().makeMove({ payload: parseUci("e7e5")! });
+    store.getState().setClock(61);
+  });
+  expect(host.textContent).toContain("base=TimeControl.MinutesShort(minutes=1)");
+  expect(store.getState().headers.time_control).toBe("60+5");
+
+  // Read-only it says the same. The headers of another game take nothing from this one's clocks.
+  for (const [headers, minutes] of [
+    [store.getState().headers, 1],
+    [{ ...store.getState().headers }, 60],
+  ] as const) {
+    await act(async () =>
+      root.render(
+        <MantineProvider env="test">
+          <TreeStateContext.Provider value={store}>
+            <GameInfo headers={headers} timeControlReadOnly />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      ),
+    );
+    expect(host.textContent).toContain(`base=TimeControl.MinutesShort(minutes=${minutes})`);
+  }
 });
 
 test("a side without a clock reads None, in the editor and read-only", async () => {

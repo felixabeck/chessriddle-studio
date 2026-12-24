@@ -1542,6 +1542,7 @@ export class BackgroundReviewer {
         // 6. Compute and store reviewed game summary on the driver's private parsed copy.
         let summaryDoc: ReturnType<typeof buildReviewedGameSummary>;
         const timeControls = {
+            site: loaded.site,
             time_control: loaded.time_control ?? parsed.headers.time_control,
             white_time_control: parsed.headers.white_time_control,
             black_time_control: parsed.headers.black_time_control,

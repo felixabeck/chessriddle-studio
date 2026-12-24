@@ -32,7 +32,8 @@ import {
     REVIEW_TIME_CLASSES,
     type ReviewTimeClass,
 } from "@/utils/timeControl";
-import { type GameHeaders, type TreeNode, treeIteratorPlayedLine } from "@/utils/treeReducer";
+import { type ClockHeaders, moverOf } from "@/utils/clock";
+import { type TreeNode, treeIteratorPlayedLine } from "@/utils/treeReducer";
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 const DATE_KEY_PATTERN = /^\d{8}$/;
@@ -530,7 +531,7 @@ function clampPhaseAccuracy(phase: PhaseAccuracy): PhaseAccuracy {
 export function buildReviewedGameSummary(params: {
     game: GameContentIdFields;
     root: TreeNode;
-    headers: Pick<GameHeaders, "time_control" | "white_time_control" | "black_time_control">;
+    headers: ClockHeaders;
     userSide: Color;
     analysisKey: string;
     derived: DerivedReport;
@@ -560,7 +561,7 @@ export function buildReviewedGameSummary(params: {
 
     for (let index = 1; index < mainline.length; index++) {
         const { node } = mainline[index];
-        const mover: Color = node.halfMoves % 2 === 1 ? "white" : "black";
+        const mover = moverOf(node);
         if (mover !== userSide) continue;
         const mark = derived.marks[index];
         if (!isMistakeAnnotation(mark)) continue;

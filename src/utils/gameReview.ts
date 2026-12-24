@@ -15,20 +15,19 @@ import {
 import { reportFingerprint } from "./chess";
 import { positionFromFen } from "./chessops";
 import {
-    clockGainOnMove,
+    type ClockHeaders,
     clockMoveNumber,
     instantMovesClock,
-    resolveTimeControl,
-    type TimeControl,
+    moverOf,
+    moveTimeSpent,
+    readClock,
+    type SideTiming,
+    sideTiming,
+    timePerMove,
 } from "./clock";
 import { splitPgnComment } from "./pgnComment";
 import { getWinChance, INITIAL_SCORE, judgeReport, normalizeScore, whiteWinChance } from "./score";
-import {
-    type GameHeaders,
-    type ReportSummary,
-    type TreeNode,
-    treeIteratorPlayedLine,
-} from "./treeReducer";
+import { type ReportSummary, type TreeNode, treeIteratorPlayedLine } from "./treeReducer";
 
 /**
  * Version of the review derivation rules (`judgeReport`, `classifyMistake`, `buildReviewFacts`,
@@ -37,7 +36,8 @@ import {
  * detail that old reviews simply lack (the terminal draw's win/draw/loss) does not raise it:
  * readers fall back when it is absent, and raising it would re-review every stored game. Nor does
  * the native sacrifice rule: `correctStoredSacrificeMarks` corrects stored marks on reading, and
- * can go when this version is raised.
+ * can go when this version is raised. Nor does the reading of the clocks (`sideTiming`): no
+ * analysis depends on it, and raising `GAME_SHEET_VERSION` writes every summary again.
  */
 export const REVIEW_RULES_VERSION = 1;
 
@@ -71,7 +71,6 @@ const PIECE_VALUES = {
 const DRAW_SCORE: ScoreValue = { type: "cp", value: 0 };
 /** A finished draw, as per-mille win/draw/loss: certain. */
 const TERMINAL_DRAW_WDL: [number, number, number] = [0, 1000, 0];
-const CLOCK_EPSILON_SECONDS = 1e-9;
 
 export const MISTAKE_KINDS = [
     "allowsMate",
@@ -309,7 +308,7 @@ export function buildReviewFacts(
         const after = positions[i];
         const parentNode = nodes[i - 1];
         const movedNode = nodes[i];
-        const color: Color = movedNode.halfMoves % 2 === 1 ? "white" : "black";
+        const color = moverOf(movedNode);
 
         const betterLineUci = before.best[0]?.uciMoves ?? [];
         const betterLine = playUciLine(
@@ -444,7 +443,7 @@ function toSummaryMoveRef(mainlineIndex: number, node: TreeNode): SummaryMoveRef
         mainlineIndex,
         halfMoves: node.halfMoves,
         moveNumber: Math.ceil(node.halfMoves / 2),
-        color: node.halfMoves % 2 === 1 ? "white" : "black",
+        color: moverOf(node),
         san: node.san ?? "",
     };
 }
@@ -547,29 +546,27 @@ export function isTimeTrouble(clock: number | null, baseSeconds: number | null):
 /**
  * Derives per-move time spent, time trouble and time-strip eligibility for the played moves (O4).
  */
-export function getMoveTimeUsage(
-    root: TreeNode,
-    headers: Pick<GameHeaders, "time_control" | "white_time_control" | "black_time_control">,
-): GameTimeUsage {
-    const control: Record<Color, TimeControl | null> = {
-        white: resolveTimeControl(headers, "white"),
-        black: resolveTimeControl(headers, "black"),
+export function getMoveTimeUsage(root: TreeNode, headers: ClockHeaders): GameTimeUsage {
+    const timing: Record<Color, SideTiming> = {
+        white: sideTiming(headers, "white", root),
+        black: sideTiming(headers, "black", root),
     };
-    const base: Record<Color, number | null> = {
-        white: control.white ? control.white[0].seconds / 1000 : null,
-        black: control.black ? control.black[0].seconds / 1000 : null,
+    const startingTime = ({ control }: SideTiming) =>
+        control ? control[0].seconds / 1000 : undefined;
+    const base: Record<Color, number | undefined> = {
+        white: startingTime(timing.white),
+        black: startingTime(timing.black),
     };
-    const previousClock: Record<Color, number | null> = { ...base };
+    const previousClock: Record<Color, number | undefined> = { ...base };
     const recordedClock = (node: TreeNode) =>
         node.clock !== undefined && Number.isFinite(node.clock) ? node.clock : null;
-    const colorOf = (node: TreeNode): Color => (node.halfMoves % 2 === 1 ? "white" : "black");
 
     // The opening fill covers a side's moves before its first recorded clock, and only when that
     // side records one at all.
     const recordsClock: Record<Color, boolean> = { white: false, black: false };
     const played = Array.from(treeIteratorPlayedLine(root), ({ node }) => node).slice(1);
     for (const node of played) {
-        if (recordedClock(node) !== null) recordsClock[colorOf(node)] = true;
+        if (recordedClock(node) !== null) recordsClock[moverOf(node)] = true;
     }
     const inOpening: Record<Color, boolean> = { white: true, black: true };
     const firstMove: Record<Color, number | null> = { white: null, black: null };
@@ -579,8 +576,8 @@ export function getMoveTimeUsage(
 
     for (const [index, node] of played.entries()) {
         const mainlineIndex = index + 1;
-        const color = colorOf(node);
-        const sideControl = control[color];
+        const color = moverOf(node);
+        const { control } = timing[color];
         const moveNumber = clockMoveNumber(node.halfMoves);
         firstMove[color] ??= moveNumber;
         const recorded = recordedClock(node);
@@ -589,21 +586,25 @@ export function getMoveTimeUsage(
             inOpening[color] = false;
         }
         const estimated =
-            recorded === null && inOpening[color] && recordsClock[color] && sideControl !== null;
+            recorded === null && inOpening[color] && recordsClock[color] && control !== null;
 
-        let clock = recorded;
+        let clock: number | null = null;
         let spent: number | null = null;
         if (estimated) {
-            clock = instantMovesClock(sideControl, firstMove[color], moveNumber);
+            clock = instantMovesClock(control, firstMove[color], moveNumber);
             spent = 0;
-        } else if (clock !== null && previousClock[color] !== null) {
-            const rawSpent =
-                previousClock[color] - clock + clockGainOnMove(sideControl, moveNumber);
-            if (rawSpent >= -CLOCK_EPSILON_SECONDS) {
-                spent = rawSpent <= 0 ? 0 : rawSpent;
-            }
+        } else if (recorded !== null) {
+            clock = readClock(recorded, timing[color]).left;
+            spent =
+                moveTimeSpent({
+                    timing: timing[color],
+                    recorded,
+                    previous: previousClock[color],
+                    moveNumber,
+                    isFirstMove: moveNumber === firstMove[color],
+                }) ?? null;
         }
-        previousClock[color] = clock;
+        previousClock[color] = clock ?? undefined;
 
         moves.push({
             mainlineIndex,
@@ -612,8 +613,12 @@ export function getMoveTimeUsage(
             san: node.san ?? "",
             clock,
             spent,
-            // A filled clock is an assumption: it never marks time trouble.
-            inTimeTrouble: !estimated && isTimeTrouble(clock, base[color]),
+            // A filled clock is an assumption: it never marks time trouble. Nor does a time per
+            // move, which is full again on the next one.
+            inTimeTrouble:
+                !estimated &&
+                timePerMove(control) === null &&
+                isTimeTrouble(clock, base[color] ?? null),
             ...(estimated ? { estimated: true as const } : {}),
         });
     }
@@ -963,7 +968,7 @@ export function resolveMainlineJudgements({
 
     for (let index = 1; index < mainline.length; index++) {
         const { node, position } = mainline[index];
-        const color: Color = node.halfMoves % 2 === 1 ? "white" : "black";
+        const color = moverOf(node);
         const isOpponent = userSide !== null && color !== userSide;
         const markState = getReportMarkState(node);
         const override = markState === "changed" || markState === "removed" ? markState : null;

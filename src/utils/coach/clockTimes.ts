@@ -1,14 +1,16 @@
 import type { Color } from "chessops";
 import {
+    type ClockHeaders,
     clockMoveNumber,
     formatClockInput,
     periodBonusOnMove,
     resolveTimeControl,
-    type TimeControl,
+    timePerMove,
 } from "@/utils/clock";
 import { formatMoveNumber } from "@/utils/format";
 import { getMoveTimeUsage, type MoveTimeEntry } from "@/utils/gameReview";
-import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
+import type { TimeControl } from "@/utils/timeControl";
+import type { TreeNode } from "@/utils/treeReducer";
 
 /** The bound of the clock times of a game; the native side refuses a larger text at the board. */
 export const MAX_CLOCK_TIMES_BYTES = 4 * 1024;
@@ -29,10 +31,15 @@ function perMove(increment: number | undefined): string {
 
 /**
  * A side's time control as `clockGainOnMove` counts it: the starting time, what each move adds,
- * and the time added at the end of each period with the move it comes on.
+ * and the time added at the end of each period with the move it comes on; or the time every single
+ * move has.
  */
 function describeControl(control: TimeControl | null): string {
     if (!control) return "not known, so a time spent leaves out any time added";
+    const period = timePerMove(control);
+    if (period) {
+        return `${formatClockInput(period.seconds / 1000)} for each move, starting anew on every move`;
+    }
     const parts = [
         `${formatClockInput(control[0].seconds / 1000)} at the start`,
         perMove(control[0].increment),
@@ -96,15 +103,15 @@ type Row = { text: string; longest: number };
  */
 export function gameClockTimes(
     root: TreeNode,
-    headers: Pick<GameHeaders, "time_control" | "white_time_control" | "black_time_control">,
+    headers: ClockHeaders,
     maxBytes: number = MAX_CLOCK_TIMES_BYTES,
 ): string | null {
     const { moves } = getMoveTimeUsage(root, headers);
     if (!moves.some((move) => move.clock !== null && !move.estimated)) return null;
 
     const controls = {
-        white: resolveTimeControl(headers, "white"),
-        black: resolveTimeControl(headers, "black"),
+        white: resolveTimeControl(headers, "white", root),
+        black: resolveTimeControl(headers, "black", root),
     };
     const rows: Row[] = [];
     moves.forEach((move, index) => {

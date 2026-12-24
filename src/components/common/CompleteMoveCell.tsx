@@ -1,3 +1,4 @@
+import type { Color } from "chessops";
 import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import { Box, Menu, Text } from "@mantine/core";
 import {
@@ -41,6 +42,7 @@ import {
 } from "@/state/transpositionTarget";
 
 import { type Annotation, nagGlyphs } from "@/utils/annotation";
+import { moverOf, readClock, type SideTiming } from "@/utils/clock";
 import { shownNags } from "@/utils/gameReview";
 import { inlineMoveNumber } from "@/utils/format";
 import { type SolutionMarks, solutionMarkKey } from "@/utils/solutionMarks";
@@ -75,6 +77,10 @@ export const NotationMoveActionsContext = createContext<NotationMoveActions | un
 export const NotationBinMoveContext = createContext<TreeNode | null>(null);
 /** A notation with a fixed view (GameNotation's `fixedView`): its glyphs show even with comments off. */
 export const NotationFixedViewContext = createContext(false);
+/** What each side's recorded clocks mean (`sideTiming`); without it they are the time left. */
+export const NotationClockTimingContext = createContext<Record<Color, SideTiming> | undefined>(
+  undefined,
+);
 /** Solution marks of a finished puzzle's notation; absent everywhere else. */
 export const NotationSolutionMarksContext = createContext<SolutionMarks | undefined>(undefined);
 
@@ -145,6 +151,7 @@ function CompleteMoveCell({
   const moveActions = useContext(NotationMoveActionsContext);
   const binMove = useContext(NotationBinMoveContext);
   const fixedView = useContext(NotationFixedViewContext);
+  const clockTiming = useContext(NotationClockTimingContext);
   const solutionMarks = useContext(NotationSolutionMarksContext);
   const followTransposition = useFollowTransposition();
   const fileOccurrences = useFileOccurrences();
@@ -195,7 +202,7 @@ function CompleteMoveCell({
       </Text>
     ) : undefined;
 
-  const clockTime = move && showClockTimes ? recordedClockText(node.clock) : undefined;
+  const clockTime = move && showClockTimes ? recordedClockText(node, clockTiming) : undefined;
   // Outside the move button: neither its accessible name nor its click target.
   const clockElement =
     clockTime !== undefined ? (
@@ -360,11 +367,14 @@ function CompleteMoveCell({
   );
 }
 
-/** A recorded clock (seconds) as the board shows it, or nothing for a missing or corrupt value. */
-function recordedClockText(clock: number | undefined): string | undefined {
-  return clock !== undefined && Number.isFinite(clock) && clock >= 0
-    ? formatClock(clock)
-    : undefined;
+/** The clock after a move as the board shows it, or nothing for a missing or corrupt value. */
+function recordedClockText(
+  node: TreeNode,
+  timing: Record<Color, SideTiming> | undefined,
+): string | undefined {
+  const { clock } = node;
+  if (clock === undefined || !Number.isFinite(clock) || clock < 0) return undefined;
+  return formatClock(timing ? readClock(clock, timing[moverOf(node)]).left : clock);
 }
 
 /** The marker of a transposed position: goes to its one other place, or lists them all. */

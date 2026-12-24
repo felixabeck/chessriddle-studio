@@ -1,11 +1,138 @@
 import type { TFunction } from "i18next";
-import {
-    formatTimeControl,
-    NO_TIME_CONTROL_TAG,
-    parseTimeControl,
-    type TimeControl,
-    type TimeControlField,
-} from "./clock";
+
+export type TimeControlField = {
+    seconds: number;
+    increment?: number;
+    moves?: number;
+};
+
+export type TimeControl = TimeControlField[];
+
+const TIME_CONTROL_FIELD_PATTERN = /^(?:(\d{1,6})\/)?(\d{1,8})(?:\+(\d{1,6}))?$/;
+const MAX_TIME_CONTROL_MOVES = 500;
+/**
+ * A period's base time may run to a year: Chess.com writes its daily games as `1/<seconds per
+ * move>`, up to `1/1209600` (14 days), and correspondence controls run longer still.
+ */
+const MAX_TIME_CONTROL_PERIOD_SECONDS = 31_536_000;
+/** An increment above a day is not a clock any site writes. */
+const MAX_TIME_CONTROL_INCREMENT_SECONDS = 86_400;
+
+/** PGN's `TimeControl` value for a side that plays without a clock. */
+export const NO_TIME_CONTROL_TAG = "-";
+
+/**
+ * Parses a PGN `TimeControl` tag strictly. Every `:`-separated period must match
+ * `[moves/]seconds[+increment]` within range; any invalid period invalidates the whole control.
+ */
+export function parseTimeControl(timeControl: string): TimeControl | null {
+    const fields = timeControl.split(":");
+    const timeControlFields: TimeControl = [];
+    for (const field of fields) {
+        const matched = field.match(TIME_CONTROL_FIELD_PATTERN);
+        if (!matched) return null;
+
+        let moves: number | undefined;
+        if (matched[1] !== undefined) {
+            moves = Number(matched[1]);
+            if (!Number.isInteger(moves) || moves < 1 || moves > MAX_TIME_CONTROL_MOVES) {
+                return null;
+            }
+        }
+
+        const seconds = Number(matched[2]);
+        if (
+            !Number.isInteger(seconds) ||
+            seconds < 0 ||
+            seconds > MAX_TIME_CONTROL_PERIOD_SECONDS
+        ) {
+            return null;
+        }
+
+        let increment: number | undefined;
+        if (matched[3] !== undefined) {
+            increment = Number(matched[3]);
+            if (
+                !Number.isInteger(increment) ||
+                increment < 0 ||
+                increment > MAX_TIME_CONTROL_INCREMENT_SECONDS
+            ) {
+                return null;
+            }
+        }
+
+        if (seconds < 1 && (increment ?? 0) < 1) return null;
+
+        const timeControlField: TimeControlField = {
+            seconds: seconds * 1000,
+        };
+        if (increment !== undefined) {
+            timeControlField.increment = increment * 1000;
+        }
+        if (moves !== undefined) {
+            timeControlField.moves = moves;
+        }
+        timeControlFields.push(timeControlField);
+    }
+    return timeControlFields.length > 0 ? timeControlFields : null;
+}
+
+/** Whole seconds as "45 s", "3 min" or "3 min 20 s". */
+export function formatDuration(seconds: number, t: TFunction): string {
+    if (seconds < 60) return t("Common.SecondsShort", { value: seconds });
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = seconds % 60;
+    const minutesText = t("TimeControl.MinutesShort", { minutes });
+    if (remainingSeconds === 0) return minutesText;
+    return `${minutesText} ${t("Common.SecondsShort", { value: remainingSeconds })}`;
+}
+
+function formatPeriodBase(field: TimeControlField, index: number, t: TFunction): string {
+    const time = formatDuration(field.seconds / 1000, t);
+    if (index === 0) {
+        return field.moves !== undefined
+            ? t("TimeControl.MovesInTime", { count: field.moves, time })
+            : time;
+    }
+    return field.moves !== undefined
+        ? t("TimeControl.ThenMovesInTime", { count: field.moves, time })
+        : t("TimeControl.ThenTime", { time });
+}
+
+/** Formats a parsed or raw PGN time-control tag in plain localized words; unparseable tags stay raw. */
+export function formatTimeControl(timeControl: string | TimeControl, t: TFunction): string {
+    const fields = typeof timeControl === "string" ? parseTimeControl(timeControl) : timeControl;
+    if (!fields || fields.length === 0) {
+        return typeof timeControl === "string" ? timeControl : "";
+    }
+
+    const increments = fields.map((field) => (field.increment ?? 0) / 1000);
+    const allSameIncrement = increments.every((inc) => inc === increments[0]);
+
+    if (fields.length > 1 && allSameIncrement) {
+        const periods = fields.map((field, index) => formatPeriodBase(field, index, t)).join(", ");
+        if (increments[0] > 0) {
+            return t("TimeControl.PeriodsWithIncrement", {
+                periods,
+                increment: t("Common.SecondsShort", { value: increments[0] }),
+            });
+        }
+        return periods;
+    }
+
+    return fields
+        .map((field, index) => {
+            const base = formatPeriodBase(field, index, t);
+            const inc = increments[index];
+            return inc > 0
+                ? t("TimeControl.WithIncrement", {
+                      base,
+                      increment: t("Common.SecondsShort", { value: inc }),
+                  })
+                : base;
+        })
+        .join(", ");
+}
 
 export const REVIEW_TIME_CLASSES = ["bullet", "blitz", "rapid", "classical"] as const;
 export type ReviewTimeClass = (typeof REVIEW_TIME_CLASSES)[number];
@@ -55,11 +182,17 @@ export type StatedTimeControl =
     | { periods: TimeControl; timeClass?: never }
     | { timeClass: ReviewTimeClass; periods?: never };
 
+/** `parseTimeControl` of a tag as people type it: blanks around the tag and its "+" are allowed. */
+export function parseTimeControlTag(timeControl: string): TimeControl | null {
+    return parseTimeControl(timeControl.trim().replace(/^(\d+)\s*\+\s*(\d+)$/, "$1+$2"));
+}
+
 /**
  * Reads a PGN `TimeControl` tag as a person wrote it; `null` when it tells nothing ("?", "-",
  * anything malformed). The one reading of the tag for the Coach, the game list's Time column, the
- * read-only game info, the board explorer (in Rust,
- * `classify_time_control` in `src-tauri/src/db/time_class.rs`) and the FIDE rating kinds:
+ * board clocks, move times and game info (through `resolveTimeControl`, which also looks at the
+ * recorded clocks), the board explorer (in Rust, `classify_time_control` in
+ * `src-tauri/src/db/time_class.rs`) and the FIDE rating kinds:
  * - PGN notation, with blanks allowed around "+" ("90 + 30"). A lone period without a move count
  *   whose base is clearly minutes (`isBaseInMinutes`) gets its base in minutes.
  * - Minutes in words ("90 min + 30 sec", "90' + 30''"): one period.
@@ -67,10 +200,8 @@ export type StatedTimeControl =
  */
 export function readTimeControl(timeControl: string | null | undefined): StatedTimeControl | null {
     if (!timeControl) return null;
-    const control = timeControl.trim().replace(/^(\d+)\s*\+\s*(\d+)$/, "$1+$2");
-    if (control === "") return null;
-    const periods = parseTimeControl(control);
-    if (periods && periods.length > 0) {
+    const periods = parseTimeControlTag(timeControl);
+    if (periods) {
         const [first] = periods;
         const increment = first.increment ?? 0;
         if (
@@ -83,14 +214,14 @@ export function readTimeControl(timeControl: string | null | undefined): StatedT
         }
         return { periods };
     }
-    const minutes = MINUTES_IN_WORDS.exec(control);
+    const minutes = MINUTES_IN_WORDS.exec(timeControl);
     if (minutes) {
-        const seconds = Number(SECONDS_IN_WORDS.exec(control)?.[1] ?? 0);
+        const seconds = Number(SECONDS_IN_WORDS.exec(timeControl)?.[1] ?? 0);
         return {
             periods: [{ seconds: Number(minutes[1]) * MINUTE_MS, increment: seconds * SECOND_MS }],
         };
     }
-    const named = TIME_CONTROL_WORDS.find(([, words]) => words.test(control));
+    const named = TIME_CONTROL_WORDS.find(([, words]) => words.test(timeControl));
     return named ? { timeClass: named[0] } : null;
 }
 

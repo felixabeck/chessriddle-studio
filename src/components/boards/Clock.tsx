@@ -5,8 +5,9 @@ import { match } from "ts-pattern";
 import { useStore } from "zustand";
 import { shownTree } from "@/state/store/shownTree";
 import { positionFromFen } from "@/utils/chessops";
-import { formatTimeControl, getClockInfo, resolveTimeControl } from "@/utils/clock";
+import { getClockInfo, resolveTimeControl } from "@/utils/clock";
 import { formatDecimal } from "@/utils/format";
+import { formatTimeControl } from "@/utils/timeControl";
 import { TreeStateContext } from "../common/TreeStateContext";
 import classes from "./Clock.module.css";
 
@@ -55,7 +56,7 @@ function Clock({
     formatMoveTime(value, i18n.language, (seconds) => t("Common.SecondsShort", { value: seconds }));
   const spentText = spent === undefined ? undefined : moveTime(spent);
   const clockText = clock === undefined ? "0:00" : formatClock(clock);
-  const resolvedControl = resolveTimeControl(headers, color);
+  const resolvedControl = resolveTimeControl(headers, color, root);
   const controlText = resolvedControl ? formatTimeControl(resolvedControl, t) : undefined;
   const clockHint = estimated
     ? [t("Board.Clock.Estimated"), controlText].filter(Boolean).join("\n")

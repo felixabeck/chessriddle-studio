@@ -193,6 +193,7 @@ describe("reviewDocuments (O6)", () => {
             game,
             root: tree.root,
             headers: {
+                site: "?",
                 time_control: "300+0",
                 white_time_control: undefined,
                 black_time_control: undefined,
@@ -229,6 +230,7 @@ describe("reviewDocuments (O6)", () => {
             game,
             root: tree.root,
             headers: {
+                site: "?",
                 time_control: "300+0",
                 white_time_control: undefined,
                 black_time_control: undefined,
@@ -259,6 +261,7 @@ describe("reviewDocuments (O6)", () => {
             game: makeNormalizedGame({ fen, black: "Felix", time_control: "300+0" }),
             root: tree.root,
             headers: {
+                site: "?",
                 time_control: "300+0",
                 white_time_control: undefined,
                 black_time_control: undefined,
@@ -375,6 +378,7 @@ describe("reviewDocuments (O6)", () => {
             game: makeNormalizedGame({ white: "Felix", black: "Opp" }),
             root: tree.root,
             headers: {
+                site: "?",
                 time_control: "300+0",
                 white_time_control: undefined,
                 black_time_control: undefined,
@@ -502,6 +506,7 @@ describe("reviewDocuments (O6)", () => {
             game: oversizedGame,
             root: tree.root,
             headers: {
+                site: "?",
                 time_control: oversizedGame.time_control ?? undefined,
                 white_time_control: undefined,
                 black_time_control: undefined,
@@ -609,6 +614,7 @@ describe("reviewDocuments (O6)", () => {
             game: makeNormalizedGame(),
             root: tree.root,
             headers: {
+                site: "?",
                 time_control: "600+0",
                 white_time_control: undefined,
                 black_time_control: undefined,

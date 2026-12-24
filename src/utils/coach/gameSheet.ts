@@ -19,10 +19,10 @@ import { reviewPacketFromGame } from "./reviewPacket";
 
 /**
  * The version of the sheet's format (step 4b L1). Raise it when the text's layout or the search
- * fields change: every reviewed game then gets its sheet again on the next pass, from its stored
- * analysis and without the engine.
+ * fields change, or what the stored summary counts: every reviewed game then gets its sheet and its
+ * summary again on the next pass, from its stored analysis and without the engine.
  */
-export const GAME_SHEET_VERSION = 6;
+export const GAME_SHEET_VERSION = 7;
 
 /**
  * The bound of a sheet's text; the native side refuses a larger one (L1). It holds the head, the

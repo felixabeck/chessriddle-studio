@@ -204,7 +204,7 @@ function source(over: Partial<GameSheetSource> = {}): GameSheetSource {
         buildReviewedGameSummary({
             game: g,
             root,
-            headers: { time_control: g.time_control },
+            headers: { site: g.site, time_control: g.time_control },
             userSide,
             analysisKey: "a".repeat(64),
             derived,
@@ -301,8 +301,9 @@ describe("buildGameSheet (step 4b L1)", () => {
         // 2: the Coach's comments and line marks are left out of the game text. 3: clock times.
         // 4: the evaluation after every move and what made the review. 5: a mark in the game names
         // the player only where its author is known. 6: material lost whatever was played is no
-        // longer a sacrifice.
-        expect(GAME_SHEET_VERSION).toBe(6);
+        // longer a sacrifice. 7: time controls in minutes, daily games and Lichess's first moves are
+        // read right, which the summary written beside the sheet counts time trouble by.
+        expect(GAME_SHEET_VERSION).toBe(7);
         // A game without clocks says nothing about them.
         expect(sheet.text).not.toContain("Clock times");
     });
@@ -486,8 +487,11 @@ describe("buildGameSheet (step 4b L1)", () => {
     test("the clock times stand between the game and the review", () => {
         const root = clockedTree();
         const { text } = buildGameSheet(source({ root }));
-        const times = gameClockTimes(root, { time_control: "300+3" })!;
-        expect(times).toContain("1. e4 4:00/1:03 c5 3:50/1:13");
+        const times = gameClockTimes(root, {
+            time_control: "300+3",
+            site: "https://lichess.org/abc",
+        })!;
+        expect(times).toContain("1. e4 4:00/0:00 c5 3:50/0:00");
         expect(text).toContain(`\n\nClock times:\n${times}\n\nWhat the review found:\n`);
         expect(text.indexOf("Clock times:")).toBeGreaterThan(text.indexOf("[White "));
     });

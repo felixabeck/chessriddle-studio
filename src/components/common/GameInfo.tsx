@@ -20,22 +20,21 @@ import { useTranslation } from "react-i18next";
 import { createStore, useStore } from "zustand";
 import type { Outcome } from "@/bindings";
 import type { Color } from "chessops";
+import { resolveTimeControl, resolveTimeControlTag } from "@/utils/clock";
+import { isPlainEscape } from "@/utils/keyboardOwnership";
+import { lineTitleOf, titleValue } from "@/utils/lineTitle";
 import {
   formatTimeControl,
   NO_TIME_CONTROL_TAG,
   parseTimeControl,
-  resolveTimeControl,
-  resolveTimeControlTag,
   type TimeControl,
-} from "@/utils/clock";
-import { isPlainEscape } from "@/utils/keyboardOwnership";
-import { lineTitleOf, titleValue } from "@/utils/lineTitle";
-import { readTimeControl } from "@/utils/timeControl";
+} from "@/utils/timeControl";
 import { externalLinkProps } from "./ExternalLink";
 import {
   getEffectiveGameEnd,
   getEffectiveTermination,
   type GameHeaders,
+  type TreeNode,
 } from "@/utils/treeReducer";
 import { FidePlayerDialogs } from "./FidePlayerDialogs";
 import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
@@ -48,6 +47,8 @@ import { useFieldDraft } from "./useFieldDraft";
 
 const EMPTY_STORE = createStore(() => ({
   documentId: 0,
+  headers: undefined as GameHeaders | undefined,
+  root: undefined as TreeNode | undefined,
   setHeaders: (_headers: GameHeaders) => {},
 }));
 
@@ -842,25 +843,13 @@ function validateCustomDraft(
   return { pgn: null, errors };
 }
 
-/** The periods of one side's time control as a person wrote it ("3+2" in minutes, "90 min"): its tag, else the shared one. */
-function readSideTimeControl(headers: GameHeaders, side: "white" | "black"): TimeControl | null {
-  const sideTag = side === "white" ? headers.white_time_control : headers.black_time_control;
-  return (
-    readTimeControl(sideTag)?.periods ?? readTimeControl(headers.time_control)?.periods ?? null
-  );
-}
-
 function sideDisplayText(
   headers: GameHeaders,
+  resolved: TimeControl | null,
   side: "white" | "black",
   t: TFunction,
   resolvedOnly: boolean,
 ): string {
-  // Read-only text reads a length as the game list's Time column does; the editor shows the strict
-  // PGN value.
-  const resolved = resolvedOnly
-    ? readSideTimeControl(headers, side)
-    : resolveTimeControl(headers, side);
   if (resolved) return formatTimeControl(resolved, t);
   const sideTag = side === "white" ? headers.white_time_control : headers.black_time_control;
   // PGN's "-" is a side without a clock, such as an engine that plays a fixed time per move.
@@ -871,21 +860,25 @@ function sideDisplayText(
   return sideTag || headers.time_control || t("GameInfo.TimeControlUnknown");
 }
 
+/**
+ * The time control in words, as the board clocks read it; `root` is the tree of the headers' game,
+ * where it is known. `resolvedOnly` leaves out what names no time.
+ */
 function formatTimeControlSummary(
   headers: GameHeaders,
+  root: TreeNode | undefined,
   t: TFunction,
   resolvedOnly: boolean,
 ): string | null {
-  if (resolvedOnly) {
-    const whiteResolved = readSideTimeControl(headers, "white");
-    const blackResolved = readSideTimeControl(headers, "black");
-    if (!whiteResolved && !blackResolved) return null;
-  } else if (!headers.time_control && !headers.white_time_control && !headers.black_time_control) {
+  if (!headers.time_control && !headers.white_time_control && !headers.black_time_control) {
     return null;
   }
+  const white = resolveTimeControl(headers, "white", root);
+  const black = resolveTimeControl(headers, "black", root);
+  if (resolvedOnly && !white && !black) return null;
 
-  const whiteText = sideDisplayText(headers, "white", t, resolvedOnly);
-  const blackText = sideDisplayText(headers, "black", t, resolvedOnly);
+  const whiteText = sideDisplayText(headers, white, "white", t, resolvedOnly);
+  const blackText = sideDisplayText(headers, black, "black", t, resolvedOnly);
   if (whiteText === blackText) return whiteText;
   return t("GameInfo.TimeControlSides", { white: whiteText, black: blackText });
 }
@@ -909,6 +902,18 @@ export function TimeControlField({
   onDropdownOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const store = useContext(TreeStateContext);
+  // The clocks of the tree in this context count only when these headers are its own: a draft or a
+  // game card shows another game. The selector returns the text, so an edit of the tree that leaves
+  // it unchanged does not render the field again.
+  const summary = useStore(store ?? EMPTY_STORE, (state) =>
+    formatTimeControlSummary(
+      headers,
+      state.headers === headers ? state.root : undefined,
+      t,
+      readOnly,
+    ),
+  );
   const tagKey = timeControlTagKey(documentId, headers);
 
   const [prevTagKey, setPrevTagKey] = useState(tagKey);
@@ -932,12 +937,11 @@ export function TimeControlField({
   }
 
   if (readOnly) {
-    const readOnlySummary = formatTimeControlSummary(headers, t, true);
-    if (!readOnlySummary) return null;
+    if (!summary) return null;
     return (
       <Box className={classes.timeControl}>
         <Text size="xs" c="dimmed" className={classes.timeControlSummary}>
-          {t("GameInfo.TimeControlSummary", { value: readOnlySummary })}
+          {t("GameInfo.TimeControlSummary", { value: summary })}
         </Text>
       </Box>
     );
@@ -999,7 +1003,6 @@ export function TimeControlField({
   };
 
   const { errors } = validateCustomDraft(draft, touched, t);
-  const summary = formatTimeControlSummary(headers, t, false);
   const selectData = [
     { value: "none", label: t("GameInfo.TimeControlNone") },
     ...TIME_CONTROL_PRESETS.map((preset) => ({

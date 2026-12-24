@@ -1,16 +1,15 @@
-import type { Chess } from "chessops";
-import type { TFunction } from "i18next";
+import type { Chess, Color } from "chessops";
+import { type OnlinePlatform, onlinePlatformOfSite } from "./onlineSite";
+import { PRODUCT_NAME } from "./product.json";
+import {
+    parseTimeControlTag,
+    readTimeControl,
+    type TimeControl,
+    type TimeControlField,
+} from "./timeControl";
 import { type GameHeaders, treeIterator, type TreeNode } from "./treeReducer";
 
 export const MAX_CLOCK_SECONDS = 36_000;
-
-export type TimeControlField = {
-    seconds: number;
-    increment?: number;
-    moves?: number;
-};
-
-export type TimeControl = TimeControlField[];
 
 export type ClockInputParseResult =
     | { kind: "empty" }
@@ -21,9 +20,8 @@ type ClockInfo = {
     /** Remaining time in seconds. */
     value: number | undefined;
     /**
-     * Seconds the side that just moved spent on the move into the current position: its previous
-     * clock plus the increment (and any completed-period bonus) minus its clock now. Set only for
-     * that side, only when both clocks are known, and never negative.
+     * Seconds the side that just moved spent on the move into the current position
+     * (`moveTimeSpent`). Set only for that side, only when it is known, and never negative.
      */
     spent?: number;
     /**
@@ -36,15 +34,6 @@ type ClockInfo = {
 
 const CLOCK_LEADING_PART_PATTERN = /^\d{1,6}$/;
 const CLOCK_TWO_DIGIT_SEXAGESIMAL_PATTERN = /^[0-5]\d$/;
-const TIME_CONTROL_FIELD_PATTERN = /^(?:(\d{1,6})\/)?(\d{1,8})(?:\+(\d{1,6}))?$/;
-const MAX_TIME_CONTROL_MOVES = 500;
-/**
- * A period's base time may run to a year: Chess.com writes its daily games as `1/<seconds per
- * move>`, up to `1/1209600` (14 days), and correspondence controls run longer still.
- */
-const MAX_TIME_CONTROL_PERIOD_SECONDS = 31_536_000;
-/** An increment above a day is not a clock any site writes. */
-const MAX_TIME_CONTROL_INCREMENT_SECONDS = 86_400;
 
 /**
  * Parses a typed clock input into seconds, in the format the board clock shows: a plain number is
@@ -86,86 +75,141 @@ export function formatClockInput(seconds: number): string {
         : `${hours}:${String(minutes).padStart(2, "0")}:${secs}`;
 }
 
-/**
- * Parses a PGN `TimeControl` tag strictly. Every `:`-separated period must match
- * `[moves/]seconds[+increment]` within range; any invalid period invalidates the whole control.
- */
-export function parseTimeControl(timeControl: string): TimeControl | null {
-    const fields = timeControl.split(":");
-    const timeControlFields: TimeControl = [];
-    for (const field of fields) {
-        const matched = field.match(TIME_CONTROL_FIELD_PATTERN);
-        if (!matched) return null;
-
-        let moves: number | undefined;
-        if (matched[1] !== undefined) {
-            moves = Number(matched[1]);
-            if (!Number.isInteger(moves) || moves < 1 || moves > MAX_TIME_CONTROL_MOVES) {
-                return null;
-            }
-        }
-
-        const seconds = Number(matched[2]);
-        if (
-            !Number.isInteger(seconds) ||
-            seconds < 0 ||
-            seconds > MAX_TIME_CONTROL_PERIOD_SECONDS
-        ) {
-            return null;
-        }
-
-        let increment: number | undefined;
-        if (matched[3] !== undefined) {
-            increment = Number(matched[3]);
-            if (
-                !Number.isInteger(increment) ||
-                increment < 0 ||
-                increment > MAX_TIME_CONTROL_INCREMENT_SECONDS
-            ) {
-                return null;
-            }
-        }
-
-        if (seconds < 1 && (increment ?? 0) < 1) return null;
-
-        const timeControlField: TimeControlField = {
-            seconds: seconds * 1000,
-        };
-        if (increment !== undefined) {
-            timeControlField.increment = increment * 1000;
-        }
-        if (moves !== undefined) {
-            timeControlField.moves = moves;
-        }
-        timeControlFields.push(timeControlField);
-    }
-    return timeControlFields.length > 0 ? timeControlFields : null;
-}
-
 type TimeControlHeaders = Pick<
     GameHeaders,
     "time_control" | "white_time_control" | "black_time_control"
 >;
 
-/** The time control tag that applies to one side: its own tag if it parses, else the shared tag. */
+/** The headers a game's clocks are read by; `site` names the server that wrote them. */
+export type ClockHeaders = TimeControlHeaders & Pick<GameHeaders, "site">;
+
+/** The time control tag that applies to one side: its own tag if it names a time, else the shared tag. */
 export function resolveTimeControlTag(
     headers: TimeControlHeaders,
-    side: "white" | "black",
+    side: Color,
 ): string | null | undefined {
     const sideTag = side === "white" ? headers.white_time_control : headers.black_time_control;
-    return sideTag && parseTimeControl(sideTag) ? sideTag : headers.time_control;
+    return readTimeControl(sideTag)?.periods ? sideTag : headers.time_control;
 }
 
-/** PGN's `TimeControl` value for a side that plays without a clock. */
-export const NO_TIME_CONTROL_TAG = "-";
-
-/** Resolves the parsed time control for one side: side-specific tag if valid, else shared tag. */
+/**
+ * One side's time control, read as the game list reads the tag (`readTimeControl`). A base that
+ * reads as minutes there ("90+30") stays in seconds when the clocks `side` recorded on the main
+ * line below `root` show it (`clocksFit`), as in an online "60+5", and in a game played in Studio,
+ * which always writes seconds.
+ */
 export function resolveTimeControl(
-    headers: TimeControlHeaders,
-    side: "white" | "black",
+    headers: ClockHeaders,
+    side: Color,
+    root?: TreeNode,
 ): TimeControl | null {
     const tag = resolveTimeControlTag(headers, side);
-    return tag ? parseTimeControl(tag) : null;
+    const read = readTimeControl(tag)?.periods;
+    if (!tag || !read) return null;
+    const written = parseTimeControlTag(tag);
+    if (!written || written[0].seconds === read[0].seconds) return read;
+    const inSeconds =
+        headers.site === PRODUCT_NAME || (root !== undefined && clocksFit(written[0], root, side));
+    return inSeconds ? written : read;
+}
+
+/**
+ * Whether `side` recorded its clock on the main line from its first move on and no clock exceeds
+ * what `period`, the only one of its control, allows on that move. A sheet whose times start later,
+ * often in time trouble, proves nothing: by then the increments of a base in seconds allow them too.
+ */
+function clocksFit(period: TimeControlField, root: TreeNode, side: Color): boolean {
+    let most = period.seconds / 1000;
+    let recorded = false;
+    for (let node = root.children[0]; node !== undefined; node = node.children[0]) {
+        if (moverOf(node) !== side) continue;
+        most += (period.increment ?? 0) / 1000;
+        if (node.clock === undefined || !Number.isFinite(node.clock)) {
+            if (!recorded) return false;
+            continue;
+        }
+        if (node.clock > most) return false;
+        recorded = true;
+    }
+    return recorded;
+}
+
+/** The side whose move led to `node`. */
+export function moverOf(node: Pick<TreeNode, "halfMoves">): Color {
+    return node.halfMoves % 2 === 1 ? "white" : "black";
+}
+
+/** What the clocks of one side of a game are read by. */
+export type SideTiming = {
+    control: TimeControl | null;
+    platform: OnlinePlatform | null;
+};
+
+/** `root` is only needed to tell a base in seconds from one in minutes (`resolveTimeControl`). */
+export function sideTiming(headers: ClockHeaders, side: Color, root?: TreeNode): SideTiming {
+    return {
+        control: resolveTimeControl(headers, side, root),
+        platform: onlinePlatformOfSite(headers.site),
+    };
+}
+
+/** The period every single move gets anew, as in a daily game ("1/259200"), else `null`. */
+export function timePerMove(control: TimeControl | null): TimeControlField | null {
+    return control?.length === 1 && control[0].moves === 1 ? control[0] : null;
+}
+
+/**
+ * Chess.com writes no time left in a daily game but the time the move took, in tenths of its real
+ * size: "0:04:26.4" is 2,664 s. Measured on 148 public games from 2019 to 2026, where ten times
+ * the sum of these values is the length of the game up to its last move.
+ */
+const CHESSCOM_DAILY_CLOCK_FACTOR = 10;
+
+/** A recorded clock as the time left; with a time per move it also tells the time used. */
+export function readClock(
+    recorded: number,
+    { control, platform }: SideTiming,
+): { left: number; used?: number } {
+    const period = timePerMove(control);
+    if (period === null) return { left: recorded };
+    const perMove = period.seconds / 1000;
+    if (platform === "chesscom") {
+        const used = recorded * CHESSCOM_DAILY_CLOCK_FACTOR;
+        return { left: Math.max(0, perMove - used), used };
+    }
+    return { left: recorded, used: perMove + (period.increment ?? 0) / 1000 - recorded };
+}
+
+/**
+ * Seconds a side spent on its move `moveNumber`, which left it the recorded clock `recorded`:
+ * `previous`, the time it had left before, plus what the move gained, minus what is left now.
+ * A time per move starts anew on every move and needs no previous clock, and Lichess starts a
+ * side's clock only after its first move. `undefined` when the time is unknown or was added.
+ */
+export function moveTimeSpent({
+    timing,
+    recorded,
+    previous,
+    moveNumber,
+    isFirstMove,
+}: {
+    timing: SideTiming;
+    recorded: number;
+    previous: number | undefined;
+    moveNumber: number;
+    isFirstMove: boolean;
+}): number | undefined {
+    const { left, used } = readClock(recorded, timing);
+    let spent = used;
+    if (spent === undefined && isFirstMove && timing.platform === "lichess") spent = 0;
+    if (spent === undefined && previous !== undefined) {
+        spent = previous + clockGainOnMove(timing.control, moveNumber) - left;
+    }
+    if (spent === undefined) return undefined;
+    // Clocks carry tenths; round away floating-point residue such as 1.0999999. Adding 0 turns a
+    // -0 from a live clock's sub-tenth rounding into 0, which would otherwise print as "-0.0".
+    const rounded = Math.round(spent * 10) / 10 + 0;
+    return rounded >= 0 ? rounded : undefined;
 }
 
 /** True when any node in the tree (main line or variation) carries a clock value. */
@@ -174,28 +218,6 @@ export function hasTreeClock(root: TreeNode): boolean {
         if (node.clock !== undefined) return true;
     }
     return false;
-}
-
-/** Whole seconds as "45 s", "3 min" or "3 min 20 s". */
-export function formatDuration(seconds: number, t: TFunction): string {
-    if (seconds < 60) return t("Common.SecondsShort", { value: seconds });
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = seconds % 60;
-    const minutesText = t("TimeControl.MinutesShort", { minutes });
-    if (remainingSeconds === 0) return minutesText;
-    return `${minutesText} ${t("Common.SecondsShort", { value: remainingSeconds })}`;
-}
-
-function formatPeriodBase(field: TimeControlField, index: number, t: TFunction): string {
-    const time = formatDuration(field.seconds / 1000, t);
-    if (index === 0) {
-        return field.moves !== undefined
-            ? t("TimeControl.MovesInTime", { count: field.moves, time })
-            : time;
-    }
-    return field.moves !== undefined
-        ? t("TimeControl.ThenMovesInTime", { count: field.moves, time })
-        : t("TimeControl.ThenTime", { time });
 }
 
 /**
@@ -209,41 +231,6 @@ export function clockEntryTarget(
 ): number[] | null {
     const target = side === turn ? position.slice(0, -1) : position;
     return target.length > 0 ? target : null;
-}
-
-/** Formats a parsed or raw PGN time-control tag in plain localized words; unparseable tags stay raw. */
-export function formatTimeControl(timeControl: string | TimeControl, t: TFunction): string {
-    const fields = typeof timeControl === "string" ? parseTimeControl(timeControl) : timeControl;
-    if (!fields || fields.length === 0) {
-        return typeof timeControl === "string" ? timeControl : "";
-    }
-
-    const increments = fields.map((field) => (field.increment ?? 0) / 1000);
-    const allSameIncrement = increments.every((inc) => inc === increments[0]);
-
-    if (fields.length > 1 && allSameIncrement) {
-        const periods = fields.map((field, index) => formatPeriodBase(field, index, t)).join(", ");
-        if (increments[0] > 0) {
-            return t("TimeControl.PeriodsWithIncrement", {
-                periods,
-                increment: t("Common.SecondsShort", { value: increments[0] }),
-            });
-        }
-        return periods;
-    }
-
-    return fields
-        .map((field, index) => {
-            const base = formatPeriodBase(field, index, t);
-            const inc = increments[index];
-            return inc > 0
-                ? t("TimeControl.WithIncrement", {
-                      base,
-                      increment: t("Common.SecondsShort", { value: inc }),
-                  })
-                : base;
-        })
-        .join(", ");
 }
 
 export function getClockInfo({
@@ -266,20 +253,20 @@ export function getClockInfo({
     white: ClockInfo;
     black: ClockInfo;
 } {
-    const whiteTc = resolveTimeControl(headers, "white");
-    const blackTc = resolveTimeControl(headers, "black");
+    const whiteTiming = sideTiming(headers, "white", root);
+    const blackTiming = sideTiming(headers, "black", root);
 
     if (pos?.turn === undefined) {
         // Without a readable position only the starting time up to ply 1, or a live clock, shows.
-        const start = (tc: TimeControl | null, liveMs: number | undefined) => ({
+        const start = ({ control }: SideTiming, liveMs: number | undefined) => ({
             value:
                 liveMs !== undefined
                     ? liveMs / 1000
-                    : position.length <= 1 && tc
-                      ? tc[0].seconds / 1000
+                    : position.length <= 1 && control
+                      ? control[0].seconds / 1000
                       : undefined,
         });
-        return { white: start(whiteTc, whiteTime), black: start(blackTc, blackTime) };
+        return { white: start(whiteTiming, whiteTime), black: start(blackTiming, blackTime) };
     }
 
     // nodes[i] is the node after the first i plies of the path; nodes[0] is the root. The side that
@@ -292,12 +279,12 @@ export function getClockInfo({
     }
     const len = nodes.length - 1;
     const onMainLine = position.every((index) => index === 0);
-    const movedTc = pos.turn === "white" ? blackTc : whiteTc;
+    const movedTiming = pos.turn === "white" ? blackTiming : whiteTiming;
     const moved = sideClock({
         nodes,
         latest: len,
         recorded: currentClock,
-        tc: movedTc,
+        timing: movedTiming,
         onMainLine,
     });
     const toMove = sideClock({
@@ -305,10 +292,10 @@ export function getClockInfo({
         latest: len - 1,
         // At the start position both sides read the root's clock, as the moved side does.
         recorded: nodes[Math.max(len - 1, 0)].clock,
-        tc: pos.turn === "white" ? whiteTc : blackTc,
+        timing: pos.turn === "white" ? whiteTiming : blackTiming,
         onMainLine,
     });
-    const spent = moveTimeSpent({ nodes, currentClock, tc: movedTc, onMainLine });
+    const spent = spentOnLatestMove(nodes, currentClock, movedTiming, onMainLine);
     const movedInfo: ClockInfo = { ...moved, ...(spent !== undefined ? { spent } : {}) };
 
     const white = pos.turn === "black" ? movedInfo : toMove;
@@ -423,24 +410,26 @@ function sideClock({
     nodes,
     latest,
     recorded,
-    tc,
+    timing,
     onMainLine,
 }: {
     nodes: TreeNode[];
     latest: number;
     recorded: number | undefined;
-    tc: TimeControl | null;
+    timing: SideTiming;
     onMainLine: boolean;
 }): ClockInfo {
-    if (recorded !== undefined) return { value: recorded };
-    const start = tc ? tc[0].seconds / 1000 : undefined;
+    if (recorded !== undefined) return { value: readClock(recorded, timing).left };
+    const { control } = timing;
+    const start = control ? control[0].seconds / 1000 : undefined;
     if (latest < 1) return { value: start };
     if (onMainLine) {
         for (let index = latest - 2; index >= 1; index -= 2) {
             const clock = nodes[index].clock;
-            if (clock !== undefined) return { value: clock, estimated: true };
+            if (clock !== undefined)
+                return { value: readClock(clock, timing).left, estimated: true };
         }
-        const fill = openingFill(nodes, latest, tc);
+        const fill = openingFill(nodes, latest, control);
         if (fill !== undefined) return { value: fill, estimated: true };
     }
     // Unchanged from before estimates: right after the game's first ply its mover still shows the
@@ -449,36 +438,33 @@ function sideClock({
 }
 
 /**
- * The mover's time on the move into `nodes[len]`. Its previous clock sits two plies up the path; for
- * each side's first move (the first two plies from any start FEN, whichever colour moves first) it is
- * the control's starting time instead, and on the main line an untimed previous ply in the opening
- * reads its opening fill. A previous clock carried across a gap is never used.
+ * The mover's time on the move into `nodes[len]` (`moveTimeSpent`). What it had left before stands
+ * two plies up the path; for each side's first move (the first two plies from any start FEN,
+ * whichever colour moves first) it is the control's starting time instead, and on the main line an
+ * untimed previous ply in the opening reads its opening fill. A clock carried across a gap is never
+ * used.
  */
-function moveTimeSpent({
-    nodes,
-    currentClock,
-    tc,
-    onMainLine,
-}: {
-    nodes: TreeNode[];
-    currentClock: number | undefined;
-    tc: TimeControl | null;
-    onMainLine: boolean;
-}): number | undefined {
+function spentOnLatestMove(
+    nodes: TreeNode[],
+    currentClock: number | undefined,
+    timing: SideTiming,
+    onMainLine: boolean,
+): number | undefined {
     const len = nodes.length - 1;
     if (len === 0 || currentClock === undefined) return undefined;
-    const previous =
-        len > 2
-            ? (nodes[len - 2].clock ?? (onMainLine ? openingFill(nodes, len - 2, tc) : undefined))
-            : tc
-              ? tc[0].seconds / 1000
-              : undefined;
-    if (previous === undefined) return undefined;
-
-    const spent =
-        previous + clockGainOnMove(tc, clockMoveNumber(nodes[len].halfMoves)) - currentClock;
-    // Clocks carry tenths; round away floating-point residue such as 1.0999999. Adding 0 turns a
-    // -0 from a live clock's sub-tenth rounding into 0, which would otherwise print as "-0.0".
-    const rounded = Math.round(spent * 10) / 10 + 0;
-    return rounded >= 0 ? rounded : undefined;
+    const { control } = timing;
+    const isFirstMove = len <= 2;
+    let previous = isFirstMove && control ? control[0].seconds / 1000 : undefined;
+    if (!isFirstMove) {
+        const clock = nodes[len - 2].clock;
+        if (clock !== undefined) previous = readClock(clock, timing).left;
+        else if (onMainLine) previous = openingFill(nodes, len - 2, control);
+    }
+    return moveTimeSpent({
+        timing,
+        recorded: currentClock,
+        previous,
+        moveNumber: clockMoveNumber(nodes[len].halfMoves),
+        isFirstMove,
+    });
 }

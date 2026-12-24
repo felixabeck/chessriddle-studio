@@ -3,7 +3,7 @@ import { normalizeMove } from "chessops/chess";
 import type { TFunction } from "i18next";
 import type { GoMode } from "@/bindings";
 import { positionFromFen } from "@/utils/chessops";
-import { formatDuration } from "@/utils/clock";
+import { formatDuration } from "@/utils/timeControl";
 
 /** Where the search-limit control is shown; each place explains the limit in its own terms. */
 export type SearchLimitContext = "report" | "opponent" | "analysis" | "engineDefault";

@@ -63,6 +63,7 @@ vi.mock("@/chessground/Chessground", () => ({
 }));
 vi.mock("./CompleteMoveCell", async () => ({
   NotationMoveActionsContext: (await import("react")).createContext(undefined),
+  NotationClockTimingContext: (await import("react")).createContext(undefined),
   NotationFixedViewContext: (await import("react")).createContext(false),
   NotationBinMoveContext: (await import("react")).createContext(null),
   default: (props: any) => (

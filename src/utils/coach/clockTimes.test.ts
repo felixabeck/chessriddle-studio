@@ -25,7 +25,7 @@ function line(clocks: (number | null)[], startPly = 0): TreeNode {
     return root;
 }
 
-const shared = (time_control: string | null) => ({ time_control });
+const shared = (time_control: string | null) => ({ site: "?", time_control });
 /** The block's rows: everything after the time control and the legend. */
 const rows = (text: string | null) => text!.split("\n").slice(2);
 
@@ -38,6 +38,18 @@ describe("gameClockTimes", () => {
             "1. m1 1:30:00/0:30 m2 1:29:30/1:00",
             "2. m3 1:25:30/5:00 m4 1:30:00/0:00",
         ]);
+    });
+
+    test("names a base in minutes and a time per move as they are played", () => {
+        const head = (control: string, clocks: number[]) =>
+            gameClockTimes(line(clocks), shared(control))!.split("\n")[0];
+        expect(head("90+30", [5420, 5400])).toBe(
+            "Time control: 1:30:00 at the start, +0:30 per move.",
+        );
+        expect(head("60+5", [63, 61])).toBe("Time control: 1:00 at the start, +0:05 per move.");
+        expect(head("1/259200", [259_000])).toBe(
+            "Time control: 72:00:00 for each move, starting anew on every move.",
+        );
     });
 
     test("names the added time of every period and shows it on the move that earned it", () => {
@@ -91,6 +103,7 @@ describe("gameClockTimes", () => {
 
     test("different controls are named per side and each side counts its own", () => {
         const text = gameClockTimes(line([290, 590]), {
+            site: "?",
             time_control: null,
             white_time_control: "300",
             black_time_control: "600+5",
