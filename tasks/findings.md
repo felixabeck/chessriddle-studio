@@ -37727,7 +37727,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Ticking "Sync globally" again pushes one tab's search limit to every board
 
-* **ID:** f-20261223-13 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-13 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/panels/analysis/EngineSettingsForm.tsx:190-198`; `src/components/panels/analysis/useTabEngineSettings.ts:45-67`; `src/state/analysisSettings.ts:12-18`; `src/components/panels/analysis/BestMoves.test.tsx:102-169`
@@ -37736,6 +37736,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** the checkbox sets only `synced: true`; the projection then supplies the engine's values. Remove the `syncing` branch and its `reset` intent. Keep the single save per action (d-20261015-06).
 * **Proof:** rewrite `BestMoves.test.tsx:102`: engine without a limit, tab on Depth 17, tick the box: engine record and storage unchanged, effective limit Infinite. Controls: an engine default of Depth 20 gives Depth 20; a limit changed while synced is still stored.
 * **Decision to supersede:** the sync-admission clause of d-20261015-05, an agent's decision that covered existing code. It treats a missing global default as a special case, but that is the state after every install.
+* **Handled (2026-12-24, drain session 5455f174-2b71-490c-8747-39558ecdbad4):** fixed in 032a17e46, together with f-20261223-12. The checkbox sets only `synced`, and the projection supplies the engine's options and limit. The `syncing` branch with its `reset` intent is gone from `useTabEngineSettings.ts`. An unchanged option list is no longer compared name by name, because a name stored twice looked changed and was saved (found in review). d-20261224-03 supersedes the sync-admission clause of d-20261015-05.
+* **Proof:** `BestMoves.test.tsx`, "returning to the global settings takes over an engine's values", without a stored limit (Infinite) and with Depth 20: engine record and storage unchanged, no save, and a limit changed while synced is still stored. Both cases fail on the old source. Not driven in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"9b92154413708fd1033873b1ff0df139ccbecb85c523b4e8b5ff3c99ba8d6c75","header_sha256":"92d5e1af5acf7df0edc18ea9da3b5abc210d8f58e30f3366254de8b4ddb5f672","header_status":"handled","input_sha256":"f41740f4d2069cc9120c566c4af3734ca8d5fdfbab61301872c4f17c4835a3f7","kind":"mutation-receipt","operation":"4149527304f53aeaf40ab0cc6423006192e3d1852b1b6307f544c5f9c74ea488","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-13"],"target":"f-20261223-13","v":1} -->
 
 ---
 
