@@ -38750,7 +38750,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Flip board button of a repertoire says "Switch to Edit to change this" although flipping changes nothing
 
-* **ID:** f-20261224-27 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-27 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/boards/BoardControls.tsx:110-111`, `:227-241`; `src/components/boards/useToggleOrientation.ts:13-27`; `src/components/boards/BoardControls.test.tsx:1113-1145`
@@ -38759,6 +38759,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** remove the lock and its label from this button only. Edit position stays locked.
 * **Proof:** tree tab in Read: the button works, the view turns, `headers.orientation` and the unsaved mark stay. Control: Edit position stays disabled. The existing test pins the lock and is rebuilt on a tree tab.
 * **Prior art:** d-20261213-10 made flipping a view-only action eleven hours after the lock was built.
+* **Handled (Claude Code drain session 52bbddd5, 2026-12-24, inline):** the Flip board button has no lock and no "Switch to Edit" label any more. In a tree tab it turns only the view, in Read and in Edit. The control "Edit position stays disabled" is superseded by f-20261224-41: a tree tab does not offer it at all, so the Read lock in `BoardControls` is gone.
+* **Proof:** `BoardControls.test.tsx` on a tree tab (the view turns, headers and saved state stay) and `e2e/repertoire-single-tree.spec.ts`.
+* **Commits:** 5ed4033a2
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c3f07b9adf0da9986c68559ca3a652d2d734346ed7f041cd28248223b60a5215","header_sha256":"92f8b054721639937f11db89f5964adfa7127956d34eb210da2df54479bcc119","header_status":"handled","input_sha256":"5e0fc0939dc06ba02cfdc6bacd0ebf96eafb5e8a4320daa7c78aa94d4e34d476","kind":"mutation-receipt","operation":"42ff992c9dfd32c76803ed223b4842d4d45af2ab09ae1bb6f388936f7fd494ea","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-27"],"target":"f-20261224-27","v":1} -->
 
 ---
 
