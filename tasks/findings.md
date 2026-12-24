@@ -37822,7 +37822,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Files and folders attached to an engine cannot be removed, so a moved tablebase folder stops the engine for good
 
-* **ID:** f-20261223-18 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-18 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/engines/EngineSettings.tsx:134-156`, `:251-327`; `src/utils/engines.ts:157-161`; `src-tauri/src/engine/types.rs` (`resolve_engine_option_leases`); `src-tauri/src/engine/process/registration.rs:590-605`; `src-tauri/src/infra/path_authority/engine_attachments.rs:175-240`; `src/components/boards/EvalListener.tsx:496-512`
@@ -37831,6 +37831,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one control for files and folders: the attached entries by name, each with a remove button, plus Add for a folder or Replace for a file. Remove one of several through the functional update of the latest record, as `setResourceSetting` does, and do not add the same handle twice. Natively, return a typed failure with the option and display name and translate it. Keep refusing the start: without the tables the engine would silently play weaker. Do not offer the "Debug Log File" option in this control: it can only name an existing file, and on macOS the engine writes into a private copy.
 * **Proof:** `EnginesPage` test: a stored file is shown by name and can be removed; a path with two folders loses exactly the chosen one. Native test: two folders, one deleted, the error names option and folder. Controls: two live folders start; the add and replace tests stay green.
 * **Prior art:** f-20261222-03 made picking the same path again succeed, but the new handle is added beside the dead one. f-20261007-09 covers ids unknown to the registry.
+* **Done (2026-12-24):** commit `468448b9d`. Attached files and folders are listed by name with a remove button (`src/components/engines/AttachedEngineResources.tsx`), Add for folders, Replace for a file; the same handle is not added twice; removal is a `removeResource` edit of the latest record. `resolve_engine_option_leases` returns `Error::EngineResource` with option and display name, translated in the analysis panel, reports and games. The start stays refused. "Debug Log File" shows only while one is stored, and then only to remove it.
+* **Beyond the fix direction:** a moved or re-downloaded folder usually keeps its name, so two entries looked the same. The new command `engine_resource_available` marks the one that does not open. Rejected: showing the path, because the renderer never receives native paths.
+* **Not covered:** a player's saved copy of the engine settings in Play still holds a removed folder (f-20261223-19, open), and so does a tab whose analysis settings were changed by hand. A drive that hangs instead of being gone fails before the entry is known, so the start keeps its general message.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c0fad9d19d21d28110afa1fbc8f3687797d39ccb83c53483dd089ec4a06bfe0b","header_sha256":"6663984c5fad76228a12953dfd763f2052afff775c56e5eb0187108f24d2b6ae","header_status":"handled","input_sha256":"fc7fea3423cb5f186b07d604ac170c9da81ec078cac77415e4275b5d510e005d","kind":"mutation-receipt","operation":"583108efd6653a47e8c620a7b8810b21e461ca44ee6cde30f8fa0c4598ca8eb5","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-18"],"target":"f-20261223-18","v":1} -->
 
 ---
 
