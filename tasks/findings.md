@@ -39700,3 +39700,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** an own name space for the assistant and a neutral one for the two callers without tools. Delete the field with its parsing and test data. Correct the comment, and the one in `backend.rs` that calls every tool read-only.
 * **Proof:** `src-tauri/src/coach/assistant.rs`: the name space sent is the assistant's (red today). `pnpm bindings:check` and the type check after the deletion.
 * **Prior art:** d-20261207-15 keeps models without tools in the list and lets the turn say so.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The browser test for a comment in front of a variation still expects the escaped colon, so e2e (1/3) is red on master
+
+* **ID:** f-20261224-95 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** a3e5ea12-17da-4033-afb2-a78f5b84960b
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before the push of f-20261224-45. Follows f-20261224-16.
+* **CI run:** 51568655086
+* **First red:** Test run 51563872506 on `2f8e51a8c`; the last success of the job was run 51559397748 on `cc8d98b0a`.
+* **Repair owner:** a3e5ea12-17da-4033-afb2-a78f5b84960b on tuxedo-atlas, 2026-12-24T11:32:21Z
+* **Where:** `e2e/annotation-comment-before.spec.ts:92`
+* **Failure scenario:** 6e33b2eb3 (f-20261224-16, d-20261224-20) writes `Also playable:` without a backslash, as decided; the test still matches `Also playable\:`. It fails in every run since, and `ci:remote:check` refuses every push.
+* **Fix direction:** expect the plain colon. No other browser test holds an escaped character.
+* **Proof:** the spec passes in the e2e container; it fails there with the old pattern (the CI runs above).
