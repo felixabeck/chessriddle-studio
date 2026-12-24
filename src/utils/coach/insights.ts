@@ -59,6 +59,7 @@ export interface RepertoireDeparture {
     fileName: string;
     moveNumber: number;
     played: string;
+    /** Empty when the repertoire only holds the played move, marked as a mistake. */
     expected: string[];
     count: number;
     /**

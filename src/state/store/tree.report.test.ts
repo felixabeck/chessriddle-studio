@@ -2,7 +2,7 @@ import { produce } from "immer";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ReportMarksMode } from "@/state/reportSettings";
 import { ANNOTATION_INFO, type BasicAnnotation } from "@/utils/annotation";
-import { getMainLine, reportRootFingerprint } from "@/utils/chess";
+import { getMainLine, reportFingerprint, reportRootFingerprint } from "@/utils/chess";
 import { type DerivedReport, resolveMainlineJudgements } from "@/utils/gameReview";
 import {
     applyDerivedReport,
@@ -469,5 +469,146 @@ describe("stored judgement in report summary (F1)", () => {
         expect(afterEdit.summaryCurrent).toBe(false);
         expect(afterEdit.hasCurrentJudgement).toBe(false);
         expect(afterEdit.moves.map((m) => m.engineMark)).toEqual([null, null, null]);
+    });
+});
+
+describe("a report on a game with moves added after its end", () => {
+    const request = {
+        engine: "Stockfish",
+        goMode: { t: "Time", c: 500 },
+        marks: "all",
+        lines: true,
+        createdAt: 100,
+    } as const;
+
+    test("covers the played moves and leaves the added ones as they are", () => {
+        const store = makeStore("report-game-end", ["e4", "e5"]);
+        store.getState().setGameEnd([0, 0]);
+        const fingerprint = reportFingerprint(store.getState().root);
+        store.getState().makeMoves({ payload: ["Nf3", "Nc6"], mainline: true });
+        store.getState().goToMove([0, 0, 0]);
+        store.getState().setAnnotation("!");
+        const added = store.getState().root.children[0].children[0].children[0];
+
+        const next = produce(store.getState(), (draft) => {
+            const analysis = { ...request, fingerprint };
+            expect(applyDerivedReport(draft, makeDerived(5), analysis)).toBe(false);
+            expect(applyDerivedReport(draft, makeDerived(3), analysis)).toBe(true);
+        });
+
+        expect(next.report.summary?.fingerprint).toBe(reportFingerprint(next.root));
+        expect(next.root.children[0].nags).toEqual([ANNOTATION_INFO["??"].nag]);
+        expect(next.root.children[0].children[0].score).not.toBeNull();
+        expect(next.root.children[0].children[0].children[0]).toEqual(added);
+    });
+
+    test("removes a line an earlier report hung after the end marked since then", () => {
+        const store = makeStore("report-late-end", ["e4", "e5", "Nf3"]);
+        const whole = reportFingerprint(store.getState().root);
+        const derived: DerivedReport = {
+            ...makeDerived(4),
+            facts: [{ mainlineIndex: 3, kind: null, betterLine: ["Nc3"] }],
+        };
+        store.setState((state) =>
+            produce(state, (draft) => {
+                applyDerivedReport(draft, derived, { ...request, fingerprint: whole });
+            }),
+        );
+        const end = () => store.getState().root.children[0].children[0];
+        expect(end().children).toHaveLength(2);
+        store.getState().setGameEnd([0, 0]);
+        store.setState((state) =>
+            produce(state, (draft) => {
+                applyDerivedReport(draft, makeDerived(3), {
+                    ...request,
+                    fingerprint: reportFingerprint(state.root),
+                });
+            }),
+        );
+        expect(end().children.map((child) => child.san)).toEqual(["Nf3"]);
+    });
+
+    test("an annotation count steps through the played moves only", () => {
+        const store = makeStore("report-jump-end", ["e4", "e5", "Nf3"]);
+        store.getState().setGameEnd([0, 0]);
+        for (const path of [[0], [0, 0, 0]]) {
+            store.getState().goToMove(path);
+            store.getState().setAnnotation("?");
+        }
+        store.getState().goToMove([0, 0, 0]);
+        store.getState().makeMoves({ payload: ["Nc6", "Bb5"] });
+        store.getState().setAnnotation("?");
+        // From a played move and from an added one with a further mark ahead.
+        for (const from of [[0], [0, 0, 0]]) {
+            store.getState().goToMove(from);
+            store.getState().goToAnnotation("?", "white");
+            expect(store.getState().position).toEqual([0]);
+        }
+    });
+
+    test("a run's result applies to the played moves", () => {
+        const store = makeStore("report-run-end", ["e4", "e5"]);
+        store.getState().setGameEnd([0, 0]);
+        store.getState().goToMove([0, 0]);
+        store.getState().makeMoves({ payload: ["Nf3"] });
+        store.getState().setReportOperationId("run");
+        const position = {
+            best: [
+                {
+                    nodes: 1n,
+                    depth: 12,
+                    score: { value: { type: "cp" as const, value: 20 }, wdl: null },
+                    uciMoves: ["e2e4"],
+                    sanMoves: [],
+                    multipv: 1,
+                    nps: 1n,
+                },
+            ],
+            terminal: null,
+            isSacrifice: false,
+        };
+        const applied = store.getState().applyReport(
+            { positions: [position, position, position], novelty: { kind: "notRequested" } },
+            {
+                ...request,
+                operationId: "run",
+                fingerprint: reportFingerprint(store.getState().root),
+            },
+        );
+        expect(applied).toBe(true);
+        expect(store.getState().root.children[0].children[0].score).not.toBeNull();
+        expect(store.getState().root.children[0].children[0].children[0].score).toBeNull();
+    });
+
+    test("takes a shown review off the moves behind an end marked since then", () => {
+        const store = makeStore("report-shown-end", ["e4", "e5", "Nf3"]);
+        const own = { score: { value: { type: "cp" as const, value: 77 }, wdl: null }, depth: 9 };
+        store.setState((state) =>
+            produce(state, (draft) => {
+                Object.assign(draft.root.children[0].children[0].children[0], own, {
+                    nags: [ANNOTATION_INFO.N.nag],
+                });
+            }),
+        );
+        const shown = { ...makeDerived(4), marks: [null, null, null, "?" as const], facts: [] };
+        store.getState().showStoredReview(shown, {
+            ...request,
+            fingerprint: reportFingerprint(store.getState().root),
+        });
+        const tail = () => store.getState().root.children[0].children[0].children[0];
+        expect(tail().nags).toEqual([ANNOTATION_INFO.N.nag, ANNOTATION_INFO["?"].nag]);
+        expect(tail().score).not.toEqual(own.score);
+        store.getState().setGameEnd([0, 0]);
+        store.setState((state) =>
+            produce(state, (draft) => {
+                applyDerivedReport(draft, makeDerived(3), {
+                    ...request,
+                    fingerprint: reportFingerprint(state.root),
+                });
+            }),
+        );
+        expect(tail()).toMatchObject({ ...own, nags: [ANNOTATION_INFO.N.nag] });
+        expect(tail().shownReview).toBeUndefined();
+        expect(tail().reportMark).toBeUndefined();
     });
 });

@@ -47,6 +47,7 @@ import {
     savedAnalysis,
     type FideNames,
     treeIterator,
+    treeIteratorPlayedLine,
     type GameHeaders,
     type TreeNode,
     type TreeState,
@@ -205,13 +206,28 @@ export function getLastMainlinePosition(root: TreeNode): number[] {
     return position;
 }
 
-/** The identity of a game for a report: its root FEN and mainline moves. */
+/** A line of moves as one text: its root FEN and its moves. */
 export function reportRootFingerprint(fen: string, moves: string[]): string {
     return `${fen}\u0000${moves.join("\u0000")}`;
 }
 
+/** The identity of a game for a report: its root FEN and played moves (`getPlayedLine`). */
+export function reportFingerprint(root: TreeNode): string {
+    return reportRootFingerprint(root.fen, getPlayedLine(root));
+}
+
 export function getMainLine(root: TreeNode): string[] {
     return getVariationLine(root, getLastMainlinePosition(root));
+}
+
+/** The path of the last move of the game as it was played (`treeIteratorPlayedLine`). */
+export function getLastPlayedPosition(root: TreeNode): number[] {
+    return getEffectiveGameEnd(root)?.position ?? getLastMainlinePosition(root);
+}
+
+/** The moves a report covers: the main line without moves added after the game's end. */
+export function getPlayedLine(root: TreeNode): string[] {
+    return getVariationLine(root, getLastPlayedPosition(root));
 }
 
 export function uciNormalize(chess: Chess, move: Move) {
@@ -1274,7 +1290,7 @@ export function phaseForPly(ply: number, phases: GamePhases): GamePhase {
 
 /**
  * Per-side accuracy, ACPL, per-phase accuracy and notation-mark counts from one walk over the
- * mainline. Reads the saved evaluation (`node.score`), never the live engine; a standard start
+ * played moves. Reads the saved evaluation (`node.score`), never the live engine; a standard start
  * position without one counts as +0.15.
  */
 export function getGameStats(root: TreeNode): GameStats {
@@ -1291,9 +1307,8 @@ export function getGameStats(root: TreeNode): GameStats {
     ];
     let parentScore = rootScore;
     let scoredPositions = root.score ? 1 : 0;
-    let node = root;
-    while (node.children.length > 0) {
-        node = node.children[0];
+    for (const { node } of treeIteratorPlayedLine(root)) {
+        if (node === root) continue;
         const [board] = positionFromFen(node.fen);
         if (board) boards.push(board);
         const color: Color = node.halfMoves % 2 === 1 ? "white" : "black";

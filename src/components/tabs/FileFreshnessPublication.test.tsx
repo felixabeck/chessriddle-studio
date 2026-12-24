@@ -89,7 +89,7 @@ vi.mock("@/utils/treeReducer", async (original) => {
   return {
     ...actual,
     getMemoizedBoardStateMap: vi.fn(actual.getMemoizedBoardStateMap),
-    treeIteratorMainLine: vi.fn(actual.treeIteratorMainLine),
+    treeIteratorPlayedLine: vi.fn(actual.treeIteratorPlayedLine),
   };
 });
 vi.mock("@/components/common/notationRows", async (original) => {
@@ -277,7 +277,7 @@ function commitWalkCalls() {
   return (
     vi.mocked(notation.buildNotationRows).mock.calls.length +
     vi.mocked(chess.getPGN).mock.calls.length +
-    vi.mocked(treeReducer.treeIteratorMainLine).mock.calls.length +
+    vi.mocked(treeReducer.treeIteratorPlayedLine).mock.calls.length +
     vi.mocked(repertoire.getTreeStats).mock.calls.length +
     vi.mocked(treeReducer.getMemoizedBoardStateMap).mock.calls.length
   );
@@ -290,7 +290,7 @@ function replacementWalks() {
       .mock.calls.filter(([root]) => root === replacement.root).length,
     pgn: vi.mocked(chess.getPGN).mock.calls.filter(([root]) => root === replacement.root).length,
     eval: vi
-      .mocked(treeReducer.treeIteratorMainLine)
+      .mocked(treeReducer.treeIteratorPlayedLine)
       .mock.calls.filter(([root]) => root === replacement.root).length,
     stats: vi
       .mocked(repertoire.getTreeStats)

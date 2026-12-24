@@ -2043,6 +2043,31 @@ describe("BoardAnalysis", () => {
     },
   );
 
+  test("in a repertoire's tree the report shortcut opens the dialog in Edit and only shows the panel in Read", async () => {
+    if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
+    const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };
+    const treeTab: Tab = { ...tab, gameOrigin: { kind: "repertoireTree", file } };
+    await act(async () => {
+      treeStore.setState({ root: defaultTree().root, position: [], dirty: false });
+      treeStore.getState().makeMove({ payload: "e4" });
+      jotaiStore.set(tabsAtom, [treeTab], tabId);
+    });
+    const keys = jotaiStore.get(keyMapAtom).GENERATE_REPORT.keys;
+    for (const mode of ["read", "edit"] as const) {
+      await act(async () => {
+        treeStore.setState({ editMode: mode });
+        jotaiStore.set(tabFamily(tabId), "info");
+        jotaiStore.set(reportModalOpenFamily(tabId), false);
+      });
+      const binding = hotkeys.mock.calls
+        .flatMap(([bindings]) => bindings)
+        .findLast(([bound]) => bound === keys)!;
+      await act(async () => binding[1](new KeyboardEvent("keydown", { cancelable: true })));
+      expect(jotaiStore.get(tabFamily(tabId))).toBe("report");
+      expect(jotaiStore.get(reportModalOpenFamily(tabId))).toBe(mode === "edit");
+    }
+  });
+
   test("a repertoire's tree tab offers no Add game; a game tab of the same file keeps it", async () => {
     expect(mocks.addGameActivation).toBeTypeOf("function");
     if (!isFileBackedTab(tab)) throw new Error("Expected file owner");

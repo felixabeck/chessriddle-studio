@@ -665,9 +665,10 @@ function BoardAnalysis() {
         keyMap.GENERATE_REPORT.keys,
         (e) => {
           if (!shownPanelAreas.has("report")) selectInStrip("report");
-          // Without moves, or while this tab runs a report, the shortcut only shows the tab.
-          const { root, report } = store.getState();
-          if (root.children.length > 0 && !report.inProgress) setReportModalOpen(true);
+          // Without moves, in Read, or while this tab runs a report, the shortcut only shows the tab.
+          const { root, report, editMode } = store.getState();
+          if (root.children.length > 0 && !report.inProgress && editMode !== "read")
+            setReportModalOpen(true);
           e.preventDefault();
         },
       ],

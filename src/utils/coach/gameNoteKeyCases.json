@@ -744,5 +744,58 @@
     "plies": 1,
     "nativeRefuses": true,
     "takeaways": []
+  },
+  {
+    "name": "moves added after the game's end",
+    "fen": "",
+    "moves": "1. e4 e5 2. Nf3 {[%gameend Normal] Game ended here} 2... Nc6 3. Bb5 1-0",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "e4"
+      },
+      {
+        "type": "San",
+        "value": "e5"
+      },
+      {
+        "type": "San",
+        "value": "Nf3"
+      },
+      {
+        "type": "Comment",
+        "value": "[%gameend Normal] Game ended here"
+      },
+      {
+        "type": "San",
+        "value": "Nc6"
+      },
+      {
+        "type": "San",
+        "value": "Bb5"
+      },
+      {
+        "type": "Outcome",
+        "value": "1-0"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "62a51bcb6d4578fc30214b6241a52a5e056e6b6e58de23d2bca2986a4a2d69e1",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "plies": 5,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 3,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 4,
+          "positionFen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+          "moveSan": "Bb5",
+          "moveLabel": "3. Bb5"
+        }
+      }
+    ]
   }
 ]

@@ -68,6 +68,30 @@ function input(over: Partial<ReviewPacketInput>): ReviewPacketInput {
 }
 
 describe("buildReviewPacket (step 4, K2)", () => {
+    test("a move the repertoire only holds as a mistake is not told as a repertoire move", () => {
+        const move = {
+            mainlineIndex: 5,
+            path: [0, 0, 0, 0, 0],
+            beforePath: [0, 0, 0, 0],
+            beforeFen: "",
+            halfMoves: 5,
+            san: "Qh5",
+        };
+        const text = buildReviewPacket(
+            input({
+                repertoire: {
+                    kind: "deviation",
+                    move,
+                    repertoireMoves: [],
+                    fileName: "Open Games",
+                },
+            }),
+        );
+        expect(text).toContain(
+            "Repertoire: the game left the player's repertoire with 3. Qh5, which the repertoire marks as a mistake (Open Games).",
+        );
+    });
+
     test("there is no packet while the review is not current", () => {
         const stale = { ...judgements(), summaryCurrent: false };
         expect(buildReviewPacket(input({ judgements: stale }))).toBeNull();

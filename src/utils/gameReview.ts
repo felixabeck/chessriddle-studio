@@ -12,7 +12,7 @@ import {
     type MomentAnnotation,
     nagGlyph,
 } from "./annotation";
-import { getMainLine, reportRootFingerprint } from "./chess";
+import { reportFingerprint } from "./chess";
 import { positionFromFen } from "./chessops";
 import {
     clockGainOnMove,
@@ -27,7 +27,7 @@ import {
     type GameHeaders,
     type ReportSummary,
     type TreeNode,
-    treeIteratorMainLine,
+    treeIteratorPlayedLine,
 } from "./treeReducer";
 
 /**
@@ -448,12 +448,12 @@ function toSummaryMoveRef(mainlineIndex: number, node: TreeNode): SummaryMoveRef
 }
 
 /**
- * Summarises the mainline from its White-relative win chances (O3). Returns `null` when the game
- * has no moves, any mainline position lacks a saved evaluation and is not terminal, or the start
+ * Summarises the played moves from their White-relative win chances (O3). Returns `null` when the game
+ * has no moves, any played position lacks a saved evaluation and is not terminal, or the start
  * position is outside the balanced band.
  */
 export function summarizeGame(root: TreeNode): GameSummary | null {
-    const mainline = Array.from(treeIteratorMainLine(root));
+    const mainline = Array.from(treeIteratorPlayedLine(root));
     if (mainline.length < 2) return null;
 
     const bands: EvalBand[] = [];
@@ -528,7 +528,7 @@ export interface MoveTimeEntry {
 
 export interface GameTimeUsage {
     moves: MoveTimeEntry[];
-    /** True when at least half of the mainline moves carry a recorded clock. */
+    /** True when at least half of the played moves carry a recorded clock. */
     showTimeStrip: boolean;
 }
 
@@ -543,7 +543,7 @@ export function isTimeTrouble(clock: number | null, baseSeconds: number | null):
 }
 
 /**
- * Derives per-move time spent, time trouble and time-strip eligibility for the mainline (O4).
+ * Derives per-move time spent, time trouble and time-strip eligibility for the played moves (O4).
  */
 export function getMoveTimeUsage(
     root: TreeNode,
@@ -565,20 +565,18 @@ export function getMoveTimeUsage(
     // The opening fill covers a side's moves before its first recorded clock, and only when that
     // side records one at all.
     const recordsClock: Record<Color, boolean> = { white: false, black: false };
-    for (let next = root.children[0]; next !== undefined; next = next.children[0]) {
-        if (recordedClock(next) !== null) recordsClock[colorOf(next)] = true;
+    const played = Array.from(treeIteratorPlayedLine(root), ({ node }) => node).slice(1);
+    for (const node of played) {
+        if (recordedClock(node) !== null) recordsClock[colorOf(node)] = true;
     }
     const inOpening: Record<Color, boolean> = { white: true, black: true };
     const firstMove: Record<Color, number | null> = { white: null, black: null };
 
     const moves: MoveTimeEntry[] = [];
     let clockedMoves = 0;
-    let mainlineIndex = 0;
-    let node = root;
 
-    while (node.children.length > 0) {
-        node = node.children[0];
-        mainlineIndex += 1;
+    for (const [index, node] of played.entries()) {
+        const mainlineIndex = index + 1;
         const color = colorOf(node);
         const sideControl = control[color];
         const moveNumber = clockMoveNumber(node.halfMoves);
@@ -874,16 +872,16 @@ export interface MainlineMoveJudgement {
 }
 
 export interface MainlineJudgementsResult {
-    /** Whether `summary` exists and matches the current mainline's fingerprint. */
+    /** Whether `summary` exists and matches the fingerprint of the played moves. */
     summaryCurrent: boolean;
     /**
      * Whether a valid `summary.judgement` is active for this mainline (present, possibly `[]`,
      * and every index strictly increasing within `1..moves.length`).
      */
     hasCurrentJudgement: boolean;
-    /** Whether at least one mainline move carries a mark of the game's own (D5). */
+    /** Whether at least one played move carries a mark of the game's own (D5). */
     hasPlayerMarks: boolean;
-    /** One entry per mainline move in game order (`mainlineIndex` 1..N). */
+    /** One entry per played move in game order (`mainlineIndex` 1..N). */
     moves: MainlineMoveJudgement[];
 }
 
@@ -935,16 +933,15 @@ function extractPlayerMark(
 
 /**
  * Resolves the engine's mark, the game's own mark with who set it, and key-moment status for every
- * main-line move (F2, F3). Pure over the tree, the report summary, and the user's side from `matchUserSide`.
+ * played move (F2, F3). Pure over the tree, the report summary, and the user's side from `matchUserSide`.
  */
 export function resolveMainlineJudgements({
     root,
     summary,
     userSide,
 }: ResolveMainlineJudgementsInput): MainlineJudgementsResult {
-    const mainline = Array.from(treeIteratorMainLine(root));
-    const summaryCurrent =
-        !!summary && summary.fingerprint === reportRootFingerprint(root.fen, getMainLine(root));
+    const mainline = Array.from(treeIteratorPlayedLine(root));
+    const summaryCurrent = !!summary && summary.fingerprint === reportFingerprint(root);
 
     let engineMarksByIndex: Map<number, BasicAnnotation> | null = null;
     let hasCurrentJudgement = false;
@@ -1148,12 +1145,7 @@ export function buildKeyMomentItems({
     gameSummary: GameSummary | null;
     timeUsage: GameTimeUsage;
 }): KeyMomentItem[] {
-    const mainlineNodes: TreeNode[] = [root];
-    let cursor = root;
-    while (cursor.children.length > 0) {
-        cursor = cursor.children[0];
-        mainlineNodes.push(cursor);
-    }
+    const mainlineNodes = Array.from(treeIteratorPlayedLine(root), ({ node }) => node);
 
     const factsByIndex = new Map<number, ReviewFact>();
     if (judgements.summaryCurrent && facts) {

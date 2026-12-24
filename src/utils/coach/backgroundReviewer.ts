@@ -48,7 +48,7 @@ import {
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
 import { settledRepertoire } from "@/state/settledRepertoire";
 import { pickReportEngine, type ReportGoMode, type ReportSettings } from "@/state/reportSettings";
-import { getMainLine, isNoOpeningFound, openingLineFens, parsePGN } from "@/utils/chess";
+import { getPlayedLine, isNoOpeningFound, openingLineFens, parsePGN } from "@/utils/chess";
 import {
     type Engine,
     type EngineSettings,
@@ -63,7 +63,7 @@ import {
 } from "@/state/reviewRequests";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import type { Session } from "@/utils/session";
-import { type TreeState, treeIteratorMainLine } from "@/utils/treeReducer";
+import { type TreeState, treeIteratorPlayedLine } from "@/utils/treeReducer";
 import {
     type LoadedGameSources,
     loadGameSources,
@@ -78,6 +78,7 @@ import {
     buildSkippedGameSummary,
     buildStoredAnalysisDocument,
     computeAnalysisKeyFromRoot,
+    computeStoredAnalysisKey,
     computeGameContentId,
     computeReviewDateKey,
     isWithinReviewWindow,
@@ -1296,7 +1297,7 @@ export class BackgroundReviewer {
         }
         if (!this.isTokenCurrent(token)) return { status: "stop" };
 
-        const mainlineNodes = Array.from(treeIteratorMainLine(parsed.root)).map((e) => e.node);
+        const mainlineNodes = Array.from(treeIteratorPlayedLine(parsed.root)).map((e) => e.node);
         const plyCount = Math.max(0, mainlineNodes.length - 1);
 
         // 3. Check ply bounds (10..=400).
@@ -1354,14 +1355,19 @@ export class BackgroundReviewer {
         }
 
         // 4. Look up existing analysis in cache.
+        // The game is named by its whole main line, its analysis by the moves that were played.
         const analysisKey = await computeAnalysisKeyFromRoot(parsed.root);
+        const storedAnalysisKey = await computeStoredAnalysisKey(parsed.root);
         if (!this.isTokenCurrent(token)) return { status: "stop" };
 
         // The analysis the review is built from, and where it came from (the sheet names it).
         let stored: { derived: DerivedReport; source: SheetAnalysisSource } | null = null;
         let usedEngine = false;
         try {
-            const cachedRaw = await this.native.getAnalysis(analysisKey, REVIEW_RULES_VERSION);
+            const cachedRaw = await this.native.getAnalysis(
+                storedAnalysisKey,
+                REVIEW_RULES_VERSION,
+            );
             if (!this.isTokenCurrent(token)) return { status: "stop" };
             if (cachedRaw !== null) {
                 const parsedDoc = parseUsableStoredAnalysis(
@@ -1379,7 +1385,7 @@ export class BackgroundReviewer {
                         },
                     };
                 } else {
-                    await this.native.reportInvalid("analysis", analysisKey, null);
+                    await this.native.reportInvalid("analysis", storedAnalysisKey, null);
                     if (!this.isTokenCurrent(token)) return { status: "stop" };
                 }
             }
@@ -1440,7 +1446,7 @@ export class BackgroundReviewer {
                     goMode,
                     {
                         fen: parsed.root.fen,
-                        moves: getMainLine(parsed.root),
+                        moves: getPlayedLine(parsed.root),
                         annotateNovelties: false,
                         referenceDb: null,
                     },
@@ -1510,7 +1516,11 @@ export class BackgroundReviewer {
             }
 
             try {
-                await this.native.putAnalysis(analysisKey, REVIEW_RULES_VERSION, analysisJson);
+                await this.native.putAnalysis(
+                    storedAnalysisKey,
+                    REVIEW_RULES_VERSION,
+                    analysisJson,
+                );
                 if (!this.isTokenCurrent(token)) return { status: "stop" };
             } catch (error) {
                 return this.handleGameCacheError(

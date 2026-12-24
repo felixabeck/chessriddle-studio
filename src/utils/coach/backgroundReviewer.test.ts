@@ -593,6 +593,64 @@ class FakeHarness {
 }
 
 describe("BackgroundReviewer (O7)", () => {
+    test("moves saved after the end of a game are not analysed or counted", async () => {
+        const h = new FakeHarness();
+        const added = `${VALID_12_PLY_MOVES.replace(" 1-0", "")} 7. Bb3 d6 1-0`;
+        h.gamesByDb.set("db-mine", [makeGame(1, { moves: added, ply_count: 14 })]);
+        h.parsePgnMock.mockImplementation(async (pgn, initialFen) => {
+            const tree = await parseSimplePgn(pgn, initialFen);
+            let end = tree.root;
+            for (let ply = 0; ply < 12; ply++) end = end.children[0];
+            end.gameEnd = {};
+            return tree;
+        });
+        h.analyzeGameMock.mockResolvedValue(makeFakeAnalysis(12));
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(h.analyzeGameMock.mock.calls[0][5].moves).toHaveLength(12);
+        const input = h.putGameSummaryMock.mock.calls[0][0];
+        const summary = JSON.parse(input.document);
+        expect(summary).toMatchObject({ state: "reviewed", plyCount: 12 });
+        // The analysis is found by the played moves, the game by its whole main line.
+        const asPlayed = await parseSimplePgn(VALID_12_PLY_MOVES);
+        const whole = await parseSimplePgn(added);
+        expect(h.putAnalysisMock.mock.calls[0][0]).toBe(
+            await computeAnalysisKeyFromRoot(asPlayed.root),
+        );
+        expect(summary.analysisKey).toBe(await computeAnalysisKeyFromRoot(whole.root));
+        expect(input.sheet).toMatchObject({
+            kind: "sheet",
+            sheet: {
+                analysisKey: summary.analysisKey,
+                text: expect.not.stringContaining("The review does not match these moves."),
+            },
+        });
+        await driver.dispose();
+
+        // The stored analysis serves the game again, and an unreadable one is reported by its key.
+        const [storedKey, , stored] = h.putAnalysisMock.mock.calls[0];
+        for (const [document, engineRuns] of [
+            [stored, 0],
+            ["{corrupt", 1],
+        ] as const) {
+            const again = new FakeHarness();
+            again.gamesByDb.set("db-mine", h.gamesByDb.get("db-mine")!);
+            again.parsePgnMock.mockImplementation(h.parsePgnMock.getMockImplementation()!);
+            again.analyzeGameMock.mockResolvedValue(makeFakeAnalysis(12));
+            again.analyses.set(storedKey, { rulesVersion: REVIEW_RULES_VERSION, document });
+            const second = again.createDriver();
+            second.start();
+            await second.waitForIdle();
+            expect(again.analyzeGameMock).toHaveBeenCalledTimes(engineRuns);
+            expect(again.reportInvalidMock.mock.calls).toEqual(
+                engineRuns === 0 ? [] : [["analysis", storedKey, null]],
+            );
+            await second.dispose();
+        }
+    });
+
     test("strength own searches with the report dialog's limit and stores that limit", async () => {
         const goMode = { t: "Depth", c: 24 } as const;
         const h = new FakeHarness();

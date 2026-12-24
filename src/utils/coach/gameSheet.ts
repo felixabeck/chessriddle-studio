@@ -2,7 +2,7 @@ import type { Color } from "chessops";
 import type { GameSheetInput, NormalizedGame, SheetUserResult } from "@/bindings";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
 import type { BoundedGoMode } from "@/utils/engines";
-import { getMainLine, reportRootFingerprint } from "@/utils/chess";
+import { reportFingerprint } from "@/utils/chess";
 import { coachGameContext } from "@/utils/coachContext";
 import type { DerivedReport, ReviewJudgementEntry } from "@/utils/gameReview";
 import { compareGameToRepertoire } from "@/utils/gameReviewRepertoire";
@@ -191,7 +191,7 @@ function sheetReviewPacket(source: GameSheetSource, headers: GameHeaders): strin
         createdAt: source.analysis.analyzedAt,
         missingEvaluations: source.derived.missingEvaluations,
         novelty: "notRequested",
-        fingerprint: reportRootFingerprint(scoredRoot.fen, getMainLine(scoredRoot)),
+        fingerprint: reportFingerprint(scoredRoot),
         judgement,
         ...(source.derived.facts.length > 0 ? { facts: source.derived.facts } : {}),
     };

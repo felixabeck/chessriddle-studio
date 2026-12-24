@@ -269,6 +269,17 @@ export function* treeIteratorMainLine(node: TreeNode): Generator<ListNode> {
     }
 }
 
+/**
+ * The moves the game was played with: the main line up to its marked end (`getEffectiveGameEnd`).
+ * Moves added after the end continue the main line but are analysis, so a report reads this line.
+ */
+export function* treeIteratorPlayedLine(root: TreeNode): Generator<ListNode> {
+    for (const entry of treeIteratorMainLine(root)) {
+        yield entry;
+        if (entry.node !== root && entry.node.gameEnd) return;
+    }
+}
+
 /** The first marked mainline move is the played game's boundary. Root flags are inert. */
 export function getEffectiveGameEnd(root: TreeNode): EffectiveGameEnd | undefined {
     let node: TreeNode | undefined = root.children[0];
@@ -857,7 +868,7 @@ export interface ReportSummary {
     /** Positions the engine could not evaluate (neither evaluated nor terminal). */
     missingEvaluations: number;
     novelty: NoveltyOutcome["kind"];
-    /** `reportRootFingerprint` of the root FEN and mainline the report describes. */
+    /** `reportFingerprint` of the game the report describes. */
     fingerprint: string;
     /** Review facts for mainline mistakes (`?!`, `?`, `??`), capped at `MAX_REVIEW_FACTS`. */
     facts?: ReviewFact[];

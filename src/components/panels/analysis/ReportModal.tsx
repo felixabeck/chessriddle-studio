@@ -34,7 +34,7 @@ import {
   type ReportRequest,
   waitForReportOwner,
 } from "@/state/store/tree";
-import { getMainLine, reportRootFingerprint } from "@/utils/chess";
+import { reportFingerprint, reportRootFingerprint } from "@/utils/chess";
 import { type LocalEngine, withWinDrawLoss } from "@/utils/engines";
 import { storeUserReport } from "@/utils/coach/storeUserReport";
 import { isGameAnnotatedByPlayer } from "@/utils/gameReview";
@@ -95,6 +95,7 @@ function ReportModal({
 }: {
   tab: string;
   initialFen: string;
+  /** The played moves (`getPlayedLine`): what the report covers. */
   moves: string[];
   reportingMode: boolean;
   closeReportingMode: () => void;
@@ -219,10 +220,10 @@ function ReportModal({
       isReportOwnerCurrent(tab, ownerEpoch) && store.getState().report.operationId === operationId;
     const gameUnchanged = () => {
       const { root } = store.getState();
-      return reportRootFingerprint(root.fen, getMainLine(root)) === rootFingerprint;
+      return reportFingerprint(root) === rootFingerprint;
     };
 
-    // An edit to the root or the mainline cancels the run at once, also while the panel is
+    // An edit to the root or the played moves cancels the run at once, also while the panel is
     // unmounted: this subscription belongs to the run, not to the component.
     let gameChanged = false;
     // Another document installed in the tab takes the run's operation away with the old one.
@@ -316,6 +317,12 @@ function ReportModal({
       if (store.getState().applyReport(trusted, finished)) {
         void storeUserReport(store.getState().root, trusted, finished);
         notifyReportGaps(t, trusted);
+      } else if (store.getState().editMode === "read") {
+        // Read refuses every edit: the tab went back to Read while the run was going.
+        notifications.show({
+          color: "warning",
+          message: t("Board.Analysis.Report.NotAddedInRead"),
+        });
       }
     } catch (error) {
       if (!(await waitForReportOwner(tab, ownerEpoch)) || !operationCurrent()) return;

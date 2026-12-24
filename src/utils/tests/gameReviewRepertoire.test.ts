@@ -221,6 +221,102 @@ describe("compareGameToRepertoire", () => {
         });
     });
 
+    describe("moves the repertoire marks as mistakes", () => {
+        /** `lines` as one White chapter, with every 3.Qh5 marked as a mistake. */
+        function whyNotFile(lines: string[][]) {
+            const chapter = buildRepertoireChapter(lines, "white");
+            return makeRepertoireFile("Open Games", [
+                {
+                    ...chapter,
+                    nodes: chapter.nodes.map((node) =>
+                        node.san === "Qh5" ? { ...node, mistake: true as const } : node,
+                    ),
+                },
+            ]);
+        }
+        const compare = (moves: string[], ...files: IndexedRepertoireFile[]) => {
+            const game = createTreeStore();
+            game.getState().makeMoves({ payload: moves, mainline: true });
+            return compareGameToRepertoire(game.getState().root, makeSnapshot(files), "white");
+        };
+        const WHY_NOT = ["e4", "e5", "Qh5", "Nc6", "Bc4"];
+
+        test("playing one leaves the repertoire for the move it holds", () => {
+            const file = whyNotFile([["e4", "e5", "Nf3"], WHY_NOT]);
+            expect(compare(WHY_NOT, file)).toMatchObject({
+                kind: "deviation",
+                move: { san: "Qh5" },
+                repertoireMoves: ["Nf3"],
+            });
+            expect(compare(["e4", "e5", "Bc4"], file)).toMatchObject({
+                kind: "deviation",
+                repertoireMoves: ["Nf3"],
+            });
+        });
+
+        test("where only the marked move is held, playing it names no move and another ends the comparison", () => {
+            const file = whyNotFile([WHY_NOT]);
+            expect(compare(WHY_NOT, file)).toMatchObject({
+                kind: "deviation",
+                move: { san: "Qh5", mainlineIndex: 3 },
+                repertoireMoves: [],
+                fileName: "Open Games",
+            });
+            expect(compare(["e4", "e5", "Nf3"], file)).toMatchObject({
+                kind: "followed",
+                lastMove: { san: "e4" },
+            });
+        });
+
+        test("a move below a marked one is no repertoire move, nor a marked one, by another move order", () => {
+            // The second line reaches the position before 5.Nf3, which stands only below 2.Qh5?.
+            const held = ["e4", "e5", "d3", "Nc6", "Qe2", "g6", "Qd1"];
+            const file = whyNotFile([
+                ["e4", "e5", "Qh5", "Nc6", "d3", "g6", "Qd1", "Nf6", "Nf3"],
+                held,
+            ]);
+            expect(compare([...held, "Nf6", "Nf3"], file)).toMatchObject({
+                kind: "followed",
+                lastMove: { san: "Qd1" },
+            });
+        });
+
+        test("moves added after the end of the game are not compared", () => {
+            const game = createTreeStore();
+            game.getState().makeMoves({ payload: ["e4", "e5"], mainline: true });
+            game.getState().setGameEnd([0, 0]);
+            game.getState().goToEnd();
+            game.getState().makeMoves({ payload: ["Bc4"] });
+            const file = whyNotFile([["e4", "e5", "Nf3"]]);
+            expect(
+                compareGameToRepertoire(game.getState().root, makeSnapshot([file]), "white"),
+            ).toMatchObject({ kind: "followed", lastMove: { san: "e4" } });
+        });
+
+        test("a move left unmarked elsewhere still counts, and so does one marked for the opponent", () => {
+            const unmarked = makeRepertoireFile("Wayward Queen", [
+                buildRepertoireChapter([WHY_NOT], "white"),
+            ]);
+            expect(compare(WHY_NOT, whyNotFile([WHY_NOT]), unmarked)).toMatchObject({
+                kind: "followed",
+                lastMove: { san: "Bc4" },
+            });
+            const [chapter] = unmarked.chapters;
+            const opponentMistake = makeRepertoireFile("Open Games", [
+                {
+                    ...chapter,
+                    nodes: chapter.nodes.map((node) =>
+                        node.san === "Nc6" ? { ...node, mistake: true as const } : node,
+                    ),
+                },
+            ]);
+            expect(compare(WHY_NOT, opponentMistake)).toMatchObject({
+                kind: "followed",
+                lastMove: { san: "Bc4" },
+            });
+        });
+    });
+
     test("counts a move beyond the first 3 repertoire choices as followed, not a deviation", () => {
         const repFile = makeRepertoireFile("Broad Repertoire", [
             buildRepertoireChapter(

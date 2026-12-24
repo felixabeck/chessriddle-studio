@@ -11,6 +11,7 @@ import {
     getMainLine,
     type PhaseAccuracy,
     phaseForPly,
+    reportFingerprint,
     reportRootFingerprint,
 } from "@/utils/chess";
 import { boundedGoModeSchema } from "@/utils/engines";
@@ -31,7 +32,7 @@ import {
     REVIEW_TIME_CLASSES,
     type ReviewTimeClass,
 } from "@/utils/timeControl";
-import { type GameHeaders, type TreeNode, treeIteratorMainLine } from "@/utils/treeReducer";
+import { type GameHeaders, type TreeNode, treeIteratorPlayedLine } from "@/utils/treeReducer";
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 const DATE_KEY_PATTERN = /^\d{8}$/;
@@ -87,6 +88,7 @@ export type StoredRepertoireResult =
           ply: number;
           moveNumber: number;
           played: string;
+          /** Empty when the repertoire only holds the played move, marked as a mistake. */
           expected: string[];
           fileName: string;
       }
@@ -294,15 +296,27 @@ export async function sha256Hex(input: string): Promise<string> {
 }
 
 /**
- * Computes the O6 analysis key: SHA-256 of the Review panel's `reportRootFingerprint`.
+ * Computes the O6 analysis key: SHA-256 of a root FEN and a line of moves.
  * Identical for the same parsed mainline regardless of database vs PGN file origin.
  */
 export function computeAnalysisKey(fen: string, moves: string[]): Promise<string> {
     return sha256Hex(reportRootFingerprint(fen, moves));
 }
 
+/**
+ * The identity of a game for notes, game sheets and stored links: its whole main line, moves added
+ * after the end included. `game_note_game.rs` computes the same key (d-20261129-02).
+ */
 export function computeAnalysisKeyFromRoot(root: TreeNode): Promise<string> {
     return computeAnalysisKey(root.fen, getMainLine(root));
+}
+
+/**
+ * The key a game's analysis is stored under: the moves that were analysed, which end where the
+ * game ended. Equal to `computeAnalysisKeyFromRoot` for a game without moves added after its end.
+ */
+export function computeStoredAnalysisKey(root: TreeNode): Promise<string> {
+    return sha256Hex(reportFingerprint(root));
 }
 
 /**
@@ -526,7 +540,7 @@ export function buildReviewedGameSummary(params: {
     const { game, root, headers, userSide, analysisKey, derived, repertoireSnapshot } = params;
     const scoredRoot = cloneMainlineWithDerivedReport(root, derived);
     const stats = getGameStats(scoredRoot);
-    const mainline = Array.from(treeIteratorMainLine(scoredRoot));
+    const mainline = Array.from(treeIteratorPlayedLine(scoredRoot));
     const plyCount = Math.max(0, mainline.length - 1);
 
     const timeUsage = getMoveTimeUsage(scoredRoot, headers);

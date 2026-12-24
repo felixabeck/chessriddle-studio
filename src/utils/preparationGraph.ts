@@ -4,7 +4,11 @@
  */
 import { INITIAL_FEN } from "chessops/fen";
 import type { PositionStats } from "@/bindings";
-import { type IndexedRepertoireFile, indexedRepertoireColor } from "@/state/repertoireIndex";
+import {
+    type IndexedRepertoireFile,
+    indexedRepertoireColor,
+    onOwnMistakeLine,
+} from "@/state/repertoireIndex";
 import { digest64 } from "@/utils/digest64";
 import { latestGameYear } from "@/utils/gameYears";
 import {
@@ -136,13 +140,12 @@ function defenceOptions(
     for (const { fileIndex, chapterIndex } of userChapters(files, opponentColor)) {
         const file = files[fileIndex];
         const { nodes } = file.chapters[chapterIndex];
-        const belowMistake = new Array<boolean>(nodes.length).fill(false);
+        const mistakeLine = onOwnMistakeLine(nodes, userColor);
         for (const [index, node] of nodes.entries()) {
             if (node.parent < 0 || node.san === null) continue;
             const parent = nodes[node.parent];
             const userMoved = isUserToMove(parent.halfMoves, userColor);
-            belowMistake[index] = belowMistake[node.parent] || (userMoved && node.mistake === true);
-            if (!userMoved || belowMistake[index]) continue;
+            if (!userMoved || mistakeLine[index]) continue;
             // A choice point is the root, or directly follows the opponent's first move: at most
             // the user's own first move stands before that one.
             const depth = parent.path.length;
@@ -440,7 +443,7 @@ export function buildPreparationGraph(
         const chapter = files[fileIndex].chapters[chapterIndex];
         const { nodes } = chapter;
         const start = chapter.headers.start ?? [];
-        const removed = new Array<boolean>(nodes.length).fill(false);
+        const removed = onOwnMistakeLine(nodes, userColor);
         const groups = new Array<MoveKey | null>(nodes.length).fill(null);
         const answers = new Map<number, string[]>();
 
@@ -453,8 +456,9 @@ export function buildPreparationGraph(
                 // The side that moved to reach this node is the one not to move now.
                 const userMoved = !userToMove;
                 if (
+                    removed[nodeIndex] ||
                     removed[node.parent] ||
-                    (userMoved && (node.mistake === true || removedMoves.has(key)))
+                    (userMoved && removedMoves.has(key))
                 ) {
                     removed[nodeIndex] = true;
                     continue;

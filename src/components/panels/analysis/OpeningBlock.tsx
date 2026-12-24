@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useOpeningName } from "@/hooks/useOpeningName";
 import { useRepertoireNote } from "@/hooks/useRepertoireNote";
-import { getLastMainlinePosition } from "@/utils/chess";
+import { getLastPlayedPosition } from "@/utils/chess";
 import { formatMoveNumber } from "@/utils/format";
 import type { ReviewFact } from "@/utils/gameReview";
 import { findMainlineNovelty } from "@/utils/gameReviewRepertoire";
@@ -28,7 +28,7 @@ interface OpeningBlockProps {
 }
 
 /**
- * Compact report block showing the mainline-end opening name, the novelty move (if any), and
+ * Compact report block showing the opening name at the game's end, the novelty move (if any), and
  * the repertoire comparison note (O6). Renders nothing when none of the three has anything to say.
  */
 export function OpeningBlock({
@@ -42,8 +42,8 @@ export function OpeningBlock({
   const { t } = useTranslation();
   const formatSan = useFormatSan();
 
-  const mainlineEndPath = useMemo(() => getLastMainlinePosition(root), [root]);
-  const openingName = useOpeningName(root, mainlineEndPath).trim();
+  const playedEndPath = useMemo(() => getLastPlayedPosition(root), [root]);
+  const openingName = useOpeningName(root, playedEndPath).trim();
   const novelty = useMemo(
     () => findMainlineNovelty(root, facts, summaryCurrent),
     [root, facts, summaryCurrent],
@@ -105,12 +105,18 @@ export function OpeningBlock({
                 })
               }
             >
-              {t("Board.Analysis.Report.RepertoireLeft", {
-                move: Math.ceil(repertoireNote.move.halfMoves / 2),
-                played: formatSan(repertoireNote.move.san),
-                repertoire: repertoireNote.repertoireMoves.map(formatSan).join(", "),
-                file: repertoireNote.fileName,
-              })}
+              {repertoireNote.repertoireMoves.length > 0
+                ? t("Board.Analysis.Report.RepertoireLeft", {
+                    move: Math.ceil(repertoireNote.move.halfMoves / 2),
+                    played: formatSan(repertoireNote.move.san),
+                    repertoire: repertoireNote.repertoireMoves.map(formatSan).join(", "),
+                    file: repertoireNote.fileName,
+                  })
+                : t("Board.Analysis.Report.RepertoireLeftWithMistake", {
+                    move: Math.ceil(repertoireNote.move.halfMoves / 2),
+                    played: formatSan(repertoireNote.move.san),
+                    file: repertoireNote.fileName,
+                  })}
             </UnstyledButton>
           </div>
         )}

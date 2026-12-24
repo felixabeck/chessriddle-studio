@@ -2,6 +2,7 @@ import { WorkspaceTabScope } from "@/state/tabScope";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
+import { notifications } from "@mantine/notifications";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { reportSettingsAtom } from "@/state/atoms";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -15,7 +16,7 @@ import {
 } from "@/state/store/tree";
 import ReportPanel from "./ReportPanel";
 import { StoredReviewLoader } from "./StoredReviewLoader";
-import { getMainLine, reportRootFingerprint } from "@/utils/chess";
+import { getMainLine, reportFingerprint, reportRootFingerprint } from "@/utils/chess";
 import { buildStoredAnalysisDocument, sha256Hex } from "@/utils/coach/reviewDocuments";
 import { REVIEW_RULES_VERSION, type DerivedReport } from "@/utils/gameReview";
 import { ReviewCacheCommandError } from "@/platform/coach";
@@ -37,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   analyzeGame: vi.fn(),
   prepareAnalysis: vi.fn(),
   reviewCacheGetAnalysis: vi.fn(),
+  reviewCachePutAnalysis: vi.fn(),
   reviewCacheReportInvalid: vi.fn(),
   subtleDigest: vi.fn(),
   warnSafely: vi.fn(),
@@ -128,6 +130,7 @@ vi.mock("@/platform/tauri", () => ({
     coachAvailable: vi.fn().mockResolvedValue(false),
     coachConnectionHandles: vi.fn().mockResolvedValue([]),
     reviewCacheGetAnalysis: mocks.reviewCacheGetAnalysis,
+    reviewCachePutAnalysis: mocks.reviewCachePutAnalysis,
     reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
   },
 }));
@@ -515,6 +518,7 @@ beforeEach(() => {
     mocks.getProgress,
     mocks.cancelAnalysis,
     mocks.reviewCacheGetAnalysis,
+    mocks.reviewCachePutAnalysis,
     mocks.reviewCacheReportInvalid,
     mocks.subtleDigest,
     mocks.warnSafely,
@@ -524,6 +528,7 @@ beforeEach(() => {
   mocks.prepareAnalysis.mockResolvedValue("report_tab-1_operation-uuid");
   mocks.language = "en-US";
   mocks.reviewCacheGetAnalysis.mockResolvedValue(null);
+  mocks.reviewCachePutAnalysis.mockResolvedValue(null);
   mocks.reviewCacheReportInvalid.mockResolvedValue(null);
   getDefaultStore().set(reportSettingsAtom, mocks.reportSettings);
   mocks.reportingMode = false;
@@ -874,6 +879,111 @@ test("ReportModal does not take a progress lease when starting analysis", async 
   expect(mocks.analyzeGame).toHaveBeenCalled();
   expect(mocks.startProgress).not.toHaveBeenCalled();
   expect(store.getState().report.operationId).toBe("report_tab-1_operation-uuid");
+});
+
+test("moves added after the end leave a stored review, its look-up and a run as they are", async () => {
+  store = createTreeStore("tab-1");
+  store.getState().makeMoves({ payload: ["e4", "e5"] });
+  store.getState().setGameEnd([0, 0]);
+  const { root: asPlayed } = store.getState();
+  const playedKey = await sha256Hex(reportRootFingerprint(asPlayed.fen, getMainLine(asPlayed)));
+  // The game opens with a move added after its end; another one follows during the run.
+  store.getState().makeMoves({ payload: ["Nf3"] });
+  mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(3));
+  await renderPanel();
+  await waitForAssertion(() => expect(reviewShown()).toBe(true));
+  const scoreboard = () => host.querySelector("table")!.textContent;
+  const before = scoreboard();
+
+  const completion = deferred<typeof completedAnalysis>();
+  mocks.analyzeGame.mockReturnValueOnce(completion.promise);
+  mocks.reportingMode = true;
+  await renderPanel();
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>("button[type='submit']")!.click();
+    await Promise.resolve();
+  });
+  await act(async () => store.getState().makeMoves({ payload: ["Nc6"] }));
+  expect(mocks.cancelAnalysis).not.toHaveBeenCalled();
+  expect(host.querySelector('[data-testid="report-outdated"]')).toBeNull();
+  expect(scoreboard()).toBe(before);
+
+  const [position] = completedAnalysis.positions;
+  await act(async () => {
+    completion.resolve({ ...completedAnalysis, positions: [position, position, position] });
+  });
+  await waitForAssertion(() => expect(store.getState().report.inProgress).toBe(false));
+  expect(mocks.analyzeGame.mock.calls[0][5].moves).toEqual(["e2e4", "e7e5"]);
+  expect(reviewShown()).toBe(false);
+  // The run is stored under the played moves, where the next look-up finds it.
+  await waitForAssertion(() =>
+    expect(mocks.reviewCachePutAnalysis).toHaveBeenCalledWith(
+      playedKey,
+      REVIEW_RULES_VERSION,
+      expect.any(String),
+    ),
+  );
+  expect(mocks.reviewCacheGetAnalysis.mock.calls.map(([key]) => key)).toEqual([playedKey]);
+});
+
+test("a repertoire in Read offers no report and says how to get one", async () => {
+  store.setState({ editMode: "read" });
+  await renderPanel();
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((element) => element.textContent === label)!;
+  const generate = button("Board.Analysis.GenerateReport");
+  expect(generate.disabled).toBe(true);
+  expect(generate.closest<HTMLElement>("[data-tooltip]")?.dataset.tooltip).toBe(
+    "Repertoire.Mode.SwitchToEdit",
+  );
+  await act(async () => {
+    const { root, report } = store.getState();
+    store.setState({
+      report: { ...report, summary: { ...summary, fingerprint: reportFingerprint(root) } },
+    });
+  });
+  const regenerate = button("Board.Analysis.Report.Regenerate");
+  expect(regenerate.disabled).toBe(true);
+  expect(regenerate.dataset.tooltip).toBeUndefined();
+  expect(regenerate.closest<HTMLElement>("[data-tooltip]")?.dataset.tooltip).toBe(
+    "Repertoire.Mode.SwitchToEdit",
+  );
+  // A run that is still going keeps its progress and Cancel.
+  await act(async () => {
+    store.getState().setReportOperationId("running");
+    store.getState().setReportInProgress(true);
+  });
+  expect(mocks.progressButtonProps).toMatchObject({ id: "running" });
+  await act(async () => store.getState().setReportInProgress(false));
+  await act(async () => store.setState({ editMode: "edit" }));
+  expect(button("Board.Analysis.Report.Regenerate").disabled).toBe(false);
+});
+
+test.each([
+  { mode: "read", notices: 1 },
+  { mode: "edit", notices: 0 },
+] as const)("a run that ends in $mode shows $notices notice", async ({ mode, notices }) => {
+  const show = vi.spyOn(notifications, "show").mockReturnValue("notice");
+  const completion = deferred<typeof completedAnalysis>();
+  mocks.reportingMode = true;
+  mocks.analyzeGame.mockReturnValueOnce(completion.promise);
+  store = createTreeStore("tab-1");
+  store.setState({ editMode: "edit" });
+  await renderPanel();
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>("button[type='submit']")!.click();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    store.setState({ editMode: mode });
+    completion.resolve(completedAnalysis);
+  });
+  await waitForAssertion(() => expect(store.getState().report.inProgress).toBe(false));
+  expect(store.getState().root.score === null).toBe(mode === "read");
+  expect(show.mock.calls.map(([notice]) => notice.message)).toEqual(
+    Array(notices).fill("Board.Analysis.Report.NotAddedInRead"),
+  );
+  show.mockRestore();
 });
 
 test("report completion waits for a pending close that rejects, then settles the live store", async () => {

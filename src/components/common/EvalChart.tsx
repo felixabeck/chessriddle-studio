@@ -25,7 +25,7 @@ import {
   displayedScore,
   type ListNode,
   type TreeNode,
-  treeIteratorMainLine,
+  treeIteratorPlayedLine,
 } from "@/utils/treeReducer";
 import classes from "./EvalChart.module.css";
 import { TreeStateContext } from "./TreeStateContext";
@@ -112,7 +112,7 @@ function EvalChart({
 
   const nodes = useMemo(() => {
     if (isTreeViewDeferred(store)) return [];
-    const allNodes = treeIteratorMainLine(root);
+    const allNodes = treeIteratorPlayedLine(root);
     const withoutRoot = skipWhile(allNodes, (node: ListNode) => node.position.length === 0);
     return [...takeWhile(withoutRoot, (node: ListNode) => node.node.move !== undefined)];
   }, [root, store]);

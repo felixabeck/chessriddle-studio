@@ -15,6 +15,7 @@ import EvalChart from "@/components/common/EvalChart";
 import { AiChatIcon } from "@/components/common/iconCatalog";
 import ProgressButton from "@/components/common/ProgressButton";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { UnavailableHint } from "@/components/common/UnavailableHint";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useProgress } from "@/hooks/useProgress";
 import {
@@ -33,8 +34,9 @@ import type { BasicAnnotation, MomentAnnotation } from "@/utils/annotation";
 import {
   emptyCounts,
   getGameStats,
-  getMainLine,
+  getPlayedLine,
   hasUnsavedReview,
+  reportFingerprint,
   reportRootFingerprint,
 } from "@/utils/chess";
 import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
@@ -46,7 +48,7 @@ import {
   type SummaryMoveRef,
   summarizeGame,
 } from "@/utils/gameReview";
-import type { ReportSummary } from "@/utils/treeReducer";
+import { type ReportSummary, treeIteratorPlayedLine } from "@/utils/treeReducer";
 import classes from "./AnalysisPanel.module.css";
 import { ExplainedLabel } from "@/components/common/ExplainedLabel";
 import { reportEngineFailure } from "./engineFailure";
@@ -91,6 +93,9 @@ function ReportPanel() {
   const [hoveredMomentPath, setHoveredMomentPath] = useState<number[] | null>(null);
   const [chartHoveredPath, setChartHoveredPath] = useState<number[] | null>(null);
 
+  // A repertoire in Read takes no report: the store refuses the edit when the run ends.
+  const reading = useStore(store, (s) => s.editMode === "read");
+  const readHint = reading ? t("Repertoire.Mode.SwitchToEdit") : null;
   const inProgress = useStore(store, (s) => s.report.inProgress);
   const operationId = useStore(store, (s) => s.report.operationId);
   const setInProgress = useStore(store, (s) => s.setReportInProgress);
@@ -104,7 +109,7 @@ function ReportPanel() {
   const isCurrentOperation = useCallback(
     (id: string, fingerprint: string) => {
       const current = store.getState();
-      const currentFingerprint = reportRootFingerprint(current.root.fen, getMainLine(current.root));
+      const currentFingerprint = reportFingerprint(current.root);
       return current.report.operationId === id && currentFingerprint === fingerprint;
     },
     [store],
@@ -127,7 +132,7 @@ function ReportPanel() {
     let active = true;
     const queriedId = operationId;
     const queriedRoot = store.getState().root;
-    const queriedFingerprint = reportRootFingerprint(queriedRoot.fen, getMainLine(queriedRoot));
+    const queriedFingerprint = reportFingerprint(queriedRoot);
     tauri
       .getProgress(queriedId)
       .then((item) => {
@@ -150,23 +155,16 @@ function ReportPanel() {
   const stats = useMemo(() => getGameStats(root), [root]);
   const gameSummary = useMemo(() => summarizeGame(root), [root]);
   const timeUsage = useMemo(() => getMoveTimeUsage(root, headers), [root, headers]);
-  const mainlinePaths = useMemo(() => {
-    const paths: number[][] = [];
-    let node = root;
-    const path: number[] = [];
-    while (node.children.length > 0) {
-      node = node.children[0];
-      path.push(0);
-      paths.push([...path]);
-    }
-    return paths;
-  }, [root]);
+  const playedPaths = useMemo(
+    () => Array.from(treeIteratorPlayedLine(root), ({ position }) => position).slice(1),
+    [root],
+  );
 
   const handleCancel = useCallback(async () => {
     const id = store.getState().report.operationId;
     if (!id) return;
     const queriedRoot = store.getState().root;
-    const queriedFingerprint = reportRootFingerprint(queriedRoot.fen, getMainLine(queriedRoot));
+    const queriedFingerprint = reportFingerprint(queriedRoot);
     try {
       await tauri.cancelAnalysis(id);
     } catch (error) {
@@ -192,7 +190,7 @@ function ReportPanel() {
   const summary = useStore(store, (s) => s.report.summary ?? null);
   const goToMove = useStore(store, (s) => s.goToMove);
   const goToAnnotation = useStore(store, (s) => s.goToAnnotation);
-  const moves = useMemo(() => getMainLine(root), [root]);
+  const moves = useMemo(() => getPlayedLine(root), [root]);
   const fingerprint = useMemo(() => reportRootFingerprint(root.fen, moves), [root.fen, moves]);
   const summaryCurrent = !!summary && summary.fingerprint === fingerprint;
   const hasMoves = root.children.length > 0;
@@ -476,15 +474,19 @@ function ReportPanel() {
                     {t("Board.Analysis.Report.SaveToGame")}
                   </Button>
                 )}
-                <Button
-                  variant="default"
-                  size="xs"
-                  leftSection={<RotateCcw size="0.875rem" />}
-                  onClick={openReportingMode}
-                  data-tooltip={t("Board.Analysis.Report.RegenerateDesc")}
-                >
-                  {t("Board.Analysis.Report.Regenerate")}
-                </Button>
+                <UnavailableHint reason={readHint}>
+                  <Button
+                    variant="default"
+                    size="xs"
+                    leftSection={<RotateCcw size="0.875rem" />}
+                    disabled={reading}
+                    aria-description={readHint ?? undefined}
+                    onClick={openReportingMode}
+                    data-tooltip={reading ? undefined : t("Board.Analysis.Report.RegenerateDesc")}
+                  >
+                    {t("Board.Analysis.Report.Regenerate")}
+                  </Button>
+                </UnavailableHint>
               </Group>
             </div>
           ) : (
@@ -500,21 +502,34 @@ function ReportPanel() {
                 </Text>
               )}
               <div className={classes.generateButton} data-running={inProgress || undefined}>
-                <ProgressButton
-                  id={progressId}
-                  redoable
-                  compact
-                  leftIcon={<ScanSearch size="0.875rem" />}
-                  onClick={openReportingMode}
-                  onCancel={handleCancel}
-                  completeOnProgressSuccess={false}
-                  labels={{
-                    action: t("Board.Analysis.GenerateReport"),
-                    inProgress: t("Board.Analysis.GeneratingReport"),
-                  }}
-                  inProgress={inProgress}
-                  setInProgress={setInProgress}
-                />
+                {reading && !inProgress ? (
+                  <UnavailableHint reason={readHint}>
+                    <Button
+                      size="xs"
+                      leftSection={<ScanSearch size="0.875rem" />}
+                      disabled
+                      aria-description={readHint ?? undefined}
+                    >
+                      {t("Board.Analysis.GenerateReport")}
+                    </Button>
+                  </UnavailableHint>
+                ) : (
+                  <ProgressButton
+                    id={progressId}
+                    redoable
+                    compact
+                    leftIcon={<ScanSearch size="0.875rem" />}
+                    onClick={openReportingMode}
+                    onCancel={handleCancel}
+                    completeOnProgressSuccess={false}
+                    labels={{
+                      action: t("Board.Analysis.GenerateReport"),
+                      inProgress: t("Board.Analysis.GeneratingReport"),
+                    }}
+                    inProgress={inProgress}
+                    setInProgress={setInProgress}
+                  />
+                )}
               </div>
             </div>
           )}
@@ -554,7 +569,7 @@ function ReportPanel() {
                   />
                   <TimeStrip
                     usage={timeUsage}
-                    paths={mainlinePaths}
+                    paths={playedPaths}
                     currentPosition={position}
                     onSelectMove={goToMove}
                   />

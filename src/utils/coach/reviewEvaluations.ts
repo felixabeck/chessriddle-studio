@@ -1,7 +1,7 @@
 import type { BoundedGoMode } from "@/utils/engines";
 import { formatMoveNumber } from "@/utils/format";
 import { formatScore } from "@/utils/score";
-import { type ReportSummary, type TreeNode, treeIteratorMainLine } from "@/utils/treeReducer";
+import { type ReportSummary, type TreeNode, treeIteratorPlayedLine } from "@/utils/treeReducer";
 import { truncateUtf8CodePoints } from "./reviewDocuments";
 
 /** The bound of the evaluations' text, beside the review packet's own bound. */
@@ -47,9 +47,9 @@ function sourceLine(
 }
 
 /**
- * The evaluation after every main-line move as the Coach reads it, under a line that says what
+ * The evaluation after every played move as the Coach reads it, under a line that says what
  * made the review: in pawns from White's view, mates as `+M3` and `-M3`, a missing value as `–`.
- * `root` is the main line with the review's evaluations. Within `maxBytes` whole moves are left
+ * `root` is the game with the review's evaluations. Within `maxBytes` whole moves are left
  * out from the end, and the text says how many.
  */
 export function reviewEvaluationsText(
@@ -57,7 +57,7 @@ export function reviewEvaluationsText(
     summary: Pick<ReportSummary, "engine" | "goMode">,
     maxBytes: number = MAX_REVIEW_EVALUATIONS_BYTES,
 ): string {
-    const nodes = Array.from(treeIteratorMainLine(root)).map(({ node }) => node);
+    const nodes = Array.from(treeIteratorPlayedLine(root)).map(({ node }) => node);
     const value = (node: TreeNode) => (node.score ? formatScore(node.score.value) : "–");
     const head = [
         sourceLine(nodes, summary),

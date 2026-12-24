@@ -49,7 +49,7 @@ import {
   resolveMainlineJudgements,
 } from "@/utils/gameReview";
 import { formatScore } from "@/utils/score";
-import { defaultTree, getBoardState } from "@/utils/treeReducer";
+import { defaultTree, getBoardState, treeIteratorMainLine } from "@/utils/treeReducer";
 
 const zeroCounts: AnnotationCounts = {
   "!!": 0,
@@ -672,6 +672,7 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.RepertoireFollowed",
   "Board.Analysis.Report.RepertoireIncomplete",
   "Board.Analysis.Report.RepertoireLeft",
+  "Board.Analysis.Report.RepertoireLeftWithMistake",
   "Board.Analysis.Report.ReplyMissed",
   "Board.Analysis.Report.ReplyPunished",
   "Board.Analysis.Report.Summary.BalancedAgainBlack",
@@ -1113,6 +1114,62 @@ test.each(Object.entries(catalogues))(
     }
   },
 );
+
+test("the opening block reads the game up to its end and names no move where the repertoire only marks the played one", async () => {
+  store.getState().makeMoves({ payload: ["e4", "e5", "Qh5"], mainline: true });
+  store.getState().setGameEnd([0, 0, 0]);
+  store.getState().goToEnd();
+  store.getState().makeMoves({ payload: ["Nc6", "Bc4"] });
+  const ws = { id: { id: "ws-1" }, kind: "fileWorkspace" as const };
+  const line = [...treeIteratorMainLine(store.getState().root)].slice(0, 4);
+  atoms.set(fileWorkspaceAtom, ws);
+  atoms.set(sessionsAtom, []);
+  mocks.readRepertoireIndex.mockReturnValue({
+    partial: false,
+    signature: "read-1",
+    partialReason: null,
+    files: [
+      {
+        workspaceKey: "ws-1",
+        file: {
+          type: "file",
+          name: "White Rep",
+          numGames: 1,
+          lastModified: 0,
+          handle: ws,
+          metadata: { type: "repertoire", tags: [] },
+        },
+        partial: false,
+        chapters: [
+          {
+            chapter: 0,
+            headers: { orientation: "white", start: undefined, white: "", black: "", event: "" },
+            nodes: line.map(({ node, position }, index) => ({
+              boardState: getBoardState(node.fen),
+              parent: index - 1,
+              san: node.san,
+              path: position,
+              halfMoves: node.halfMoves,
+              hasContinuation: index < 3,
+              ...(node.san === "Qh5" ? { mistake: true as const } : {}),
+            })),
+          },
+        ],
+      },
+    ],
+  } satisfies RepertoireSnapshot);
+
+  await renderReport();
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  // The start position and the three played moves, without the two added ones.
+  expect(mocks.getOpeningFromFens.mock.calls.map(([fens]) => fens.length)).toEqual([4]);
+  expect(host.querySelector('[data-testid="report-repertoire-note"]')?.textContent).toBe(
+    "Board.Analysis.Report.RepertoireLeftWithMistake:2",
+  );
+});
 
 test("O6 opening block looks up the mainline-end opening, hides non-text/empty answers, links novelty, and focuses deviation/followed/partial repertoire notes", async () => {
   // 1. e4 e5 2. Qh5 (novelty NAG 146, deviation from repertoire [Nf3, Bc4]) with reportLine sibling Nf3

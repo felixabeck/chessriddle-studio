@@ -8,15 +8,15 @@ import { tauri } from "@/platform/tauri";
 import { reportSettingsAtom } from "@/state/atoms";
 import type { TreeStoreState } from "@/state/store/tree";
 import { nextHistoryEdit } from "@/state/store/treeHistory";
-import { getMainLine, reportRootFingerprint } from "@/utils/chess";
+import { getPlayedLine, reportFingerprint, reportRootFingerprint } from "@/utils/chess";
 import { parseUsableStoredAnalysis, sha256Hex } from "@/utils/coach/reviewDocuments";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
-import { treeIteratorMainLine } from "@/utils/treeReducer";
+import { treeIteratorPlayedLine } from "@/utils/treeReducer";
 
-/** Changes exactly when the start position or the main line does; cheap enough for every update. */
-function mainLineKey(state: TreeStoreState): string {
+/** Changes exactly when the start position or the played moves do; cheap enough for every update. */
+function playedLineKey(state: TreeStoreState): string {
   let key = state.root.fen;
-  for (const { node } of treeIteratorMainLine(state.root)) key += ` ${node.san ?? ""}`;
+  for (const { node } of treeIteratorPlayedLine(state.root)) key += ` ${node.san ?? ""}`;
   return key;
 }
 
@@ -33,7 +33,7 @@ function wantsStoredReview(state: TreeStoreState, lines: boolean): boolean {
   if (nextHistoryEdit(state.history, "redo") === "applyReport") return false;
   const { summary } = state.report;
   if (!summary || (summary.shownOnly && summary.lines !== lines)) return true;
-  return summary.fingerprint !== reportRootFingerprint(state.root.fen, getMainLine(state.root));
+  return summary.fingerprint !== reportFingerprint(state.root);
 }
 
 /**
@@ -45,7 +45,7 @@ export function StoredReviewLoader() {
   const atomStore = useAtomStore();
   const lines = useAtomValue(reportSettingsAtom).variations;
   const documentId = useStore(store, (s) => s.documentId);
-  const mainLine = useStore(store, mainLineKey);
+  const playedLine = useStore(store, playedLineKey);
   const summary = useStore(store, (s) => s.report.summary ?? null);
   const inProgress = useStore(store, (s) => s.report.inProgress);
   const reviewingScoresheet = useStore(store, (s) => s.scoresheetReview !== undefined);
@@ -54,7 +54,7 @@ export function StoredReviewLoader() {
   useEffect(() => {
     const initial = store.getState();
     if (!wantsStoredReview(initial, lines)) return;
-    const moves = getMainLine(initial.root);
+    const moves = getPlayedLine(initial.root);
     const fingerprint = reportRootFingerprint(initial.root.fen, moves);
     let cancelled = false;
     const isCurrent = () => {
@@ -62,15 +62,15 @@ export function StoredReviewLoader() {
       const state = store.getState();
       return (
         state.documentId === documentId &&
-        mainLineKey(state) === mainLine &&
+        playedLineKey(state) === playedLine &&
         wantsStoredReview(state, lines)
       );
     };
 
     void (async () => {
-      let analysisKey: string;
+      let storedAnalysisKey: string;
       try {
-        analysisKey = await sha256Hex(fingerprint);
+        storedAnalysisKey = await sha256Hex(fingerprint);
       } catch (error) {
         warnSafely(`Stored review: hashing the game failed (${safeFailureContext(error).message})`);
         return;
@@ -78,7 +78,7 @@ export function StoredReviewLoader() {
       if (!isCurrent()) return;
       let raw: string | null;
       try {
-        raw = await tauri.reviewCacheGetAnalysis(analysisKey, REVIEW_RULES_VERSION);
+        raw = await tauri.reviewCacheGetAnalysis(storedAnalysisKey, REVIEW_RULES_VERSION);
       } catch (error) {
         if (isCurrent() && reviewCacheErrorCode(error) !== "cancelled") {
           warnSafely(`Stored review: lookup failed (${reviewCacheErrorCode(error)})`);
@@ -99,7 +99,7 @@ export function StoredReviewLoader() {
         return;
       }
       try {
-        await tauri.reviewCacheReportInvalid("analysis", analysisKey, null);
+        await tauri.reviewCacheReportInvalid("analysis", storedAnalysisKey, null);
       } catch (error) {
         if (reviewCacheErrorCode(error) !== "cancelled") {
           warnSafely(
@@ -117,7 +117,7 @@ export function StoredReviewLoader() {
     documentId,
     inProgress,
     lines,
-    mainLine,
+    playedLine,
     reviewingScoresheet,
     store,
     summary,

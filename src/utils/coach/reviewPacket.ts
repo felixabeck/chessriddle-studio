@@ -88,6 +88,8 @@ function repertoireLine(repertoire: RepertoireComparison | null): string | null 
         case "followed":
             return `Repertoire: the game followed the player's repertoire up to ${formatMoveNumber(repertoire.lastMove.halfMoves)} ${repertoire.lastMove.san}.`;
         case "deviation":
+            if (repertoire.repertoireMoves.length === 0)
+                return `Repertoire: the game left the player's repertoire with ${formatMoveNumber(repertoire.move.halfMoves)} ${repertoire.move.san}, which the repertoire marks as a mistake (${repertoire.fileName}).`;
             return `Repertoire: the game left the player's repertoire with ${formatMoveNumber(repertoire.move.halfMoves)} ${repertoire.move.san}; the repertoire plays ${repertoire.repertoireMoves.join(" or ")} (${repertoire.fileName}).`;
     }
 }

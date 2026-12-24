@@ -4,8 +4,8 @@ import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import type { ReportGoMode } from "@/state/reportSettings";
 import { deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
-import { type TreeNode, treeIteratorMainLine } from "@/utils/treeReducer";
-import { buildStoredAnalysisDocument, computeAnalysisKeyFromRoot } from "./reviewDocuments";
+import { type TreeNode, treeIteratorPlayedLine } from "@/utils/treeReducer";
+import { buildStoredAnalysisDocument, computeStoredAnalysisKey } from "./reviewDocuments";
 
 /**
  * Keeps a report the user ran as its game's stored review, in place of an older one, so the game
@@ -16,10 +16,10 @@ export async function storeUserReport(
     result: GameAnalysis,
     run: { engine: string; goMode: ReportGoMode; createdAt: number },
 ): Promise<void> {
-    let analysisKey: string;
+    let storedAnalysisKey: string;
     let document: string;
     try {
-        const nodes = Array.from(treeIteratorMainLine(root), ({ node }) => node);
+        const nodes = Array.from(treeIteratorPlayedLine(root), ({ node }) => node);
         document = JSON.stringify(
             buildStoredAnalysisDocument({
                 derived: deriveReport(result.positions, nodes),
@@ -28,7 +28,7 @@ export async function storeUserReport(
                 analyzedAt: run.createdAt,
             }),
         );
-        analysisKey = await computeAnalysisKeyFromRoot(root);
+        storedAnalysisKey = await computeStoredAnalysisKey(root);
     } catch (error) {
         warnSafely(
             `Report could not be prepared for storage (${safeFailureContext(error).message})`,
@@ -36,7 +36,7 @@ export async function storeUserReport(
         return;
     }
     try {
-        await tauri.reviewCachePutAnalysis(analysisKey, REVIEW_RULES_VERSION, document);
+        await tauri.reviewCachePutAnalysis(storedAnalysisKey, REVIEW_RULES_VERSION, document);
     } catch (error) {
         warnSafely(`Storing the report failed (${reviewCacheErrorCode(error)})`);
     }

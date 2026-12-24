@@ -108,7 +108,7 @@ function formatMetricsLines(metrics: InsightsWindowMetrics): string[] {
             .slice(0, MAX_DIGEST_REPERTOIRE_DEPARTURES)
             .map(
                 (d) =>
-                    `move ${d.moveNumber} ${d.played} vs ${d.expected.join("/")} (${d.fileName}, ${d.count}x)`,
+                    `move ${d.moveNumber} ${d.played} ${d.expected.length > 0 ? `vs ${d.expected.join("/")}` : "marked as a mistake"} (${d.fileName}, ${d.count}x)`,
             )
             .join("; ");
         lines.push(
@@ -225,8 +225,11 @@ export function formatDigestGameLine(
 
     let repertoirePart = "";
     if (summary.repertoire.status === "left") {
-        const expected = summary.repertoire.expected.join("/");
-        repertoirePart = `, left repertoire "${summary.repertoire.fileName}" on move ${summary.repertoire.moveNumber} (played ${summary.repertoire.played}, expected ${expected})`;
+        const expected =
+            summary.repertoire.expected.length > 0
+                ? `expected ${summary.repertoire.expected.join("/")}`
+                : "marked there as a mistake";
+        repertoirePart = `, left repertoire "${summary.repertoire.fileName}" on move ${summary.repertoire.moveNumber} (played ${summary.repertoire.played}, ${expected})`;
     } else if (summary.repertoire.status === "followed") {
         repertoirePart = ", followed repertoire";
     }

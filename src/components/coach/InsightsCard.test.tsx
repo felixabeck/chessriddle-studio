@@ -786,6 +786,15 @@ describe("InsightsCard", () => {
     expect(symbols).toContain('Coach.Insights.RepertoireInsteadOf:{"expected":"♗d7, ♘h6"}');
   });
 
+  test("a departure with a move the repertoire only marks as a mistake names no other move", async () => {
+    const [departure] = makeMetrics().topRepertoireDepartures;
+    await renderCard(
+      makeInsights(makeMetrics({ topRepertoireDepartures: [{ ...departure, expected: [] }] })),
+    );
+    expect(host.textContent).toContain("Bg6");
+    expect(host.textContent).not.toContain("Coach.Insights.RepertoireInsteadOf");
+  });
+
   test("a departure without its games is plain text, not a button", async () => {
     await renderCard(makeInsights(makeMetrics()));
     expect(host.querySelector('[data-testid="coach-repertoire-departure"]')).not.toBeNull();

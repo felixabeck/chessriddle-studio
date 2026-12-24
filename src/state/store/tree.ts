@@ -21,7 +21,7 @@ import { reportPersistError } from "@/state/persistError";
 import type { ReportMarksMode } from "@/state/reportSettings";
 import { MAX_CLOCK_SECONDS } from "@/utils/clock";
 import { ANNOTATION_INFO, type Annotation, isBasicAnnotation, nagGlyph } from "@/utils/annotation";
-import { getMainLine, getPGN, reportRootFingerprint } from "@/utils/chess";
+import { getMainLine, getPGN, reportFingerprint } from "@/utils/chess";
 import { isSameMove, positionFromFen } from "@/utils/chessops";
 import { validateMoveSequence, type MoveSequenceResult } from "@/utils/puzzles";
 export { validateMoveSequence, type MoveSequenceResult } from "@/utils/puzzles";
@@ -69,7 +69,9 @@ import {
     type ReportState,
     type TreeNode,
     type TreeState,
+    savedAnalysis,
     treeIteratorMainLine,
+    treeIteratorPlayedLine,
     getBoardState,
     getMemoizedBoardStateMap,
     normalizeFen,
@@ -1071,10 +1073,17 @@ function treeNavigationActions(
 
                     let p: number[] = [...state.position];
                     let node = getNodeAtPath(state.root, p);
+                    const end = getEffectiveGameEnd(state.root)?.position;
                     const searchLimit = countMainPly(node) + countMainPly(state.root) + 1;
                     for (let i = 0; i < searchLimit; i++) {
                         node = getNodeAtPath(state.root, p);
-                        if (node.children.length === 0) {
+                        // Moves added after the game's end are not among the counted marks, also
+                        // when the cursor stands on one.
+                        const atGameEnd =
+                            end !== undefined &&
+                            p.length >= end.length &&
+                            p.every((step) => step === 0);
+                        if (node.children.length === 0 || atGameEnd) {
                             p = [];
                         } else {
                             p = [...p, 0];
@@ -3036,7 +3045,7 @@ function replaceInGroup(nags: readonly number[], annotation: Annotation): number
 /** What a report run asked for, and which operation and game it belongs to. */
 export type ReportRequest = {
     operationId: string;
-    /** `reportRootFingerprint` of the root FEN and mainline the run was started on. */
+    /** `reportFingerprint` of the game the run was started on. */
     fingerprint: string;
     engine: string;
     goMode: BoundedGoMode;
@@ -3185,7 +3194,7 @@ function writeReportMarks(
 
 /**
  * Shared mutation core for applying a derived report to the tree store (O5).
- * Validates fingerprint and mainline length, removes earlier report lines, writes scores, depths,
+ * Validates fingerprint and the number of played moves, removes earlier report lines, writes scores, depths,
  * the move marks `request.marks` asks for, optional novelty and engine lines, and records the
  * report summary.
  */
@@ -3194,9 +3203,8 @@ export function applyDerivedReport(
     derived: DerivedReport,
     request: ApplyDerivedReportRequest,
 ): boolean {
-    if (reportRootFingerprint(state.root.fen, getMainLine(state.root)) !== request.fingerprint)
-        return false;
-    const mainline = Array.from(treeIteratorMainLine(state.root));
+    if (reportFingerprint(state.root) !== request.fingerprint) return false;
+    const mainline = Array.from(treeIteratorPlayedLine(state.root));
     if (
         derived.evaluations.length !== mainline.length ||
         derived.marks.length !== mainline.length
@@ -3214,7 +3222,9 @@ export function applyDerivedReport(
 
     const shownOnly = request.shownOnly === true;
     // Index 0 is never removed, so the main line and its paths stay valid.
-    removeReportLines(state, mainline, shownOnly ? "shownLine" : "reportLine");
+    // A line an earlier report hung after a game end marked since then goes too.
+    const wholeMainline = Array.from(treeIteratorMainLine(state.root));
+    removeReportLines(state, wholeMainline, shownOnly ? "shownLine" : "reportLine");
 
     mainline.forEach(({ node }, index) => {
         const evaluation = derived.evaluations[index];
@@ -3225,6 +3235,15 @@ export function applyDerivedReport(
             delete node.engineScore;
         }
     });
+
+    // Moves behind the end are not this report's: a stored review an earlier end showed there goes.
+    for (const { node } of wholeMainline.slice(mainline.length)) {
+        if (!node.shownReview) continue;
+        const { mark } = node.shownReview;
+        Object.assign(node, savedAnalysis(node));
+        if (mark) delete node.reportMark;
+        delete node.shownReview;
+    }
 
     writeReportMarks(mainline, derived.marks, effectiveMarksMode, shownOnly);
     if (!shownOnly) for (const { node } of mainline) delete node.shownReview;
@@ -3285,9 +3304,8 @@ export function applyDerivedReport(
 
 function applyReport(state: TreeStoreState, result: GameAnalysis, request: ReportRequest): boolean {
     if (state.report.operationId !== request.operationId) return false;
-    if (reportRootFingerprint(state.root.fen, getMainLine(state.root)) !== request.fingerprint)
-        return false;
-    const mainline = Array.from(treeIteratorMainLine(state.root));
+    if (reportFingerprint(state.root) !== request.fingerprint) return false;
+    const mainline = Array.from(treeIteratorPlayedLine(state.root));
     if (result.positions.length !== mainline.length) return false;
     const derived = deriveReport(
         result.positions,

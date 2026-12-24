@@ -197,6 +197,13 @@ test("CP renders zero line, both phase labels inside the chart and one annotatio
   }
 });
 
+test("moves added after the end of the game are not on the chart", async () => {
+  store.getState().setGameEnd([0]);
+  await renderChart();
+  const points = [...host.querySelectorAll('[data-layer="area"] [data-point]')];
+  expect(points.map((point) => point.getAttribute("data-point"))).toEqual(["1. e4!"]);
+});
+
 test("the chart has no chart-type switch: Evaluation is the only view", async () => {
   await renderChart();
   expect(host.querySelectorAll("[data-chart-type]")).toHaveLength(1);

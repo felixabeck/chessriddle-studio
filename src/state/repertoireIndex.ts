@@ -7,6 +7,7 @@ import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColor
 import { getMoveText, getPGN, parsePGN } from "@/utils/chess";
 import { chapterLabel, repertoireMark } from "@/utils/coach/repertoireLinks";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { isUserToMove } from "@/utils/practiceScope";
 import {
     defaultTree,
     getBoardState,
@@ -121,6 +122,26 @@ export function indexedRepertoireColor(
     );
     indexedColors.set(file.chapters, color);
     return color;
+}
+
+/**
+ * Per node of a chapter whether it lies on a "why not" line: a move of the user's own side marked
+ * as a mistake, or anything below one. No such move is a move of the repertoire.
+ */
+export function onOwnMistakeLine(
+    nodes: readonly RepertoireChapterNode[],
+    userColor: RepertoireColor,
+): boolean[] {
+    const result: boolean[] = [];
+    for (const node of nodes) {
+        const parent = nodes[node.parent];
+        result.push(
+            parent !== undefined &&
+                (result[node.parent] ||
+                    (node.mistake === true && isUserToMove(parent.halfMoves, userColor))),
+        );
+    }
+    return result;
 }
 
 /**

@@ -135,6 +135,46 @@ describe("gamesDigest", () => {
         );
     });
 
+    test("formatDigestGameLine says so when the repertoire only marks the played move as a mistake", () => {
+        const line = formatDigestGameLine(
+            makeSummary({
+                repertoire: {
+                    status: "left",
+                    ply: 5,
+                    moveNumber: 3,
+                    played: "Qh5",
+                    expected: [],
+                    fileName: "Open Games.pgn",
+                },
+            }),
+        );
+        expect(line).toContain(
+            'left repertoire "Open Games.pgn" on move 3 (played Qh5, marked there as a mistake)',
+        );
+    });
+
+    test("formatDigestWindow names a departure the repertoire only marks as a mistake", () => {
+        const left = makeSummary({
+            repertoire: {
+                status: "left",
+                ply: 5,
+                moveNumber: 3,
+                played: "Qh5",
+                expected: [],
+                fileName: "Open Games.pgn",
+            },
+        });
+        const insights = computeCoachInsights({
+            summaries: Array.from({ length: 6 }, () => left),
+            filters: { window: "last30", timeClasses: [], side: "all" },
+            cut: false,
+            now: new Date(2026, 10, 29),
+        });
+        expect(formatDigestWindow("Last 30 games", insights)).toContain(
+            "(move 3 Qh5 marked as a mistake (Open Games.pgn, 6x))",
+        );
+    });
+
     test("formatDigestWindow handles fewer than 5 games and unclocked games", () => {
         const now = new Date(2026, 10, 29);
         const few = computeCoachInsights({

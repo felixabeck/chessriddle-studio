@@ -40,9 +40,11 @@ export function RepertoireDepartureRow({
       </span>
       <span className={marks.departurePlayed}>{formatSan(departure.played)}</span>
       <span className={marks.departureExpected}>
-        {t("Coach.Insights.RepertoireInsteadOf", {
-          expected: departure.expected.map(formatSan).join(", "),
-        })}
+        {/* Empty when the repertoire only holds the played move, marked as a mistake. */}
+        {departure.expected.length > 0 &&
+          t("Coach.Insights.RepertoireInsteadOf", {
+            expected: departure.expected.map(formatSan).join(", "),
+          })}
       </span>
       <span className={marks.departureFile}>{departure.fileName}</span>
       <span className={marks.departureCount}>
