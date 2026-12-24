@@ -38339,6 +38339,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** the store remembers for the session that the result is its own: set by `makeMove`, cleared by `setResult`, a header edit of the result and a new document, and part of the undo snapshot. When the final position is removed, an own result goes back to `*`; one from the file never does. Repetition and 50 moves write only over `*` or an own result. Mate and stalemate still win over a typed result.
 * **Proof:** store tests for both cases. Controls: mate over `*` still sets the result; a loaded 0-1 game keeps it after its last move is deleted; undo and redo restore both.
 * **Prior art:** f-20261101-16 limited the automatic result to the end of the main line.
+* **Annotated (Claude Code drain, 2026-12-24, from the review of f-20261224-34):** the same automatic result is also written in a repertoire's tree tab. `makeMove` sets `headers.result` there when a line ends in mate or a draw; the notation shows it, the tree save writes no tags, and it is gone after a reopen. When the own result gets its session mark, a tree tab should get none at all.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2e744c940615e3b07ff7a95e7936d63725dd00570e4758103a0ee9601ce6a330","input_sha256":"8df079512400efc8ebfebdddf482aa5371bc1ed70df325272de67d6d43ad86d5","kind":"mutation-receipt","operation":"f1ec9dc07f2b4b7bde568574b1d144a9552799efdd4fdabf9e4bba51680b671a","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-06"],"target":"f-20261224-06","v":1} -->
 
 ---
 
