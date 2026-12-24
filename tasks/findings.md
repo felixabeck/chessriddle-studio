@@ -37482,7 +37482,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The backend coverage check fails because `infra/volume_numbers.rs` has no measurable code on Linux
 
-* **ID:** f-20261222-82 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-82 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** a2e5b32c-c02e-4c20-b296-34f14af4b574
 * **Impact class:** tooling
 * **Follow-up of:** f-20261222-05
@@ -37494,6 +37494,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Defect:** 68d168add added the file. Its functions are compiled only off Linux; on Linux it holds module and re-export lines, so LLVM writes no record. The local mapping check does not see this.
 * **Fix direction:** exclude the file with a reason and re-record the scope by hand, as done for `coach/error.rs`. `linux.rs` stays measured.
 * **Proof:** `coverage-report.mjs` against the LCOV artifact of run 51123722502: red before, green after; the baseline's `areas` unchanged.
+* **Closed:** 2026-12-24. Already repaired by commit `6d1f01695` (2026-12-22): `src-tauri/src/infra/volume_numbers.rs` is excluded from the measurement with a reason, and `linux.rs` stays measured. Proof: in CI run 51568655086 the job `rust` is green, including the step "Enforce backend coverage ratchet".
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"63c05de6b5831b5a64e13a2f5de2cb06419e046990cf5612bc007e8c3b1aa9b6","header_sha256":"d4f98dd683dd2d69436c1ca1f0417c9fe2008f66e28c5913485cf2182ee422ba","header_status":"handled","input_sha256":"ea57899d30cca6a24558ffa1ee5ee8e9fdf45c2b8add42ec38cdbe239f1b5b01","kind":"mutation-receipt","operation":"41c2139044d31ed7af70aa5729c3127f3547b6fae1d0b34951104e0f61235121","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-82"],"target":"f-20261222-82","v":1} -->
 
 ---
 
