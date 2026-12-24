@@ -2506,6 +2506,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .practice_sessions
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
+            if app_data_locked {
+                // Bounded by its two stores: their shutdown ends it.
+                let state = app.state::<AppState>();
+                tauri::async_runtime::spawn(coach::puzzle_notes::copy_old_notes_at_start(
+                    Arc::clone(&state.practice_sessions),
+                    Arc::clone(&state.notebook),
+                ));
+            }
             app.state::<AppState>()
                 .saved_conversations
                 .configure_for_app(app.handle(), app_data_locked)
@@ -2611,14 +2619,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 version_store,
                 startup_sweeps_enabled,
             ));
-            if app_data_locked {
-                // Bounded by its two stores: their shutdown ends it.
-                let state = app.state::<AppState>();
-                tauri::async_runtime::spawn(coach::puzzle_notes::copy_old_notes_at_start(
-                    Arc::clone(&state.practice_sessions),
-                    Arc::clone(&state.notebook),
-                ));
-            }
             infra::archive_staging_sweep::start(
                 crate::infra::path_authority::AppDataDir::for_app(app.handle()),
                 &app.state::<AppState>(),
