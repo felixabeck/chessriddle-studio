@@ -2,25 +2,59 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.18.0
 
 ### Application menu
 
 - The menu behind the ChessRiddle logo is shorter. Three kinds of entries moved into "View": "Toggle Fullscreen", "Hide the header" and the entries for board layouts. "Help" holds the Guide, the Assistant, feedback and About. The Coach entry is gone, because the Coach tab is always beside the menu. The menu bar on macOS is unchanged.
 - The menu is as wide as its longest entry, so entries no longer break onto a second line in a normal window.
 
+### Analysis board
+
+- If a PGN text you edit in the game's info contains an illegal move, Studio now changes nothing and names the move. Before, the rest of the game was removed without a message. An update of the PGN text can now be undone.
+- Pasting a game whose variation contains an unplayable move now works: the variation ends there, and a notice says that moves were left out. Before, the whole game was refused.
+- Evaluations that ChessBase writes into a game are now read correctly. Before, +0.40 appeared as +40.
+- The board clocks, move times and reports now read a time control such as "90+30" or "90 min + 30 sec" as minutes for a game over the board. In daily games every move has its full time again, and on Lichess a side's first move costs no time.
+- You can type a partial game date, for example only the year, and it stays as you typed it. Before, "1972" became January 1, 1972 or the day before.
+- A clock time you are still typing is now saved when you go to another move.
+- If you delete the final move of a game that ended by itself, for example by checkmate, the result Studio wrote goes away with it. A result you set yourself stays.
+- The right arrow key now stops at the end of a game drawn by repetition. Before, it started again at the earlier position.
+- An edit that changes nothing no longer marks a saved game as unsaved, and neither does a running engine.
+- A game report no longer gives "!!" or "!?" for a sacrifice when the material was lost whatever was played. Existing reports are corrected when you open them.
+- A game report now stops where the game ended. Moves you added after the end no longer count.
+- Comments you edit no longer get a backslash before every bracket and colon, which other chess programs showed.
+- With ChessDB as the engine, a game that reaches a won or lost tablebase ending can be saved again.
+- The formatting buttons of the comment editor now light up for the text at the cursor.
+
 ### Opening training
 
 - You can now train a single chapter of a repertoire for a set time. Right-click the chapter in the Library and choose "Train", or pick the repertoire and then the chapter under "Train openings".
-- "Train section" does the same for a named section of chapters, and "Train from here" in the notation's right-click menu trains everything after a move.
+- "Train section" does the same for a named section of chapters: right-click its first chapter, or pick the section under "Train openings". "Train from here" in the notation's right-click menu trains everything after a move.
 - Such a session starts with the due and new positions and then goes on with the rest of the part, until the time is up or every position was asked once.
+- One of your own moves that you marked as a mistake (?, ?? or ?!), and everything after it, no longer counts as part of your repertoire: Practice does not ask for it, and the coverage shows the real gap. The training history of those positions is kept and comes back when you remove the mark.
+- If you delete a line and undo it, its positions keep their training history. Before, they came back as new.
+- The keys for deleting and moving lines no longer change the hidden repertoire while you practice.
+- The tree view of a repertoire no longer offers what it cannot save: clock times, the game end, the title and another start position. Before, Studio said "Saved" and dropped them.
+
+### Coach
+
+- The Coach can look a position up in the ChessBase opening books you added to the opening explorer: the moves with their results, average ratings and marks. Because it sends this to your AI provider when it looks something up, the Coach asks you once more to accept its notice.
+- Your notes on ChessRiddle puzzles are now kept in the notebook, also when the training session they belong to is no longer stored. Before, they were deleted with the oldest sessions. The Coach can write, change or remove such a note when you ask it to.
+- A training review now also names the offline puzzles and endgames you did not solve. Before, it only counted them.
+- The Coach finds games, notebook entries and words in attached files without accents and apostrophes: "grunfeld", "kings indian" or "muller" is enough.
+- When you ask the Coach to take back what it just did, it undoes only its last answer. If something cannot be undone, it says why.
+- If you undo the removal of an area from your training plan, its tasks, sessions and materials belong to it again.
+- The Coach changes calendar dates more reliably: it knows that a weekly date is one entry for all weeks, and when it moves the first day of a date over several days, the last day moves with it.
+- If you change the address of an AI connection to another provider, Studio now shows the notices again before any of your data is sent there. Before, what you had accepted for the old provider still counted.
+- If the file with your saved conversations, practice sessions or attached texts cannot be read for a moment, for example because another program locks it, Studio now leaves it as it is. Before, it was replaced by an empty one.
 
 ### Opening explorer
 
 - In a large local database, the explorer answers positions beyond the first moves faster: it reads only the games that can contain the position instead of every game.
 - The explorer lists its games by the stronger player's rating, the rating it also picks them by. Before, it sorted them by White's rating, so a strong game with the higher-rated player as Black could be many pages down.
-- A game report with "novelty" marking finds the first new move faster in a large reference database.
+- A game report with "Mark the novelty" finds the first new move faster in a large reference database.
 - The first use of a pattern filter in the Games tab no longer makes the explorer prepare the search index again. Before, every search in that database prepared it anew until the filter's values were stored, which could take a minute each time or end in an error.
+- The search for an opening by name finds names without accents and apostrophes, for example "reti" or "kings indian".
 
 ### Engines
 
@@ -31,6 +65,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - "Debug log file" is no longer offered in an engine's settings. If a file is still attached there, you can remove it.
 - In Play, a PGN opening book now stops at "Maximum plies from the book". Before, the game began at the end of a random game from the book, and if that was mate or a draw, it was over at once.
 - If you set up a position or use "Play from here", a PGN or EPD opening book no longer replaces it.
+- If an engine's program was moved, deleted or replaced, Studio now says so. "Change engine program" (before: "Upgrade from catalog") also takes a file from your computer, and the engine keeps its settings, picture and color.
+- An engine that has solved a position now shows its last result. Before, the board could stay at an early depth, and after ten minutes without news Studio ended the engine.
+- The largest value of the "Size of Hash" slider now reaches the engine. Before, some engines ignored it without a message.
 
 ### Books
 
@@ -40,15 +77,27 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - While you type, the search keeps starting from the page where you were reading, also if a shorter text already led to another page.
 - If some pages of a book are pictures without text, the search now says how many it could not search.
 - In books set in two columns, the search now finds phrases and divided words that run over the end of a line. The Coach also reads such a PDF column by column instead of mixing the columns.
+- A book opens at the page where you left it. With "Fit width", it could move on by a page or two each time.
+- Pages low in a tall window no longer stay empty.
 
 ### Library
 
 - If a folder is on a network drive that stops responding, only that folder waits now. Before, one request to it also blocked local databases, engines and PGN files until the drive came back. After about 10 seconds Studio reports an error for the folder, and it works again as soon as the drive responds.
 - If your databases, puzzles or engines folder is on a drive that does not respond, you can now choose another folder in the settings.
+- "Remove Duplicates" now runs as a row in the Library with progress and "Cancel", and tells you how many games it removed. Before, it covered the window until it was done.
+- The games of a tournament in a database load page by page, so large online tournaments open much faster.
+- A large Library opens faster, because Studio no longer counts the games of unchanged files again.
+- When Library sync downloads a newer version of a file, the Library shows its new games at once.
+- If a folder was replaced, you can choose it again, and the message now says so.
+- Photos of scoresheets stay when you move a database into a subfolder, when only a saved version contains the game, and when a drive was not connected at a start. Before, Studio could delete them.
 
 ### Windows
 
 - Windows tools such as winget can now uninstall Studio without opening the uninstall window.
+
+### Linux
+
+- Closing Studio no longer leaves a crash report of the page process behind, which happened about once in five times.
 
 ## 1.17.0
 
