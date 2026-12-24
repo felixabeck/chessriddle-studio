@@ -38441,6 +38441,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Proof:** the trees of the entry in `src/utils/repertoire.test.ts` (0.4 and the gap after 3. Bc4, rare and popular), the same for Black, `opening.test.ts`, `RepertoireInfo.test.tsx` (rendered panel). With the rule switched off ten tests go red. 24 repertoire and practice e2e tests pass in the container; not run in the real application window.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"24de76166748f5649be14b15b8ad13516a1d7c0eb49cae58e61535b65ef9e079","header_sha256":"8516c328113746fe936f203eaac708b4aa5b4fdeb2352834f3df27853ba73b66","header_status":"handled","input_sha256":"05400b0452ee28124a50dce9fbaacfb66428e664d291ff459178071ef219e28f","kind":"mutation-receipt","operation":"ff047eac3ed6926caa9e413e13b40fc101f6c61a1de05b131b043545939df8b3","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-10"],"target":"f-20261224-10","v":1} -->
 
+* **Completed (Claude Code drain 597c7a59, 2026-12-24):** `1ee4c31c4` applies the rule to `classifyPracticeAnswer` too: a reply held only below a marked own move is wrong, no longer "held in another branch".
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"7bcce48b7d485714c9646e9d3671e901d7bfb6b93ce6125f630fac72c88e3ae0","input_sha256":"cd0ac995e6193de04fdba06d31e343410a335078093935c5a2c685d47b36fa4c","kind":"mutation-receipt","operation":"e8553ee8f076820758e99741f16be742c4b76da82d58d485dc9c9810f3d4bdfb","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-10"],"target":"f-20261224-10","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
