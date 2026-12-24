@@ -15,9 +15,9 @@
 //! question. Its column came later (2026-12-16) and is added to an existing file on opening; the
 //! schema version stays, because an older file would be removed and an older Studio can ignore it.
 //!
-//! Open policy, as the practice sessions' store: a file of a newer schema is left untouched and
-//! answered unavailable; a damaged file or one of an older version is removed with its side files
-//! and created again empty.
+//! Open policy, as the practice sessions' store: a file of a newer schema or one that cannot be
+//! read is left untouched and answered unavailable; a damaged file or one of an older version is
+//! removed with its side files and created again empty.
 
 use std::{fmt, sync::Arc};
 

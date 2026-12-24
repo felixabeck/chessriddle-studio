@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
 };
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
@@ -194,8 +194,8 @@ fn reclassify_summaries(connection: &Connection, only_unclassified: bool) -> rus
 
 /// One in-place cache migration from `from_version` to `to_version`, run as one transaction.
 ///
-/// The cache is rebuildable, so a step takes no backup: a failed step without cancellation falls
-/// back to the reset of an incompatible cache. Later steps append one entry each.
+/// The cache is rebuildable, so a step takes no backup: a step that fails on the file's content
+/// falls back to the reset of an incompatible cache. Later steps append one entry each.
 struct CacheMigrationStep {
     from_version: i32,
     to_version: i32,
@@ -2556,10 +2556,7 @@ fn open_or_recreate_cache(
 
     let existing = match entry_exists(&dir, CACHE_FILE_NAME) {
         Ok(exists) => exists,
-        Err(reason) => {
-            log::warn!("review cache: {reason}, attempting reset");
-            true
-        }
+        Err(reason) => return OpenOutcome::Unavailable(reason),
     };
 
     if existing {
@@ -2568,7 +2565,8 @@ fn open_or_recreate_cache(
             // A cancelled migration keeps the file at its last committed version; the store stays
             // closed and the next operation opens (and migrates on from) there.
             ExistingCacheOpen::Cancelled => return OpenOutcome::Cancelled,
-            ExistingCacheOpen::Failed(reason) => {
+            ExistingCacheOpen::Unreadable(reason) => return OpenOutcome::Unavailable(reason),
+            ExistingCacheOpen::Reset(reason) => {
                 log::warn!("review cache: resetting invalid or incompatible cache: {reason}");
                 // All handles from `open_existing_cache` are already dropped before removal.
                 if let Err(remove_err) = remove_database_files(&dir, CACHE_SIDE_FILES) {
@@ -2584,12 +2582,41 @@ fn open_or_recreate_cache(
     }
 }
 
-/// Result of opening an existing cache file. Every handle is dropped before `Failed` returns, so
+/// Result of opening an existing cache file. Every handle is dropped before `Reset` returns, so
 /// the caller's reset can remove the files.
 enum ExistingCacheOpen {
     Opened(OpenCache),
     Cancelled,
-    Failed(String),
+    /// The file could not be read or written; its content may be good, so it stays.
+    Unreadable(String),
+    /// The content cannot be used: the caller resets.
+    Reset(String),
+}
+
+impl ExistingCacheOpen {
+    fn from_error(context: &str, error: OpenExistingError) -> Self {
+        match error {
+            OpenExistingError::Unreadable(reason) => {
+                Self::Unreadable(format!("{context}: {reason}"))
+            }
+            OpenExistingError::Damaged(_)
+            | OpenExistingError::TooNew { .. }
+            | OpenExistingError::WrongVersion { .. } => Self::Reset(format!("{context}: {error}")),
+        }
+    }
+}
+
+/// A failed statement on a cache whose version and tables passed the check. An SQL error, a broken
+/// constraint or a value of another type means that its tables are not the ones its version
+/// promises, which only a reset repairs; everything else is [`OpenExistingError::from_statement`].
+fn cache_statement_error(context: &str, error: &rusqlite::Error) -> OpenExistingError {
+    match error.sqlite_error_code() {
+        None
+        | Some(ErrorCode::Unknown | ErrorCode::ConstraintViolation | ErrorCode::TypeMismatch) => {
+            OpenExistingError::Damaged(format!("{context} failed: {error}"))
+        }
+        Some(_) => OpenExistingError::from_statement(context, error),
+    }
 }
 
 fn open_existing_cache(dir: &AuthorizedDir, cancel: &CancellationToken) -> ExistingCacheOpen {
@@ -2599,7 +2626,7 @@ fn open_existing_cache(dir: &AuthorizedDir, cancel: &CancellationToken) -> Exist
                 connection,
                 next_seq,
             }),
-            Err(reason) => ExistingCacheOpen::Failed(reason),
+            Err(error) => ExistingCacheOpen::from_error("cache order", error),
         },
         Err(OpenExistingError::WrongVersion { found, .. })
             if CACHE_MIGRATION_STEPS
@@ -2615,9 +2642,9 @@ fn open_existing_cache(dir: &AuthorizedDir, cancel: &CancellationToken) -> Exist
                 None,
             )
         }
-        // A version without a step (such as 0), a newer version, a failed integrity or table
-        // check: today's reset.
-        Err(error) => ExistingCacheOpen::Failed(error.to_string()),
+        // A version without a step (such as 0), a newer version and damage reset the cache; a file
+        // that could not be read stays.
+        Err(error) => ExistingCacheOpen::from_error("cache check", error),
     }
 }
 
@@ -2638,7 +2665,8 @@ enum CacheMigrationFault {
 /// `user_version`; a rolled-back step leaves the file at the last committed version. After the
 /// last commit the same connection is checked at the reached version and `read_next_seq` runs, as
 /// a plain open of such a file would. A failure while the cancellation token is set answers
-/// `Cancelled` (the file is kept); any other failure answers `Failed` (the caller resets).
+/// `Cancelled` and one that says nothing about the content (a lock, a full disk) `Unreadable`
+/// (both keep the file); any other failure answers `Reset`.
 fn migrate_cache_from(
     dir: &AuthorizedDir,
     found: i32,
@@ -2647,7 +2675,7 @@ fn migrate_cache_from(
     #[cfg(test)] fault: Option<CacheMigrationFault>,
 ) -> ExistingCacheOpen {
     let Some(first) = steps.iter().find(|step| step.from_version == found) else {
-        return ExistingCacheOpen::Failed(format!("no migration from cache version {found}"));
+        return ExistingCacheOpen::Reset(format!("no migration from cache version {found}"));
     };
     if cancel.is_cancelled() {
         return ExistingCacheOpen::Cancelled;
@@ -2657,9 +2685,10 @@ fn migrate_cache_from(
             Ok(connection) => connection,
             Err(_) if cancel.is_cancelled() => return ExistingCacheOpen::Cancelled,
             Err(error) => {
-                return ExistingCacheOpen::Failed(format!(
-                    "version {found} cache validation failed: {error}"
-                ))
+                return ExistingCacheOpen::from_error(
+                    &format!("version {found} cache validation"),
+                    error,
+                )
             }
         };
 
@@ -2668,37 +2697,22 @@ fn migrate_cache_from(
         if cancel.is_cancelled() {
             return ExistingCacheOpen::Cancelled;
         }
-        let result: Result<(), Error> =
-            sqlite_cancellation::with_sqlite_cancellation(cancel, || {
-                let tx = connection.unchecked_transaction().map_err(|error| {
-                    Error::Conflict(format!("migration tx begin failed: {error}"))
-                })?;
-                tx.execute_batch(step.additions_sql).map_err(|error| {
-                    Error::Conflict(format!("migration schema batch failed: {error}"))
-                })?;
-                if let Some(repair) = step.repair {
-                    repair(&tx).map_err(|error| {
-                        Error::Conflict(format!("migration row repair failed: {error}"))
-                    })?;
-                }
-                tx.execute_batch(&format!("PRAGMA user_version = {};", step.to_version))
-                    .map_err(|error| {
-                        Error::Conflict(format!("migration user_version update failed: {error}"))
-                    })?;
-                tx.commit().map_err(|error| {
-                    Error::Conflict(format!("migration tx commit failed: {error}"))
-                })?;
-                Ok::<(), Error>(())
-            });
-        match result {
+        let applied = sqlite_cancellation::with_sqlite_cancellation(cancel, || {
+            Ok::<_, Error>(apply_migration_step(&connection, step))
+        })
+        // The cancellation scope itself failed, not a statement.
+        .unwrap_or_else(|error| Err(OpenExistingError::Unreadable(error.to_string())));
+        match applied {
             Ok(()) => {}
-            Err(Error::Cancellation) => return ExistingCacheOpen::Cancelled,
             Err(_) if cancel.is_cancelled() => return ExistingCacheOpen::Cancelled,
-            Err(error) => {
-                return ExistingCacheOpen::Failed(format!(
-                    "cache migration v{}->v{} failed: {error}",
-                    step.from_version, step.to_version
-                ))
+            Err(failure) => {
+                return ExistingCacheOpen::from_error(
+                    &format!(
+                        "cache migration v{}->v{}",
+                        step.from_version, step.to_version
+                    ),
+                    failure,
+                );
             }
         }
         version = step.to_version;
@@ -2709,13 +2723,12 @@ fn migrate_cache_from(
         cancel.cancel();
     }
     let checked = validate_schema_and_integrity(&connection, version, CACHE_REQUIRED_TABLES)
-        .map_err(|error| error.to_string())
         .and_then(|()| read_next_seq(&connection));
     #[cfg(test)]
     let checked = match fault {
-        Some(CacheMigrationFault::CancelAndFailCheckAfterLastCommit) => {
-            checked.and(Err("injected check failure".to_string()))
-        }
+        Some(CacheMigrationFault::CancelAndFailCheckAfterLastCommit) => checked.and(Err(
+            OpenExistingError::Damaged("injected check failure".into()),
+        )),
         _ => checked,
     };
     match checked {
@@ -2724,10 +2737,31 @@ fn migrate_cache_from(
             next_seq,
         }),
         Err(_) if cancel.is_cancelled() => ExistingCacheOpen::Cancelled,
-        Err(reason) => {
-            ExistingCacheOpen::Failed(format!("migrated cache at version {version}: {reason}"))
+        Err(error) => {
+            ExistingCacheOpen::from_error(&format!("migrated cache at version {version}"), error)
         }
     }
+}
+
+/// Applies one migration step and its `user_version` in one transaction.
+fn apply_migration_step(
+    connection: &Connection,
+    step: &CacheMigrationStep,
+) -> Result<(), OpenExistingError> {
+    let failed = |context: &'static str| {
+        move |error: rusqlite::Error| cache_statement_error(context, &error)
+    };
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(failed("tx begin"))?;
+    tx.execute_batch(step.additions_sql)
+        .map_err(failed("schema batch"))?;
+    if let Some(repair) = step.repair {
+        repair(&tx).map_err(failed("row repair"))?;
+    }
+    tx.execute_batch(&format!("PRAGMA user_version = {};", step.to_version))
+        .map_err(failed("user_version update"))?;
+    tx.commit().map_err(failed("tx commit"))
 }
 
 fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
@@ -2777,21 +2811,21 @@ fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
     })
 }
 
-fn read_next_seq(connection: &Connection) -> Result<i64, String> {
+fn read_next_seq(connection: &Connection) -> Result<i64, OpenExistingError> {
     let max_a: i64 = connection
         .query_row(
             "SELECT COALESCE(MAX(UpdatedAt), 0) FROM Analyses",
             [],
             |r| r.get(0),
         )
-        .map_err(|error| format!("read max seq (analyses) failed: {error}"))?;
+        .map_err(|error| cache_statement_error("read max seq (analyses)", &error))?;
     let max_s: i64 = connection
         .query_row(
             "SELECT COALESCE(MAX(UpdatedAt), 0) FROM GameSummaries",
             [],
             |r| r.get(0),
         )
-        .map_err(|error| format!("read max seq (summaries) failed: {error}"))?;
+        .map_err(|error| cache_statement_error("read max seq (summaries)", &error))?;
     Ok(max_a.max(max_s).saturating_add(1))
 }
 
@@ -3198,7 +3232,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_integrity_check_and_unopenable_file_reset_with_side_files() {
+    async fn failed_integrity_check_and_a_file_that_is_no_database_reset_with_side_files() {
         // 1. Corrupt bytes (fails open/integrity check)
         let dir = tempfile::tempdir().unwrap();
         let coach_dir = dir.path().join("coach");
@@ -3260,11 +3294,75 @@ mod tests {
         assert!(!dir2.path().join("coach").join("reviews.db3-shm").exists());
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_cache_that_cannot_be_read_is_left_untouched_and_read_again_later() {
+        use crate::coach::sqlite_store::test_support::UnreadableFile;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("coach").join(CACHE_FILE_NAME);
+        let open = || {
+            ReviewCache::for_test(
+                AppDataDir::for_test(dir.path()),
+                true,
+                CacheBounds::default(),
+            )
+        };
+        let cache = open();
+        cache
+            .put_analysis(hex_key('a'), 1, "{\"kept\":1}".into())
+            .await
+            .unwrap();
+        cache.shutdown().await;
+        let before = fs::read(&path).unwrap();
+        let Some(unreadable) = UnreadableFile::new(&path) else {
+            return;
+        };
+
+        assert_eq!(
+            open().get_analysis(hex_key('a'), 1).await,
+            Err(ReviewCacheError::Unavailable)
+        );
+
+        drop(unreadable);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(
+            open().get_analysis(hex_key('a'), 1).await.unwrap(),
+            Some("{\"kept\":1}".into())
+        );
+    }
+
     #[tokio::test]
     async fn failed_removal_closes_cache_for_the_run() {
         let dir = tempfile::tempdir().unwrap();
         let coach_dir = dir.path().join("coach");
-        // A directory named `reviews.db3` cannot be opened as a file or removed as a leaf file.
+        fs::create_dir_all(&coach_dir).unwrap();
+        fs::write(coach_dir.join(CACHE_FILE_NAME), b"not a database").unwrap();
+        // The reset cannot remove a directory in the place of a side file.
+        let blocker = coach_dir.join("reviews.db3-shm");
+        fs::create_dir(&blocker).unwrap();
+
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        assert_eq!(
+            cache.get_analysis(hex_key('a'), 1).await,
+            Err(ReviewCacheError::Unavailable)
+        );
+        fs::remove_dir(&blocker).unwrap();
+        assert_eq!(
+            cache.get_analysis(hex_key('a'), 1).await,
+            Err(ReviewCacheError::Unavailable)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cannot_be_opened_closes_cache_for_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        // A directory named `reviews.db3` cannot be opened as a file.
         fs::create_dir_all(coach_dir.join("reviews.db3")).unwrap();
 
         let cache = ReviewCache::for_test(
@@ -4888,7 +4986,7 @@ mod tests {
                     &CancellationToken::new(),
                     None
                 ),
-                ExistingCacheOpen::Failed(_)
+                ExistingCacheOpen::Reset(_)
             ));
             // With the token set after the last commit: cancelled, and the file is kept at the
             // reached version with its rows.
@@ -4974,6 +5072,44 @@ mod tests {
         assert_eq!(summary_count(&db_path), 0);
         assert_eq!(cache.lock_inner().consecutive_failures, 0);
         assert!(!cache.lock_inner().closed);
+    }
+
+    #[tokio::test]
+    async fn a_value_of_another_type_resets_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        cache
+            .put_analysis(hex_key('a'), 1, "{}".into())
+            .await
+            .unwrap();
+        cache.shutdown().await;
+        Connection::open(&db_path)
+            .unwrap()
+            .execute("UPDATE Analyses SET UpdatedAt = 'no number'", [])
+            .unwrap();
+        let (cache, _) = fresh_cache(&dir);
+        assert_eq!(cache.get_analysis(hex_key('a'), 1).await.unwrap(), None);
+    }
+
+    #[test]
+    fn a_step_that_another_program_blocks_keeps_the_version_1_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v1_cache(dir.path());
+        // An open read of another program: the checks pass, the step's commit gets no lock.
+        let other = Connection::open(&db_path).unwrap();
+        other.execute_batch("BEGIN").unwrap();
+        let _: i64 = other
+            .query_row("SELECT COUNT(*) FROM Analyses", [], |r| r.get(0))
+            .unwrap();
+
+        assert!(matches!(
+            open_or_recreate_cache(&AppDataDir::for_test(dir.path()), &CancellationToken::new()),
+            OpenOutcome::Unavailable(_)
+        ));
+
+        drop(other);
+        assert_eq!(user_version(&db_path), 1);
+        assert_eq!(summary_count(&db_path), 3);
     }
 
     #[tokio::test]
@@ -5790,11 +5926,11 @@ mod tests {
                 &CancellationToken::new(),
                 None
             ),
-            ExistingCacheOpen::Failed(_)
+            ExistingCacheOpen::Reset(_)
         ));
         assert_eq!(user_version(&db_path), 2);
         assert_eq!(summary_count(&db_path), 3);
-        // Through the cache's open the failed migration is reset like any unopenable file.
+        // Through the cache's open the failed migration is reset like any damaged cache.
         let (cache, _) = fresh_cache(&dir);
         assert_eq!(cache.get_analysis(hex_key('a'), 1).await.unwrap(), None);
         assert_eq!(user_version(&db_path), SCHEMA_VERSION);

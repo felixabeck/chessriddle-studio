@@ -32,10 +32,11 @@
 //! `Puzzle`, `Note`, `Round` and the sessions' `Run` are nullable columns added when the store opens, without a schema version:
 //! another version would recreate the file and lose every recorded session.
 //!
-//! Open policy, as the material files' store: a file of a newer schema is left untouched and
-//! answered unavailable; a damaged file or one of an older version is removed with its side
-//! files and created again empty. When the store opens, every session without an end is closed
-//! at its last attempt: no session of an earlier run of Studio can still be going on.
+//! Open policy, as the material files' store: a file of a newer schema or one that cannot be read
+//! is left untouched and answered unavailable; a damaged file or one of an older version is
+//! removed with its side files and created again empty. When the store opens, every session
+//! without an end is closed at its last attempt: no session of an earlier run of Studio can still
+//! be going on.
 
 use std::sync::{Arc, LazyLock, OnceLock};
 

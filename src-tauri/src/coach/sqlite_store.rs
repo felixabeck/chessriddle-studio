@@ -7,15 +7,16 @@
 //! track consecutive runtime storage failures, and cancel + drop their connection on shutdown.
 //!
 //! The stores differ only in their open policy (recreate on an unusable file vs. keep untouched in
-//! `Damaged` / `TooNew` states; the material file store keeps a newer file and recreates a damaged
-//! or older one), which is supplied as a closure to [`CoachSqliteStore::run`].
+//! `Damaged` / `TooNew` states; the stores of [`open_or_recreate_store`] keep a newer file and
+//! recreate a damaged or older one), which is supplied as a closure to [`CoachSqliteStore::run`].
+//! No policy removes a file that merely cannot be read ([`OpenExistingError::Unreadable`]).
 
 use std::{
     ffi::OsStr,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -59,17 +60,52 @@ pub(crate) enum OpenOutcome<T> {
 /// Failure modes when opening and validating an existing SQLite file.
 #[derive(Debug)]
 pub(crate) enum OpenExistingError {
-    OpenFailed(String),
-    TooNew { found: i32, expected: i32 },
-    WrongVersion { found: i32, expected: i32 },
-    IntegrityFailed(String),
-    MissingTables(String),
+    /// The file could not be opened, read or written (no permission, a lock, a full disk, a read
+    /// error). Says nothing about its content, so it is never a reason to remove the file.
+    Unreadable(String),
+    /// The content is no usable database: SQLite calls it malformed or no database, the integrity
+    /// check found an error, or a required table is missing.
+    Damaged(String),
+    TooNew {
+        found: i32,
+        expected: i32,
+    },
+    WrongVersion {
+        found: i32,
+        expected: i32,
+    },
+}
+
+impl OpenExistingError {
+    /// A failed statement on an existing file: damage only when SQLite says that the content is
+    /// malformed or no database.
+    pub(crate) fn from_statement(context: &str, error: &rusqlite::Error) -> Self {
+        let reason = format!("{context} failed: {error}");
+        match error.sqlite_error_code() {
+            Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) => Self::Damaged(reason),
+            _ => Self::Unreadable(reason),
+        }
+    }
+
+    /// An `integrity_check` result other than "ok". The check reports a page it could not read as a
+    /// line of its result and not as an error, so a read error of the disk looks like damage there.
+    /// Measured with SQLite 3.39.2 and reads that fail with `EIO`: "Page 2: unable to get the page.
+    /// error code=8458" for a page of a table, "On tree page 2 cell 0: failed to get page 7" for
+    /// one of a long value, "Main freelist: failed to get page 14" for a free one.
+    fn from_integrity_result(result: &str) -> Self {
+        let reason = format!("integrity_check returned {result}");
+        if result.contains("unable to get the page") || result.contains("failed to get page") {
+            Self::Unreadable(reason)
+        } else {
+            Self::Damaged(reason)
+        }
+    }
 }
 
 impl std::fmt::Display for OpenExistingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::OpenFailed(reason) => write!(f, "{reason}"),
+            Self::Unreadable(reason) | Self::Damaged(reason) => write!(f, "{reason}"),
             Self::TooNew { found, expected } => {
                 write!(
                     f,
@@ -79,8 +115,6 @@ impl std::fmt::Display for OpenExistingError {
             Self::WrongVersion { found, expected } => {
                 write!(f, "unexpected schema version {found} (expected {expected})")
             }
-            Self::IntegrityFailed(reason) => write!(f, "{reason}"),
-            Self::MissingTables(reason) => write!(f, "{reason}"),
         }
     }
 }
@@ -177,7 +211,8 @@ pub(crate) fn add_missing_column(
 
 /// The open policy of a Coach store kept beside the notebook: an existing file of the expected
 /// schema is opened and handed to `after_open`; a newer Studio's file is left untouched and
-/// answers too new; a damaged or older file is removed and created again empty.
+/// answers too new; a file that cannot be read is left untouched and answers unavailable; a
+/// damaged or older file is removed and created again empty.
 pub(crate) fn open_or_recreate_store(
     app_data: &AppDataDir,
     spec: &StoreFileSpec<'_>,
@@ -190,10 +225,7 @@ pub(crate) fn open_or_recreate_store(
     };
     let existing = match entry_exists(&dir, spec.file_name) {
         Ok(exists) => exists,
-        Err(reason) => {
-            log::warn!("{label}: {reason}, attempting reset");
-            true
-        }
+        Err(reason) => return OpenOutcome::Unavailable(reason),
     };
     if existing {
         match open_existing_and_validate(
@@ -212,7 +244,11 @@ pub(crate) fn open_or_recreate_store(
             Err(error @ OpenExistingError::TooNew { .. }) => {
                 return OpenOutcome::TooNew(error.to_string())
             }
-            Err(error) => {
+            // The records may all be there: the next start of Studio reads them again.
+            Err(OpenExistingError::Unreadable(reason)) => return OpenOutcome::Unavailable(reason),
+            Err(
+                error @ (OpenExistingError::Damaged(_) | OpenExistingError::WrongVersion { .. }),
+            ) => {
                 log::warn!("{label}: resetting a damaged or older store: {error}");
                 if let Err(reason) = remove_database_files(&dir, spec.side_files) {
                     return OpenOutcome::Unavailable(reason);
@@ -542,7 +578,7 @@ pub(crate) fn entry_exists(dir: &AuthorizedDir, file_name: &str) -> Result<bool,
 /// Removes a database file and its side files (`leaves`: the file and its `-wal`, `-shm` and
 /// `-journal` names) from `dir` by identity, then syncs the directory. Every handle on the file must
 /// be dropped first. A missing leaf is not an error. Used by the stores that create their file again
-/// empty when it cannot be used (the review cache, the material file store).
+/// empty when its content cannot be used (the review cache and [`open_or_recreate_store`]).
 pub(crate) fn remove_database_files(dir: &AuthorizedDir, leaves: &[&str]) -> Result<(), String> {
     for leaf in leaves {
         let leaf_os = OsStr::new(leaf);
@@ -600,9 +636,7 @@ pub(crate) fn validate_schema_and_integrity(
 ) -> Result<(), OpenExistingError> {
     let version: i32 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(|error| {
-            OpenExistingError::OpenFailed(format!("user_version read failed: {error}"))
-        })?;
+        .map_err(|error| OpenExistingError::from_statement("user_version read", &error))?;
     if version > expected_version {
         return Err(OpenExistingError::TooNew {
             found: version,
@@ -618,13 +652,9 @@ pub(crate) fn validate_schema_and_integrity(
 
     let integrity: String = connection
         .query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))
-        .map_err(|error| {
-            OpenExistingError::IntegrityFailed(format!("integrity_check failed: {error}"))
-        })?;
+        .map_err(|error| OpenExistingError::from_statement("integrity_check", &error))?;
     if integrity != "ok" {
-        return Err(OpenExistingError::IntegrityFailed(format!(
-            "integrity_check returned {integrity}"
-        )));
+        return Err(OpenExistingError::from_integrity_result(&integrity));
     }
 
     for table in required_tables {
@@ -634,11 +664,9 @@ pub(crate) fn validate_schema_and_integrity(
                 [table],
                 |row| row.get(0),
             )
-            .map_err(|error| {
-                OpenExistingError::MissingTables(format!("schema check failed: {error}"))
-            })?;
+            .map_err(|error| OpenExistingError::from_statement("schema check", &error))?;
         if exists != 1 {
-            return Err(OpenExistingError::MissingTables(format!(
+            return Err(OpenExistingError::Damaged(format!(
                 "required table {table} is missing"
             )));
         }
@@ -656,7 +684,7 @@ pub(crate) fn validate_existing_readonly(
     required_tables: &[&str],
 ) -> Result<(), OpenExistingError> {
     let connection = open_bound_connection(dir, file_name, SqliteMode::ReadOnly)
-        .map_err(OpenExistingError::OpenFailed)?;
+        .map_err(OpenExistingError::Unreadable)?;
     validate_schema_and_integrity(&connection, expected_version, required_tables)
 }
 
@@ -671,7 +699,7 @@ pub(crate) fn open_existing_and_validate(
     required_tables: &[&str],
 ) -> Result<BoundConnection<Connection>, OpenExistingError> {
     let connection = open_bound_connection(dir, file_name, SqliteMode::ReadWrite)
-        .map_err(OpenExistingError::OpenFailed)?;
+        .map_err(OpenExistingError::Unreadable)?;
 
     validate_schema_and_integrity(&connection, expected_version, required_tables)?;
 
@@ -679,7 +707,7 @@ pub(crate) fn open_existing_and_validate(
         .execute_batch(
             "PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA temp_store=FILE;",
         )
-        .map_err(|error| OpenExistingError::OpenFailed(format!("pragma setup failed: {error}")))?;
+        .map_err(|error| OpenExistingError::from_statement("pragma setup", &error))?;
 
     Ok(connection)
 }
@@ -711,4 +739,269 @@ pub(crate) fn create_fresh_database(
         .map_err(|error| format!("could not sync coach dir after schema: {error}"))?;
 
     Ok(connection)
+}
+
+#[cfg(all(test, unix))]
+pub(crate) mod test_support {
+    use std::{
+        cell::Cell,
+        fs,
+        os::{
+            raw::{c_int, c_void},
+            unix::fs::PermissionsExt,
+        },
+        path::{Path, PathBuf},
+        sync::Once,
+    };
+
+    use rusqlite::ffi;
+
+    /// SQLite's page size when a file does not choose another one.
+    pub(crate) const PAGE_BYTES: usize = 4096;
+
+    type ReadFn = unsafe extern "C" fn(c_int, *mut c_void, usize) -> isize;
+    type PreadFn = unsafe extern "C" fn(c_int, *mut c_void, usize, libc::off_t) -> isize;
+
+    thread_local! {
+        static FAILING_PAGE: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    /// `fd`, or no descriptor when `position` lies in the failing page: that read fails and sets
+    /// `errno`.
+    fn readable(fd: c_int, position: libc::off_t) -> c_int {
+        let page = usize::try_from(position).map_or(0, |position| position / PAGE_BYTES + 1);
+        if FAILING_PAGE.get() == Some(page) {
+            -1
+        } else {
+            fd
+        }
+    }
+
+    unsafe extern "C" fn read_or_fail(fd: c_int, buffer: *mut c_void, bytes: usize) -> isize {
+        let position = unsafe { libc::lseek(fd, 0, libc::SEEK_CUR) };
+        unsafe { libc::read(readable(fd, position), buffer, bytes) }
+    }
+
+    unsafe extern "C" fn pread_or_fail(
+        fd: c_int,
+        buffer: *mut c_void,
+        bytes: usize,
+        position: libc::off_t,
+    ) -> isize {
+        unsafe { libc::pread(readable(fd, position), buffer, bytes, position) }
+    }
+
+    /// While this lives, SQLite's reads of one page (the first is 1) fail on this thread.
+    pub(crate) struct FailingPage;
+
+    impl FailingPage {
+        pub(crate) fn new(page: usize) -> Self {
+            static INSTALL: Once = Once::new();
+            INSTALL.call_once(|| unsafe {
+                let vfs = ffi::sqlite3_vfs_find(c"unix".as_ptr());
+                let set = (*vfs).xSetSystemCall.expect("the unix VFS takes hooks");
+                // The bundled SQLite seeks and reads on Linux and calls `pread` on macOS.
+                let read = std::mem::transmute::<ReadFn, unsafe extern "C" fn()>(read_or_fail);
+                let pread = std::mem::transmute::<PreadFn, unsafe extern "C" fn()>(pread_or_fail);
+                assert_eq!(set(vfs, c"read".as_ptr(), Some(read)), ffi::SQLITE_OK);
+                assert_eq!(set(vfs, c"pread".as_ptr(), Some(pread)), ffi::SQLITE_OK);
+            });
+            FAILING_PAGE.set(Some(page));
+            Self
+        }
+    }
+
+    impl Drop for FailingPage {
+        fn drop(&mut self) {
+            FAILING_PAGE.set(None);
+        }
+    }
+
+    /// A store file nobody may read (mode 0000) until this is dropped.
+    pub(crate) struct UnreadableFile {
+        path: PathBuf,
+        mode: u32,
+    }
+
+    impl UnreadableFile {
+        /// `None` as root, who reads every file.
+        pub(crate) fn new(path: &Path) -> Option<Self> {
+            if unsafe { libc::geteuid() } == 0 {
+                return None;
+            }
+            let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o0)).unwrap();
+            Some(Self {
+                path: path.to_path_buf(),
+                mode,
+            })
+        }
+    }
+
+    impl Drop for UnreadableFile {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(self.mode));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+
+    const SPEC: StoreFileSpec<'static> = StoreFileSpec {
+        log_label: "test store",
+        file_name: "test.db3",
+        side_files: &[
+            "test.db3",
+            "test.db3-wal",
+            "test.db3-shm",
+            "test.db3-journal",
+        ],
+        schema_version: 1,
+        required_tables: &["Notes"],
+        schema_sql: "CREATE TABLE Notes (Text TEXT NOT NULL); PRAGMA user_version = 1;",
+    };
+
+    fn open(root: &Path) -> OpenOutcome<BoundConnection<Connection>> {
+        open_or_recreate_store(&AppDataDir::for_test(root), &SPEC, |_| Ok(()))
+    }
+
+    fn notes(outcome: OpenOutcome<BoundConnection<Connection>>) -> i64 {
+        let OpenOutcome::Opened(connection) = outcome else {
+            panic!("the store opens");
+        };
+        connection
+            .query_row("SELECT COUNT(*) FROM Notes", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    /// A store with one note; answers its path.
+    fn store_with_a_note(root: &Path) -> PathBuf {
+        let OpenOutcome::Opened(connection) = open(root) else {
+            panic!("the store opens");
+        };
+        connection
+            .execute("INSERT INTO Notes VALUES ('kept')", [])
+            .unwrap();
+        drop(connection);
+        root.join("coach").join(SPEC.file_name)
+    }
+
+    #[test]
+    fn a_locked_store_is_left_untouched_and_opens_when_the_lock_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_with_a_note(dir.path());
+        let before = std::fs::read(&path).unwrap();
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+        assert!(matches!(open(dir.path()), OpenOutcome::Unavailable(_)));
+
+        drop(other);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(notes(open(dir.path())), 1);
+    }
+
+    #[test]
+    fn damaged_content_and_a_missing_table_reset_the_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_with_a_note(dir.path());
+        let mut bytes = std::fs::read(&path).unwrap();
+        // The header and `user_version` on page 1 stay; the table's page is overwritten.
+        assert!(bytes.len() >= 8192);
+        bytes[4096..4128].fill(0xff);
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(notes(open(dir.path())), 0);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_with_a_note(dir.path());
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("ALTER TABLE Notes RENAME TO Other;")
+            .unwrap();
+        assert_eq!(notes(open(dir.path())), 0);
+    }
+
+    #[test]
+    fn an_integrity_result_about_a_page_that_was_not_read_is_no_damage() {
+        for (result, unreadable) in [
+            ("Page 2: unable to get the page. error code=8458", true),
+            ("On tree page 2 cell 0: failed to get page 4", true),
+            ("Page 2: btreeInitPage() returns error code 11", false),
+            ("On tree page 2 cell 0: 2nd reference to page 4", false),
+        ] {
+            let error = OpenExistingError::from_integrity_result(result);
+            assert_eq!(
+                matches!(error, OpenExistingError::Unreadable(_)),
+                unreadable,
+                "{result}"
+            );
+        }
+    }
+
+    /// Fails the read of every page in turn. SQLite reports most of them as a line of the integrity
+    /// check's result and the schema's own pages as an error of the statement.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_error_on_any_page_leaves_the_store_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_with_a_note(dir.path());
+        // A schema and a note that go on in overflow pages, and one free page.
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE Padding (Text TEXT DEFAULT '{}'); \
+                 UPDATE Notes SET Text = '{}'; \
+                 CREATE TABLE Gone (Text TEXT); \
+                 DROP TABLE Gone;",
+                "s".repeat(6_000),
+                "n".repeat(10_000)
+            ))
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let pages = before.len() / test_support::PAGE_BYTES;
+        assert!(pages >= 7, "{pages} pages");
+
+        let mut lost = Vec::new();
+        for page in 1..=pages {
+            let outcome = {
+                let _failing = test_support::FailingPage::new(page);
+                open(dir.path())
+            };
+            let unavailable = matches!(outcome, OpenOutcome::Unavailable(_));
+            drop(outcome);
+            if !unavailable || std::fs::read(&path).unwrap() != before {
+                lost.push(page);
+                std::fs::write(&path, &before).unwrap();
+            }
+        }
+        assert_eq!(lost, Vec::<usize>::new(), "of {pages} pages");
+        assert_eq!(notes(open(dir.path())), 1);
+    }
+
+    #[test]
+    fn only_a_malformed_file_or_no_database_is_damage() {
+        let failed = |code| {
+            OpenExistingError::from_statement(
+                "check",
+                &rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None),
+            )
+        };
+        for code in [rusqlite::ffi::SQLITE_NOTADB, rusqlite::ffi::SQLITE_CORRUPT] {
+            assert!(matches!(failed(code), OpenExistingError::Damaged(_)));
+        }
+        for code in [
+            rusqlite::ffi::SQLITE_BUSY,
+            rusqlite::ffi::SQLITE_CANTOPEN,
+            rusqlite::ffi::SQLITE_IOERR_READ,
+            rusqlite::ffi::SQLITE_PERM,
+            rusqlite::ffi::SQLITE_NOMEM,
+            rusqlite::ffi::SQLITE_FULL,
+        ] {
+            assert!(matches!(failed(code), OpenExistingError::Unreadable(_)));
+        }
+    }
 }

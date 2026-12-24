@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use super::*;
+#[cfg(unix)]
+use crate::coach::sqlite_store::test_support::UnreadableFile;
 use crate::infra::path_authority::AppDataDir;
 
 const T0: f64 = 1_765_620_000_000.0;
@@ -283,6 +285,33 @@ async fn a_newer_store_is_left_untouched_and_answered_unavailable() {
         Err(SavedConversationError::Unavailable)
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_store_that_cannot_be_read_is_left_untouched_and_read_again_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_path(&dir);
+    let store = SavedConversationStore::for_test(AppDataDir::for_test(dir.path()));
+    save_conversation(&store, summary(ID_A, "Q", T0, T0), body(ID_A))
+        .await
+        .unwrap();
+    store.shutdown().await;
+    let before = std::fs::read(&path).unwrap();
+    let Some(unreadable) = UnreadableFile::new(&path) else {
+        return;
+    };
+
+    let store = SavedConversationStore::for_test(AppDataDir::for_test(dir.path()));
+    assert_eq!(store.list().await, Err(SavedConversationError::Unavailable));
+
+    drop(unreadable);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let store = SavedConversationStore::for_test(AppDataDir::for_test(dir.path()));
+    assert_eq!(
+        read_conversation(&store, ID_A.into()).await.unwrap(),
+        body(ID_A)
+    );
 }
 
 #[tokio::test]

@@ -14,8 +14,9 @@
 //! `[picture N]`: the re-encoded JPEG of [`super::document_pictures`], never the original bytes, or
 //! nothing for a drawing that could not be read.
 //!
-//! Open policy (D10): a file of a newer schema is left untouched and answered unavailable; a
-//! damaged file or one of an older version is removed with its side files and created again empty.
+//! Open policy (D10): a file of a newer schema or one that cannot be read is left untouched and
+//! answered unavailable; a damaged file or one of an older version is removed with its side files
+//! and created again empty.
 //!
 //! Rows of a material that no longer exists (a crash between the notebook's delete and this
 //! store's, a failed second step of a delete, a restored notebook backup) are removed by a sweep
@@ -4065,6 +4066,40 @@ mod tests {
             CoachError::from(MaterialStoreError::Unavailable),
             CoachError::Unavailable
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_store_that_cannot_be_read_is_left_untouched_and_read_again_later() {
+        use crate::coach::sqlite_store::test_support::UnreadableFile;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        files
+            .store_file("x".into(), "x".into(), 1, sample(1))
+            .await
+            .unwrap();
+        files.shutdown().await;
+        let before = std::fs::read(&path).unwrap();
+        let Some(unreadable) = UnreadableFile::new(&path) else {
+            return;
+        };
+
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        assert_eq!(
+            files.summary("x".into(), &CancellationToken::new()).await,
+            Err(MaterialStoreError::Unavailable)
+        );
+
+        drop(unreadable);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        assert!(files
+            .summary("x".into(), &CancellationToken::new())
+            .await
+            .unwrap()
+            .is_some());
     }
 
     #[tokio::test]

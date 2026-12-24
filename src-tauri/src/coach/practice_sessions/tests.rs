@@ -4,6 +4,8 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
+#[cfg(unix)]
+use crate::coach::sqlite_store::test_support::UnreadableFile;
 use crate::{
     chessriddle_training::{
         CoordinatesMode, EvaluationVerdict, TrainingFeedback, TrainingPuzzleType, TrainingSide,
@@ -595,6 +597,37 @@ async fn a_newer_store_is_left_untouched_and_answered_unavailable() {
         Err(CoachError::Unavailable)
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_store_that_cannot_be_read_is_left_untouched_and_read_again_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_path(&dir);
+    let store = PracticeSessionStore::for_test(AppDataDir::for_test(dir.path()));
+    append_session(&store, practice("s1"), vec![right(T0)])
+        .await
+        .unwrap();
+    store.shutdown().await;
+    let before = std::fs::read(&path).unwrap();
+    let Some(unreadable) = UnreadableFile::new(&path) else {
+        return;
+    };
+
+    let store = PracticeSessionStore::for_test(AppDataDir::for_test(dir.path()));
+    assert_eq!(
+        append_session(&store, practice("s2"), vec![right(T0)]).await,
+        Err(CoachError::Unavailable)
+    );
+
+    drop(unreadable);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let store = PracticeSessionStore::for_test(AppDataDir::for_test(dir.path()));
+    assert!(store
+        .read("s1".into(), 0, 1, &CancellationToken::new())
+        .await
+        .unwrap()
+        .is_some());
 }
 
 #[tokio::test]
