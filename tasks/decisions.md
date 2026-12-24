@@ -22733,3 +22733,13 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261201-21 as to its named limit that columns sharing baselines are read line by line across; its deadline, file bound and word gap stand.
 * **Decided by:** Claude Code (Opus 5.6), 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"0ba682e9457edc056de03e25968bed324ee897155ea02500322c6acb25a8fdb2","input_sha256":"ad0f088937b6a6b0bc115709d68cbc15fae3196cee4e1f2a94080c2d3116d8bd","kind":"mutation-receipt","operation":"11fae2075ab56e2613b29fbf5dca2bc2da43eb50df76f59e511594fd5fb91a90","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-06"],"target":"decisions-ledger","v":1} -->
+
+### d-20261224-07 — What does Play store of an engine's settings?
+
+* **Question:** choosing an engine for a player stored a copy of all its settings as the player's own, so later changes on the Engines page never reached a game. What does the player's record hold, and how are stored copies read?
+* **Governs:** f-20261223-19
+* **Chosen:** overrides only. Choosing an engine leaves `engineSettings` undefined. Threads, Hash, `UCI_LimitStrength` and `UCI_Elo`, the options the Play form can write, count as overrides and are laid over the live engine's settings by name in `gameEngineSettings` (`src/state/opponentSettings.ts`). Anything else in a stored copy is ignored on reading.
+* **Rejected:** rewriting stored copies in the schema, because the owner store refuses a value that parsing changes (d-20261113-06). Dropping copied Threads, Hash or strength that equal the engine's snapshot, because the picker refreshes that snapshot and the comparison cannot tell a copy from a choice.
+* **Reason:** refines d-20260921-05: the live record supplies the defaults and the player's own settings still win, but only what the player changed is the player's own. A new option in the Play form must be added to `PLAY_OPTION_NAMES`. Reversal path: store the copy again in `OpponentForm` and read `engineSettings ?? live.settings` in `toPlayerConfig`.
+* **Decided by:** Claude Code (Opus 5.6), full auto, drain session 4baa2cb0-12b5-4ec1-b8fa-b51faef1f181, 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"025b6dca8f8fc6f312e22d2cf9637df02276eee763be34c1c6d332bfcef2eb9f","input_sha256":"baa242f95083e55238d9a05cb766f9114ab3aa9d7fbe55778c2314ef24eb23e4","kind":"mutation-receipt","operation":"1effb7ef8115c48dc26faf468d38a4b09642726833c658ff5bbcf80fb9c25a6e","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-07"],"target":"decisions-ledger","v":1} -->
