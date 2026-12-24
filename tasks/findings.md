@@ -38610,3 +38610,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Pins:** `coverage-areas.json:80`, `coverage-baselines.json:55`, `.claude/rules/chess-tree-semantics.md:8`, `.claude/skills/push/SKILL.md:513`, `.claude/agents/review-chess-semantics.md:3`, `src/components/common/GameNotation.test.tsx:571`.
 * **Proof:** the notation tests stay green, and `notation-follow-scroll.spec.ts` in `e2e/` or the built app shows distant rows while scrolling; the unit tests mock the virtualizer and cannot show the compiler fault. The table of switches at `src/components/common/GameNotation.test.tsx:1918-1931` gets both. Control: the engine score tests at `:1885-1916`.
 * **Order:** easier after the finding about live engine scores in the tree, which removes the rebuilding of rows by scores.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Many keyboard shortcuts do nothing on Russian or French keyboards, and Settings records shortcuts that can never fire
+
+* **ID:** f-20261224-24 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with both installed key matchers in Node; not in the running app.
+* **Where:** `src/components/boards/BoardAnalysis.tsx:568-720`; `src/components/tabs/TabCommands.tsx:706-730`; `src/utils/keyboardOwnership.ts:99-113`; `src/components/settings/KeybindInput.tsx:34`, `:128-152`; `src/state/keybinds.ts:390-411`; `src/components/boards/Board.tsx:305`, `:523`; `src/components/boards/BoardControls.tsx:175-202`; `src/components/common/MoveControls.tsx:115-172`
+* **Defect:** the same settings are read by two libraries. react-hotkeys-hook accepts the physical key or the character; Mantine's `useHotkeys` (25 actions, plus Alt or Ctrl with 1 to 9) only the character. The recorder in Settings stores the physical key by its US name.
+* **Failure scenario:** measured with both installed matchers. Russian, Ukrainian, Belarusian: undo, redo, save, close tab, threat and nearly all panel keys are dead. French: the annotation digits, layouts 1 to 3 and the tab digits are dead on the main digit row. German: every default works, but the key Y also toggles the evaluation bar; re-recording Ctrl+Y for Redo is refused as "already used by Undo"; umlauts, punctuation, arrows and Shift with a digit are accepted for one of the 25 actions and never fire. A US keyboard has the same dead recordings for punctuation and arrows.
+* **Fix direction:** one matcher and one recorder in the repository, used by both kinds of handler and by the conflict check. A Latin letter on the pressed key counts as that letter; without one the physical key counts. Digits match by character or by digit key, named and punctuation keys by physical key, so stored values such as `right` and `semicolon` keep working. Settings shows the character. Moving everything to react-hotkeys-hook alone repairs Russian and French digits, but not Y and Z. Stored `y` and `z` are read as the character.
+* **Proof:** `src/components/tabs/TabCommands.test.tsx`, which uses the real Mantine hook: character `ц` on `KeyW` with Ctrl closes the tab. `src/components/settings/KeybindInput.test.tsx`: character `y` on `KeyZ` with Ctrl for Redo gives `ctrl+y` with Save enabled. Controls: `w` on `KeyW`, `j` on `KeyJ`. `src/components/boards/BoardAnalysis.test.tsx` mocks the hook and cannot show it. Check on a device: Option with digits on macOS, Ctrl+Alt+2 and 3 on German Windows.
+* **Prior art:** f-20261215-07 built the conflict check on the matching rule of react-hotkeys-hook only.
