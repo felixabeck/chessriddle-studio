@@ -37670,7 +37670,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### In Infinite analysis of a solved position the board stays on the depth 5 result, sometimes with a wrong move
 
-* **ID:** f-20261223-10 · **Status:** open · **Area:** engine-uci · **Root:** infinite-search-expects-output · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-10 · **Status:** handled · **Area:** engine-uci · **Root:** infinite-search-expects-output · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The engine behaviour was measured with the real Stockfish binaries; the app side is read from source and not reproduced in the running app. Two agents found it independently.
 * **Where:** `src-tauri/src/chess.rs:755`, `:795-845`, `:957-967`; `src-tauri/src/engine/process/actor.rs:460-500`; `src/state/analysisSettings.ts:17`; `src/components/boards/EvalListener.tsx:343-388`
@@ -37680,6 +37680,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep one pinned `next_search_line` future and `select!` it against a sleep until the next allowed send; when the sleep ends and a result is withheld, publish it with the same generation and progress. Do not drop and create the read again: a line already taken would be lost and the silence limit would restart. A next allowed time plus a "withheld" flag replaces the limiter, and `governor` has no other user. Keep the first result immediate and the limit of five per second. Do this together with the other finding under this Root: fixing only that one makes the frozen result last for ever.
 * **Proof:** scripted engine: complete results for depth 1 to 12 at once, then silence; paused clock, one second later the last payload has depth 12 (5 today). Controls: `interactive_terminal_payload_retains_deepest_set_when_intermediate_events_are_throttled` stays green; a search cancelled while a result is withheld sends nothing.
 * **Prior art:** f-20261111-66 only describes the limiter.
+* **Handled 2026-12-24 (drain session, Claude Code Opus 5.6):** `process_interactive_search_output` keeps one pinned read and selects it against the end of a 200 ms interval, so a withheld result goes out without another line (d-20261224-02). `governor` and `nonzero_ext` are removed. Tests: `interactive_result_withheld_by_the_interval_is_sent_when_the_engine_falls_silent` and `sending_a_withheld_result_does_not_restart_the_pending_read` (both fail without the fix), `interactive_result_withheld_at_cancellation_is_never_sent`. Not tried in the running app. Commit: "fix(engine): show and keep the result of a search that has fallen silent".
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e7327db45e443a17afded8ad28936b8cf085ae08dcac2c53a5311792e83fd5e7","header_sha256":"75414f2730c6872cd99058f707234d1c2813810ebe9f7c7c9652f44a7252da49","header_status":"handled","input_sha256":"94c7b4dad712bc738c7cf98cf888abf5ffd128ec97566c5d07dd7aa4ddaeba23","kind":"mutation-receipt","operation":"079118352c8837645af50da7ec21d4df9369ac6b69b4f20b36ec9fd1a33f4f65","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-10"],"target":"f-20261223-10","v":1} -->
 
 ---
 
