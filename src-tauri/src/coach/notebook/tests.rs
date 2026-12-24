@@ -19,6 +19,28 @@ pub(crate) async fn test_store() -> (Arc<NotebookStore>, tempfile::TempDir) {
     (store, dir)
 }
 
+/// A store whose local day is the given one until the test moves the clock.
+pub(crate) fn test_store_on(
+    year: i32,
+    month: u32,
+    day: u32,
+) -> (
+    Arc<NotebookStore>,
+    tempfile::TempDir,
+    Arc<std::sync::Mutex<NaiveDateTime>>,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (now, local_clock) = controllable_local_clock(ymd_hms(year, month, day, 12, 0, 0));
+    let store = NotebookStore::for_test_with_local_clock(
+        AppDataDir::for_test(dir.path()),
+        true,
+        MAX_ENTRIES,
+        test_clock(1_700_000_000_000),
+        local_clock,
+    );
+    (store, dir, now)
+}
+
 fn make_store(dir: &tempfile::TempDir, locked: bool, max_entries: usize) -> Arc<NotebookStore> {
     NotebookStore::for_test(
         AppDataDir::for_test(dir.path()),

@@ -1537,9 +1537,14 @@ fn format_calendar_lines(
             };
             for line in format_occurrence_lines(&calendar.events, [occurrence]) {
                 lines.push(format!(
-                    "- {line}{} [id {}]",
+                    "- {line}{} [id {}{}]",
                     if event.coach_written { " (yours)" } else { "" },
-                    event.id
+                    event.id,
+                    if event.repeat_weekly {
+                        "; the id is the whole series"
+                    } else {
+                        ""
+                    }
                 ));
             }
         }

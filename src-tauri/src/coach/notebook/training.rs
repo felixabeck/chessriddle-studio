@@ -1,7 +1,7 @@
 //! Training plan, materials, session notes and training reviews (T1–T4), with their types,
 //! limits and commands.
 
-use super::*;
+use super::{coach_training::BrokenRule, *};
 
 /// Maximum UTF-8 byte length of a training plan goal (2 KiB, T1).
 pub(crate) const MAX_PLAN_GOAL_BYTES: usize = 2 * 1024;
@@ -1075,6 +1075,9 @@ impl NotebookStore {
         .await
     }
 
+    /// What decides whether the week and the month asked about are offered for a review. The newest
+    /// review is the newest of an ended period: the Coach may save one of a period that still runs,
+    /// which says nothing about the one before it.
     pub(crate) async fn training_review_offer_facts(
         self: &Arc<Self>,
         query: TrainingReviewOfferFactsQuery,
@@ -1084,6 +1087,7 @@ impl NotebookStore {
         let (month_start, month_end) =
             validate_calendar_date_range(&query.month_start_date, &query.month_end_date)?;
 
+        let today = super::calendar::format_date(self.local_now().date());
         self.run_db(
             "training_review_offer_facts",
             move |open, _max_entries, _cancel| {
@@ -1101,16 +1105,16 @@ impl NotebookStore {
                     None => (false, 1),
                 };
 
-                let newest_weekly_end_date: Option<String> = conn.query_row(
-                    "SELECT MAX(EndDate) FROM TrainingReviews WHERE PeriodKind = 'week'",
-                    [],
-                    |row| row.get(0),
-                )?;
-                let newest_monthly_end_date: Option<String> = conn.query_row(
-                    "SELECT MAX(EndDate) FROM TrainingReviews WHERE PeriodKind = 'month'",
-                    [],
-                    |row| row.get(0),
-                )?;
+                let newest_ended = |kind: TrainingReviewPeriodKind| {
+                    conn.query_row(
+                        "SELECT MAX(EndDate) FROM TrainingReviews \
+                         WHERE PeriodKind = ?1 AND EndDate < ?2",
+                        params![kind.as_db(), &today],
+                        |row| row.get::<_, Option<String>>(0),
+                    )
+                };
+                let newest_weekly_end_date = newest_ended(TrainingReviewPeriodKind::Week)?;
+                let newest_monthly_end_date = newest_ended(TrainingReviewPeriodKind::Month)?;
 
                 let has_week_session_note: i64 = conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM TrainingLoggedMinutes WHERE Date >= ?1 AND Date <= ?2)",
@@ -1142,7 +1146,8 @@ impl NotebookStore {
     ) -> Result<TrainingReview, NotebookError> {
         let (start_date, end_date) =
             validate_calendar_date_range(&input.start_date, &input.end_date)?;
-        let answers = validate_review_answers(&input.answers)?;
+        let answers =
+            validate_review_answers(&input.answers).map_err(|_| NotebookError::InvalidInput)?;
         let ratings = validate_review_ratings(&input.ratings)?;
         let facts_json = validate_review_facts_json(input.facts_json)?;
         let answers_json =
@@ -1229,7 +1234,8 @@ impl NotebookStore {
 
     /// Stores the facts of a review that has none (a review the Coach created, area 3): the
     /// renderer computes them, as it does for the player's own reviews. Not a change of the review:
-    /// its writer and mark stay. `false` when the review already had facts or is gone.
+    /// its writer and mark stay. `false` when the review already had facts or is gone, or while its
+    /// period still runs: its figures are not final, and what is stored once stays.
     pub(crate) async fn fill_training_review_facts(
         self: &Arc<Self>,
         id: String,
@@ -1238,13 +1244,14 @@ impl NotebookStore {
         validate_id(&id)?;
         let facts_json =
             validate_review_facts_json(Some(facts_json))?.ok_or(NotebookError::InvalidInput)?;
+        let today = super::calendar::format_date(self.local_now().date());
         self.run_db(
             "fill_training_review_facts",
             move |open, _max_entries, _cancel| {
                 let stored = open.connection.execute(
                     "UPDATE TrainingReviews SET FactsJson = ?2 \
-                     WHERE Id = ?1 AND FactsJson IS NULL AND Skipped = 0",
-                    params![&id, &facts_json],
+                     WHERE Id = ?1 AND FactsJson IS NULL AND Skipped = 0 AND EndDate < ?3",
+                    params![&id, &facts_json, &today],
                 )?;
                 Ok(stored == 1)
             },
@@ -1259,7 +1266,8 @@ impl NotebookStore {
         base: EditBase,
     ) -> Result<TrainingReview, NotebookError> {
         validate_id(&input.id)?;
-        let answers = validate_review_answers(&input.answers)?;
+        let answers =
+            validate_review_answers(&input.answers).map_err(|_| NotebookError::InvalidInput)?;
         let ratings = validate_review_ratings(&input.ratings)?;
         let answers_json =
             serde_json::to_string(&answers).map_err(|_| NotebookError::InvalidInput)?;
@@ -2484,11 +2492,16 @@ pub(crate) async fn notebook_training_minutes_summary(
     state.notebook.training_minutes_summary(query).await
 }
 
+const RULE_ANSWERS: BrokenRule =
+    "A review holds at most 8 answers: add to one it has with mode 'add'.";
+const RULE_QUESTION: BrokenRule = "question is one line of at most 200 characters.";
+const RULE_ANSWER: BrokenRule = "answer is at most 4 KiB.";
+
 pub(super) fn validate_review_answers(
     answers: &[TrainingReviewAnswer],
-) -> Result<Vec<TrainingReviewAnswer>, NotebookError> {
+) -> Result<Vec<TrainingReviewAnswer>, BrokenRule> {
     if answers.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD {
-        return Err(NotebookError::InvalidInput);
+        return Err(RULE_ANSWERS);
     }
     let mut out = Vec::with_capacity(answers.len());
     for item in answers {
@@ -2496,9 +2509,9 @@ pub(super) fn validate_review_answers(
         if trimmed_q.chars().count() > MAX_REVIEW_QUESTION_CHARS
             || trimmed_q.chars().any(char::is_control)
         {
-            return Err(NotebookError::InvalidInput);
+            return Err(RULE_QUESTION);
         }
-        validate_bounded_text(&item.answer, MAX_REVIEW_ANSWER_BYTES)?;
+        validate_bounded_text(&item.answer, MAX_REVIEW_ANSWER_BYTES).map_err(|_| RULE_ANSWER)?;
         out.push(TrainingReviewAnswer {
             question: trimmed_q.to_string(),
             answer: item.answer.clone(),
@@ -2994,5 +3007,18 @@ pub(crate) async fn undo_material_text_change(
             let _ = swap("rollback").await;
             Err(error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rules are written out for the model; their numbers are the checks' own.
+    #[test]
+    fn the_rules_of_a_review_name_the_bounds_that_are_checked() {
+        assert!(RULE_ANSWERS.contains(&format!("at most {MAX_REVIEW_QUESTIONS_PER_PERIOD} ")));
+        assert!(RULE_QUESTION.contains(&format!("at most {MAX_REVIEW_QUESTION_CHARS} ")));
+        assert!(RULE_ANSWER.contains(&format!("at most {} KiB", MAX_REVIEW_ANSWER_BYTES / 1024)));
     }
 }

@@ -3,7 +3,7 @@
 //! `edit_material`, `sort_materials` and `write_puzzle_notes`. Offered only while the player lets the Coach write training; the store
 //! (`notebook::coach_training`) applies the ownership rules and records every change for undo.
 
-use std::{collections::HashSet, sync::Arc};
+use std::{borrow::Cow, collections::HashSet, sync::Arc};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -18,17 +18,18 @@ use super::{
     },
     notebook::{
         calendar::{
-            CalendarEvent, CalendarEventInput, CalendarEventKind, TrainingTask, MAX_TASK_MINUTES,
+            format_date, CalendarEvent, CalendarEventInput, CalendarEventKind, TrainingTask,
+            MAX_TASK_MINUTES,
         },
         coach_training::{
-            CoachAreaChange, CoachMaterialPatch, CoachMaterialSort, CoachPlanPatch, CoachPlanWrite,
-            CoachPuzzleNoteWrite, CoachReviewAnswer, CoachReviewWrite, CoachSessionPatch,
-            CoachTaskPatch, CoachTextMode, CoachTrainingOutcome, CoachTrainingRefusal,
-            MAX_COACH_SORTED_MATERIALS_PER_TURN,
+            CoachAreaChange, CoachDeletedItem, CoachMaterialPatch, CoachMaterialSort,
+            CoachPlanPatch, CoachPlanWrite, CoachPuzzleNoteWrite, CoachReviewAnswer,
+            CoachReviewWrite, CoachSessionPatch, CoachTaskPatch, CoachTextMode,
+            CoachTrainingOutcome, CoachTrainingRefusal, MAX_COACH_SORTED_MATERIALS_PER_TURN,
         },
-        truncate_chars, CoachChangeKind, NotebookEntryWriter, NotebookError, NotebookStore,
-        SaveTrainingAreaInput, SaveTrainingPlanInput, TrainingMaterial, TrainingMaterialStatus,
-        TrainingReviewPeriodKind, TrainingSessionNote, MAX_ID_CHARS,
+        parse_calendar_date, truncate_chars, CoachChangeKind, NotebookEntryWriter, NotebookError,
+        NotebookStore, SaveTrainingAreaInput, SaveTrainingPlanInput, TrainingMaterial,
+        TrainingMaterialStatus, TrainingReviewPeriodKind, TrainingSessionNote, MAX_ID_CHARS,
         MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_RATING_LINES, MAX_REVIEW_RATING_VALUE,
         MAX_TRAINING_AREAS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
     },
@@ -56,6 +57,68 @@ const MAX_UNKNOWN_IDS_NAMED: usize = 20;
 const MAX_PUZZLE_NOTES_PER_CALL: usize = 20;
 /// The operations one `write_calendar` call makes at most: six weeks of one task a day.
 pub(crate) const MAX_CALENDAR_OPS: usize = 42;
+
+// What a task, a date and a logged session are written with.
+const TASK_FIELDS: &[&str] = &[
+    "date",
+    "title",
+    "minutes",
+    "area",
+    "material_id",
+    "activity",
+];
+const DATE_FIELDS: &[&str] = &[
+    "kind",
+    "title",
+    "start_date",
+    "end_date",
+    "start_time",
+    "end_time",
+    "location",
+    "note",
+    "repeat_weekly",
+    "repeat_until",
+];
+const SESSION_FIELDS: &[&str] = &["date", "minutes", "area", "material_id", "text", "task_id"];
+const ID: &[&str] = &["id"];
+
+/// Operations or modes by name, each with the groups of fields it takes.
+type FieldTable = [(&'static str, &'static [&'static [&'static str]])];
+
+/// The operations of `write_calendar` and the fields each one takes beside `op` and
+/// `player_agreed`. The model sees every field on every operation, so one that an operation would
+/// ignore is refused by name.
+const CALENDAR_OP_FIELDS: [(&str, &[&[&str]]); 12] = [
+    ("add_task", &[TASK_FIELDS]),
+    ("change_task", &[ID, TASK_FIELDS]),
+    ("tick_task", &[ID, &["done"]]),
+    ("comment_task", &[ID, &["text", "mode"]]),
+    ("delete_task", &[ID]),
+    ("add_date", &[DATE_FIELDS]),
+    ("change_date", &[ID, DATE_FIELDS]),
+    ("delete_date", &[ID]),
+    ("log_session", &[SESSION_FIELDS]),
+    ("change_session", &[ID, SESSION_FIELDS]),
+    ("delete_session", &[ID]),
+    ("set_auto_log", &[&["on"]]),
+];
+
+const PLAN_FIELDS: &[&str] = &[
+    "goal",
+    "note",
+    "first_weekday",
+    "weekly_questions",
+    "monthly_questions",
+];
+
+/// The modes of `write_plan` and the fields each one takes beside `mode` and `player_agreed`.
+const PLAN_MODE_FIELDS: [(&str, &[&[&str]]); 2] = [
+    ("create", &[PLAN_FIELDS, &["areas"]]),
+    (
+        "patch",
+        &[PLAN_FIELDS, &["areas_add", "areas_change", "areas_remove"]],
+    ),
+];
 
 const PLAYER_AGREED: &str = "true only after the player asked for exactly this change or agreed \
                              to it in this conversation; needed to change or delete what the \
@@ -105,11 +168,14 @@ fn plan_spec() -> ToolSpec {
                       plan (replacing the player's own plan needs player_agreed); mode 'patch' \
                       changes only the parts given: goal, note, first weekday, areas to add, \
                       change or remove (by their names in the stored plan), and the weekly or \
-                      monthly review questions. The result is the stored plan and the change id.",
+                      monthly review questions. create takes areas; patch takes areas_add, \
+                      areas_change and areas_remove; a field of the other mode is refused. The \
+                      result is the stored plan and the change id, or 'unchanged' when the plan \
+                      already was as asked.",
         parameters: json!({
             "type": "object",
             "properties": {
-                "mode": { "type": "string", "enum": ["create", "patch"] },
+                "mode": { "type": "string", "enum": PLAN_MODE_FIELDS.map(|(mode, _)| mode) },
                 "goal": { "type": "string", "description": "Up to 2 KiB." },
                 "note": { "type": "string", "description": "Up to 4 KiB." },
                 "first_weekday": {
@@ -163,15 +229,24 @@ fn calendar_spec() -> ToolSpec {
                       location?, note?, repeat_weekly?, repeat_until?), change_date (id and the \
                       fields to change), delete_date (id), log_session (date, minutes, area?, \
                       material_id?, text?, task_id?), change_session (id and the fields to \
-                      change), delete_session (id), set_auto_log (on). Ids come from \
-                      training_log. minutes 0, area '', material_id '', activity '' and task_id \
+                      change), delete_session (id), set_auto_log (on). A field its operation does \
+                      not take is refused. Ids come from training_log. A weekly date is one item \
+                      under one id: change_date and delete_date act on all its weeks, past and \
+                      coming. A single week cannot be left out: when the player wants that, do \
+                      not delete the date; tell them, and offer to end the series with \
+                      repeat_until and add a new one after that week. change_date with start_date \
+                      alone moves the whole date and keeps its length; a weekly date then has no \
+                      weeks before the new start_date, so for a change from some week on end the \
+                      series with repeat_until and add a new one. Only a date of one day has \
+                      times or repeats weekly. minutes 0, area '', material_id '', activity '' and task_id \
                       '' remove the value. activity is the trainer whose finished sessions Studio \
                       logs by itself and counts toward the task. task_id names a task of the \
                       session's own day that the session counts toward. set_auto_log switches \
                       Studio's automatic logging of finished sessions on or off; it is a \
                       setting, not undone from the change list, and the player can switch it \
                       back on the Training page. The result says per operation what was done or \
-                      refused, with the change id.",
+                      refused, with the change id; 'unchanged' means the item already was \
+                      as asked.",
         parameters: json!({
             "type": "object",
             "properties": {
@@ -184,12 +259,7 @@ fn calendar_spec() -> ToolSpec {
                         "properties": {
                             "op": {
                                 "type": "string",
-                                "enum": [
-                                    "add_task", "change_task", "tick_task", "comment_task",
-                                    "delete_task", "add_date", "change_date", "delete_date",
-                                    "log_session", "change_session", "delete_session",
-                                    "set_auto_log"
-                                ]
+                                "enum": CALENDAR_OP_FIELDS.map(|(op, _)| op)
                             },
                             "id": { "type": "string" },
                             "date": { "type": "string", "description": "YYYY-MM-DD." },
@@ -234,7 +304,10 @@ fn review_spec() -> ToolSpec {
         name: WRITE_REVIEW,
         description: "Save a weekly or monthly review directly: the review of the period that \
                       contains date is created, or its named answers and ratings changed. Name \
-                      a question by its text or its number in the plan. Write only what the \
+                      a question by its text or its number in the plan. When the plan asks no \
+                      questions for the period, leave question out for the one free answer, or \
+                      give each answer a heading of its own as its question (one line, up to 200 \
+                      characters). A review holds up to 8 answers. Write only what the \
                       player said in this conversation, in their words, summarised; never an \
                       answer or a rating they did not give. mode 'add' adds to an answer, \
                       'replace' replaces it (the player's own answer only with player_agreed). \
@@ -254,7 +327,7 @@ fn review_spec() -> ToolSpec {
                             "answer": { "type": "string", "description": "Up to 4 KiB." },
                             "mode": { "type": "string", "enum": ["add", "replace"] }
                         },
-                        "required": ["question", "answer"],
+                        "required": ["answer"],
                         "additionalProperties": false
                     }
                 },
@@ -512,6 +585,7 @@ struct CalendarOp {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReviewAnswerArg {
+    #[serde(default)]
     question: String,
     answer: String,
     #[serde(default)]
@@ -672,8 +746,54 @@ fn clearable(raw: Option<String>) -> Option<Option<String>> {
     })
 }
 
-fn refusal_text(refusal: CoachTrainingRefusal) -> &'static str {
-    match refusal {
+/// Why a call cannot be taken when `given`, its JSON object, names fields that `name` (one of
+/// `table`'s operations or modes) would ignore; `None` when it uses them all. `null` counts as not
+/// given, and an unknown `name` is the caller's to refuse. `name_field` is the field that holds
+/// `name`.
+fn ignored_fields_refusal(
+    table: &FieldTable,
+    name_field: &str,
+    name: &str,
+    given: &Value,
+) -> Option<String> {
+    let has = |groups: &[&[&str]], field: &str| groups.iter().any(|group| group.contains(&field));
+    let (_, takes) = table.iter().find(|(entry, _)| *entry == name)?;
+    let ignored: Vec<String> = given
+        .as_object()?
+        .iter()
+        .filter(|(field, value)| {
+            !value.is_null()
+                && ![name_field, "player_agreed"].contains(&field.as_str())
+                && !has(takes, field)
+        })
+        .map(|(field, _)| {
+            // The two names of a day are easily taken for each other.
+            let twin = match field.as_str() {
+                "date" => "start_date",
+                "start_date" => "date",
+                _ => "",
+            };
+            if has(takes, twin) {
+                return format!("{field} (use {twin})");
+            }
+            let owners: Vec<&str> = table
+                .iter()
+                .filter(|(_, groups)| has(groups, field))
+                .map(|(entry, _)| *entry)
+                .collect();
+            format!("{field} (it belongs to {})", owners.join(", "))
+        })
+        .collect();
+    (!ignored.is_empty()).then(|| {
+        format!(
+            "{name} does not take {}. Nothing was written for it.",
+            ignored.join(", ")
+        )
+    })
+}
+
+fn refusal_text(refusal: &CoachTrainingRefusal) -> Cow<'static, str> {
+    let text = match refusal {
         CoachTrainingRefusal::PlayersItem => {
             "The player wrote this. Change or delete it only after the player asked for exactly \
              this change or agreed to it in this conversation, and then with player_agreed; or \
@@ -690,6 +810,8 @@ fn refusal_text(refusal: CoachTrainingRefusal) -> &'static str {
             "The values are outside the item's bounds, or name an area or material that does \
              not exist."
         }
+        CoachTrainingRefusal::Breaks(rule) => rule,
+        CoachTrainingRefusal::Unchanged => "Everything already was as asked; nothing was written.",
         CoachTrainingRefusal::PlanExists => {
             "The player has a plan of their own: patch it, or replace it with player_agreed after \
              the player agreed."
@@ -703,7 +825,24 @@ fn refusal_text(refusal: CoachTrainingRefusal) -> &'static str {
             "A session counts toward a task of its own day only: task_id names no task on the \
              session's date. Read training_log for the day's tasks, or leave task_id out."
         }
-    }
+        CoachTrainingRefusal::UnknownQuestion(questions) if questions.is_empty() => {
+            "A number names a question of the plan, and the plan asks none for this period: leave \
+             question out for the one free answer, or name an answer by its heading."
+        }
+        CoachTrainingRefusal::UnknownQuestion(questions) => {
+            let listed: Vec<String> = questions
+                .iter()
+                .enumerate()
+                .map(|(index, question)| format!("{}. {question}", index + 1))
+                .collect();
+            return Cow::Owned(format!(
+                "The plan does not ask this question for the period. Name one of its questions by \
+                 its text or number: {}",
+                listed.join(" ")
+            ));
+        }
+    };
+    Cow::Borrowed(text)
 }
 
 fn task_value(task: &TrainingTask) -> Value {
@@ -716,11 +855,96 @@ fn task_value(task: &TrainingTask) -> Value {
 }
 
 fn event_value(event: &CalendarEvent) -> Value {
-    json!({
+    let mut value = json!({
         "id": event.id, "kind": event.kind.as_db(), "title": event.title,
         "start_date": event.start_date, "end_date": event.end_date,
-        "start_time": event.start_time, "repeat_weekly": event.repeat_weekly,
-    })
+        "start_time": event.start_time, "end_time": event.end_time,
+        "repeat_weekly": event.repeat_weekly, "repeat_until": event.repeat_until,
+    });
+    if event.repeat_weekly {
+        value["weeks"] = json!(match &event.repeat_until {
+            Some(until) => format!(
+                "one item for every week from {} until {until}",
+                event.start_date
+            ),
+            None => format!(
+                "one item for every week from {}, without an end",
+                event.start_date
+            ),
+        });
+    }
+    value
+}
+
+/// What a delete took away. A date is read back whole, so the answer can say what is gone.
+fn deleted_value(deleted: &CoachDeletedItem) -> Value {
+    let mut value = json!({ "deleted": deleted.title });
+    if let Some(event) = &deleted.event {
+        value["removed"] = event_value(event);
+        if event.repeat_weekly {
+            value["effect"] = json!("The weekly date is gone with all its weeks, past and coming.");
+        }
+    }
+    value
+}
+
+/// The date `op` makes of the stored one. A new first day alone moves the last day with it. Times,
+/// and the end of a repeat, that the call did not name go when the new date cannot have them: they
+/// are leftovers of the old one (times on a longer date, the end of a repeat switched off), while a
+/// value the call did name is checked and refused.
+fn changed_event(
+    current: &CalendarEvent,
+    kind: Option<CalendarEventKind>,
+    op: CalendarOp,
+) -> CalendarEventInput {
+    let start_date = op.start_date.unwrap_or_else(|| current.start_date.clone());
+    let end_date = op
+        .end_date
+        .unwrap_or_else(|| moved_last_day(current, &start_date));
+    let repeat_weekly = op.repeat_weekly.unwrap_or(current.repeat_weekly);
+    let start_time = clearable(op.start_time).unwrap_or_else(|| {
+        (start_date == end_date)
+            .then(|| current.start_time.clone())
+            .flatten()
+    });
+    let end_time = clearable(op.end_time).unwrap_or_else(|| {
+        start_time
+            .is_some()
+            .then(|| current.end_time.clone())
+            .flatten()
+    });
+    let repeat_until = clearable(op.repeat_until).unwrap_or_else(|| {
+        repeat_weekly
+            .then(|| current.repeat_until.clone())
+            .flatten()
+    });
+    CalendarEventInput {
+        kind: kind.unwrap_or(current.kind),
+        title: op.title.unwrap_or_else(|| current.title.clone()),
+        start_date,
+        end_date,
+        start_time,
+        end_time,
+        location: op.location.unwrap_or_else(|| current.location.clone()),
+        note: op.note.unwrap_or_else(|| current.note.clone()),
+        repeat_weekly,
+        repeat_until,
+    }
+}
+
+/// The last day of `current` once its first day is `start_date`: as many days later as before. A
+/// `start_date` that is no day comes back as it is, for the check to refuse.
+fn moved_last_day(current: &CalendarEvent, start_date: &str) -> String {
+    let day = parse_calendar_date;
+    let moved = match (
+        day(&current.start_date),
+        day(&current.end_date),
+        day(start_date),
+    ) {
+        (Some(first), Some(last), Some(start)) => start.checked_add_signed(last - first),
+        _ => None,
+    };
+    moved.map_or_else(|| start_date.to_owned(), format_date)
 }
 
 fn session_value(note: &TrainingSessionNote) -> Value {
@@ -774,17 +998,27 @@ fn outcome<T>(
             "change_id": done.change_id,
             "item": read_back(&done.item),
         }))),
-        Ok(Err(refusal)) => Ok(Written::Value(json!({
-            "outcome": "refused",
-            "reason": refusal_text(refusal),
-        }))),
+        Ok(Err(refusal)) => Ok(Written::Value(refusal_value(
+            &refusal,
+            &refusal_text(&refusal),
+        ))),
         Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
         Err(NotebookError::InvalidInput) => Ok(Written::Value(json!({
             "outcome": "refused",
-            "reason": refusal_text(CoachTrainingRefusal::Invalid),
+            "reason": refusal_text(&CoachTrainingRefusal::Invalid),
         }))),
         Err(err) => Ok(Written::StoreFailed(err)),
     }
+}
+
+/// A write the store did not do. One that asked for what already is there is `unchanged`, not
+/// refused.
+fn refusal_value(refusal: &CoachTrainingRefusal, reason: &str) -> Value {
+    let outcome = match refusal {
+        CoachTrainingRefusal::Unchanged => "unchanged",
+        _ => "refused",
+    };
+    json!({ "outcome": outcome, "reason": reason })
 }
 
 fn refused(reason: &str) -> Written {
@@ -792,7 +1026,7 @@ fn refused(reason: &str) -> Written {
 }
 
 /// What was asked of a puzzle's note cannot be done, in words for the model.
-fn puzzle_note_refusal(refusal: CoachTrainingRefusal) -> String {
+fn puzzle_note_refusal(refusal: &CoachTrainingRefusal) -> String {
     match refusal {
         CoachTrainingRefusal::NotFound => "No judged ChessRiddle puzzle, or no note to remove, is \
              stored under this session and attempt. training_overview and practice_sessions name \
@@ -804,7 +1038,7 @@ fn puzzle_note_refusal(refusal: CoachTrainingRefusal) -> String {
              of mistake by its name, or both. A solved puzzle takes a text alone. Use remove to \
              take a note away."
         ),
-        other => refusal_text(other).to_owned(),
+        other => refusal_text(other).into_owned(),
     }
 }
 
@@ -941,6 +1175,12 @@ impl TrainingWriteTools {
                  weekly_questions?, monthly_questions?, player_agreed? }.",
             ));
         };
+        let given = serde_json::from_str::<Value>(arguments).unwrap_or_default();
+        if let Some(reason) =
+            ignored_fields_refusal(&PLAN_MODE_FIELDS, "mode", args.mode.trim(), &given)
+        {
+            return Ok(self.finish("write_plan_result", refused(&reason)));
+        }
         let area = |a: AreaArg| SaveTrainingAreaInput {
             id: None,
             name: a.name,
@@ -1017,6 +1257,7 @@ impl TrainingWriteTools {
                 "Give 1 to {MAX_CALENDAR_OPS} operations per call."
             )));
         }
+        let given = serde_json::from_str::<Value>(arguments).unwrap_or_default();
         let needs_areas = args
             .operations
             .iter()
@@ -1039,7 +1280,17 @@ impl TrainingWriteTools {
             self.check_cancelled()?;
             let name = op.op.clone();
             let id = op.id.clone();
-            match self.calendar_op(op, &areas).await? {
+            let ignored = ignored_fields_refusal(
+                &CALENDAR_OP_FIELDS,
+                "op",
+                &name,
+                &given["operations"][index],
+            );
+            let written = match ignored {
+                Some(reason) => refused(&reason),
+                None => self.calendar_op(op, &areas).await?,
+            };
+            match written {
                 Written::Value(mut value) => {
                     value["op"] = json!(name);
                     if let Some(id) = id {
@@ -1167,7 +1418,7 @@ impl TrainingWriteTools {
                     store
                         .coach_delete_item(turn, kind, id, op.player_agreed)
                         .await,
-                    |title| json!({ "deleted": title }),
+                    deleted_value,
                 )?
             }
             "add_date" => {
@@ -1202,20 +1453,7 @@ impl TrainingWriteTools {
                     Some(None) => return Ok(refused("kind is tournament, club or other.")),
                 };
                 let agreed = op.player_agreed;
-                let merge = move |current: &CalendarEvent| CalendarEventInput {
-                    kind: kind.unwrap_or(current.kind),
-                    title: op.title.unwrap_or_else(|| current.title.clone()),
-                    start_date: op.start_date.unwrap_or_else(|| current.start_date.clone()),
-                    end_date: op.end_date.unwrap_or_else(|| current.end_date.clone()),
-                    start_time: clearable(op.start_time)
-                        .unwrap_or_else(|| current.start_time.clone()),
-                    end_time: clearable(op.end_time).unwrap_or_else(|| current.end_time.clone()),
-                    location: op.location.unwrap_or_else(|| current.location.clone()),
-                    note: op.note.unwrap_or_else(|| current.note.clone()),
-                    repeat_weekly: op.repeat_weekly.unwrap_or(current.repeat_weekly),
-                    repeat_until: clearable(op.repeat_until)
-                        .unwrap_or_else(|| current.repeat_until.clone()),
-                };
+                let merge = move |current: &CalendarEvent| changed_event(current, kind, op);
                 outcome(
                     store.coach_change_event(turn, id, merge, agreed).await,
                     event_value,
@@ -1284,7 +1522,7 @@ impl TrainingWriteTools {
         let Ok(args) = serde_json::from_str::<ReviewArgs>(arguments) else {
             return Ok(error_result(
                 "Invalid arguments: expected { period: 'week' | 'month', date, answers?: \
-                 [{ question, answer, mode? }], ratings?: [{ label, value }], player_agreed? }.",
+                 [{ question?, answer, mode? }], ratings?: [{ label, value }], player_agreed? }.",
             ));
         };
         let period_kind = match args.period.trim() {
@@ -1395,7 +1633,7 @@ impl TrainingWriteTools {
             Ok(Err(CoachTrainingRefusal::Invalid)) => {
                 refused("A source or series is one line of at most 100 characters.")
             }
-            Ok(Err(refusal)) => refused(refusal_text(refusal)),
+            Ok(Err(refusal)) => refused(&refusal_text(&refusal)),
             Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
             Err(err) => Written::StoreFailed(err),
         };
@@ -1462,8 +1700,9 @@ impl TrainingWriteTools {
         note: PuzzleNoteArg,
         player_agreed: bool,
     ) -> Result<Value, NotebookError> {
-        let refused =
-            |refusal| Ok(json!({ "outcome": "refused", "reason": puzzle_note_refusal(refusal) }));
+        let refused = |refusal: CoachTrainingRefusal| {
+            Ok(refusal_value(&refusal, &puzzle_note_refusal(&refusal)))
+        };
         if !is_valid_session_id(&note.session) {
             return refused(CoachTrainingRefusal::NotFound);
         }
@@ -1571,7 +1810,7 @@ impl TrainingWriteTools {
                 Ok(None) => {
                     return Ok(self.finish(
                         "edit_material_result",
-                        refused(refusal_text(CoachTrainingRefusal::NotFound)),
+                        refused(&refusal_text(&CoachTrainingRefusal::NotFound)),
                     ))
                 }
                 Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
@@ -1895,6 +2134,451 @@ mod tests {
         assert!(!fx.notebook.auto_log_on().await.unwrap());
     }
 
+    /// The result of a `write_calendar` call with `operation` alone.
+    async fn write_one_op(on: &TrainingWriteTools, operation: Value) -> Value {
+        let result = call(on, WRITE_CALENDAR, json!({ "operations": [operation] })).await;
+        result["operations"][0].clone()
+    }
+
+    #[test]
+    fn every_calendar_and_plan_field_the_model_sees_belongs_to_an_operation_or_mode() {
+        let fields = |schema: &Value| -> HashSet<String> {
+            schema["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect()
+        };
+        let taken = |table: &FieldTable, name_field: &str| -> HashSet<String> {
+            table
+                .iter()
+                .flat_map(|(_, groups)| groups.iter().copied().flatten())
+                .chain(&[name_field, "player_agreed"])
+                .map(|field| (*field).to_owned())
+                .collect()
+        };
+        assert_eq!(
+            fields(&calendar_spec().parameters["properties"]["operations"]["items"]),
+            taken(&CALENDAR_OP_FIELDS, "op")
+        );
+        assert_eq!(
+            fields(&plan_spec().parameters),
+            taken(&PLAN_MODE_FIELDS, "mode")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_field_of_another_operation_is_refused_by_name_and_writes_nothing() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let task = json!({ "op": "add_task", "date": "2026-12-17", "title": "Tactics" });
+        let mut stray = task.clone();
+        stray["done"] = json!(true);
+        stray["text"] = json!("Went well");
+        let refused = write_one_op(&on, stray).await;
+        assert_eq!(refused["outcome"], "refused");
+        let reason = refused["reason"].as_str().unwrap();
+        assert!(
+            reason.contains("done (it belongs to tick_task)"),
+            "{reason}"
+        );
+        assert!(
+            reason.contains("text (it belongs to comment_task"),
+            "{reason}"
+        );
+
+        // Control: without the stray fields, and with a field that is null, it is written.
+        let mut plain = task;
+        plain["done"] = Value::Null;
+        let added = write_one_op(&on, plain).await;
+        assert_eq!(added["outcome"], "done");
+        let id = added["item"]["id"].as_str().unwrap();
+
+        let ticked =
+            write_one_op(&on, json!({ "op": "change_task", "id": id, "done": true })).await;
+        assert_eq!(ticked["outcome"], "refused");
+        assert!(ticked["reason"].as_str().unwrap().contains("tick_task"));
+        assert_eq!(ticked["id"], id);
+
+        let plan = json!({ "mode": "create", "goal": "Reach 1800" });
+        let mut stray = plan.clone();
+        stray["areas_add"] = json!([{ "name": "Tactics" }]);
+        let refused = call(&on, WRITE_PLAN, stray).await;
+        assert_eq!(refused["outcome"], "refused");
+        assert!(refused["reason"]
+            .as_str()
+            .unwrap()
+            .contains("areas_add (it belongs to patch)"));
+        assert_eq!(call(&on, WRITE_PLAN, plan).await["outcome"], "done");
+        let changes = fx.notebook.list_coach_changes(None).await.unwrap();
+        assert_eq!(changes.len(), 2, "the task and the plan, nothing refused");
+    }
+
+    #[tokio::test]
+    async fn a_moved_date_keeps_its_length_and_drops_what_it_can_no_longer_have() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let sunday = write_one_op(
+            &on,
+            json!({ "op": "add_date", "kind": "tournament", "title": "Rapid",
+                    "start_date": "2027-01-17", "start_time": "10:00", "end_time": "18:00" }),
+        )
+        .await;
+        let id = sunday["item"]["id"].as_str().unwrap();
+        for day in ["2027-01-10", "2027-01-24"] {
+            let moved = write_one_op(
+                &on,
+                json!({ "op": "change_date", "id": id, "start_date": day }),
+            )
+            .await;
+            assert_eq!(moved["outcome"], "done", "{moved}");
+            assert_eq!(moved["item"]["start_date"], day);
+            assert_eq!(moved["item"]["end_date"], day);
+            assert_eq!(moved["item"]["start_time"], "10:00");
+            assert_eq!(moved["item"]["end_time"], "18:00");
+        }
+        let by_date = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "date": "2027-01-31" }),
+        )
+        .await;
+        assert_eq!(by_date["outcome"], "refused");
+        assert!(by_date["reason"]
+            .as_str()
+            .unwrap()
+            .contains("use start_date"));
+
+        // Control: both days named are stored as they are; the times go with the longer date.
+        let longer = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "start_date": "2027-01-23",
+                    "end_date": "2027-01-24" }),
+        )
+        .await;
+        assert_eq!(longer["item"]["start_date"], "2027-01-23");
+        assert_eq!(longer["item"]["end_date"], "2027-01-24");
+        assert!(longer["item"]["start_time"].is_null());
+        assert!(longer["item"]["end_time"].is_null());
+        let moved = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "start_date": "2027-02-06" }),
+        )
+        .await;
+        assert_eq!(moved["item"]["end_date"], "2027-02-07");
+        // Times the call names on it are refused with the rule.
+        let timed = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "start_time": "10:00" }),
+        )
+        .await;
+        assert_eq!(timed["outcome"], "refused");
+        assert!(timed["reason"].as_str().unwrap().contains("one day"));
+    }
+
+    #[tokio::test]
+    async fn a_weekly_date_says_that_a_change_or_delete_takes_every_week() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let weekly = json!({ "op": "add_date", "kind": "club", "title": "Club night",
+            "start_date": "2026-09-03", "start_time": "19:30", "repeat_weekly": true,
+            "repeat_until": "2027-06-24" });
+        let club = write_one_op(&on, weekly.clone()).await;
+        let id = club["item"]["id"].as_str().unwrap();
+        let once = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "repeat_weekly": false }),
+        )
+        .await;
+        assert_eq!(once["outcome"], "done", "{once}");
+        assert_eq!(once["item"]["repeat_weekly"], false);
+        assert!(once["item"]["repeat_until"].is_null());
+        let deleted = write_one_op(&on, json!({ "op": "delete_date", "id": id })).await;
+        assert!(deleted["item"].get("effect").is_none(), "{deleted}");
+
+        let club = write_one_op(&on, weekly).await;
+        let id = club["item"]["id"].as_str().unwrap();
+        let deleted = write_one_op(&on, json!({ "op": "delete_date", "id": id })).await;
+        let item = &deleted["item"];
+        assert_eq!(item["deleted"], "Club night");
+        assert!(item["effect"].as_str().unwrap().contains("all its weeks"));
+        assert_eq!(item["removed"]["repeat_weekly"], true);
+        assert_eq!(item["removed"]["start_date"], "2026-09-03");
+        assert_eq!(item["removed"]["repeat_until"], "2027-06-24");
+    }
+
+    #[tokio::test]
+    async fn a_changed_weekly_date_stays_weekly_and_refuses_a_named_value_it_cannot_have() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let club = write_one_op(
+            &on,
+            json!({ "op": "add_date", "kind": "club", "title": "Club night",
+                    "start_date": "2026-09-03", "start_time": "19:30", "end_time": "22:00",
+                    "repeat_weekly": true, "repeat_until": "2027-06-24" }),
+        )
+        .await;
+        let id = club["item"]["id"].as_str().unwrap();
+        let moved = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "title": "Club", "start_date": "2027-01-08" }),
+        )
+        .await;
+        let item = &moved["item"];
+        assert_eq!(item["title"], "Club");
+        assert_eq!(item["end_date"], "2027-01-08");
+        assert_eq!(item["repeat_weekly"], true);
+        assert_eq!(item["repeat_until"], "2027-06-24");
+        assert_eq!(item["end_time"], "22:00");
+        assert_eq!(
+            item["weeks"],
+            "one item for every week from 2027-01-08 until 2027-06-24"
+        );
+        let untimed = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "start_time": "" }),
+        )
+        .await;
+        assert!(untimed["item"]["start_time"].is_null(), "{untimed}");
+        assert!(untimed["item"]["end_time"].is_null());
+        let endless = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "repeat_until": "" }),
+        )
+        .await;
+        assert_eq!(
+            endless["item"]["weeks"],
+            "one item for every week from 2027-01-08, without an end"
+        );
+
+        for (change, rule) in [
+            (json!({ "end_time": "22:00" }), "needs a start_time"),
+            (
+                json!({ "repeat_weekly": false, "repeat_until": "2027-06-24" }),
+                "needs repeat_weekly",
+            ),
+            (json!({ "end_date": "2027-01-09" }), "repeats weekly"),
+        ] {
+            let mut op = change;
+            op["op"] = json!("change_date");
+            op["id"] = json!(id);
+            let refused = write_one_op(&on, op).await;
+            assert_eq!(refused["outcome"], "refused", "{refused}");
+            assert!(
+                refused["reason"].as_str().unwrap().contains(rule),
+                "{refused}"
+            );
+        }
+        let added = write_one_op(
+            &on,
+            json!({ "op": "add_date", "title": "x", "start_date": "2027-01-09",
+                    "end_date": "2027-01-08" }),
+        )
+        .await;
+        assert!(added["reason"].as_str().unwrap().contains("last day"));
+    }
+
+    #[tokio::test]
+    async fn every_operation_takes_all_its_own_fields() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let plan = json!({ "goal": "g", "note": "n", "first_weekday": 1,
+            "weekly_questions": ["q"], "monthly_questions": ["m"] });
+        let mut create = plan.clone();
+        create["mode"] = json!("create");
+        create["areas"] = json!([{ "name": "Tactics" }, { "name": "Play" }]);
+        assert_eq!(call(&on, WRITE_PLAN, create).await["outcome"], "done");
+        let mut patch = plan;
+        patch["mode"] = json!("patch");
+        patch["areas_add"] = json!([{ "name": "Endgames" }]);
+        patch["areas_change"] = json!([{ "name": "Tactics", "weekly_target_minutes": 60 }]);
+        patch["areas_remove"] = json!(["Play"]);
+        assert_eq!(call(&on, WRITE_PLAN, patch).await["outcome"], "done");
+
+        let task = json!({ "date": "2026-12-17", "title": "t", "minutes": 20, "area": "Tactics",
+            "material_id": "", "activity": "endgames" });
+        let date = json!({ "kind": "club", "title": "d", "start_date": "2026-12-17",
+            "end_date": "2026-12-17", "start_time": "19:00", "end_time": "20:00",
+            "location": "l", "note": "n", "repeat_weekly": true, "repeat_until": "2027-01-07" });
+        let session = json!({ "date": "2026-12-17", "minutes": 10, "area": "Tactics",
+            "material_id": "", "text": "s", "task_id": "" });
+        for (kind, add, fields, title) in [
+            ("task", "add_task", task, "title"),
+            ("date", "add_date", date, "title"),
+            ("session", "log_session", session, "text"),
+        ] {
+            let mut op = fields.clone();
+            op["op"] = json!(add);
+            let added = write_one_op(&on, op).await;
+            assert_eq!(added["outcome"], "done", "{added}");
+            let id = added["item"]["id"].as_str().unwrap();
+            let mut op = fields;
+            op["op"] = json!(format!("change_{kind}"));
+            op["id"] = json!(id);
+            op[title] = json!("other");
+            let changed = write_one_op(&on, op).await;
+            assert_eq!(changed["outcome"], "done", "{changed}");
+            if kind == "task" {
+                let comment = json!({ "op": "comment_task", "id": id, "text": "c", "mode": "add" });
+                assert_eq!(write_one_op(&on, comment).await["outcome"], "done");
+            }
+            let delete = json!({ "op": format!("delete_{kind}"), "id": id });
+            assert_eq!(write_one_op(&on, delete).await["outcome"], "done");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_patch_of_any_one_part_of_the_plan_is_a_change() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        call(&on, WRITE_PLAN, json!({ "mode": "create", "goal": "g" })).await;
+        for (field, value) in [
+            ("goal", json!("other")),
+            ("note", json!("n")),
+            ("first_weekday", json!(7)),
+            ("weekly_questions", json!(["w"])),
+            ("monthly_questions", json!(["m"])),
+        ] {
+            let mut patch = json!({ "mode": "patch" });
+            patch[field] = value.clone();
+            let patched = call(&on, WRITE_PLAN, patch).await;
+            assert_eq!(patched["outcome"], "done", "{field}: {patched}");
+            assert_eq!(patched["item"][field], value);
+        }
+        let area = json!({ "mode": "patch", "areas_add": [{ "name": "Tactics" }] });
+        assert_eq!(call(&on, WRITE_PLAN, area.clone()).await["outcome"], "done");
+        let target = json!({ "mode": "patch",
+            "areas_change": [{ "name": "Tactics", "weekly_target_minutes": 60 }] });
+        assert_eq!(call(&on, WRITE_PLAN, target).await["outcome"], "done");
+    }
+
+    #[tokio::test]
+    async fn a_material_and_a_review_written_again_as_they_are_record_nothing() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let id = add_materials(&fx, 1).await.remove(0);
+        for (name, write) in [
+            (EDIT_MATERIAL, json!({ "id": id, "location": "page 12" })),
+            (
+                WRITE_REVIEW,
+                json!({ "period": "week", "date": "2026-12-10",
+                        "answers": [{ "answer": "A calm week." }] }),
+            ),
+        ] {
+            assert_eq!(call(&on, name, write.clone()).await["outcome"], "done");
+            let before = fx.notebook.list_coach_changes(None).await.unwrap();
+            let again = call(&on, name, write).await;
+            assert_eq!(again["outcome"], "unchanged", "{again}");
+            let after = fx.notebook.list_coach_changes(None).await.unwrap();
+            assert_eq!(after, before);
+            assert!(after[0].can_undo);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_that_changes_nothing_is_not_recorded_and_leaves_the_earlier_undo() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let plan = json!({ "mode": "create", "goal": "Reach 1800",
+            "areas": [{ "name": "Tactics" }], "weekly_questions": ["What went well?"] });
+        call(&on, WRITE_PLAN, plan.clone()).await;
+        let added = write_one_op(
+            &on,
+            json!({ "op": "add_task", "date": "2026-12-17", "title": "Tactics" }),
+        )
+        .await;
+        let id = added["item"]["id"].as_str().unwrap();
+        let session = write_one_op(
+            &on,
+            json!({ "op": "log_session", "date": "2026-12-17", "minutes": 20 }),
+        )
+        .await;
+        let session = session["item"]["id"].as_str().unwrap();
+        let date = write_one_op(
+            &on,
+            json!({ "op": "add_date", "title": "Lesson", "start_date": "2026-12-18" }),
+        )
+        .await;
+        let date = date["item"]["id"].as_str().unwrap();
+        let ticked = write_one_op(&on, json!({ "op": "tick_task", "id": id, "done": true })).await;
+        assert_eq!(ticked["outcome"], "done");
+        let before = fx.notebook.list_coach_changes(None).await.unwrap().len();
+        for same in [
+            json!({ "op": "tick_task", "id": id, "done": true }),
+            json!({ "op": "change_task", "id": id, "title": "Tactics" }),
+            json!({ "op": "comment_task", "id": id, "text": "", "mode": "replace" }),
+            json!({ "op": "change_date", "id": date, "start_date": "2026-12-18" }),
+            json!({ "op": "change_session", "id": session, "minutes": 20 }),
+        ] {
+            let result = write_one_op(&on, same).await;
+            assert_eq!(result["outcome"], "unchanged", "{result}");
+        }
+        let same_plan = call(&on, WRITE_PLAN, plan).await;
+        assert_eq!(same_plan["outcome"], "unchanged", "{same_plan}");
+        assert_eq!(
+            fx.notebook.list_coach_changes(None).await.unwrap().len(),
+            before
+        );
+        fx.notebook
+            .undo_coach_change(ticked["change_id"].as_str().unwrap().to_owned())
+            .await
+            .unwrap();
+        let day = CalendarRangeQuery {
+            start_date: "2026-12-17".into(),
+            end_date: "2026-12-17".into(),
+        };
+        assert!(!fx.notebook.list_calendar(day).await.unwrap().tasks[0].done);
+    }
+
+    #[tokio::test]
+    async fn a_review_without_plan_questions_takes_a_free_answer_and_one_with_them_lists_them() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let free = call(
+            &on,
+            WRITE_REVIEW,
+            json!({ "period": "week", "date": "2026-12-10",
+                    "answers": [{ "answer": "A calm week." }] }),
+        )
+        .await;
+        assert_eq!(free["outcome"], "done", "{free}");
+        assert_eq!(
+            free["item"]["answers"],
+            json!([{ "question": "", "answer": "A calm week.", "written_by": "you" }])
+        );
+        let numbered = call(
+            &on,
+            WRITE_REVIEW,
+            json!({ "period": "week", "date": "2026-12-10",
+                    "answers": [{ "question": "2", "answer": "x" }] }),
+        )
+        .await;
+        assert!(numbered["reason"]
+            .as_str()
+            .unwrap()
+            .contains("the plan asks none"));
+        call(
+            &on,
+            WRITE_PLAN,
+            json!({ "mode": "create", "goal": "x",
+                    "weekly_questions": ["What went well?", "What next?"] }),
+        )
+        .await;
+        let unknown = call(
+            &on,
+            WRITE_REVIEW,
+            json!({ "period": "week", "date": "2026-12-17",
+                    "answers": [{ "question": "Mood", "answer": "Fine." }] }),
+        )
+        .await;
+        assert_eq!(unknown["outcome"], "refused");
+        let reason = unknown["reason"].as_str().unwrap();
+        assert!(
+            reason.contains("1. What went well? 2. What next?"),
+            "{reason}"
+        );
+    }
+
     #[tokio::test]
     async fn the_plan_result_returns_the_stored_note_and_names_only_removed_areas() {
         let fx = fixture();
@@ -1932,7 +2616,7 @@ mod tests {
         assert_eq!(refused["outcome"], "refused");
         assert_eq!(
             refused["reason"],
-            refusal_text(CoachTrainingRefusal::AreaRenamedAndRemoved)
+            *refusal_text(&CoachTrainingRefusal::AreaRenamedAndRemoved)
         );
 
         // A whole plan written again keeps the areas it names (and their links), and names the
@@ -2360,6 +3044,12 @@ mod tests {
             stored().await,
             Some((missed(), "Saw it late".into(), coach))
         );
+        let again = write(
+            json!([{ "session": "r1", "attempt": 1, "text": "Saw it late" }]),
+            false,
+        )
+        .await;
+        assert_eq!(again[0]["outcome"], "unchanged", "{again}");
         // A change keeps what it does not name; its undo and the first one's take both back.
         let changed = write(
             json!([{ "session": "r1", "attempt": 1, "text": "Saw it too late" }]),

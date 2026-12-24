@@ -44,8 +44,9 @@ use super::{
     MaterialFields, NewCoachChange, NotebookEntryWriter, NotebookError, NotebookStore, PuzzleNote,
     SaveTrainingAreaInput, SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow,
     TrainingMaterial, TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer,
-    TrainingReviewPeriodKind, TrainingReviewRatingLine, TrainingSessionNote, UndoStop,
-    AREA_LINK_TABLES, MATERIAL_LINK_TABLES, MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES,
+    TrainingReviewPeriodKind, TrainingReviewQuestion, TrainingReviewRatingLine,
+    TrainingSessionNote, UndoStop, AREA_LINK_TABLES, MATERIAL_LINK_TABLES,
+    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES,
 };
 use crate::coach::{
     practice_sessions::{
@@ -497,8 +498,12 @@ fn restore_plan(
 // Outcomes
 // ---------------------------------------------------------------------------
 
+/// The rule a value breaks, in words the Coach's tool result carries. The player's dialogs check
+/// each field themselves.
+pub(crate) type BrokenRule = &'static str;
+
 /// Why the store refused a Coach training write, in a form the tool turns into words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CoachTrainingRefusal {
     /// The item is the player's: changing or deleting it needs `player_agreed`.
     PlayersItem,
@@ -510,6 +515,13 @@ pub(crate) enum CoachTrainingRefusal {
     Full,
     /// The values are outside the bounds of the item, or name a missing area or material.
     Invalid,
+    /// The date or the review breaks this rule.
+    Breaks(BrokenRule),
+    /// The item already is as the write asks: nothing is written or recorded.
+    Unchanged,
+    /// The plan asks these questions for the period, and the answer names none of them; empty when
+    /// the plan asks none and the answer names one by a number.
+    UnknownQuestion(Vec<String>),
     /// The plan already exists: `create` replaces it only with `player_agreed`, or use `patch`.
     PlanExists,
     /// There is no plan to patch.
@@ -526,6 +538,14 @@ pub(crate) enum CoachTrainingRefusal {
 pub(crate) struct CoachTrainingDone<T> {
     pub(crate) item: T,
     pub(crate) change_id: String,
+}
+
+/// An item the Coach deleted: its title (a session's text), and for a date the whole date, so the
+/// answer can say that a weekly one is gone with all its weeks.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CoachDeletedItem {
+    pub(crate) title: String,
+    pub(crate) event: Option<CalendarEvent>,
 }
 
 pub(crate) type CoachTrainingOutcome<T> = Result<CoachTrainingDone<T>, CoachTrainingRefusal>;
@@ -664,6 +684,51 @@ impl ChangeLog<'_> {
         )?;
         Ok(change_id)
     }
+
+    /// Records and marks the change the caller has just written to an existing item. A write that
+    /// left the item as `snapshot` has it is refused as `Unchanged`: a record of nothing would take
+    /// the mark over and so block the undo of the change before it.
+    fn record_changed(
+        &self,
+        conn: &Connection,
+        table: OwnedTable,
+        id: &str,
+        title: &str,
+        snapshot: &Map<String, Value>,
+    ) -> Result<Result<String, CoachTrainingRefusal>, StoreOpError<NotebookError>> {
+        // A replaced text file is not in the row; its snapshot carries the kept file's key.
+        let row_only = !snapshot.contains_key(MATERIAL_UNDO_KEY);
+        if row_only && row_is_as(conn, table, id, snapshot)? {
+            return Ok(Err(CoachTrainingRefusal::Unchanged));
+        }
+        let change_id = self.record(
+            conn,
+            CoachChangeAction::Changed,
+            table,
+            id,
+            title,
+            Some(&to_json(snapshot)),
+        )?;
+        set_coach_mark(conn, table, id, &change_id, false)?;
+        Ok(Ok(change_id))
+    }
+}
+
+/// The columns every write sets, also one that changes nothing of the item.
+const BOOKKEEPING_COLUMNS: [&str; 3] = ["UpdatedAt", "CoachChangeId", "Writer"];
+
+/// Whether the stored item still has every value of its `snapshot`.
+fn row_is_as(
+    conn: &Connection,
+    table: OwnedTable,
+    id: &str,
+    snapshot: &Map<String, Value>,
+) -> rusqlite::Result<bool> {
+    Ok(snapshot_item(conn, table, id)?.is_some_and(|row| {
+        row.iter().all(|(column, value)| {
+            BOOKKEEPING_COLUMNS.contains(&column.as_str()) || snapshot.get(column) == Some(value)
+        })
+    }))
 }
 
 /// Whether a Coach change or delete of an existing item may go ahead: `Err` names why not.
@@ -829,7 +894,8 @@ pub(crate) struct CoachAreaChange {
 }
 
 /// One answer the Coach saves into a review: the plan's question by its text or its 1-based
-/// number, and the answer.
+/// number, and the answer. For a period the plan has no questions for, `question` is the heading the
+/// answer goes under, and empty for the one free answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CoachReviewAnswer {
     pub(crate) question: String,
@@ -1073,15 +1139,12 @@ impl NotebookStore {
             if let Err(refusal) = refusal_of(update_task_tx(tx, &id, &fields, log.now))? {
                 return Ok(Err(refusal));
             }
-            let change_id = log.record(
-                tx,
-                CoachChangeAction::Changed,
-                OwnedTable::Tasks,
-                &id,
-                &fields.title,
-                Some(&to_json(&snapshot)),
-            )?;
-            set_coach_mark(tx, OwnedTable::Tasks, &id, &change_id, false)?;
+            let recorded =
+                log.record_changed(tx, OwnedTable::Tasks, &id, &fields.title, &snapshot)?;
+            let change_id = match recorded {
+                Ok(change_id) => change_id,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let item = fetch_task(tx, &id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             Ok(Ok(CoachTrainingDone { item, change_id }))
         })
@@ -1105,15 +1168,12 @@ impl NotebookStore {
                 Ok(item) => item,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-            let change_id = log.record(
-                tx,
-                CoachChangeAction::Changed,
-                OwnedTable::Tasks,
-                &id,
-                &item.title,
-                Some(&to_json(&snapshot)),
-            )?;
-            set_coach_mark(tx, OwnedTable::Tasks, &id, &change_id, false)?;
+            let recorded =
+                log.record_changed(tx, OwnedTable::Tasks, &id, &item.title, &snapshot)?;
+            let change_id = match recorded {
+                Ok(change_id) => change_id,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let item = fetch_task(tx, &id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             Ok(Ok(CoachTrainingDone { item, change_id }))
         })
@@ -1151,15 +1211,12 @@ impl NotebookStore {
                 Ok(item) => item,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-            let change_id = log.record(
-                tx,
-                CoachChangeAction::Changed,
-                OwnedTable::Tasks,
-                &id,
-                &item.title,
-                Some(&to_json(&snapshot)),
-            )?;
-            set_coach_mark(tx, OwnedTable::Tasks, &id, &change_id, false)?;
+            let recorded =
+                log.record_changed(tx, OwnedTable::Tasks, &id, &item.title, &snapshot)?;
+            let change_id = match recorded {
+                Ok(change_id) => change_id,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let item = fetch_task(tx, &id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             Ok(Ok(CoachTrainingDone { item, change_id }))
         })
@@ -1173,7 +1230,7 @@ impl NotebookStore {
         kind: CoachChangeKind,
         id: String,
         player_agreed: bool,
-    ) -> Result<CoachTrainingOutcome<String>, NotebookError> {
+    ) -> Result<CoachTrainingOutcome<CoachDeletedItem>, NotebookError> {
         validate_id(&id)?;
         let table = match kind {
             CoachChangeKind::Task => OwnedTable::Tasks,
@@ -1195,6 +1252,10 @@ impl NotebookStore {
                 .and_then(Value::as_str)
                 .map(|t| super::truncate_chars(t, MAX_CHANGE_TITLE_CHARS))
                 .unwrap_or_default();
+            let event = match table {
+                OwnedTable::Events => fetch_event(tx, &id)?,
+                _ => None,
+            };
             if table == OwnedTable::SessionNotes {
                 super::training::delete_session_note_tx(tx, &id, log.now)?;
             } else {
@@ -1213,7 +1274,7 @@ impl NotebookStore {
                 Some(&to_json(&snapshot)),
             )?;
             Ok(Ok(CoachTrainingDone {
-                item: title,
+                item: CoachDeletedItem { title, event },
                 change_id,
             }))
         })
@@ -1307,6 +1368,11 @@ impl NotebookStore {
                         }
                     }
                 };
+                if let (CoachChangeAction::Changed, Some(snapshot)) = (action, &snapshot) {
+                    if row_is_as(tx, TABLE, &id, snapshot)? {
+                        return Ok(Err(CoachTrainingRefusal::Unchanged));
+                    }
+                }
                 let previous = snapshot.as_ref().map(to_json);
                 let change_id = log.record(tx, action, TABLE, &id, &title, previous.as_deref())?;
                 let added = action == CoachChangeAction::Written;
@@ -1327,8 +1393,9 @@ impl NotebookStore {
         input: CalendarEventInput,
     ) -> Result<CoachTrainingOutcome<CalendarEvent>, NotebookError> {
         self.coach_training_write("coach_add_event", turn_id, move |tx, log, _cancel| {
-            let Ok(event) = validate_event(&input) else {
-                return Ok(Err(CoachTrainingRefusal::Invalid));
+            let event = match validate_event(&input) {
+                Ok(event) => event,
+                Err(rule) => return Ok(Err(CoachTrainingRefusal::Breaks(rule))),
             };
             let id = Uuid::new_v4().to_string();
             if let Err(refusal) = refusal_of(insert_event_tx(tx, &id, &event, log.now))? {
@@ -1370,21 +1437,19 @@ impl NotebookStore {
             let Some(current) = fetch_event(tx, &id)? else {
                 return Ok(Err(CoachTrainingRefusal::NotFound));
             };
-            let Ok(event) = validate_event(&merge(&current)) else {
-                return Ok(Err(CoachTrainingRefusal::Invalid));
+            let event = match validate_event(&merge(&current)) {
+                Ok(event) => event,
+                Err(rule) => return Ok(Err(CoachTrainingRefusal::Breaks(rule))),
             };
             if let Err(refusal) = refusal_of(update_event_tx(tx, &id, &event, log.now))? {
                 return Ok(Err(refusal));
             }
-            let change_id = log.record(
-                tx,
-                CoachChangeAction::Changed,
-                OwnedTable::Events,
-                &id,
-                &event.title,
-                Some(&to_json(&snapshot)),
-            )?;
-            set_coach_mark(tx, OwnedTable::Events, &id, &change_id, false)?;
+            let recorded =
+                log.record_changed(tx, OwnedTable::Events, &id, &event.title, &snapshot)?;
+            let change_id = match recorded {
+                Ok(change_id) => change_id,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let item =
                 fetch_event(tx, &id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             Ok(Ok(CoachTrainingDone { item, change_id }))
@@ -1497,15 +1562,12 @@ impl NotebookStore {
                 return Ok(Err(refusal));
             }
             let title = format!("{} · {} min", fields.date, fields.minutes);
-            let change_id = log.record(
-                tx,
-                CoachChangeAction::Changed,
-                OwnedTable::SessionNotes,
-                &id,
-                &title,
-                Some(&to_json(&snapshot)),
-            )?;
-            set_coach_mark(tx, OwnedTable::SessionNotes, &id, &change_id, false)?;
+            let recorded =
+                log.record_changed(tx, OwnedTable::SessionNotes, &id, &title, &snapshot)?;
+            let change_id = match recorded {
+                Ok(change_id) => change_id,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let item = fetch_session_note_by_id(tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             Ok(Ok(CoachTrainingDone { item, change_id }))
@@ -1573,15 +1635,12 @@ impl NotebookStore {
             if let Some(key) = patch.text_replaced {
                 snapshot.insert(MATERIAL_UNDO_KEY.to_owned(), Value::String(key));
             }
-            let change_id = log.record(
-                tx,
-                CoachChangeAction::Changed,
-                OwnedTable::Materials,
-                &id,
-                &fields.0.title,
-                Some(&to_json(&snapshot)),
-            )?;
-            set_coach_mark(tx, OwnedTable::Materials, &id, &change_id, false)?;
+            let recorded =
+                log.record_changed(tx, OwnedTable::Materials, &id, &fields.0.title, &snapshot)?;
+            let change_id = match recorded {
+                Ok(change_id) => change_id,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let item = fetch_material_by_id(tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             Ok(Ok(CoachTrainingDone { item, change_id }))
@@ -1678,11 +1737,7 @@ impl NotebookStore {
     ) -> Result<CoachTrainingOutcome<CoachPlanWritten>, NotebookError> {
         self.coach_training_write("coach_write_plan", turn_id, move |tx, log, cancel| {
             let current = fetch_training_plan(tx, cancel)?;
-            let areas_before: Vec<(String, String)> = current
-                .iter()
-                .flat_map(|plan| plan.areas.iter())
-                .map(|area| (area.id.clone(), area.name.clone()))
-                .collect();
+            let before = current.clone();
             let writer = writer_of(tx, OwnedTable::Plan, PLAN_ENTRY_ID)?;
             let input = match (write, current) {
                 (CoachPlanWrite::Create(input), None) => input,
@@ -1717,6 +1772,14 @@ impl NotebookStore {
             {
                 return Ok(Err(refusal));
             }
+            let plan = fetch_training_plan(tx, cancel)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            if before
+                .as_ref()
+                .is_some_and(|before| same_plan(before, &plan))
+            {
+                return Ok(Err(CoachTrainingRefusal::Unchanged));
+            }
             let (action, previous_row) = match &previous {
                 Some(snapshot) => (CoachChangeAction::Changed, Some(snapshot.to_string())),
                 None => (CoachChangeAction::Written, None),
@@ -1741,12 +1804,11 @@ impl NotebookStore {
                 &change_id,
                 previous.is_none(),
             )?;
-            let plan = fetch_training_plan(tx, cancel)?
-                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
-            let removed_areas = areas_before
+            let removed_areas = before
                 .into_iter()
-                .filter(|(id, _)| !plan.areas.iter().any(|area| &area.id == id))
-                .map(|(_, name)| name)
+                .flat_map(|before| before.areas)
+                .filter(|old| !plan.areas.iter().any(|area| area.id == old.id))
+                .map(|old| old.name)
                 .collect();
             Ok(Ok(CoachTrainingDone {
                 item: CoachPlanWritten {
@@ -1815,11 +1877,12 @@ impl NotebookStore {
                 ),
             };
             let mut touches_player = false;
+            let mut written = HashSet::new();
             for write_answer in &write.answers {
                 let index = resolve_question(&answers, &questions, &write_answer.question);
                 let index = match index {
                     Some(QuestionAt::Answer(i)) => i,
-                    Some(QuestionAt::Plan(text)) => {
+                    Some(QuestionAt::New(text)) => {
                         answers.push(TrainingReviewAnswer {
                             question: text,
                             answer: String::new(),
@@ -1827,8 +1890,12 @@ impl NotebookStore {
                         });
                         answers.len() - 1
                     }
-                    None => return Ok(Err(CoachTrainingRefusal::Invalid)),
+                    None => return Ok(Err(CoachTrainingRefusal::UnknownQuestion(questions))),
                 };
+                let again = !written.insert(index);
+                if again && write_answer.mode == CoachTextMode::Replace {
+                    return Ok(Err(CoachTrainingRefusal::Breaks(RULE_ANSWERED_TWICE)));
+                }
                 let slot = &mut answers[index];
                 let had_player_text =
                     slot.writer == NotebookEntryWriter::User && !slot.answer.trim().is_empty();
@@ -1848,7 +1915,11 @@ impl NotebookStore {
                     }
                 }
             }
+            let mut rated = HashSet::new();
             for (label, value) in &write.ratings {
+                if !rated.insert(label.trim().to_ascii_lowercase()) {
+                    return Ok(Err(CoachTrainingRefusal::Breaks(RULE_RATED_TWICE)));
+                }
                 match ratings
                     .iter_mut()
                     .find(|r| r.label.trim().eq_ignore_ascii_case(label.trim()))
@@ -1868,10 +1939,11 @@ impl NotebookStore {
             if touches_player && !player_agreed {
                 return Ok(Err(CoachTrainingRefusal::PlayersItem));
             }
-            let (Ok(answers), Ok(ratings)) = (
-                validate_review_answers(&answers),
-                validate_review_ratings(&ratings),
-            ) else {
+            let answers = match validate_review_answers(&answers) {
+                Ok(answers) => answers,
+                Err(rule) => return Ok(Err(CoachTrainingRefusal::Breaks(rule))),
+            };
+            let Ok(ratings) = validate_review_ratings(&ratings) else {
                 return Ok(Err(CoachTrainingRefusal::Invalid));
             };
             let answers_json = serde_json::to_string(&answers)
@@ -1928,15 +2000,12 @@ impl NotebookStore {
                          RatingsJson = ?2, UpdatedAt = ?3 WHERE Id = ?4",
                         params![&answers_json, &ratings_json, log.now, &id],
                     )?;
-                    let change_id = log.record(
-                        tx,
-                        CoachChangeAction::Changed,
-                        OwnedTable::Reviews,
-                        &id,
-                        &title,
-                        Some(&to_json(&snapshot)),
-                    )?;
-                    set_coach_mark(tx, OwnedTable::Reviews, &id, &change_id, false)?;
+                    let recorded =
+                        log.record_changed(tx, OwnedTable::Reviews, &id, &title, &snapshot)?;
+                    let change_id = match recorded {
+                        Ok(change_id) => change_id,
+                        Err(refusal) => return Ok(Err(refusal)),
+                    };
                     (id, change_id)
                 }
             };
@@ -1959,12 +2028,22 @@ impl NotebookStore {
 enum QuestionAt {
     /// The review's own answer at this index.
     Answer(usize),
-    /// A plan question the review does not hold yet.
-    Plan(String),
+    /// A question the review does not hold yet: one of the plan's, or for a period without
+    /// questions a heading of the answer's own (empty for the free answer).
+    New(String),
 }
 
-/// The answer a Coach write names: a 1-based number counts the plan's questions (or the
-/// review's answers when the plan has none); a text matches a question case-insensitively.
+/// A `replace` of an answer this call has already written would silently lose that text.
+const RULE_ANSWERED_TWICE: BrokenRule =
+    "Two answers of this call go to the same question: write them as one answer, or give each a \
+     heading of its own when the plan asks no questions.";
+
+const RULE_RATED_TWICE: BrokenRule =
+    "Two ratings of this call have the same label: give each label once.";
+
+/// The answer a Coach write names: a 1-based number counts the plan's questions; a text matches a
+/// question case-insensitively. For a period without questions no text or "1" names the free answer
+/// the player's dialog has there, and any other text is a heading of its own.
 fn resolve_question(
     answers: &[TrainingReviewAnswer],
     questions: &[String],
@@ -1972,12 +2051,8 @@ fn resolve_question(
 ) -> Option<QuestionAt> {
     let named = named.trim();
     let text = match named.parse::<usize>() {
-        Ok(number) if number >= 1 => {
-            if questions.is_empty() {
-                return (number <= answers.len()).then(|| QuestionAt::Answer(number - 1));
-            }
-            questions.get(number - 1)?.clone()
-        }
+        Ok(1) if questions.is_empty() => String::new(),
+        Ok(number) => questions.get(number.checked_sub(1)?)?.clone(),
         _ => named.to_owned(),
     };
     let lower = text.to_lowercase();
@@ -1987,10 +2062,27 @@ fn resolve_question(
     {
         return Some(QuestionAt::Answer(index));
     }
+    if questions.is_empty() {
+        return Some(QuestionAt::New(text));
+    }
     questions
         .iter()
         .find(|q| q.trim().to_lowercase() == lower)
-        .map(|q| QuestionAt::Plan(q.clone()))
+        .map(|q| QuestionAt::New(q.clone()))
+}
+
+/// Whether two plans say the same. A plan write gives every review question a new id, so the
+/// questions are compared by their texts.
+fn same_plan(before: &TrainingPlan, after: &TrainingPlan) -> bool {
+    let same_questions = |a: &[TrainingReviewQuestion], b: &[TrainingReviewQuestion]| {
+        a.iter().map(|q| &q.text).eq(b.iter().map(|q| &q.text))
+    };
+    before.goal == after.goal
+        && before.note == after.note
+        && before.first_weekday == after.first_weekday
+        && before.areas == after.areas
+        && same_questions(&before.weekly_questions, &after.weekly_questions)
+        && same_questions(&before.monthly_questions, &after.monthly_questions)
 }
 
 /// A whole plan written over `plan` keeps the id of every area it names again (by name, case
@@ -2344,7 +2436,7 @@ mod tests {
             CalendarEvent, CalendarEventKind, CalendarRangeQuery, CreateTrainingTasksInput,
             UpdateTrainingTaskInput,
         },
-        tests::test_store,
+        tests::{test_store, test_store_on},
         CoachChangeRecord, CoachUndoReason, CoachWriteEntryInput, CreateTrainingSessionNoteInput,
         NotebookEntryKind, SkipTrainingReviewInput, TrainingArea, UpdateTrainingReviewInput,
     };
@@ -3504,7 +3596,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_facts_of_a_coach_review_are_filled_once_and_keep_its_undo() {
-        let (store, _dir) = test_store().await;
+        // The last day of the review's week.
+        let (store, _dir, today) = test_store_on(2026, 12, 13);
         store
             .save_training_plan(plan_input("Goal", &[]), EditBase::Replace)
             .await
@@ -3519,20 +3612,167 @@ mod tests {
             .unwrap()
             .unwrap();
         let facts = r#"{"version":1}"#.to_owned();
-        let filled = store
-            .fill_training_review_facts(written.item.id.clone(), facts.clone())
-            .await;
-        assert_eq!(filled, Ok(true));
+        let fill = |id: &str| store.fill_training_review_facts(id.to_owned(), facts.clone());
         assert_eq!(
-            store
-                .fill_training_review_facts(written.item.id.clone(), facts)
-                .await,
-            Ok(false)
+            fill(&written.item.id).await,
+            Ok(false),
+            "the week still runs: its figures are not final"
         );
+        *today.lock().unwrap() += chrono::TimeDelta::try_days(1).unwrap();
+        assert_eq!(fill(&written.item.id).await, Ok(true));
+        assert_eq!(fill(&written.item.id).await, Ok(false));
         assert!(
             change_of(&store, &written.change_id).await.can_undo,
             "a fill is no player edit"
         );
+    }
+
+    #[tokio::test]
+    async fn a_review_of_a_running_period_does_not_hide_the_one_before_it() {
+        // The last day of the reviewed week, and not the last of its month.
+        let (store, _dir, today) = test_store_on(2026, 12, 13);
+        let mut month = week_answer("", "Fine.", CoachTextMode::Replace);
+        month.period_kind = TrainingReviewPeriodKind::Month;
+        for review in [week_answer("", "Fine.", CoachTextMode::Replace), month] {
+            store
+                .coach_write_review(TURN.into(), review, false)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        let newest = || async {
+            let facts = store
+                .training_review_offer_facts(super::super::TrainingReviewOfferFactsQuery {
+                    week_start_date: "2026-11-30".into(),
+                    week_end_date: "2026-12-06".into(),
+                    month_start_date: "2026-11-01".into(),
+                    month_end_date: "2026-11-30".into(),
+                })
+                .await
+                .unwrap();
+            (facts.newest_weekly_end_date, facts.newest_monthly_end_date)
+        };
+        assert_eq!(newest().await, (None, None));
+        // Once a period is over its review counts, so it is not offered again.
+        *today.lock().unwrap() = d("2026-12-14").and_hms_opt(9, 0, 0).unwrap();
+        assert_eq!(newest().await, (Some("2026-12-13".into()), None));
+        *today.lock().unwrap() = d("2027-01-01").and_hms_opt(9, 0, 0).unwrap();
+        assert_eq!(
+            newest().await,
+            (Some("2026-12-13".into()), Some("2026-12-31".into()))
+        );
+    }
+
+    #[tokio::test]
+    async fn answers_without_plan_questions_go_under_their_own_headings() {
+        let (store, _dir) = test_store().await;
+        let write = |question: &str, answer: &str| {
+            store.coach_write_review(
+                TURN.into(),
+                week_answer(question, answer, CoachTextMode::Replace),
+                false,
+            )
+        };
+        write("Openings", "The Sicilian.").await.unwrap().unwrap();
+        write("Clock", "Better.").await.unwrap().unwrap();
+        let written = write("", "A calm week.").await.unwrap().unwrap();
+        let stored: Vec<(&str, &str)> = written
+            .item
+            .answers
+            .iter()
+            .map(|a| (a.question.as_str(), a.answer.as_str()))
+            .collect();
+        assert_eq!(
+            stored,
+            [
+                ("Openings", "The Sicilian."),
+                ("Clock", "Better."),
+                ("", "A calm week.")
+            ]
+        );
+        for number in ["0", "2", "9"] {
+            assert_eq!(
+                write(number, "x").await.unwrap(),
+                Err(CoachTrainingRefusal::UnknownQuestion(vec![]))
+            );
+        }
+        // "1" is the free answer too, never the first heading.
+        let free = write("1", "A calmer week.").await.unwrap().unwrap();
+        assert_eq!(free.item.answers.len(), 3);
+        assert_eq!(free.item.answers[0].answer, "The Sicilian.");
+        assert_eq!(free.item.answers[2].answer, "A calmer week.");
+    }
+
+    #[tokio::test]
+    async fn a_review_call_never_loses_one_of_its_answers_and_names_the_bound_it_breaks() {
+        let (store, _dir) = test_store().await;
+        let answer = |question: &str, mode| CoachReviewAnswer {
+            question: question.into(),
+            answer: "x".into(),
+            mode,
+        };
+        let write = |answers: Vec<CoachReviewAnswer>| {
+            let mut review = week_answer("", "", CoachTextMode::Replace);
+            review.answers = answers;
+            store.coach_write_review(TURN.into(), review, false)
+        };
+        let replace = CoachTextMode::Replace;
+        for (first, second) in [("", ""), ("", "1"), ("Clock", "clock")] {
+            assert_eq!(
+                write(vec![answer(first, replace), answer(second, replace)])
+                    .await
+                    .unwrap(),
+                Err(CoachTrainingRefusal::Breaks(RULE_ANSWERED_TWICE))
+            );
+        }
+        let added_first = vec![answer("", CoachTextMode::Add), answer("", replace)];
+        assert_eq!(
+            write(added_first).await.unwrap(),
+            Err(CoachTrainingRefusal::Breaks(RULE_ANSWERED_TWICE))
+        );
+        let mut rated = week_answer("", "x", replace);
+        rated.period_kind = TrainingReviewPeriodKind::Month;
+        rated.ratings = vec![("FIDE".into(), 1800), ("fide".into(), 1900)];
+        assert_eq!(
+            store
+                .coach_write_review(TURN.into(), rated, false)
+                .await
+                .unwrap(),
+            Err(CoachTrainingRefusal::Breaks(RULE_RATED_TWICE))
+        );
+        let mut rated = week_answer("", "x", replace);
+        rated.period_kind = TrainingReviewPeriodKind::Month;
+        rated.ratings = vec![("FIDE".into(), 1800), ("Lichess".into(), 2000)];
+        let month = store.coach_write_review(TURN.into(), rated, false).await;
+        let values: Vec<u32> = month
+            .unwrap()
+            .unwrap()
+            .item
+            .ratings
+            .iter()
+            .map(|line| line.value)
+            .collect();
+        assert_eq!(values, [1800, 2000]);
+        // Control: an addition keeps both texts.
+        let both = write(vec![answer("", replace), answer("", CoachTextMode::Add)])
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(both.item.answers[0].answer, "x\nx");
+        for (answers, bound) in [
+            (vec![answer(&"q".repeat(201), replace)], "200 characters"),
+            (
+                (0..8)
+                    .map(|n| answer(&format!("Heading {n}"), replace))
+                    .collect(),
+                "at most 8 answers",
+            ),
+        ] {
+            match write(answers).await.unwrap() {
+                Err(CoachTrainingRefusal::Breaks(rule)) => assert!(rule.contains(bound), "{rule}"),
+                other => panic!("{other:?}"),
+            }
+        }
     }
 
     #[tokio::test]

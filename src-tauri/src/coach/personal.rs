@@ -13999,9 +13999,17 @@ pub(crate) mod tests {
             );
             assert!(!out.contains("Outside the period"), "{out}");
             assert!(
-                out.contains("- 2026-12-10 19:30 · Club evening: Club night · Clubhouse"),
+                out.contains(
+                    "- 2026-12-10 19:30 · Club evening: Club night · Clubhouse · every week [id "
+                ),
                 "{out}"
             );
+            let series: Vec<&str> = out
+                .lines()
+                .filter(|line| line.contains("; the id is the whole series]"))
+                .collect();
+            assert_eq!(series.len(), 1, "{out}");
+            assert!(series[0].contains("Club night"), "{out}");
             assert!(
                 out.contains("- 2026-12-12 to 2026-12-13 · Tournament: Christmas Open · Hamburg"),
                 "{out}"

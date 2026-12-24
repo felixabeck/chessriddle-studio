@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use super::auto_log;
 use super::{
-    coach_training::{mark_player_write, OwnedTable},
+    coach_training::{mark_player_write, BrokenRule, OwnedTable},
     ensure_training_row_exists, escape_markdown_inline, map_native_export_error,
     maybe_run_daily_backup, parse_calendar_date, training_row_exists, truncate_chars,
     validate_bounded_text, validate_id, validate_optional_id, validate_optional_short,
@@ -324,7 +324,7 @@ fn plus_days(date: NaiveDate, days: u64) -> NaiveDate {
     date.checked_add_days(Days::new(days)).unwrap_or(date)
 }
 
-pub(super) fn format_date(date: NaiveDate) -> String {
+pub(crate) fn format_date(date: NaiveDate) -> String {
     date.format("%Y-%m-%d").to_string()
 }
 
@@ -457,47 +457,65 @@ pub(super) struct ValidatedEvent {
     repeat_until: Option<String>,
 }
 
-pub(super) fn validate_event(input: &CalendarEventInput) -> Result<ValidatedEvent, NotebookError> {
-    let title = validate_required_short(&input.title, MAX_EVENT_TITLE_CHARS)?;
-    let start = parse_date(&input.start_date)?;
-    let end = parse_date(&input.end_date)?;
+const RULE_TITLE: BrokenRule = "title is 1 to 200 characters.";
+const RULE_START_DATE: BrokenRule = "start_date is a day as YYYY-MM-DD.";
+const RULE_END_DATE: BrokenRule = "end_date is a day as YYYY-MM-DD.";
+const RULE_SPAN: BrokenRule =
+    "end_date is the last day: not before start_date and at most 30 days after it.";
+const RULE_TIME: BrokenRule = "start_time and end_time are HH:MM, from 00:00 to 23:59.";
+const RULE_TIMES_ON_LONG_DATE: BrokenRule =
+    "Only a date of one day has a start_time and an end_time.";
+const RULE_END_TIME_ALONE: BrokenRule = "end_time needs a start_time.";
+const RULE_END_TIME_ORDER: BrokenRule =
+    "end_time is later than start_time on the same day; give both when both change.";
+const RULE_LOCATION: BrokenRule = "location is at most 200 characters.";
+const RULE_NOTE: BrokenRule = "note is at most 4 KiB.";
+const RULE_REPEAT_UNTIL: BrokenRule = "repeat_until is a day as YYYY-MM-DD.";
+const RULE_REPEAT_ON_LONG_DATE: BrokenRule = "Only a date of one day repeats weekly.";
+const RULE_UNTIL_WITHOUT_REPEAT: BrokenRule = "repeat_until needs repeat_weekly true.";
+const RULE_UNTIL_ORDER: BrokenRule = "repeat_until is not before start_date.";
+
+pub(super) fn validate_event(input: &CalendarEventInput) -> Result<ValidatedEvent, BrokenRule> {
+    let day = |raw: &str, rule: BrokenRule| parse_calendar_date(raw).ok_or(rule);
+    let time = |raw: Option<&str>| match raw {
+        None | Some("") => Ok(None),
+        Some(raw) => parse_time(raw).map(Some).ok_or(RULE_TIME),
+    };
+    let title =
+        validate_required_short(&input.title, MAX_EVENT_TITLE_CHARS).map_err(|_| RULE_TITLE)?;
+    let start = day(&input.start_date, RULE_START_DATE)?;
+    let end = day(&input.end_date, RULE_END_DATE)?;
     let span = (end - start).num_days();
     if !(0..=MAX_EVENT_SPAN_DAYS).contains(&span) {
-        return Err(NotebookError::InvalidInput);
+        return Err(RULE_SPAN);
     }
     let one_day = span == 0;
-    let start_time = match input.start_time.as_deref() {
-        None | Some("") => None,
-        Some(raw) => Some(parse_time(raw).ok_or(NotebookError::InvalidInput)?),
-    };
-    let end_time = match input.end_time.as_deref() {
-        None | Some("") => None,
-        Some(raw) => Some(parse_time(raw).ok_or(NotebookError::InvalidInput)?),
-    };
-    // Times belong to a one-day date; an end time needs a start time before it.
-    if (!one_day && (start_time.is_some() || end_time.is_some()))
-        || (end_time.is_some() && start_time.is_none())
-    {
-        return Err(NotebookError::InvalidInput);
+    let start_time = time(input.start_time.as_deref())?;
+    let end_time = time(input.end_time.as_deref())?;
+    if !one_day && (start_time.is_some() || end_time.is_some()) {
+        return Err(RULE_TIMES_ON_LONG_DATE);
     }
-    if let (Some(s), Some(e)) = (start_time, end_time) {
-        if e <= s {
-            return Err(NotebookError::InvalidInput);
-        }
+    match (start_time, end_time) {
+        (None, Some(_)) => return Err(RULE_END_TIME_ALONE),
+        (Some(s), Some(e)) if e <= s => return Err(RULE_END_TIME_ORDER),
+        _ => {}
     }
-    let location =
-        validate_optional_short(&Some(input.location.clone()), MAX_EVENT_LOCATION_CHARS)?
-            .unwrap_or_default();
-    validate_bounded_text(&input.note, MAX_EVENT_NOTE_BYTES)?;
+    let location = validate_optional_short(&Some(input.location.clone()), MAX_EVENT_LOCATION_CHARS)
+        .map_err(|_| RULE_LOCATION)?
+        .unwrap_or_default();
+    validate_bounded_text(&input.note, MAX_EVENT_NOTE_BYTES).map_err(|_| RULE_NOTE)?;
     let repeat_until = match input.repeat_until.as_deref() {
         None | Some("") => None,
-        Some(raw) => Some(parse_date(raw)?),
+        Some(raw) => Some(day(raw, RULE_REPEAT_UNTIL)?),
     };
-    if (input.repeat_weekly && !one_day) || (repeat_until.is_some() && !input.repeat_weekly) {
-        return Err(NotebookError::InvalidInput);
+    if input.repeat_weekly && !one_day {
+        return Err(RULE_REPEAT_ON_LONG_DATE);
+    }
+    if repeat_until.is_some() && !input.repeat_weekly {
+        return Err(RULE_UNTIL_WITHOUT_REPEAT);
     }
     if repeat_until.is_some_and(|until| until < start) {
-        return Err(NotebookError::InvalidInput);
+        return Err(RULE_UNTIL_ORDER);
     }
     Ok(ValidatedEvent {
         kind: input.kind,
@@ -1262,7 +1280,7 @@ impl NotebookStore {
         self: &Arc<Self>,
         input: CalendarEventInput,
     ) -> Result<CalendarEvent, NotebookError> {
-        let event = validate_event(&input)?;
+        let event = validate_event(&input).map_err(|_| NotebookError::InvalidInput)?;
         let id = Uuid::new_v4().to_string();
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -1285,7 +1303,7 @@ impl NotebookStore {
         base: EditBase,
     ) -> Result<CalendarEvent, NotebookError> {
         validate_id(&id)?;
-        let event = validate_event(&input)?;
+        let event = validate_event(&input).map_err(|_| NotebookError::InvalidInput)?;
         let now = self.now_ms();
         let today = self.local_now().date();
         self.run_db("update_event", move |open, _max_entries, cancel| {
@@ -1514,7 +1532,7 @@ pub(crate) fn format_event_line(event: &CalendarEvent, day: Option<&str>) -> Str
     if !event.location.is_empty() {
         line.push_str(&format!(" · {}", event.location));
     }
-    if event.repeat_weekly && day.is_none() {
+    if event.repeat_weekly {
         match event.repeat_until.as_deref() {
             Some(until) => line.push_str(&format!(" · every week until {until}")),
             None => line.push_str(" · every week"),
@@ -2293,6 +2311,25 @@ mod tests {
         assert!(!ok(note));
     }
 
+    /// The rules are written out for the model; their numbers are the checks' own.
+    #[test]
+    fn the_rules_of_a_date_name_the_bounds_that_are_checked() {
+        for (rule, bound) in [
+            (RULE_TITLE, format!("1 to {MAX_EVENT_TITLE_CHARS} ")),
+            (RULE_SPAN, format!("at most {MAX_EVENT_SPAN_DAYS} days")),
+            (
+                RULE_LOCATION,
+                format!("at most {MAX_EVENT_LOCATION_CHARS} "),
+            ),
+            (
+                RULE_NOTE,
+                format!("at most {} KiB", MAX_EVENT_NOTE_BYTES / 1024),
+            ),
+        ] {
+            assert!(rule.contains(&bound), "{rule} / {bound}");
+        }
+    }
+
     #[test]
     fn a_weekly_date_appears_on_each_week_of_the_range_until_its_end() {
         let mut club = event(CalendarEventKind::Club, "2026-11-05", "2026-11-05"); // Thursday
@@ -2535,7 +2572,7 @@ mod tests {
         club.repeat_weekly = true;
         assert_eq!(
             format_event_line(&stored_event("c", &club), Some("2026-12-10")),
-            "2026-12-10 19:30–23:00 · Club evening: Open"
+            "2026-12-10 19:30–23:00 · Club evening: Open · every week"
         );
         let t = TrainingTask {
             id: "t".into(),
