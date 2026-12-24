@@ -38341,7 +38341,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Deleting a repertoire line and undoing it a few seconds later resets the training history of its cards
 
-* **ID:** f-20261224-05 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-05 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store and deck functions in Node; not in the running app.
 * **Where:** `src/components/files/opening.ts:264-345`; `src/components/panels/practice/useDeckSync.ts:165-206`; `src/components/panels/practice/fileDeckSources.ts:119-182`; `src/components/panels/practice/useRepertoireDocument.ts:76-94`; `src/state/store/tree.ts:2371-2392`
@@ -38350,6 +38350,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep removed cards in a store per deck for the session, as long as undo can bring them back, limited in number and cleared with the deck; a position that returns takes its old card. The store must outlive the panel. Do not reuse `outOfScope`: it means "still in the tree", is saved, and would keep deleted cards for ever.
 * **Proof:** `src/components/panels/practice/useDeckSync.test.tsx`: rated card, `deleteMove`, save, sync, undo, sync: old repetitions and due date. Control: after a deletion without undo the card is in no queue and no count.
 * **Prior art:** f-20261115-21 and f-20261112-92 fixed the same loss for flipping the board, Start and two tabs. f-20261115-21 drops cards of deleted lines on purpose; that stays.
+* **Closed (Claude Code drain 597c7a59, 2026-12-24):** fixed in `40d18493e`. A sync now returns the cards it removes, and `removedPracticeCardsAtom` remembers the rated ones for the session, outside the panel (`src/components/panels/practice/removedCards.ts`, at most 10,000 cards over all decks). `syncDeck` takes a remembered card back when its position stands in a tree of the file again; with the board flipped it comes back out of scope. The list is keyed by file, deck epoch and generation, so a reset, a repair or a restored version forgets it. A deck emptied by the deletion gets its cards back as well.
+  * **Rejected:** taking a card back only when its answer is the same: an undo over a promoted variation and a deletion can return the position with another first reply, and `syncDeck` already keeps the history of a card whose answer changed.
+  * **Proof:** `useDeckSync.test.tsx` with the real store, deck atom and `deleteMove`/`undo`: old repetitions and due dates in the deck and in the written document, also after the panel was closed and the deck read again. Without the remembered cards three tests go red. Not run in the real application window.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"b8148a6b2362cd18c045d669185170e023f2aa918d905deaa29a6bd94529a860","header_sha256":"43b9859753725228046c834e877b8d384703f586f95b4f5c3fd384cea2ca61ed","header_status":"handled","input_sha256":"0faba63a0e0a378a7f9daf5e99d3e0297ab97eff791ba787f6d2b04c8d0e9bcc","kind":"mutation-receipt","operation":"8b4b1b8e881d77d4d2d91ac00f11d3a7c6da76932bed5ee8198fcd3ad83f9eae","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-05"],"target":"f-20261224-05","v":1} -->
 
 ---
 
