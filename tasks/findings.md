@@ -39908,7 +39908,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Closing Studio saves a running puzzle's time and a fresh book zoom too late for the restored tab
 
-* **ID:** f-20261224-98 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-98 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** agy `review-persisted-state` lens on the f-20260830-50 change, 2026-12-24, confirmed by reading the code; not reproduced in the app.
 * **Where:** `src/state/quitGate.ts` (`runQuitGate` drains `host.recovery`, then `proceedQuit` destroys the window), `src/components/puzzles/Puzzles.tsx` (`unload`), `src/components/panels/book/useBookView.ts` (`flush`), `src/state/workspaceSession.ts` (`WORKSPACE_SESSION_WRITE_DELAY_MS` = 1000).
@@ -39916,3 +39916,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Defect:** both write on `pagehide`, which runs after the quit gate has drained the durable workspace mirror. The mirror schedules those writes one second later, and the page is gone by then. All platforms, and older than f-20260830-50's change.
 * **Fix shape:** run the page's closing work in `proceedQuit` before a last bounded drain, on every platform; `quitWindow.ts` already dispatches `pagehide` on Linux and would take over from there.
 * **Proof:** a `quitGate` test in which a `pagehide` writer's value reaches the mirror before `destroyWindow`, and `verify-app.mjs --workspace-restore` with a running puzzle timer, both red before the fix.
+* **Handled 2026-12-24** in ec04de37d. `settleBeforeExit` (`src/state/quitGate.ts`) runs the page's closing work and then a last bounded drain, for every quit path and for the updater's restart (`src/App.tsx`), which ended the process without any drain (same cause).
+  * It sends `beforeunload`, not the `pagehide` this entry proposed: the page still runs during the drain, and `pagehide` also ends the download, account and engine listeners. Every saver listens for both. `quitWindow.ts` keeps its `pagehide` on Linux.
+  * Proof: the new `quitGate`, `workspaceSession` and `App` tests are red with the calls removed. `verify:app --workspace-restore` closes over a running puzzle timer: red against a build without the fix (0 ms stored), green with it. The book zoom and the updater's restart are proven by unit tests only.
+  * Also fixed: `appProcesses` in `scripts/app-driver.mjs` failed with ENOBUFS above 1 MiB of process list.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"e21a26050b4723eab24862a48f9ba99f08ea8938c45c8f08f8d9625a2515c809","header_sha256":"ad26873995fc8c387f0a8c14ca3a12f04377c370d20170c3cad611b170d8a590","header_status":"handled","input_sha256":"fc20eeb0cea5e8c6daa75b7093b012bcad00d408ae819cd299f9dfa66dc16c1e","kind":"mutation-receipt","operation":"d0c68d94f1ac05be9c7f9b0e378888efc27aad21ff0281731333369323e1499a","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-98"],"target":"f-20261224-98","v":1} -->
