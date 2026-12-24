@@ -37786,7 +37786,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A report started on a repertoire in Read mode runs to the end and is then dropped without a word
 
-* **ID:** f-20261223-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-16 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/panels/analysis/ReportPanel.tsx:425-520`; `src/components/panels/analysis/ReportModal.tsx:316`; `src/components/boards/BoardAnalysis.tsx:504-531`, `:664-673`; `src/state/store/tree.ts:2112-2192`
@@ -37795,6 +37795,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** disable Generate and Regenerate in Read with the existing text `Repertoire.Mode.SwitchToEdit`, as `src/components/boards/BoardControls.tsx:398` does, and let the shortcut only show the panel. Give a notice when `applyReport` returns false for a current run on an unchanged game.
 * **Proof:** component test in Read: button disabled, shortcut opens no dialog. Second test: switch to Read while the analysis is pending, resolve it, expect a notice. Control: in Edit the report is applied without a notice.
 * **Prior art:** f-20261212-11 demands that controls that cannot act in Read are disabled with the reason; this panel was missed.
+* **Handled 2026-12-24 (drain session, Claude Code Opus 5.6), 0c11af87b, with f-20261223-15, whose files it shares:** in Read, Generate and Regenerate are disabled with "Switch to Edit to change this.", the shortcut only shows the panel, and a run that ends in Read shows a notice (`Board.Analysis.Report.NotAddedInRead`, 20 languages) instead of dropping the result silently. A run still going keeps its progress and Cancel. Proof: `ReportPanel.test.tsx`, `BoardAnalysis.test.tsx`, a container screenshot of the disabled button with its reason. Review: agy lenses (correctness, root-cause, tests, code-quality, minimalism, error-handling, chess-semantics, persisted-state), three rounds, last verdicts APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"19acbf96247feccff73b65554d83fd67f4498f1a92a7480d79116b19773918de","header_sha256":"322fe9d4fd8124e8a2a7d5c626c6f1737633670cc2def7ccf1268b709732a0cf","header_status":"handled","input_sha256":"ef570e4d866275d941f8118da6b20313ae4895c64ef62befcf1ec158c0d65c44","kind":"mutation-receipt","operation":"6d659c80a539c17fb49b1c550e55879c61ac635c2df277154d83ff66b07411ac","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-16"],"target":"f-20261223-16","v":1} -->
 
 ---
 
