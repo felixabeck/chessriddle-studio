@@ -38298,7 +38298,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Delete and promote keys still change the hidden repertoire during practice
 
-* **ID:** f-20261224-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-04 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store in Node, the key path from source; not in the running app.
 * **Where:** `src/components/common/MoveControls.tsx:120-148`; `src/components/boards/BoardAnalysis.tsx:553`, `:573`, `:638`, `:829`; `src/state/store/tree.ts:1389-1395`, `:2371-2375`; `src/components/boards/repertoireMode.tsx:73-90`
@@ -38307,6 +38307,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** block the four keys in `MoveControls.tsx` while the store's `practicePath` is set, like the annotation keys. Not in the store: edits by the Coach or another panel during a drill must keep working (d-20260923-04), and more than ten tests rely on it.
 * **Proof:** `src/components/common/MoveControls.test.tsx`: with a practice path the four keys leave the tree identical. Controls: without one they work; `deleteMove` called by code during a drill still does.
 * **Prior art:** f-20261114-15 and f-20261106-33 are the same family with other keys.
+* **Handled (Claude Code drain session 77fd7404, 2026-12-24, inline):** `MoveControls.tsx` ignores Delete, Ctrl+Delete, Shift+Delete and Ctrl+Up while the store's `practicePath` is set, read at the key press. The store is unchanged, so the Coach and other panels still edit during a drill. The review found the same gap in the position editor: with it open, dragging the answer replaced the whole repertoire. A starting drill now closes it (`BoardAnalysis.tsx`), and neither the key `e` nor the More menu opens it during a drill (`canEdit` in `BoardControls.tsx`).
+* **Proof:** the four key tests, the editor key/menu test and the drill-start test fail with the source reverted. In a real browser (WebKit, throwaway spec) all five keys pressed at a card left every move in place, and Delete worked again after the drill.
+* **Commits:** 1ed2ffc2c
+* **Not changed (deliberate):** Ctrl+L (clear drawings) stays usable: the board shows the drawings, undo brings them back after the drill, and a player needs it for arrows drawn while practising. The flip key only turns the view in a tree tab.
+* **Rejected alternative:** refusing the edits in the store, which would also stop edits by code during a drill.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"f073a464ff766a5e12311a3245d2691f36c7d2102d3544d1f97ec28a405e0515","header_sha256":"6113c1cf6d7b249840cc84d349b497fcf008e04d18fc848328d9940a1733b818","header_status":"handled","input_sha256":"1a8fe58f13becc965876f45143c6c5ab3eea6120bbea09197f21f27218201b74","kind":"mutation-receipt","operation":"962ad4a440709f4171776e70e342d537b75c459142ed8b753d04bbd28a36c764","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-04"],"target":"f-20261224-04","v":1} -->
 
 ---
 
