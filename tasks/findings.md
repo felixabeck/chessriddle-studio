@@ -38855,3 +38855,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep the page breaks of d-20261215-01. Build the rows once per snapshot, measure top and bottom of every row in the hidden flow, and let each column render only the rows that touch its part, at the measured top. Do not add up heights, row margins collapse. The repeated rendering while an engine runs belongs to the finding about live scores in the tree; add no second snapshot for it.
 * **Proof:** `src/components/boards/print/PrintDocument.test.tsx` with a stubbed measurement of 40 columns over 2,000 moves: fewer than twice as many `[data-print-move]` elements as moves, about 40 times today. Controls: every move appears, in order; `e2e/print-game.spec.ts` prints the same pages.
 * **Decision to narrow:** d-20261215-01 chose "its own copy of the flow" and says nothing about size.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The print dialog's text size does not change comments and the result line
+
+* **ID:** f-20261224-39 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Measured with the frozen print component in headless Chromium, the fix tried on the main line; not in the running app.
+* **Where:** `src/components/common/GameNotation.module.css:53-58`; `src/components/common/Comment.tsx:186-194`; `src/components/boards/print/PrintDocument.module.css:13-26`; `src/components/boards/print/PrintDocument.tsx:211`; `src/components/boards/GameResult.tsx:41-68`
+* **Defect:** both use the font sizes of the screen, which follow the app's own font size setting. Only the moves follow the print option.
+* **Failure scenario:** print an annotated game with text size Small: moves at 12 px, comments at 14 px, the result at 16 px. With the app at 150 % comments print at 21 px beside moves of 13 px. Every print of a commented game at Small or Large, or with another app font size.
+* **Fix direction:** on `.document` set `--mantine-font-size-sm: 1em`, `--mantine-font-size-md: 1em` and `--mantine-font-size-xs: .85em`. `em`, not `--print-font-size`, so that a comment in a side line follows the smaller size of its line.
+* **Proof:** `e2e/print-game.spec.ts` reads computed styles already: at Small and Large, and at an app font size of 150 %, the size of a comment equals that of the row it stands in. Control: the notation on screen keeps its size. Page snapshots change slightly.
