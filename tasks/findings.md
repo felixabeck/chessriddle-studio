@@ -38775,3 +38775,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Recommend:** A. The strongest case against it: a file for one opening shows a row the player does not want to act on, every time.
   * **Product impact:** decides whether the panel tells a player that a whole first move of the opponent is unprepared, or stays silent about it.
   * **Session:** 586efdc9-93c3-4555-851b-640a6be5cc11
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The tree view of a repertoire accepts clock times, "Game ended here" and changed PGN tags, says "saved" and drops them
+
+* **ID:** f-20261224-34 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen save plan in Node; not in the running app.
+* **Where:** `src/utils/repertoireTreeSave.ts:64-92`, `:146-150`; `src/utils/treeTabSave.ts:106-115`; `src/components/panels/annotation/AnnotationPanel.tsx:75`, `:328`; `src/components/boards/BoardAnalysis.tsx:552-566`, `:937`; `src/components/common/CompleteMoveCell.tsx:734-745`; `src/components/panels/info/PgnInput.tsx:136-215`
+* **Defect:** these values belong to one game, and the tree save rightly writes none of them. The controls for them are offered all the same, and the tab is marked as saved. Every other edit of a tree tab is written or refused with a message.
+* **Failure scenario:** open a repertoire, Edit, Annotate, type 5:00 into the clock field, Done: saved. Reopen it: the time is gone. Rare as a loss, but the pointless controls show in every repertoire.
+* **Fix direction:** in a tree tab hide the clock field and the "Game ended here" item, as "Set as start" already is, and let the double-click on a board clock do nothing. In the PGN editor keep the tab's own headers on Update, so that a changed tag visibly does not stick; the FEN tag stays, a custom start needs it.
+* **Proof:** a tree tab in Edit shows no clock field and no game-end item; a changed Event tag leaves headers and saved state alone. Control: all three work in a game tab.
+* **Prior art:** d-20261213-10 removed the same silent loss for flipping the board. That the merge drops clocks and game ends is intended.
