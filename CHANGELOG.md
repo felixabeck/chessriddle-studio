@@ -16,6 +16,13 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - A game report with "novelty" marking finds the first new move faster in a large reference database.
 - The first use of a pattern filter in the Games tab no longer makes the explorer prepare the search index again. Before, every search in that database prepared it anew until the filter's values were stored, which could take a minute each time or end in an error.
 
+### Engines
+
+- An engine's settings now list the tablebase folders and network files attached to it by name, and you can remove each one. An entry that Studio cannot open is marked "Not found". Before, a moved tablebase folder could not be taken off the list, and the engine did not start any more. Play keeps its own copy of the settings of an engine chosen there: switch that side to Human and back to Engine, then choose the engine again.
+- If an engine does not start because an attached folder or file was moved, deleted or replaced, the message now names that entry.
+- If you type an Elo while adding an engine from a file and clear it again, the engine can now be added. Before, Studio refused to save it.
+- "Debug log file" is no longer offered in an engine's settings. If a file is still attached there, you can remove it.
+
 ### Books
 
 - Studio now finds the diagrams in books scanned on cream or grey paper and diagrams printed in colour. Before, no diagram of such a book had an outline, and "Select diagram" answered that there was none.
