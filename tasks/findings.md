@@ -37873,6 +37873,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Done (2026-12-24):** commit `468448b9d`, together with f-20261223-18 (same settings page). `src/components/engines/OptionalEloInput.tsx` is used by the add form and the settings page: it stores a whole number or nothing. Proof with the real Mantine field: `engineFormElo.test.tsx`, `OptionalEloInput.test.tsx`, and the settings page in `e2e/accounts-puzzles-engines.spec.ts`.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f877d195e318dfd76301b744e9909bda2ddb007a96678cb1d1ba65298ce19478","header_sha256":"96ef8d8068c88b4b70c93c48f1d4b3790c4a7ade39b0c642e7f087b806b40e8b","header_status":"handled","input_sha256":"f2e08b85c71d0cf0dfdfb06192d43bd89758cbe021f577d060cc1dd629dc45fe","kind":"mutation-receipt","operation":"4e319f9b01db9828bff1e41e70eb654c63fe83259dd305aeab641edcb60886a7","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-20"],"target":"f-20261223-20","v":1} -->
 
+* **Commit (corrected 2026-12-24):** the hash above was rewritten by the rebase before the push. The commit is the one titled "fix(engines): list, remove and name the files attached to an engine".
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"54cba1103f7a86d72d6cca30c63dc0ea3d2f0d745e9141b419dd5c79596b3d79","input_sha256":"4dc90e7580adaa539992b854f30a8db039b8e5bcb3dfbe5c81ae94c2687fb3ae","kind":"mutation-receipt","operation":"ae2232574195efad6c76cee4e3a801421fe020c8daf8261583ae737ab357611c","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-20"],"target":"f-20261223-20","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
