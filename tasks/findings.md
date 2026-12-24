@@ -38952,3 +38952,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** the start position belongs to the games, like the tags (f-20261224-34). In a tree tab do not offer Edit position, its key and the FEN field as edits; keep looking up and copying the FEN. Decide whether an empty repertoire may still take a start position: its first game would have to carry it. In the store or the save, a root replaced without its moves must not count as "delete every move".
 * **Proof:** a tree tab in Edit offers neither control; a tree save after `setHeaders` with new counters leaves the file's games alone. Control: both work in a game tab, and deleting every move by hand still saves.
 * **Prior art:** f-20261224-34 removed the clock field, "Game ended here", the title rename and tag edits from tree tabs; d-20261213-10.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Taking a catalog build for an engine overwrites a name the user gave it
+
+* **ID:** f-20261224-42 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** b4b5ce59-f98a-4df8-85a9-f51bb58006b2
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, while fixing f-20261223-21 and f-20261223-22. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/engines.ts` (`upgradeEngineFromCatalog` sets `name: installed.config.name`); `src/state/engineCompletions.ts` (both callers)
+* **Defect:** the dialog "Change engine program" keeps an edited name when a file is chosen, but a catalog build always replaces it. Felix's decision of 2026-12-23 (`docs/context/PRODUCT-DECISIONS.md`) covers both: "Its name changes only if the user never edited it."
+* **Failure scenario:** rename a local engine to "My engine", open "Change engine program" and install Stockfish from the catalog: the engine is called "Stockfish 19" afterwards. Certain for every renamed engine.
+* **Open question:** how does Studio know that the name of a catalog engine was never edited? An engine added from a file keeps the reported name in `filename`, so `name === filename` answers it (`withPickedProgram`). A catalog engine holds the binary's file name there, is first named after the catalog entry ("Leela Chess Zero") and after an upgrade as the program reports itself ("Lc0 v0.32.1"). A new persisted field is refused by an older build (`parseHydratableOwner` compares the parsed value with the stored one), and storing the reported name in `filename` leaves entries upgraded earlier unanswered.
+* **Proof:** a renamed entry keeps its name through a catalog build, in the engine list and in the Play copy. Controls: an entry still named by the catalog or by its old program gets the new name; Stockfish to Maia does not stay "Stockfish".
+* **Related:** f-20261223-22 made the same rule for a chosen file.
