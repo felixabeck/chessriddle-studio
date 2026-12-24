@@ -39720,7 +39720,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach is not told how to name a game move for a lesson, who wrote an entry, or that correcting a position turns the board
 
-* **ID:** f-20261224-85 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-85 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; two agents found the first part independently, others tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/personal_tools.rs:342-345`, `:366-374`, `:398-401`, `:424-428`, `:785-801`, `:854-877`, `:1622-1658`, `:2091-2139`, `:2298-2384`, `:2765-2773`, `:2850-2858`; `src-tauri/src/coach/notebook/coach_reads.rs:198-240`; `src-tauri/src/coach/notebook/coach_changes.rs:415-419`; `src-tauri/src/coach/prompt.rs:212-218`
@@ -39729,6 +39729,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) One function builds the `position` schema for both tools with `fen`, `from_game.game` and `from_game.move`; the refusal names the form. (2) "Written by: you" or "the player" when reading, "(yours)" in the search lines, and for a lesson the board side and the game. (3) For a FEN keep the stored side when the lesson has a position; for a game move the reviewed player's side, else the stored one.
 * **Proof:** a test over every tool schema fails on an object without fields (red for these two only); one principle by each writer reads differently; a lesson from Black stays from Black after a FEN with White to move (all red today). Controls: the `from_game` tests at `src-tauri/src/coach/personal_tools.rs:4095-4205`, of which `:4175-4192` pins the turn and changes; an explicit side wins.
 * **Prior art:** f-20261212-04 built the feature and still owes a run with a real provider. d-20261209-07 lets the prompt decide by the writer.
+* **Handled 2026-12-24 (commit 84e66769c):** `lesson_position_schema` gives `write_note` and `change_note` the same `position` with `fen`, `from_game.game` and `from_game.move`, and the refusals name the form (`LESSON_POSITION_FORM`); a test over the notebook and training tool schemas fails on an object without fields. `read_notebook` says who wrote an entry and, for a lesson, the board side and the game; `search_notebook` marks "(yours)". A changed position keeps the stored side unless the game says which side the player had.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"7fbb334427955a955a2d76c99569c3576e56f47f42b19654987ca9b46bd1173d","header_sha256":"88345f118a695f6b02ff62665da9b06592accec313d3e6da14d4a03369bfdef0","header_status":"handled","input_sha256":"2fb3e906b2f3597b508f106b0642e3f1bb486432d11bb45678400c7dda21eefc","kind":"mutation-receipt","operation":"95b24c4af27a20f568c750ffac56b8c15ba725362eece2b6f29ed829e9a7cdd8","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-85"],"target":"f-20261224-85","v":1} -->
 
 ### With a large White repertoire the Coach is not told about the Black one and hears that files could not be read
 
