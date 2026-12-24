@@ -821,7 +821,6 @@ test("isCurrentOriginDestination matches only the tab's persisted database or fi
     const dbTab = tabWith({ kind: "database", database, gameId: 7 });
     const fileTab = tabWith({ kind: "file", file: repertoireFile, gameNumber: 1 });
     const linkedFileTab = tabWith({ kind: "file", file: linkedCollectionFile, gameNumber: 2 });
-    const tempFileTab = tabWith({ kind: "temp_file", file: repertoireFile, gameNumber: 0 });
     const dbDraftTab = tabWith({ kind: "databaseDraft", database });
     const fileDraftTab = tabWith({ kind: "fileDraft", file: repertoireFile });
     const noneTab = tabWith({ kind: "none" });
@@ -852,9 +851,6 @@ test("isCurrentOriginDestination matches only the tab's persisted database or fi
         isCurrentOriginDestination(linkedFileTab, { kind: "file", file: readyCollection().file }),
     ).toBe(true);
 
-    expect(
-        isCurrentOriginDestination(tempFileTab, { kind: "file", file: repertoireFile.handle }),
-    ).toBe(false);
     expect(isCurrentOriginDestination(dbDraftTab, { kind: "database", database })).toBe(false);
     expect(
         isCurrentOriginDestination(fileDraftTab, { kind: "file", file: repertoireFile.handle }),

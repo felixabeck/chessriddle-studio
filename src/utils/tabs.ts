@@ -81,7 +81,7 @@ export function matchesFileGameTab(
     tab: Tab | undefined,
     origin: FileBackedTab["gameOrigin"],
 ): tab is FileBackedTab {
-    return isFileBackedTab(tab) && sameFileGameOrigin(tab.gameOrigin, origin);
+    return isTabOfFileGame(tab, origin.file.handle, origin.gameNumber);
 }
 
 /**
@@ -234,7 +234,6 @@ export function patchFileTabsSidecar({
             const origin = tab.gameOrigin;
             if (
                 origin.kind !== "file" &&
-                origin.kind !== "temp_file" &&
                 origin.kind !== "fileDraft" &&
                 origin.kind !== "repertoireTree"
             )
@@ -665,13 +664,6 @@ export function replaceNewTab({
     return result;
 }
 
-/** File tabs follow their file game across file/temp-file kinds; other origins must match exactly. */
-function sameGameOrigin(left: GameOrigin, right: GameOrigin): boolean {
-    return left.kind === "file" || left.kind === "temp_file"
-        ? sameFileGameOrigin(left, right)
-        : sameOrigin(left, right);
-}
-
 /**
  * Stage a fresh durable generation of a tab's game without changing the logical tab or its runtime
  * owners. `successor` names the tab's new name and origin from the committed tab; the replacement
@@ -705,7 +697,7 @@ export function replaceTabGame<T extends Tab>({
             isCurrent() &&
             sameTabOwner(current, owner) &&
             !store.get(closingTabsAtom).has(owner.value) &&
-            sameGameOrigin(current.gameOrigin, owner.gameOrigin) &&
+            sameOrigin(current.gameOrigin, owner.gameOrigin) &&
             getCachedTreeStore(owner.value) === treeStore &&
             live.root === snapshot.root &&
             live.headers === snapshot.headers
@@ -1023,16 +1015,6 @@ function isSameFileGame(
     );
 }
 
-export function sameFileGameOrigin(left: GameOrigin, right: GameOrigin): boolean {
-    if (left.kind === "file" || left.kind === "temp_file") {
-        return (
-            (right.kind === "file" || right.kind === "temp_file") &&
-            isSameFileGame(left, right.file.handle, right.gameNumber)
-        );
-    }
-    return false;
-}
-
 export function isTabOfFileGame(
     tab: Tab | undefined,
     handle: FileWorkspaceHandle,
@@ -1049,7 +1031,6 @@ export function isTabOfFileGame(
 export function gameOriginKey(origin: GameOrigin): string {
     switch (origin.kind) {
         case "file":
-        case "temp_file":
             return `${origin.kind}:${fileWorkspaceKey(origin.file.handle)}:${origin.gameNumber}`;
         case "fileDraft":
         case "repertoireTree":
@@ -1691,9 +1672,7 @@ async function saveToFileNow({
             sameOrigin(current.gameOrigin, completionOwner.gameOrigin)
         );
     };
-    let currentFileOperation = false;
     let writingCurrentOrigin = false;
-    let writingSaveAsDestination = false;
     try {
         if (!owns()) return "superseded";
         if (isDraftGameOrigin(currentOrigin)) {
@@ -1711,18 +1690,10 @@ async function saveToFileNow({
             const { saveTreeTab } = await loadTreeTabSave();
             return await saveTreeTab({ tab, store, owns, onUncertainWrite });
         }
-        const fileOrigin = isFileBackedTab(tab) ? tab.gameOrigin : undefined;
-        const databaseOrigin = currentOrigin?.kind === "database" ? currentOrigin : undefined;
-        const isTempFile = currentOrigin?.kind === "temp_file";
         const sourceStamp = store.getState().sourceStamp;
         // An edited chapter of a repertoire that has no color yet takes the file's color.
-        // Save As from a temporary file writes elsewhere, so its origin's color does not apply.
-        if (
-            fileOrigin &&
-            !(isTempFile && isUserSave) &&
-            needsRepertoireColor(store, fileOrigin.file)
-        ) {
-            const color = await repertoireFileColor(fileOrigin.file);
+        if (currentOrigin.kind === "file" && needsRepertoireColor(store, currentOrigin.file)) {
+            const color = await repertoireFileColor(currentOrigin.file);
             if (!owns()) return "superseded";
             fillRepertoireColor(store, color);
         }
@@ -1762,63 +1733,8 @@ async function saveToFileNow({
                 return failure;
             }
         }
-        const gameNumber = fileOrigin?.gameNumber ?? 0;
-        const write = (file: FileMetadata, stamp: string) => {
-            const linked = store.getState().linkedSource;
-            return writeFileGame(
-                file.handle,
-                gameNumber,
-                pgn,
-                linked
-                    ? { kind: "linkedGame", stamp, revision: linked.generation }
-                    : { kind: "game", stamp },
-            );
-        };
-        const validateSource = async (
-            origin: NonNullable<typeof fileOrigin>,
-            checkLoss = false,
-        ) => {
-            currentFileOperation = true;
-            const source = await readFileGame(origin.file.handle, origin.gameNumber);
-            if (!owns()) return "superseded";
-            if (source.stamp !== sourceStamp) return sourceChanged(tabId);
-            if (checkLoss) {
-                const parsed = await parsePGNWithLossReport(source.pgn);
-                if (!owns()) return "superseded";
-                if (parsed.losses.length > 0) {
-                    setFileFreshness(tabId, "conflict", { conflictReason: "lossy-source" });
-                    return "conflict";
-                }
-            }
-            currentFileOperation = false;
-            return undefined;
-        };
-        const finishWrite = (
-            written?: Awaited<ReturnType<typeof writeFileGame>>,
-            commitOrigin?: () => boolean,
-        ): SaveResult => {
-            if (!owns()) return "superseded";
-            if (written && (written.stamp === null || written.revision === null)) {
-                if (written.stamp === null) store.getState().setSourceStamp(null);
-                setFileFreshness(tabId, "unverified");
-                onUncertainWrite?.();
-                return "conflict";
-            }
-            if (commitOrigin && !commitOrigin()) return "superseded";
-            const unchanged = serializeStoreTree(store) === pgn;
-            if (unchanged)
-                store.getState().save(written?.stamp ?? undefined, written?.revision ?? undefined);
-            else if (written)
-                store.getState().setSourceStamp(written.stamp, written.revision ?? undefined);
-            if (written)
-                setFileFreshness(tabId, "verified", {
-                    verifiedRevision: written.revision ?? undefined,
-                });
-            return unchanged ? "saved" : "superseded";
-        };
-
-        if (databaseOrigin) {
-            const collection = await tauri.collectionForDatabase(databaseOrigin.database);
+        if (currentOrigin.kind === "database") {
+            const collection = await tauri.collectionForDatabase(currentOrigin.database);
             if (!owns()) return "superseded";
             if (collection) {
                 // A pre-link tree cannot acquire an editable source merely from an old row ID.
@@ -1834,8 +1750,8 @@ async function saveToFileNow({
             writingCurrentOrigin = true;
             if (sourceStamp === null) return sourceChanged(tabId);
             const stamp = await tauri.writeDbGame(
-                databaseOrigin.database,
-                databaseOrigin.gameId,
+                currentOrigin.database,
+                currentOrigin.gameId,
                 pgn,
                 sourceStamp,
             );
@@ -1847,51 +1763,45 @@ async function saveToFileNow({
             return unchanged ? "saved" : "superseded";
         }
 
-        if (fileOrigin && !(isTempFile && isUserSave)) {
-            currentFileOperation = true;
+        if (currentOrigin.kind === "file") {
             writingCurrentOrigin = true;
             if (sourceStamp === null) return sourceChanged(tabId);
-            const result = await validateSource(fileOrigin, true);
-            if (result) return result;
-            currentFileOperation = true;
-            const written = await write(fileOrigin.file, sourceStamp);
-            return finishWrite(written);
+            const { file, gameNumber } = currentOrigin;
+            const source = await readFileGame(file.handle, gameNumber);
+            if (!owns()) return "superseded";
+            if (source.stamp !== sourceStamp) return sourceChanged(tabId);
+            const parsed = await parsePGNWithLossReport(source.pgn);
+            if (!owns()) return "superseded";
+            if (parsed.losses.length > 0) {
+                setFileFreshness(tabId, "conflict", { conflictReason: "lossy-source" });
+                return "conflict";
+            }
+            const linked = store.getState().linkedSource;
+            const written = await writeFileGame(
+                file.handle,
+                gameNumber,
+                pgn,
+                linked
+                    ? { kind: "linkedGame", stamp: sourceStamp, revision: linked.generation }
+                    : { kind: "game", stamp: sourceStamp },
+            );
+            if (!owns()) return "superseded";
+            if (written.stamp === null || written.revision === null) {
+                if (written.stamp === null) store.getState().setSourceStamp(null);
+                setFileFreshness(tabId, "unverified");
+                onUncertainWrite?.();
+                return "conflict";
+            }
+            const unchanged = serializeStoreTree(store) === pgn;
+            if (unchanged) store.getState().save(written.stamp, written.revision);
+            else store.getState().setSourceStamp(written.stamp, written.revision);
+            setFileFreshness(tabId, "verified", { verifiedRevision: written.revision });
+            return unchanged ? "saved" : "superseded";
         }
 
-        if (isTempFile && fileOrigin) {
-            if (sourceStamp === null) return sourceChanged(tabId);
-            const result = await validateSource(fileOrigin);
-            if (result) return result;
-        }
-
-        const selected = await pickPgnFile();
-        if (!owns()) return "superseded";
-        if (!selected) return "cancelled";
-
-        if (isTempFile && fileOrigin) {
-            const result = await validateSource(fileOrigin);
-            if (result) return result;
-        }
-
-        const destination = await readFileGame(selected.handle, gameNumber);
-        if (!owns()) return "superseded";
-        currentFileOperation = true;
-        writingSaveAsDestination = true;
-        const written = await write(selected, destination.stamp);
-        return finishWrite(written, () =>
-            updateTab(tabId, (previous) => ({
-                ...previous,
-                gameOrigin: {
-                    kind: "file",
-                    gameNumber,
-                    file: {
-                        ...selected,
-                        numGames: Math.max(selected.numGames, gameNumber + 1),
-                        metadata: { tags: [], type: "game" as const },
-                    },
-                },
-            })),
-        );
+        // The `isTreeTab` branch above returned for a tree; a new origin kind fails to compile here.
+        currentOrigin satisfies Extract<GameOrigin, { kind: "repertoireTree" }>;
+        return failed(new Error("This tab has no place to save to."));
     } catch (error) {
         if (!owns()) return "superseded";
         const failure = failed(error);
@@ -1915,15 +1825,17 @@ async function saveToFileNow({
             onUncertainWrite?.();
             return failure;
         }
-        if (currentFileOperation && normalized.backendCategory === "conflict") {
+        if (
+            writingCurrentOrigin &&
+            currentOrigin.kind === "file" &&
+            normalized.backendCategory === "conflict"
+        ) {
             setFileFreshness(tabId, "unverified", { errorMessage: normalized.message });
             return failure;
         }
-        // A Save-As destination that vanished or refused the slot was never written, and it is not
-        // the tab's game: that is an ordinary failure, not an unavailable source.
         if (
-            currentFileOperation &&
-            !writingSaveAsDestination &&
+            writingCurrentOrigin &&
+            currentOrigin.kind === "file" &&
             (normalized.backendCategory === "missing-resource" ||
                 normalized.backendCategory === "invalid-input")
         ) {

@@ -249,7 +249,7 @@ test.each([
         await flushPromises();
         expect(revision).toHaveBeenCalledOnce();
         const origin = tab.gameOrigin;
-        if (origin.kind !== "file" && origin.kind !== "temp_file") {
+        if (origin.kind !== "file") {
             throw new Error("expected a file-backed test tab");
         }
         const endWrite = beginFileWrite(fileWorkspaceKey(origin.file.handle));
@@ -277,7 +277,7 @@ test("a revision poll waits for an active file write and runs when it ends", asy
     const tab = fileTab("poll-write-active", "file-write-active");
     setFileFreshness(tab.value, "verified", { verifiedRevision: "r1" });
     const origin = tab.gameOrigin;
-    if (origin.kind !== "file" && origin.kind !== "temp_file") {
+    if (origin.kind !== "file") {
         throw new Error("expected a file-backed test tab");
     }
     const endWrite = beginFileWrite(fileWorkspaceKey(origin.file.handle));

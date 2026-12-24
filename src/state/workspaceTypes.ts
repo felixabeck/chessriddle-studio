@@ -88,7 +88,6 @@ const gameOriginSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("databaseDraft"), database: databaseHandleSchema }),
     z.object({ kind: z.literal("fileDraft"), file: fileMetadataSchema }),
     z.object({ kind: z.literal("file"), file: fileMetadataSchema, gameNumber: z.number() }),
-    z.object({ kind: z.literal("temp_file"), file: fileMetadataSchema, gameNumber: z.number() }),
     // The tree of every game of a repertoire file (f-20261212-08): one per file, no game number.
     z.object({ kind: z.literal("repertoireTree"), file: fileMetadataSchema }),
     // Existing database origins remain readable. Native resolution runs before tab admission/save.

@@ -104,12 +104,8 @@ test("a game file, a file of several games and a later game stay game tabs", () 
     expect([...kinds.values()]).toEqual(["file", "file", "file"]);
 });
 
-test("a tab that is no analysis and a game of a temporary file stay as they are", () => {
+test("a tab that is no analysis stays as it is", () => {
     const playing: Tab = { ...fileTab(fileOf("played")), type: "play" };
-    const temporary: Tab = {
-        ...fileTab(fileOf("temporary")),
-        gameOrigin: { kind: "temp_file", file: fileOf("temporary"), gameNumber: 0 },
-    };
-    const kinds = load([playing, temporary]);
-    expect([...kinds.values()]).toEqual(["file", "temp_file"]);
+    const kinds = load([playing]);
+    expect([...kinds.values()]).toEqual(["file"]);
 });

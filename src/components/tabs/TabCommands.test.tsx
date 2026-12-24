@@ -804,7 +804,7 @@ function seedAnalysisTabs() {
       value: "current",
       name: "Sicilian",
       type: "analysis",
-      gameOrigin: { kind: "temp_file", file: { path: "/x.pgn" } as never, gameNumber: 0 },
+      gameOrigin: { kind: "file", file: { path: "/x.pgn" } as never, gameNumber: 0 },
       explorer: { firstSource: "lch_master" },
     },
     { value: "next", name: "Next", type: "new", gameOrigin: { kind: "none" } },

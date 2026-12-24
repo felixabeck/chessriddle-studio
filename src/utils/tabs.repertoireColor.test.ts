@@ -168,7 +168,7 @@ test("a game file is never colored and never reads the repertoire index", async 
 });
 
 /** A tab holding game 1 of the Black repertoire, with `orientation` on its game. */
-function fileTab(orientation?: "white" | "black", kind: "file" | "temp_file" = "file") {
+function fileTab(orientation?: "white" | "black") {
     const id = crypto.randomUUID();
     const tree = { ...defaultTree(), dirty: true, sourceStamp: "a".repeat(64) };
     if (orientation) tree.headers.orientation = orientation;
@@ -179,7 +179,7 @@ function fileTab(orientation?: "white" | "black", kind: "file" | "temp_file" = "
         value: id,
         name: "Chapter",
         type: "analysis",
-        gameOrigin: { kind, gameNumber: 1, file: repertoireFile() },
+        gameOrigin: { kind: "file", gameNumber: 1, file: repertoireFile() },
     };
     workspace.set(tabsAtom, [owner], id);
     setFileFreshness(id, "verified", { verifiedRevision: "before" });
@@ -319,22 +319,6 @@ test("a blank game superseded during the color lookup writes nothing", async () 
     });
 
     expect(mocks.writeGame).not.toHaveBeenCalled();
-});
-
-test("Save As from a temporary repertoire file does not take that file's color", async () => {
-    mocks.readRepertoireIndex.mockReturnValue(indexWith([chapter(0, "black")]));
-    const { owner, store, getTab, updateTab } = fileTab(undefined, "temp_file");
-    mocks.pickPgnFile.mockResolvedValueOnce({
-        ...repertoireFile("game"),
-        handle: { id: { id: "elsewhere" }, kind: "fileWorkspace" },
-        name: "Elsewhere.pgn",
-    });
-
-    await saveToFile({ tab: owner, store, getTab, updateTab, isUserSave: true });
-
-    expect(mocks.refreshRepertoireIndex).not.toHaveBeenCalled();
-    expect(store.getState().headers.orientation).toBeUndefined();
-    for (const call of mocks.writeGame.mock.calls) expect(call[2]).not.toContain("[Orientation");
 });
 
 test("the blank game a Black repertoire tab moves to shows Black", async () => {

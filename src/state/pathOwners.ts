@@ -212,7 +212,6 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
         for (const tab of tabs) {
             if (
                 tab.gameOrigin.kind === "file" ||
-                tab.gameOrigin.kind === "temp_file" ||
                 tab.gameOrigin.kind === "fileDraft" ||
                 tab.gameOrigin.kind === "repertoireTree"
             ) {

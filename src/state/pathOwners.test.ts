@@ -747,10 +747,10 @@ describe("collectOriginalPathOwners", () => {
     });
 
     test("unions current and legacy workspace evidence but distrusts either failed source", () => {
-        const tempFile = {
+        const legacyFile = {
             type: "file" as const,
-            handle: fileHandle("temp-file"),
-            name: "temp.pgn",
+            handle: fileHandle("legacy-file"),
+            name: "legacy.pgn",
             numGames: 1,
             metadata: { type: "game" as const, tags: [] },
             lastModified: 1,
@@ -760,16 +760,16 @@ describe("collectOriginalPathOwners", () => {
             "tabs",
             serializeStorageValue([
                 {
-                    name: "Legacy temp",
-                    value: "legacy-temp",
+                    name: "Legacy tab",
+                    value: "legacy-tab",
                     type: "analysis",
-                    gameOrigin: { kind: "temp_file", file: tempFile, gameNumber: 1 },
+                    gameOrigin: { kind: "file", file: legacyFile, gameNumber: 1 },
                 },
             ]),
         );
         const owners = collectOriginalPathOwners(localStorage, sessionStorage);
         expect(owners.trustedFamilies).not.toContain("sessionWorkspace");
-        expect(owners.retainedIds).toContainEqual(path("temp-file"));
+        expect(owners.retainedIds).toContainEqual(path("legacy-file"));
     });
 
     test("storage access and enumeration failures protect only affected families", () => {

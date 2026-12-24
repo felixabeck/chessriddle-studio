@@ -641,24 +641,3 @@ test("a fileDraft tab selecting its draft file calls saveToLibraryFile, not save
   );
   expect(saveToFile).not.toHaveBeenCalled();
 });
-
-test("a temp_file tab selecting its source file calls saveToLibraryFile, not saveToFile", async () => {
-  const tab: Tab = {
-    value: "tab-temp-file",
-    type: "analysis",
-    name: "Game",
-    gameOrigin: { kind: "temp_file", file: repertoireFile, gameNumber: 0 },
-  };
-  mockFiles([repertoireFile, otherFile]);
-  mockDatabases([]);
-  vi.mocked(saveToLibraryFile).mockResolvedValue("saved");
-  await renderModal(vi.fn(), workspace, tab);
-  await chooseOption("Caro Kann");
-  expect(saveButton()).toBeDefined();
-  expect(host.textContent).not.toContain("Board.Database.UpdateThisGameHint");
-  await act(async () => saveButton().click());
-  expect(saveToLibraryFile).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ tab, file: repertoireFile }),
-  );
-  expect(saveToFile).not.toHaveBeenCalled();
-});

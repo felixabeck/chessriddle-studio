@@ -6,11 +6,11 @@ import type { FileMetadata } from "@/components/files/file";
 import type { GameOrigin, Tab } from "@/state/workspaceTypes";
 
 export type FileBackedTab = Tab & {
-    gameOrigin: Extract<GameOrigin, { kind: "file" | "temp_file" }>;
+    gameOrigin: Extract<GameOrigin, { kind: "file" }>;
 };
 
 export function isFileBackedTab(tab?: Tab | null): tab is FileBackedTab {
-    return !!tab && (tab.gameOrigin.kind === "file" || tab.gameOrigin.kind === "temp_file");
+    return tab?.gameOrigin.kind === "file";
 }
 
 export type TreeTab = Tab & { gameOrigin: Extract<GameOrigin, { kind: "repertoireTree" }> };

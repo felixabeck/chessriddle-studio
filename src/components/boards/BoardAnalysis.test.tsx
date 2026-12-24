@@ -2228,15 +2228,11 @@ describe("BoardAnalysis", () => {
     });
   });
 
-  test("Add Game stops when Save-As changed the captured temp-file origin", async () => {
+  test("Add Game stops when the tab moved to another file after the prompt opened", async () => {
     const source = tab.gameOrigin;
     if (source.kind !== "file") throw new Error("expected file-backed test tab");
-    const tempTab: Tab = {
-      ...tab,
-      gameOrigin: { kind: "temp_file", file: source.file, gameNumber: source.gameNumber },
-    };
     const destinationTab: Tab = {
-      ...tempTab,
+      ...tab,
       gameOrigin: {
         kind: "file",
         file: {
@@ -2246,8 +2242,6 @@ describe("BoardAnalysis", () => {
         gameNumber: source.gameNumber,
       },
     };
-    await act(async () => jotaiStore.set(tabsAtom, [tempTab], tabId));
-
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="add-game"]')!.click();
     });
@@ -3552,33 +3546,6 @@ describe("BoardAnalysis", () => {
     } finally {
       refuseOld.mockRestore();
     }
-  });
-
-  test("composed accepted Add Game admits the file origin and count from a temporary source", async () => {
-    await composed();
-    if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
-    await act(async () => {
-      jotaiStore.set(
-        tabsAtom,
-        [{ ...tab, gameOrigin: { ...tab.gameOrigin, kind: "temp_file" } }],
-        tabId,
-      );
-    });
-    await activate();
-    expect(coldPair().owner.gameOrigin).toMatchObject({
-      kind: "file",
-      gameNumber: 3,
-      file: { numGames: 4 },
-    });
-    expect(coldPair().tree).toMatchObject({
-      dirty: false,
-      root: { children: [], comment: "" },
-      sourceStamp: "b".repeat(64),
-    });
-    expect(getFileFreshness(tabId)).toMatchObject({
-      state: "verified",
-      verifiedRevision: "new-revision",
-    });
   });
 
   test.each(["tree", "workspace"] as const)(

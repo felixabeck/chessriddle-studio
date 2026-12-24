@@ -48,7 +48,6 @@ const file = {
 
 test.each([
   { kind: "file", truncated: false, expected: "White Moragambit › Morra" },
-  { kind: "temp_file", truncated: false, expected: "White Moragambit › Morra" },
   { kind: "file", truncated: true, expected: "White Moragambit › Morra" },
   { kind: "none", truncated: false, expected: null },
   { kind: "none", truncated: true, expected: "Morra" },

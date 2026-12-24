@@ -2392,11 +2392,10 @@ test("registered append propagates a physical marker flush refusal without a nat
   expect(new TabStorageRepository().read(treeKey)?.state).toMatchObject({ appendAttempted: false });
 });
 
-test("shared gate ownership keeps recovery's effective-key fallback and file-kind flexibility", async () => {
+test("shared gate ownership keeps recovery's effective-key fallback", async () => {
   const { pendingLoad, signal } = await startPendingReload();
   const owner = jotaiStore.get(tabsAtom)[0]!;
   if (owner.gameOrigin.kind !== "file") throw new Error("Expected file owner");
-  const capturedOrigin = owner.gameOrigin;
   await act(async () => {
     expect(
       jotaiStore.set(tabsAtom, [
@@ -2404,7 +2403,6 @@ test("shared gate ownership keeps recovery's effective-key fallback and file-kin
           ...owner,
           treeKey: owner.value,
           name: "Current metadata",
-          gameOrigin: { ...capturedOrigin, kind: "temp_file" },
         },
       ]),
     ).toBe(true);
@@ -2421,7 +2419,6 @@ test("shared gate ownership keeps recovery's effective-key fallback and file-kin
   expect(jotaiStore.get(tabsAtom)[0]).toMatchObject({
     name: "Current metadata",
     treeKey: owner.value,
-    gameOrigin: { kind: "temp_file" },
   });
   expect(getFileFreshness(tabId).state).toBe("verified");
   expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();

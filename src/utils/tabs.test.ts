@@ -193,7 +193,7 @@ test("shared tab owner compares logical identity and effective legacy physical g
 });
 
 test("isTabOfFileGame matches only the same file and game number", () => {
-    const tab = saveFixture({ kind: "temp_file" }).tabs[0]!;
+    const tab = saveFixture().tabs[0]!;
     if (!isFileBackedTab(tab)) throw new Error("Expected a file-backed tab");
     const { file, gameNumber } = tab.gameOrigin;
     const otherFile = { id: { id: "other-file" }, kind: "fileWorkspace" } as const;
@@ -201,28 +201,6 @@ test("isTabOfFileGame matches only the same file and game number", () => {
     expect(isTabOfFileGame(tab, file.handle, gameNumber + 1)).toBe(false);
     expect(isTabOfFileGame(tab, otherFile, gameNumber)).toBe(false);
     expect(isTabOfFileGame(undefined, file.handle, gameNumber)).toBe(false);
-});
-
-test("shared file/page predicate allows file and temp-file while Save retains its stricter origin kind", async () => {
-    const fixture = saveFixture({ kind: "temp_file" });
-    const captured = fixture.tabs[0]!;
-    if (captured.gameOrigin.kind !== "temp_file") throw new Error("Expected temp-file");
-    const origin = captured.gameOrigin;
-    fixture.updateTab(captured.value, (previous) => ({
-        ...previous,
-        gameOrigin: { ...origin, kind: "file" },
-    }));
-    expect(sameTabOwner(fixture.tabs[0], captured)).toBe(true);
-    expect(matchesFileGameTab(fixture.tabs[0], captured.gameOrigin)).toBe(true);
-    await expect(
-        saveToFile({
-            tab: captured,
-            store: fixture.store,
-            getTab: fixture.getTab,
-            updateTab: fixture.updateTab,
-        }),
-    ).resolves.toBe("superseded");
-    expect(mocks.writeGame).not.toHaveBeenCalled();
 });
 
 test("shared live tab actions remain stable and provider-local and expose durable refusal", async () => {
@@ -896,7 +874,7 @@ function saveFixture({
     stamp = stampA,
 }: {
     id?: string;
-    kind?: "file" | "temp_file" | "none";
+    kind?: "file" | "none";
     stamp?: string | null;
 } = {}) {
     const tree = { ...defaultTree(), dirty: true, sourceStamp: stamp };
@@ -2477,84 +2455,24 @@ test("a save completing after physical generation replacement leaves the live ca
     expect(fixture.store.getState()).toMatchObject({ dirty: true, sourceStamp: stampA });
 });
 
-test("temp-file Save-As rechecks the source and CAS-writes the same target slot", async () => {
-    const fixture = saveFixture({ kind: "temp_file" });
-    mocks.pickPgnFile.mockResolvedValueOnce(targetFile());
-    mocks.readFileGame
-        .mockResolvedValueOnce({ stamp: stampA, pgn: "source", revision: "r1", present: true })
-        .mockResolvedValueOnce({ stamp: stampA, pgn: "source", revision: "r1", present: true })
-        .mockResolvedValueOnce({
-            stamp: stampC,
-            pgn: "existing destination",
-            revision: "r2",
-            present: true,
-        });
-    mocks.writeGame.mockResolvedValueOnce({ stamp: stampB, revision: "r-new" });
-
-    await expect(
-        saveToFile({
-            tab: fixture.tabs[0],
-            updateTab: fixture.updateTab,
-            getTab: fixture.getTab,
-            store: fixture.store,
-            isUserSave: true,
-        }),
-    ).resolves.toBe("saved");
-
-    expect(mocks.writeGame).toHaveBeenCalledWith(destinationHandle, 2, expect.any(String), {
-        kind: "game",
-        stamp: stampC,
-    });
-    expect(fixture.tabs[0].gameOrigin).toMatchObject({
-        kind: "file",
-        gameNumber: 2,
-        file: { handle: destinationHandle },
-    });
-    expect(getFileFreshness("save-test")).toMatchObject({
-        state: "verified",
-        verifiedRevision: "r-new",
-    });
-});
-
-test.each([
-    ["first-source", stampB],
-    ["first-source", stampA],
-    ["post-picker-source", stampB],
-    ["post-picker-source", stampA],
-    ["picker", "selected"],
-    ["picker", "cancelled"],
-    ["destination", stampC],
-] as const)(
-    "Save As %s fulfilled with %s after durable replacement preserves the new generation",
-    async (boundary, returned) => {
+test.each([stampA, stampB])(
+    "a file save whose source read answers %s after durable replacement preserves the new generation",
+    async (returned) => {
         const { createStore } = await import("jotai");
         const { atoms, repository, tabs } = await importFreshAdmission();
         const trees = await import("@/state/store/tree");
         const freshness = await import("@/state/fileFreshness");
         const jotai = createStore();
-        const fixture = saveFixture({ kind: "temp_file" });
+        const fixture = saveFixture();
         const owner = { ...fixture.tabs[0]!, value: crypto.randomUUID() };
-        if (!tabs.isFileBackedTab(owner)) throw new Error("Expected a temp-file owner.");
+        if (!tabs.isFileBackedTab(owner)) throw new Error("Expected a file owner.");
         repository.seed(owner.value, fixture.tree);
         expect(jotai.set(atoms.tabsAtom, [owner], owner.value)).toBe(true);
         const treeStore = trees.createTreeStore(owner.value);
         const read = deferred<{ stamp: string; pgn: string; revision: string; present: boolean }>();
-        const picker = deferred<ReturnType<typeof targetFile> | null>();
-        const source = { stamp: stampA, pgn: "source", revision: "r1", present: true };
         mocks.readFileGame.mockReset();
-        mocks.pickPgnFile.mockReset();
         mocks.writeGame.mockReset();
-        if (boundary === "first-source") mocks.readFileGame.mockReturnValueOnce(read.promise);
-        else {
-            mocks.readFileGame.mockResolvedValueOnce(source);
-            if (boundary === "post-picker-source")
-                mocks.readFileGame.mockReturnValueOnce(read.promise);
-            if (boundary === "destination")
-                mocks.readFileGame.mockResolvedValueOnce(source).mockReturnValueOnce(read.promise);
-        }
-        mocks.pickPgnFile.mockReturnValueOnce(
-            boundary === "picker" ? picker.promise : Promise.resolve(targetFile()),
-        );
+        mocks.readFileGame.mockReturnValueOnce(read.promise);
         try {
             const pending = tabs.saveToFile({
                 tab: owner,
@@ -2564,12 +2482,9 @@ test.each([
                 isUserSave: true,
             });
             for (let turn = 0; turn < 10; turn++) await Promise.resolve();
-            const readsBefore = mocks.readFileGame.mock.calls.length;
-            expect(readsBefore).toBe(
-                boundary === "post-picker-source" ? 2 : boundary === "destination" ? 3 : 1,
-            );
+            expect(mocks.readFileGame).toHaveBeenCalledOnce();
             const candidate = defaultTree();
-            candidate.headers.event = "Durable replacement during Save As";
+            candidate.headers.event = "Durable replacement during the save";
             candidate.sourceStamp = stampC;
             const replacement = tabs.replaceFileGame({
                 store: jotai,
@@ -2595,15 +2510,11 @@ test.each([
             const currentFreshness = freshness.getFileFreshness(owner.value);
             const bytes = sessionStorage.getItem(replacement.treeKey);
             expect(bytes).not.toBeNull();
-            if (boundary === "picker")
-                picker.resolve(returned === "cancelled" ? null : targetFile());
-            else read.resolve({ ...source, stamp: returned });
+            read.resolve({ stamp: returned, pgn: "1. e4 *", revision: "r1", present: true });
             const result = await pending;
             expect(freshness.getFileFreshness(owner.value)).toBe(currentFreshness);
             expect(treeStore.getState()).toBe(current);
             expect(result).toBe("superseded");
-            expect(mocks.readFileGame).toHaveBeenCalledTimes(readsBefore);
-            expect(mocks.pickPgnFile).toHaveBeenCalledTimes(boundary === "first-source" ? 0 : 1);
             expect(mocks.writeGame).not.toHaveBeenCalled();
             expect(sessionStorage.getItem(replacement.treeKey)).toBe(bytes);
         } finally {
@@ -2661,114 +2572,11 @@ test.each(["unchanged", "comment", "header", "owner"] as const)(
     },
 );
 
-test("an active first-source mismatch conflicts before the Save As picker", async () => {
-    const fixture = saveFixture({ kind: "temp_file" });
-    mocks.readFileGame.mockResolvedValueOnce({ stamp: stampB });
-    await expect(
-        saveToFile({
-            tab: fixture.tabs[0],
-            updateTab: fixture.updateTab,
-            getTab: fixture.getTab,
-            store: fixture.store,
-            isUserSave: true,
-        }),
-    ).resolves.toBe("conflict");
-    expect(getFileFreshness("save-test").state).toBe("conflict");
-    expect(mocks.pickPgnFile).not.toHaveBeenCalled();
-    expect(mocks.writeGame).not.toHaveBeenCalled();
-});
-
-test("temp-file user Save refuses a missing source stamp before opening the picker", async () => {
-    const fixture = saveFixture({ kind: "temp_file", stamp: null });
-
-    await expect(
-        saveToFile({
-            tab: fixture.tabs[0],
-            updateTab: fixture.updateTab,
-            getTab: fixture.getTab,
-            store: fixture.store,
-            isUserSave: true,
-        }),
-    ).resolves.toBe("conflict");
-
-    expect(mocks.pickPgnFile).not.toHaveBeenCalled();
-    expect(mocks.writeGame).not.toHaveBeenCalled();
-});
-
-test("a temp-file source changed while its Save-As picker was open is not written", async () => {
-    const fixture = saveFixture({ kind: "temp_file" });
-    const selected = deferred<ReturnType<typeof targetFile> | null>();
-    mocks.pickPgnFile.mockReturnValueOnce(selected.promise);
-    mocks.readFileGame
-        .mockResolvedValueOnce({ stamp: stampA, pgn: "source", revision: "r1", present: true })
-        .mockResolvedValueOnce({
-            stamp: stampB,
-            pgn: "changed source",
-            revision: "r2",
-            present: true,
-        });
-    const pending = saveToFile({
-        tab: fixture.tabs[0],
-        updateTab: fixture.updateTab,
-        getTab: fixture.getTab,
-        store: fixture.store,
-        isUserSave: true,
-    });
-    await Promise.resolve();
-    selected.resolve(targetFile());
-
-    await expect(pending).resolves.toBe("conflict");
-    expect(mocks.writeGame).not.toHaveBeenCalled();
-    expect(fixture.tabs[0].gameOrigin.kind).toBe("temp_file");
-});
-
-test("a failed Save-As leaves the tab origin and tree stamp untouched", async () => {
-    const fixture = saveFixture({ kind: "temp_file" });
-    mocks.pickPgnFile.mockResolvedValueOnce(targetFile());
-    mocks.readFileGame
-        .mockResolvedValueOnce({ stamp: stampA, pgn: "source", revision: "r1", present: true })
-        .mockResolvedValueOnce({ stamp: stampA, pgn: "source", revision: "r1", present: true })
-        .mockResolvedValueOnce({ stamp: stampC, pgn: "target", revision: "r2", present: true });
-    mocks.writeGame.mockRejectedValueOnce(new Error("write failed"));
-
-    const result = await saveToFile({
-        tab: fixture.tabs[0],
-        updateTab: fixture.updateTab,
-        getTab: fixture.getTab,
-        store: fixture.store,
-        isUserSave: true,
-    });
-
-    expect(result).toMatchObject({ status: "failed" });
-    expect(fixture.tabs[0].gameOrigin.kind).toBe("temp_file");
-    expect(fixture.store.getState()).toMatchObject({ dirty: true, sourceStamp: stampA });
-});
-
-test.each([
-    ["none", "missing-resource"],
-    ["none", "invalid-input"],
-    ["temp_file", "missing-resource"],
-    ["temp_file", "invalid-input"],
-] as const)(
-    "a %s tab whose Save-As destination write fails with %s is an ordinary failure, not an unavailable source",
-    async (kind, backendCategory) => {
-        const fixture = saveFixture({ kind });
+test.each(["missing-resource", "invalid-input"] as const)(
+    "an unsaved tab whose destination write fails with %s is an ordinary failure, not an unavailable source",
+    async (backendCategory) => {
+        const fixture = saveFixture({ kind: "none" });
         mocks.pickPgnFile.mockResolvedValueOnce(targetFile());
-        if (kind === "temp_file") {
-            mocks.readFileGame
-                .mockResolvedValueOnce({
-                    stamp: stampA,
-                    pgn: "source",
-                    revision: "r1",
-                    present: true,
-                })
-                .mockResolvedValueOnce({
-                    stamp: stampA,
-                    pgn: "source",
-                    revision: "r1",
-                    present: true,
-                });
-        }
         mocks.readFileGame.mockResolvedValueOnce({
             stamp: stampC,
             pgn: "destination game",
@@ -2791,7 +2599,7 @@ test.each([
 
         expect(result).toMatchObject({ status: "failed", error: { backendCategory } });
         expect(getFileFreshness("save-test").state).not.toBe("unavailable");
-        expect(fixture.tabs[0].gameOrigin.kind).toBe(kind);
+        expect(fixture.tabs[0].gameOrigin.kind).toBe("none");
         expect(fixture.store.getState()).toMatchObject({ dirty: true, sourceStamp: stampA });
     },
 );

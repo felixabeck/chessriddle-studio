@@ -132,7 +132,6 @@ export function BoardTabIcon({ tab }: { tab: Tab }) {
   }
   if (
     tab.gameOrigin.kind === "file" ||
-    tab.gameOrigin.kind === "temp_file" ||
     tab.gameOrigin.kind === "fileDraft" ||
     tab.gameOrigin.kind === "repertoireTree"
   ) {

@@ -469,12 +469,7 @@ export function startFileRevisionPoll(dependencies: FileRevisionPollDependencies
     const fileTabs = () =>
         dependencies.getTabs().flatMap((tab) => {
             const origin = tab.gameOrigin;
-            if (
-                origin.kind !== "file" &&
-                origin.kind !== "temp_file" &&
-                origin.kind !== "repertoireTree"
-            )
-                return [];
+            if (origin.kind !== "file" && origin.kind !== "repertoireTree") return [];
             return [
                 {
                     tabId: tab.value,

@@ -53,11 +53,7 @@ function FileInfo({
       let matched = false;
       const saved = setCurrentTab((prev) => {
         if (prev.value !== currentTabId) return prev;
-        if (
-          prev.gameOrigin.kind !== "file" &&
-          prev.gameOrigin.kind !== "temp_file" &&
-          prev.gameOrigin.kind !== "repertoireTree"
-        ) {
+        if (prev.gameOrigin.kind !== "file" && prev.gameOrigin.kind !== "repertoireTree") {
           return prev;
         }
         if (fileWorkspaceKey(prev.gameOrigin.file.handle) !== activeFileKey) return prev;

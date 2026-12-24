@@ -22,13 +22,12 @@ function tab(value: string, origin: Tab["gameOrigin"]): Tab {
     return { value, name: value, type: "analysis", gameOrigin: origin };
 }
 
-test("patchFileTabsSidecar updates matching file, fileDraft and temp_file origins and leaves others", () => {
+test("patchFileTabsSidecar updates matching file and fileDraft origins and leaves others", () => {
     const source = file();
     const other = file({ handle: otherHandle, name: "other.pgn" });
     let tabs: Tab[] = [
         tab("file", { kind: "file", file: source, gameNumber: 0 }),
         tab("draft", { kind: "fileDraft", file: source }),
-        tab("temp", { kind: "temp_file", file: source, gameNumber: 1 }),
         tab("other", { kind: "file", file: other, gameNumber: 0 }),
         tab("none", { kind: "none" }),
     ];
@@ -51,16 +50,11 @@ test("patchFileTabsSidecar updates matching file, fileDraft and temp_file origin
         kind: "fileDraft",
         file: { ...source, name: "renamed.pgn", metadata: { type: "repertoire", tags: ["keep"] } },
     });
-    expect(tabs[2]!.gameOrigin).toEqual({
-        kind: "temp_file",
-        gameNumber: 1,
-        file: { ...source, name: "renamed.pgn", metadata: { type: "repertoire", tags: ["keep"] } },
-    });
-    expect(tabs[3]!.gameOrigin).toEqual({ kind: "file", file: other, gameNumber: 0 });
-    expect(tabs[4]!.gameOrigin).toEqual({ kind: "none" });
+    expect(tabs[2]!.gameOrigin).toEqual({ kind: "file", file: other, gameNumber: 0 });
+    expect(tabs[3]!.gameOrigin).toEqual({ kind: "none" });
     expect(isRepertoireTab(tabs[0])).toBe(true);
     expect(isRepertoireTab(tabs[1])).toBe(true);
-    expect(isRepertoireTab(tabs[3])).toBe(false);
+    expect(isRepertoireTab(tabs[2])).toBe(false);
 });
 
 test("patchFileTabsSidecar keeps identical sidecar tabs by identity", () => {

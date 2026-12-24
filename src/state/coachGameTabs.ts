@@ -40,7 +40,7 @@ export function busyGames(tabs: readonly Tab[]): BusyGameInput[] | null {
         if (!tab || !origin) continue;
         if (origin.kind === "database") {
             busy.push({ kind: "database", database: origin.database, gameId: origin.gameId });
-        } else if (origin.kind === "file" || origin.kind === "temp_file") {
+        } else if (origin.kind === "file") {
             const stamp = tabSourceStamp(tab);
             busy.push({
                 kind: "file",
@@ -68,7 +68,7 @@ export function boardStoredGame(
     if (origin.kind === "database") {
         return { kind: "database", database: origin.database, gameId: origin.gameId };
     }
-    if (origin.kind === "file" || origin.kind === "temp_file") {
+    if (origin.kind === "file") {
         if (getFileFreshness(tabId).state !== "verified") return undefined;
         return { kind: "file", file: origin.file.handle, gameNumber: origin.gameNumber };
     }
