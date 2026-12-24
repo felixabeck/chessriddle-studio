@@ -38577,7 +38577,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Brackets, colons and arrows typed in a comment are saved with backslashes that other chess programs show
 
-* **ID:** f-20261224-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-16 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen serializer in Node; not in the running app.
 * **Where:** `src/utils/commentSerializer.ts:184-200`; `src/utils/chess.ts:179-181`; `src-tauri/src/db/game_comments.rs:12-63`; `src/utils/coach/gameHistory.ts:40-56`; `src/components/common/tests/commentDialectCases.ts:29`, `:33`, `:238`, `:297`, `:302`
@@ -38586,6 +38586,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** escape only where the reader needs it and keep today's full escaping as the fallback when the plain spelling does not read back equal. Rules that held in a probe over 60,000 random documents: `(` never; `)` only after digits that follow a line break; `>` only after a line break; `:` only after http, https, ftp, mailto or xmpp; `]` only before `(`; `[` only after `!`; `_` only when not between two letters or digits; `* ~ < @ \` as today. The filter decodes a backslash before ASCII punctuation in stored text, for files already written. Untouched comments keep their spelling; do not rewrite files on opening.
 * **Proof:** `src/utils/commentSerializer.test.ts`: `Idea: Nf5 (or h4)`, `12...Rd8 -> d2`, `[Kasparov] better` and `a_b` are written as typed. The Rust filter finds `(or h4)` in stored `\(or h4\)`. Controls: literal `**x**`, `[a](https://b.c)`, `foo@bar.com` and `<b>` stay text after a round trip, and the fixed-seed test. The probe covered the notation parser only, so test the editor's own parser as well.
 * **Prior art:** f-20261013-02 and f-20261114-05 introduced and widened the set. No decision chose unconditional escaping; d-20261013-09 calls PGN comments plain text for every other program, and d-20261118-04 avoids a visible backslash for line breaks. Record the new spelling as a decision.
+* **Done:** bf862cbbb, decision d-20261224-20. `needsEscape` in `src/utils/commentSerializer.ts` escapes a character only where the comment parser would read it as markup, with the full escaping as the fallback in `compareCommentDocument`. The "Comment contains" filter decodes backslashes in stored text, and the Coach's Lichess sentence filter accepts escaped brackets, for files already written. Stored comments keep their spelling until they are edited.
+* **Also fixed there:** `!` directly before a link was refused by the save; a typed `[%…]` or `[#]` was lifted out of the comment as a command or diagram on the next reading.
+* **Proof:** the new TypeScript and Rust tests fail with the source reverted and pass with it. A throwaway fuzz of 390,000 random documents through the notation parser and a copy of the editor's parser found no comment that could be saved before and cannot now. Not checked in the running app.
+* **Rejected:** rewriting existing files on opening.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"1207ebd86e25dada16692fc1d2abe80ffe5b0474036f7ab95146bf25b734ebe3","header_sha256":"58f97696b1f2a775bf6531bf1e18781a7324c4b3ddc37f363937719a45ecb9f5","header_status":"handled","input_sha256":"01ea1dc92427be0ff0ed2db38a96fa073dc0dd9d9945da49acf511149d8ada10","kind":"mutation-receipt","operation":"5ccbc8499c2ffcf4b35aabbd6e4794feac1218e041804bb35bfe0c102696cb99","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-16"],"target":"f-20261224-16","v":1} -->
 
 ---
 
