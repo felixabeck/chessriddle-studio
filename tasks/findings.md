@@ -38323,3 +38323,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep removed cards in a store per deck for the session, as long as undo can bring them back, limited in number and cleared with the deck; a position that returns takes its old card. The store must outlive the panel. Do not reuse `outOfScope`: it means "still in the tree", is saved, and would keep deleted cards for ever.
 * **Proof:** `src/components/panels/practice/useDeckSync.test.tsx`: rated card, `deleteMove`, save, sync, undo, sync: old repetitions and due date. Control: after a deletion without undo the card is in no queue and no count.
 * **Prior art:** f-20261115-21 and f-20261112-92 fixed the same loss for flipping the board, Start and two tabs. f-20261115-21 drops cards of deleted lines on purpose; that stays.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### A result that Studio set by itself stays when its last move is deleted, and an unclaimed draw overwrites a typed result
+
+* **ID:** f-20261224-06 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store in Node; not in the running app.
+* **Where:** `src/state/store/tree.ts:1737-1743`, `:2718-2760`, `:2908-2928`
+* **Defect:** `makeMove` writes the result for mate, stalemate, repetition and 50 moves. Nothing remembers that Studio wrote it, so deleting the move leaves it. For repetition and 50 moves it also replaces a result the player chose.
+* **Failure scenario:** try 1. f3 e5 2. g4 Qh4#, Delete, play 2... d5: the game still says 0-1 and is saved that way. Undo instead of Delete restores the result. Or: New game, Result 1-0, enter moves with a third repetition: the result becomes 1/2-1/2, although such a draw needs a claim. The first now and then, the second rarely.
+* **Fix direction:** the store remembers for the session that the result is its own: set by `makeMove`, cleared by `setResult`, a header edit of the result and a new document, and part of the undo snapshot. When the final position is removed, an own result goes back to `*`; one from the file never does. Repetition and 50 moves write only over `*` or an own result. Mate and stalemate still win over a typed result.
+* **Proof:** store tests for both cases. Controls: mate over `*` still sets the result; a loaded 0-1 game keeps it after its last move is deleted; undo and redo restore both.
+* **Prior art:** f-20261101-16 limited the automatic result to the end of the main line.
