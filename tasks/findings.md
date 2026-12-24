@@ -38211,3 +38211,22 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 * **Commit after the rebase:** 3a230c348 (the resolution above names it by its hash before the rebase).
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"6925459f7d7ea2a27dc1b7777eabb4e7f13d7cb93ff58d805e616c4517289fee","input_sha256":"7ed6f012ae4c20f00b9739ab6d42096f3a913b913f649d5bcf75431d568b1563","kind":"mutation-receipt","operation":"0a6598f7060802a1b32f751ee2800b17101136f72d57d77b73ecec68bc701401","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-08"],"target":"f-20261223-08","v":1} -->
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Test run 51476994127: the `rust` job runs into its 30-minute limit while its tests still pass
+
+* **ID:** f-20261224-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 852883ed-a0a5-4387-b2a6-ebf201b2a2d5
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before the push of f-20261223-15.
+* **CI run:** 51476994127
+* **Repair owner:** 852883ed-a0a5-4387-b2a6-ebf201b2a2d5 on tuxedo-felix, 2026-12-24T01:55:00Z
+* **First red:** run 51476994127 on `8eef57733`; the run before it, 51473489342 on `c9cacbec9`, was green.
+* **Where:** `.github/workflows/test.yml`, job `rust`: `timeout-minutes: 30` and the comment beside `desktop-timeout-minutes`.
+* **Defect:** the limit was sized for at most 10 minutes of job work. The five green runs before took 17, 19, 26, 23 and 24 minutes. In the red one Clippy took 3.5 and the coverage build 7.3 minutes, and the 6,515 tests were still passing one after another after 17.5 minutes when the job was cancelled.
+* **Failure scenario:** on a slower hosted runner the job is cancelled without a failing test, `ci:remote:check` then refuses every push, and no backend coverage is checked.
+* **Fix direction:** a limit above the 18 minutes the desktop packages may take plus the observed work. A hang still ends there.
+* **Proof:** the next `Test` run's `rust` job ends by itself.
