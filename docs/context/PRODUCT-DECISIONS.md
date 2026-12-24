@@ -2200,3 +2200,19 @@ finding ids and date.
 - **Ruled out:** A new button of its own; only a clear message; recognizing the engine when it is
   added again.
 - **Date:** 2026-12-23.
+
+## 2026-12-24 — One week of a weekly date can be left out
+
+- **Question:** Should one single week of a weekly date in the training calendar be left out of the
+  series? (f-20261224-51)
+- **Choice (Felix, 2026-12-24, accepting the recommendation):** Yes, by hand and through the Coach.
+  Deleting a weekly date offers "only this week" or all weeks. The other weeks stay in the calendar
+  and in its export.
+- **Felix's words (verbatim, 2026-12-24):** "yes, allow leaving out a single week"
+- **Reason (from the recommendation accepted):** Holidays and tournaments hit a weekly club evening a
+  few times a year. Without this the calendar shows an evening that does not take place, or the
+  player rebuilds the series.
+- **Ruled out:** Keeping a weekly date whole, with the Coach only offering to end the series and
+  start a new one; storing every week as its own date, because then changing the time or place means
+  editing dozens of dates (d-20261205-08).
+- **Date:** 2026-12-24.
