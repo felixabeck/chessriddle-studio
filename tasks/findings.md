@@ -37535,6 +37535,14 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** `gh run view 51253341615 --log-failed`
 * **CI run:** 51253341615
 * **Repair owner:** 58529fbf-f516-415d-8ff9-133cc7c392b9 on tuxedo-atlas, 2026-12-23T06:09:58Z
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `rust-macos-test`.
+* **Defect:** failed jobs: `rust-macos-test` (first red run 51614296375 on `49e3155ec0c0df9afe7b02f4f314b8d54f9aa585`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/51614296375
+* **Proof:** `gh run view 51614296375 --log-failed`
+* **CI run:** 51614296375
+* **Repair owner:** 38e2c6ac-4ef4-455a-a650-f5a0b9c248be on tuxedo-atlas, 2026-12-24T16:57:37Z
+<!-- ledger-meta {"command":"annotate","effect_lines":7,"effect_sha256":"ada4c8ded4de0ecb2b4f98b2d9563dde67a36d2259d218c54f5e6e6a5315ca47","input_sha256":"08f7fae3b453954f71dee528acd2c141f3b2d15b7048255f4049dd41ee27240b","kind":"mutation-receipt","operation":"316f27c05a520a826cd8c2af49e9ebb1165f2d62e3fadbc9692e4ade551b0002","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-01"],"target":"f-20261223-01","v":1} -->
 
 ---
 
