@@ -1209,7 +1209,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Changed in the meantime",
     "Coach.Notebook.Changes.RefusedNotFound": "Nothing left to undo",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} could not be restored. Try again.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} could not be undone because you changed them since",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} could not be undone",
     "Coach.Notebook.Changes.Undone": "Undone",
     "Coach.Notebook.ClearSearch": "Clear search",
     "Coach.Notebook.DeleteModal.Body": "Delete \"{{title}}\"? This cannot be undone.",

@@ -2289,11 +2289,7 @@ mod tests {
             .set_material_status(ids[5].clone(), Some(TrainingMaterialStatus::Completed))
             .await
             .unwrap();
-        let undone = fx
-            .notebook
-            .undo_coach_changes(CoachUndoSelection::Turn(TURN.into()))
-            .await
-            .unwrap();
+        let undone = fx.notebook.undo_coach_turn_for_test(TURN).await.unwrap();
         assert_eq!(undone.undone(), 99);
         for (was, is) in before.iter().zip(materials(&fx).await) {
             if is.id == players.id {
@@ -2394,9 +2390,7 @@ mod tests {
         assert_eq!(changes.len(), 200);
         let undone = fx
             .notebook
-            .undo_coach_changes(CoachUndoSelection::Ids(
-                changes.into_iter().map(|change| change.id).collect(),
-            ))
+            .undo_coach_changes(changes.into_iter().map(|change| change.id).collect())
             .await
             .unwrap();
         assert_eq!(undone.undone(), 200);

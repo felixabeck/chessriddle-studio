@@ -1263,7 +1263,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Modificato nel frattempo",
     "Coach.Notebook.Changes.RefusedNotFound": "Nulla da annullare",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} non è stato possibile ripristinarli. Riprova.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} non si possono annullare perché le hai modificate nel frattempo",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} non si possono annullare",
     "Coach.Notebook.Changes.Undone": "Annullato",
     "Coach.Notebook.ClearSearch": "Cancella ricerca",
     "Coach.Notebook.DeleteModal.Body": "Eliminare «{{title}}»? Questa azione non può essere annullata.",

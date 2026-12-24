@@ -9449,36 +9449,61 @@ async fn an_empty_write_and_a_full_notebook_are_refused() {
     assert!(stored_note(&store, "b").await.is_none());
 }
 
-/// Area 1: a more recent turn whose changes the player has overtaken is passed over for the
-/// next turn that still has one to undo.
+/// A change that cannot be undone says why: the player saved over it, a later change of the Coach
+/// builds on it, or no change has the id. Only the first names the player.
 #[tokio::test]
-async fn undoing_the_last_answer_passes_over_a_turn_the_player_overtook() {
+async fn a_skipped_change_says_what_stands_in_the_way() {
     let dir = tempfile::tempdir().unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
-    store
-        .coach_write_game_note(coach_note_write("t1", "a", "Older."))
-        .await
-        .unwrap();
+    let write = |turn: &'static str, key: &'static str, text: &'static str| {
+        let store = Arc::clone(&store);
+        async move {
+            created_change(
+                store
+                    .coach_write_game_note(coach_note_write(turn, key, text))
+                    .await
+                    .unwrap(),
+            )
+            .1
+        }
+    };
     let mut mine = sample_game_note_input(note_key("b"));
     mine.principle_marks.clear();
     store
         .save_game_note(mine.clone(), EditBase::Replace)
         .await
         .unwrap();
-    store
-        .coach_write_game_note(coach_note_write("t2", "b", "Added."))
-        .await
-        .unwrap();
+    let overtaken = write("t1", "b", "Added.").await;
     store.save_game_note(mine, EditBase::Replace).await.unwrap();
+    let first = write("t1", "a", "First.").await;
+    let second = write("t1", "a", "Second.").await;
+
     let outcome = store
-        .undo_coach_changes(CoachUndoSelection::LastAnswer {
-            current_turn_id: "t3".into(),
-        })
+        .undo_coach_changes(vec![
+            overtaken.clone(),
+            first.clone(),
+            "missing-change".into(),
+        ])
         .await
         .unwrap();
-    assert_eq!(outcome.turn_id.as_deref(), Some("t1"));
-    assert_eq!(outcome.undone(), 1);
-    assert!(stored_note(&store, "a").await.is_none());
+    let reasons: std::collections::HashMap<&str, &CoachUndoResult> = outcome
+        .items
+        .iter()
+        .map(|item| (item.change_id.as_str(), &item.result))
+        .collect();
+    let skipped = CoachUndoResult::Skipped;
+    assert_eq!(
+        reasons[overtaken.as_str()],
+        &skipped(CoachUndoReason::ChangedByPlayer)
+    );
+    assert_eq!(
+        reasons[first.as_str()],
+        &skipped(CoachUndoReason::LaterCoachChange(second))
+    );
+    assert_eq!(
+        reasons["missing-change"],
+        &skipped(CoachUndoReason::UnknownChange)
+    );
 }
 
 /// Area 1: the player's note takes additions (staying the player's, marked as changed by the
@@ -9759,10 +9784,16 @@ async fn undoing_a_turn_reverts_every_kind_newest_first_and_skips_the_overtaken(
         .unwrap();
     store.save_game_note(mine, EditBase::Replace).await.unwrap();
 
-    let outcome =
-        undo_coach_changes_with_files(&store, &files, CoachUndoSelection::Turn("t1".into()))
-            .await
-            .unwrap();
+    let outcome = crate::coach::game_comments::undo_everywhere(
+        &store,
+        &files,
+        None,
+        &[],
+        CoachUndoSelection::Turn("t1".into()),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(outcome.undone(), 5);
     assert_eq!(
         outcome.skipped(),
@@ -9802,21 +9833,14 @@ async fn an_undo_by_ids_given_oldest_first_undoes_both_changes_of_a_note() {
             .unwrap(),
     );
     let outcome = store
-        .undo_coach_changes(CoachUndoSelection::Ids(vec![
-            first.clone(),
-            second,
-            first,
-            "missing-change".into(),
-        ]))
+        .undo_coach_changes(vec![first.clone(), second, first, "missing-change".into()])
         .await
         .unwrap();
     assert_eq!(outcome.undone(), 2);
     assert_eq!(outcome.skipped(), 1);
     assert!(stored_note(&store, "a").await.is_none());
     assert_eq!(
-        store
-            .undo_coach_changes(CoachUndoSelection::Ids(Vec::new()))
-            .await,
+        store.undo_coach_changes(Vec::new()).await,
         Err(NotebookError::InvalidInput)
     );
 }
@@ -9839,18 +9863,31 @@ async fn undoing_the_last_answer_takes_the_most_recent_other_turn() {
         .coach_write_game_note(coach_note_write("t3", "c", "Current."))
         .await
         .unwrap();
-    let last = CoachUndoSelection::LastAnswer {
-        current_turn_id: "t3".into(),
+    let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+    let undo_last = || async {
+        crate::coach::game_comments::undo_everywhere(
+            &store,
+            &files,
+            None,
+            &[],
+            CoachUndoSelection::LastAnswer {
+                current_turn_id: "t3".into(),
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap()
     };
-    let outcome = store.undo_coach_changes(last.clone()).await.unwrap();
-    assert_eq!(outcome.turn_id.as_deref(), Some("t2"));
+    let turn = |outcome: &CoachUndoOutcome| outcome.answer.as_ref().map(|a| a.turn_id.clone());
+    let outcome = undo_last().await;
+    assert_eq!(turn(&outcome).as_deref(), Some("t2"));
+    assert_eq!(outcome.earlier, None, "a whole undo offers nothing more");
+    assert!(stored_note(&store, "a").await.is_some());
     assert!(stored_note(&store, "b").await.is_none());
     assert!(stored_note(&store, "c").await.is_some());
-    let outcome = store.undo_coach_changes(last.clone()).await.unwrap();
-    assert_eq!(outcome.turn_id.as_deref(), Some("t1"));
-    let outcome = store.undo_coach_changes(last).await.unwrap();
-    assert_eq!(outcome.undone(), 0);
-    assert_eq!(outcome.turn_id, None);
+    assert_eq!(turn(&undo_last().await).as_deref(), Some("t1"));
+    let nothing = undo_last().await;
+    assert_eq!((nothing.undone(), turn(&nothing)), (0, None));
 }
 
 /// Area 1: a game-note change without its previous note is corrupt; the turn's undo rolls back
@@ -9879,9 +9916,7 @@ async fn a_corrupt_change_rolls_the_turn_undo_back() {
         .unwrap();
     }
     assert_eq!(
-        store
-            .undo_coach_changes(CoachUndoSelection::Turn("t1".into()))
-            .await,
+        store.undo_coach_turn_for_test("t1").await,
         Err(NotebookError::Storage)
     );
     assert!(

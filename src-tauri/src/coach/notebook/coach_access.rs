@@ -547,7 +547,7 @@ pub(super) fn undo_entry_state(
     record: &StoredCoachChangeRow,
     change_id: &str,
     now: i64,
-) -> Result<(), StoreOpError<NotebookError>> {
+) -> Result<(), UndoStop> {
     let before_schema_19 =
         record.action == CoachChangeAction::Archived && record.previous_row.is_none();
     let (in_focus, archived) = if before_schema_19 {
@@ -557,11 +557,11 @@ pub(super) fn undo_entry_state(
         let flag = |key: &str| before.get(key).and_then(Value::as_bool);
         match (flag("InFocus"), flag("Archived")) {
             (Some(in_focus), Some(archived)) => (in_focus, archived),
-            _ => return Err(corrupt(change_id, "no focus and archive flags")),
+            _ => return Err(corrupt(change_id, "no focus and archive flags").into()),
         }
     };
     if in_focus && focus_is_full(conn)? {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+        return Err(UndoStop::Refused(CoachUndoReason::FocusFull));
     }
     conn.execute(
         "UPDATE Entries SET InFocus = ?1, Archived = ?2, UpdatedAt = ?3, CoachChangeId = ?4 \
@@ -582,20 +582,20 @@ pub(super) fn undo_entry_delete(
     conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
-) -> Result<(), StoreOpError<NotebookError>> {
-    if fetch_entry_by_id(conn, &record.entry_id)?.is_some() || has_later_live_change(conn, record)?
-    {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+) -> Result<(), UndoStop> {
+    if fetch_entry_by_id(conn, &record.entry_id)?.is_some() {
+        return Err(overtaken(conn, record, ItemState::Other));
     }
+    ensure_no_later_change(conn, record)?;
     let before = previous_row(record, change_id)?;
     let Some(entry) = before.get("entry").and_then(Value::as_object) else {
-        return Err(corrupt(change_id, "no deleted entry"));
+        return Err(corrupt(change_id, "no deleted entry").into());
     };
     if entry.get("Id").and_then(Value::as_str) != Some(record.entry_id.as_str()) {
-        return Err(corrupt(change_id, "snapshot is of another item"));
+        return Err(corrupt(change_id, "snapshot is of another item").into());
     }
     if entry.get("InFocus").and_then(Value::as_i64) == Some(1) && focus_is_full(conn)? {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+        return Err(UndoStop::Refused(CoachUndoReason::FocusFull));
     }
     restore_row(conn, "Entries", "Id", entry, change_id)?;
     if let Some(review) = before.get("review").and_then(Value::as_object) {
@@ -831,52 +831,103 @@ fn kind_before(
         .ok_or_else(|| corrupt(change_id, "the kind is missing"))
 }
 
+fn same_order(a: &[(String, String)], b: &[(String, String)]) -> bool {
+    a.iter().map(|(id, _)| id).eq(b.iter().map(|(id, _)| id))
+}
+
+/// The newest later change of any kind of mistake that gave the list another order and is not
+/// undone: a kind added, moved or deleted.
+fn later_reorder(
+    conn: &Connection,
+    record: &StoredCoachChangeRow,
+) -> rusqlite::Result<Option<String>> {
+    let mut later = conn.prepare(
+        "SELECT Id, PreviousRow FROM CoachChanges \
+         WHERE EntryKind = 'mistakeKind' AND Undone = 0 AND Seq > ?1 ORDER BY Seq DESC",
+    )?;
+    let mut rows = later.query([record.seq])?;
+    while let Some(row) = rows.next()? {
+        let raw: Option<String> = row.get(1)?;
+        let snapshot = raw.and_then(|raw| serde_json::from_str::<KindsSnapshot>(&raw).ok());
+        if snapshot.is_some_and(|kinds| !same_order(&kinds.before, &kinds.after)) {
+            return row.get(0).map(Some);
+        }
+    }
+    Ok(None)
+}
+
 /// What a kinds-of-mistake record changed and the kinds as they are, when the change can still be
 /// undone: while what it touched reads as the Coach left it. An added kind is unused and keeps its
 /// name, a renamed one keeps the new name and the old one is free, a move's order is unchanged, a
-/// deleted kind's name is free and the list has room. `InvalidInput` otherwise.
+/// deleted kind's name is free and the list has room. The kinds keep no mark, so a refusal never
+/// names the player.
 fn undoable_kinds(
     conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
-) -> Result<(KindsSnapshot, KindList), StoreOpError<NotebookError>> {
+) -> Result<(KindsSnapshot, KindList), UndoStop> {
     let Some(snapshot) = record
         .previous_row
         .as_deref()
         .and_then(|raw| serde_json::from_str::<KindsSnapshot>(raw).ok())
     else {
-        return Err(corrupt(change_id, "no readable kinds of mistake"));
+        return Err(corrupt(change_id, "no readable kinds of mistake").into());
     };
     let id = record.entry_id.as_str();
     let current = kinds(conn, &CancellationToken::new())?;
     let now_named = kind_named(&current, id);
     let as_left = now_named.is_some() && now_named == kind_named(&snapshot.after, id);
     let before = || kind_before(&snapshot, id, change_id).map(|(_, kind)| kind);
-    let undoable = match snapshot.change {
+    let refuse_unless_as_left = |holds: bool| {
+        if holds {
+            return Ok(());
+        }
+        let state = match now_named {
+            Some(_) => ItemState::Other,
+            None => ItemState::Gone,
+        };
+        Err(overtaken(conn, record, state))
+    };
+    let refuse_when = |refused: bool, reason: CoachUndoReason| {
+        if refused {
+            Err(UndoStop::Refused(reason))
+        } else {
+            Ok(())
+        }
+    };
+    match snapshot.change {
         KindsChange::Added => {
             let used: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM GameNoteTakeaways WHERE CategoryId = ?1)",
                 [id],
                 |row| row.get(0),
             )?;
-            as_left && !used
+            refuse_unless_as_left(as_left)?;
+            refuse_when(used, CoachUndoReason::InUse)?;
         }
-        KindsChange::Renamed => as_left && !name_taken(&current, &before()?.1, Some(id)),
+        KindsChange::Renamed => {
+            refuse_unless_as_left(as_left)?;
+            let taken = name_taken(&current, &before()?.1, Some(id));
+            refuse_when(taken, CoachUndoReason::NameTaken)?;
+        }
         KindsChange::Moved => {
-            let order = |kinds: &[(String, String)]| -> Vec<String> {
-                kinds.iter().map(|(kind, _)| kind.clone()).collect()
-            };
-            order(&current) == order(&snapshot.after)
+            let order_as_left = same_order(&current, &snapshot.after);
+            if !order_as_left {
+                if let Some(later) = later_reorder(conn, record)? {
+                    return Err(UndoStop::Refused(CoachUndoReason::LaterCoachChange(later)));
+                }
+            }
+            refuse_unless_as_left(order_as_left)?;
         }
         KindsChange::Deleted => {
-            now_named.is_none()
-                && !name_taken(&current, &before()?.1, None)
-                && current.len() < MAX_MISTAKE_CATEGORIES
+            refuse_unless_as_left(now_named.is_none())?;
+            let taken = name_taken(&current, &before()?.1, None);
+            refuse_when(taken, CoachUndoReason::NameTaken)?;
+            let full = current.len() >= MAX_MISTAKE_CATEGORIES;
+            refuse_when(full, CoachUndoReason::KindsFull)?;
         }
-    };
-    if !undoable || has_later_live_change(conn, record)? {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
     }
+    ensure_no_later_change(conn, record)?;
     Ok((snapshot, current))
 }
 
@@ -891,9 +942,9 @@ pub(super) fn can_undo_mistake_kind_change(
     };
     match undoable_kinds(conn, &record, change_id) {
         // An unreadable record stays offered, so that its undo says what is wrong.
-        Ok(_) | Err(StoreOpError::Domain(NotebookError::Storage)) => Ok(true),
-        Err(StoreOpError::Domain(_)) => Ok(false),
-        Err(other) => Err(other),
+        Ok(_) | Err(UndoStop::Store(StoreOpError::Domain(NotebookError::Storage))) => Ok(true),
+        Err(UndoStop::Refused(_)) => Ok(false),
+        Err(UndoStop::Store(error)) => Err(error),
     }
 }
 
@@ -902,7 +953,7 @@ pub(super) fn undo_mistake_kind_change(
     conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
-) -> Result<(), StoreOpError<NotebookError>> {
+) -> Result<(), UndoStop> {
     let (snapshot, mut current) = undoable_kinds(conn, record, change_id)?;
     let id = record.entry_id.as_str();
     match snapshot.change {

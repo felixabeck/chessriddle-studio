@@ -20,9 +20,10 @@ use super::{
     game_note_tools::ReviewSourceInput,
     material_file::MaterialFileStore,
     notebook::{
-        CoachChangeAction, CoachChangeKind, CoachGameRecord, CoachUndoSelection,
-        CoachWriteEntryInput, NotebookEntryKind, NotebookError, NotebookStore,
-        MAX_COACH_GAME_CHANGES_PER_TURN, MAX_COACH_GAME_CONTENTS,
+        CoachChangeAction, CoachChangeKind, CoachGameRecord, CoachUndoFailure, CoachUndoOutcome,
+        CoachUndoReason, CoachUndoResult, CoachUndoSelection, CoachWriteEntryInput,
+        NotebookEntryKind, NotebookError, NotebookStore, MAX_COACH_GAME_CHANGES_PER_TURN,
+        MAX_COACH_GAME_CONTENTS,
     },
 };
 use crate::{
@@ -289,20 +290,24 @@ impl CoachGameStore for MemoryGames {
         }
         let created = matches!(target, RestoreTarget::Created { .. });
         if let RestoreTarget::Chapter { file, ordinal } = &target {
-            // The chapter as it was appended, and nothing before it.
-            let appended = self.created.lock().unwrap().last().cloned();
+            // The chapters as they were appended.
+            let appended: Vec<String> = self
+                .created
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|pgn| crate::pgn::game_stamp(pgn.as_bytes()))
+                .collect();
             let location = GameLocation::File {
                 file: file.clone(),
                 ordinal: *ordinal,
             };
             self.targets.lock().unwrap().push(target);
-            if !previous_stamp.is_empty()
-                || appended
-                    .map(|pgn| crate::pgn::game_stamp(pgn.as_bytes()))
-                    .as_deref()
-                    != Some(written_stamp)
-            {
+            if !previous_stamp.is_empty() || !appended.iter().any(|stamp| stamp == written_stamp) {
                 return Ok(RestoreOutcome::Changed);
+            }
+            if appended.last().map(String::as_str) != Some(written_stamp) {
+                return Ok(RestoreOutcome::NotLast);
             }
             return Ok(RestoreOutcome::Restored { location });
         }
@@ -636,7 +641,7 @@ async fn undo_after_the_player_changed_the_game_is_skipped_and_a_failing_store_i
         (outcome.undone(), outcome.skipped(), outcome.failed()),
         (0, 0, 1)
     );
-    // Without the game's source the change cannot be undone now: skipped, never failed.
+    // Without the game's source the change cannot be undone now: failed, so it is tried again.
     *games.restore.lock().unwrap() = Answer::Normal;
     let outcome = undo_everywhere(
         &notebook,
@@ -649,8 +654,255 @@ async fn undo_after_the_player_changed_the_game_is_skipped_and_a_failing_store_i
     .await
     .unwrap();
     assert_eq!(
-        (outcome.undone(), outcome.skipped(), outcome.failed()),
-        (0, 1, 0)
+        outcome.items[0].result,
+        CoachUndoResult::Failed(CoachUndoFailure::SourceUnavailable)
+    );
+}
+
+async fn undo_selected(
+    games: &MemoryGames,
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    selection: CoachUndoSelection,
+) -> Result<CoachUndoOutcome, NotebookError> {
+    undo_everywhere(
+        notebook,
+        files,
+        Some(games),
+        &sources(),
+        selection,
+        &CancellationToken::new(),
+    )
+    .await
+}
+
+/// A note the Coach writes in `turn`; the change's id.
+async fn note_in_turn(notebook: &Arc<NotebookStore>, turn: &str, title: &str) -> String {
+    notebook
+        .coach_write_entry(CoachWriteEntryInput {
+            turn_id: turn.into(),
+            kind: NotebookEntryKind::Note,
+            title: title.into(),
+            body: "Body".into(),
+            ..CoachWriteEntryInput::default()
+        })
+        .await
+        .unwrap();
+    let changes = notebook
+        .list_coach_changes(Some(turn.into()))
+        .await
+        .unwrap();
+    changes[0].id.clone()
+}
+
+/// The last answer whose game changed since is reported as such; an older answer is named, with
+/// its ids, and stays.
+#[tokio::test]
+async fn the_last_answer_that_was_overtaken_is_never_passed_over_for_an_older_one() {
+    let (notebook, files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let older = note_in_turn(&notebook, "turn-0", "Principle").await;
+    let outcome = write(&games, &notebook, &comment("Centre."), &[]).await;
+    assert!(
+        matches!(outcome, GameWriteOutcome::Written { .. }),
+        "{outcome:?}"
+    );
+    crate::db::encoding::encode_comment("the player's", &mut games.moves.lock().unwrap());
+
+    let last = CoachUndoSelection::LastAnswer {
+        current_turn_id: "turn-2".into(),
+    };
+    for _ in 0..2 {
+        let outcome = undo_selected(&games, &notebook, &files, last.clone())
+            .await
+            .unwrap();
+        assert_eq!(outcome.answer.unwrap().turn_id, TURN);
+        assert_eq!(outcome.items.len(), 1);
+        assert_eq!(
+            outcome.items[0].result,
+            CoachUndoResult::Skipped(CoachUndoReason::ChangedSince)
+        );
+        let earlier = outcome.earlier.unwrap();
+        assert_eq!(earlier.changes.len(), 1);
+        assert_eq!(earlier.changes[0].id, older);
+        assert_eq!(earlier.changes[0].entry_title, "Principle");
+    }
+    let named = CoachUndoSelection::Ids(vec![older]);
+    let outcome = undo_selected(&games, &notebook, &files, named)
+        .await
+        .unwrap();
+    assert_eq!(outcome.undone(), 1, "the older one is undone by its id");
+}
+
+#[tokio::test]
+async fn an_earlier_change_of_a_game_or_an_added_chapter_names_the_later_one() {
+    let (notebook, files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let mut written = Vec::new();
+    for text in ["Centre.", "The centre, again."] {
+        let GameWriteOutcome::Written { change_id, .. } =
+            write(&games, &notebook, &comment(text), &[]).await
+        else {
+            panic!("not written");
+        };
+        written.push(change_id);
+    }
+    let chapters = FileWorkspaceHandle::new(PathRef { id: "file".into() });
+    for (ordinal, pgn) in [(1, "1. e4 c6 *"), (2, "1. e4 c6 2. d4 *")] {
+        let created = create_stored_game(
+            &*games,
+            &notebook,
+            GameCreation {
+                turn_id: TURN,
+                place: NewGamePlace::File {
+                    file: chapters.clone(),
+                    ordinal,
+                    revision: "r".into(),
+                },
+                title: "Chapter".into(),
+                pgn: pgn.into(),
+                busy: &[],
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        let GameCreateOutcome::Created { change_id, .. } = created else {
+            panic!("{created:?}");
+        };
+        written.push(change_id);
+    }
+    for (first, later) in [(0, 1), (2, 3)] {
+        let named = CoachUndoSelection::Ids(vec![written[first].clone()]);
+        let outcome = undo_selected(&games, &notebook, &files, named)
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome.items[0].result,
+            CoachUndoResult::Skipped(CoachUndoReason::LaterCoachChange(written[later].clone()))
+        );
+        assert_eq!(outcome.earlier, None, "named changes offer no other answer");
+    }
+    let reason = |change: usize| {
+        let named = CoachUndoSelection::Ids(vec![written[change].clone()]);
+        let undo = undo_selected(&games, &notebook, &files, named);
+        async move { undo.await.unwrap().items.remove(0).result }
+    };
+    let changed_since = CoachUndoResult::Skipped(CoachUndoReason::ChangedSince);
+    // The player edits the first chapter: the later one is not what stands in the way.
+    games.created.lock().unwrap()[0] = "1. e4 c6 2. Nc3 *".into();
+    assert_eq!(reason(2).await, changed_since);
+    // The later write is undone, then the player changes the game: only live changes are named,
+    // and none of another game.
+    assert_eq!(reason(1).await, CoachUndoResult::Undone);
+    crate::db::encoding::encode_comment("the player's", &mut games.moves.lock().unwrap());
+    assert_eq!(reason(0).await, changed_since);
+}
+
+/// One answer wrote a game twice and the player changed it after: the later write says so, and
+/// the earlier one names the later one, whose own reason stands beside it.
+#[tokio::test]
+async fn a_game_written_twice_and_changed_after_keeps_both_writes_with_their_reasons() {
+    let (notebook, files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    for text in ["Centre.", "The centre, again."] {
+        write(&games, &notebook, &comment(text), &[]).await;
+    }
+    crate::db::encoding::encode_comment("the player's", &mut games.moves.lock().unwrap());
+    let turn = CoachUndoSelection::Turn(TURN.into());
+    let outcome = undo_selected(&games, &notebook, &files, turn)
+        .await
+        .unwrap();
+    let changed_since = CoachUndoResult::Skipped(CoachUndoReason::ChangedSince);
+    assert_eq!(outcome.items[0].result, changed_since);
+    let later = CoachUndoReason::LaterCoachChange(outcome.items[0].change_id.clone());
+    assert_eq!(outcome.items[1].result, CoachUndoResult::Skipped(later));
+}
+
+/// An older answer with nothing left to undo is no help: the next one that has is named, also
+/// beside a failed or partial undo, and then with only what can still be undone.
+#[tokio::test]
+async fn the_earlier_answer_named_is_one_that_can_be_undone() {
+    let (notebook, files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let kept = note_in_turn(&notebook, "turn-a", "Kept").await;
+    for turn in ["turn-a", "turn-b"] {
+        note_in_turn(&notebook, turn, "Archived").await;
+        let changes = notebook
+            .list_coach_changes(Some(turn.into()))
+            .await
+            .unwrap();
+        notebook
+            .set_entry_archived(changes[0].entry_id.clone(), true)
+            .await
+            .unwrap();
+    }
+    note_in_turn(&notebook, TURN, "Newest").await;
+    write(&games, &notebook, &comment("Centre."), &[]).await;
+    *games.restore.lock().unwrap() = Answer::Fails;
+    let last = CoachUndoSelection::LastAnswer {
+        current_turn_id: "turn-2".into(),
+    };
+    let outcome = undo_selected(&games, &notebook, &files, last)
+        .await
+        .unwrap();
+    assert_eq!((outcome.undone(), outcome.failed()), (1, 1));
+    let earlier = outcome.earlier.unwrap().changes;
+    let ids: Vec<_> = earlier.iter().map(|change| &change.id).collect();
+    assert_eq!(ids, [&kept]);
+}
+
+/// A notebook that fails after a game was restored: the restore is reported, the rest is not
+/// reached. A failure before anything was undone stays an error.
+#[tokio::test]
+async fn an_error_after_a_restore_reports_the_restore() {
+    let (notebook, files, dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    // Newest first: a game, a note whose record is corrupt, the game's earlier write.
+    write(&games, &notebook, &comment("First."), &[]).await;
+    let first_write = games.moves();
+    let note = note_in_turn(&notebook, TURN, "Note").await;
+    let outcome = write(&games, &notebook, &comment("Centre."), &[]).await;
+    assert!(
+        matches!(outcome, GameWriteOutcome::Written { .. }),
+        "{outcome:?}"
+    );
+    rusqlite::Connection::open(dir.path().join("coach").join("notebook.db3"))
+        .unwrap()
+        .execute(
+            "UPDATE CoachChanges SET Action = 'changed' WHERE Id = ?1",
+            [&note],
+        )
+        .unwrap();
+    let turn = CoachUndoSelection::Turn(TURN.into());
+    let mut ids = vec!["missing-change".to_owned(), note.clone()];
+    ids.extend(
+        notebook
+            .list_coach_changes(Some(TURN.into()))
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|change| change.id != note)
+            .map(|change| change.id),
+    );
+    let outcome = undo_selected(&games, &notebook, &files, CoachUndoSelection::Ids(ids))
+        .await
+        .unwrap();
+    assert_eq!(outcome.stopped, Some(NotebookError::Storage));
+    assert!(outcome.items.iter().any(|item| {
+        item.change_id == "missing-change"
+            && item.result == CoachUndoResult::Skipped(CoachUndoReason::UnknownChange)
+    }));
+    assert_eq!(outcome.turn_result().err(), Some(NotebookError::Storage));
+    assert_eq!((outcome.undone(), outcome.failed()), (1, 2));
+    assert!(outcome.items.iter().any(|item| {
+        item.change_id == note
+            && item.result == CoachUndoResult::Failed(CoachUndoFailure::NotReached)
+    }));
+    assert_eq!(games.moves(), first_write);
+    assert_eq!(
+        undo_selected(&games, &notebook, &files, turn).await,
+        Err(NotebookError::Storage)
     );
 }
 

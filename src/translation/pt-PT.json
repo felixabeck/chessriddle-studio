@@ -1263,7 +1263,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Alterado entretanto",
     "Coach.Notebook.Changes.RefusedNotFound": "Nada para desfazer",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "Não foi possível restaurar {{failed}}. Tenta novamente.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "Não foi possível desfazer {{skipped}}, porque as alteraste entretanto",
+    "Coach.Notebook.Changes.UndoAllSkipped": "Não foi possível desfazer {{skipped}}",
     "Coach.Notebook.Changes.Undone": "Desfeito",
     "Coach.Notebook.ClearSearch": "Limpar pesquisa",
     "Coach.Notebook.DeleteModal.Body": "Eliminar «{{title}}»? Esta ação não pode ser anulada.",

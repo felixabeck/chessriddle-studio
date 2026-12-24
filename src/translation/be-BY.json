@@ -1317,7 +1317,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Тым часам зменена",
     "Coach.Notebook.Changes.RefusedNotFound": "Няма чаго адмяняць",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "Не ўдалося аднавіць: {{failed}}. Паспрабуй яшчэ раз.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} не атрымалася адмяніць, бо вы змянілі іх тым часам",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} не атрымалася адмяніць",
     "Coach.Notebook.Changes.Undone": "Адменена",
     "Coach.Notebook.ClearSearch": "Ачысціць пошук",
     "Coach.Notebook.DeleteModal.Body": "Выдаліць «{{title}}»? Гэтае дзеянне нельга адмяніць.",

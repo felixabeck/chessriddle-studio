@@ -29,9 +29,11 @@ use super::{
     game_note_tools::{ReviewSourceInput, NOT_WHERE_REVIEWED},
     material_file::MaterialFileStore,
     notebook::{
-        undo_coach_change_with_file, undo_coach_changes_with_files, undo_material_text_change,
-        CoachChangeAction, CoachChangeKind, CoachGameRecord, CoachUndoItem, CoachUndoOutcome,
-        CoachUndoSelection, MaterialTextUndo, NotebookError, NotebookStore, PlannedCoachChange,
+        list_coach_changes_with_files, undo_coach_change_with_file, undo_coach_changes_with_files,
+        undo_material_text_change, CoachAnswerRef, CoachChangeAction, CoachChangeKind,
+        CoachGameRecord, CoachUndoFailure, CoachUndoItem, CoachUndoOutcome, CoachUndoReason,
+        CoachUndoResult, CoachUndoSelection, EarlierCoachAnswer, LaterGameChange, MaterialTextUndo,
+        NotebookError, NotebookStore, PlannedCoachChange,
     },
 };
 use crate::{
@@ -444,6 +446,16 @@ const TURN_LIMIT: &str = "This answer has written as many games as one answer ma
 const STALE: &str = "The game changed while it was being written; nothing was changed. Read it \
                      again.";
 
+/// The entry source of a Library file's games.
+fn file_source(file: &FileWorkspaceHandle) -> String {
+    format!("file:{}", file.path_ref().id)
+}
+
+/// What the entry id of every game created in `entry_source` begins with.
+fn new_game_prefix(entry_source: &str) -> String {
+    format!("{entry_source}#new:")
+}
+
 fn entry_id(source_key: &str, location: &GameLocation) -> String {
     match location {
         GameLocation::Plain { game_id, .. } => format!("{source_key}#{game_id}"),
@@ -749,7 +761,7 @@ pub(crate) async fn create_stored_game(
                      close it first. Nothing was added.",
                 );
             }
-            ("file".to_owned(), format!("file:{}", file.path_ref().id))
+            ("file".to_owned(), file_source(file))
         }
     };
     let kind = match creation.place {
@@ -760,7 +772,11 @@ pub(crate) async fn create_stored_game(
         turn_id: creation.turn_id.to_owned(),
         action: CoachChangeAction::Written,
         kind,
-        entry_id: format!("{entry_source}#new:{}", game_stamp(creation.pgn.as_bytes())),
+        entry_id: format!(
+            "{}{}",
+            new_game_prefix(&entry_source),
+            game_stamp(creation.pgn.as_bytes())
+        ),
         title: creation.title,
         previous_game: None,
     };
@@ -851,29 +867,24 @@ fn installed_nothing(error: &Error) -> bool {
     )
 }
 
-/// What undoing one game change came to.
-enum GameUndo {
-    Undone,
-    Skipped,
-    Failed,
-}
-
+/// Undoes one change of a stored game: the previous content is written back while the game still
+/// holds what the Coach wrote.
 async fn undo_game_change(
     notebook: &Arc<NotebookStore>,
-    store: &dyn CoachGameStore,
+    store: Option<&dyn CoachGameStore>,
     sources: &[ReviewSourceInput],
     change: &PlannedCoachChange,
     token: &CancellationToken,
-) -> Result<GameUndo, NotebookError> {
-    let Some(previous) = change
-        .previous_game
-        .as_deref()
-        .and_then(|json| serde_json::from_str::<PreviousGame>(json).ok())
-    else {
-        return Ok(GameUndo::Skipped);
-    };
-    let Ok(content) = base64::engine::general_purpose::STANDARD.decode(&previous.previous) else {
-        return Ok(GameUndo::Skipped);
+) -> Result<CoachUndoResult, NotebookError> {
+    let kept = change.previous_game.as_deref().and_then(|json| {
+        let previous = serde_json::from_str::<PreviousGame>(json).ok()?;
+        let content = base64::engine::general_purpose::STANDARD
+            .decode(&previous.previous)
+            .ok()?;
+        Some((previous, content))
+    });
+    let Some((previous, content)) = kept else {
+        return Ok(CoachUndoResult::Skipped(CoachUndoReason::NoLongerKept));
     };
     let database = || {
         sources
@@ -896,9 +907,12 @@ async fn undo_game_change(
             database,
             game_id: *game_id,
         }),
-        KeptGame::Linked { collection } => Uuid::parse_str(collection)
-            .ok()
-            .map(|collection| RestoreTarget::Linked { collection }),
+        KeptGame::Linked { collection } => {
+            let Ok(collection) = Uuid::parse_str(collection) else {
+                return Ok(CoachUndoResult::Skipped(CoachUndoReason::NoLongerKept));
+            };
+            Some(RestoreTarget::Linked { collection })
+        }
         KeptGame::File { file, ordinal } => Some(RestoreTarget::File {
             file: file.clone(),
             ordinal: *ordinal,
@@ -908,8 +922,9 @@ async fn undo_game_change(
             ordinal: *ordinal,
         }),
     };
-    let Some(target) = target else {
-        return Ok(GameUndo::Skipped);
+    // A Library that is not listed right now says nothing about the game: it can be tried again.
+    let (Some(target), Some(store)) = (target, store) else {
+        return Ok(CoachUndoResult::Failed(CoachUndoFailure::SourceUnavailable));
     };
     match store
         .restore(
@@ -923,20 +938,31 @@ async fn undo_game_change(
     {
         Ok(RestoreOutcome::Restored { location }) => {
             store.changed(&location);
-            notebook
-                .mark_coach_game_change_undone(change.change_id.clone())
-                .await?;
-            Ok(GameUndo::Undone)
+            mark_undone(notebook, change).await;
+            Ok(CoachUndoResult::Undone)
         }
         Ok(RestoreOutcome::AlreadyRestored) => {
-            notebook
-                .mark_coach_game_change_undone(change.change_id.clone())
-                .await?;
-            Ok(GameUndo::Undone)
+            mark_undone(notebook, change).await;
+            Ok(CoachUndoResult::Undone)
         }
-        Ok(RestoreOutcome::Changed | RestoreOutcome::Missing | RestoreOutcome::Ambiguous) => {
-            Ok(GameUndo::Skipped)
+        Ok(RestoreOutcome::Changed) => {
+            let later = LaterGameChange::Of {
+                source: previous.source,
+                written_stamp: previous.written_stamp,
+            };
+            skipped_for_a_later_change(notebook, change, later).await
         }
+        Ok(RestoreOutcome::NotLast) => {
+            let later = match &previous.game {
+                KeptGame::Chapter { file, .. } => {
+                    LaterGameChange::AddedTo(new_game_prefix(&file_source(file)))
+                }
+                _ => return Ok(CoachUndoResult::Skipped(CoachUndoReason::ChangedSince)),
+            };
+            skipped_for_a_later_change(notebook, change, later).await
+        }
+        Ok(RestoreOutcome::Missing) => Ok(CoachUndoResult::Skipped(CoachUndoReason::ItemGone)),
+        Ok(RestoreOutcome::Ambiguous) => Ok(CoachUndoResult::Skipped(CoachUndoReason::Ambiguous)),
         Err(Error::Cancellation) => Err(NotebookError::Cancelled),
         Err(error) => {
             log::warn!(
@@ -945,15 +971,45 @@ async fn undo_game_change(
                 previous.source,
                 error.diagnostic()
             );
-            Ok(GameUndo::Failed)
+            Ok(CoachUndoResult::Failed(CoachUndoFailure::RestoreFailed))
         }
+    }
+}
+
+/// The skip of a game change something came after: a later change of the Coach by its id, else
+/// nothing tells who it was.
+async fn skipped_for_a_later_change(
+    notebook: &Arc<NotebookStore>,
+    change: &PlannedCoachChange,
+    later: LaterGameChange,
+) -> Result<CoachUndoResult, NotebookError> {
+    let later = notebook.later_coach_game_change(change, later).await?;
+    Ok(CoachUndoResult::Skipped(match later {
+        Some(later) => CoachUndoReason::LaterCoachChange(later),
+        None => CoachUndoReason::ChangedSince,
+    }))
+}
+
+/// Marks a restored game's change undone. The game is back either way, so a mark that fails is
+/// logged and the change reported undone; undoing it again finds the game restored and marks it.
+async fn mark_undone(notebook: &Arc<NotebookStore>, change: &PlannedCoachChange) {
+    if let Err(error) = notebook
+        .mark_coach_game_change_undone(change.change_id.clone())
+        .await
+    {
+        log::warn!(
+            "personal_coach: a restored game's change is not marked undone (change={}): {error:?}",
+            change.change_id
+        );
     }
 }
 
 /// Undoes a set of Coach changes of every kind: games are restored one by one, newest first,
 /// each marked undone on its own; the notebook's own changes then go through their one
-/// transaction. A [`CoachUndoSelection::LastAnswer`] tries earlier turns until one undoes
-/// something.
+/// transaction. A [`CoachUndoSelection::LastAnswer`] takes the most recent other answer with a
+/// change not undone and no other, so an answer that was overtaken is reported, never passed
+/// over; the outcome names the next older one. An error after a change was undone ends the undo
+/// and is part of the outcome; a cancelled undo is always an error.
 pub(crate) async fn undo_everywhere(
     notebook: &Arc<NotebookStore>,
     files: &MaterialFileStore,
@@ -962,83 +1018,152 @@ pub(crate) async fn undo_everywhere(
     selection: CoachUndoSelection,
     token: &CancellationToken,
 ) -> Result<CoachUndoOutcome, NotebookError> {
-    for group in notebook.coach_undo_plan(selection).await? {
-        let mut outcome = CoachUndoOutcome {
-            turn_id: group.turn_id.clone(),
-            ..CoachUndoOutcome::default()
-        };
-        // Changes undone in one notebook transaction, collected until a change that restores
-        // another store (a game, a material's text) comes up: the group runs newest first, so a
-        // later change of the same item is always undone before an earlier one.
-        let mut others = Vec::new();
-        for change in &group.changes {
-            let restores_elsewhere = change.kind.is_some_and(CoachChangeKind::is_in_game_store)
-                || change.material_text.is_some();
-            if restores_elsewhere && !others.is_empty() {
-                flush_notebook_undos(notebook, files, &mut others, &mut outcome).await?;
-            }
-            match change.kind {
-                Some(kind) if kind.is_in_game_store() => {
-                    if change.undone {
-                        continue;
-                    }
-                    let result = match store {
-                        Some(store) => {
-                            undo_game_change(notebook, store, sources, change, token).await?
-                        }
-                        None => GameUndo::Skipped,
-                    };
-                    outcome.items.push(CoachUndoItem {
-                        change_id: change.change_id.clone(),
-                        entry_kind: change.kind,
-                        entry_title: change.title.clone(),
-                        undone: matches!(result, GameUndo::Undone),
-                        failed: matches!(result, GameUndo::Failed),
-                    });
-                }
-                Some(CoachChangeKind::Material) if change.material_text.is_some() => {
-                    let Some((material_id, key)) = change.material_text.clone() else {
-                        continue;
-                    };
-                    if change.undone {
-                        continue;
-                    }
-                    let result = undo_material_text_change(
-                        notebook,
-                        files,
-                        change.change_id.clone(),
-                        material_id,
-                        key,
-                    )
-                    .await?;
-                    outcome.items.push(CoachUndoItem {
-                        change_id: change.change_id.clone(),
-                        entry_kind: change.kind,
-                        entry_title: change.title.clone(),
-                        undone: result == MaterialTextUndo::Undone,
-                        failed: result == MaterialTextUndo::Failed,
-                    });
-                }
-                Some(_) => others.push(change.change_id.clone()),
-                None => outcome.items.push(CoachUndoItem {
-                    change_id: change.change_id.clone(),
-                    entry_kind: None,
-                    entry_title: None,
-                    undone: false,
-                    failed: false,
-                }),
+    let plan = notebook.coach_undo_plan(selection).await?;
+    let mut outcome = CoachUndoOutcome {
+        answer: plan.answer,
+        ..CoachUndoOutcome::default()
+    };
+    let ended = undo_planned(
+        notebook,
+        files,
+        store,
+        sources,
+        &plan.changes,
+        token,
+        &mut outcome,
+    )
+    .await;
+    if let Err(error) = ended {
+        if error == NotebookError::Cancelled || outcome.undone() == 0 {
+            return Err(error);
+        }
+        outcome.stopped = Some(error);
+        let reached = outcome.items.len();
+        for change in plan.changes.iter().filter(|change| !change.undone) {
+            if !outcome
+                .items
+                .iter()
+                .any(|item| item.change_id == change.change_id)
+            {
+                outcome.items.push(undo_item(
+                    change,
+                    match change.kind {
+                        Some(_) => CoachUndoResult::Failed(CoachUndoFailure::NotReached),
+                        None => CoachUndoResult::Skipped(CoachUndoReason::UnknownChange),
+                    },
+                ));
             }
         }
-        if !others.is_empty() {
-            flush_notebook_undos(notebook, files, &mut others, &mut outcome).await?;
+        log::warn!(
+            "personal_coach: an undo ended after {reached} of {} changes (next change={:?}): {error:?}",
+            outcome.items.len(),
+            outcome.items.get(reached).map(|item| &item.change_id),
+        );
+    }
+    if outcome.skipped() > 0 || outcome.failed() > 0 {
+        outcome.earlier = earlier_answer(notebook, files, plan.earlier_answers).await;
+    }
+    Ok(outcome)
+}
+
+fn undo_item(change: &PlannedCoachChange, result: CoachUndoResult) -> CoachUndoItem {
+    CoachUndoItem {
+        change_id: change.change_id.clone(),
+        entry_title: change.title.clone(),
+        result,
+    }
+}
+
+/// Undoes `changes`, newest first, and adds what each came to.
+async fn undo_planned(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    store: Option<&dyn CoachGameStore>,
+    sources: &[ReviewSourceInput],
+    changes: &[PlannedCoachChange],
+    token: &CancellationToken,
+    outcome: &mut CoachUndoOutcome,
+) -> Result<(), NotebookError> {
+    // Changes undone in one notebook transaction, collected until a change that restores another
+    // store (a game, a material's text) comes up: the set runs newest first, so a later change of
+    // the same item is always undone before an earlier one.
+    let mut others = Vec::new();
+    for change in changes {
+        let restores_elsewhere = change.kind.is_some_and(CoachChangeKind::is_in_game_store)
+            || change.material_text.is_some();
+        if restores_elsewhere && !others.is_empty() {
+            flush_notebook_undos(notebook, files, &mut others, outcome).await?;
         }
-        // An answer whose restores failed is the answer the Coach meant: report it, never fall
-        // through to an earlier one.
-        if group.turn_id.is_none() || outcome.undone() > 0 || outcome.failed() > 0 {
-            return Ok(outcome);
+        match change.kind {
+            Some(kind) if kind.is_in_game_store() => {
+                if change.undone {
+                    continue;
+                }
+                let result = undo_game_change(notebook, store, sources, change, token).await?;
+                outcome.items.push(undo_item(change, result));
+            }
+            Some(CoachChangeKind::Material) if change.material_text.is_some() => {
+                let Some((material_id, key)) = change.material_text.clone() else {
+                    continue;
+                };
+                if change.undone {
+                    continue;
+                }
+                let result = undo_material_text_change(
+                    notebook,
+                    files,
+                    change.change_id.clone(),
+                    material_id,
+                    key,
+                )
+                .await?;
+                let result = match result {
+                    MaterialTextUndo::Undone => CoachUndoResult::Undone,
+                    MaterialTextUndo::Skipped(reason) => CoachUndoResult::Skipped(reason),
+                    MaterialTextUndo::Failed => {
+                        CoachUndoResult::Failed(CoachUndoFailure::RestoreFailed)
+                    }
+                };
+                outcome.items.push(undo_item(change, result));
+            }
+            Some(_) => others.push(change.change_id.clone()),
+            None => outcome.items.push(undo_item(
+                change,
+                CoachUndoResult::Skipped(CoachUndoReason::UnknownChange),
+            )),
         }
     }
-    Ok(CoachUndoOutcome::default())
+    if !others.is_empty() {
+        flush_notebook_undos(notebook, files, &mut others, outcome).await?;
+    }
+    Ok(())
+}
+
+/// The most recent of `answers` with a change that can still be undone. Only a hint beside an
+/// undo that is done: a notebook that cannot be read now gives none.
+async fn earlier_answer(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    answers: Vec<CoachAnswerRef>,
+) -> Option<EarlierCoachAnswer> {
+    for answer in answers {
+        let listed = list_coach_changes_with_files(notebook, files, Some(answer.turn_id)).await;
+        let mut changes = match listed {
+            Ok(changes) => changes,
+            Err(error) => {
+                log::warn!("personal_coach: the earlier answers could not be read: {error:?}");
+                return None;
+            }
+        };
+        changes.retain(|change| change.can_undo && !change.undone);
+        if !changes.is_empty() {
+            return Some(EarlierCoachAnswer {
+                changed_at: answer.changed_at,
+                changes,
+            });
+        }
+    }
+    None
 }
 
 /// Undoes the collected notebook changes in one transaction and adds their outcome.
@@ -1049,14 +1174,15 @@ async fn flush_notebook_undos(
     outcome: &mut CoachUndoOutcome,
 ) -> Result<(), NotebookError> {
     let ids = std::mem::take(others);
-    let rest = undo_coach_changes_with_files(notebook, files, CoachUndoSelection::Ids(ids)).await?;
+    let rest = undo_coach_changes_with_files(notebook, files, ids).await?;
     outcome.items.extend(rest.items);
     outcome.material_ids.extend(rest.material_ids);
     Ok(())
 }
 
-/// Undoes one Coach change of any kind: a game change that was skipped is `InvalidInput`
-/// ("changed in the meantime"), one whose restore failed `GameNotRestored`.
+/// Undoes one Coach change of any kind: one that can no longer be undone is the error of its
+/// reason ([`CoachUndoReason::command_error`]), a game that could not be restored
+/// `GameNotRestored`.
 pub(crate) async fn undo_one_everywhere(
     notebook: &Arc<NotebookStore>,
     files: &MaterialFileStore,
@@ -1072,7 +1198,7 @@ pub(crate) async fn undo_one_everywhere(
         return match undo_material_text_change(notebook, files, change_id, material_id, key).await?
         {
             MaterialTextUndo::Undone => Ok(()),
-            MaterialTextUndo::Skipped => Err(NotebookError::InvalidInput),
+            MaterialTextUndo::Skipped(reason) => Err(reason.command_error()),
             // The text could not be put back; the change stays and can be undone later.
             MaterialTextUndo::Failed => Err(NotebookError::Storage),
         };
@@ -1083,12 +1209,9 @@ pub(crate) async fn undo_one_everywhere(
     if change.undone {
         return Ok(());
     }
-    let Some(store) = store else {
-        return Err(NotebookError::InvalidInput);
-    };
     match undo_game_change(notebook, store, sources, &change, token).await? {
-        GameUndo::Undone => Ok(()),
-        GameUndo::Skipped => Err(NotebookError::InvalidInput),
-        GameUndo::Failed => Err(NotebookError::GameNotRestored),
+        CoachUndoResult::Undone => Ok(()),
+        CoachUndoResult::Skipped(reason) => Err(reason.command_error()),
+        CoachUndoResult::Failed(_) => Err(NotebookError::GameNotRestored),
     }
 }

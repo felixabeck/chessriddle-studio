@@ -1317,7 +1317,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Zmieniono w międzyczasie",
     "Coach.Notebook.Changes.RefusedNotFound": "Nie ma już czego cofnąć",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "Nie udało się przywrócić: {{failed}}. Spróbuj ponownie.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "Nie udało się cofnąć: {{skipped}}, bo w międzyczasie je zmieniłeś",
+    "Coach.Notebook.Changes.UndoAllSkipped": "Nie udało się cofnąć: {{skipped}}",
     "Coach.Notebook.Changes.Undone": "Cofnięto",
     "Coach.Notebook.ClearSearch": "Wyczyść wyszukiwanie",
     "Coach.Notebook.DeleteModal.Body": "Usunąć „{{title}}”? Tej operacji nie można cofnąć.",

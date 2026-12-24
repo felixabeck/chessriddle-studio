@@ -1317,7 +1317,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Тим часом змінено",
     "Coach.Notebook.Changes.RefusedNotFound": "Немає чого скасовувати",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "Не вдалося відновити: {{failed}}. Спробуй ще раз.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "Не вдалося скасувати: {{skipped}}, бо ви змінили їх тим часом",
+    "Coach.Notebook.Changes.UndoAllSkipped": "Не вдалося скасувати: {{skipped}}",
     "Coach.Notebook.Changes.Undone": "Скасовано",
     "Coach.Notebook.ClearSearch": "Очистити пошук",
     "Coach.Notebook.DeleteModal.Body": "Видалити «{{title}}»? Цю дію не можна скасувати.",

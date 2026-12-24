@@ -33,7 +33,7 @@ use super::{
         update_event_tx, update_task_tx, validate_event, validate_task_fields, CalendarEvent,
         CalendarEventInput, NewTask, TrainingTask, MAX_TASK_COMMENT_BYTES,
     },
-    fetch_material_by_id, fetch_session_note_by_id, fetch_training_plan, has_later_live_change,
+    ensure_as_left, fetch_material_by_id, fetch_session_note_by_id, fetch_training_plan,
     insert_session_note_tx, maybe_run_daily_backup, parse_calendar_date, record_coach_change,
     update_material_tx, update_session_note_tx, validate_bounded_text, validate_id,
     validate_material_fields, validate_optional_short, validate_review_answers,
@@ -42,7 +42,7 @@ use super::{
     NotebookEntryWriter, NotebookError, NotebookStore, SaveTrainingAreaInput,
     SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow, TrainingMaterial,
     TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer, TrainingReviewPeriodKind,
-    TrainingReviewRatingLine, TrainingSessionNote, MAX_MATERIAL_GROUP_CHARS,
+    TrainingReviewRatingLine, TrainingSessionNote, UndoStop, MAX_MATERIAL_GROUP_CHARS,
     MAX_MATERIAL_NOTE_BYTES,
 };
 use crate::coach::practice_sessions::PracticeSurface;
@@ -1876,52 +1876,41 @@ fn item_mark(
 }
 
 /// Undoes a Coach training change inside the caller's transaction (the material `written`
-/// change stays with `undo_coach_material`). `NotFound`/`InvalidInput` mean it can no longer be
-/// undone; `Storage` a corrupt record.
+/// change stays with `undo_coach_material`).
 pub(super) fn undo_training_change(
     conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
-) -> Result<(), StoreOpError<NotebookError>> {
+) -> Result<(), UndoStop> {
     let table = check_undoable(conn, record, change_id)?;
-    restore_training_change(conn, record, change_id, table)
+    Ok(restore_training_change(conn, record, change_id, table)?)
 }
 
 /// Whether a Coach training change can still be undone, without changing anything: the item
 /// still carries the change's mark (or, for a delete, is still absent) and no later change of it
-/// is live. `NotFound`/`InvalidInput` say why not; `Storage` is a corrupt record.
+/// is live.
 pub(super) fn check_undoable(
     conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
-) -> Result<OwnedTable, StoreOpError<NotebookError>> {
+) -> Result<OwnedTable, UndoStop> {
     let Some(table) = OwnedTable::of_kind(record.kind) else {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+        return Err(corrupt(change_id, "not a training item").into());
     };
-    if has_later_live_change(conn, record)? {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-    }
     let mark = item_mark(conn, table, &record.entry_id)?;
-    match record.action {
-        CoachChangeAction::Written | CoachChangeAction::Changed => match mark {
-            None => return Err(StoreOpError::Domain(NotebookError::NotFound)),
-            Some(mark) if mark.as_deref() != Some(change_id) => {
-                return Err(StoreOpError::Domain(NotebookError::InvalidInput))
-            }
-            Some(_) => {}
-        },
-        CoachChangeAction::Deleted => {
-            if mark.is_some() {
-                return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-            }
+    let as_the_coach_left_it = match record.action {
+        CoachChangeAction::Written | CoachChangeAction::Changed => {
+            matches!(&mark, Some(Some(mark)) if mark == change_id)
         }
+        CoachChangeAction::Deleted => mark.is_none(),
         CoachChangeAction::Archived
         | CoachChangeAction::Focused
         | CoachChangeAction::Unfocused
         | CoachChangeAction::Restored => {
-            return Err(corrupt(change_id, "not a change of a training item"))
+            return Err(corrupt(change_id, "not a change of a training item").into())
         }
-    }
+    };
+    ensure_as_left(conn, record, as_the_coach_left_it, mark.as_ref())?;
     Ok(table)
 }
 
@@ -2103,7 +2092,7 @@ mod tests {
             UpdateTrainingTaskInput,
         },
         tests::test_store,
-        CoachChangeRecord, CoachUndoSelection, CoachWriteEntryInput, NotebookEntryKind,
+        CoachChangeRecord, CoachUndoReason, CoachWriteEntryInput, NotebookEntryKind,
         SkipTrainingReviewInput, UpdateTrainingReviewInput,
     };
     use super::*;
@@ -2353,14 +2342,45 @@ mod tests {
         assert_eq!(change.action, CoachChangeAction::Deleted);
         assert_eq!(change.entry_date.as_deref(), Some("2026-12-16"));
         assert!(change.can_undo);
-        let outcome = store
-            .undo_coach_changes(CoachUndoSelection::Turn(TURN.into()))
-            .await
-            .unwrap();
+        let outcome = store.undo_coach_turn_for_test(TURN).await.unwrap();
         assert_eq!(outcome.undone(), 1);
         let back = store.list_calendar(day("2026-12-16")).await.unwrap();
         assert_eq!(back.events[0].id, event.id);
         assert!(back.events[0].repeat_weekly);
+    }
+
+    /// Why a training change is not undone: a later change of the Coach by its id, or the player.
+    #[tokio::test]
+    async fn a_task_change_names_the_later_one_or_the_player() {
+        let (store, _dir) = test_store().await;
+        let task = player_task(&store, "Tactics").await;
+        let mut changes = Vec::new();
+        for text in ["Slow down.", "Count to ten."] {
+            let done = store
+                .coach_comment_task(
+                    TURN.into(),
+                    task.id.clone(),
+                    text.into(),
+                    CoachTextMode::Add,
+                    false,
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            changes.push(done.change_id);
+        }
+        assert_eq!(
+            store.try_undo_coach_change(changes[0].clone()).await,
+            Ok(Err(CoachUndoReason::LaterCoachChange(changes[1].clone())))
+        );
+        store
+            .set_task_comment(task.id, "Mine".into(), EditBase::Replace)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.try_undo_coach_change(changes[1].clone()).await,
+            Ok(Err(CoachUndoReason::ChangedByPlayer))
+        );
     }
 
     /// f-20261211-10: a comment saved from a field opened before the Coach added to it is refused,

@@ -756,6 +756,8 @@ pub(crate) enum RestoreOutcome {
     AlreadyRestored,
     /// The game changed since the Coach wrote it.
     Changed,
+    /// The added chapter reads as the Coach wrote it, but it is not the file's last any more.
+    NotLast,
     /// The game or its database is gone.
     Missing,
     /// More than one game holds the written content.

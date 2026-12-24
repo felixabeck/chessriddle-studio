@@ -1155,7 +1155,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Sementara itu sudah berubah",
     "Coach.Notebook.Changes.RefusedNotFound": "Tidak ada lagi yang bisa diurungkan",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} tidak dapat dipulihkan. Coba lagi.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} tidak dapat diurungkan karena Anda telah mengubahnya",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} tidak dapat diurungkan",
     "Coach.Notebook.Changes.Undone": "Diurungkan",
     "Coach.Notebook.ClearSearch": "Hapus pencarian",
     "Coach.Notebook.DeleteModal.Body": "Hapus \"{{title}}\"? Ini tidak dapat diurungkan.",

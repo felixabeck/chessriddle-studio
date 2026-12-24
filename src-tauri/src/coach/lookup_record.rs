@@ -5,7 +5,7 @@
 //! tools over attached files never leave their result: each carries text of the file, which exists
 //! only in the request of the turn that read it (step 6). Most writing and proposing tools leave
 //! one line with the status they returned; the writes that answer item by item (game comments,
-//! game details, repertoire lines, plans, calendars, reviews, materials) and `studio_settings`
+//! game details, repertoire lines, plans, calendars, reviews, materials), undos and `studio_settings`
 //! leave their answer as a look-up does. Nothing is executed again: the record is text.
 //!
 //! Each record has a short form besides its full text (step 7b, T1): its heading and one line per
@@ -15,7 +15,7 @@
 use super::{
     backend::ToolCall,
     game_detail_tools::CREATE_GAME,
-    game_note_tools::{UNDO_CHANGES, WRITE_GAME_NOTES},
+    game_note_tools::WRITE_GAME_NOTES,
     notebook_access_tools::{DELETE_ITEMS, RESTORE_NOTE, SET_FOCUS, WRITE_MISTAKE_KINDS},
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
@@ -233,10 +233,11 @@ impl LookupRecord {
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway. The writes that answer item by item
             // (`write_game_comments`, `write_game_details`, `write_repertoire`, `write_plan`,
-            // `write_calendar`, `write_review`, `edit_material`) and `studio_settings`, which also
-            // reads, keep their answer whole below, like a look-up.
+            // `write_calendar`, `write_review`, `edit_material`), `undo_changes`, whose ids the
+            // player's next answer is about, and `studio_settings`, which also reads, keep their
+            // answer whole below, like a look-up.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
-            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES | UNDO_CHANGES
+            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES
             | SORT_MATERIALS | WRITE_LESSONS | SET_FOCUS | RESTORE_NOTE | WRITE_MISTAKE_KINDS
             | DELETE_ITEMS | CREATE_GAME | CREATE_REPERTOIRE | OPEN_IN_STUDIO => Noted {
                 call: name,
@@ -319,7 +320,9 @@ impl LookupRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coach::{personal_games::READ_GAME, personal_tools::SEARCH_NOTEBOOK};
+    use crate::coach::{
+        game_note_tools::UNDO_CHANGES, personal_games::READ_GAME, personal_tools::SEARCH_NOTEBOOK,
+    };
 
     fn call(name: &str, arguments: &str) -> ToolCall {
         ToolCall {
@@ -677,6 +680,19 @@ mod tests {
         assert!(text.len() <= MAX_LOOKUP_RECORD_BYTES);
         assert!(text.contains(&result(23)));
         assert!(!text.contains(&result(0)));
+    }
+
+    /// The player answers "yes, that one too" to the earlier answer an undo names: its ids are
+    /// still there.
+    #[test]
+    fn an_undos_answer_is_kept_whole_for_the_next_question() {
+        let answer = format!(
+            "<undo_changes_result>\n{}last-id\n</undo_changes_result>",
+            "x".repeat(4000)
+        );
+        let mut record = LookupRecord::default();
+        record.note(&call(UNDO_CHANGES, r#"{"last_answer":true}"#), &answer);
+        assert!(full(record).contains(&answer));
     }
 
     /// Step 21: the background a look-up read is not kept, and a created material keeps only

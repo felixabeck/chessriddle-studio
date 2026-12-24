@@ -1155,7 +1155,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "その後に変更されています",
     "Coach.Notebook.Changes.RefusedNotFound": "元に戻すものはありません",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} 件を復元できませんでした。もう一度お試しください。",
-    "Coach.Notebook.Changes.UndoAllSkipped": "その後に変更されたため、{{skipped}} 件は元に戻せませんでした",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} 件は元に戻せませんでした",
     "Coach.Notebook.Changes.Undone": "元に戻しました",
     "Coach.Notebook.ClearSearch": "検索をクリア",
     "Coach.Notebook.DeleteModal.Body": "「{{title}}」を削除しますか？この操作は元に戻せません。",

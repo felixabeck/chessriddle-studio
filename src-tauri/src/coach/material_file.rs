@@ -2409,8 +2409,7 @@ mod tests {
 
     use super::*;
     use crate::coach::notebook::{
-        CoachDeleteKind, CoachUndoSelection, CreateTrainingMaterialInput,
-        TrainingMaterialListQuery, MAX_ENTRIES,
+        CoachDeleteKind, CreateTrainingMaterialInput, TrainingMaterialListQuery, MAX_ENTRIES,
     };
     use crate::infra::path_authority::{PathAuthority, SharedPathAuthority};
 
@@ -3997,10 +3996,7 @@ mod tests {
         )
         .await;
         assert!(matches!(attached, Err(CoachError::NotFound)));
-        f.notebook
-            .undo_coach_changes(CoachUndoSelection::Turn("turn-1".into()))
-            .await
-            .unwrap();
+        f.notebook.undo_coach_turn_for_test("turn-1").await.unwrap();
         let summaries = f.files.file_summaries(&f.notebook, None).await.unwrap();
         assert_eq!(summaries.keys().collect::<Vec<_>>(), [&kept]);
 

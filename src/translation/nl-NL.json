@@ -1209,7 +1209,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Intussen gewijzigd",
     "Coach.Notebook.Changes.RefusedNotFound": "Niets meer om ongedaan te maken",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} kon niet worden teruggezet. Probeer het opnieuw.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} kon niet ongedaan worden gemaakt, omdat je het sindsdien hebt gewijzigd",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} kon niet ongedaan worden gemaakt",
     "Coach.Notebook.Changes.Undone": "Ongedaan gemaakt",
     "Coach.Notebook.ClearSearch": "Zoekopdracht wissen",
     "Coach.Notebook.DeleteModal.Body": "\"{{title}}\" verwijderen? Dit kan niet ongedaan worden gemaakt.",

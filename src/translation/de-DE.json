@@ -1209,7 +1209,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Inzwischen geändert",
     "Coach.Notebook.Changes.RefusedNotFound": "Nichts mehr rückgängig zu machen",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} konnten nicht wiederhergestellt werden. Versuche es noch einmal.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} ließen sich nicht rückgängig machen, weil du sie inzwischen geändert hast",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} ließen sich nicht rückgängig machen",
     "Coach.Notebook.Changes.Undone": "Rückgängig gemacht",
     "Coach.Notebook.ClearSearch": "Suche leeren",
     "Coach.Notebook.DeleteModal.Body": "„{{title}}“ dauerhaft löschen? Das kann nicht rückgängig gemacht werden.",

@@ -42,10 +42,21 @@ async fn focused(store: &Arc<NotebookStore>) -> Vec<String> {
 }
 
 async fn undo_turn(store: &Arc<NotebookStore>) -> CoachUndoOutcome {
-    store
-        .undo_coach_changes(CoachUndoSelection::Turn(TURN.into()))
-        .await
-        .unwrap()
+    store.undo_coach_turn_for_test(TURN).await.unwrap()
+}
+
+/// Why the turn's undo skips, newest change first.
+async fn skip_reasons(store: &Arc<NotebookStore>) -> Vec<CoachUndoReason> {
+    let outcome = undo_turn(store).await;
+    assert_eq!(outcome.undone(), 0, "{outcome:?}");
+    outcome
+        .items
+        .into_iter()
+        .map(|item| match item.result {
+            CoachUndoResult::Skipped(reason) => reason,
+            other => panic!("{other:?}"),
+        })
+        .collect()
 }
 
 async fn changes(store: &Arc<NotebookStore>) -> Vec<CoachChangeRecord> {
@@ -142,8 +153,14 @@ async fn an_archived_principle_returns_to_its_focus_unless_five_others_took_it()
         .set_principle_focus(new.id.clone(), true)
         .await
         .unwrap();
-    let skipped = undo_turn(&store).await;
-    assert_eq!((skipped.undone(), skipped.skipped()), (0, 1));
+    assert_eq!(skip_reasons(&store).await, [CoachUndoReason::FocusFull]);
+    assert_eq!(
+        store
+            .undo_coach_change(changes(&store).await[0].id.clone())
+            .await,
+        Err(NotebookError::FocusLimit),
+        "the change line names the full focus"
+    );
 
     store.set_principle_focus(new.id, false).await.unwrap();
     assert_eq!(undo_turn(&store).await.undone(), 1);
@@ -208,7 +225,7 @@ async fn a_deleted_entry_comes_back_as_it_was_and_not_over_a_full_focus() {
         .set_principle_focus(new.id.clone(), true)
         .await
         .unwrap();
-    assert_eq!(undo_turn(&store).await.undone(), 0);
+    assert_eq!(skip_reasons(&store).await, [CoachUndoReason::FocusFull]);
     store.set_principle_focus(new.id, false).await.unwrap();
     assert_eq!(undo_turn(&store).await.undone(), 1);
     assert_eq!(read(inside[0].id.clone()).await.unwrap(), before);
@@ -418,8 +435,10 @@ async fn a_kind_the_player_changed_or_named_again_is_not_undone() {
         .create_mistake_category("OPENING".into())
         .await
         .unwrap();
-    let undone = undo_turn(&store).await;
-    assert_eq!((undone.undone(), undone.skipped()), (0, 2));
+    assert_eq!(
+        skip_reasons(&store).await,
+        [CoachUndoReason::NameTaken, CoachUndoReason::ChangedSince]
+    );
     assert_eq!(kinds_of(&store).await, ["Zeitnot", "Tactics", "OPENING"]);
 }
 
@@ -491,7 +510,7 @@ async fn an_added_kind_in_use_and_a_move_after_another_order_are_not_undone() {
     write.takeaways[0].category = Some("Endgame".into());
     created_change(store.coach_write_game_note(write).await.unwrap());
     assert!(!changes(&store).await[0].can_undo, "a takeaway uses it");
-    assert_eq!(undo_turn(&store).await.undone(), 0);
+    assert_eq!(skip_reasons(&store).await, [CoachUndoReason::InUse]);
 
     change_kind(
         &store,
@@ -507,6 +526,35 @@ async fn an_added_kind_in_use_and_a_move_after_another_order_are_not_undone() {
         ["Opening", "Time", "Tactics", "Endgame"]
     );
     assert!(changes(&store).await[0].can_undo);
+    // A kind added after it gives the list another order: that one is named.
+    let moved = changes(&store).await[0].id.clone();
+    let last = change_kind(
+        &store,
+        MistakeKindChange::Add {
+            name: "Nerves".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        store.try_undo_coach_change(moved).await,
+        Ok(Err(CoachUndoReason::LaterCoachChange(
+            last.change_id.clone()
+        )))
+    );
+    store.undo_coach_change(last.change_id).await.unwrap();
+    // Neither that undone change nor a later rename, which moves nothing, is named after the
+    // player gave the list another order.
+    let moved = changes(&store).await[1].id.clone();
+    change_kind(
+        &store,
+        MistakeKindChange::Rename {
+            name: "Time".into(),
+            new_name: "Clock".into(),
+        },
+    )
+    .await
+    .unwrap();
     let ids: Vec<String> = raw(&dir)
         .prepare("SELECT Id FROM MistakeCategories ORDER BY Name")
         .unwrap()
@@ -516,11 +564,15 @@ async fn an_added_kind_in_use_and_a_move_after_another_order_are_not_undone() {
         .unwrap();
     assert!(ids.contains(&added.id));
     store.reorder_mistake_categories(ids).await.unwrap();
-    assert!(!changes(&store).await[0].can_undo, "the player's order");
-    assert_eq!(undo_turn(&store).await.undone(), 0);
+    assert_eq!(
+        store.try_undo_coach_change(moved).await,
+        Ok(Err(CoachUndoReason::ChangedSince)),
+        "the player's order"
+    );
+    assert_eq!(undo_turn(&store).await.undone(), 1, "the rename alone");
     assert_eq!(
         kinds_of(&store).await,
-        ["Endgame", "Opening", "Tactics", "Time"]
+        ["Time", "Endgame", "Opening", "Tactics"]
     );
 }
 
@@ -591,9 +643,7 @@ async fn a_note_delete_without_its_time_class_is_not_undone() {
         )
         .unwrap();
     assert_eq!(
-        store
-            .undo_coach_changes(CoachUndoSelection::Turn(TURN.into()))
-            .await,
+        store.undo_coach_turn_for_test(TURN).await,
         Err(NotebookError::Storage)
     );
     assert!(store.get_game_note(key).await.unwrap().is_none());
@@ -691,9 +741,7 @@ async fn undo_after(
             [TURN],
         )
         .unwrap();
-    store
-        .undo_coach_changes(CoachUndoSelection::Turn(TURN.into()))
-        .await
+    store.undo_coach_turn_for_test(TURN).await
 }
 
 #[tokio::test]
@@ -886,9 +934,7 @@ async fn a_corrupt_delete_record_fails_the_photo_sweep_and_the_undo() {
     .unwrap();
     assert!(deleted_lesson_pictures(&conn).is_err());
     assert_eq!(
-        store
-            .undo_coach_changes(CoachUndoSelection::Turn(TURN.into()))
-            .await,
+        store.undo_coach_turn_for_test(TURN).await,
         Err(NotebookError::Storage)
     );
 }

@@ -26,15 +26,18 @@ use super::{
     lines::GameLine,
     material_file::MaterialFileStore,
     notebook::{
-        CoachGameNoteMark, CoachGameNoteOutcome, CoachGameNoteRefusal, CoachGameNoteTakeaway,
-        CoachGameNoteWrite, CoachUndoSelection, GameNote, GameNoteHeader, GameNoteWriteMode,
-        NotebookError, NotebookStore, MAX_COACH_UNDO_IDS, MAX_PRINCIPLE_MARKS_PER_NOTE,
+        truncate_chars, CoachGameNoteMark, CoachGameNoteOutcome, CoachGameNoteRefusal,
+        CoachGameNoteTakeaway, CoachGameNoteWrite, CoachUndoFailure, CoachUndoItem,
+        CoachUndoOutcome, CoachUndoReason, CoachUndoResult, CoachUndoSelection, EarlierCoachAnswer,
+        GameNote, GameNoteHeader, GameNoteWriteMode, NotebookError, NotebookStore,
+        MAX_COACH_UNDO_IDS, MAX_FOCUS_PRINCIPLES, MAX_PRINCIPLE_MARKS_PER_NOTE,
         MAX_TAKEAWAYS_PER_NOTE,
     },
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
     personal_games::AMBIGUOUS_GAME_ID_LINE,
-    personal_tools::{bound_tool_result, error_result},
+    personal_tools::{bound_tool_result, bound_tool_result_with_tail, error_result},
+    practice_sessions::local_time,
     review_cache::{
         normalized_game_id, short_game_id, GameNoteTarget, NamedGame, ReviewCache,
         ReviewCacheError, ReviewTimeClass, ReviewUserSide,
@@ -173,11 +176,16 @@ fn write_spec() -> ToolSpec {
 fn undo_spec() -> ToolSpec {
     ToolSpec {
         name: UNDO_CHANGES,
-        description: "Undo your changes in the player's notebook, game notes, profile, \
-                      materials and game comments: last_answer undoes the changes of your most recent earlier \
-                      answer that still has one to undo; change_ids undoes the changes you name \
-                      (ids from write results). Give exactly one of the two. A change the player \
-                      has changed since is skipped.",
+        description: "Undo your changes of any kind: notebook entries, focus, kinds of mistake, game \
+                      notes, profile, materials, training plan, calendar, training log and reviews, \
+                      game comments and details, games you created, repertoire lines and chapters. \
+                      last_answer takes your most recent earlier answer with a change that is not \
+                      undone yet, and only that one; change_ids takes the changes you name (ids from \
+                      write results). Give exactly one of the two. The result says for each change \
+                      whether it was undone, and if not, why: tell the player that reason, and say \
+                      that they changed the item only when the reason says so. When it names an \
+                      earlier answer, that one was not touched: ask the player before you undo it \
+                      by its change_ids.",
         parameters: json!({
             "type": "object",
             "properties": {
@@ -711,30 +719,7 @@ impl<'a> NoteWriteTools<'a> {
             Ok(outcome) if outcome.items.is_empty() => {
                 Ok(json!({ "result": "Nothing to undo." }).to_string())
             }
-            Ok(outcome) => {
-                let items: Vec<Value> = outcome
-                    .items
-                    .iter()
-                    .map(|item| {
-                        json!({
-                            "change_id": item.change_id,
-                            "title": item.entry_title,
-                            "undone": item.undone,
-                            "failed": item.failed,
-                        })
-                    })
-                    .collect();
-                Ok(bound_tool_result(
-                    "undo_changes_result",
-                    &serde_json::to_string_pretty(&json!({
-                        "undone": outcome.undone(),
-                        "skipped_because_the_player_changed_them": outcome.skipped(),
-                        "failed": outcome.failed(),
-                        "changes": items,
-                    }))
-                    .unwrap_or_default(),
-                ))
-            }
+            Ok(outcome) => Ok(undo_result(&outcome)),
             Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
             Err(NotebookError::InvalidInput) => Ok(invalid()),
             Err(err) => {
@@ -748,6 +733,135 @@ impl<'a> NoteWriteTools<'a> {
             }
         }
     }
+}
+
+/// The most changes the undo's result lists, those not undone first; the counts name them all.
+const MAX_UNDO_CHANGES_LISTED: usize = 30;
+/// The most changes of an earlier answer the undo's result names.
+const MAX_EARLIER_CHANGES_NAMED: usize = 20;
+/// A title in the undo's result is cut to this many characters.
+const MAX_UNDO_TITLE_CHARS: usize = 45;
+
+/// A title on one line, cut to [`MAX_UNDO_TITLE_CHARS`].
+fn short_title(title: &str) -> String {
+    truncate_chars(&title.replace(char::is_control, " "), MAX_UNDO_TITLE_CHARS)
+}
+
+/// What an undo came to, as the Coach reads it: the changes that were not undone come first, with
+/// their reasons, and the earlier answer stands in the line that is always kept.
+fn undo_result(outcome: &CoachUndoOutcome) -> String {
+    let (undone, not_undone): (Vec<_>, Vec<_>) = outcome
+        .items
+        .iter()
+        .partition(|item| item.result == CoachUndoResult::Undone);
+    let changes: Vec<Value> = not_undone
+        .into_iter()
+        .chain(undone)
+        .take(MAX_UNDO_CHANGES_LISTED)
+        .map(undo_line)
+        .collect();
+    let not_listed = outcome.items.len() - changes.len();
+    let mut body = json!({
+        "undone": outcome.undone(),
+        "skipped": outcome.skipped(),
+        "failed": outcome.failed(),
+        "changes": changes,
+    });
+    if not_listed > 0 {
+        body["changes_not_listed"] = json!(not_listed);
+    }
+    if let Some(answer) = &outcome.answer {
+        body["answer_of"] = json!(local_time(answer.changed_at));
+    }
+    if outcome.stopped.is_some() {
+        body["stopped"] = json!("An error ended the undo before every change was tried.");
+    }
+    bound_tool_result_with_tail(
+        "undo_changes_result",
+        &serde_json::to_string_pretty(&body).unwrap_or_default(),
+        outcome.earlier.as_ref().map(earlier_answer_line).as_deref(),
+    )
+}
+
+fn undo_line(item: &CoachUndoItem) -> Value {
+    let title = item.entry_title.as_deref().map(short_title);
+    let mut line = json!({ "change_id": item.change_id, "title": title });
+    match &item.result {
+        CoachUndoResult::Undone => line["outcome"] = json!("undone"),
+        CoachUndoResult::Skipped(reason) => {
+            line["outcome"] = json!("skipped");
+            line["reason"] = json!(undo_reason_text(reason));
+            if let CoachUndoReason::LaterCoachChange(later) = reason {
+                line["later_change_id"] = json!(later);
+            }
+        }
+        CoachUndoResult::Failed(failure) => {
+            line["outcome"] = json!("failed");
+            line["reason"] = json!(undo_failure_text(*failure));
+        }
+    }
+    line
+}
+
+fn undo_reason_text(reason: &CoachUndoReason) -> String {
+    let text = match reason {
+        CoachUndoReason::ChangedByPlayer => "The player changed it since.",
+        CoachUndoReason::LaterCoachChange(_) => {
+            "A later change of yours came after it (later_change_id); this one can only be undone \
+             once that one has been undone."
+        }
+        CoachUndoReason::ChangedSince => "It was changed since; it is not known by whom.",
+        CoachUndoReason::ItemGone => "It no longer exists.",
+        CoachUndoReason::InUse => "Something else uses it now, such as a task or a game note.",
+        CoachUndoReason::FocusFull => {
+            return format!(
+                "{MAX_FOCUS_PRINCIPLES} other principles are in focus; one of them has to leave \
+                 the focus first."
+            )
+        }
+        CoachUndoReason::NameTaken => "Another kind of mistake has its earlier name now.",
+        CoachUndoReason::KindsFull => "There is no room for another kind of mistake.",
+        CoachUndoReason::Ambiguous => {
+            "More than one game holds this content, so it is not clear which one to restore."
+        }
+        CoachUndoReason::NoLongerKept => "The earlier content is no longer kept.",
+        CoachUndoReason::UnknownChange => {
+            "No change has this id: it is wrong, or the change is too old to be listed."
+        }
+    };
+    text.to_owned()
+}
+
+fn undo_failure_text(failure: CoachUndoFailure) -> &'static str {
+    match failure {
+        CoachUndoFailure::SourceUnavailable => {
+            "The Library does not list its database now; it can be undone once the database is there."
+        }
+        CoachUndoFailure::RestoreFailed => {
+            "The earlier content could not be written back; it can be tried again."
+        }
+        CoachUndoFailure::NotReached => {
+            "An error ended the undo before this change, which is not undone."
+        }
+    }
+}
+
+fn earlier_answer_line(earlier: &EarlierCoachAnswer) -> String {
+    let named: Vec<String> = earlier
+        .changes
+        .iter()
+        .take(MAX_EARLIER_CHANGES_NAMED)
+        .map(|change| format!("{} ({})", change.id, short_title(&change.entry_title)))
+        .collect();
+    let more = match earlier.changes.len().saturating_sub(named.len()) {
+        0 => String::new(),
+        more => format!("; and {more} more, which the player can undo under that answer"),
+    };
+    format!(
+        "Not touched: your earlier answer of {}. Its changes that can be undone: {}{more}.",
+        local_time(earlier.changed_at),
+        named.join("; "),
+    )
 }
 
 /// A stored game a Coach write names (areas 1 and 2), besides `board`.
@@ -969,7 +1083,11 @@ pub(crate) mod tests {
     use super::*;
     use crate::coach::notebook::EditBase;
     use crate::coach::{
-        notebook::{MistakeTallyWindow, NotebookEntryWriter, SaveGameNoteInput, MAX_ENTRIES},
+        lookup_record::MAX_KEPT_RESULT_BYTES,
+        notebook::{
+            CoachWriteEntryInput, MistakeTallyWindow, NotebookEntryKind, NotebookEntryWriter,
+            SaveGameNoteInput, MAX_ENTRIES,
+        },
         personal_databases::{
             tests::{handle, Fake},
             validate_lookup, LookupDatabaseInput, PersonalLookupInput,
@@ -1771,6 +1889,182 @@ pub(crate) mod tests {
         assert_eq!(undone["changes"][0]["change_id"], change_id.as_str());
         let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
         assert!(s.notebook.get_game_note(key).await.unwrap().is_none());
+    }
+
+    /// The answer to an undo that skipped: the reason, and the earlier answer's ids outside the
+    /// part a cut could reach.
+    #[tokio::test]
+    async fn an_undo_that_skips_says_why_and_names_the_earlier_answer() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        for (turn, title) in [("turn-a", "Older"), ("turn-b", "Newer")] {
+            s.notebook
+                .coach_write_entry(CoachWriteEntryInput {
+                    turn_id: turn.into(),
+                    kind: NotebookEntryKind::Note,
+                    title: title.into(),
+                    body: "Body".into(),
+                    ..CoachWriteEntryInput::default()
+                })
+                .await
+                .unwrap();
+        }
+        let change = |turn: &'static str| {
+            let notebook = Arc::clone(&s.notebook);
+            async move {
+                let changes = notebook.list_coach_changes(Some(turn.into())).await;
+                changes.unwrap().remove(0)
+            }
+        };
+        let (older, newer) = (change("turn-a").await, change("turn-b").await);
+        s.notebook
+            .set_entry_archived(newer.entry_id.clone(), true)
+            .await
+            .unwrap();
+        let answer = s
+            .tools(true)
+            .execute(
+                &ToolCall {
+                    id: "c".into(),
+                    name: UNDO_CHANGES.into(),
+                    arguments: json!({ "last_answer": true }).to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let body = parse_result(&answer);
+        assert_eq!((&body["undone"], &body["skipped"]), (&json!(0), &json!(1)));
+        assert_eq!(body["changes"][0]["change_id"], json!(newer.id));
+        assert_eq!(body["changes"][0]["outcome"], "skipped");
+        assert_eq!(body["changes"][0]["reason"], "The player changed it since.");
+        assert!(
+            answer.contains("Not touched: your earlier answer of ")
+                && answer.contains(&format!("{} (Older)", older.id)),
+            "{answer}"
+        );
+        let unknown = call(
+            &s.tools(true),
+            UNDO_CHANGES,
+            json!({ "change_ids": ["missing-change"] }),
+        )
+        .await;
+        assert!(unknown["changes"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("No change has this id"));
+    }
+
+    /// What each result tells the model beside its text, and that only one reason names the player.
+    #[test]
+    fn an_undo_line_carries_the_later_change_and_blames_the_player_only_when_known() {
+        let line = |result| {
+            undo_line(&CoachUndoItem {
+                change_id: "c1".into(),
+                entry_title: Some("Title".into()),
+                result,
+            })
+        };
+        let later = line(CoachUndoResult::Skipped(CoachUndoReason::LaterCoachChange(
+            "c2".into(),
+        )));
+        assert_eq!(later["later_change_id"], "c2");
+        // Also true of an added chapter, which was not changed again itself.
+        assert!(later["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("A later change of yours came after it"));
+        for reason in [
+            CoachUndoReason::LaterCoachChange("c2".into()),
+            CoachUndoReason::ChangedSince,
+            CoachUndoReason::ItemGone,
+            CoachUndoReason::InUse,
+            CoachUndoReason::FocusFull,
+            CoachUndoReason::NameTaken,
+            CoachUndoReason::KindsFull,
+            CoachUndoReason::Ambiguous,
+            CoachUndoReason::NoLongerKept,
+            CoachUndoReason::UnknownChange,
+        ] {
+            let line = line(CoachUndoResult::Skipped(reason));
+            assert_eq!(line["outcome"], "skipped");
+            let text = line["reason"].as_str().unwrap();
+            assert!(!text.is_empty() && !text.contains("player"), "{text}");
+        }
+        for failure in [
+            CoachUndoFailure::SourceUnavailable,
+            CoachUndoFailure::RestoreFailed,
+            CoachUndoFailure::NotReached,
+        ] {
+            let line = line(CoachUndoResult::Failed(failure));
+            assert_eq!(line["outcome"], "failed");
+            assert!(!line["reason"].as_str().unwrap().contains("player"));
+        }
+        let stopped = CoachUndoOutcome {
+            stopped: Some(NotebookError::Storage),
+            ..CoachUndoOutcome::default()
+        };
+        assert!(parse_result(&undo_result(&stopped))["stopped"].is_string());
+    }
+
+    /// The largest undo leaves an answer the next question keeps whole: the reasons first, the
+    /// earlier answer's ids at the end.
+    #[tokio::test]
+    async fn a_large_undo_lists_what_was_not_undone_first_and_fits_the_record() {
+        let s = setup(None).await;
+        let title = "🙂".repeat(200);
+        for index in 0..20 {
+            s.notebook
+                .coach_write_entry(CoachWriteEntryInput {
+                    turn_id: "turn-a".into(),
+                    kind: NotebookEntryKind::Note,
+                    title: format!("{index}{}", &title[..title.len() - 8]),
+                    body: "Body".into(),
+                    ..CoachWriteEntryInput::default()
+                })
+                .await
+                .unwrap();
+        }
+        let mut changes = s
+            .notebook
+            .list_coach_changes(Some("turn-a".into()))
+            .await
+            .unwrap();
+        let mut unnamed = changes[0].clone();
+        unnamed.id = "one-too-many".into();
+        changes.push(unnamed);
+        let named = changes[19].id.clone();
+        let mut outcome = CoachUndoOutcome {
+            earlier: Some(EarlierCoachAnswer {
+                changed_at: 0,
+                changes,
+            }),
+            ..CoachUndoOutcome::default()
+        };
+        for index in 0..200 {
+            outcome.items.push(CoachUndoItem {
+                change_id: format!("{index:036}"),
+                entry_title: Some(title.clone()),
+                result: if index < 150 {
+                    CoachUndoResult::Undone
+                } else {
+                    CoachUndoResult::Skipped(CoachUndoReason::LaterCoachChange("l".repeat(36)))
+                },
+            });
+        }
+        let answer = undo_result(&outcome);
+        let body = parse_result(&answer);
+        let changes = body["changes"].as_array().unwrap();
+        assert_eq!(
+            (&body["undone"], &body["skipped"]),
+            (&json!(150), &json!(50))
+        );
+        assert!(changes.iter().all(|line| line["outcome"] == "skipped"));
+        assert_eq!(body["changes_not_listed"], 200 - changes.len());
+        assert!(answer.contains(&named) && !answer.contains("one-too-many"));
+        assert!(answer.contains("; and 1 more, "), "{answer}");
+        assert!(answer.len() <= MAX_KEPT_RESULT_BYTES, "{}", answer.len());
     }
 
     #[tokio::test]

@@ -1263,7 +1263,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Modificado entretanto",
     "Coach.Notebook.Changes.RefusedNotFound": "No queda nada por deshacer",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} no se pudieron restaurar. Inténtalo de nuevo.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} no se pudieron deshacer porque las cambiaste entretanto",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} no se pudieron deshacer",
     "Coach.Notebook.Changes.Undone": "Deshecho",
     "Coach.Notebook.ClearSearch": "Limpiar búsqueda",
     "Coach.Notebook.DeleteModal.Body": "¿Eliminar «{{title}}»? Esta acción no se puede deshacer.",

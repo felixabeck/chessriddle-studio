@@ -15,9 +15,10 @@ use specta::Type;
 use uuid::Uuid;
 
 use super::{
-    ensure_coach_turn_change_capacity, ensure_edit_base, maybe_run_daily_backup,
-    record_coach_change, validate_id, CoachChangeAction, CoachChangeKind, EditBase, NewCoachChange,
-    NotebookEntryWriter, NotebookError, NotebookStore, StoreOpError, StoredCoachChangeRow,
+    ensure_coach_turn_change_capacity, ensure_edit_base, ensure_no_later_change,
+    maybe_run_daily_backup, overtaken, record_coach_change, validate_id, CoachChangeAction,
+    CoachChangeKind, EditBase, ItemState, NewCoachChange, NotebookEntryWriter, NotebookError,
+    NotebookStore, StoreOpError, StoredCoachChangeRow, UndoStop,
 };
 use crate::coach::personal_tools::passage_range;
 use crate::AppState;
@@ -542,37 +543,30 @@ fn coach_write_field(
 
 /// Reverts a Coach change of a profile field inside the caller's transaction (the caller marks the
 /// change undone): the field gets its previous text and writer back, or
-/// is cleared when it had none. Refused (`InvalidInput`) when the player has edited the field since,
-/// or a later change of the field is not undone; `NotFound` when the field no longer exists.
+/// is cleared when it had none. Refused when the player has edited the field since, a later change
+/// of the field is not undone, or the field no longer exists.
 pub(super) fn undo_profile_change(
     conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
     now: i64,
-) -> Result<(), StoreOpError<NotebookError>> {
+) -> Result<(), UndoStop> {
     let Some(field) = ProfileField::parse(&record.entry_id) else {
         log::warn!(
             "notebook: coach change record {change_id} of turn {} names an unknown profile field {} (category=coach_change_corrupt)",
             record.turn_id,
             record.entry_id
         );
-        return Err(StoreOpError::Domain(NotebookError::Storage));
+        return Err(StoreOpError::Domain(NotebookError::Storage).into());
     };
-    let current = read_field(conn, field)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
-    if current.writer != NotebookEntryWriter::Coach {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    match read_field(conn, field)? {
+        None => return Err(overtaken(conn, record, ItemState::Gone)),
+        Some(current) if current.writer != NotebookEntryWriter::Coach => {
+            return Err(overtaken(conn, record, ItemState::Players))
+        }
+        Some(_) => {}
     }
-    let has_later_change: bool = conn.query_row(
-        "SELECT EXISTS( \
-            SELECT 1 FROM CoachChanges \
-            WHERE EntryId = ?1 AND EntryKind = 'profile' AND Seq > ?2 AND Undone = 0 \
-         )",
-        params![&record.entry_id, record.seq],
-        |row| row.get(0),
-    )?;
-    if has_later_change {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-    }
+    ensure_no_later_change(conn, record)?;
     let previous_text = record.previous_body.as_deref().unwrap_or("");
     match record.previous_writer {
         // The field existed before the change: it gets its text and writer back, an empty row the
@@ -614,7 +608,7 @@ pub(crate) async fn notebook_set_player_profile_field(
 mod tests {
     use super::*;
     use crate::coach::notebook::tests::test_store;
-    use crate::coach::notebook::MAX_COACH_CHANGES_PER_TURN;
+    use crate::coach::notebook::{CoachUndoReason, MAX_COACH_CHANGES_PER_TURN};
 
     const TURN: &str = "turn-profile-1";
 
@@ -1040,6 +1034,10 @@ mod tests {
             .clone();
         assert!(!change.can_undo);
         assert_eq!(
+            store.try_undo_coach_change(change.id.clone()).await,
+            Ok(Err(CoachUndoReason::ChangedByPlayer))
+        );
+        assert_eq!(
             store.undo_coach_change(change.id).await,
             Err(NotebookError::InvalidInput)
         );
@@ -1065,6 +1063,10 @@ mod tests {
         let second = store.list_coach_changes(Some("t2".into())).await.unwrap()[0].clone();
         // The older change waits for the newer one.
         assert!(!first.can_undo);
+        assert_eq!(
+            store.try_undo_coach_change(first.id.clone()).await,
+            Ok(Err(CoachUndoReason::LaterCoachChange(second.id.clone())))
+        );
         assert_eq!(
             store.undo_coach_change(first.id.clone()).await,
             Err(NotebookError::InvalidInput)

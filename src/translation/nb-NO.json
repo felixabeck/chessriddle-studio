@@ -1209,7 +1209,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Endret i mellomtiden",
     "Coach.Notebook.Changes.RefusedNotFound": "Ingenting igjen å angre",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} kunne ikke gjenopprettes. Prøv igjen.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} kunne ikke angres fordi du har endret dem i mellomtiden",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} kunne ikke angres",
     "Coach.Notebook.Changes.Undone": "Angret",
     "Coach.Notebook.ClearSearch": "Tøm søk",
     "Coach.Notebook.DeleteModal.Body": "Slette «{{title}}»? Dette kan ikke angres.",

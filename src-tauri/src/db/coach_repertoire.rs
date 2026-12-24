@@ -92,7 +92,7 @@ pub(super) async fn delete_added_chapter(
     if let Some(next) = ordinal.checked_add(1) {
         match file_game_at(state, file, next, cancellation).await? {
             FileGameAt::PastEnd => {}
-            FileGameAt::Present(_) => return Ok(RestoreOutcome::Changed),
+            FileGameAt::Present(_) => return Ok(RestoreOutcome::NotLast),
             FileGameAt::Gone => return Ok(RestoreOutcome::Missing),
         }
     }
@@ -227,6 +227,11 @@ mod tests {
         };
         assert_eq!(undo(2, "other".into()).await, RestoreOutcome::Changed);
         assert_eq!(undo(1, stamp.clone()).await, RestoreOutcome::Changed);
+        let FileGameAt::Present(second) = file_game_at(state, handle, 1, &token()).await.unwrap()
+        else {
+            panic!("the second chapter is there");
+        };
+        assert_eq!(undo(1, second.stamp).await, RestoreOutcome::NotLast);
         assert_eq!(
             undo(2, stamp.clone()).await,
             RestoreOutcome::Restored {
@@ -300,7 +305,7 @@ mod tests {
             delete_added_chapter(state, &file, 1, &stamp, &token())
                 .await
                 .unwrap(),
-            RestoreOutcome::Changed
+            RestoreOutcome::NotLast
         );
     }
 }

@@ -1209,7 +1209,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Bu arada değiştirildi",
     "Coach.Notebook.Changes.RefusedNotFound": "Geri alınacak bir şey kalmadı",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} öğe geri yüklenemedi. Yeniden dene.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} değişiklik geri alınamadı, çünkü bu arada onları değiştirdin",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} değişiklik geri alınamadı",
     "Coach.Notebook.Changes.Undone": "Geri alındı",
     "Coach.Notebook.ClearSearch": "Aramayı temizle",
     "Coach.Notebook.DeleteModal.Body": "«{{title}}» silinsin mi? Bu işlem geri alınamaz.",

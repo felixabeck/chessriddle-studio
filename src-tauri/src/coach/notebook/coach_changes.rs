@@ -1085,12 +1085,22 @@ impl NotebookStore {
     /// - `deleted` -> brings the item back, or is refused when that cannot be exact.
     ///
     /// A change or archive restores the mark the change replaced. Already undone -> succeeds as a
-    /// no-op. Missing log record or missing entry -> `NotFound`. Entry or material the player
-    /// changed since, or a later change -> `InvalidInput`.
+    /// no-op. A change that can no longer be undone is an error by its [`CoachUndoReason`]
+    /// ([`CoachUndoReason::command_error`]).
     pub(crate) async fn undo_coach_change(
         self: &Arc<Self>,
         change_id: String,
     ) -> Result<Option<String>, NotebookError> {
+        self.try_undo_coach_change(change_id)
+            .await?
+            .map_err(|reason| reason.command_error())
+    }
+
+    /// [`Self::undo_coach_change`] with the reason of a change that can no longer be undone.
+    pub(super) async fn try_undo_coach_change(
+        self: &Arc<Self>,
+        change_id: String,
+    ) -> Result<Result<Option<String>, CoachUndoReason>, NotebookError> {
         validate_id(&change_id)?;
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -1098,28 +1108,28 @@ impl NotebookStore {
         self.run_db("undo_coach_change", move |open, _max_entries, cancel| {
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
-            let outcome = undo_one_coach_change(&tx, &change_id, now)?;
+            let material_id = match undo_one_coach_change(&tx, &change_id, now) {
+                Ok(UndoOne::AlreadyUndone) => None,
+                Ok(UndoOne::Undone { material_id }) => material_id,
+                Err(UndoStop::Refused(reason)) => return Ok(Err(reason)),
+                Err(UndoStop::Store(error)) => return Err(error),
+            };
             tx.commit()?;
-            Ok(match outcome {
-                UndoOne::AlreadyUndone => None,
-                UndoOne::Undone { material_id } => material_id,
-            })
+            Ok(Ok(material_id))
         })
         .await
     }
 
-    /// Reverts a set of Coach changes in one transaction (area 1): the changes of one turn, the
-    /// changes the Coach names by id, or the changes of the most recent earlier turn that still
-    /// has one to undo. The set is deduplicated and undone newest first, so a change and a later
-    /// change of the same item both revert. A change that can no longer be undone (the player
-    /// changed the item since, the item or the record is gone) is skipped; a corrupt record
+    /// Reverts the named Coach changes of the notebook in one transaction (area 1). They are
+    /// deduplicated and undone newest first, so a change and a later change of the same item both
+    /// revert. A change that can no longer be undone is skipped with its reason; a corrupt record
     /// rolls the whole undo back (`Storage`). The returned material ids are for the caller to
     /// remove the materials' files after the commit.
     pub(crate) async fn undo_coach_changes(
         self: &Arc<Self>,
-        selection: CoachUndoSelection,
+        ids: Vec<String>,
     ) -> Result<CoachUndoOutcome, NotebookError> {
-        validate_undo_selection(&selection)?;
+        validate_undo_ids(&ids)?;
         let now = self.now_ms();
         let today = self.local_now().date();
 
@@ -1127,33 +1137,25 @@ impl NotebookStore {
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
             let mut outcome = CoachUndoOutcome::default();
-            match selection {
-                CoachUndoSelection::Turn(turn_id) => {
-                    let ids = coach_change_ids_of_turn(&tx, &turn_id)?;
-                    undo_coach_change_set(&tx, &ids, now, cancel, &mut outcome)?;
-                }
-                CoachUndoSelection::Ids(ids) => {
-                    let ordered = order_coach_change_ids(&tx, &ids, &mut outcome)?;
-                    undo_coach_change_set(&tx, &ordered, now, cancel, &mut outcome)?;
-                }
-                CoachUndoSelection::LastAnswer { current_turn_id } => {
-                    let turns = recent_turns_with_live_changes(&tx, &current_turn_id)?;
-                    for turn_id in turns {
-                        let ids = coach_change_ids_of_turn(&tx, &turn_id)?;
-                        let mut attempt = CoachUndoOutcome::default();
-                        undo_coach_change_set(&tx, &ids, now, cancel, &mut attempt)?;
-                        if attempt.undone() > 0 {
-                            outcome = attempt;
-                            outcome.turn_id = Some(turn_id);
-                            break;
-                        }
-                    }
-                }
-            }
+            let ordered = order_coach_change_ids(&tx, &ids, &mut outcome)?;
+            undo_coach_change_set(&tx, &ordered, now, cancel, &mut outcome)?;
             tx.commit()?;
             Ok(outcome)
         })
         .await
+    }
+
+    /// The notebook's own changes of one turn, undone together.
+    #[cfg(test)]
+    pub(crate) async fn undo_coach_turn_for_test(
+        self: &Arc<Self>,
+        turn_id: &str,
+    ) -> Result<CoachUndoOutcome, NotebookError> {
+        let plan = self
+            .coach_undo_plan(CoachUndoSelection::Turn(turn_id.to_owned()))
+            .await?;
+        self.undo_coach_changes(plan.changes.into_iter().map(|c| c.change_id).collect())
+            .await
     }
 
     /// Records a Coach change of a stored game before the game is written (area 2): the change's
@@ -1295,21 +1297,23 @@ impl NotebookStore {
         .await
     }
 
-    /// The changes an undo of several takes, in the groups it tries (one group, or for
-    /// [`CoachUndoSelection::LastAnswer`] each earlier turn with a live change, newest first),
-    /// every group newest first. Nothing is undone.
+    /// The changes an undo of several takes, newest first. For
+    /// [`CoachUndoSelection::LastAnswer`] these are the changes of the most recent other turn with
+    /// one not undone, also when none of them can be undone any more. Nothing is undone.
     pub(crate) async fn coach_undo_plan(
         self: &Arc<Self>,
         selection: CoachUndoSelection,
-    ) -> Result<Vec<CoachUndoGroup>, NotebookError> {
+    ) -> Result<CoachUndoPlan, NotebookError> {
         validate_undo_selection(&selection)?;
         self.run_db("coach_undo_plan", move |open, _max_entries, _cancel| {
             let conn = &open.connection;
-            let groups = match selection {
-                CoachUndoSelection::Turn(turn_id) => vec![CoachUndoGroup {
-                    turn_id: None,
-                    changes: planned_changes(conn, &coach_change_ids_of_turn(conn, &turn_id)?)?,
-                }],
+            let of_turn =
+                |turn_id: &str| planned_changes(conn, &coach_change_ids_of_turn(conn, turn_id)?);
+            Ok(match selection {
+                CoachUndoSelection::Turn(turn_id) => CoachUndoPlan {
+                    changes: of_turn(&turn_id)?,
+                    ..CoachUndoPlan::default()
+                },
                 CoachUndoSelection::Ids(ids) => {
                     let mut seen = std::collections::HashSet::new();
                     let unique: Vec<String> = ids
@@ -1318,26 +1322,70 @@ impl NotebookStore {
                         .collect();
                     let mut changes = planned_changes(conn, &unique)?;
                     changes.sort_by_key(|change| std::cmp::Reverse(change.seq));
-                    vec![CoachUndoGroup {
-                        turn_id: None,
+                    CoachUndoPlan {
                         changes,
-                    }]
+                        ..CoachUndoPlan::default()
+                    }
                 }
                 CoachUndoSelection::LastAnswer { current_turn_id } => {
-                    let mut groups = Vec::new();
-                    for turn_id in recent_turns_with_live_changes(conn, &current_turn_id)? {
-                        let changes =
-                            planned_changes(conn, &coach_change_ids_of_turn(conn, &turn_id)?)?;
-                        groups.push(CoachUndoGroup {
-                            turn_id: Some(turn_id),
-                            changes,
-                        });
+                    let mut turns =
+                        recent_turns_with_live_changes(conn, &current_turn_id)?.into_iter();
+                    match turns.next() {
+                        Some(answer) => CoachUndoPlan {
+                            changes: of_turn(&answer.turn_id)?,
+                            answer: Some(answer),
+                            earlier_answers: turns.collect(),
+                        },
+                        None => CoachUndoPlan::default(),
                     }
-                    groups
                 }
-            };
-            Ok(groups)
+            })
         })
+        .await
+    }
+
+    /// The newest later change that stands in the way of undoing the game change `change` and is
+    /// not undone.
+    pub(crate) async fn later_coach_game_change(
+        self: &Arc<Self>,
+        change: &PlannedCoachChange,
+        later: LaterGameChange,
+    ) -> Result<Option<String>, NotebookError> {
+        let seq = change.seq;
+        // Both conditions take the same two parameters; the second has none to compare for a file.
+        let (matches, first, second) = match later {
+            LaterGameChange::Of {
+                source,
+                written_stamp,
+            } => (
+                "json_extract(PreviousGame, '$.source') = ?2 \
+                 AND json_extract(PreviousGame, '$.previousStamp') = ?3",
+                source,
+                Some(written_stamp),
+            ),
+            LaterGameChange::AddedTo(prefix) => (
+                "substr(EntryId, 1, length(?2)) = ?2 AND ?3 IS NULL",
+                prefix,
+                None,
+            ),
+        };
+        self.run_db(
+            "later_coach_game_change",
+            move |open, _max_entries, _cancel| {
+                Ok(open
+                    .connection
+                    .query_row(
+                        &format!(
+                            "SELECT Id FROM CoachChanges \
+                             WHERE Seq > ?1 AND Undone = 0 AND {IN_GAME_STORE_SQL} AND {matches} \
+                             ORDER BY Seq DESC LIMIT 1"
+                        ),
+                        params![seq, first, second],
+                        |row| row.get(0),
+                    )
+                    .optional()?)
+            },
+        )
         .await
     }
 
@@ -1358,28 +1406,27 @@ impl NotebookStore {
         .await
     }
 
-    /// Whether a Coach training change can still be undone, changing nothing (area 3): checked
-    /// before a material's kept text is swapped back, so a refused undo never touches the file.
-    pub(crate) async fn coach_change_undoable(
+    /// Why a Coach training change can no longer be undone, or `None` while it can, changing
+    /// nothing (area 3): checked before a material's kept text is swapped back, so a refused undo
+    /// never touches the file.
+    pub(super) async fn coach_change_refusal(
         self: &Arc<Self>,
         change_id: String,
-    ) -> Result<bool, NotebookError> {
+    ) -> Result<Option<CoachUndoReason>, NotebookError> {
         validate_id(&change_id)?;
         self.run_db(
-            "coach_change_undoable",
+            "coach_change_refusal",
             move |open, _max_entries, _cancel| {
                 let Some(record) = read_coach_change_row(&open.connection, &change_id)? else {
-                    return Ok(false);
+                    return Ok(Some(CoachUndoReason::UnknownChange));
                 };
                 if record.undone {
-                    return Ok(false);
+                    return Ok(Some(CoachUndoReason::ChangedSince));
                 }
                 match coach_training::check_undoable(&open.connection, &record, &change_id) {
-                    Ok(_) => Ok(true),
-                    Err(StoreOpError::Domain(
-                        NotebookError::InvalidInput | NotebookError::NotFound,
-                    )) => Ok(false),
-                    Err(other) => Err(other),
+                    Ok(_) => Ok(None),
+                    Err(UndoStop::Refused(reason)) => Ok(Some(reason)),
+                    Err(UndoStop::Store(error)) => Err(error),
                 }
             },
         )
@@ -1795,12 +1842,32 @@ pub(crate) struct CoachGameRecord {
     pub(crate) previous_game: Option<String>,
 }
 
-/// The changes one attempt of an undo takes.
+/// An answer with a change that is not undone: its turn and the time of its newest change.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CoachUndoGroup {
-    /// The turn a [`CoachUndoSelection::LastAnswer`] attempt undoes.
-    pub(crate) turn_id: Option<String>,
+pub(crate) struct CoachAnswerRef {
+    pub(crate) turn_id: String,
+    pub(crate) changed_at: i64,
+}
+
+/// What an undo of several takes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CoachUndoPlan {
+    /// The answer a [`CoachUndoSelection::LastAnswer`] undoes.
+    pub(crate) answer: Option<CoachAnswerRef>,
     pub(crate) changes: Vec<PlannedCoachChange>,
+    /// The answers before it with a change not undone, most recent first; never undone with it.
+    pub(crate) earlier_answers: Vec<CoachAnswerRef>,
+}
+
+/// Which later game change stands in the way of an undo.
+pub(crate) enum LaterGameChange {
+    /// One that went on from the content the change wrote.
+    Of {
+        source: String,
+        written_stamp: String,
+    },
+    /// A game added to the file whose new games' entry ids begin so.
+    AddedTo(String),
 }
 
 /// One change of an undo's plan; `kind` is `None` for an id without a record.
@@ -1864,43 +1931,130 @@ pub(super) fn planned_changes(
     Ok(changes)
 }
 
+/// Why a Coach change cannot be undone; it stays as it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CoachUndoReason {
+    /// The player changed the item since: its writer or its cleared mark says so.
+    ChangedByPlayer,
+    /// A later Coach change of the item (its id) is not undone.
+    LaterCoachChange(String),
+    /// The item is not as the change left it, and nothing tells who changed it.
+    ChangedSince,
+    /// The item, or the database of the game, no longer exists.
+    ItemGone,
+    /// Something else uses the item the change created.
+    InUse,
+    /// The principle would be the sixth in focus.
+    FocusFull,
+    /// Another kind of mistake has the name the undo would give back.
+    NameTaken,
+    /// The kinds of mistake are at their limit.
+    KindsFull,
+    /// More than one game holds the content the change wrote.
+    Ambiguous,
+    /// The content the undo writes back is no longer kept.
+    NoLongerKept,
+    /// The log has no change with this id.
+    UnknownChange,
+}
+
+impl CoachUndoReason {
+    /// What the undo of this one change answers the renderer.
+    pub(crate) fn command_error(&self) -> NotebookError {
+        match self {
+            Self::ItemGone | Self::UnknownChange => NotebookError::NotFound,
+            Self::FocusFull => NotebookError::FocusLimit,
+            Self::ChangedByPlayer
+            | Self::LaterCoachChange(_)
+            | Self::ChangedSince
+            | Self::InUse
+            | Self::NameTaken
+            | Self::KindsFull
+            | Self::Ambiguous
+            | Self::NoLongerKept => NotebookError::InvalidInput,
+        }
+    }
+}
+
+/// Why an undo that was still possible did not happen; it can be tried again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CoachUndoFailure {
+    /// The game's database is not listed in the Library right now.
+    SourceUnavailable,
+    /// The previous content could not be written back.
+    RestoreFailed,
+    /// An error ended the undo before this change.
+    NotReached,
+}
+
+/// What undoing one change came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CoachUndoResult {
+    Undone,
+    Skipped(CoachUndoReason),
+    Failed(CoachUndoFailure),
+}
+
 /// One change an undo of several looked at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CoachUndoItem {
     pub(crate) change_id: String,
-    pub(crate) entry_kind: Option<CoachChangeKind>,
     pub(crate) entry_title: Option<String>,
-    pub(crate) undone: bool,
-    /// A game's restore failed (not skipped: nothing had changed it).
-    pub(crate) failed: bool,
+    pub(crate) result: CoachUndoResult,
 }
 
-/// What an undo of several did: the changes undone and skipped, newest first, the materials whose
-/// files the caller removes, and for [`CoachUndoSelection::LastAnswer`] the turn it undid.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// An answer before the one undone whose changes can still be undone.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct EarlierCoachAnswer {
+    pub(crate) changed_at: i64,
+    /// The changes that can be undone, newest first.
+    pub(crate) changes: Vec<CoachChangeRecord>,
+}
+
+/// What an undo of several did: each change it looked at, newest first, and the materials whose
+/// files the caller removes.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct CoachUndoOutcome {
     pub(crate) items: Vec<CoachUndoItem>,
     pub(crate) material_ids: Vec<String>,
-    pub(crate) turn_id: Option<String>,
+    /// The answer a [`CoachUndoSelection::LastAnswer`] took.
+    pub(crate) answer: Option<CoachAnswerRef>,
+    /// The next older answer that can be undone, when `answer` keeps changes that were not undone:
+    /// they stay the last answer's, so this one is only reached by its change ids.
+    pub(crate) earlier: Option<EarlierCoachAnswer>,
+    /// The error that ended the undo after some changes were undone.
+    pub(crate) stopped: Option<NotebookError>,
 }
 
 impl CoachUndoOutcome {
+    /// What "Undo all" answers: an undo an error ended is that error. The page then reads the lists
+    /// again, where what was undone shows.
+    pub(crate) fn turn_result(&self) -> Result<CoachTurnUndoResult, NotebookError> {
+        match self.stopped {
+            Some(error) => Err(error),
+            None => Ok(CoachTurnUndoResult {
+                undone: self.undone(),
+                skipped: self.skipped(),
+                failed: self.failed(),
+            }),
+        }
+    }
+
+    fn count(&self, counted: impl Fn(&CoachUndoResult) -> bool) -> u32 {
+        let count = self.items.iter().filter(|item| counted(&item.result));
+        u32::try_from(count.count()).unwrap_or(u32::MAX)
+    }
+
     pub(crate) fn undone(&self) -> u32 {
-        u32::try_from(self.items.iter().filter(|item| item.undone).count()).unwrap_or(u32::MAX)
+        self.count(|result| matches!(result, CoachUndoResult::Undone))
     }
 
     pub(crate) fn skipped(&self) -> u32 {
-        u32::try_from(
-            self.items
-                .iter()
-                .filter(|item| !item.undone && !item.failed)
-                .count(),
-        )
-        .unwrap_or(u32::MAX)
+        self.count(|result| matches!(result, CoachUndoResult::Skipped(_)))
     }
 
     pub(crate) fn failed(&self) -> u32 {
-        u32::try_from(self.items.iter().filter(|item| item.failed).count()).unwrap_or(u32::MAX)
+        self.count(|result| matches!(result, CoachUndoResult::Failed(_)))
     }
 }
 
@@ -1925,6 +2079,55 @@ pub(super) struct GameNoteSnapshot {
 pub(super) enum UndoOne {
     AlreadyUndone,
     Undone { material_id: Option<String> },
+}
+
+/// Why undoing one change in an open transaction did not go through: the change cannot be undone,
+/// or the store failed (`Storage` is a corrupt record).
+pub(super) enum UndoStop {
+    Refused(CoachUndoReason),
+    Store(StoreOpError<NotebookError>),
+}
+
+impl From<StoreOpError<NotebookError>> for UndoStop {
+    /// A store function that finds its item gone or refuses the content refuses this change only.
+    fn from(error: StoreOpError<NotebookError>) -> Self {
+        match error {
+            StoreOpError::Domain(NotebookError::NotFound) => {
+                Self::Refused(CoachUndoReason::ItemGone)
+            }
+            StoreOpError::Domain(NotebookError::InvalidInput) => {
+                Self::Refused(CoachUndoReason::ChangedSince)
+            }
+            other => Self::Store(other),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for UndoStop {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Store(error.into())
+    }
+}
+
+/// What an item that is not as a change left it shows of who changed it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ItemState {
+    Gone,
+    /// The player wrote it last.
+    Players,
+    Other,
+}
+
+impl ItemState {
+    /// The state a mark tells: `None` when the item is missing, `Some(None)` when unmarked. Only
+    /// a write of the player's clears a mark.
+    pub(super) fn of_mark(mark: Option<&Option<String>>) -> Self {
+        match mark {
+            None => Self::Gone,
+            Some(None) => Self::Players,
+            Some(Some(_)) => Self::Other,
+        }
+    }
 }
 
 /// The title a game-note change shows: the players and the date.
@@ -2004,29 +2207,70 @@ pub(super) fn read_coach_change_row(
     .optional()
 }
 
-pub(super) fn has_later_live_change(
+/// The newest later change of the record's item that is not undone.
+fn later_live_change(
     conn: &Connection,
     record: &StoredCoachChangeRow,
-) -> rusqlite::Result<bool> {
+) -> rusqlite::Result<Option<String>> {
     conn.query_row(
-        "SELECT EXISTS( \
-            SELECT 1 FROM CoachChanges \
-            WHERE EntryId = ?1 AND Seq > ?2 AND Undone = 0 \
-         )",
+        "SELECT Id FROM CoachChanges \
+         WHERE EntryId = ?1 AND Seq > ?2 AND Undone = 0 \
+         ORDER BY Seq DESC LIMIT 1",
         params![&record.entry_id, record.seq],
         |row| row.get(0),
     )
+    .optional()
 }
 
-/// Undoes one change inside the caller's open transaction (C2; step 21; area 1). `NotFound` and
-/// `InvalidInput` mean the change can no longer be undone; `Storage` means a corrupt record.
+/// Refuses the undo while a later change of the item is not undone.
+pub(super) fn ensure_no_later_change(
+    conn: &Connection,
+    record: &StoredCoachChangeRow,
+) -> Result<(), UndoStop> {
+    match later_live_change(conn, record)? {
+        Some(later) => Err(UndoStop::Refused(CoachUndoReason::LaterCoachChange(later))),
+        None => Ok(()),
+    }
+}
+
+/// Refuses the undo unless the item is as the change left it (`as_left`, else its `mark` tells what
+/// happened to it) and no later change of it is live.
+pub(super) fn ensure_as_left(
+    conn: &Connection,
+    record: &StoredCoachChangeRow,
+    as_left: bool,
+    mark: Option<&Option<String>>,
+) -> Result<(), UndoStop> {
+    if !as_left {
+        return Err(overtaken(conn, record, ItemState::of_mark(mark)));
+    }
+    ensure_no_later_change(conn, record)
+}
+
+/// The refusal of a change whose item is not as the change left it.
+pub(super) fn overtaken(
+    conn: &Connection,
+    record: &StoredCoachChangeRow,
+    state: ItemState,
+) -> UndoStop {
+    if state == ItemState::Players {
+        return UndoStop::Refused(CoachUndoReason::ChangedByPlayer);
+    }
+    match ensure_no_later_change(conn, record) {
+        Err(stop) => stop,
+        Ok(()) if state == ItemState::Gone => UndoStop::Refused(CoachUndoReason::ItemGone),
+        Ok(()) => UndoStop::Refused(CoachUndoReason::ChangedSince),
+    }
+}
+
+/// Undoes one change inside the caller's open transaction (C2; step 21; area 1).
 pub(super) fn undo_one_coach_change(
     conn: &Connection,
     change_id: &str,
     now: i64,
-) -> Result<UndoOne, StoreOpError<NotebookError>> {
+) -> Result<UndoOne, UndoStop> {
     let Some(record) = read_coach_change_row(conn, change_id)? else {
-        return Err(StoreOpError::Domain(NotebookError::NotFound));
+        return Err(UndoStop::Refused(CoachUndoReason::UnknownChange));
     };
     if record.undone {
         return Ok(UndoOne::AlreadyUndone);
@@ -2065,7 +2309,7 @@ pub(super) fn undo_one_coach_change(
         // A game's restore writes another store first (`game_comments::undo_everywhere`); it is
         // never undone inside a notebook transaction.
         CoachChangeKind::GameComment | CoachChangeKind::Game | CoachChangeKind::Repertoire => {
-            return Err(StoreOpError::Domain(NotebookError::InvalidInput))
+            return Err(coach_training::corrupt(change_id, "a game undone in the notebook").into())
         }
         CoachChangeKind::Principle
         | CoachChangeKind::Lesson
@@ -2089,12 +2333,13 @@ pub(super) fn undo_coach_entry(
     record: &StoredCoachChangeRow,
     change_id: &str,
     now: i64,
-) -> Result<(), StoreOpError<NotebookError>> {
+) -> Result<(), UndoStop> {
     if record.action == CoachChangeAction::Deleted {
         return coach_access::undo_entry_delete(conn, record, change_id);
     }
-    let existing = fetch_entry_by_id(conn, &record.entry_id)?
-        .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+    let Some(existing) = fetch_entry_by_id(conn, &record.entry_id)? else {
+        return Err(overtaken(conn, record, ItemState::Gone));
+    };
     let mark = entry_coach_mark(conn, &record.entry_id)?.flatten();
     // A Coach-written entry is the Coach's until the player touches it; an entry the player
     // wrote carries the mark of the newest Coach change, which a player write clears (step 21).
@@ -2102,9 +2347,10 @@ pub(super) fn undo_coach_entry(
         NotebookEntryWriter::Coach => true,
         NotebookEntryWriter::User => mark.as_deref() == Some(change_id),
     };
-    if !still_as_changed || has_later_live_change(conn, record)? {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    if !still_as_changed {
+        return Err(overtaken(conn, record, ItemState::of_mark(Some(&mark))));
     }
+    ensure_no_later_change(conn, record)?;
     match record.action {
         CoachChangeAction::Written => {
             delete_entry_row(conn, &record.entry_id)?;
@@ -2120,7 +2366,7 @@ pub(super) fn undo_coach_entry(
                     record.turn_id,
                     record.entry_id
                 );
-                return Err(StoreOpError::Domain(NotebookError::Storage));
+                return Err(StoreOpError::Domain(NotebookError::Storage).into());
             };
             if existing.kind == NotebookEntryKind::Procedure
                 && record.previous_when_to_use.is_none()
@@ -2131,7 +2377,7 @@ pub(super) fn undo_coach_entry(
                     record.turn_id,
                     record.entry_id
                 );
-                return Err(StoreOpError::Domain(NotebookError::Storage));
+                return Err(StoreOpError::Domain(NotebookError::Storage).into());
             };
             let restored_lesson = if existing.kind == NotebookEntryKind::Lesson {
                 match record.previous_lesson.as_deref() {
@@ -2245,19 +2491,14 @@ pub(super) fn undo_coach_game_note(
     conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
-) -> Result<(), StoreOpError<NotebookError>> {
+) -> Result<(), UndoStop> {
     let mark = game_note_coach_mark(conn, &record.entry_id)?;
     let as_the_coach_left_it = if record.action == CoachChangeAction::Deleted {
         mark.is_none()
     } else {
-        let Some(mark) = mark else {
-            return Err(StoreOpError::Domain(NotebookError::NotFound));
-        };
-        mark.as_deref() == Some(change_id)
+        matches!(&mark, Some(Some(mark)) if mark == change_id)
     };
-    if !as_the_coach_left_it || has_later_live_change(conn, record)? {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-    }
+    ensure_as_left(conn, record, as_the_coach_left_it, mark.as_ref())?;
     match record.action {
         CoachChangeAction::Written => {
             delete_game_note_rows(conn, &record.entry_id)?;
@@ -2272,12 +2513,12 @@ pub(super) fn undo_coach_game_note(
                 StoreOpError::Domain(NotebookError::Storage)
             };
             let Some(raw) = record.previous_game_note.as_deref() else {
-                return Err(corrupt("no previous note recorded"));
+                return Err(corrupt("no previous note recorded").into());
             };
             let snapshot: GameNoteSnapshot = serde_json::from_str(raw)
                 .map_err(|err| corrupt(&format!("previous note unreadable: {err}")))?;
             if snapshot.note.analysis_key != record.entry_id {
-                return Err(corrupt("previous note is of another game"));
+                return Err(corrupt("previous note is of another game").into());
             }
             let GameNoteSnapshot {
                 mut note,
@@ -2344,7 +2585,7 @@ pub(super) fn undo_coach_game_note(
                 record.turn_id,
                 record.entry_id
             );
-            return Err(StoreOpError::Domain(NotebookError::Storage));
+            return Err(StoreOpError::Domain(NotebookError::Storage).into());
         }
     }
     Ok(())
@@ -2361,7 +2602,7 @@ pub(super) fn coach_change_ids_of_turn(
     rows.collect()
 }
 
-/// The ids the Coach named, deduplicated and newest first; an id without a record is skipped.
+/// The ids named, deduplicated and newest first; an id without a record is skipped.
 pub(super) fn order_coach_change_ids(
     conn: &Connection,
     ids: &[String],
@@ -2384,10 +2625,8 @@ pub(super) fn order_coach_change_ids(
             Some(seq) => found.push((seq, id.clone())),
             None => outcome.items.push(CoachUndoItem {
                 change_id: id.clone(),
-                entry_kind: None,
                 entry_title: None,
-                undone: false,
-                failed: false,
+                result: CoachUndoResult::Skipped(CoachUndoReason::UnknownChange),
             }),
         }
     }
@@ -2400,13 +2639,18 @@ pub(super) fn order_coach_change_ids(
 pub(super) fn recent_turns_with_live_changes(
     conn: &Connection,
     current_turn_id: &str,
-) -> rusqlite::Result<Vec<String>> {
+) -> rusqlite::Result<Vec<CoachAnswerRef>> {
     let mut stmt = conn.prepare(
-        "SELECT TurnId FROM CoachChanges \
+        "SELECT TurnId, MAX(ChangedAt) FROM CoachChanges \
          WHERE Undone = 0 AND TurnId != ?1 \
          GROUP BY TurnId ORDER BY MAX(Seq) DESC",
     )?;
-    let rows = stmt.query_map(params![current_turn_id], |row| row.get(0))?;
+    let rows = stmt.query_map(params![current_turn_id], |row| {
+        Ok(CoachAnswerRef {
+            turn_id: row.get(0)?,
+            changed_at: row.get(1)?,
+        })
+    })?;
     rows.collect()
 }
 
@@ -2422,28 +2666,20 @@ pub(super) fn undo_coach_change_set(
         if cancel.is_cancelled() {
             return Err(StoreOpError::Cancelled);
         }
-        let record = read_coach_change_row(conn, id)?;
-        let (entry_kind, entry_title) = match &record {
-            Some(record) => (Some(record.kind), Some(record.entry_title.clone())),
-            None => (None, None),
-        };
-        let undone = match undo_one_coach_change(conn, id, now) {
+        let entry_title = read_coach_change_row(conn, id)?.map(|record| record.entry_title);
+        let result = match undo_one_coach_change(conn, id, now) {
             Ok(UndoOne::AlreadyUndone) => continue,
             Ok(UndoOne::Undone { material_id }) => {
                 outcome.material_ids.extend(material_id);
-                true
+                CoachUndoResult::Undone
             }
-            Err(StoreOpError::Domain(NotebookError::NotFound | NotebookError::InvalidInput)) => {
-                false
-            }
-            Err(other) => return Err(other),
+            Err(UndoStop::Refused(reason)) => CoachUndoResult::Skipped(reason),
+            Err(UndoStop::Store(error)) => return Err(error),
         };
         outcome.items.push(CoachUndoItem {
             change_id: id.clone(),
-            entry_kind,
             entry_title,
-            undone,
-            failed: false,
+            result,
         });
     }
     Ok(())
@@ -2456,13 +2692,13 @@ pub(super) fn undo_coach_material(
     conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
-) -> Result<String, StoreOpError<NotebookError>> {
+) -> Result<String, UndoStop> {
     if record.action != CoachChangeAction::Written {
         log::warn!(
             "notebook: coach change record {change_id} of turn {} for a material is not a creation (category=coach_change_corrupt)",
             record.turn_id
         );
-        return Err(StoreOpError::Domain(NotebookError::Storage));
+        return Err(StoreOpError::Domain(NotebookError::Storage).into());
     }
     let mark: Option<Option<String>> = conn
         .query_row(
@@ -2471,12 +2707,8 @@ pub(super) fn undo_coach_material(
             |row| row.get(0),
         )
         .optional()?;
-    let Some(mark) = mark else {
-        return Err(StoreOpError::Domain(NotebookError::NotFound));
-    };
-    if mark.as_deref() != Some(change_id) {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-    }
+    let as_the_coach_left_it = matches!(&mark, Some(Some(mark)) if mark == change_id);
+    ensure_as_left(conn, record, as_the_coach_left_it, mark.as_ref())?;
     let used: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes WHERE MaterialId = ?1) \
              OR EXISTS(SELECT 1 FROM TrainingTasks WHERE MaterialId = ?1)",
@@ -2484,7 +2716,7 @@ pub(super) fn undo_coach_material(
         |row| row.get(0),
     )?;
     if used {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+        return Err(UndoStop::Refused(CoachUndoReason::InUse));
     }
     conn.execute(
         "DELETE FROM TrainingMaterials WHERE Id = ?1",

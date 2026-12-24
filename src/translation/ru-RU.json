@@ -1317,7 +1317,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Изменено тем временем",
     "Coach.Notebook.Changes.RefusedNotFound": "Отменять больше нечего",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "Не удалось восстановить: {{failed}}. Попробуй ещё раз.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "Не удалось отменить: {{skipped}}, потому что вы изменили их тем временем",
+    "Coach.Notebook.Changes.UndoAllSkipped": "Не удалось отменить: {{skipped}}",
     "Coach.Notebook.Changes.Undone": "Отменено",
     "Coach.Notebook.ClearSearch": "Очистить поиск",
     "Coach.Notebook.DeleteModal.Body": "Удалить «{{title}}»? Это действие нельзя отменить.",

@@ -1263,7 +1263,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "Modifié entre-temps",
     "Coach.Notebook.Changes.RefusedNotFound": "Plus rien à annuler",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} n’ont pas pu être restaurés. Réessaie.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} n’ont pas pu être annulées, car vous les avez modifiées entre-temps",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} n’ont pas pu être annulées",
     "Coach.Notebook.Changes.Undone": "Annulé",
     "Coach.Notebook.ClearSearch": "Effacer la recherche",
     "Coach.Notebook.DeleteModal.Body": "Supprimer « {{title}} » ? Cette action est définitive.",

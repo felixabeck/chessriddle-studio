@@ -2834,13 +2834,15 @@ pub(super) fn validate_undo_selection(selection: &CoachUndoSelection) -> Result<
     match selection {
         CoachUndoSelection::Turn(turn_id) => validate_id(turn_id),
         CoachUndoSelection::LastAnswer { current_turn_id } => validate_id(current_turn_id),
-        CoachUndoSelection::Ids(ids) => {
-            if ids.is_empty() || ids.len() > MAX_COACH_UNDO_IDS {
-                return Err(NotebookError::InvalidInput);
-            }
-            ids.iter().try_for_each(|id| validate_id(id))
-        }
+        CoachUndoSelection::Ids(ids) => validate_undo_ids(ids),
     }
+}
+
+pub(super) fn validate_undo_ids(ids: &[String]) -> Result<(), NotebookError> {
+    if ids.is_empty() || ids.len() > MAX_COACH_UNDO_IDS {
+        return Err(NotebookError::InvalidInput);
+    }
+    ids.iter().try_for_each(|id| validate_id(id))
 }
 
 /// A Databases-folder move that failed before an undo could restore a game; a shutdown cancels.
@@ -2855,15 +2857,14 @@ pub(super) fn migration_failed(error: crate::error::Error) -> NotebookError {
     NotebookError::GameNotRestored
 }
 
-/// Undoes a set of Coach changes ([`CoachUndoSelection`]: one turn's "Undo all", the Coach's ids,
-/// or the last answer; area 1) and then removes the files of the Coach-created materials it
-/// removed, like [`undo_coach_change_with_file`].
+/// Undoes a set of Coach changes of the notebook (area 1) and then removes the files of the
+/// Coach-created materials it removed, like [`undo_coach_change_with_file`].
 pub(crate) async fn undo_coach_changes_with_files(
     notebook: &Arc<NotebookStore>,
     files: &MaterialFileStore,
-    selection: CoachUndoSelection,
+    ids: Vec<String>,
 ) -> Result<CoachUndoOutcome, NotebookError> {
-    let outcome = notebook.undo_coach_changes(selection).await?;
+    let outcome = notebook.undo_coach_changes(ids).await?;
     for material_id in &outcome.material_ids {
         remove_after_material_delete(files, material_id.clone()).await;
     }
@@ -2896,11 +2897,7 @@ pub(crate) async fn notebook_undo_coach_turn(
         &CancellationToken::new(),
     )
     .await?;
-    Ok(CoachTurnUndoResult {
-        undone: outcome.undone(),
-        skipped: outcome.skipped(),
-        failed: outcome.failed(),
-    })
+    outcome.turn_result()
 }
 
 /// Undoes a Coach change and, when it removed a Coach-created material, then removes that
@@ -2925,12 +2922,11 @@ pub(super) enum Swap {
 }
 
 /// What the undo of a Coach text replacement came to (area 3, D-files).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MaterialTextUndo {
     Undone,
-    /// The change can no longer be undone (the player changed the material, or the kept file
-    /// was dropped by the bound); nothing changed.
-    Skipped,
+    /// The change can no longer be undone; nothing changed.
+    Skipped(CoachUndoReason),
     /// The file could not be restored; the change stays and can be undone later.
     Failed,
 }
@@ -2947,8 +2943,8 @@ pub(crate) async fn undo_material_text_change(
     material_id: String,
     key: String,
 ) -> Result<MaterialTextUndo, NotebookError> {
-    if !notebook.coach_change_undoable(change_id.clone()).await? {
-        return Ok(MaterialTextUndo::Skipped);
+    if let Some(reason) = notebook.coach_change_refusal(change_id.clone()).await? {
+        return Ok(MaterialTextUndo::Skipped(reason));
     }
     let swap = |reason: &'static str| {
         let (files, material_id, key, change_id) =
@@ -2971,12 +2967,12 @@ pub(crate) async fn undo_material_text_change(
     match swap("undo").await? {
         Swap::Done => {}
         // The bound dropped the kept text: this change can no longer be undone.
-        Swap::NothingKept => return Ok(MaterialTextUndo::Skipped),
+        Swap::NothingKept => return Ok(MaterialTextUndo::Skipped(CoachUndoReason::NoLongerKept)),
         // The store failed: the change stays and can be tried again.
         Swap::Failed => return Ok(MaterialTextUndo::Failed),
     }
-    match notebook.undo_coach_change(change_id.clone()).await {
-        Ok(_) => {
+    match notebook.try_undo_coach_change(change_id.clone()).await {
+        Ok(Ok(_)) => {
             if let Err(error) = files.drop_kept(key).await {
                 log::warn!(
                     "notebook: a kept material text stays after its undo (change={change_id}): {}",
@@ -2985,10 +2981,10 @@ pub(crate) async fn undo_material_text_change(
             }
             Ok(MaterialTextUndo::Undone)
         }
-        Err(refused @ (NotebookError::InvalidInput | NotebookError::NotFound)) => {
-            // The player overtook the change between the check and the undo: put it back.
+        Ok(Err(refused)) => {
+            // Something overtook the change between the check and the undo: put it back.
             match swap("rollback").await {
-                Ok(Swap::Done) => Ok(MaterialTextUndo::Skipped),
+                Ok(Swap::Done) => Ok(MaterialTextUndo::Skipped(refused)),
                 _ => {
                     log::warn!(
                         "notebook: the Coach's material text was not put back after a refused undo (change={change_id}): {refused:?}"

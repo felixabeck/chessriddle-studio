@@ -1209,7 +1209,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "इस बीच बदला गया",
     "Coach.Notebook.Changes.RefusedNotFound": "पूर्ववत करने को कुछ नहीं बचा",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}} पुनर्स्थापित नहीं हो सके। फिर कोशिश करें।",
-    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} पूर्ववत नहीं हो सके क्योंकि आपने उन्हें बाद में बदला",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}} पूर्ववत नहीं हो सके",
     "Coach.Notebook.Changes.Undone": "पूर्ववत किया गया",
     "Coach.Notebook.ClearSearch": "खोज साफ़ करें",
     "Coach.Notebook.DeleteModal.Body": "\"{{title}}\" हटाएँ? इसे पूर्ववत नहीं किया जा सकता।",

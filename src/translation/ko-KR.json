@@ -1155,7 +1155,7 @@
     "Coach.Notebook.Changes.RefusedChanged": "그사이에 변경됨",
     "Coach.Notebook.Changes.RefusedNotFound": "실행 취소할 항목이 없음",
     "Coach.Notebook.Changes.UndoAllGamesFailed": "{{failed}}개를 복원하지 못했습니다. 다시 시도하세요.",
-    "Coach.Notebook.Changes.UndoAllSkipped": "그사이에 직접 변경해서 {{skipped}}개는 실행 취소할 수 없습니다",
+    "Coach.Notebook.Changes.UndoAllSkipped": "{{skipped}}개는 실행 취소할 수 없습니다",
     "Coach.Notebook.Changes.Undone": "실행 취소됨",
     "Coach.Notebook.ClearSearch": "검색 지우기",
     "Coach.Notebook.DeleteModal.Body": "\"{{title}}\" 항목을 삭제할까요? 이 작업은 되돌릴 수 없습니다.",
