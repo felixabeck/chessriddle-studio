@@ -38098,7 +38098,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### In two-column books the search misses phrases and divided words that run over a line's end
 
-* **ID:** f-20261223-32 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-32 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, with both functions recalculated in a small script; not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/pdf_text.rs:395-418`; `src-tauri/src/book/search.rs:66-93`
@@ -38108,6 +38108,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** find a vertical band free of characters over many lines before lines are built, then read the columns one after the other. Two features depend on the result: check with the real book named in d-20261201-21 and with a two-column one.
 * **Proof:** `src-tauri/src/book/tests.rs`, a two-column page with equal and with shifted line heights: `endgame` gives one match with two boxes in the left column, `end-black` across the gap gives none. Controls: the single-column test, a table row stays one line, a full-width heading comes first, the tests of `src-tauri/src/coach/pdf_text.rs`.
 * **Prior art:** d-20261201-21 reports the limit for the Coach's reading, only for columns with equal line heights; no option was weighed. d-20261218-26 promises that a search takes line ends as one space.
+* **Entry revalidation (2026-12-24):** build → lens. The open question is answered by measurement: a page is read in columns when both sides of the widest free gap are at least 12 font sizes wide, are not made of cells, and one of them is running text (at least half of its lines fill the column). On the extractor's own glyphs this reads 219 of 285 and 35 of 39 readable pages of a real two-column chess book and its solutions booklet in columns, 48 of 50 pages of two-column papers, and splits no page of 20 with club tables and rules; one page of 45 in single-column papers is split. By word positions from `pdftotext`, 115 pages of forms and manuals also stay whole. The change is bounded to one function of `pdf_text.rs` and a new module without a contract change. Proof: the tests this finding names, plus one fixture per condition of the rule.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"6df34a697fc2d9502fc88f0c9bef218fae93cd60712bc45647e931e029c4fba8","header_sha256":"31e9bb69654773c84dc90a558c5411bc3355b14d4779b85d982c7c5808c75f7c","header_status":"open","input_sha256":"b68cd657ffc6a9d22fca6dc6362d329e59b43857814fb1e19abd1d16139e4b1e","kind":"mutation-receipt","operation":"6bb79a2807927687329fd0fd81fd33af3f7d70daed259157f1150f145739d149","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261223-32"],"target":"f-20261223-32","v":1} -->
 
 ---
 
