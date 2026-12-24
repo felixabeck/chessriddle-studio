@@ -22838,8 +22838,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Finding 204 B elsewhere in the entry closure: the base itself was 27 B below its ceiling, so any next change to the tree store would fail again. Dropping a guard of the clock draft or of the own result: each one is held by a test and prevents a wrong or lost value in a saved game.
 * **Reason:** The growth is store logic that keeps typed times and chosen results. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
 * **Supersedes:** d-20261224-13 (Entry and largest lazy ceilings only; d-20261224-15 holds the total).
-* **Decided by:** Claude Code (Opus 5.6), drain session, 2026-12-24 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"91d273373f2e0c0cccf0db32c44e4ca3763aed87c9af097f0955dc70e8d411c3","input_sha256":"735c67e7ca06f8ee5c015eabc65158ade630d3c22c19a85c1d6b8bd59f0fe040","kind":"mutation-receipt","operation":"4a567c68ada1972d39fb3b21d09017c5527d2ebde9f29039a658c71701d86840","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-18"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.6), drain session, 2026-12-24 · **Superseded-by:** d-20261224-17
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"6dcdc205a7c8208370a2b9fe7d83215c3919208c070f066cece7f9a731596179","input_sha256":"735c67e7ca06f8ee5c015eabc65158ade630d3c22c19a85c1d6b8bd59f0fe040","kind":"mutation-receipt","operation":"4a567c68ada1972d39fb3b21d09017c5527d2ebde9f29039a658c71701d86840","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-18"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261224-19 — Can a repertoire's tree tab take another start position (f-20261224-41)?
 
