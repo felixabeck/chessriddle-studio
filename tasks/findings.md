@@ -37994,7 +37994,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach cannot read the player's ChessBase opening books, and its list of gaps does not say so
 
-* **ID:** f-20261223-26 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-26 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `docs/coach.md:755-768`; `.claude/rules/coach-access.md`; `src-tauri/src/coach/personal_databases.rs:432-439`; `src-tauri/src/ctg/answer.rs:63`; `src/state/explorerBooks.ts:5`
@@ -38003,6 +38003,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a read-only book tool for the books in the player's list, served by the window like `repertoire_lookup`, because the list is renderer state. A new kind of data the Coach reads also needs the next notice version and the website's privacy text in the same change. The online services stay out: they send the position out of Studio, which is on the closed list, so they need only one line with that reason.
 * **Proof:** a tool test answers the start position of the fixture book with its moves and marks. Control: a book that is not in the player's list is refused.
 * **Prior art:** d-20261220-20 sets the scope and the closed list. d-20261216-04 added the books and does not mention the Coach.
+* **Done (2026-12-24):** checked against the code first: both claims held. `62eba8180` adds the read-only tool `opening_books`. The window serves it from the explorer's list (`explorer-books`) through the explorer's own command `read_opening_book`: per book the games at the position, every move with results and average rating, its annotation and the author's mark. A name that is not in the list is refused (`unknownOpeningBook`) before anything is read. A book that cannot be read says why, and the others still answer. The gap list in `docs/coach.md` names the online position services with their reason, and adding a book by hand.
+* **Notice and privacy text:** the entry was right that this is a new kind of data. The notice is `personal-coach-notice-accepted-v28` in all 20 catalogues; the website's privacy policy names it in English, German and Spanish (revision 2026-12-24, its own commit in the website repository; live after a website deployment).
+* **Proof:** `openingBooksTool.test.ts` answers the start position with the figures, moves, annotations and marks that the native test `answers_a_position_of_an_added_book` reads from the fixture book. Controls: a book outside the list and an empty list are refused and nothing is read.
+* **Not measured:** no question was put to a real AI provider with a real book.
+* **Decision:** d-20261224-10. Rejected there: sending the books' names with every question, and an alias per book.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"b8a6f76daaabbc41814096b69f75f56d94be4244e41115be484084548e54e4d4","header_sha256":"08fda0d922fe1098d9b18eeec71949da93602a33f6cec1fad215f3a77833c2eb","header_status":"handled","input_sha256":"c669ffa05242fa6e0f4f17cec173c7ac9a41e6fef6db3859745999442e159317","kind":"mutation-receipt","operation":"fd008d7b4f45e6c20a6fc462642fe05091bdcdb5a350d2c5b5a1d9fcf7d22757","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-26"],"target":"f-20261223-26","v":1} -->
 
 ---
 
