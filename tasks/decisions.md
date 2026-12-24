@@ -22807,3 +22807,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** 11,399 evaluations of a Mega Database export hold no decimal point (f-20261224-08), and Studio's and Lichess's own output always holds one with a depth. Reversal path: revert the commit; no stored format changed.
 * **Decided by:** Claude Code (Opus 5.6), drain session, 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"65eec21b6cc683b2c75927d5895ba62354cbf59ad375369e0cf0f8e249aebb81","input_sha256":"bb29077a88d1b5db5e357090e8b944d68ffb71c35710a529e2e0703f24572319","kind":"mutation-receipt","operation":"c0f820dc40625f63a2f66f3e1435b383bfcbc75a316b804d72ec07b26c111984","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-14"],"target":"decisions-ledger","v":1} -->
+
+### d-20261224-15 — Which bundle ceilings hold the reasons the PGN editor gives when it refuses a text?
+
+* **Question:** The PGN editor now says why a text is not installed (f-20261224-11). Its strings pass the total of d-20261224-13 by 125 B.
+* **Governs:** bundle-budgets.json, f-20261224-11
+* **Chosen:** Total 5,294,000 B; Entry 771,000 B and largest lazy 821,000 B stay. Base `914bf96a3`, built in a detached worktree: 770,191 B Entry, 820,177 B largest lazy (`src/routes/index.lazy.tsx`), 5,288,699 B total; candidate: 770,324 B Entry, 820,454 B largest lazy (`src/routes/index.lazy.tsx`), 5,291,125 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +133 B Entry, +277 B largest lazy, +2,426 B total. No library was added.
+* **Rejected:** One general sentence for every refusal (the player would have to search a 40-move game for one wrong letter). Reusing "Invalid FEN" and the training's "The move … is illegal" (the first is no sentence, the second is wrong for a word that cannot be read).
+* **Reason:** The growth is four strings in each of the 20 catalogues. The base had 2,301 B of margin left. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261224-13 (total ceiling only).
+* **Decided by:** Claude Code (Opus 5.6), drain session, 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"e00b1d876ce13ad694d448ae412e946efe4d42c3abf68c13d8dd969e1b1b96be","input_sha256":"26806f44b594c110857082e3cc220c4c7a5af459a410a3a36d3575a42d1eb148","kind":"mutation-receipt","operation":"f86c9cba9773e193f35faa31f03745dc3c14d169e3cc5441507e588e8ecf1fc8","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-15"],"target":"decisions-ledger","v":1} -->
