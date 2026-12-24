@@ -38626,3 +38626,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one matcher and one recorder in the repository, used by both kinds of handler and by the conflict check. A Latin letter on the pressed key counts as that letter; without one the physical key counts. Digits match by character or by digit key, named and punctuation keys by physical key, so stored values such as `right` and `semicolon` keep working. Settings shows the character. Moving everything to react-hotkeys-hook alone repairs Russian and French digits, but not Y and Z. Stored `y` and `z` are read as the character.
 * **Proof:** `src/components/tabs/TabCommands.test.tsx`, which uses the real Mantine hook: character `ц` on `KeyW` with Ctrl closes the tab. `src/components/settings/KeybindInput.test.tsx`: character `y` on `KeyZ` with Ctrl for Redo gives `ctrl+y` with Save enabled. Controls: `w` on `KeyW`, `j` on `KeyJ`. `src/components/boards/BoardAnalysis.test.tsx` mocks the hook and cannot show it. Check on a device: Option with digits on macOS, Ctrl+Alt+2 and 3 on German Windows.
 * **Prior art:** f-20261215-07 built the conflict check on the matching rule of react-hotkeys-hook only.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### A swipe on a touchpad over the board races through the game, and a sideways swipe steps back
+
+* **ID:** f-20261224-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/boards/Board.tsx:679-687`; `src/components/databases/GamePreview.tsx:311-317`; `src/state/atoms/preferences.ts:269-273`; `src/utils/bookLayout.ts:186-201`
+* **Defect:** every `wheel` event is one full move. There is no distance, no pause and no look at the direction: an event without vertical movement counts as "back". The preview board also ignores the setting "Scroll Through Moves".
+* **Failure scenario:** pointer over the board, one two-finger swipe down: the game runs on by as many moves as the swipe has events. A swipe to either side steps back. On by default, for everyone with a touchpad. How many events a swipe has was not measured.
+* **Fix direction:** one shared hook for both boards on top of `wheelPixels` in `src/utils/bookLayout.ts`: step on the first event of a movement, then once per distance of a wheel notch; start over after a pause or a change of direction; ignore sideways movement and Ctrl. Do not reuse `createPageTurner`: its 200 ms pause would swallow quick notches of a mouse wheel. The preview respects the setting.
+* **Proof:** `src/components/boards/Board.test.tsx`: twenty events with `deltaY: 4` give far fewer than twenty steps, `{deltaX: 40, deltaY: 0}` none. Controls: one event of 100 is one step, five quick events of 100 are five.
+* **Prior art:** d-20261218-25 solved the same stream for the book pages.
