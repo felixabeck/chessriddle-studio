@@ -38413,7 +38413,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Pasting an annotated game on the board is refused when a sideline holds a null move
 
-* **ID:** f-20261224-09 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-09 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen parser in Node; not in the running app.
 * **Where:** `src/components/boards/pasteGame.ts:49-54`; `src/utils/chess.ts:889-902`, `:953-964`; `src/components/boards/pasteGame.test.ts:78`
@@ -38422,6 +38422,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** let `innerParsePGN` record whether the failure lies in the main line. Paste refuses only for that or an illegal start position; otherwise it opens the game and says in its notice that part of a variation was left out. For every unplayable move in a sideline, not only `--`. Leave `parseGameTokens` as it is for the repertoire import.
 * **Proof:** a game with `(2... Nf6 3. -- Nxe4)` opens with its whole main line and reports the shortened variation. Controls: an illegal move in the main line, `1. e4 e5 2. -- Nc6`, and an illegal start are still refused.
 * **Prior art:** f-20261222-40 set the rule "an unplayable move ends its own line". The plan of 2026-11-30 for paste, an agent's, chose the refusal without mentioning sidelines; no numbered decision.
+* **Handled 2026-12-24 (Claude Code, Opus 5.6, drain):** each legality failure now says whether it is on the main line; `parseMainLineLegalGame` refuses only those and an illegal start, and the paste notice `Board.Paste.VariationShortened` (20 languages) says that moves in the variations were left out (`d-20261224-14`). `parseGameTokens` is unchanged for the repertoire import; `parseValidGameTokens` had no other production caller and is gone. Proven by unit tests and `e2e/board-pgn-copy-paste.spec.ts` at both widths. Text the lexer cannot read at all is still refused by the native clipboard filter (`d-20261130-49`). Same commit as f-20261224-08.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"641209b6d8c3afc60d10779da8699c7f53cc10f80645285c69ba2abdfbb6e9de","header_sha256":"23b3ea1f0168df1105127f44a3c5ff69a59d87d4158dff99456f2ec9eb1a7388","header_status":"handled","input_sha256":"096940858de0151e53619be4876090efce24dc02219477c553d18a708ed6ac06","kind":"mutation-receipt","operation":"bff69692b75830812aa1812f09c7a64f6b252ae1e35f7208876f80f6b9fc3450","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-09"],"target":"f-20261224-09","v":1} -->
 
 ---
 
