@@ -39767,3 +39767,23 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** 6e33b2eb3 (f-20261224-16, d-20261224-20) writes `Also playable:` without a backslash, as decided; the test still matches `Also playable\:`. It fails in every run since, and `ci:remote:check` refuses every push.
 * **Fix direction:** expect the plain colon. No other browser test holds an escaped character.
 * **Proof:** the spec passes in the e2e container; it fails there with the old pattern (the CI runs above).
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The Coach write-access card's reference screenshots still show the old training hint, so e2e (3/3) is red on master
+
+* **ID:** f-20261224-99 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 1da2c925-9c58-41c0-a79c-688f4d228e5e
+* **Impact class:** tooling
+* **Follow-up of:** f-20261224-44
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before the f-20261224-61 push.
+* **CI run:** 51606586856
+* **Repair owner:** 38e2c6ac-4ef4-455a-a650-f5a0b9c248be on tuxedo-atlas, 2026-12-24T15:13:35Z
+* **First red:** Test run 51605559339 on `a5e4ad736`; the job was green in run 51599135111 on `373452152`.
+* **Where:** `e2e/coach-page.spec.ts:3671`, `e2e/coach-page.spec.ts-snapshots/coach-write-access-coach-page*.png` (five projects), `src/translation/en-US.json` (`Coach.WriteAccess.TrainingHint`)
+* **Defect:** 8a2b649fb added "writes notes on puzzles" to the training hint on purpose and did not record the five screenshots of the card again.
+* **Failure scenario:** "Coach Write access card lets the Coach write ..." fails in all five coach-page projects with 2020 different pixels; every push is refused while the job is red.
+* **Fix direction:** record the five screenshots in the e2e container, after checking that only the hint's text changed.
+* **Proof:** the test is red before and green after in `pnpm test:e2e:container --project=coach-page` and its four variants.
