@@ -37708,7 +37708,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Dragging the Hash slider to its maximum gives Stockfish 19 the smallest hash table
 
-* **ID:** f-20261223-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-12 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The effect on the engine was measured with the real Stockfish 18 and 19 binaries (memory and hash use); the slider was read from source, not run in the app.
 * **Where:** `src/components/panels/analysis/HashSlider.tsx:20-33`; `src/components/panels/analysis/EngineSettingsForm.tsx:118-129`; `src/components/engines/engineOptions.ts:8-14`; `src-tauri/src/engine/types.rs:195-205`
@@ -37716,6 +37716,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** open the engine settings on an analysis card and drag Hash fully to the right. The card shows 45.87 GB, the engine uses 16 MB after a restart. Happens every time the maximum is chosen; steps in the middle are exact and work.
 * **Fix direction:** report `Math.min(Math.floor(2 ** v), Math.floor(memorySize))` and use the same function for the label. Saved values stay broken, so also cut whole-number options the app itself edits (`requiredEngineSettings`) in `normalizeEngineOptions`; a text option may contain a decimal.
 * **Proof:** component test with 15,867 MB: End gives 7933, ArrowRight at the top does not exceed 7933. Unit test: Hash `46967.99999999999` becomes `46967`. Controls: a middle step is an exact power of two; a text option with a decimal is unchanged.
+* **Handled (2026-12-24, drain session 5455f174-2b71-490c-8747-39558ecdbad4):** fixed in 032a17e46. `HashSlider.tsx` floors the memory limit, rounds every size to whole MiB and keeps the arrow keys within the limit. The label, the text beside the slider and the reported value use the same function. `normalizeEngineOptions` cuts a fractional MultiPV, Threads or Hash at launch and leaves every other text alone. `requiredEngineSettings` moved into `engineOptions.ts`, which stays a type-only helper module (d-20260911-05).
+* **Proof:** with 15,867 MB, End and ArrowRight at the top give 7933; a middle step gives exactly 2048; Hash `46967.99999999999` becomes `46967`, "0.75" of another option is unchanged. The cases fail on the old source. Not driven in the running app.
+* **Rejected:** the literal `Math.floor(2 ** v)`: `2 ** Math.log2(46968)` is 46967.99999999999, so a floor loses one MiB of a whole limit.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"0b2fb691aa6059aa409a5460afdf3a95b1879d50d2653454da4a9c857afa6366","header_sha256":"7f57de42375a919cf1f5bbbabb6f3b8a4eac8b5ed5004fd917061f33cb65353f","header_status":"handled","input_sha256":"7ddc69b159f57d9abe4e366d748311b970e7fb61cd531e59c8198556dede603e","kind":"mutation-receipt","operation":"02994ac981b0e10fc4e3477a6fba53366da813bb9f73e757202f2b13d6592e33","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-12"],"target":"f-20261223-12","v":1} -->
 
 ---
 
