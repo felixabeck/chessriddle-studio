@@ -38514,3 +38514,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** leaving the move is leaving the field. `setClock` takes an optional path, and the cleanup of an effect keyed on document, path and FEN commits a valid open draft to the move it was typed for. Only when the document is the same, the node at that path still has that FEN and its stored clock is unchanged; otherwise drop the draft. No store write during render.
 * **Proof:** `src/components/panels/annotation/AnnotationPanel.test.tsx`: focus at e4, type `1:29:30`, `makeMove` without blur: e4 has 5370 seconds and the field is empty at e5. The same with `goToPrevious`. Controls: blur first; Escape still discards; an undo that removes the move writes nothing.
 * **Prior art:** d-20261128-40 keeps the focus in text fields on purpose; that stays.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### In a comment before a move, retyping the last word glues it to the word before it
+
+* **ID:** f-20261224-18 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the real editor and store mounted in jsdom; not in the running app.
+* **Where:** `src/components/panels/annotation/AnnotationEditor.tsx:165-167`, `:214-221`, `:257-264`; `src/state/store/tree.ts:1655-1666`; `src/utils/pgnComment.ts:437-440`
+* **Defect:** the store trims a before-comment. The editor compares its own text with the trimmed one, finds a difference and reloads itself, so a space at either end vanishes at once and the caret jumps to the end.
+* **Failure scenario:** Annotate, first move of a variation, "Before": type `good move`, delete `move`, type `idea`. Editor and game hold `goodidea`. Every correction of the last word, or deletion of the first, in a comment before a move.
+* **Fix direction:** compare what the store would hold for the editor's text: for the before slot trim the outer white space of the editor document before the comparison at `:257-261`. A "last written value" flag is not enough: undo followed by redo returns to that value while the editor shows another text.
+* **Proof:** `src/components/panels/annotation/AnnotationEditor.test.tsx`: the keys above give `good idea` with the caret unmoved. Controls: the same in the comment after a move; an undo of the before-comment still changes the editor.
