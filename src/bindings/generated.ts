@@ -5516,7 +5516,7 @@ export type NotebookError =
  */
 "invalidInput" | 
 /**
- * The referenced entry, game note, mistake category, training material, session note, or review id does not exist.
+ * The referenced entry, game note, mistake category, training material, session note, or review id does not exist, or no puzzle to note is stored there.
  */
 "notFound" | 
 /**
