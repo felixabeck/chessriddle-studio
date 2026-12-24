@@ -38571,7 +38571,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A clock time typed for a move is lost when the next move is played on the board
 
-* **ID:** f-20261224-17 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-17 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the real panel and store mounted in jsdom, the focus rule in Chromium, WebKit and Firefox; not in the running app.
 * **Where:** `src/components/panels/annotation/AnnotationPanel.tsx:88-98`, `:120-143`, `:180-189`; `src/utils/boardFocus.ts:65-76`; `src/components/boards/Board.tsx:679-687`; `src/state/store/tree.ts:1601-1622`
@@ -38580,6 +38580,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** leaving the move is leaving the field. `setClock` takes an optional path, and the cleanup of an effect keyed on document, path and FEN commits a valid open draft to the move it was typed for. Only when the document is the same, the node at that path still has that FEN and its stored clock is unchanged; otherwise drop the draft. No store write during render.
 * **Proof:** `src/components/panels/annotation/AnnotationPanel.test.tsx`: focus at e4, type `1:29:30`, `makeMove` without blur: e4 has 5370 seconds and the field is empty at e5. The same with `goToPrevious`. Controls: blur first; Escape still discards; an undo that removes the move writes nothing.
 * **Prior art:** d-20261128-40 keeps the focus in text fields on purpose; that stays.
+* **Closed (Claude Code drain, 2026-12-24):** leaving the move now saves a valid clock draft to the move it was typed for (`AnnotationPanel.tsx`, the leave effect of `ClockInput`; `setClock` takes an optional path). It covers a move played on the board, the mouse wheel and the panel going away. Escape, an invalid draft, a removed move and a time changed since write nothing. Commit "fix(annotate): save a clock time still being typed when the move is left".
+* **Changed from the fix direction:** the move is found by its line of moves (`pathOfSanLine`), not by path and FEN. Two lines that transpose share the FEN, and a promotion, deletion or undo can put one in the other's place. Rejected: writing on every keystroke (one undo step per time, Escape), a pointer or wheel listener (misses other moves of the cursor).
+* **Proof:** four new tests in `AnnotationPanel.test.tsx`, one in `tree.test.ts`; each guard removed alone turns them red. Not run in the real application.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"a1ca2a166dade324063f4891835c6591f3afbb3e0a6447cedcfbb09bd860d085","header_sha256":"d43ed9883e23d0ede26add551bca42a1e1d088ceeb7e2e0500334beb61bf605e","header_status":"handled","input_sha256":"33cbaa3fd84862bc7ed1dfb859a226f719fca27a9f18225409ed1f32f8f9db46","kind":"mutation-receipt","operation":"94b6a256a90435377cbcb0285b4251968df8155da873b59b758d1d56feda56d1","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-17"],"target":"f-20261224-17","v":1} -->
 
 ---
 
