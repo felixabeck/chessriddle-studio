@@ -38291,3 +38291,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in `nextContinuation` skip entries whose path is a prefix of the current position. The search goes on, so a real transposition is still found. The first `isPrefix` test in `rememberJump` becomes dead. The guards in `src/components/panels/annotation/AnnotationPanel.tsx:149` and `AnnotationEditor.tsx:271` must stay, they also stop jumps into other branches while typing.
 * **Proof:** store test with the game above: `goToNext()` at the end leaves the cursor. Control: a last move that transposes into another line still goes on there, and the left arrow returns. Tests that use the present behaviour and change: `src/state/store/tree.test.ts:1007-1020`, `:2525`, `:2540`; `src/state/store/tree.hydration.test.ts:89`.
 * **Prior art:** `docs/context/PRODUCT-DECISIONS.md:1627` and the Guide speak of another branch; d-20261124-06 and d-20261206-16 already exclude the own line for markers and open variations.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The Delete and promote keys still change the hidden repertoire during practice
+
+* **ID:** f-20261224-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store in Node, the key path from source; not in the running app.
+* **Where:** `src/components/common/MoveControls.tsx:120-148`; `src/components/boards/BoardAnalysis.tsx:553`, `:573`, `:638`, `:829`; `src/state/store/tree.ts:1389-1395`, `:2371-2375`; `src/components/boards/repertoireMode.tsx:73-90`
+* **Defect:** the annotation keys are blocked during a drill, but Delete, Ctrl/Cmd+Delete, Shift+Delete and Ctrl/Cmd+Up are not. Undo is refused until the drill ends. Read does not protect: deleting is an allowed command there and is saved at once.
+* **Failure scenario:** start practice and press Delete at a card: the opponent's move under the cursor and everything after it are gone from the file, the notation is hidden, Ctrl+Z does nothing. A stray key, so rare, but silent.
+* **Fix direction:** block the four keys in `MoveControls.tsx` while the store's `practicePath` is set, like the annotation keys. Not in the store: edits by the Coach or another panel during a drill must keep working (d-20260923-04), and more than ten tests rely on it.
+* **Proof:** `src/components/common/MoveControls.test.tsx`: with a practice path the four keys leave the tree identical. Controls: without one they work; `deleteMove` called by code during a drill still does.
+* **Prior art:** f-20261114-15 and f-20261106-33 are the same family with other keys.
