@@ -365,10 +365,15 @@ export class Session {
   }
 }
 
+/** Other programs' command lines can be long; Node's default of 1 MiB was exceeded on 2026-12-24. */
+const PS_OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
+
 /** Processes belonging to the app, by full command line. Used to prove nothing outlives a close. */
 export function appProcesses() {
   try {
-    const lines = execFileSync("ps", ["-eo", "pid=,ppid=,args="])
+    const lines = execFileSync("ps", ["-eo", "pid=,ppid=,args="], {
+      maxBuffer: PS_OUTPUT_MAX_BYTES,
+    })
       .toString()
       .split("\n")
       .filter((line) => line.trim().length > 0);

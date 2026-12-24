@@ -19,6 +19,7 @@ import {
     saveAndQuit,
     scanBlockingTabs,
     scanQuitBlockingTabs,
+    settleBeforeExit,
     type QuitGateHost,
     type TabInspection,
 } from "./quitGate";
@@ -390,7 +391,7 @@ test("Quit without saving destroys exactly once while destroy is pending", async
     expect(isQuitGateInProgress()).toBe(true);
     const first = quitWithoutSaving();
     const second = quitWithoutSaving();
-    expect(gate.destroyWindow).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(gate.destroyWindow).toHaveBeenCalledOnce());
     expect(isQuitGateInProgress()).toBe(true);
     release();
     await Promise.all([first, second]);
@@ -740,7 +741,7 @@ test("cancel while destroy is pending is a no-op; later rejection still exits on
     expect(isQuitGateInProgress()).toBe(true);
     await runQuitGate(gate);
     expect(gate.openDialog).toHaveBeenCalledOnce();
-    expect(gate.destroyWindow).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(gate.destroyWindow).toHaveBeenCalledOnce());
     rejectDestroy(new Error("destroy refused"));
     await quitting;
     expect(gate.exitProcess).toHaveBeenCalledExactlyOnceWith(0);
@@ -761,7 +762,7 @@ test("a second entry while running or open is a total no-op", async () => {
     expect(isQuitGateInProgress()).toBe(true);
     await runQuitGate(gate);
     expect(gate.openDialog).not.toHaveBeenCalled();
-    expect(gate.destroyWindow).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(gate.destroyWindow).toHaveBeenCalledOnce());
     release();
     await first;
     expect(gate.destroyWindow).toHaveBeenCalledOnce();
@@ -890,7 +891,8 @@ test("a dirty tab with a confirmed recovery copy quits without a dialog", async 
     const copies = recovery([id]);
     const gate = host({ getTabs: () => tabs, recovery: copies });
     await runQuitGate(gate);
-    expect(copies.drain).toHaveBeenCalledOnce();
+    // Once before the scan, once for what the page writes as it closes.
+    expect(copies.drain).toHaveBeenCalledTimes(2);
     expect(gate.openDialog).not.toHaveBeenCalled();
     expect(gate.destroyWindow).toHaveBeenCalledOnce();
 });
@@ -976,7 +978,7 @@ test("Save and quit drains the recovery copies after saving, before it quits", a
     });
     await runQuitGate(gate);
     await expect(saveAndQuit()).resolves.toEqual({ kind: "quit" });
-    expect(order).toEqual(["drain", "save", "drain", "destroy"]);
+    expect(order).toEqual(["drain", "save", "drain", "drain", "destroy"]);
 });
 
 test.each([
@@ -1058,7 +1060,7 @@ test("a registered wait that fails is logged and the window still closes", async
     const gate = host();
     await runQuitGate(gate);
     expect(gate.warn).toHaveBeenCalledWith(
-        "Quit gate: waiting for the saved Coach conversations failed: store gone",
+        "Before exit: waiting for the saved Coach conversations failed: store gone",
     );
     expect(gate.destroyWindow).toHaveBeenCalledOnce();
 });
@@ -1070,5 +1072,83 @@ test("an unregistered wait is no longer run at quit", async () => {
     const gate = host();
     await runQuitGate(gate);
     expect(work).not.toHaveBeenCalled();
+    expect(gate.destroyWindow).toHaveBeenCalledOnce();
+});
+
+test.each([
+    ["a quit without questions", false, async (gate: QuitGateHost) => runQuitGate(gate)],
+    [
+        "quit without saving",
+        true,
+        async (gate: QuitGateHost) => {
+            await runQuitGate(gate);
+            await quitWithoutSaving();
+        },
+    ],
+])(
+    "%s stores what the page writes as it closes before the window goes",
+    async (_name, asks, quit) => {
+        const id = uuid();
+        seedStoredTree(id, true);
+        const page = { stored: "old", running: "new" };
+        let mirror = "";
+        let atDestroy = "";
+        const save = () => {
+            page.stored = page.running;
+        };
+        window.addEventListener("beforeunload", save);
+        const gate = host({
+            getTabs: () => (asks ? [tab({ value: id, type: "analysis" })] : []),
+            recovery: recovery(
+                [],
+                vi.fn(async () => {
+                    await Promise.resolve();
+                    mirror = page.stored;
+                    return { finished: true };
+                }),
+            ),
+            destroyWindow: vi.fn(async () => {
+                atDestroy = mirror;
+            }),
+        });
+        try {
+            await quit(gate);
+        } finally {
+            window.removeEventListener("beforeunload", save);
+        }
+        expect(gate.destroyWindow).toHaveBeenCalledOnce();
+        expect(atDestroy).toBe("new");
+    },
+);
+
+test("storing the page's last changes keeps its native listeners alive", async () => {
+    const dispose = vi.fn();
+    window.addEventListener("pagehide", dispose);
+    await settleBeforeExit(async () => ({ finished: true }), vi.fn());
+    window.removeEventListener("pagehide", dispose);
+    expect(dispose).not.toHaveBeenCalled();
+});
+
+test.each([
+    [
+        "an unfinished",
+        async () => ({ finished: false }),
+        "Before exit: the recovery copies were not confirmed as stored.",
+    ],
+    [
+        "a failed",
+        async (): Promise<{ finished: boolean }> => {
+            throw new Error("disk gone");
+        },
+        "Before exit: the recovery copies could not be stored: disk gone",
+    ],
+])("%s last drain is logged and the window still closes", async (_, lastDrain, message) => {
+    const drain = vi
+        .fn<() => Promise<{ finished: boolean }>>()
+        .mockResolvedValueOnce({ finished: true })
+        .mockImplementationOnce(lastDrain);
+    const gate = host({ recovery: recovery([], drain) });
+    await runQuitGate(gate);
+    expect(gate.warn).toHaveBeenCalledExactlyOnceWith(message);
     expect(gate.destroyWindow).toHaveBeenCalledOnce();
 });

@@ -42,6 +42,8 @@ const mocks = vi.hoisted(() => {
     platform: vi.fn(),
     scanBlockingTabs: vi.fn(),
     isQuitGateInProgress: vi.fn(),
+    settleBeforeExit: vi.fn(),
+    drainWorkspaceSession: vi.fn(),
     referenceDbAtom,
     fontSizeAtom,
     pieceSetAtom,
@@ -85,6 +87,10 @@ vi.mock("@/state/atoms", () => ({
 vi.mock("./state/quitGate", () => ({
   scanBlockingTabs: mocks.scanBlockingTabs,
   isQuitGateInProgress: mocks.isQuitGateInProgress,
+  settleBeforeExit: mocks.settleBeforeExit,
+}));
+vi.mock("@/state/workspaceSession", () => ({
+  drainWorkspaceSession: mocks.drainWorkspaceSession,
 }));
 vi.mock("jotai", async (importOriginal) => ({
   // Module-level atoms (startup path owners read the page tabs key's module) stay real.
@@ -212,6 +218,10 @@ beforeEach(() => {
   mocks.platform.mockReset().mockReturnValue("linux");
   mocks.scanBlockingTabs.mockReset().mockReturnValue([]);
   mocks.isQuitGateInProgress.mockReset().mockReturnValue(false);
+  mocks.drainWorkspaceSession.mockReset().mockResolvedValue({ finished: true });
+  mocks.settleBeforeExit
+    .mockReset()
+    .mockImplementation(async (drain: () => Promise<unknown>) => void (await drain()));
 
   mocks.createAppTheme.mockReset().mockReturnValue({});
   mocks.useConversionProgress.mockReset();
@@ -608,6 +618,60 @@ describe("startup update check", () => {
       mocks.relaunch.mock.invocationCallOrder[0],
     );
   });
+
+  test("stores the page's last changes after the install, before it looks for unsaved work", async () => {
+    const update = mockUpdate();
+    mocks.ask.mockResolvedValue(true);
+
+    await act(async () => root.render(<Probe />));
+
+    expect(mocks.drainWorkspaceSession).toHaveBeenCalledOnce();
+    const [stored] = mocks.drainWorkspaceSession.mock.invocationCallOrder;
+    expect(update.install.mock.invocationCallOrder[0]).toBeLessThan(stored);
+    expect(stored).toBeLessThan(mocks.scanBlockingTabs.mock.invocationCallOrder[0]);
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+
+  test("on Windows stores the page's last changes before the check and the install", async () => {
+    mocks.platform.mockReturnValue("windows");
+    const update = mockUpdate({ install: neverResolves });
+    mocks.ask.mockResolvedValue(true);
+
+    await act(async () => root.render(<Probe />));
+
+    expect(mocks.drainWorkspaceSession).toHaveBeenCalledOnce();
+    const [stored] = mocks.drainWorkspaceSession.mock.invocationCallOrder;
+    expect(update.download.mock.invocationCallOrder[0]).toBeLessThan(stored);
+    expect(stored).toBeLessThan(mocks.scanBlockingTabs.mock.invocationCallOrder[0]);
+    expect(stored).toBeLessThan(update.install.mock.invocationCallOrder[0]);
+  });
+
+  test.each(["linux", "windows"])(
+    "on %s the update waits for the page's last changes and stops after an unmount",
+    async (os) => {
+      mocks.platform.mockReturnValue(os);
+      const update = mockUpdate();
+      mocks.ask.mockResolvedValue(true);
+      let finishStoring: () => void = () => undefined;
+      mocks.drainWorkspaceSession.mockReturnValue(
+        new Promise((resolve) => {
+          finishStoring = () => resolve({ finished: true });
+        }),
+      );
+      const installs = os === "windows" ? 0 : 1;
+
+      await act(async () => root.render(<Probe />));
+      expect(mocks.drainWorkspaceSession).toHaveBeenCalledOnce();
+      expect(update.install).toHaveBeenCalledTimes(installs);
+      expect(mocks.relaunch).not.toHaveBeenCalled();
+
+      await act(async () => root.unmount());
+      await act(async () => finishStoring());
+      expect(update.install).toHaveBeenCalledTimes(installs);
+      expect(mocks.relaunch).not.toHaveBeenCalled();
+      expect(mocks.showNotification).not.toHaveBeenCalled();
+    },
+  );
 
   test("does not relaunch when a blocking tab has unsaved work", async () => {
     const update = mockUpdate();

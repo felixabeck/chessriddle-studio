@@ -380,6 +380,8 @@ const IPC_PROBE_TIMEOUT_MS = 5_000;
 const PAGE_PROCESS_ENDED_LOG = "Page process ended before its window: TerminatedByApi";
 const LAST_WRITE_KEY = "verify-app-last-write";
 const LAST_WRITE_VALUE = "saved while closing";
+/** How long the seeded puzzle's timer runs before the app is closed over it. */
+const PUZZLE_TIME_RUN_MS = 3_000;
 const INSTANCE_PROBE_TIMEOUT_MS = 15_000;
 const CSP_PROBE_TIMEOUT_MS = 4_000;
 const FILES_PROBE_TIMEOUT_MS = 20_000;
@@ -1517,7 +1519,8 @@ async function killApplicationWithSignal(label, signal) {
 /**
  * Real-app workspace-restore verification against `<app_data>/workspace-session/`:
  * (a) titlebar close with no quit dialog, (b) SIGTERM, (c) SIGKILL >= 2 s after last edit,
- * and (discard) "Close without saving" deletes the leaf so the tab does not come back.
+ * (discard) "Close without saving" deletes the leaf so the tab does not come back, and (puzzle
+ * time) a close over a running puzzle timer stores its time.
  */
 async function verifyWorkspaceRestore(profileDirectory) {
   const store = join(profileDirectory, ".local/share/com.chessriddle.studio/workspace-session");
@@ -1791,6 +1794,129 @@ async function verifyWorkspaceRestore(profileDirectory) {
     throw new Error(`restore-final processes survived close: ${fifthClose.survivors.join(", ")}`);
   }
   await releaseSession(fifth, "restore-final");
+
+  await verifyPuzzleTimeAfterClose(store, leafBeforeKill, readStoredTreeLeaf);
+}
+
+/**
+ * Closes the app over a running puzzle timer and reads the time from the durable leaf: the page
+ * writes it only while it closes (f-20261224-98). The puzzle is placed in the closed app's store,
+ * as a fresh profile has no puzzle database.
+ *
+ * Both checks failed in one run on 2026-12-24 against a release build without the fix, exit 1:
+ * FAIL  restore (puzzle time): closing over a running puzzle stores its time in workspace-session/
+ *       beforeClose=0 ms afterClose=0 ms
+ * FAIL  restore (puzzle time): the restored puzzle goes on from that time
+ *       restored=0 ms
+ * Every check passed against the build with it, exit 0.
+ */
+async function verifyPuzzleTimeAfterClose(store, treeState, readStoredTreeLeaf) {
+  const tabId = randomUUID();
+  const attemptId = "verify-running-timer";
+  const workspacePath = join(store, "workspace.json");
+  const workspace = deserializeStorageValue(await readFile(workspacePath, "utf8"));
+  const firstMove = { ...treeState.root.children[0], children: [] };
+  await writeFile(
+    join(store, `${tabId}.json`),
+    serializeStorageValue({
+      version: 1,
+      state: {
+        ...treeState,
+        root: { ...treeState.root, children: [firstMove] },
+        position: [0],
+        dirty: false,
+        puzzleSession: {
+          version: 1,
+          attempts: [
+            {
+              attemptId,
+              puzzle: {
+                id: 1,
+                fen: treeState.root.fen,
+                moves: ["e2e4", "e7e5"],
+                rating: 1200,
+                rating_deviation: 50,
+                popularity: 1,
+                nb_plays: 1,
+                completion: "incomplete",
+              },
+            },
+          ],
+          selectedAttemptId: attemptId,
+        },
+      },
+    }),
+  );
+  await writeFile(
+    workspacePath,
+    serializeStorageValue({
+      ...workspace,
+      tabs: [
+        ...workspace.tabs,
+        {
+          name: "Puzzles",
+          value: tabId,
+          type: "puzzles",
+          puzzleSource: "offline",
+          gameOrigin: { kind: "none" },
+        },
+      ],
+      activeTab: tabId,
+    }),
+  );
+  const storedTime = async () =>
+    (await readStoredTreeLeaf(tabId))?.puzzleSession?.attempts?.[0]?.puzzle?.timeSpent ?? 0;
+
+  console.log("  .. restore (puzzle time): closing over a running puzzle timer");
+  const session = await openRestoreSession("restore-puzzle-time");
+  await waitFor(
+    "the seeded puzzle's board",
+    async () => {
+      const snapshot = await readWorkspaceSnapshot(session);
+      return (
+        snapshot.activeTab?.value === tabId &&
+        snapshot.hasBoard &&
+        snapshot.tree?.puzzleSession?.selectedAttemptId === attemptId
+      );
+    },
+    { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+  );
+  await sleep(PUZZLE_TIME_RUN_MS);
+  const before = await storedTime();
+  const close = await closeApplicationThroughTitlebar(session, "restore-puzzle-time");
+  if (!close.gone || close.survivors.length > 0) {
+    throw new Error(`restore-puzzle-time processes survived close: ${close.survivors.join(", ")}`);
+  }
+  await releaseSession(session, "restore-puzzle-time");
+  const after = await storedTime();
+  check(
+    before < PUZZLE_TIME_RUN_MS && after >= PUZZLE_TIME_RUN_MS,
+    "restore (puzzle time): closing over a running puzzle stores its time in workspace-session/",
+    `beforeClose=${before} ms afterClose=${after} ms`,
+  );
+
+  const restored = await openRestoreSession("restore-puzzle-time-restart");
+  const shown = await waitFor(
+    "the restored puzzle",
+    async () => {
+      const snapshot = await readWorkspaceSnapshot(restored).catch(() => null);
+      return snapshot?.activeTab?.value === tabId && snapshot.hasBoard ? snapshot : false;
+    },
+    { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+  );
+  const time = shown.tree?.puzzleSession?.attempts?.[0]?.puzzle?.timeSpent ?? 0;
+  check(
+    time >= PUZZLE_TIME_RUN_MS,
+    "restore (puzzle time): the restored puzzle goes on from that time",
+    `restored=${time} ms`,
+  );
+  const last = await closeApplicationThroughTitlebar(restored, "restore-puzzle-time-restart");
+  if (!last.gone || last.survivors.length > 0) {
+    throw new Error(
+      `restore-puzzle-time-restart processes survived close: ${last.survivors.join(", ")}`,
+    );
+  }
+  await releaseSession(restored, "restore-puzzle-time-restart");
 }
 
 /** An entry of the open ⋯ menu in the Library's detail pane, by its label. */

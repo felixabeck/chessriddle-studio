@@ -914,6 +914,26 @@ test("appProcesses reports ps execution and parse failures instead of process ab
   }
 });
 
+test("appProcesses reads a process list above Node's default buffer", async () => {
+  const fixtureDirectory = await mkdtemp(join(tmpdir(), "app-driver-ps-"));
+  const originalPath = process.env.PATH;
+  try {
+    const rows = join(fixtureDirectory, "rows");
+    await writeFile(
+      rows,
+      `1 0 ${"x".repeat(2 * 1024 * 1024)}\n2 1 /usr/libexec/WebKitWebProcess 7\n`,
+    );
+    const ps = join(fixtureDirectory, "ps");
+    await writeFile(ps, `#!/bin/sh\nexec /bin/cat '${rows}'\n`);
+    await chmod(ps, 0o755);
+    process.env.PATH = fixtureDirectory;
+    assert.deepEqual(appProcesses(), [{ pid: 2, ppid: 1, cmd: "/usr/libexec/WebKitWebProcess 7" }]);
+  } finally {
+    process.env.PATH = originalPath;
+    await rm(fixtureDirectory, { recursive: true, force: true });
+  }
+});
+
 function fakeChild(pid, destroyed) {
   return {
     pid,

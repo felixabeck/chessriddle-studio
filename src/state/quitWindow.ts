@@ -8,9 +8,11 @@ export const PAGE_SETTLE_LIMIT_MS = 1_000;
 /**
  * Runs the page's closing work and waits until WebKit's storage process has its last writes.
  *
- * Everything that saves on close listens for `pagehide`. Cache Storage and `localStorage` share one
- * ordered connection to the storage process, so an answer from the first proves that every earlier
- * `localStorage` write has arrived. Returns whether that was proven in time.
+ * Everything that saves on close listens for `pagehide` and for `beforeunload`, which
+ * `settleBeforeExit` sends while the durable store can still be written. Cache Storage and
+ * `localStorage` share one ordered connection to the storage process, so an answer from the first
+ * proves that every earlier `localStorage` write has arrived. Returns whether that was proven in
+ * time.
  */
 async function settlePage(): Promise<boolean> {
     window.dispatchEvent(new Event("pagehide"));

@@ -17,7 +17,7 @@ import {
   spellCheckAtom,
   tabsAtom,
 } from "./state/atoms";
-import { isQuitGateInProgress, scanBlockingTabs } from "./state/quitGate";
+import { isQuitGateInProgress, scanBlockingTabs, settleBeforeExit } from "./state/quitGate";
 
 import "@/styles/chessgroundBaseOverride.css";
 import "@/styles/chessgroundColorsOverride.css";
@@ -120,6 +120,17 @@ function shouldDeferUpdateRestart(): boolean {
   }
 }
 
+/**
+ * Stores what the page holds before an update ends the process. Call it before
+ * `shouldDeferUpdateRestart`, so an edit made while it runs still defers the restart.
+ */
+function settleBeforeRestart(): Promise<void> {
+  return settleBeforeExit(async () => {
+    const { drainWorkspaceSession } = await import("@/state/workspaceSession");
+    return drainWorkspaceSession();
+  }, warnSafely);
+}
+
 /** On Windows the updater plugin starts the installer and ends the process inside `install()` (tauri-plugin-updater `install_inner` calls `std::process::exit`), so nothing after it runs. */
 function installEndsProcess(): boolean {
   return platform() === "windows";
@@ -148,6 +159,7 @@ async function installUpdate(update: Update, signal: AbortSignal) {
     reportInstallFailure(e);
     return;
   }
+  if (installEndsProcess()) await settleBeforeRestart();
   if (signal.aborted) return;
   if (installEndsProcess() && shouldDeferUpdateRestart()) {
     notifications.show({
@@ -166,6 +178,8 @@ async function installUpdate(update: Update, signal: AbortSignal) {
   }
   // The plugin API takes no AbortSignal, so an install that settles after unmount is only
   // prevented from relaunching; the transfer itself is not cancelled.
+  if (signal.aborted) return;
+  await settleBeforeRestart();
   if (signal.aborted) return;
   if (shouldDeferUpdateRestart()) {
     notifications.show({

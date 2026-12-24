@@ -845,11 +845,15 @@ describe("the Book panel", () => {
         expect(book().view?.zoom).toBe(1.5);
         expect(store.get(recentBooksAtom)).toMatchObject([{ view: { fit: "page", zoom: 1.5 } }]);
         await act(async () => button("Book.ZoomIn").click());
+        // `settleBeforeExit` sends this one, before the last write to the durable store at exit.
+        await act(async () => void window.dispatchEvent(new Event("beforeunload")));
+        expect(book().view?.zoom).toBe(2);
+        await act(async () => button("Book.ZoomOut").click());
         act(() => root.unmount());
         root = createRoot(host);
-        expect(book().view?.zoom).toBe(2);
+        expect(book().view?.zoom).toBe(1.5);
         // The recent list too, although the panel never rendered again.
-        expect(store.get(recentBooksAtom)).toMatchObject([{ view: { fit: "page", zoom: 2 } }]);
+        expect(store.get(recentBooksAtom)).toMatchObject([{ view: { fit: "page", zoom: 1.5 } }]);
       } finally {
         vi.useRealTimers();
       }

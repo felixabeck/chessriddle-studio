@@ -67,7 +67,8 @@ now does (proof 2 below).
    leaves no child behind. In the default run it also asserts full workspace
    restore across titlebar close (with no quit dialog), SIGTERM, and SIGKILL
    (>= 2 s after the last edit) — same tabs, tab order, active tab, move list,
-   and current move — plus "Close without saving" leaf removal. `pnpm verify:app --scoresheet-paste`
+   and current move — plus "Close without saving" leaf removal and a running puzzle's time stored
+   by the close. `pnpm verify:app --scoresheet-paste`
    starts a private D-Bus session bus (`dbus-daemon`) with its own headless `gnome-keyring-daemon`
    Secret Service inside the throwaway profile (never touching the user's real session bus or
    keyring), places a 64×64 PNG on the private compositor's clipboard (`wl-copy`), proves the native

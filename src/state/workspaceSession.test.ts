@@ -15,6 +15,7 @@ import type {
 import { tabsAtom } from "@/state/atoms";
 import { PAGE_TABS_STORAGE_KEY, pageTabsAtom } from "@/state/pageTabs";
 import { collectOriginalPathOwners } from "@/state/pathOwners";
+import { settleBeforeExit } from "@/state/quitGate";
 import { readRestoreOpenTabsPreference, RESTORE_OPEN_TABS_KEY } from "@/state/restoreOpenTabs";
 import { serializeStorageValue } from "@/state/store/debouncedStorage";
 import {
@@ -33,7 +34,9 @@ import type { Tab } from "@/state/workspaceTypes";
 import { defaultTree } from "@/utils/treeReducer";
 import { clearWorkspaceAndUnsavedBeforeWipe } from "@/components/settings/advancedActions";
 import {
+    drainWorkspaceSession,
     flushWorkspaceSessionNotices,
+    getWorkspaceSessionMirror,
     markWorkspaceSessionRestoreFailed,
     PAGE_TABS_LEAF_KEY,
     resetWorkspaceSessionForTests,
@@ -1472,4 +1475,37 @@ test("restore classification keeps a dirty review tab and never treats a malform
     expect(restoredWorkspace.tabs.map((tab) => tab.value)).toEqual([dirtyId]);
     const restoredReview = decodeLegacyOrCompressed(sessionStorage.getItem(dirtyId)!)!;
     expect(restoredReview.state.scoresheetReview).toEqual({ stopped: { ply: 2, tokens: ["Nf3"] } });
+});
+
+test("a value a closing surface writes reaches the disk through the running mirror's drain", async () => {
+    expect(await drainWorkspaceSession()).toEqual({ finished: true });
+
+    const fake = fakeSessionNative();
+    const jotai = createJotaiStore();
+    const id = crypto.randomUUID();
+    const tab = analysisTab(id);
+    const before = encodedTree({ dirty: true, comment: "before closing" });
+    sessionStorage.setItem(id, before);
+    sessionStorage.setItem(WORKSPACE_STORAGE_KEY, workspacePayload([tab], id));
+    jotai.set(tabsAtom, [tab]);
+    const mirror = getWorkspaceSessionMirror(() => ({
+        native: fake.native,
+        jotaiStore: jotai,
+        notify: vi.fn(),
+        warn: () => undefined,
+        treeStoreFor: () => null,
+    }));
+    mirror.start();
+    await drainWorkspaceSession();
+    expect(fake.leaves.get(id)).toBe(before);
+
+    const closing = encodedTree({ dirty: true, comment: "written while closing" });
+    const save = () => sessionStorage.setItem(id, closing);
+    window.addEventListener("beforeunload", save);
+    try {
+        await settleBeforeExit(drainWorkspaceSession, vi.fn());
+    } finally {
+        window.removeEventListener("beforeunload", save);
+    }
+    expect(fake.leaves.get(id)).toBe(closing);
 });

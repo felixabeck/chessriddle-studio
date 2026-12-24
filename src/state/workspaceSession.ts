@@ -1167,6 +1167,11 @@ export function getWorkspaceSessionMirror(
     return sessionMirror;
 }
 
+/** Drains the running mirror; before it exists there is nothing to store. */
+export function drainWorkspaceSession(): Promise<DrainResult> {
+    return sessionMirror?.drain() ?? Promise.resolve({ finished: true });
+}
+
 export function resetWorkspaceSessionForTests(): void {
     sessionMirror?.stop();
     sessionMirror = null;

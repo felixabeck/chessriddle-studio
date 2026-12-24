@@ -85,12 +85,12 @@ let proceeding = false;
 let saving = false;
 let activeHost: QuitGateHost | null = null;
 
-/** Work that finishes before the window is destroyed: the saved Coach conversations' queue. */
+/** Work that finishes before the process ends: the saved Coach conversations' queue. */
 let coachConversationDrain: (() => Promise<void>) | null = null;
 
 /**
- * Registers the work the quit waits for before it destroys the window; returns the unregister. The
- * wait fails open: an error is logged and the window still closes.
+ * Registers the work a quit or an update's restart waits for; returns the unregister. The wait
+ * fails open: an error is logged and the process still ends.
  */
 export function registerCoachConversationDrain(work: () => Promise<void>): () => void {
     coachConversationDrain = work;
@@ -222,21 +222,57 @@ function releaseLatch(): void {
     activeHost = null;
 }
 
+/** Drains the mirror and fails open: an unfinished or failed drain is only logged, as `context`. */
+async function drainOrWarn(
+    drain: QuitRecovery["drain"] | undefined,
+    warn: (message: string) => void,
+    context: string,
+): Promise<void> {
+    try {
+        const drained = await drain?.();
+        if (drained && !drained.finished) {
+            warn(`${context}: the recovery copies were not confirmed as stored.`);
+        }
+    } catch (error) {
+        warn(
+            `${context}: the recovery copies could not be stored: ${
+                error instanceof Error ? error.message : String(error)
+            }`,
+        );
+    }
+}
+
+/**
+ * Stores what the open page still holds only in memory, before a quit or an update's restart ends
+ * the process: the queued Coach conversations, and what a surface writes when its page closes (a
+ * running puzzle's time, a book zoom that has not settled). The mirror is drained last, or those
+ * writes would miss the disk.
+ *
+ * It sends `beforeunload`, not `pagehide`: the page still runs afterwards, and `pagehide` also ends
+ * its native listeners. A surface that saves on close listens for both. Every step is bounded and
+ * fails open.
+ */
+export async function settleBeforeExit(
+    drainRecovery: QuitRecovery["drain"] | undefined,
+    warn: (message: string) => void,
+): Promise<void> {
+    try {
+        await coachConversationDrain?.();
+    } catch (error) {
+        warn(
+            `Before exit: waiting for the saved Coach conversations failed: ${
+                error instanceof Error ? error.message : String(error)
+            }`,
+        );
+    }
+    window.dispatchEvent(new Event("beforeunload"));
+    await drainOrWarn(drainRecovery, warn, "Before exit");
+}
+
 async function proceedQuit(host: QuitGateHost): Promise<void> {
     proceeding = true;
     activeHost = null;
-    const work = coachConversationDrain;
-    if (work) {
-        try {
-            await work();
-        } catch (error) {
-            host.warn(
-                `Quit gate: waiting for the saved Coach conversations failed: ${
-                    error instanceof Error ? error.message : String(error)
-                }`,
-            );
-        }
-    }
+    await settleBeforeExit(host.recovery?.drain, host.warn);
     try {
         await host.destroyWindow();
         releaseLatch();
@@ -339,18 +375,7 @@ export async function saveAndQuit(): Promise<QuitSaveOutcome> {
         }
         // Let the removes of the games just saved finish. An incomplete drain still quits: the
         // user saved, and a leftover copy only reappears as an unsaved duplicate.
-        try {
-            const drained = await host.recovery?.drain();
-            if (drained && !drained.finished) {
-                host.warn("Save and quit: recovery copies were still being updated at quit.");
-            }
-        } catch (error) {
-            host.warn(
-                `Save and quit could not settle recovery copies: ${
-                    error instanceof Error ? error.message : String(error)
-                }`,
-            );
-        }
+        await drainOrWarn(host.recovery?.drain, host.warn, "Save and quit");
         const remaining = scanQuitBlockingTabs(host.getTabs(), host.recovery);
         const first = remaining[0];
         if (!first) {
