@@ -1,6 +1,6 @@
 ---
 name: review-chess-semantics
-description: Adversarial review lens for chess-domain invariants in the in-memory game tree — which FEN fields define position identity, ply and colour parity from a non-standard start FEN, whether a number[] move path is still valid after the tree mutated, and variation-versus-mainline assumptions. Invoked when the diff touches src/utils/treeReducer.ts, src/state/store/tree.ts, src/utils/chess.ts, src/utils/chessops.ts, src/utils/repertoire.ts, src/components/common/GameNotation.tsx, src/components/panels/practice/**, src-tauri/src/chess.rs or src-tauri/src/game.rs.
+description: Adversarial review lens for chess-domain invariants in the in-memory game tree — which FEN fields define position identity, ply and colour parity from a non-standard start FEN, whether a number[] move path is still valid after the tree mutated, and variation-versus-mainline assumptions. Invoked when the diff touches src/utils/treeReducer.ts, src/utils/chess.ts, src/utils/chessops.ts, src/utils/repertoire*.ts, src/utils/namedPosition*.ts, src/utils/practiceScope.ts, src/utils/preparationGraph.ts, src/utils/gameReviewRepertoire.ts, src/state/store/tree.ts, src/state/store/treeHistory.ts, src/state/store/shownTree.ts, src/state/repertoireDocument.ts, src/state/repertoireIndex.ts, src/state/chapterScan.ts, src/state/openVariations.ts, src/state/transpositionTarget.ts, src/components/files/opening.ts, src/components/common/notationRows.ts, src/components/common/GameNotation.tsx, src/components/panels/practice/**, src-tauri/src/chess.rs or src-tauri/src/game.rs.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: sonnet
@@ -40,10 +40,10 @@ recent fixes (`7ff0646f`, `d250925f`) *re-fix* classes 1 and 3 rather than closi
   repertoire coverage around FEN keys, because a single path cannot represent a transposed node.
 * **Disagreement about which FEN fields define "the same position".** `5bccdc06` — threefold
   repetition compared `fen.split(" - ")[0]`, which breaks the moment castling rights are non-empty
-  and ignores the en-passant square; the fix introduced
-  `getBoardState = fen.split(" ").slice(0, 4).join(" ")`. `242d01df` — the 50-move rule walked the
-  tree instead of reading the halfmove clock out of the FEN. `8f85fef3` caches transpositions
-  under a third key (`stripClock(fen)`).
+  and ignores the en-passant square; the fix introduced `getBoardState`, which today also normalises
+  castling rights and drops an en-passant square no pawn can use. `242d01df` — the 50-move rule walked the
+  tree instead of reading the halfmove clock out of the FEN. `8f85fef3` cached transpositions
+  under a third key, `stripClock(fen)`, removed since: `getBoardState` is the only key.
 * **Ply and colour parity assumed from the standard start position.** `10a49bab` — `defaultTree`
   hardcoded `halfMoves: 0` and PGN parsing hardcoded ply 0, giving wrong move numbers when the
   game starts from a Black-to-move FEN. `2f96637a` — annotation colour was derived from

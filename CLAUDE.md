@@ -32,7 +32,7 @@ project's name.
 | File | Read before working on | Loads |
 | --- | --- | --- |
 | `async-resource-invariants.md` | any command, spawned process, subscription, or registry | **always** — it applies to nearly every diff, so it is deliberately not path-scoped |
-| `chess-tree-semantics.md` | position comparison, move paths, move numbering, colour parity | `src/utils/{treeReducer,chess,chessops,repertoire}.ts`, `src/state/store/tree.ts`, `GameNotation.tsx`, `panels/practice/**`, `chess.rs`, `game.rs` |
+| `chess-tree-semantics.md` | position comparison, move paths, move numbering, colour parity | `src/utils/{treeReducer,chess,chessops,repertoire*,namedPosition*,practiceScope,preparationGraph,gameReviewRepertoire}.ts`, `src/state/store/{tree,treeHistory,shownTree}.ts`, `src/state/{repertoireDocument,repertoireIndex,chapterScan,openVariations,transpositionTarget}.ts`, `files/opening.ts`, `notationRows.ts`, `GameNotation.tsx`, `panels/practice/**`, `chess.rs`, `game.rs` |
 | `engine-lifecycle.md` | spawning/killing engines, UCI info aggregation, cached options, result routing | `src-tauri/src/engine/**`, `chess.rs`, `components/engines/**`, `panels/analysis/**`, `EvalListener.tsx`, `src/utils/engines.ts` |
 | `ipc-events.md` | any `#[tauri::command]`, emit, listen, progress report, or capability scope | `src-tauri/src/{main,progress}.rs`, `db/search.rs`, `src/platform/**`, `src/bindings/**`, `capabilities/**`, `tauri.conf.json` |
 | `persisted-state.md` | anything written to session/local storage, persisted atoms, tab lifecycle | `src/state/**`, `src/hooks/**`, `src/utils/tabs.ts`, `src/components/tabs/**` |

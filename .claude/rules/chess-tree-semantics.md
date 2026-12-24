@@ -3,8 +3,21 @@ paths:
   - "src/utils/treeReducer.ts"
   - "src/utils/chess.ts"
   - "src/utils/chessops.ts"
-  - "src/utils/repertoire.ts"
+  - "src/utils/repertoire*.ts"
+  - "src/utils/namedPosition*.ts"
+  - "src/utils/practiceScope.ts"
+  - "src/utils/preparationGraph.ts"
+  - "src/utils/gameReviewRepertoire.ts"
   - "src/state/store/tree.ts"
+  - "src/state/store/treeHistory.ts"
+  - "src/state/store/shownTree.ts"
+  - "src/state/repertoireDocument.ts"
+  - "src/state/repertoireIndex.ts"
+  - "src/state/chapterScan.ts"
+  - "src/state/openVariations.ts"
+  - "src/state/transpositionTarget.ts"
+  - "src/components/files/opening.ts"
+  - "src/components/common/notationRows.ts"
   - "src/components/common/GameNotation.tsx"
   - "src/components/panels/practice/**"
   - "src-tauri/src/chess.rs"
@@ -25,7 +38,7 @@ paths:
 
 **Position identity comes from `getBoardState` in `src/utils/treeReducer.ts` — never from a new
 `split` of a FEN string. Move numbers and colours are anchored to the root FEN's side to move and
-halfmove clock — never to ply 0 being White. A `number[]` path is re-derived after any mutation
+fullmove number (`rootHalfMoves`) — never to ply 0 being White. A `number[]` path is re-derived after any mutation
 that can insert, delete, promote or reorder nodes — never reused across it.**
 
 ## Why
@@ -36,10 +49,10 @@ fields were compared. Every incident below survived review at the time.
 
 * **Which fields define "the same position".** `5bccdc06` — threefold repetition compared
   `fen.split(" - ")[0]`, which breaks the moment castling rights are non-empty and ignores the
-  en-passant square. The fix introduced `getBoardState = fen.split(" ").slice(0, 4).join(" ")`
-  (`src/utils/treeReducer.ts:212`). `242d01df` — the 50-move rule walked the tree instead of reading
+  en-passant square. The fix introduced `getBoardState` in `src/utils/treeReducer.ts`, then the
+  plain first four fields; today it also normalises them (below). `242d01df` — the 50-move rule walked the tree instead of reading
   the halfmove clock out of the FEN. `8f85fef3` cached transpositions under a third key,
-  `stripClock(fen)` (`src/utils/chess.ts:687`), which was removed on 2026-11-24 when the
+  `stripClock(fen)`, which was removed on 2026-11-24 when the
   transposition marker moved to `getBoardState`.
 * **A path outliving the tree it indexed.** `0de7cc43` —
   `while (!promoteVariation(state, path)) {}` never refreshed `path` from `state.position` and
@@ -64,7 +77,8 @@ Note that `7ff0646f` and `d250925f` *re-fix* the first two classes rather than c
 
 ## Two helpers, three questions
 
-`getBoardState` (first four FEN fields) and the full FEN answer these questions. Pick by what is
+`getBoardState` (the first four FEN fields, with castling rights normalised and an en-passant
+square dropped when no pawn can legally capture there) and the full FEN answer these questions. Pick by what is
 being asked, and never introduce another truncation:
 
 | Question | Key |
@@ -75,6 +89,16 @@ being asked, and never introduce another truncation:
 
 Two different truncations coexisting in one flow is a defect even if both are individually
 defensible.
+
+## Marked mistakes in a repertoire
+
+A move of the repertoire's own side marked `?`, `??` or `?!` is a line the player does not play:
+neither it nor anything below it is prepared, asked, covered or missing (`d-20261202-79`,
+f-20261224-10). Walk the repertoire with `repertoireNodes(root, color)` and test one move with
+`isOwnMistake`; the workspace index has `onOwnMistakeLine` for the same rule. Marked opponent moves
+stay, and so does the same position reached by a line without the mark. Whether a card may be
+**removed** is a different question: `anyScopeBoardStates` ignores marks, so a mark never costs a
+card its history.
 
 ## DO
 
