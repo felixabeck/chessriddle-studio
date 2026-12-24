@@ -39638,7 +39638,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Replacing a Word file throws away the readings of pictures that did not change
 
-* **ID:** f-20261224-78 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-78 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/material_file.rs:1564-1609`, `:1645-1662`, `:1769-1782`; `src-tauri/src/coach/picture_lessons.rs:305-370`, `:588-598`
@@ -39647,6 +39647,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** before the delete read picture id and reading, and insert the reading for each new row with the same picture id. When one picture occurs twice, prefer a reading with boards. A wrong reading can still be read again.
 * **Proof:** a file with pictures A and B, both read; stored again with X, A and B: readings at 2 and 3, none at 1 (red today). Control: `a_replaced_file_forgets_its_readings_and_takes_no_old_one`, which replaces by another picture, stays green and gets a clearer name.
 * **Prior art:** d-20261216-14: "nothing may be read or saved twice".
+* **Handled 2026-12-25 (drain, Claude Code, Opus 5.6), together with f-20261224-80:** `write_file_in` reads the stored readings by `PhotoId` before it deletes the rows (`readings_by_picture`) and stores them with every picture the new file still has, wherever it stands now. Of a picture that occurs more than once, a reading that found boards is kept.
+* **Proof:** `a_replaced_file_keeps_the_readings_of_the_pictures_it_still_has`, seen red without the fix. The control has the clearer name `a_picture_replaced_by_another_one_loses_its_reading_and_takes_no_old_one`.
+* **Commit:** 95e5f51a9 (before the rebase of this push).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"fe58b694eee9cb85820557f652622f88a6990c6fdfede88dc4ce0499eac1b971","header_sha256":"a8728c157130b928ffcbae3f06a8034d1a5c85e89202b3650b610258125dd500","header_status":"handled","input_sha256":"6b9c3904428851b78dae52b5c375973a0c216557636ea7b0922aff3aa73555cb","kind":"mutation-receipt","operation":"c523dca762661f99bb8b03ed50e7454bd4326a68785f392ddf6aeda983f1f556","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-78"],"target":"f-20261224-78","v":1} -->
 
 ### Headings that a PDF draws filled and outlined are read with doubled letters, so searches miss them
 
