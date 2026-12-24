@@ -48,19 +48,6 @@ export function currentTabTree(
     };
 }
 
-/** The board states of a tree's nodes that have a continuation. */
-function continuedBoardStates(root: TreeNode): Set<string> {
-    const states = new Set<string>();
-    const stack = [root];
-    while (stack.length > 0) {
-        const node = stack.pop()!;
-        if (node.children.length === 0) continue;
-        states.add(getBoardState(node.fen));
-        stack.push(...node.children);
-    }
-    return states;
-}
-
 /**
  * The trees of the file's other open tabs (every game). `unreadable` when one of them cannot be
  * inspected: its unknown cards then protect every card of the deck; the readable ones still count.
@@ -126,18 +113,22 @@ export function fileDeckSources({
     others: { trees: readonly OpenTabTree[]; unreadable: boolean };
 }): FileDeckSources {
     const ranked: { game: number; rank: number; source: PracticeSource }[] = [];
-    let onDisk: Set<string> | null = null;
     const ofTab = (tree: OpenTabTree, rank: number) => {
         if (tree.tree) {
             // A clean tree tab is the games on disk. A dirty one adds only its unsaved positions:
-            // a card whose position continues in the document's tree comes from the games, under
-            // each game's own colour and Start.
+            // a card of the document's tree comes from the games, under each game's own colour and
+            // Start. A move whose mistake mark was only taken off in the tab has no card on disk,
+            // so the tab gives it.
             if (!tree.tree.dirty || document?.status !== "ready" || !document.tree) return;
-            onDisk ??= continuedBoardStates(document.tree.root);
             ranked.push({
                 game: Number.MAX_SAFE_INTEGER,
                 rank,
-                source: { root: tree.root, color: document.color, start: [], exclude: onDisk },
+                source: {
+                    root: tree.root,
+                    color: document.color,
+                    start: [],
+                    exclude: mergedTreeCardKeys(document) ?? undefined,
+                },
             });
             return;
         }

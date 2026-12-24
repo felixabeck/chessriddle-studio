@@ -3,7 +3,13 @@ import type { FolderMarkChange } from "@/state/store/tree";
 import { isInPracticeScope } from "./practiceScope";
 import { placePracticeCards } from "./repertoireCounts";
 import { lineDeletion, linesFrom, type RepertoireLine } from "./repertoireLines";
-import { getBoardState, getResolvedPathLength, MAIN_FOLDER, type TreeNode } from "./treeReducer";
+import {
+    getBoardState,
+    getResolvedPathLength,
+    isOwnMistake,
+    MAIN_FOLDER,
+    type TreeNode,
+} from "./treeReducer";
 
 /**
  * The Folders view of a repertoire (f-20261212-06): a folder is a mark on a move
@@ -137,23 +143,25 @@ export function folderMoveChanges(
  * with `start`) whose board state is a card of the tree (a value of `placed`, from
  * `placePracticeCards` for the same tree), that board state, once per line. A position the tree
  * holds after another move order is a card position of every line through it; Practice asks it at
- * its first occurrence (d-20261201-15). One pass over the tree.
+ * its first occurrence (d-20261201-15). Below an own move marked as a mistake a line has none, as
+ * practice asks nothing there. One pass over the tree.
  */
 export function lineCardPositions(
     root: TreeNode,
+    color: "white" | "black",
     placed: ReadonlyMap<TreeNode, string>,
     start: readonly number[],
 ): Map<TreeNode, readonly string[]> {
     const cards = new Set(placed.values());
     const startPath = [...start];
     const byLeaf = new Map<TreeNode, readonly string[]>();
-    const stack: { node: TreeNode; path: number[]; keys: readonly string[] }[] = [
-        { node: root, path: [], keys: [] },
+    const stack: { node: TreeNode; path: number[]; keys: readonly string[]; held: boolean }[] = [
+        { node: root, path: [], keys: [], held: true },
     ];
     while (stack.length > 0) {
-        const { node, path, keys } = stack.pop()!;
+        const { node, path, keys, held } = stack.pop()!;
         let here = keys;
-        if (isInPracticeScope(path, startPath)) {
+        if (held && isInPracticeScope(path, startPath)) {
             const boardState = getBoardState(node.fen);
             if (cards.has(boardState) && !keys.includes(boardState)) here = [...keys, boardState];
         }
@@ -162,7 +170,12 @@ export function lineCardPositions(
             continue;
         }
         node.children.forEach((child, index) =>
-            stack.push({ node: child, path: [...path, index], keys: here }),
+            stack.push({
+                node: child,
+                path: [...path, index],
+                keys: here,
+                held: held && !isOwnMistake(node, child, color),
+            }),
         );
     }
     return byLeaf;
@@ -236,6 +249,6 @@ export function folderCardKeys(
     if (getResolvedPathLength(root, [...path]) !== path.length) return new Set();
     const lines = linesFrom(root, path, start).filter((line) => lineFolder(root, line) === folder);
     if (lines.length === 0) return new Set();
-    const cards = lineCardPositions(root, placePracticeCards(root, color, start), start);
+    const cards = lineCardPositions(root, color, placePracticeCards(root, color, start), start);
     return folderFigures(lines, cards, null).keys;
 }

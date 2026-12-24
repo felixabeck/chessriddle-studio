@@ -532,6 +532,30 @@ test("narrowing Start flags earlier cards and widening restores their schedule",
     expect(restoredNf3Card?.card.due).toEqual(dueInTwentyDays);
 });
 
+test("cards below a move marked as a mistake wait out of scope and return when the mark goes", () => {
+    const root = openingLine([...ruyLopez]);
+    const cards = scheduleWhiteCards(root);
+    expect(cards.map(({ answer }) => answer)).toEqual(["Nf3", "Bb5", "Ba4"]);
+    const bb5 = root.children[0].children[0].children[0].children[0].children[0];
+    expect(bb5.san).toBe("Bb5");
+
+    // 3. Bb5 marked: its own position has no other reply, and nothing below it is asked.
+    bb5.nags = [2];
+    const marked = syncDeck(cards, [{ root, color: "white", start: [] }]);
+    expect(marked).toMatchObject({ added: 0, removed: 0 });
+    expect(inScopeCards(marked.positions).map(({ answer }) => answer)).toEqual(["Nf3"]);
+    expect(marked.positions).toEqual([
+        cards[0],
+        { ...cards[1], outOfScope: true },
+        { ...cards[2], outOfScope: true },
+    ]);
+
+    bb5.nags = [];
+    const unmarked = syncDeck(marked.positions, [{ root, color: "white", start: [] }]);
+    expect(unmarked).toMatchObject({ added: 0, removed: 0 });
+    expect(unmarked.positions).toEqual(cards);
+});
+
 test("removing a line from the tree still drops its card", () => {
     const root = openingLine([...ruyLopez]);
     const existing = scheduleWhiteCards(root);

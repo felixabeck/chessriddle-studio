@@ -655,7 +655,7 @@ test.each([
   expect({
     orientation: args[0],
     minGames: args[2],
-    startPath: mocks.coverage.spy!.mock.calls.at(-1)![1],
+    startPath: mocks.coverage.spy!.mock.calls.at(-1)![2],
     paths: [...result.coverageMap.keys()],
     rootIncluded: (args[3] as Map<string, unknown>).has(getBoardState(fixture.initial.root.fen)),
     d4Coverage: result.coverageMap.get("1"),
@@ -1104,6 +1104,39 @@ test("receives the complete memoized board-state map for transposed nodes", asyn
       ["d5", getBoardState(second.children[0].fen)],
     ]),
   );
+});
+
+test("marking an own move as a mistake takes its line out of the coverage with no call", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  tabStorage.seed("coverage-mistake", fixture.initial);
+  await renderRepertoireInfo(defaultTree(), "coverage-mistake", (value) => {
+    tree = value;
+  });
+  await flush();
+  const calls = fixture.calls.length;
+  const { coverageMap: before } = lastCoverage();
+  // 1. e4 is fully covered, so the start position is; 1. d4 is not.
+  expect(before.get("")).toBe(1);
+  expect(before.get("1")).toBeLessThan(1);
+  expect(renderedCoverage("e4")).toBe("100");
+  expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
+
+  await act(async () => tree.getState().goToMove([0]));
+  await act(async () => tree.getState().setAnnotation("?"));
+  await flush();
+  expect(tree.getState().root.children[0].nags).toEqual([2]);
+  const { coverageMap: after } = lastCoverage();
+  expect([...after.keys()]).toEqual(["", "1"]);
+  expect(after.get("")).toBe(before.get("1"));
+  await act(async () => tree.getState().goToStart());
+  await flush();
+  // The marked move shows no coverage, and the panel no longer calls the repertoire complete.
+  expect(renderedCoverage("e4")).toBeUndefined();
+  expect(renderedCoverage("d4")).toBe("3");
+  expect(host.textContent).not.toContain("Board.Practice.Build.NoGapsFound");
+  expect(host.textContent).toContain("Board.Practice.Build.BiggestGap");
+  expect(fixture.calls).toHaveLength(calls);
 });
 
 test.each(["KQkq e3", "HAha -"])(

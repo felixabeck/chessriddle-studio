@@ -146,15 +146,22 @@ export function buildFromSources(sources: readonly PracticeSource[]): Position[]
     return cards;
 }
 
-/** Empty Start covers every non-root position; the root is never a card. Union of both
- * orientations is every board state the tree can still practise under any scope. */
-export function anyScopeBoardStates(tree: TreeNode, stable = false): Set<string> {
+const stableBoardStates = new WeakMap<TreeNode, ReadonlySet<string>>();
+
+/**
+ * Every board state of the tree that has a continuation, whatever its marks: the positions it can
+ * still practise under some colour, Start or mark. The root is never a card. A card whose reply or
+ * line is marked as a mistake for now is still one of them, so it keeps its schedule. `stable` as in
+ * `PracticeSource`.
+ */
+function anyScopeBoardStates(tree: TreeNode, stable = false): ReadonlySet<string> {
+    const known = stable ? stableBoardStates.get(tree) : undefined;
+    if (known) return known;
     const boardStates = new Set<string>();
-    for (const color of ["white", "black"] as const) {
-        for (const { fen } of cardsOfSource({ root: tree, color, start: [], stable })) {
-            boardStates.add(getBoardState(fen));
-        }
+    for (const { node } of treeIterator(tree)) {
+        if (node !== tree && node.children.length > 0) boardStates.add(getBoardState(node.fen));
     }
+    if (stable) stableBoardStates.set(tree, boardStates);
     return boardStates;
 }
 

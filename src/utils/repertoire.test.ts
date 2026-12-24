@@ -38,6 +38,7 @@ import {
     reachWeightsChange,
     collectStatisticsFens,
     coverageByPosition,
+    repertoireStateMoves,
     coverageFromStatistics,
     coverageOverTree,
     fetchBatchCounts,
@@ -257,14 +258,7 @@ test.each(["KQkq e3", "HAha -"])(
             builder.getState().makeMoves({ payload: ["g8f6", "g1f3", "f6g8", "f3g1"] }).success,
         ).toBe(true);
         const root = builder.getState().root;
-        const stateMoves = new Map<string, Map<string, string>>();
-        for (const [key, entries] of Object.entries(getMemoizedBoardStateMap(root))) {
-            const moves = new Map<string, string>();
-            for (const { node } of entries) {
-                for (const child of node.children) moves.set(child.san!, getBoardState(child.fen));
-            }
-            if (moves.size) stateMoves.set(key, moves);
-        }
+        const stateMoves = repertoireStateMoves(root, "black", []);
         const canonical = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -";
         const afterNf6 = getBoardState(root.children[0].fen);
         mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
@@ -310,20 +304,7 @@ test.each([false, true])(
             expect(builder.getState().makeMoves({ payload: [san, "Nf3"] }).success).toBe(true);
         }
         const root = builder.getState().root;
-        const boardMap = getMemoizedBoardStateMap(root, []);
-        const stateMoves = new Map<string, Map<string, string>>(
-            Object.entries(boardMap).map(([fen, frames]) => [
-                fen,
-                new Map(
-                    frames.flatMap(({ node }) =>
-                        node.children.map((child): [string, string] => [
-                            child.san!,
-                            getBoardState(child.fen),
-                        ]),
-                    ),
-                ),
-            ]),
-        );
+        const stateMoves = repertoireStateMoves(root, "white", []);
         mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
             fens.map((fen) => ({
                 fen,
@@ -775,21 +756,6 @@ function nodeAt(root: TreeNode, sans: string[]): TreeNode {
     return node;
 }
 
-/** The tree's moves per board state, as the coverage reads them. */
-function treeStateMoves(root: TreeNode): Map<string, Map<string, string>> {
-    const moves = new Map<string, Map<string, string>>();
-    const visit = (node: TreeNode) => {
-        for (const child of node.children) {
-            const key = getBoardState(node.fen);
-            if (!moves.has(key)) moves.set(key, new Map());
-            moves.get(key)!.set(child.san!, getBoardState(child.fen));
-            visit(child);
-        }
-    };
-    visit(root);
-    return moves;
-}
-
 describe("coverage laid over a later tree", () => {
     const line = () => openingLine(["e4", "e5", "Nf3"]);
     const stats = () =>
@@ -808,21 +774,38 @@ describe("coverage laid over a later tree", () => {
     test("per-position coverage over its own tree gives the figures of coverageFromStatistics", () => {
         const root = line();
         const statistics = stats();
-        const byPosition = coverageByPosition("white", statistics, 10, treeStateMoves(root));
-        expect(coverageOverTree(root, [], byPosition, statistics)).toEqual(
-            coverageFromStatistics(root, "white", statistics, 10, [], treeStateMoves(root)),
+        const byPosition = coverageByPosition(
+            "white",
+            statistics,
+            10,
+            repertoireStateMoves(root, "white", []),
+        );
+        expect(coverageOverTree(root, "white", [], byPosition, statistics)).toEqual(
+            coverageFromStatistics(
+                root,
+                "white",
+                statistics,
+                10,
+                [],
+                repertoireStateMoves(root, "white", []),
+            ),
         );
     });
 
     test("an older result over a tree with an added move keeps every older figure and has none for the new position", () => {
         const root = line();
         const statistics = stats();
-        const byPosition = coverageByPosition("white", statistics, 10, treeStateMoves(root));
-        const before = coverageOverTree(root, [], byPosition, statistics);
+        const byPosition = coverageByPosition(
+            "white",
+            statistics,
+            10,
+            repertoireStateMoves(root, "white", []),
+        );
+        const before = coverageOverTree(root, "white", [], byPosition, statistics);
         // 1...c5 is added to the tree; its position has no statistics and no coverage yet.
         const edited = line();
         addLine(nodeAt(edited, ["e4"]), ["c5"]);
-        const after = coverageOverTree(edited, [], byPosition, statistics);
+        const after = coverageOverTree(edited, "white", [], byPosition, statistics);
         for (const [path, coverage] of before.coverageMap) {
             expect(after.coverageMap.get(path)).toBe(coverage);
             expect(after.gamesMap.get(path)).toBe(before.gamesMap.get(path));
@@ -1380,7 +1363,7 @@ describe("an opponent move into a position held after another move order", () =>
             statistics,
             10,
             [],
-            treeStateMoves(root),
+            repertoireStateMoves(root, "white", []),
         );
         expect(result.coverageMap.get("0,1,0")).toBe(1);
         expect(result.missingGamesMap.get("0,1,0")).toBe(0);
@@ -1418,7 +1401,7 @@ describe("an opponent move into a position held after another move order", () =>
             statistics,
             10,
             [],
-            treeStateMoves(root),
+            repertoireStateMoves(root, "white", []),
         );
         expect(result.coverageMap.get("0,1,0")).toBe(0);
         // The games are missing at the other order's leaf, not counted again at 2. g3.
@@ -1455,7 +1438,14 @@ test("a line that ends in mate at the user's turn is covered, not a gap", () => 
         }));
         statistics.set(getBoardState(node.fen), { moves, total: 100 });
     }
-    const result = coverageFromStatistics(root, "white", statistics, 10, [], treeStateMoves(root));
+    const result = coverageFromStatistics(
+        root,
+        "white",
+        statistics,
+        10,
+        [],
+        repertoireStateMoves(root, "white", []),
+    );
     expect(result.coverageMap.get("")).toBe(1);
     expect(result.missingGamesMap.get("0,0,0,0")).toBe(0);
 });
@@ -1491,4 +1481,193 @@ test("mergePositionStats sums rating bands by band and leaves its sources untouc
     ]);
     expect(first.rating_bands).toEqual([band(2000, 5, 4.5), band(2400, 1, 1.25)]);
     expect(second.rating_bands).toEqual([band(1600, 2, 1.5), band(2000, 3, 2.25)]);
+});
+
+describe("an own move marked as a mistake", () => {
+    // White holds 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 and nothing against 3... Nf6 (600 of 1,000
+    // games). The "why not" line is 3. Nxe5 Nxe5 4. d4.
+    const NC6 = ["e4", "e5", "Nf3", "Nc6"];
+    const GAP = [0, 0, 0, 0, 0];
+    // Without a `nag` the line is not there; NAG 1 (`!`) is no mistake.
+    const build = (nag: number | null, nxe5Games: number) => {
+        const root = openingLine([...NC6, "Bc4", "Bc5", "c3"]);
+        const withLine = nag !== null;
+        if (withLine) {
+            addLine(nodeAt(root, NC6), ["Nxe5", "Nxe5", "d4"]);
+            nodeAt(root, [...NC6, "Nxe5"]).nags = [nag];
+        }
+        const statistics = statsFor(root, [
+            [[], [{ move: "e4", games: 9000 }]],
+            [["e4"], [{ move: "e5", games: 9000 }]],
+            [["e4", "e5"], [{ move: "Nf3", games: 9000 }]],
+            [["e4", "e5", "Nf3"], [{ move: "Nc6", games: 9000 }]],
+            [NC6, [{ move: "Bc4", games: 1000 }]],
+            [
+                [...NC6, "Bc4"],
+                [
+                    { move: "Bc5", games: 400 },
+                    { move: "Nf6", games: 600 },
+                ],
+            ],
+            [[...NC6, "Bc4", "Bc5"], [{ move: "c3", games: 400 }]],
+            ...(withLine
+                ? ([
+                      [
+                          [...NC6, "Nxe5"],
+                          [
+                              { move: "Nxe5", games: nxe5Games },
+                              { move: "Qe7", games: nxe5Games * 2 },
+                          ],
+                      ],
+                      [[...NC6, "Nxe5", "Nxe5"], [{ move: "d4", games: nxe5Games }]],
+                  ] as [string[], { move: string; games: number }[]][])
+                : []),
+        ]);
+        return { root, statistics };
+    };
+    const figures = (
+        { root, statistics }: ReturnType<typeof build>,
+        start: number[] = [],
+        color: "white" | "black" = "white",
+    ) => {
+        const result = coverageFromStatistics(
+            root,
+            color,
+            statistics,
+            10,
+            start,
+            repertoireStateMoves(root, color, start),
+        );
+        const maps = [result.coverageMap, result.gamesMap, result.missingGamesMap] as const;
+        return {
+            result,
+            coverage: result.coverageMap.get(start.join(",")),
+            next: findNextGap(root, start, color, ...maps, 10),
+            biggest: findBiggestGap(root, color, ...maps, 10, start),
+        };
+    };
+
+    test("the repertoire without the line has the gap after 3. Bc4", () => {
+        expect(figures(build(null, 0))).toMatchObject({ coverage: 0.4, next: GAP, biggest: GAP });
+    });
+
+    test.each([
+        { name: "rare", games: 2 },
+        { name: "played often", games: 5000 },
+    ])("a $name marked line changes neither the coverage nor the gap", ({ games }) => {
+        for (const nag of [2, 4, 6]) {
+            const { result, ...rest } = figures(build(nag, games));
+            expect(rest).toEqual({ coverage: 0.4, next: GAP, biggest: GAP });
+            // The line itself has no coverage to show.
+            expect(result.coverageMap.has("0,0,0,0,1")).toBe(false);
+            expect(result.coverageMap.has("0,0,0,0,1,0")).toBe(false);
+        }
+    });
+
+    test("the same line marked `!` counts as a reply: a rare one is covered", () => {
+        expect(figures(build(1, 2))).toMatchObject({ coverage: 1, next: null, biggest: null });
+    });
+
+    test("a position whose only reply is marked is itself the gap", () => {
+        const { root, statistics } = build(null, 0);
+        nodeAt(root, [...NC6, "Bc4"]).nags = [4];
+        expect(figures({ root, statistics })).toMatchObject({
+            coverage: 0,
+            next: [0, 0, 0, 0],
+            biggest: [0, 0, 0, 0],
+        });
+    });
+
+    test("a marked opponent move stays part of the repertoire", () => {
+        const { root, statistics } = build(null, 0);
+        nodeAt(root, [...NC6, "Bc4", "Bc5"]).nags = [4];
+        expect(figures({ root, statistics })).toMatchObject({ coverage: 0.4, biggest: GAP });
+    });
+
+    test.each([
+        { name: "on the marked move", start: [0, 0, 0] },
+        { name: "below it", start: [0, 0, 0, 0] },
+    ])("a Start $name has no figures, no gap and no reach", ({ start }) => {
+        const { root, statistics } = build(null, 0);
+        nodeAt(root, ["e4", "e5", "Nf3"]).nags = [2];
+        const { result, ...rest } = figures({ root, statistics }, start);
+        expect(rest).toEqual({ coverage: undefined, next: null, biggest: null });
+        expect(result.coverageMap.size).toBe(0);
+        expect(computeReachWeights(root, "white", start, statistics)).toEqual(new Map());
+    });
+
+    test("in a Black repertoire Black's marked moves count, White's do not", () => {
+        // Black holds 1. e4 e5 2. Nf3 Nc6 and, as the "why not" line, 1... f6 2. d4 e6.
+        const root = openingLine(["e4", "e5", "Nf3", "Nc6"]);
+        addLine(root, ["e4", "f6", "d4", "e6"]);
+        nodeAt(root, ["e4"]).nags = [2];
+        nodeAt(root, ["e4", "f6"]).nags = [4];
+        const statistics = statsFor(root, [
+            [[], [{ move: "e4", games: 1000 }]],
+            [
+                ["e4"],
+                [
+                    { move: "e5", games: 600 },
+                    { move: "f6", games: 400 },
+                ],
+            ],
+            [
+                ["e4", "e5"],
+                [
+                    { move: "Nf3", games: 300 },
+                    { move: "Bc4", games: 300 },
+                ],
+            ],
+            [["e4", "e5", "Nf3"], [{ move: "Nc6", games: 300 }]],
+            [["e4", "f6"], [{ move: "d4", games: 400 }]],
+            [["e4", "f6", "d4"], [{ move: "e6", games: 400 }]],
+        ]);
+        const { result, ...rest } = figures({ root, statistics }, [], "black");
+        // The gap is 2. Bc4 after 1... e5, not hidden by the covered 1... f6.
+        expect(rest).toEqual({ coverage: 0.5, next: [0, 0], biggest: [0, 0] });
+        expect(result.coverageMap.has("0,1")).toBe(false);
+        const weights = computeReachWeights(root, "black", [], statistics)!;
+        expect(weights.has(getBoardState(nodeAt(root, ["e4", "f6", "d4"]).fen))).toBe(false);
+        expect(weights.has(getBoardState(nodeAt(root, ["e4", "e5", "Nf3"]).fen))).toBe(true);
+    });
+
+    test("an opponent move into a position held below the mark and by an unmarked order is covered", () => {
+        // 2. d4 after 1. e4 d6 is marked; 1. d4 d6 2. e4 reaches the same position unmarked, or not.
+        const tree = (unmarked: boolean) => {
+            const root = openingLine(["e4", "d6", "d4", "Nf6", "Nc3"]);
+            nodeAt(root, ["e4", "d6", "d4"]).nags = [2];
+            addLine(root, ["d4", "Nf6", "e4"]);
+            if (unmarked) addLine(root, ["d4", "d6", "e4", "Nf6", "Nc3"]);
+            const statistics = statsFor(root, [
+                [["d4", "Nf6", "e4"], [{ move: "d6", games: 100 }]],
+                [["e4", "d6", "d4", "Nf6"], [{ move: "Nc3", games: 100 }]],
+            ]);
+            return figures({ root, statistics }).result;
+        };
+        expect(tree(false).coverageMap.get("1,0,0")).toBe(0);
+        expect(tree(false).missingMovesMap.get("1,0,0")).toBe("d6");
+        expect(tree(true).coverageMap.get("1,0,0")).toBe(1);
+    });
+
+    test("a position below the mark that an unmarked order reaches is still held", () => {
+        // 1. e4 e5 2. Nf3 is marked, but 1. Nf3 e5 2. e4 reaches the same position unmarked.
+        const root = openingLine(["e4", "e5", "Nf3", "Nc6"]);
+        addLine(root, ["Nf3", "e5", "e4", "Nc6", "Bc4"]);
+        nodeAt(root, ["e4", "e5", "Nf3"]).nags = [4];
+        const moves = repertoireStateMoves(root, "white", []);
+        const held = (sans: string[]) => [
+            ...(moves.get(getBoardState(nodeAt(root, sans).fen))?.keys() ?? []),
+        ];
+        expect(held(["e4", "e5"])).toEqual([]);
+        expect(held(["e4", "e5", "Nf3"])).toEqual(["Nc6"]);
+        expect(held(["e4", "e5", "Nf3", "Nc6"])).toEqual(["Bc4"]);
+    });
+
+    test("nothing is reached through the marked move", () => {
+        const { root, statistics } = build(4, 5000);
+        const weights = computeReachWeights(root, "white", [], statistics)!;
+        const weightOf = (sans: string[]) => weights.get(getBoardState(nodeAt(root, sans).fen));
+        expect(weightOf([...NC6, "Bc4", "Bc5"])).toBe(0.4);
+        expect(weightOf([...NC6, "Nxe5", "Nxe5"])).toBeUndefined();
+    });
 });

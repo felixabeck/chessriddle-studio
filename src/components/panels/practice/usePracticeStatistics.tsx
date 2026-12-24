@@ -19,17 +19,17 @@ import {
   useReferenceStatisticsVersion,
 } from "@/state/referenceStatistics";
 import { useReferenceResolution } from "./useReferenceResolution";
-import { isPrefix } from "@/utils/misc";
 import {
   collectStatisticsFens,
   coverageByPosition,
   coverageOverTree,
+  repertoireStateMoves,
   type PositionCoverage,
   type TreeCoverage,
   type TreeStatistics,
   type TreeStatisticsEntry,
 } from "@/utils/repertoire";
-import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "@/utils/treeReducer";
+import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 import { useTranslation } from "react-i18next";
 
 /**
@@ -117,29 +117,13 @@ export function usePracticeStatistics(orientation: "white" | "black"): PracticeS
 
   const minGames = useAtomValue(coverageMinGamesAtom);
   const startPath = useMemo(() => headers.start || [], [headers.start]);
-  const boardStateMap = useMemo(() => {
-    if (isTreeViewDeferred(store)) return {};
-    return getMemoizedBoardStateMap(root, startPath);
-  }, [root, startPath, store]);
-  const startStateMoves = useMemo(() => {
-    const movesMap = new Map<string, Map<string, string>>();
-    for (const [fen, entries] of Object.entries(boardStateMap)) {
-      const perFenMap = new Map<string, string>();
-      for (const { node, path } of entries) {
-        if (isPrefix(startPath, path)) {
-          for (const child of node.children) {
-            if (child.san) {
-              perFenMap.set(child.san, getBoardState(child.fen));
-            }
-          }
-        }
-      }
-      if (perFenMap.size > 0) {
-        movesMap.set(fen, perFenMap);
-      }
-    }
-    return movesMap;
-  }, [boardStateMap, startPath]);
+  const stateMoves = useMemo(
+    () =>
+      isTreeViewDeferred(store)
+        ? new Map<string, Map<string, string>>()
+        : repertoireStateMoves(root, orientation, startPath),
+    [root, orientation, startPath, store],
+  );
 
   // The positions the tree needs under its current Start; a whole-tree walk of the settled tree.
   const neededFens = useMemo(
@@ -165,10 +149,10 @@ export function usePracticeStatistics(orientation: "white" | "black"): PracticeS
         ? {
             key: figuresKey,
             statistics,
-            byPosition: coverageByPosition(orientation, statistics, minGames, startStateMoves),
+            byPosition: coverageByPosition(orientation, statistics, minGames, stateMoves),
           }
         : null,
-    [statistics, figuresKey, orientation, minGames, startStateMoves],
+    [statistics, figuresKey, orientation, minGames, stateMoves],
   );
   // The last complete figures, kept while new positions load (and across a Retry).
   const lastComplete = useRef<ComputedCoverage | null>(null);
@@ -189,8 +173,11 @@ export function usePracticeStatistics(orientation: "white" | "black"): PracticeS
   const updatingDeferred =
     !complete && !query.failed && neededFens === null && lastComplete.current?.key === figuresKey;
   const statisticsResult = useMemo(
-    () => (shown ? coverageOverTree(root, startPath, shown.byPosition, shown.statistics) : null),
-    [shown, root, startPath],
+    () =>
+      shown
+        ? coverageOverTree(root, orientation, startPath, shown.byPosition, shown.statistics)
+        : null,
+    [shown, root, orientation, startPath],
   );
   const statisticsStatus: CoverageStatus = !selectedReference
     ? "absent"

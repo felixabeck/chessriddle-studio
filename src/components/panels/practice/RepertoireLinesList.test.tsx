@@ -152,6 +152,7 @@ async function renderList(
                 cards
                   ? lineCardPositions(
                       state.root,
+                      "white",
                       placePracticeCards(state.root, "white", start),
                       start,
                     )

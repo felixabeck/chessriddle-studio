@@ -182,7 +182,7 @@ test("card positions per line: in scope, every move order counts, each once", ()
     // White: 1. e4 e5 2. Nf3 Nc6 and 1. Nf3 Nc6 2. e4 e5 reach the same position after move 2.
     const root = treeOf(["e4", "e5", "Nf3", "Nc6", "Bb5"], ["Nf3", "Nc6", "e4", "e5", "Bb5"]);
     const placed = placePracticeCards(root, "white", []);
-    const byLeaf = lineCardPositions(root, placed, []);
+    const byLeaf = lineCardPositions(root, "white", placed, []);
     const [first, second] = linesFrom(root, [], []);
     const firstKeys = byLeaf.get(first.leaf)!;
     const secondKeys = byLeaf.get(second.leaf)!;
@@ -200,7 +200,7 @@ test("a line repeating a position counts it once", () => {
     const root = treeOf(["Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "d4"]);
     const placed = placePracticeCards(root, "white", []);
     const [line] = linesFrom(root, [], []);
-    const keys = lineCardPositions(root, placed, []).get(line.leaf)!;
+    const keys = lineCardPositions(root, "white", placed, []).get(line.leaf)!;
     const afterNf6 = getBoardState(at(root, "Nf3", "Nf6").fen);
     expect(keys.filter((key) => key === afterNf6)).toHaveLength(1);
     expect(new Set(keys).size).toBe(keys.length);
@@ -228,11 +228,29 @@ test("a line through a transposed first move takes the folder of its own path", 
 test("a move order returning to the start position does not count the root as a card", () => {
     const root = treeOf(["Nf3", "Nf6", "Ng1", "Ng8", "d4"], ["e4", "e5"]);
     const placed = placePracticeCards(root, "white", []);
-    const byLeaf = lineCardPositions(root, placed, []);
+    const byLeaf = lineCardPositions(root, "white", placed, []);
     const lines = linesFrom(root, [], []);
     const e4Line = lines.find((line) => text(root, line) === "e4 e5")!;
     // The knights' return reaches the start position; it is a card there, never on 1. e4 e5.
     expect(byLeaf.get(e4Line.leaf)).toEqual([]);
+});
+
+test("a line has no card position below an own move marked as a mistake", () => {
+    // 2. Bc4 Nc6 3. Nf3 Bc5 reaches the card position of 2. Nf3 Nc6 3. Bc4 Bc5; 2. Bc4 gets marked.
+    const root = treeOf(
+        ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3"],
+        ["e4", "e5", "Bc4", "Nc6", "Nf3", "Bc5", "d3"],
+    );
+    const lines = linesFrom(root, [], []);
+    const marked = lines.find((line) => text(root, line).startsWith("e4 e5 Bc4"))!;
+    const keysOf = () =>
+        lineCardPositions(root, "white", placePracticeCards(root, "white", []), []).get(
+            marked.leaf,
+        );
+    const shared = getBoardState(at(root, "e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5").fen);
+    expect(keysOf()).toContain(shared);
+    at(root, "e4", "e5", "Bc4").nags = [2];
+    expect(keysOf()).toEqual([getBoardState(at(root, "e4", "e5").fen)]);
 });
 
 test("a position before or outside Start is no card position of a line", () => {
@@ -240,7 +258,7 @@ test("a position before or outside Start is no card position of a line", () => {
     const root = treeOf(["e4", "e5", "d4", "d5", "exd5"], ["d4", "e5", "e4", "d5", "exd5"]);
     const start = [0, 0, 0];
     const placed = placePracticeCards(root, "white", start);
-    const byLeaf = lineCardPositions(root, placed, start);
+    const byLeaf = lineCardPositions(root, "white", placed, start);
     const lines = linesFrom(root, [], []);
     const inside = lines.find((line) => text(root, line) === "e4 e5 d4 d5 exd5")!;
     const outside = lines.find((line) => text(root, line) === "d4 e5 e4 d5 exd5")!;
@@ -258,7 +276,7 @@ test("folder figures: lines, learned, due and what training asks", () => {
         ["d4"],
     );
     const placed = placePracticeCards(root, "white", []);
-    const byLeaf = lineCardPositions(root, placed, []);
+    const byLeaf = lineCardPositions(root, "white", placed, []);
     const lines = linesFrom(root, [], []);
     const line = (moves: string) => lines.find((entry) => text(root, entry) === moves)!;
     const afterE5 = getBoardState(at(root, "e4", "e5").fen);

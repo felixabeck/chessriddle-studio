@@ -413,6 +413,29 @@ describe("a tree tab as a source of the file deck (f-20261212-08)", () => {
         expect(answers(result.sources).sort()).toEqual(["Ba4", "Bb5"]);
     });
 
+    test("a mark taken off in the tree tab gives its line's cards before the save", () => {
+        const root = lineTree(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"]);
+        let bb5 = root;
+        for (let ply = 0; ply < 5; ply++) bb5 = bb5.children[0];
+        bb5.nags = [2];
+        const document = documentOf([{ root, orientation: "white" }]);
+        if (document.status !== "ready") throw new Error("not ready");
+        const cards = (dirtyRoot: TreeNode) =>
+            answers(
+                fileDeckSources({
+                    document,
+                    current: treeTab(dirtyRoot, true),
+                    others: { trees: [], unreadable: false },
+                }).sources,
+            ).sort();
+        const edited = structuredClone(document.tree!.root);
+        expect(cards(edited)).toEqual(["Nf3"]);
+        let unmarked = edited;
+        for (let ply = 0; ply < 5; ply++) unmarked = unmarked.children[0];
+        unmarked.nags = [];
+        expect(cards(edited)).toEqual(["Ba4", "Bb5", "Nf3"]);
+    });
+
     test("a reply added to a leaf of the document's tree is a card", () => {
         const document = documentOf([{ root: lineTree(["e4", "e5"]), orientation: "white" }]);
         if (document.status !== "ready") throw new Error("not ready");

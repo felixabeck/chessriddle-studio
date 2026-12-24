@@ -9,6 +9,7 @@ import type {
 import { tauri } from "@/platform/tauri";
 import { createOpenVariationCheck, type OpenVariationCheck } from "@/state/openVariations";
 import { positionFromFen } from "./chessops";
+import { isPrefix } from "./misc";
 import { dateOrderKey } from "./pgnDate";
 import type { Position } from "./practicePosition";
 import { validWeight } from "./practicePosition";
@@ -17,6 +18,8 @@ import {
     boardStateAfterMove,
     getNodeAtPath,
     getResolvedPathLength,
+    isOwnMistake,
+    repertoireNodes,
     type TreeNode,
     getBoardState,
 } from "./treeReducer";
@@ -260,8 +263,8 @@ export function roundReachWeight(value: number): number {
 }
 
 /**
- * Reach of each in-scope board state from the reference statistics. Null when Start does not
- * resolve. Keys are `getBoardState`; values are capped at 1 and rounded to four significant digits.
+ * Reach of each in-scope board state from the reference statistics; an own move marked as a mistake
+ * is not played, so nothing is reached through it. Null when Start does not resolve. Keys are `getBoardState`; values are capped at 1 and rounded to four significant digits.
  */
 export function computeReachWeights(
     root: TreeNode,
@@ -283,6 +286,7 @@ export function computeReachWeights(
     addIfInScope(node, [], reach);
     for (let i = 0; i < startPath.length; i++) {
         const child = node.children[startPath[i]];
+        if (isOwnMistake(node, child, color)) return new Map();
         reach = childReach(node, child, reach, color, stats);
         node = child;
         addIfInScope(node, startPath.slice(0, i + 1), reach);
@@ -291,6 +295,7 @@ export function computeReachWeights(
     const walkSubtree = (current: TreeNode, path: number[], currentReach: number) => {
         for (let i = 0; i < current.children.length; i++) {
             const child = current.children[i];
+            if (isOwnMistake(current, child, color)) continue;
             const nextReach = childReach(current, child, currentReach, color, stats);
             const childPath = [...path, i];
             addIfInScope(child, childPath, nextReach);
@@ -336,6 +341,31 @@ export function applyReachWeights(
         return { ...position, weight: computed };
     });
     return changed ? next : null;
+}
+
+/**
+ * The moves the repertoire holds per board state under Start, as coverage reads them: move to the
+ * position it leads to. Own moves marked as mistakes and the lines below them are not held; the same
+ * position reached by a line without such a mark is.
+ */
+export function repertoireStateMoves(
+    root: TreeNode,
+    color: "white" | "black",
+    startPath: readonly number[],
+): Map<string, Map<string, string>> {
+    const start = [...startPath];
+    const stateMoves = new Map<string, Map<string, string>>();
+    for (const { node, position } of repertoireNodes(root, color)) {
+        if (!isPrefix(start, position)) continue;
+        for (const child of node.children) {
+            if (!child.san || isOwnMistake(node, child, color)) continue;
+            const boardState = getBoardState(node.fen);
+            let moves = stateMoves.get(boardState);
+            if (!moves) stateMoves.set(boardState, (moves = new Map()));
+            moves.set(child.san, getBoardState(child.fen));
+        }
+    }
+    return stateMoves;
 }
 
 /** The position a move at `boardFen` leads to in the tree, or undefined when the tree lacks it. */
@@ -475,10 +505,12 @@ function computeCoverageForFen(
 }
 
 /**
- * Walk the actual tree and build the path‑keyed maps needed by the UI.
+ * Walk the actual tree and build the path‑keyed maps needed by the UI. The lines of own moves marked
+ * as mistakes have no entry: they have no coverage, and no gap is searched inside them.
  */
 function buildPathMaps(
     root: TreeNode,
+    userColor: "white" | "black",
     startPath: number[],
     fenCoverageCache: PositionCoverage,
     dbCache: TreeStatistics,
@@ -495,8 +527,9 @@ function buildPathMaps(
     const missingMovesMap = new Map<string, string>();
     const dbMovesMap: TreeStatistics = new Map();
 
-    const startNode = startPath.length > 0 ? getNodeAtPath(root, startPath) : root;
-    function walk(node: TreeNode, path: number[]) {
+    // From the root, as `repertoireStateMoves`: a Start inside such a line has no figures either.
+    for (const { node, position: path } of repertoireNodes(root, userColor)) {
+        if (!isPrefix(startPath, path)) continue;
         const boardFen = getBoardState(node.fen);
         const fenData = fenCoverageCache.get(boardFen);
         if (fenData) {
@@ -513,11 +546,7 @@ function buildPathMaps(
                 dbMovesMap.set(boardFen, dbData);
             }
         }
-        for (let i = 0; i < node.children.length; i++) {
-            walk(node.children[i], [...path, i]);
-        }
     }
-    walk(startNode, [...startPath]);
 
     return { coverageMap, gamesMap, missingGamesMap, missingMovesMap, dbMovesMap };
 }
@@ -555,15 +584,17 @@ export function coverageByPosition(
 
 /**
  * The path-keyed coverage, games and gap figures of `root` from per-position coverage and the
- * statistics it was computed from. A node whose position neither holds has no entry.
+ * statistics it was computed from. A node whose position neither holds has no entry, nor has one on
+ * a line of `userColor`'s own marked mistakes.
  */
 export function coverageOverTree(
     root: TreeNode,
+    userColor: "white" | "black",
     startPath: number[],
     byPosition: PositionCoverage,
     dbCache: TreeStatistics,
 ): TreeCoverage {
-    const pathMaps = buildPathMaps(root, startPath, byPosition, dbCache);
+    const pathMaps = buildPathMaps(root, userColor, startPath, byPosition, dbCache);
     // Path-to-Start frequencies live in the cache for reach weights. Coverage maps stay Start-only.
     for (const [fen, data] of dbCache) {
         if (!pathMaps.dbMovesMap.has(fen)) pathMaps.dbMovesMap.set(fen, data);
@@ -585,6 +616,7 @@ export function coverageFromStatistics(
 ): TreeCoverage {
     return coverageOverTree(
         root,
+        userColor,
         startPath,
         coverageByPosition(userColor, dbCache, minGames, stateMoves),
         dbCache,
@@ -593,13 +625,21 @@ export function coverageFromStatistics(
 
 /**
  * Whether an answer is missing at this very node: an opponent move nobody answered, or the end of a
- * line at the user's turn. A node without missing games is no gap, though its coverage is below 1:
+ * line at the user's turn, where replies marked as mistakes are no answer. A node without missing games is no gap, though its coverage is below 1:
  * its replies are held, and what is open lies further on, also after another move order.
  */
 function isGapNode(node: TreeNode, userColor: "white" | "black", missing: number): boolean {
-    return missing > 0 && (!isUserToMove(node.halfMoves, userColor) || node.children.length === 0);
+    return (
+        missing > 0 &&
+        (!isUserToMove(node.halfMoves, userColor) ||
+            node.children.every((child) => isOwnMistake(node, child, userColor)))
+    );
 }
 
+/**
+ * The first gap below `startPath`, in tree order. A line of own marked mistakes is never entered: it
+ * has no entry in the maps (`coverageOverTree`), so it counts as played in too few games.
+ */
 export function findNextGap(
     root: TreeNode,
     startPath: number[],
@@ -634,6 +674,7 @@ export function findNextGap(
     return findNextInSubtree(startNode, startPath);
 }
 
+/** The gap below `startPath` with the most games; own marked mistakes as in `findNextGap`. */
 export function findBiggestGap(
     root: TreeNode,
     userColor: "white" | "black",

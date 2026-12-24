@@ -248,12 +248,20 @@ export type EffectiveGameEnd = ListNode & {
     node: TreeNode & { gameEnd: NonNullable<TreeNode["gameEnd"]> };
 };
 
-export function* treeIterator(node: TreeNode): Generator<ListNode> {
+/**
+ * Every node of the tree with its path, in tree order. With `enters`, a move it refuses is left out
+ * together with everything below it.
+ */
+export function* treeIterator(
+    node: TreeNode,
+    enters?: (parent: TreeNode, child: TreeNode) => boolean,
+): Generator<ListNode> {
     const stack: ListNode[] = [{ position: [], node }];
     while (stack.length > 0) {
         const { position, node } = stack.pop()!;
         yield { position, node };
         for (let i = node.children.length - 1; i >= 0; i--) {
+            if (enters && !enters(node, node.children[i])) continue;
             stack.push({ position: [...position, i], node: node.children[i] });
         }
     }
@@ -588,9 +596,39 @@ function practiceAnswer(node: TreeNode): string | undefined {
     return node.children.find((child) => child.san && !hasMistakeNag(child.nags))?.san ?? undefined;
 }
 
+/** Whether `child` is a move of `color`'s own side marked as a mistake (`hasMistakeNag`). */
+export function isOwnMistake(parent: TreeNode, child: TreeNode, color: "white" | "black"): boolean {
+    return isUserToMove(parent.halfMoves, color) && hasMistakeNag(child.nags);
+}
+
 /**
- * The card nodes of a tree, in tree order: the first occurrence of each position inside the
- * practice scope with the repertoire's side to move and a reply to play (`practiceAnswer`). The one
+ * The nodes `color`'s repertoire consists of, in tree order: the tree without the "why not" lines,
+ * an own move marked as a mistake and everything below it. A player does not play such a line, so
+ * nothing in it is prepared, asked or missing. The index's form of the same rule is
+ * `onOwnMistakeLine` (`src/state/repertoireIndex.ts`).
+ */
+export function repertoireNodes(root: TreeNode, color: "white" | "black"): Generator<ListNode> {
+    return treeIterator(root, (parent, child) => !isOwnMistake(parent, child, color));
+}
+
+const repertoireNodeSets = {
+    white: new WeakMap<TreeNode, ReadonlySet<TreeNode>>(),
+    black: new WeakMap<TreeNode, ReadonlySet<TreeNode>>(),
+};
+
+/** The nodes of `repertoireNodes`, computed once per tree (every edit makes a new root). */
+export function repertoireNodeSet(root: TreeNode, color: "white" | "black"): ReadonlySet<TreeNode> {
+    let nodes = repertoireNodeSets[color].get(root);
+    if (!nodes) {
+        nodes = new Set(Array.from(repertoireNodes(root, color), ({ node }) => node));
+        repertoireNodeSets[color].set(root, nodes);
+    }
+    return nodes;
+}
+
+/**
+ * The card nodes of a tree, in tree order: the first occurrence of each position of the repertoire
+ * (`repertoireNodes`) inside the practice scope with the repertoire's side to move and a reply to play (`practiceAnswer`). The one
  * definition of where practice asks; the deck (`firstPracticeCards`) and part counts read it.
  */
 export function* practiceCardNodes(
@@ -599,7 +637,7 @@ export function* practiceCardNodes(
     start: number[],
 ): Generator<ListNode & { boardState: string; answer: string }> {
     const seen = new Set<string>();
-    for (const { node, position } of treeIterator(root)) {
+    for (const { node, position } of repertoireNodes(root, color)) {
         const answer = practiceAnswer(node);
         if (
             !answer ||

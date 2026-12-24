@@ -584,11 +584,14 @@ function RepertoireView() {
     setShownView("table");
   }
   const linesShown = folders || shownView === "lines";
-  // Each line's card positions follow the tree, its Start and the card placement only, so moving
+  // Each line's card positions follow the tree, its colour and Start and the card placement only, so moving
   // the cursor in the list reuses them; nothing is computed while the lines list is not shown.
   const lineCards = useMemo(
-    () => (linesShown && placedCards ? lineCardPositions(root, placedCards, startPath) : null),
-    [linesShown, placedCards, root, startPath],
+    () =>
+      linesShown && placedCards
+        ? lineCardPositions(root, orientation, placedCards, startPath)
+        : null,
+    [linesShown, placedCards, root, orientation, startPath],
   );
   // The deck's card states, read again when the deck changes and when a card falls due; absent
   // while the deck loads or cannot be read (the folders then show no learned or due figures).

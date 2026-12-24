@@ -222,6 +222,39 @@ describe("deleting lines", () => {
     });
 });
 
+test("an opponent move transposes only into a position an unmarked line holds", () => {
+    // From 1. d4 Nf6 2. e4 the move 2... d6 reaches 1. e4 d6 2. d4 Nf6, whose 2. d4 is marked.
+    const lines = [
+        ["e4", "d6", "d4", "Nf6", "Nc3"],
+        ["d4", "Nf6", "e4"],
+    ];
+    const from = [1, 0, 0];
+    const marked = treeOf(lines);
+    expect(transposingMovesAt(marked, from, [], "white", ["d6"])).toHaveLength(1);
+    const again = treeOf([...lines, ["d4", "d6", "e4", "Nf6", "Nc3"]]);
+    for (const root of [marked, again]) getNodeAtPath(root, [0, 0, 0]).nags = [2];
+    // A mark is an edit and makes a new root; the sets are computed once per root.
+    const edited = (root: TreeNode) => ({ ...root });
+    expect(transposingMovesAt(edited(marked), from, [], "white", ["d6"])).toEqual([]);
+    expect(
+        transposingMovesAt(edited(again), from, [], "white", ["d6"]).map((move) => move.path),
+    ).toEqual([[1, 1, 0, 0]]);
+
+    // Inside a Start too: from 1. e4 e5 2. Nf3 Nf6 3. d4 the move 3... d6 is held below the marked
+    // 2. d4 and, later in the tree, after 2. Nf3 d6 3. d4 Nf6.
+    const inside = treeOf([
+        ["e4", "e5", "d4", "d6", "Nf3", "Nf6", "Bd3"],
+        ["e4", "e5", "Nf3", "Nf6", "d4"],
+        ["e4", "e5", "Nf3", "d6", "d4", "Nf6", "Bd3"],
+    ]);
+    const fromInside = [0, 0, 1, 0, 0];
+    const paths = (root: TreeNode) =>
+        transposingMovesAt(root, fromInside, [0], "white", ["d6"]).map((move) => move.path);
+    expect(paths(inside)).toEqual([[0, 0, 0, 0, 0, 0]]);
+    getNodeAtPath(inside, [0, 0, 0]).nags = [2];
+    expect(paths(edited(inside))).toEqual([[0, 0, 1, 1, 0, 0]]);
+});
+
 describe("several replies", () => {
     test("lists positions where the player has two or more replies, not mistakes", () => {
         const root = treeOf([
@@ -240,6 +273,23 @@ describe("several replies", () => {
         expect(entries[1].replies.map((reply) => reply.san)).toEqual(["Nf3", "Bc4"]);
         // Black has several replies after 1. e4: only in a Black repertoire.
         expect(severalReplies(root, "black").map((entry) => entry.path)).toEqual([[0]]);
+    });
+
+    test("a position below a marked own move is listed only where an unmarked order holds it", () => {
+        // 2. Nf3 is marked; below it stand 3. Bb5 and 3. Bc4 after 2... Nc6, 3. d4 and 3. c3 after
+        // 2... d6. 1. Nf3 Nc6 2. e4 e5 reaches the first position unmarked, with 3. Bc4 and 3. d4.
+        const root = treeOf([
+            ["e4", "e5", "Nf3", "Nc6", "Bb5"],
+            ["e4", "e5", "Nf3", "Nc6", "Bc4"],
+            ["e4", "e5", "Nf3", "d6", "d4"],
+            ["e4", "e5", "Nf3", "d6", "c3"],
+            ["Nf3", "Nc6", "e4", "e5", "Bc4"],
+            ["Nf3", "Nc6", "e4", "e5", "d4"],
+        ]);
+        getNodeAtPath(root, [0, 0, 0]).nags = [4];
+        const entries = severalReplies(root, "white").filter((entry) => entry.path.length > 0);
+        expect(entries.map((entry) => entry.path)).toEqual([[1, 0, 0, 0]]);
+        expect(entries[0].replies.map((reply) => reply.san)).toEqual(["Bc4", "d4"]);
     });
 
     test("unites the replies of every occurrence at the first one", () => {

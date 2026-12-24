@@ -15,6 +15,7 @@ import {
     getMemoizedBoardStateMap,
     getNodeAtPath,
     getResolvedPathLength,
+    repertoireNodeSet,
     type TreeNode,
 } from "./treeReducer";
 
@@ -46,7 +47,8 @@ export function tableMovesAt(
  * holds (d-20261212-09). Each comes with that position's first occurrence in tree order
  * (d-20261201-15) as the node a click goes to. With the position inside Start an occurrence inside
  * Start is taken, as coverage counts only those; otherwise, or when Start holds none, the first
- * occurrence in the whole tree.
+ * occurrence in the whole tree. A position held only below an own move marked as a mistake is not
+ * held (`repertoireNodeSet`), as in the coverage.
  */
 export function transposingMovesAt(
     root: TreeNode,
@@ -64,12 +66,15 @@ export function transposingMovesAt(
             ? getMemoizedBoardStateMap(root, [...startPath])
             : undefined;
     const wholeTree = getMemoizedBoardStateMap(root, [...WHOLE_TREE]);
+    const nodes = repertoireNodeSet(root, color);
+    const inRepertoire = (place: { node: TreeNode }) => nodes.has(place.node);
     const moves: RepertoireMove[] = [];
     for (const san of sans) {
         if (held.has(san)) continue;
         const after = boardStateAfterMove(node.fen, san);
         if (after === null) continue;
-        const occurrence = insideStart?.[after]?.[0] ?? wholeTree[after]?.[0];
+        const occurrence =
+            insideStart?.[after]?.find(inRepertoire) ?? wholeTree[after]?.find(inRepertoire);
         if (!occurrence) continue;
         held.add(san);
         moves.push({ san, node: occurrence.node, path: occurrence.path, transposed: true });
@@ -267,12 +272,15 @@ export type SeveralRepliesEntry = {
 
 /**
  * Every position of `root` where `color` is to move and the tree holds two or more own replies,
- * over all occurrences of the position (a reply marked ?, ?? or ?! is a "why not" line and does
- * not count, d-20261202-79). One entry per position at its first occurrence, in tree order.
+ * over all occurrences of the position in the repertoire (`repertoireNodeSet`: a reply marked ?, ?? or
+ * ?! is a "why not" line, and neither it nor a position below it counts, d-20261202-79). One entry
+ * per position at its first such occurrence, in tree order.
  */
 export function severalReplies(root: TreeNode, color: "white" | "black"): SeveralRepliesEntry[] {
     const entries: SeveralRepliesEntry[] = [];
-    for (const [boardState, occurrences] of Object.entries(getMemoizedBoardStateMap(root, []))) {
+    const held = repertoireNodeSet(root, color);
+    for (const [boardState, places] of Object.entries(getMemoizedBoardStateMap(root, []))) {
+        const occurrences = places.filter((place) => held.has(place.node));
         const replies: HeldReply[] = [];
         const seen = new Set<string>();
         for (const occurrence of occurrences) {

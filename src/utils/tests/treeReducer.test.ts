@@ -1174,6 +1174,24 @@ describe("several own replies", () => {
         expect(cards(root, "white", [1])).toEqual([]);
     });
 
+    test("below an own move marked as a mistake stands no card; the first unmarked place owns it", () => {
+        // 1. e4 e5 2. Nf3 Nc6 3. Bc4, and 1. Nf3 e5 2. e4 Nc6 3. Bc4 into the same position.
+        const root = openingLine(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
+        root.children.push(...openingLine(["Nf3", "e5", "e4", "Nc6", "Bc4"]).children);
+        expect(cards(root, "white").map(({ position }) => position)).toEqual([
+            [0, 0],
+            [0, 0, 0, 0],
+            [1, 0],
+        ]);
+        root.children[0].children[0].children[0].nags = [2];
+        expect(cards(root, "white").map(({ position }) => position)).toEqual([
+            [1, 0],
+            [1, 0, 0, 0],
+        ]);
+        // The mark is on a move of White: Black's repertoire keeps its cards below it.
+        expect(cards(root, "black").map(({ position }) => position)).toContainEqual([0, 0, 0]);
+    });
+
     test("a reply marked ?, ?? or ?! is never the answer; !? is", () => {
         for (const nag of [2, 4, 6]) {
             const root = tree();

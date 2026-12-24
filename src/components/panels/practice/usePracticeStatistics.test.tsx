@@ -18,14 +18,10 @@ import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 import {
   collectStatisticsFens,
   coverageFromStatistics,
+  repertoireStateMoves,
   treeStatisticsFromCounts,
 } from "@/utils/repertoire";
-import {
-  defaultTree,
-  getBoardState,
-  getMemoizedBoardStateMap,
-  type TreeState,
-} from "@/utils/treeReducer";
+import { defaultTree, getBoardState, type TreeState } from "@/utils/treeReducer";
 import { mergeIntoRepertoire } from "@/utils/repertoireImport";
 import { usePracticeStatistics, type PracticeStatistics } from "./usePracticeStatistics";
 
@@ -243,14 +239,7 @@ test("the figures equal coverage computed from the same statistics, and a thresh
   await resolveLookups();
   const fens = collectStatisticsFens(initial.root, []);
   const statistics = treeStatisticsFromCounts(fens.map((fen) => ({ fen, moves: openings(fen) })));
-  const stateMoves = new Map<string, Map<string, string>>();
-  for (const [fen, entries] of Object.entries(getMemoizedBoardStateMap(initial.root, []))) {
-    const moves = new Map<string, string>();
-    for (const { node } of entries) {
-      for (const child of node.children) moves.set(child.san!, getBoardState(child.fen));
-    }
-    if (moves.size > 0) stateMoves.set(fen, moves);
-  }
+  const stateMoves = repertoireStateMoves(initial.root, "white", []);
   const before = latest(probe).statisticsResult!;
   expect(before).toEqual(
     coverageFromStatistics(initial.root, "white", statistics, 50, [], stateMoves),
