@@ -38307,3 +38307,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** block the four keys in `MoveControls.tsx` while the store's `practicePath` is set, like the annotation keys. Not in the store: edits by the Coach or another panel during a drill must keep working (d-20260923-04), and more than ten tests rely on it.
 * **Proof:** `src/components/common/MoveControls.test.tsx`: with a practice path the four keys leave the tree identical. Controls: without one they work; `deleteMove` called by code during a drill still does.
 * **Prior art:** f-20261114-15 and f-20261106-33 are the same family with other keys.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Deleting a repertoire line and undoing it a few seconds later resets the training history of its cards
+
+* **ID:** f-20261224-05 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store and deck functions in Node; not in the running app.
+* **Where:** `src/components/files/opening.ts:264-345`; `src/components/panels/practice/useDeckSync.ts:165-206`; `src/components/panels/practice/fileDeckSources.ts:119-182`; `src/components/panels/practice/useRepertoireDocument.ts:76-94`; `src/state/store/tree.ts:2371-2392`
+* **Defect:** once the file without the line has been saved and read again, the deck drops the cards. Undo brings the moves back, but the cards return as new.
+* **Failure scenario:** with Practice open, delete a line, look at the result for a few seconds, press Ctrl+Z. Repetitions and due dates of all its cards are gone; only a note about removed and added cards appears for five seconds. An undo before the save loses nothing. Occasional: autosave starts at once, Practice must be open, and the positions must stand in no other game of the file.
+* **Fix direction:** keep removed cards in a store per deck for the session, as long as undo can bring them back, limited in number and cleared with the deck; a position that returns takes its old card. The store must outlive the panel. Do not reuse `outOfScope`: it means "still in the tree", is saved, and would keep deleted cards for ever.
+* **Proof:** `src/components/panels/practice/useDeckSync.test.tsx`: rated card, `deleteMove`, save, sync, undo, sync: old repetitions and due date. Control: after a deletion without undo the card is in no queue and no count.
+* **Prior art:** f-20261115-21 and f-20261112-92 fixed the same loss for flipping the board, Start and two tabs. f-20261115-21 drops cards of deleted lines on purpose; that stays.
