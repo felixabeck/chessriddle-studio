@@ -38689,3 +38689,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep the English and coordinate reading and add one against the legal moves written with `localePieceLetters`; share the comparison with `matchTypedCorrection`, which already does this for scoresheets. When both readings give different legal moves, the notation setting "letters" takes the app's language, "english" takes English, and "symbols" refuses and asks for the squares. Pawn moves such as `bxc3` are read first.
 * **Proof:** German `Sf3` gives g1f3; French `Rf1` in `6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1` gives the king move with "letters" and nothing with "symbols". Controls: `Nf3`, `e2e4`, `O-O`, `bxc3` in every language.
 * **Decision to supersede in one point:** d-20261129-43 rejected typed local letters because "the app has no typed-move entry". An agent decided that, and the field existed already. d-20261214-08 accepts local letters for scoresheets. Stored, exported and copied moves stay English.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### On a touchscreen the pieces beside the position editor cannot be selected or dropped
+
+* **ID:** f-20261224-29 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the real component and touch events in headless Chromium; not in the running app.
+* **Where:** `src/components/common/Piece.tsx:41-98`; `src/components/boards/PiecesGrid.tsx`
+* **Defect:** `Piece.tsx` reads `clientX` and `clientY` from the raw event. A touch event has none, so neither a tap nor a drop finds a place.
+* **Failure scenario:** Edit position on a touchscreen, tap or drag the queen from the palette: nothing happens. Only touchscreens, mostly Windows laptops, but there every time.
+* **Fix direction:** take the position from the second callback argument of `react-draggable` or from `changedTouches[0]`. Rebuilding on `attachPointerDrag` would allow dropping `react-draggable`, whose only user is this file, but it needs selection and preview anew.
+* **Proof:** `src/components/boards/PiecesGrid.test.tsx`: a touch start and end selects the piece, and puts it down when it ends over the board. Control: the same with the mouse.
