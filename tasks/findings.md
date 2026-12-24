@@ -39524,7 +39524,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach's notebook search stops at 20 hits and does not say that there are more
 
-* **ID:** f-20261224-69 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-69 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/notebook/coach_reads.rs:165-298`; `src-tauri/src/coach/personal_tools.rs:111`, `:133-155`, `:2331-2381`
@@ -39532,6 +39532,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** "Which of my notes are about the Grünfeld?" with 35 matches: 20 lines and no sign of the other 15. "Sort all my 120 lessons into groups": the newest 20, and every changed lesson moves to the top, so the next call shows the same ones. Ordinary with an imported notebook.
 * **Fix direction:** `offset` and a closing "Showing a to b of n", in an order that edits do not change. A `group` filter is a cheap addition.
 * **Proof:** 25 lessons: the result says 25 and a second call returns the other five (red today). Control: five lessons.
+* **Handled 2026-12-24 (commit 84e66769c):** `search_notebook` takes `offset` and ends with "Showing a–b of n. Go on from offset b.", through the same `paged_tool_result` as `materials`. The order is archived last, then newest created first, so a changed entry stays where it is between two pages.
+* **Also:** `materials` pages by creation within a status. "(yours)" follows the stored writer for every kind, game notes included.
+* **Left out:** the optional `group` filter; the text search already matches group names.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"113f3c2da923ce1cbf22572088b2817e3e9d9b3fa170f6e9fe8d76c662f74228","header_sha256":"0728620b45a64ae45912de8b95bf0a9486eb8ed1c9c5f9840c9d02f8ddb8b1df","header_status":"handled","input_sha256":"6605a444a3ad03eadcfad805f3ba61ee650f2e419a5804e79be376f98c787d5a","kind":"mutation-receipt","operation":"090878d5eebe5a8726867795db0fe64cfb522c1d6f32d19233eb7b28a2a9eabe","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-69"],"target":"f-20261224-69","v":1} -->
 
 ### The Coach's game search misses "Hans Müller" stored as "Müller, Hans", and games dated only by year or month
 
