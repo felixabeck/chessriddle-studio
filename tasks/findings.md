@@ -39836,7 +39836,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### `e2e (3/3)` red: the reworded Coach write-access sentence was pushed without its five re-recorded screenshots
 
-* **ID:** f-20261224-96 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-96 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before pushing the move-number fix.
 * **CI run:** 51606586856
@@ -39846,6 +39846,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** the job fails on all five projects (2020 pixels in `coach-page`, 1814 in `coach-page-dark`), so `ci:remote:check` refuses every code push.
 * **Defect:** 8a2b649fb changed `Coach.WriteAccess.TrainingHint` ("... changes material details and writes notes on puzzles.") and did not re-record the screenshots that show it.
 * **Proof:** `pnpm test:e2e:container --grep "Coach Write access card lets the Coach write"` is red before and green after the re-recording, and only these five snapshots move.
+* **Handled (2026-12-24, session d40ef223-f8b4-4a49-be48-39327e828afa):** a duplicate of the reopened f-20261224-44 (as f-20261224-99 is). 2a4c77f1c, by another session, records the five `coach-write-access` screenshots again. Hosted proof: job `e2e (3/3)` (159597601579) of `Test` run 51633272596 on a694e7a10 is green. Nothing was changed for this entry here.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0f4dd067d8f364ad2e59be00193a65198d9c797e98c00d2eb4fb5dd63ab8929b","header_sha256":"2923646eb367aed98e66a5311cf081d14df19d0a347a8c011656f4b0bb3e3a91","header_status":"handled","input_sha256":"eb54eaba629fb8dfe0e99b101d4c4bc5d8c433680753393756f4686c3be01ffa","kind":"mutation-receipt","operation":"626c7b88a1d109701aaa48676cb3eb8e8491dd5eb777d3cacdec0febd6303daf","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-96"],"target":"f-20261224-96","v":1} -->
 
 ---
 
