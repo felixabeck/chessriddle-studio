@@ -122,6 +122,8 @@ describe("the sentences of Lichess's computer analysis (step 8, R2.1)", () => {
         ["Blunder. O-O was best.", ""],
         ["(0.12 → 1.45) Mistake. Rd1 was best. I saw the pin too late.", "I saw the pin too late."],
         ["Inaccuracy. e8=Q+ was best.\nMy plan was wrong.", "My plan was wrong."],
+        // As Studio once saved an edited comment.
+        [String.raw`\(0.12 → 1.45\) Mistake. Rd1 was best. Too late.`, "Too late."],
     ])("%j becomes %j", (comment, kept) => {
         expect(withoutComputerAnalysis(comment)).toBe(kept);
     });

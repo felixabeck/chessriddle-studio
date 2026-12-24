@@ -17,7 +17,7 @@
 //! (`strip_catalog_commands`); other comment text stays.
 
 use super::encoding::{read_comment, skip_nag, COMMENT_MARKER, NAG_MARKER};
-use super::game_comments::comment_without_commands;
+use super::game_comments::{collapse_whitespace, strip_commands};
 use super::*;
 use tauri::Manager;
 
@@ -38,6 +38,13 @@ fn env_lines(name: &str) -> Vec<String> {
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+/// `comment` without its `[%…]` commands (clock, eval, arrows), whitespace collapsed; `None` when
+/// nothing else remains.
+fn comment_without_commands(comment: &str) -> Option<String> {
+    let text = collapse_whitespace(&strip_commands(comment));
+    (!text.is_empty()).then_some(text)
 }
 
 /// Rewrites a stored move stream with every comment passed through `comment_without_commands`;

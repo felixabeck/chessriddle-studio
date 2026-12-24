@@ -35,10 +35,11 @@ const LICHESS_EVAL = String.raw`(?:-?\d+\.\d{2}|Mate in \d+)`;
  * The sentence Lichess's computer analysis writes at the start of a move's comment (lila
  * `modules/tree/src/main/Advice.scala`, `makeComment`; `Info.scala`, `evalComment`): optionally the
  * evaluation before and after the move in round brackets, joined by an arrow, then one of the
- * judgements or mate descriptions and a full stop, then optionally "<move> was best.".
+ * judgements or mate descriptions and a full stop, then optionally "<move> was best.". Studio
+ * once saved an edited comment with a backslash before each bracket.
  */
 const LICHESS_ANALYSIS_SENTENCE = new RegExp(
-    String.raw`^\s*(\(${LICHESS_EVAL}(?:\s*→\s*${LICHESS_EVAL})?\)\s*)?` +
+    String.raw`^\s*(\\?\(${LICHESS_EVAL}(?:\s*→\s*${LICHESS_EVAL})?\\?\)\s*)?` +
         String.raw`(?:Inaccuracy|Mistake|Blunder|Checkmate is now unavoidable|Lost forced checkmate sequence)\.` +
         String.raw`(\s+\S+ was best\.)?`,
     "u",

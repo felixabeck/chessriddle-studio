@@ -783,7 +783,7 @@ test.each(commentDialectCases)(
 test.each([
   ["1. ", "1. "],
   ["# ", "# "],
-  ["> ", "\\> "],
+  ["> ", "> "],
   ["- ", "- "],
   ["---", "---"],
   ["```", "```"],
@@ -1730,7 +1730,7 @@ test("the before slot writes the comment in front of the variation's first move"
   await typeAtEnd(" c5");
   const node = store.getState().currentNode();
   // The editor's Markdown dialect, exactly as the after comment would store it.
-  expect(node.startingComment).toBe("Also good\\: c5");
+  expect(node.startingComment).toBe("Also good: c5");
   expect(node.comment).toBe("");
   expect(editor().getText()).toBe("Also good: c5");
   expect(writeComment).not.toHaveBeenCalled();
@@ -1740,7 +1740,7 @@ test("the before slot writes the comment in front of the variation's first move"
   expect(editor().getText()).toBe("");
   await typeAtEnd("Sicilian");
   expect(store.getState().currentNode().comment).toBe("Sicilian");
-  expect(store.getState().currentNode().startingComment).toBe("Also good\\: c5");
+  expect(store.getState().currentNode().startingComment).toBe("Also good: c5");
 });
 
 test("editing the before comment keeps its embedded commands and clearing it removes it", async () => {

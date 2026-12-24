@@ -15,7 +15,7 @@ const cases: CaseInput[] = [
     { name: "move-like prose", input: "59. Olvidé mi preparación." },
     { name: "bullet", input: "- a" },
     { name: "heading", input: "# a" },
-    { name: "quote", input: "> a", edited: "\\> a!" },
+    { name: "quote", input: "> a" },
     { name: "rule", input: "---" },
     { name: "setext heading", input: "a\n---", text: "a\n\n---", edited: "a\n\n---!" },
     { name: "indented code", input: "    indented" },
@@ -26,11 +26,11 @@ const cases: CaseInput[] = [
         input: "| a | b |\n| --- | --- |\n| c | d |",
         edited: "| a | b |\n\\| --- | --- |\n\\| c | d |!",
     },
-    { name: "footnote", input: "call[^1]\n\n[^1]: x", edited: "call\\[^1\\]\n\n\\[^1\\]\\: x!" },
+    { name: "footnote", input: "call[^1]\n\n[^1]: x", edited: "call[^1]\n\n[^1]: x!" },
     {
         name: "reference definition",
         input: "[a]: https://x.y",
-        edited: "\\[a\\]\\: [https\\://x.y](https://x.y)!",
+        edited: "[a]: [https://x.y](https://x.y)!",
         formatting: [{ selector: 'a[href="https://x.y"]', text: "https://x.y" }],
     },
     {
@@ -139,7 +139,7 @@ const cases: CaseInput[] = [
         name: "inline formatting",
         input: "**b** *i* ++u++ ~~s~~ [l](https://x.y) https://lichess.org",
         text: "b i u s l https://lichess.org",
-        edited: "**b** *i* ++u++ ~~s~~ [l](https://x.y) [https\\://lichess.org](https://lichess.org)!",
+        edited: "**b** *i* ++u++ ~~s~~ [l](https://x.y) [https://lichess.org](https://lichess.org)!",
         formatting: [
             { selector: "strong", text: "b" },
             { selector: "em", text: "i" },
@@ -182,7 +182,7 @@ const cases: CaseInput[] = [
             { selector: "u:last-of-type", text: "underlined" },
         ],
     },
-    { name: "raw HTML", input: "<b>x</b>", edited: "\\<b\\>x\\</b\\>!" },
+    { name: "raw HTML", input: "<b>x</b>", edited: "\\<b>x\\</b>!" },
     {
         name: "strike with underline",
         input: "++~~x~~++",
@@ -235,7 +235,7 @@ const cases: CaseInput[] = [
             edited:
                 separator === "\n"
                     ? "\\+\\+[a\nb](https://x.y)\\+\\+!"
-                    : "\\+\\+\\[a\n\nb\\]\\([https\\://x.y\\)\\+\\+](<https://x.y)++>)!",
+                    : "\\+\\+[a\n\nb\\]([https://x.y)\\+\\+](<https://x.y)++>)!",
             formatting:
                 separator === "\n"
                     ? [{ selector: 'a[href="https://x.y"]', text: `a${separator}b` }]
@@ -247,7 +247,7 @@ const cases: CaseInput[] = [
         name: "underline autolink boundary",
         input: "++https://x.y/p++",
         text: "https://x.y/p",
-        edited: "++[https\\://x.y/p](https://x.y/p)++!",
+        edited: "++[https://x.y/p](https://x.y/p)++!",
         formatting: [{ selector: 'u a[href="https://x.y/p"]', text: "https://x.y/p" }],
     },
     {
@@ -294,12 +294,12 @@ const cases: CaseInput[] = [
     {
         name: "Markdown image",
         input: "![a](https://x.y/i)",
-        edited: "\\!\\[a\\]\\(https\\://x.y/i\\)!",
+        edited: "\\![a\\](https\\://x.y/i)!",
     },
     {
         name: "formatted image label stays literal",
         input: "![**a**](u)",
-        edited: "\\!\\[\\*\\*a\\*\\*\\]\\(u\\)!",
+        edited: "\\![\\*\\*a\\*\\*\\](u)!",
     },
     { name: "literal entity", input: "&nbsp;" },
     { name: "literal entities in paragraphs", input: "&nbsp;\n\n&nbsp;" },
@@ -314,7 +314,7 @@ const cases: CaseInput[] = [
     {
         name: "HTML tags do not change nested configuration",
         input: "++<script>**x**</script>++",
-        edited: "++\\<script\\>**x**\\</script\\>++!",
+        edited: "++\\<script>**x**\\</script>++!",
         text: "<script>x</script>",
         formatting: [
             { selector: "u", text: "<script>x</script>" },

@@ -7,9 +7,8 @@ use diesel::{
     QueryResult, SqliteConnection,
 };
 
-/// `comment` without its `[%…]` commands (clock, eval, arrows), whitespace collapsed; `None` when
-/// nothing else remains.
-pub(super) fn comment_without_commands(comment: &str) -> Option<String> {
+/// `comment` without its `[%…]` commands (clock, eval, arrows), whitespace as stored.
+pub(super) fn strip_commands(comment: &str) -> String {
     let mut text = String::with_capacity(comment.len());
     let mut rest = comment;
     while let Some(start) = rest.find("[%") {
@@ -24,13 +23,43 @@ pub(super) fn comment_without_commands(comment: &str) -> Option<String> {
         }
     }
     text.push_str(rest);
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!text.is_empty()).then_some(text)
+    text
+}
+
+pub(super) fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `text` without its escapes: `src/utils/commentSerializer.ts` writes a backslash before
+/// punctuation that would be read as formatting or as a command, and before some line breaks.
+fn decode_escapes(text: &str) -> String {
+    let mut decoded = String::with_capacity(text.len());
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character == '\\' {
+            if let Some(escaped) = characters
+                .next_if(|next| next.is_ascii_punctuation() || matches!(next, '\r' | '\n'))
+            {
+                decoded.push(escaped);
+                continue;
+            }
+        }
+        decoded.push(character);
+    }
+    decoded
+}
+
+/// What the filter searches of one stored comment: its text without commands and escapes,
+/// whitespace collapsed and case folded. Commands go first: an escaped `[\%…]` is text.
+fn searchable_text(comment: &str) -> String {
+    normalize_name(&collapse_whitespace(&decode_escapes(&strip_commands(
+        comment,
+    ))))
 }
 
 /// `phrase` as the filter compares it: whitespace collapsed, case folded. `None` when blank.
 pub(super) fn comment_needle(phrase: &str) -> Option<String> {
-    let phrase = phrase.split_whitespace().collect::<Vec<_>>().join(" ");
+    let phrase = collapse_whitespace(phrase);
     (!phrase.is_empty()).then(|| normalize_name(&phrase))
 }
 
@@ -49,9 +78,7 @@ fn has_comment(moves: &[u8], needle: &str) -> bool {
                 let Ok(comment) = read_comment(moves, &mut cursor) else {
                     return false;
                 };
-                if comment_without_commands(&String::from_utf8_lossy(&comment))
-                    .is_some_and(|text| normalize_name(&text).contains(needle))
-                {
+                if searchable_text(&String::from_utf8_lossy(&comment)).contains(needle) {
                     return true;
                 }
             }
@@ -125,6 +152,27 @@ mod tests {
         let mut nag = vec![NAG_MARKER, 1, 0, COMMENT_MARKER];
         encode_comment("after", &mut nag);
         assert!(found(&nag, "after"));
+    }
+
+    #[test]
+    fn a_phrase_is_found_as_the_notation_shows_it() {
+        let moves = stream(&[
+            r"Idea\: Nf5 \(or h4\), 12...Rd8 -\> d2",
+            "first plan \\\nthen \\\r\nattack",
+            r"[%clk 1:30:00] [\%cal x] C:\temp a\\b",
+        ]);
+        for phrase in [
+            "Idea: Nf5 (or h4), 12...Rd8 -> d2",
+            "first plan then attack",
+            "[%cal x]",
+            r"C:\temp",
+            r"a\b",
+        ] {
+            assert!(found(&moves, phrase), "{phrase}");
+        }
+        for phrase in [r"\(or h4\)", "1:30"] {
+            assert!(!found(&moves, phrase), "{phrase}");
+        }
     }
 
     #[test]

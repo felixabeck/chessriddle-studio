@@ -174,41 +174,103 @@ function followsLineBreak(index: number, characters: Character[]): boolean {
     return false;
 }
 
-// The `.` after a digit run that follows a line break would start an ordered list.
+// The `.` or `)` after a digit run that follows a line break would start an ordered list.
 function endsDigitsAfterLineBreak(index: number, characters: Character[]): boolean {
     let first = index;
     while (first > 0 && /\d/u.test(characters[first - 1].text)) first--;
     return first < index && followsLineBreak(first, characters);
 }
 
-function literal(character: Character, index: number, characters: Character[]): string {
-    if (character.hardBreak) return character.backslashBreak ? "\\\n" : "  \n";
-    if (
-        // `@` would otherwise form a GFM e-mail autolink.
-        /[\\*_[\]~<>:()@]/u.test(character.text) ||
-        // After a line break, a list, heading or thematic-break marker, a backtick
-        // fence or a table delimiter row would end the paragraph. `*`, `_`, `~`,
-        // `:`, `<`, `>` and `)` are escaped everywhere above.
-        (/[-+#`|]/u.test(character.text) && followsLineBreak(index, characters)) ||
-        (character.text === "." && endsDigitsAfterLineBreak(index, characters)) ||
-        (character.text === "+" &&
-            [characters[index - 1], characters[index + 1]].some(
-                (neighbor) => neighbor?.text === "+",
-            )) ||
-        (character.text === "!" && characters[index + 1]?.text === "[")
-    )
-        return `\\${character.text}`;
-    if (
-        character.text === "." &&
+/**
+ * How literal text is spelled. `needed` escapes only what `needsEscape` names: PGN knows no escape
+ * inside a comment, so every other program shows the backslash. `all` also escapes each
+ * `MARKUP_CHARACTER`, wherever it stands.
+ */
+type Escaping = "needed" | "all";
+
+const MARKUP_CHARACTER = /[\\*_[\]~<>:()@]/u;
+
+// True when the comment dialect would take the character for markup at this place, or a PGN reader
+// for a command. `characters` reaches from one delimiter to the next. What a link's own brackets
+// form with the text beside them is escaped where they are written, in `wrap` and `render`.
+function needsEscape(index: number, characters: Character[], inLink: boolean): boolean {
+    const text = (from: number, to: number) =>
         characters
-            .slice(Math.max(0, index - 3), index)
-            .map((item) => item.text)
-            .join("")
-            .toLowerCase() === "www"
-    ) {
-        return "\\.";
+            .slice(Math.max(0, from), to)
+            .map((character) => character.text)
+            .join("");
+    const previous = text(index - 1, index);
+    const next = text(index + 1, index + 2);
+    switch (characters[index].text) {
+        case "\\":
+        case "*":
+        case "~":
+        case "<":
+            return true;
+        case "@":
+            // A GFM e-mail autolink. Nothing autolinks inside a link.
+            return !inLink;
+        case "[":
+            return inLink;
+        case "]":
+            return inLink || next === "(";
+        case "(":
+            // Link text loses the backslash of its brackets before it is read again.
+            return inLink && previous === "]";
+        case "!":
+            return next === "[";
+        case "_":
+            // Between two letters or digits it neither opens nor closes emphasis.
+            return !/^[\p{L}\p{N}]{2}$/u.test(previous + next);
+        case "%":
+            // `[%…]` is a PGN command and `[#]` the diagram marker: both leave the text on reading.
+            return previous === "[";
+        case "#":
+            // In a link, the text may end here: the link writes the bracket after it.
+            return (
+                (previous === "[" && (next === "]" || (inLink && next === ""))) ||
+                followsLineBreak(index, characters)
+            );
+        case ":":
+            // An autolink, or the delimiter row of a table.
+            return (
+                (!inLink &&
+                    /(?:https?|ftp)$/iu.test(text(index - 5, index)) &&
+                    text(index + 1, index + 3) === "//") ||
+                followsLineBreak(index, characters)
+            );
+        case ".":
+            return (
+                (!inLink && text(index - 3, index).toLowerCase() === "www") ||
+                endsDigitsAfterLineBreak(index, characters)
+            );
+        case ")":
+            return endsDigitsAfterLineBreak(index, characters);
+        case "+":
+            // `++` delimits an underline, and one `+` after a line break starts a list.
+            return previous === "+" || next === "+" || followsLineBreak(index, characters);
+        // After a line break, a list, quote or thematic-break marker, a backtick fence or a table
+        // delimiter row would end the paragraph.
+        case "-":
+        case ">":
+        case "`":
+        case "|":
+            return followsLineBreak(index, characters);
+        default:
+            return false;
     }
-    return character.text;
+}
+
+function literal(characters: Character[], escaping: Escaping, inLink: boolean): string {
+    return characters
+        .map((character, index) => {
+            if (character.hardBreak) return character.backslashBreak ? "\\\n" : "  \n";
+            const escaped =
+                (escaping === "all" && MARKUP_CHARACTER.test(character.text)) ||
+                needsEscape(index, characters, inLink);
+            return escaped ? `\\${character.text}` : character.text;
+        })
+        .join("");
 }
 
 function wrap(mark: string, content: string): string {
@@ -218,8 +280,10 @@ function wrap(mark: string, content: string): string {
     }
     const [, href, title] = JSON.parse(mark) as [string, string, string | null];
     const destination = /[()]/u.test(href) ? `<${href}>` : href;
+    // `[%text]` would be a PGN command and `[#]` the diagram marker.
+    const label = content.replace(/^(?:%|#$)/u, "\\$&");
     const suffix = title === null ? "" : ` "${title.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-    return `[${content}](${destination}${suffix})`;
+    return `[${label}](${destination}${suffix})`;
 }
 
 // Lower priority is wrapped outside a run it does not strictly contain.
@@ -238,7 +302,7 @@ const LINE_BREAK_OUTER_BIAS = 10;
 const CROSSING_EMPHASIS_BIAS = 1.5;
 const WHITESPACE_BOUNDARY_BIAS = 6;
 
-function render(characters: Character[]): string {
+function render(characters: Character[], escaping: Escaping, inLink = false): string {
     const marks = [...new Set(characters.flatMap((character) => character.marks))];
     const priority = (mark: string) => {
         if (mark === "underline") return UNDERLINE_PRIORITY;
@@ -289,18 +353,27 @@ function render(characters: Character[]): string {
                     (other.start < candidate.start || candidate.end < other.end),
             ),
     );
-    if (!selected) return characters.map(literal).join("");
+    if (!selected) return literal(characters, escaping, inLink);
     const { mark, start, end } = selected;
+    const isLink = mark.startsWith('["link",');
     const content = render(
         characters.slice(start, end).map((character) => ({
             ...character,
             marks: character.marks.filter((candidate) => candidate !== mark),
         })),
+        escaping,
+        inLink || isLink,
     );
-    return render(characters.slice(0, start)) + wrap(mark, content) + render(characters.slice(end));
+    const before = render(characters.slice(0, start), escaping, inLink);
+    return (
+        // `!` directly in front of a link would make it an image.
+        (isLink ? before.replace(/!$/u, "\\!") : before) +
+        wrap(mark, content) +
+        render(characters.slice(end), escaping, inLink)
+    );
 }
 
-export function serializeComment(document: JSONContent): string {
+export function serializeComment(document: JSONContent, escaping: Escaping = "needed"): string {
     return paragraphs(normalizeCommentDocument(document))
         .map((paragraph) =>
             render(
@@ -313,6 +386,7 @@ export function serializeComment(document: JSONContent): string {
                         character.hardBreak &&
                         (index === 0 || /\s/u.test(paragraph[index - 1].text)),
                 })),
+                escaping,
             ),
         )
         .join("\n\n");
@@ -326,17 +400,19 @@ export function compareCommentDocument(
         if (adapters.length === 0) return { saved: false };
         const normalized = normalizeCommentDocument(document);
         const expected = flattenCommentDocument(normalized);
-        const source = serializeComment(normalized);
-        for (const adapter of adapters) {
-            const actual = flattenCommentDocument(adapter(source));
-            if (
-                actual.text !== expected.text ||
-                JSON.stringify(actual.marks) !== JSON.stringify(expected.marks)
-            ) {
-                return { saved: false };
-            }
+        const readsBack = (source: string) =>
+            adapters.every((adapter) => {
+                const actual = flattenCommentDocument(adapter(source));
+                return (
+                    actual.text === expected.text &&
+                    JSON.stringify(actual.marks) === JSON.stringify(expected.marks)
+                );
+            });
+        for (const escaping of ["needed", "all"] as const) {
+            const source = serializeComment(normalized, escaping);
+            if (readsBack(source)) return { saved: true, source };
         }
-        return { saved: true, source };
+        return { saved: false };
     } catch {
         return { saved: false };
     }

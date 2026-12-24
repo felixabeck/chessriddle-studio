@@ -8,6 +8,7 @@ import {
     serializeComment,
     type CommentFormatting,
 } from "./commentSerializer";
+import { splitPgnComment } from "./pgnComment";
 
 type Span = { text: string; marks?: string[]; hardBreak?: boolean };
 
@@ -913,16 +914,16 @@ test("escapes a fence or table delimiter row that a later line completes", () =>
     );
 });
 
-test("escapes every at sign so an address stays plain text", () => {
+test("escapes an at sign outside a link so an address stays plain text", () => {
     expect.hasAssertions();
     roundTrip([{ text: "Write to foo@bar.com" }], undefined, "Write to foo\\@bar.com");
     roundTrip([{ text: "mail foo@bar.com then Nf3" }], undefined, "mail foo\\@bar.com then Nf3");
-    roundTrip([{ text: "mailto:x@y.z" }], undefined, "mailto\\:x\\@y.z");
+    roundTrip([{ text: "mailto:x@y.z" }], undefined, "mailto:x\\@y.z");
     const mailto = link("mailto:foo@bar.com");
     roundTrip(
         [{ text: "foo@bar.com", marks: [mailto] }],
         undefined,
-        "[foo\\@bar.com](mailto:foo@bar.com)",
+        "[foo@bar.com](mailto:foo@bar.com)",
     );
 });
 
@@ -995,4 +996,97 @@ test("keeps a link off a hard break that ends its text and on one that starts it
         undefined,
         "ab[  \ncd](https://x.y)",
     );
+});
+
+test.each([
+    "Idea: Nf5 (or h4)",
+    "12...Rd8 -> d2",
+    "[Kasparov] better",
+    "a_b",
+    "é_ж",
+    "50% [#1]",
+    "1) e4 is best",
+    "a: b > c",
+    "see http: and //x",
+])("writes text the reader does not take for markup as typed: %s", (text) => {
+    expect.hasAssertions();
+    roundTrip([{ text }], undefined, text);
+});
+
+test.each([
+    { text: "[a](https://b.c)", source: "[a\\](https\\://b.c)" },
+    { text: "<b>", source: "\\<b>" },
+    { text: "http://a.test", source: "http\\://a.test" },
+    { text: "[%] and [#]", source: "[\\%] and [\\#]" },
+    { text: "FTP://a.test", source: "FTP\\://a.test" },
+    { text: "_a_ b_", source: "\\_a\\_ b\\_" },
+    { text: "![x](u)", source: "\\![x\\](u)" },
+    { text: "a\n> b", source: "a\n\\> b" },
+    { text: "a | b\n:-- | --:", source: "a | b\n\\:-- | --:" },
+])("escapes only the character that would start markup: $text", ({ text, source }) => {
+    expect.hasAssertions();
+    roundTrip([{ text }], undefined, source);
+});
+
+test("escapes brackets but no address inside link text", () => {
+    expect.hasAssertions();
+    roundTrip(
+        [{ text: "https://x.y www.x.y a@x.y [b]", marks: [url] }],
+        undefined,
+        "[https://x.y www.x.y a@x.y \\[b\\]](https://x.y)",
+    );
+    roundTrip(
+        [{ text: "https://x.y", marks: [url, "bold"] }],
+        undefined,
+        "[**https://x.y**](https://x.y)",
+    );
+});
+
+test("keeps link syntax inside link text literal", () => {
+    expect.hasAssertions();
+    roundTrip([{ text: "#1", marks: [url] }], undefined, "[#1](https://x.y)");
+    roundTrip([{ text: "[a](u) (b)", marks: [url] }], undefined, "[\\[a\\]\\(u) (b)](https://x.y)");
+});
+
+test("keeps an exclamation mark in front of a link from making it an image", () => {
+    expect.hasAssertions();
+    roundTrip([{ text: "Look!" }, { text: "a", marks: ["bold"] }], undefined, "Look!**a**");
+    roundTrip(
+        [{ text: "Look!" }, { text: "a", marks: [url] }],
+        undefined,
+        "Look\\![a](https://x.y)",
+    );
+    roundTrip(
+        [{ text: "Look! " }, { text: "a", marks: [url] }],
+        undefined,
+        "Look! [a](https://x.y)",
+    );
+});
+
+test("typed command and diagram syntax stays text when the PGN is read again", () => {
+    for (const spans of [
+        [{ text: "[%cal Ge2e4] x" }],
+        [{ text: "[#] x" }],
+        [{ text: "%cal Ge2e4", marks: [url] }],
+        [{ text: "#", marks: [url] }],
+        [{ text: "[#", marks: [url] }],
+    ]) {
+        const source = roundTrip(spans);
+        expect(splitPgnComment(source)).toMatchObject({
+            text: source,
+            commands: "",
+            shapes: [],
+            diagram: false,
+        });
+    }
+});
+
+test("falls back to escaping every markup character when an adapter misreads the plain spelling", () => {
+    const input = document([{ text: "a (b): c" }]);
+    const misreadsParentheses = (source: string) =>
+        reparse(/(?<!\\)\(/u.test(source) ? "misread" : source);
+    expect(compareCommentDocument(input, [reparse, misreadsParentheses])).toEqual({
+        saved: true,
+        source: "a \\(b\\)\\: c",
+    });
 });
