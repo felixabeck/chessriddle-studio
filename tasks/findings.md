@@ -38704,3 +38704,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** Edit position on a touchscreen, tap or drag the queen from the palette: nothing happens. Only touchscreens, mostly Windows laptops, but there every time.
 * **Fix direction:** take the position from the second callback argument of `react-draggable` or from `changedTouches[0]`. Rebuilding on `attachPointerDrag` would allow dropping `react-draggable`, whose only user is this file, but it needs selection and preview anew.
 * **Proof:** `src/components/boards/PiecesGrid.test.tsx`: a touch start and end selects the piece, and puts it down when it ends over the board. Control: the same with the mouse.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### The game report stops comparing with the repertoire at the first unknown position, so games that transpose back are misreported
+
+* **ID:** f-20261224-30 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen function in Node; not in the running app.
+* **Where:** `src/utils/gameReviewRepertoire.ts:196`; readers `src/hooks/useRepertoireNote.ts:76`, `src/utils/coach/reviewDocuments.ts:580`, `src/utils/coach/gameSheet.ts:199`, `src/state/personalCoachBoard.ts:91`, `src/utils/coach/insights.ts:323`, `src/utils/coach/gamesDigest.ts:227-235`
+* **Defect:** the walk ends at the first of the player's turns whose position no file holds, although positions are compared and not move orders.
+* **Failure scenario:** a Black file holds 1.d4 d5 2.c4 e6 3.Nf3 Nf6 4.Nc3 Be7; the player answers 4...Bb4. With the order of the file the report names the deviation. After 1.d4 d5 2.Nf3 e6 3.c4 Nf6 4.Nc3 it says "You followed your repertoire up to move 1", after 1.Nf3 it says nothing. Often in games with 1.d4, 1.c4 and 1.Nf3, rarely after 1.e4. The Coach counts too few departures.
+* **Fix direction:** go on at an unknown position instead of ending. Probed with only that change: all three orders name 4...Bb4, a game that never comes back stays "followed", an unrelated game stays without a note. Stored reviews keep their answer until the game is reviewed again, as in f-20261223-17; do not raise `REVIEW_RULES_VERSION` for this. The player's own other move order still counts as a deviation (d-20261212-09).
+* **Proof:** `src/utils/tests/gameReviewRepertoire.test.ts`: the three orders expect the deviation; the third with 4...Be7 expects "followed" at half-move 8. Controls: "ends cleanly as followed when the opponent leaves the repertoire files", "returns none when no user move matched".
+* **Prior art:** f-20261212-13 did the same for coverage, d-20261220-23 for preparation. The plan of 2026-11-27 ends the walk without mentioning transpositions; Felix asked there for the place where he left his repertoire.
