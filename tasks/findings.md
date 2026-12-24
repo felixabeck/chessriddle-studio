@@ -38339,3 +38339,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** the store remembers for the session that the result is its own: set by `makeMove`, cleared by `setResult`, a header edit of the result and a new document, and part of the undo snapshot. When the final position is removed, an own result goes back to `*`; one from the file never does. Repetition and 50 moves write only over `*` or an own result. Mate and stalemate still win over a typed result.
 * **Proof:** store tests for both cases. Controls: mate over `*` still sets the result; a loaded 0-1 game keeps it after its last move is deleted; undo and redo restore both.
 * **Prior art:** f-20261101-16 limited the automatic result to the end of the main line.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Pressing Delete at the start position marks an unchanged game as unsaved
+
+* **ID:** f-20261224-07 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen store in Node; not in the running app.
+* **Where:** `src/state/store/tree.ts:1389-1395`, `:1448-1457`, `:2908-2909`; `src/components/common/MoveControls.tsx:120-128`; `src/components/common/CompleteMoveCell.tsx:571-581`, `:746`; `src/components/boards/repertoireMode.tsx:73-90`
+* **Defect:** the edit actions set `dirty` themselves, also when nothing happened. The same for "Promote to main line" on a move that is already there.
+* **Failure scenario:** take moves back with repeated Delete until the start, or open a repertoire and press Delete: the tab counts as unsaved, closing it asks, and a change of the file by another program is reported as a conflict. In a repertoire's Read view no save starts, so it stays that way until the next real change.
+* **Fix direction:** set `dirty` once in `recordingEditActions`, where `documentChanged` is already known, and drop it from the recorded actions; the file sets it in 33 places. Keep it explicit for the board side, which `documentChanged` leaves out but which is saved, and for `applyPgnEdit`.
+* **Proof:** a table test over `UNDOABLE_EDITS`: a call without effect leaves `dirty` false. Control: every call with an effect, a board flip included, sets it.
+* **Prior art:** f-20261114-14 fixed the same for `setAnnotation` only.
