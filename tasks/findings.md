@@ -37858,7 +37858,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Clearing the optional Elo field makes it impossible to add an engine from a file
 
-* **ID:** f-20261223-20 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-20 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/engines/EngineForm.tsx:63-72`, `:106-111`; `src/components/engines/engineFormValidation.ts:19-33`; `src/components/engines/AddEngine.tsx:107-116`; `src/components/engines/EngineSettings.tsx:424-436`
@@ -37867,6 +37867,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one small optional-Elo input for both places: `value={elo ?? ""}`, storing a number or `undefined`, with decimals, negative numbers and leading zeros off (otherwise a draft such as `3500.` wipes the typing). Not `DraftNumberInput`: it brings back the stored value after clearing.
 * **Proof:** tests with the real Mantine `NumberInput`: type 3500, clear, submit: one saved engine without `elo`; on the settings page clearing leaves an empty field. Controls: untouched saves; 3500 is stored as a number. `EnginesPage.test.tsx` mocks the input and cannot show this.
 * **Prior art:** f-20261118-01 fixed the related draft problem for other number fields.
+* **Done (2026-12-24):** commit `468448b9d`, together with f-20261223-18 (same settings page). `src/components/engines/OptionalEloInput.tsx` is used by the add form and the settings page: it stores a whole number or nothing. Proof with the real Mantine field: `engineFormElo.test.tsx`, `OptionalEloInput.test.tsx`, and the settings page in `e2e/accounts-puzzles-engines.spec.ts`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f877d195e318dfd76301b744e9909bda2ddb007a96678cb1d1ba65298ce19478","header_sha256":"96ef8d8068c88b4b70c93c48f1d4b3790c4a7ade39b0c642e7f087b806b40e8b","header_status":"handled","input_sha256":"f2e08b85c71d0cf0dfdfb06192d43bd89758cbe021f577d060cc1dd629dc45fe","kind":"mutation-receipt","operation":"4e319f9b01db9828bff1e41e70eb654c63fe83259dd305aeab641edcb60886a7","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-20"],"target":"f-20261223-20","v":1} -->
 
 ---
 
