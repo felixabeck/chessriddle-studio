@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { MAX_QUESTION_CHARS } from "@/state/coach";
 import { charCount } from "@/utils/coach/charCount";
+import inputClasses from "@/styles/Input.module.css";
 import { AiSelectionHint } from "./AiSelectionHint";
 import { ChatPicturePreviews } from "./ChatPictures";
 import type { ChatAttachments } from "./useChatAttachments";
@@ -95,7 +96,11 @@ export function AiComposer({
         submit();
       }}
     >
-      <div className={classes.composerBox}>
+      {/* One framed field: the question spans the full width, the toolbar line under it holds every
+          control, so no line is spent on a single button and nothing wraps. The frame takes the
+          theme's class directly: `composes` would put a second copy of the input styles into this
+          chunk, and that copy, loaded later, overrides the app's own field styles. */}
+      <div className={inputClasses.input}>
         {attachments && (
           <ChatPicturePreviews pictures={attachments.pictures} onRemove={attachments.remove} />
         )}

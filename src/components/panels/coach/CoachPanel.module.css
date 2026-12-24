@@ -35,12 +35,6 @@
   text-align: center;
 }
 
-/* One framed field: the question spans the full width, the toolbar line under it holds every
-   control, so no line is spent on a single button and nothing wraps. */
-.composerBox {
-  composes: input from "../../../styles/Input.module.css";
-}
-
 .composerInput {
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm) 0;
 }

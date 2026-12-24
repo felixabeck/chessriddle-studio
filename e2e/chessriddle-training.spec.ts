@@ -3529,6 +3529,36 @@ test("Evaluation is answered with the bar or the number and compared with the en
     ]);
 });
 
+test("the evaluation number keeps its size once the Assistant has loaded", async ({
+    page,
+    mockScenario,
+}) => {
+    const t = en.translation;
+    await openOwnMode(
+        page,
+        mockScenario,
+        evaluationPuzzle,
+        t["Training.Evaluation.Mode"],
+        {},
+        {},
+        {
+            coach_available: { result: true },
+            coach_connection_handles: { result: ["conn-1"] },
+            coach_connections: { result: [] },
+        },
+    );
+    const field = page
+        .locator("[data-training-evaluation]")
+        .getByRole("textbox", { name: t["Training.Evaluation.Value"] });
+    await expect(field).toHaveCSS("font-size", "24px");
+    // The chat's styles load after the training's, and must not restyle the app's fields.
+    await page.getByRole("button", { name: t["Navigation.Assistant"], exact: true }).click();
+    await expect(
+        page.getByTestId("assistant-panel").getByText(t["Assistant.NoConnection"]),
+    ).toBeVisible();
+    await expect(field).toHaveCSS("font-size", "24px");
+});
+
 test("narrow: the evaluation bar stays beside the board without overflow", async ({
     page,
     mockScenario,
