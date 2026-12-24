@@ -1,9 +1,8 @@
 import { Select, SimpleGrid, Stack, Text } from "@mantine/core";
-import { DateInput } from "@mantine/dates";
-import dayjs from "dayjs";
 import { type KeyboardEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EloRangeSlider } from "@/components/common/EloRangeSlider";
+import { PgnDateFilterInput } from "@/components/common/PgnDateFilterInput";
 import { PlayerSearchInput } from "@/components/databases/PlayerSearchInput";
 import type { DatabaseHandle } from "@/bindings";
 import type { ExplorerFilters } from "@/state/explorerFilters";
@@ -93,36 +92,22 @@ function LocalFiltersForm({
         )}
 
         <FilterField label={t("Common.From")}>
-          <DateInput
+          <PgnDateFilterInput
             placeholder={t("Common.StartDate")}
-            valueFormat="YYYY-MM-DD"
             popoverProps={NESTED}
-            clearable
-            value={filters.start_date ? dayjs(filters.start_date, "YYYY.MM.DD").toDate() : null}
-            onChange={(value) =>
-              setFilters((q) => ({
-                ...q,
-                start_date: value ? dayjs(value).format("YYYY.MM.DD") : undefined,
-              }))
-            }
+            value={filters.start_date}
+            onChange={(start_date) => setFilters((q) => ({ ...q, start_date }))}
           />
           <YearPresetButtons
             onPick={(day) => setFilters((q) => ({ ...q, start_date: day.replaceAll("-", ".") }))}
           />
         </FilterField>
         <FilterField label={t("Common.To")}>
-          <DateInput
+          <PgnDateFilterInput
             placeholder={t("Common.EndDate")}
-            valueFormat="YYYY-MM-DD"
             popoverProps={NESTED}
-            clearable
-            value={filters.end_date ? dayjs(filters.end_date, "YYYY.MM.DD").toDate() : null}
-            onChange={(value) =>
-              setFilters((q) => ({
-                ...q,
-                end_date: value ? dayjs(value).format("YYYY.MM.DD") : undefined,
-              }))
-            }
+            value={filters.end_date}
+            onChange={(end_date) => setFilters((q) => ({ ...q, end_date }))}
           />
         </FilterField>
 

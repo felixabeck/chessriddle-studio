@@ -326,6 +326,28 @@ function refuseSelectionWrite() {
     });
 }
 
+test.each([
+  ["Common.StartDate", "startDate"],
+  ["Common.EndDate", "endDate"],
+] as const)("%s takes only a complete typed date into the games query", async (label, key) => {
+  await render();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Common.MoreOptions"]')!.click(),
+  );
+  const field = host.querySelector<HTMLInputElement>(`[placeholder="${label}"]`)!;
+  const type = (text: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  for (const text of ["1972", "24/12/2024"]) {
+    await type(text);
+    expect(viewStore.getState().games.query[key]).toBeUndefined();
+  }
+  await type("24.12.2024");
+  expect(viewStore.getState().games.query[key]).toBe("2024.12.24");
+});
+
 test("the tournament field writes the picked edition into the games query", async () => {
   await render();
   const field = host.querySelector<HTMLButtonElement>("[data-tournament]")!;

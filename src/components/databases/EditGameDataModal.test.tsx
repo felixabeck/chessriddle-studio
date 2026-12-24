@@ -394,6 +394,30 @@ describe("EditGameDataModal", () => {
     );
   });
 
+  test("Enter in Date takes the typed partial date into the draft, and Save writes it", async () => {
+    await render();
+    const date = dateInput();
+    await act(async () => {
+      date.focus();
+      setNativeInputValue(date, "1972");
+    });
+    expect(dialogButton("Save").disabled).toBe(true);
+    await act(async () =>
+      date.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(mocks.writeDbGameHeaders).not.toHaveBeenCalled();
+    expect(date.value).toBe("1972.??.??");
+    await act(async () => dialogButton("Save").click());
+    expect(mocks.writeDbGameHeaders).toHaveBeenCalledExactlyOnceWith(
+      file,
+      42,
+      expect.objectContaining({ date: "1972.??.??" }),
+      "stamp-v1",
+    );
+  });
+
   test("Enter in Date (calendar open), Result, and Time control dropdowns does not save", async () => {
     await render();
     await act(async () => setNativeInputValue(eventInput(), "Dirty"));

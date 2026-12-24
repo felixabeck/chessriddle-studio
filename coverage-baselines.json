@@ -61,6 +61,8 @@
           "src/components/common/MoveTokens.tsx",
           "src/components/common/NotationColumn.tsx",
           "src/components/common/OpeningName.tsx",
+          "src/components/common/PgnDateFilterInput.tsx",
+          "src/components/common/PgnDateInput.tsx",
           "src/components/common/Piece.tsx",
           "src/components/common/PointerContextMenu.tsx",
           "src/components/common/ShowMaterial.tsx",
@@ -68,6 +70,7 @@
           "src/components/common/TreeStateContext.tsx",
           "src/components/common/TreeStatsBar.tsx",
           "src/components/common/notationRows.ts",
+          "src/components/common/useFieldDraft.ts",
           "src/components/panels/analysis/**",
           "src/components/panels/annotation/**",
           "src/components/panels/book/**",
@@ -118,7 +121,8 @@
           "src/utils/trainingPause.ts",
           "src/utils/treeReducer.ts",
           "src/utils/treeTabSave.ts",
-          "src/utils/treeTabState.ts"
+          "src/utils/treeTabState.ts",
+          "src/utils/typedPgnDate.ts"
         ]
       },
       {

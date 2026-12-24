@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
     test,
     expect,
@@ -5,6 +6,7 @@ import {
     filesWorkspaceCommands,
     gameOpeningCommands,
     gameOpeningFixture,
+    type MockScenario,
 } from "./fixtures";
 
 test("selecting a game row, pressing F2, editing Event, and pressing Enter updates the list row", async ({
@@ -65,6 +67,79 @@ test("selecting a game row, pressing F2, editing Event, and pressing Enter updat
         expectedStamp: original.stamp,
         headers: expect.objectContaining({ event: "Candidates 2026" }),
     });
+});
+
+/** Opens "Edit game data" on the first game and returns its Date field and Save button. */
+async function openDateField(page: Page, mockScenario: (scenario: MockScenario) => Promise<void>) {
+    const original = gameOpeningFixture.games[0];
+    const list = { data: gameOpeningFixture.games, count: gameOpeningFixture.games.length };
+    await mockScenario({
+        commands: filesWorkspaceCommands([[]], {
+            ...gameOpeningCommands,
+            get_games: { result: list },
+            get_db_game: { result: { kind: "found", game: original } },
+            write_db_game_headers: { result: "d".repeat(64) },
+        }),
+    });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("row").filter({ hasText: original.white }).click();
+    await page.keyboard.press("F2");
+    const dialog = page.getByRole("dialog", { name: "Edit game data", exact: true });
+    const date = dialog.getByRole("textbox", { name: "Date", exact: true });
+    const save = dialog.getByRole("button", { name: "Save", exact: true });
+    return { dialog, date, save, calendar: page.locator("[data-dates-dropdown]") };
+}
+
+test("a typed partial date is saved by one click on Save, with the calendar still open", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    const { dialog, date, save, calendar } = await openDateField(page, mockScenario);
+    await date.click();
+    await date.press("ControlOrMeta+a");
+    await date.pressSequentially("1972");
+    await expect(calendar).toContainText("1972");
+    await expect(date).toHaveValue("1972");
+    await expect(save).toBeDisabled();
+    await testInfo.attach("typed-partial-date", {
+        body: await page.screenshot(),
+        contentType: "image/png",
+    });
+
+    // A raw press: Save turns on only when the press takes the focus out of the date field.
+    const box = (await save.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(dialog).toHaveCount(0);
+    const writes = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((item) => item.command === "write_db_game_headers"),
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.args).toMatchObject({
+        headers: expect.objectContaining({ date: "1972.??.??" }),
+    });
+});
+
+test("presses in the calendar of the date field keep the typing focus and pick a day", async ({
+    page,
+    mockScenario,
+}) => {
+    const { date, save, calendar } = await openDateField(page, mockScenario);
+    await date.click();
+    await date.press("ControlOrMeta+a");
+    await date.pressSequentially("1972.05");
+    // The dropdown's own padding: a press there would close the calendar if it took the focus.
+    await calendar.click({ position: { x: 3, y: 3 } });
+    await expect(calendar).toBeVisible();
+    await expect(date).toBeFocused();
+    await expect(date).toHaveValue("1972.05");
+
+    await calendar.getByRole("button", { name: /^17 / }).click();
+    await expect(calendar).toHaveCount(0);
+    await expect(date).toBeFocused();
+    await expect(date).toHaveValue("1972.05.17");
+    await expect(save).toBeEnabled();
 });
 
 const tournamentRecord = (name: string, id: number, startDate: string) => ({

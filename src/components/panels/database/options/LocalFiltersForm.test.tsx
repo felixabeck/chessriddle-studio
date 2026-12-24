@@ -297,6 +297,30 @@ describe("local explorer filters and position", () => {
     expect(input.value).toBe("");
   });
 
+  test.each([
+    ["Common.StartDate", "start_date"],
+    ["Common.EndDate", "end_date"],
+  ] as const)("%s takes only a complete typed date", async (placeholder, key) => {
+    const input = container.querySelector<HTMLInputElement>(`[placeholder="${placeholder}"]`)!;
+    const type = (text: string) =>
+      act(async () => {
+        input.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          text,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    for (const text of ["1972", "24/12/2024"]) {
+      await type(text);
+      expect(store.get(localOptionsFamily(tabId))[key]).toBeUndefined();
+    }
+    await type("24.12.2024");
+    expect(store.get(localOptionsFamily(tabId))[key]).toBe("2024.12.24");
+    await act(async () => input.blur());
+    expect(input.value).toBe("2024-12-24");
+  });
+
   test("the colour control is disabled until a player of this database is selected", async () => {
     const colourInputs = () =>
       Array.from(

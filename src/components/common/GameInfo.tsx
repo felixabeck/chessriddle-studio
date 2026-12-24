@@ -13,9 +13,7 @@ import {
   TextInput,
   useCombobox,
 } from "@mantine/core";
-import { DateInput } from "@mantine/dates";
 import cx from "clsx";
-import dayjs from "dayjs";
 import type { TFunction } from "i18next";
 import { memo, useContext, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,7 +29,7 @@ import {
   type TimeControl,
 } from "@/utils/clock";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
-import { lineTitleOf } from "@/utils/lineTitle";
+import { lineTitleOf, titleValue } from "@/utils/lineTitle";
 import { readTimeControl } from "@/utils/timeControl";
 import { externalLinkProps } from "./ExternalLink";
 import {
@@ -44,7 +42,9 @@ import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
 import { RatingSuggestion } from "@/components/home/ratingSystems/RatingSuggestion";
 import classes from "./GameInfo.module.css";
 import { InlineInput } from "./InlineInput";
+import { PgnDateInput } from "./PgnDateInput";
 import { TreeStateContext } from "./TreeStateContext";
+import { useFieldDraft } from "./useFieldDraft";
 
 const EMPTY_STORE = createStore(() => ({
   documentId: 0,
@@ -65,6 +65,11 @@ function sitePlatformLabel(site: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** A player name as its field shows it: PGN's "?" for an unknown player is an empty field. */
+function nameInputValue(name: string): string {
+  return name.trim() === "?" ? "" : name;
 }
 
 function GameInfo({
@@ -113,15 +118,9 @@ function GameInfo({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [hasOpenDraftPopup]);
 
-  const date = headers.date
-    ? dayjs(headers.date, "YYYY.MM.DD").isValid()
-      ? dayjs(headers.date, "YYYY.MM.DD").toDate()
-      : null
-    : null;
-  const partialDate = headers.date && date === null ? headers.date : null;
   const [fideColor, setFideColor] = useState<Color | null>(null);
   const eloInputValue = (elo: number | null | undefined) =>
-    elo === 0 ? t("GameInfo.Unrated") : elo || "";
+    elo === 0 ? t("GameInfo.Unrated") : String(elo || "");
   // "Unrated" (any case) or "-" stores 0; an empty or non-numeric entry clears the rating.
   const parseEloInput = (val: string) =>
     val.toLowerCase() === t("GameInfo.Unrated").toLowerCase() || val === "-"
@@ -142,9 +141,13 @@ function GameInfo({
   const sitePlatform = sitePlatformLabel(headers.site);
   // Keep raw White text so spaces survive typing, using the normalized Event fallback only
   // when White is empty.
-  const lineName = lineTitleOf({ white: headers.white }).name
-    ? headers.white
-    : (lineTitleOf(headers).name ?? "");
+  const lineNameFor = (white: string) =>
+    titleValue(white) ? white : (lineTitleOf({ ...headers, white }).name ?? "");
+  // Drafts: the name field may stay empty while it is edited, although the Event name then stands
+  // in for it, and "Unrated" can be typed although its first letters are no rating.
+  const lineNameDraft = useFieldDraft(lineNameFor(headers.white), documentId);
+  const whiteEloDraft = useFieldDraft(eloInputValue(headers.white_elo), documentId);
+  const blackEloDraft = useFieldDraft(eloInputValue(headers.black_elo), documentId);
 
   return (
     <Box px="md" pt="md" className={cx(classes.root, isDraft && classes.draft)}>
@@ -159,16 +162,21 @@ function GameInfo({
           <Group wrap="nowrap" justify="start" w="100%">
             <InlineInput
               disabled={disabled}
-              value={lineName}
+              value={lineNameDraft.text}
               aria-label={t("GameInfo.LineName")}
               placeholder={t("GameInfo.EnterLineName")}
               className={classes.input}
-              onChange={(e) => setHeaders({ ...headers, white: e.target.value })}
+              onChange={(e) => {
+                const white = e.target.value;
+                lineNameDraft.type(white, lineNameFor(white));
+                setHeaders({ ...headers, white });
+              }}
+              onBlur={lineNameDraft.end}
             />
             <Text component="span" c="dimmed" size="sm" style={{ minWidth: 0 }}>
               <InlineInput
                 disabled={disabled}
-                value={headers.black.trim() === "?" ? "" : headers.black}
+                value={nameInputValue(headers.black)}
                 aria-label={t("GameInfo.Idea")}
                 placeholder={t("GameInfo.EnterIdea")}
                 className={classes.input}
@@ -289,7 +297,7 @@ function GameInfo({
             className={cx(classes.textInput, classes.white)}
             placeholder="?"
             aria-label={t("Fen.White")}
-            value={headers.white}
+            value={nameInputValue(headers.white)}
             onChange={(e) =>
               setHeaders({
                 ...headers,
@@ -322,29 +330,14 @@ function GameInfo({
                 disabled={disabled}
               />
             )}
-            <DateInput
-              variant="unstyled"
-              valueFormat="YYYY.MM.DD"
-              placeholder={partialDate ?? "????.??.??"}
+            <PgnDateInput
               aria-label={t("Common.Date")}
-              value={date}
-              allowDeselect
-              onChange={(date) => {
-                setHeaders({
-                  ...headers,
-                  date: date ? dayjs(date).format("YYYY.MM.DD") : undefined,
-                });
-              }}
+              value={headers.date}
+              documentId={documentId}
+              onChange={(date) => setHeaders({ ...headers, date })}
               readOnly={disabled}
-              popoverProps={
-                isDraft
-                  ? {
-                      onOpen: () => setDateOpen(true),
-                      onClose: () => setDateOpen(false),
-                    }
-                  : undefined
-              }
-              classNames={{ input: classes.dateInput }}
+              onOpenChange={isDraft ? setDateOpen : undefined}
+              inputClassName={classes.dateInput}
             />
           </Group>
           <input
@@ -352,7 +345,7 @@ function GameInfo({
             className={cx(classes.textInput, classes.right, classes.black)}
             placeholder="?"
             aria-label={t("Fen.Black")}
-            value={headers.black}
+            value={nameInputValue(headers.black)}
             onChange={(e) =>
               setHeaders({
                 ...headers,
@@ -366,10 +359,13 @@ function GameInfo({
             className={cx(classes.textInput, classes.whiteElo)}
             aria-label={t("GameInfo.WhiteElo")}
             placeholder={t("GameInfo.UnknownElo")}
-            value={eloInputValue(headers.white_elo)}
-            onChange={(n) =>
-              setHeaders({ ...headers, white_elo: parseEloInput(n.currentTarget.value) })
-            }
+            value={whiteEloDraft.text}
+            onChange={(e) => {
+              const elo = parseEloInput(e.currentTarget.value);
+              whiteEloDraft.type(e.currentTarget.value, eloInputValue(elo));
+              setHeaders({ ...headers, white_elo: elo });
+            }}
+            onBlur={whiteEloDraft.end}
             disabled={disabled}
           />
           <RatingSuggestion
@@ -406,10 +402,13 @@ function GameInfo({
             className={cx(classes.textInput, classes.right, classes.blackElo)}
             aria-label={t("GameInfo.BlackElo")}
             placeholder={t("GameInfo.UnknownElo")}
-            value={eloInputValue(headers.black_elo)}
-            onChange={(n) =>
-              setHeaders({ ...headers, black_elo: parseEloInput(n.currentTarget.value) })
-            }
+            value={blackEloDraft.text}
+            onChange={(e) => {
+              const elo = parseEloInput(e.currentTarget.value);
+              blackEloDraft.type(e.currentTarget.value, eloInputValue(elo));
+              setHeaders({ ...headers, black_elo: elo });
+            }}
+            onBlur={blackEloDraft.end}
             disabled={disabled}
           />
           <RatingSuggestion

@@ -12,9 +12,7 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
-import { DateInput } from "@mantine/dates";
 import { Bookmark, EllipsisVertical, ScanSearch } from "lucide-react";
-import dayjs from "dayjs";
 import { useSetAtom } from "jotai";
 import { DataTable } from "mantine-datatable";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -24,6 +22,7 @@ import { useStore } from "zustand";
 import type { DatabaseHandle, GameSort, NormalizedGame, Outcome } from "@/bindings";
 import { EloRangeSlider } from "@/components/common/EloRangeSlider";
 import { IconAction } from "@/components/common/IconAction";
+import { PgnDateFilterInput } from "@/components/common/PgnDateFilterInput";
 import { attachPointerDrag } from "@/components/common/pointerDrag";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { databaseDropAt, setDropHighlight } from "@/components/library/dropTargets";
@@ -462,31 +461,17 @@ function GameTable() {
                   />
                 </Group>
                 <Group>
-                  <DateInput
+                  <PgnDateFilterInput
                     label={t("Common.From")}
                     placeholder={t("Common.StartDate")}
-                    clearable
-                    valueFormat="YYYY-MM-DD"
-                    value={query.startDate ? dayjs(query.startDate, "YYYY.MM.DD").toDate() : null}
-                    onChange={(value) =>
-                      setQuery({
-                        ...query,
-                        startDate: value ? dayjs(value).format("YYYY.MM.DD") : undefined,
-                      })
-                    }
+                    value={query.startDate}
+                    onChange={(startDate) => setQuery({ ...query, startDate })}
                   />
-                  <DateInput
+                  <PgnDateFilterInput
                     label={t("Common.To")}
                     placeholder={t("Common.EndDate")}
-                    clearable
-                    valueFormat="YYYY-MM-DD"
-                    value={query.endDate ? dayjs(query.endDate, "YYYY.MM.DD").toDate() : null}
-                    onChange={(value) =>
-                      setQuery({
-                        ...query,
-                        endDate: value ? dayjs(value).format("YYYY.MM.DD") : undefined,
-                      })
-                    }
+                    value={query.endDate}
+                    onChange={(endDate) => setQuery({ ...query, endDate })}
                   />
                 </Group>
               </Stack>

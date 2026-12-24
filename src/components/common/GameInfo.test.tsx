@@ -3,13 +3,14 @@ import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useStore } from "zustand";
 import { supportedLocales } from "@/i18n";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import { timezoneStubTakesEffect } from "@/tests/timezone";
 import { fixtureNode } from "@/tests/treeFixtures";
 import { defaultTree, getEffectiveTermination } from "@/utils/treeReducer";
 import GameInfo from "./GameInfo";
@@ -471,20 +472,265 @@ test("read-only view shows a filled round", async () => {
   expect(field?.value).toBe("5");
 });
 
-test("a partial PGN date is shown as the date placeholder", async () => {
+test("a partial PGN date is shown as the date", async () => {
   store.getState().setHeaders({ ...defaultTree().headers, date: "1972.??.??" });
   await act(async () => root.render(<Editor />));
   const partial = host.querySelector<HTMLInputElement>('input[aria-label="Common.Date"]')!;
   expect(partial).not.toBeNull();
-  expect(partial.value).toBe("");
-  expect(partial.placeholder).toBe("1972.??.??");
+  expect(partial.value).toBe("1972.??.??");
   expect(store.getState().headers.date).toBe("1972.??.??");
 
   await act(async () =>
     store.getState().setHeaders({ ...store.getState().headers, date: "2024.05.17" }),
   );
   const full = host.querySelector<HTMLInputElement>('input[aria-label="Common.Date"]')!;
-  expect(full.placeholder).toBe("????.??.??");
+  expect(full.value).toBe("2024.05.17");
+});
+
+function dateField() {
+  return host.querySelector<HTMLInputElement>('input[aria-label="Common.Date"]')!;
+}
+
+/** Leaves the field as a click elsewhere does. */
+async function leave(field: HTMLInputElement) {
+  await act(async () => {
+    field.focus();
+    field.blur();
+  });
+}
+
+/** Types `text` over the field's content, one key at a time. */
+async function typeKeys(field: HTMLInputElement, text: string) {
+  await act(async () => field.focus());
+  for (let length = 1; length <= text.length; length += 1)
+    await act(async () => setNativeInputValue(field, text.slice(0, length)));
+}
+
+async function pressKey(field: HTMLInputElement, init: KeyboardEventInit) {
+  await act(async () =>
+    field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })),
+  );
+}
+
+async function pickDay(day: string) {
+  const button = [
+    ...document.querySelectorAll<HTMLButtonElement>("[data-dates-dropdown] table button"),
+  ].find((candidate) => candidate.textContent === day)!;
+  await act(async () => button.click());
+}
+
+async function renderDated(date?: string) {
+  store.getState().setHeaders({ ...defaultTree().headers, date });
+  await act(async () => root.render(<Editor />));
+}
+
+const canStubTimezone = timezoneStubTakesEffect();
+
+const TYPED_DATES = [
+  ["1972", "1972.??.??"],
+  ["1972.??.??", "1972.??.??"],
+  ["1972.05", "1972.05.??"],
+  ["24.12.2024", "2024.12.24"],
+  ["2024.05.12", "2024.05.12"],
+  ["2024-5-1", "2024.05.01"],
+] as const;
+
+describe.runIf(canStubTimezone).each([
+  ["UTC", 0],
+  ["America/New_York", 300],
+] as const)("typed dates in %s", (zone, offset) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", zone);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test.each(TYPED_DATES)("%s is stored as %s and nothing else on the way", async (typed, date) => {
+    expect(new Date(2024, 0, 1).getTimezoneOffset()).toBe(offset);
+    await renderDated("2020.02.03");
+    const seen = new Set<string | null | undefined>();
+    const stop = store.subscribe((state) => seen.add(state.headers.date));
+    await typeKeys(dateField(), typed);
+    expect(dateField().value).toBe(typed);
+    await leave(dateField());
+    stop();
+    expect([...seen]).toEqual([date]);
+    expect(dateField().value).toBe(date);
+  });
+});
+
+test.each(["24/12/2024", "2023.02.29", "2024.13.01", "24.12", "soon"])(
+  "the typed text %s stores nothing and leaving brings the stored date back",
+  async (typed) => {
+    await renderDated("1972.??.??");
+    await typeKeys(dateField(), typed);
+    await leave(dateField());
+    expect(store.getState().headers.date).toBe("1972.??.??");
+    expect(dateField().value).toBe("1972.??.??");
+  },
+);
+
+test("visiting a stored partial date writes nothing", async () => {
+  await renderDated("1972.??.??");
+  const setHeaders = vi.fn();
+  store.setState({ setHeaders });
+  await leave(dateField());
+  await act(async () => dateField().focus());
+  await pressKey(dateField(), { key: "Enter" });
+  expect(setHeaders).not.toHaveBeenCalled();
+});
+
+test("an unknown stored date is an empty field", async () => {
+  await renderDated("????.??.??");
+  expect(dateField().value).toBe("");
+  expect(dateField().placeholder).toBe("????.??.??");
+});
+
+test("a date with an unknown year digit opens a calendar without a chosen day", async () => {
+  await renderDated("197?.??.??");
+  await act(async () => dateField().focus());
+  const calendar = document.querySelector("[data-dates-dropdown]")!;
+  expect(calendar.querySelectorAll("table button").length).toBeGreaterThan(27);
+  expect(calendar.querySelector("[data-selected]")).toBeNull();
+});
+
+test.each([
+  [undefined, "2024.05.1", "1", "2024.05.01"],
+  ["2024.05.12", "2024.05.1", "1", "2024.05.01"],
+  ["2024.05.01", "2024.05.1", "1", "2024.05.01"],
+  ["2024.05.12", "2024.05", "12", "2024.05.12"],
+])(
+  "stored %s, typed %s: picking day %s gives %s and never clears the date",
+  async (before, typed, day, after) => {
+    await renderDated(before);
+    await typeKeys(dateField(), typed);
+    expect(store.getState().headers.date).toBe(before);
+    await pickDay(day);
+    expect(store.getState().headers.date).toBe(after);
+    expect(dateField().value).toBe(after);
+  },
+);
+
+test("clearing the date removes it", async () => {
+  await renderDated("2024.05.12");
+  await act(async () => setNativeInputValue(dateField(), ""));
+  expect(store.getState().headers.date).toBe("2024.05.12");
+  await leave(dateField());
+  expect(store.getState().headers.date).toBeUndefined();
+  expect(dateField().value).toBe("");
+});
+
+test.each([
+  ["Enter", { key: "Enter" }],
+  ["Escape", { key: "Escape" }],
+  ["the save shortcut", { key: "s", ctrlKey: true }],
+])("%s stores a typed partial date while the field keeps the focus", async (_name, key) => {
+  await renderDated();
+  await typeKeys(dateField(), "1972");
+  expect(store.getState().headers.date).toBeUndefined();
+  await pressKey(dateField(), { key: "Control", ctrlKey: true });
+  await pressKey(dateField(), { key: "a", ctrlKey: true });
+  expect(store.getState().headers.date).toBeUndefined();
+  await pressKey(dateField(), key);
+  expect(store.getState().headers.date).toBe("1972.??.??");
+});
+
+test("Escape closes the calendar, but not while an input method composes", async () => {
+  await renderDated();
+  await typeKeys(dateField(), "1972");
+  await pressKey(dateField(), { key: "Escape", keyCode: 229 });
+  await pressKey(dateField(), { key: "Enter", isComposing: true });
+  expect(document.querySelector("[data-dates-dropdown]")).not.toBeNull();
+  expect(store.getState().headers.date).toBeUndefined();
+  await pressKey(dateField(), { key: "Escape" });
+  expect(document.querySelector("[data-dates-dropdown]")).toBeNull();
+  expect(store.getState().headers.date).toBe("1972.??.??");
+});
+
+test("a day picked in the calendar replaces the typed text", async () => {
+  await renderDated();
+  await typeKeys(dateField(), "1972.05");
+  await pickDay("17");
+  expect(store.getState().headers.date).toBe("1972.05.17");
+  expect(dateField().value).toBe("1972.05.17");
+  expect(document.querySelector("[data-dates-dropdown]")).toBeNull();
+
+  await act(async () => dateField().click());
+  await pickDay("18");
+  expect(store.getState().headers.date).toBe("1972.05.18");
+
+  await act(async () => dateField().click());
+  await pickDay("18");
+  expect(store.getState().headers.date).toBeUndefined();
+  expect(dateField().value).toBe("");
+});
+
+test("an undo or another document ends the typed draft", async () => {
+  await renderDated("2020.02.03");
+  await typeKeys(dateField(), "19");
+  await act(async () =>
+    store.getState().setHeaders({ ...store.getState().headers, date: "2021.??.??" }),
+  );
+  expect(dateField().value).toBe("2021.??.??");
+
+  const renderDocument = (documentId: number) =>
+    act(async () =>
+      root.render(
+        <MantineProvider env="test">
+          <GameInfo
+            headers={{ ...defaultTree().headers, date: "2020.02.03" }}
+            onHeadersChange={vi.fn()}
+            documentId={documentId}
+          />
+        </MantineProvider>,
+      ),
+    );
+  await renderDocument(1);
+  await typeKeys(dateField(), "19");
+  await renderDocument(1);
+  expect(dateField().value).toBe("19");
+  await renderDocument(2);
+  expect(dateField().value).toBe("2020.02.03");
+});
+
+test.each([
+  ["Fen.White", "white"],
+  ["Fen.Black", "black"],
+] as const)("an unknown player in %s is an empty field", async (label, key) => {
+  store.getState().setHeaders({ ...defaultTree().headers, white: "?", black: "?" });
+  await act(async () => root.render(<Editor />));
+  const field = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  expect(field.value).toBe("");
+  expect(field.placeholder).toBe("?");
+  await typeKeys(field, "Carlsen");
+  expect(store.getState().headers[key]).toBe("Carlsen");
+});
+
+test.each([
+  ["GameInfo.WhiteElo", "white_elo"],
+  ["GameInfo.BlackElo", "black_elo"],
+] as const)("Unrated can be typed into %s key by key", async (label, key) => {
+  store.getState().setHeaders({ ...defaultTree().headers, [key]: 2100 });
+  await act(async () => root.render(<Editor />));
+  const field = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  await typeKeys(field, "GameInfo.Unrated");
+  expect(field.value).toBe("GameInfo.Unrated");
+  expect(store.getState().headers[key]).toBe(0);
+});
+
+test("a cleared chapter name stays empty until the field is left", async () => {
+  store.getState().setHeaders({ ...defaultTree().headers, white: "Dragon", event: "Sicilian" });
+  await act(async () => root.render(<Editor simplified />));
+  const name = host.querySelector<HTMLInputElement>('input[aria-label="GameInfo.LineName"]')!;
+  await act(async () => {
+    name.focus();
+    setNativeInputValue(name, "");
+  });
+  expect(name.value).toBe("");
+  await leave(name);
+  expect(name.value).toBe("Sicilian");
+  expect(store.getState().headers).toMatchObject({ white: "", event: "Sicilian" });
 });
 
 test("full layout names every header field", async () => {
@@ -518,6 +764,8 @@ test.each([
   ] as const) {
     await act(async () => setNativeInputValue(input(), typed));
     expect(store.getState().headers[field]).toBe(stored);
+    expect(input().value).toBe(typed);
+    await leave(input());
     expect(input().value).toBe(shown);
   }
 });
