@@ -24,7 +24,8 @@ import { IconAction } from "@/components/common/IconAction";
 import { ANNOTATION_INFO, type Annotation, isBasicAnnotation, nagGlyphs } from "@/utils/annotation";
 import { formatClockInput, parseClockInput } from "@/utils/clock";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
-import { getNodeAtPath } from "@/utils/treeReducer";
+import { lineAlong } from "@/utils/repertoireCounts";
+import { getNodeAtPath, pathOfSanLine } from "@/utils/treeReducer";
 import AnnotationEditor from "./AnnotationEditor";
 import classes from "./AnnotationPanel.module.css";
 
@@ -73,6 +74,14 @@ function focusAndSelect(input: HTMLInputElement | null) {
   input.select();
 }
 
+/** A time typed but not saved yet, the time stored under it, and the move it was typed for. */
+type OpenClockDraft = {
+  text: string;
+  storedClock: number | undefined;
+  line: string[];
+  position: number[];
+};
+
 function ClockInput() {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -86,7 +95,11 @@ function ClockInput() {
   const storedValue =
     atRoot || currentNode.clock === undefined ? "" : formatClockInput(currentNode.clock);
   const positionKey = position.join();
-  const syncKey = `${documentId}:${positionKey}:${currentNode.fen}:${storedValue}`;
+  // The moves that lead here are part of a move's identity: after an edit another line can stand at
+  // the same indices, and lines that transpose even share the position.
+  const line = lineAlong(root, position).map((move) => move.san);
+  const moveKey = `${documentId}:${positionKey}:${line.join(" ")}`;
+  const syncKey = `${moveKey}:${storedValue}`;
 
   const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
   const [draft, setDraft] = useState(storedValue);
@@ -117,6 +130,30 @@ function ClockInput() {
     focusDestinationRef.current = null;
     focusAndSelect(inputRef.current);
   }, [positionKey]);
+
+  // Leaving the move is leaving the field: a press or a wheel step on the board moves on without a
+  // blur, so a time still being typed is saved to the move it was typed for.
+  const openDraftRef = useRef<OpenClockDraft | null>(null);
+  const storedClock = currentNode.clock;
+  useEffect(() => {
+    openDraftRef.current =
+      draft === storedValue ? null : { text: draft, storedClock, line, position };
+  }, [draft, storedValue, storedClock, line, position]);
+  useEffect(
+    () => () => {
+      const openDraft = openDraftRef.current;
+      const state = store.getState();
+      if (openDraft === null || state.documentId !== documentId) return;
+      // A promoted variation keeps its time; a move that is gone, or whose time was changed since,
+      // takes none.
+      const path = pathOfSanLine(state.root, openDraft.line, openDraft.position);
+      if (path === null || getNodeAtPath(state.root, path).clock !== openDraft.storedClock) return;
+      const parsed = parseClockInput(openDraft.text);
+      if (parsed.kind === "invalid") return;
+      state.setClock(parsed.kind === "empty" ? undefined : parsed.seconds, path);
+    },
+    [store, documentId, moveKey],
+  );
 
   const commitDraft = (): boolean => {
     if (atRoot) return true;

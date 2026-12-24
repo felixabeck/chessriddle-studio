@@ -219,8 +219,11 @@ export interface TreeStoreState extends TreeState {
     setStart: (start: number[]) => void;
 
     setAnnotation: (payload: Annotation) => void;
-    /** Sets or clears the current move's remaining clock time in seconds; refused at root or out of bounds. */
-    setClock: (seconds: number | undefined) => void;
+    /**
+     * Sets or clears the remaining clock time in seconds of the move at `path` (default: the
+     * current move); refused at the root, for a path that names no move, or out of bounds.
+     */
+    setClock: (seconds: number | undefined, path?: number[]) => void;
     setComment: (payload: string) => void;
     /** Deletes the Coach's comment on the current move. */
     deleteCoachComment: () => void;
@@ -1605,10 +1608,15 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     }
                 }),
             ),
-        setClock: (seconds) =>
+        setClock: (seconds, path) =>
             set(
                 produce((state) => {
-                    if (state.position.length === 0) return;
+                    const target = path ?? state.position;
+                    if (
+                        target.length === 0 ||
+                        getResolvedPathLength(state.root, target) !== target.length
+                    )
+                        return;
                     if (
                         seconds !== undefined &&
                         (!Number.isFinite(seconds) || seconds < 0 || seconds > MAX_CLOCK_SECONDS)
@@ -1616,7 +1624,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         return;
                     }
                     const normalized = seconds === 0 ? 0 : seconds;
-                    const node = getNodeAtPath(state.root, state.position);
+                    const node = getNodeAtPath(state.root, target);
                     // The time already shown, entered over a copied one, is a written time.
                     if (node.clock === normalized && !node.clockCopied) return;
                     // A blank time stays the time above while the review copies it.

@@ -3628,6 +3628,25 @@ test("continueScoresheet preserves clocks on after-stop and rescues clocks on af
     expect(getNodeAtPath(keptStore.getState().root, [0, 1]).clock).toBe(5340);
 });
 
+test("setClock writes the move at a given path and leaves the cursor alone", () => {
+    const store = createTreeStore();
+    store.getState().makeMove({ payload: "e4" });
+    store.getState().makeMove({ payload: "e5" });
+    store.getState().save();
+
+    // A path that names no move never falls back to the deepest move it reaches.
+    for (const path of [[], [1], [0, 3], [0, 0, 0]]) store.getState().setClock(60, path);
+    expect(store.getState().dirty).toBe(false);
+
+    store.getState().setClock(5160, [0]);
+    expect(store.getState().getNode([0])?.clock).toBe(5160);
+    expect(store.getState().getNode([0, 0])?.clock).toBeUndefined();
+    expect(store.getState().position).toEqual([0, 0]);
+    expect(store.getState().dirty).toBe(true);
+    store.getState().undo();
+    expect(store.getState().getNode([0])?.clock).toBeUndefined();
+});
+
 test("setClock refuses the root and invalid values, sets/clears valid clocks, and undoes per step", () => {
     const store = createTreeStore();
     store.getState().setClock(5160);
