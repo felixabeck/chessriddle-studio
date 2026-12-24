@@ -39782,7 +39782,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach write-access card's reference screenshots still show the old training hint, so e2e (3/3) is red on master
 
-* **ID:** f-20261224-99 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-99 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 1da2c925-9c58-41c0-a79c-688f4d228e5e
 * **Impact class:** tooling
 * **Follow-up of:** f-20261224-44
@@ -39795,3 +39795,5 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** "Coach Write access card lets the Coach write ..." fails in all five coach-page projects with 2020 different pixels; every push is refused while the job is red.
 * **Fix direction:** record the five screenshots in the e2e container, after checking that only the hint's text changed.
 * **Proof:** the test is red before and green after in `pnpm test:e2e:container --project=coach-page` and its four variants.
+* **Handled (2026-12-24, drain session a13c118c-2817-474a-9a07-5a7b1ae8d7da):** a duplicate of the reopened f-20261224-44, which another drain session repaired. 2a4c77f1c records the five `coach-write-access` screenshots again, no other snapshot moved. Nothing was changed for this entry here. The hosted proof is the job `e2e (3/3)` of the `Test` run on a694e7a10, still running when this was written.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e0963534ee6dd87d814e72d2b12571939950ef2464ab506c47e4ffc690dafbea","header_sha256":"71d6aab45132bcdfe5f08115574c5b39787dc8cf78867adda6a9e422bdf5b7d0","header_status":"handled","input_sha256":"0ee725f57d4be5b896ecac9940fc43b338465530c0b1ad6b1b1d5d671c9026ba","kind":"mutation-receipt","operation":"95769fc2ade8a4780aa24fafc182aabc6507e4a962c67a285c7f06d6f6f2d574","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-99"],"target":"f-20261224-99","v":1} -->
