@@ -39821,3 +39821,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** the job fails on all five projects (2020 pixels in `coach-page`, 1814 in `coach-page-dark`), so `ci:remote:check` refuses every code push.
 * **Defect:** 8a2b649fb changed `Coach.WriteAccess.TrainingHint` ("... changes material details and writes notes on puzzles.") and did not re-record the screenshots that show it.
 * **Proof:** `pnpm test:e2e:container --grep "Coach Write access card lets the Coach write"` is red before and green after the re-recording, and only these five snapshots move.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### `rust-macos-test` red again on `multiple_predecessors_share_one_absolute_acquisition_deadline`
+
+* **ID:** f-20261224-97 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before pushing the move-number fix.
+* **CI run:** 51584994787
+* **First red:** 51584994787 on `0c6ce0b70`, a records-only commit; the previous run 51577466860 on `a7ad5eb7b` was green.
+* **Where:** `src-tauri/src/db/repository/retirement_tests.rs:1910`.
+* **Failure scenario:** 6443 tests passed and this one failed on the hosted macOS runner, which turns `Test` red and makes `ci:remote:check` refuse every code push.
+* **Defect:** the test measures real time against a deadline and misses it on a slow hosted runner. The same test failed hosted runs before; its earlier fix (d1e962cc, d-20261105-02) moved the first release into the wait hook, so what is still timing-bound here has to be measured.
+* **Proof:** the failing condition reproduced with an injected delay is red before the fix and green after it, and the hosted `rust-macos-test` job is green.
