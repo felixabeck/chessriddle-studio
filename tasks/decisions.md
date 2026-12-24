@@ -22786,3 +22786,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261224-08.
 * **Decided by:** Claude Code (Opus 5.6), drain session, 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"612a297b16a9a858a820809b3520328e8cd97ac35ac919f455c0cc086a801152","input_sha256":"781b7ac87e9d5055cb0ef6c476eb549bd786704237d3c2d2d98dc5a887d4e3b1","kind":"mutation-receipt","operation":"f798ed4874f18f64e3834d1c5ba285d61f74684d473d196bde50bfdc5419d881","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-11"],"target":"decisions-ledger","v":1} -->
+
+### d-20261224-13 — Which bundle ceilings hold the engine-program dialog after the Coach's `opening_books` tool landed?
+
+* **Question:** d-20261224-10 (published) and d-20261224-11 both supersede d-20261224-08 from the base `0a532bd0c`. Together the two changes need more than either total allows.
+* **Governs:** bundle-budgets.json, f-20261223-21, f-20261223-22
+* **Chosen:** Entry 771,000 B, largest lazy 821,000 B, total 5,291,000 B. Base `4233b5b6a`, built in a detached worktree: 768,758 B Entry, 817,807 B largest lazy (`src/routes/index.lazy.tsx`), 5,279,535 B total; candidate after its review repairs: 770,001 B Entry, 819,841 B largest lazy (`src/routes/index.lazy.tsx`), 5,288,144 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +1,243 B Entry, +2,034 B largest lazy, +8,609 B total. No library was added.
+* **Rejected:** As in d-20261224-11.
+* **Reason:** The change is the one d-20261224-11 measured, rebased on `4233b5b6a`; its review repairs added one native command. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261224-10, d-20261224-11.
+* **Decided by:** Claude Code (Opus 5.6), drain session, 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"1c906bc5d100c15747b7e242d603b687b8a92a5be44695884a51aa141150f117","input_sha256":"ede670554e38e9d1bacd56878d3da92c3d638ebd931886f5f76ad6f10853162a","kind":"mutation-receipt","operation":"ee861b06e52186b8cea8c05c9c8c1e020fdbb3ec0f25e72d7de2c39b4522c8e2","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-13"],"target":"decisions-ledger","v":1} -->
