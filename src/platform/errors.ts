@@ -40,6 +40,7 @@ export type AppError = {
     databaseImport?: DatabaseImportFailure;
     openingBook?: OpeningBookFailure;
     engineResource?: EngineResourceFailure;
+    engineProgramUnavailable?: true;
     progress_generation?: string;
     folderSwitch?: FolderSwitchFailure;
     pgnBatch?: PgnBatchRefusal;
@@ -270,6 +271,7 @@ export function normalizeError(error: unknown): AppError {
             ...(error.databaseImport == null ? {} : { databaseImport: error.databaseImport }),
             ...(error.openingBook == null ? {} : { openingBook: error.openingBook }),
             ...(error.engineResource == null ? {} : { engineResource: error.engineResource }),
+            ...(error.engineProgramUnavailable === true ? { engineProgramUnavailable: true } : {}),
             ...(typeof error.progressGeneration === "string"
                 ? { progress_generation: error.progressGeneration }
                 : {}),

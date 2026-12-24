@@ -13,6 +13,7 @@ const native = vi.hoisted(() => ({
     pending: vi.fn(),
     ack: vi.fn(),
     retire: vi.fn(),
+    admit: vi.fn(),
     install: vi.fn(),
     reconcile: vi.fn(),
     clear: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@/platform/tauri", () => ({
         pendingEngineCompletions: native.pending,
         acknowledgeEngineCompletion: native.ack,
         retireEngineCompletion: native.retire,
+        admitEngineBinary: native.admit,
         installEngineWorkflow: native.install,
         reconcileEngineAttachments: native.reconcile,
         clearProgress: native.clear,
@@ -144,6 +146,7 @@ beforeEach(() => {
     native.retire.mockReset().mockImplementation(async (id: string) => {
         native.records.get(id)!.retired = true;
     });
+    native.admit.mockReset().mockResolvedValue(null);
     native.install.mockReset();
     native.show.mockReset();
     native.dispose.mockReset();
@@ -769,4 +772,89 @@ test("a failed acknowledgement reports its own error after the retained failure 
         message: acknowledgementFailure.message,
     });
     expect(native.records.has(completion.id)).toBe(true);
+});
+
+test("the record names an upgrade only after native allowed its program", async () => {
+    localStorage.setItem("engines", serializeStorageValue([a]));
+    const completion = workflow(true);
+    retain(completion);
+    const run = await runtime();
+    const admission = deferred<null>();
+    native.admit.mockReturnValueOnce(admission.promise);
+    const applied = run.completions.applyEngineCompletion(completion, run.store);
+    await vi.waitFor(() =>
+        expect(native.admit).toHaveBeenCalledExactlyOnceWith(a.id, {
+            id: { id: "binary-b" },
+            kind: "engine",
+        }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(durable("engines")).toEqual([a]);
+    admission.resolve(null);
+    await applied;
+    expect(durable("engines")).toMatchObject({ value: [{ handle: { id: { id: "binary-b" } } }] });
+});
+
+test("a refused admission leaves the record alone and keeps the upgrade for a retry", async () => {
+    localStorage.setItem("engines", serializeStorageValue([a]));
+    const completion = workflow(true);
+    retain(completion);
+    const run = await runtime();
+    native.admit.mockRejectedValueOnce(new Error("not allowed"));
+    await expect(run.completions.applyEngineCompletion(completion, run.store)).rejects.toThrow(
+        "not allowed",
+    );
+    expect(durable("engines")).toEqual([a]);
+    expect(native.records.has(completion.id)).toBe(true);
+});
+
+test("only an upgrade that will change the record allows its program", async () => {
+    // Applied once, but never acknowledged. The user then went back to the first program.
+    localStorage.setItem("engines", serializeStorageValue([a]));
+    const applied = workflow(true);
+    retain(applied);
+    native.ack.mockRejectedValueOnce(new Error("lost acknowledgement"));
+    const run = await runtime();
+    await expect(run.completions.applyEngineCompletion(applied, run.store)).rejects.toThrow(
+        "lost acknowledgement",
+    );
+    await run.store.set(run.atoms.enginesAtom, [a]);
+    native.admit.mockClear();
+    await run.completions.applyEngineCompletion(applied, run.store);
+    expect(durable("engines")).toMatchObject({ value: [{ handle: a.handle }] });
+
+    // An upgrade from a program the engine no longer has, and an added engine.
+    const outdated = workflow(true, { ...a, handle: { id: { id: "gone" }, kind: "engine" } });
+    const added = workflow();
+    for (const completion of [outdated, added]) {
+        retain(completion);
+        await run.completions.applyEngineCompletion(completion, run.store);
+    }
+    expect(native.admit).not.toHaveBeenCalled();
+});
+
+test("an upgrade judges the engine after a save that is still running", async () => {
+    const c = { ...a, handle: { id: { id: "binary-c" }, kind: "engine" as const } };
+    localStorage.setItem("engines", serializeStorageValue([c]));
+    const run = await runtime();
+    const saving = deferred<undefined>();
+    native.reconcile.mockReturnValueOnce(saving.promise);
+    const back = run.store.set(run.atoms.enginesAtom, [a]);
+    await vi.waitFor(() => expect(native.reconcile).toHaveBeenCalledOnce());
+    // Upgrades apply one after the other. The first one matches only the record before the save.
+    const upgrades = [workflow(true, c, "binary-d"), workflow(true, a)];
+    upgrades.forEach(retain);
+    const applied = Promise.all(
+        upgrades.map((completion) => run.completions.applyEngineCompletion(completion, run.store)),
+    );
+    // It waits behind the save and must not judge the engine yet.
+    await vi.waitFor(() => expect(native.pending).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(native.admit).not.toHaveBeenCalled();
+    saving.resolve(undefined);
+    await back;
+    await applied;
+    // The upgrade from the program just saved applies, the one from the program before does not.
+    expect(native.admit.mock.calls.map(([, program]) => program.id.id)).toEqual(["binary-b"]);
+    expect(durable("engines")).toMatchObject({ value: [{ handle: { id: { id: "binary-b" } } }] });
 });

@@ -1594,7 +1594,14 @@ impl EngineSupervisor {
         .await
     }
 
-    #[cfg(test)]
+    /// Forgets that `program` was retired for this engine. The retirement only refuses requests
+    /// that still name a replaced program.
+    pub fn admit_engine_binary(&self, engine_id: String, program: PathRef) -> Result<(), Error> {
+        validate_uci_text("engine", &engine_id)?;
+        self.with_retired_binaries(|binaries| binaries.remove(&(engine_id, program)));
+        Ok(())
+    }
+
     pub async fn retire_engine_binary(
         &self,
         engine_id: String,

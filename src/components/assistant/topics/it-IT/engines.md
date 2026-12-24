@@ -2,7 +2,7 @@
 id: engines
 title: Motori scacchistici e pannello di analisi
 summary: Installa o aggiungi motori locali e cloud, configura le opzioni UCI e usa l’analisi in tempo reale sulla scacchiera.
-source: 5264babc29910452
+source: 0063f4fe74c53406
 ---
 
 Gestisci i tuoi motori scacchistici su [[page:engines]] ({{label:SideBar.Engines}}).
@@ -13,6 +13,8 @@ Per aggiungere un motore, fai clic su {{label:Common.AddNew}} su [[page:engines]
 - {{label:Engines.Add.FromFile}}: registra un file eseguibile UCI già presente sul tuo computer.
 
 Seleziona un motore su [[page:engines]] per configurarlo. Per i motori locali puoi modificare i dettagli generali, impostare le opzioni UCI predefinite (come Threads, Hash e MultiPV), collegare file di risorse come le tablebase Syzygy, fare clic su {{label:Engines.Settings.Reset}} per ripristinare i valori predefiniti, {{label:Common.Duplicate}} per copiare la configurazione o {{label:Common.Remove}} per rimuoverlo. Per i motori cloud puoi modificare il nome e {{label:Engines.Settings.NumOfLines}}. Per ogni motore puoi scegliere in {{label:Settings.Drawing.Color}} il colore della scheda e delle frecce sulla scacchiera, e fare clic sull'immagine per sceglierne un'altra.
+
+Per usare una versione più recente di un motore, o se il suo file di programma è stato spostato o sostituito, fai clic su {{label:Engines.Upgrade.Title}}: scegli una versione dal catalogo oppure {{label:Engines.Program.ChooseFile}}. Il motore conserva tutte le impostazioni supportate dal nuovo programma, il colore e l'immagine.
 
 Sulla scacchiera di analisi, apri la scheda {{label:Board.Tabs.Analysis}}:
 - Fai clic su {{label:Board.Analysis.SelectEngines}} per scegliere quali motori installati caricare nel pannello, oppure su {{label:Board.Analysis.ManageEngines}} per passare a [[page:engines]].

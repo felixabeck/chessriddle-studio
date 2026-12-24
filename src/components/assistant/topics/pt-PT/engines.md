@@ -2,7 +2,7 @@
 id: engines
 title: Motores de xadrez e o painel de análise
 summary: Instale ou adicione motores locais e na nuvem, configure opções UCI e utilize a análise em direto no tabuleiro.
-source: 5264babc29910452
+source: 0063f4fe74c53406
 ---
 
 Faça a gestão dos seus motores de xadrez em [[page:engines]] ({{label:SideBar.Engines}}).
@@ -13,6 +13,8 @@ Para adicionar um motor, clique em {{label:Common.AddNew}} em [[page:engines]] p
 - {{label:Engines.Add.FromFile}}: registe um executável de motor UCI que já tenha no computador.
 
 Selecione qualquer motor em [[page:engines]] para o configurar. Nos motores locais pode editar os detalhes gerais, definir opções UCI predefinidas (como Threads, Hash e MultiPV), associar ficheiros de recursos como tabelas de finais Syzygy, clicar em {{label:Engines.Settings.Reset}} para repor os valores predefinidos, {{label:Common.Duplicate}} para copiar a configuração ou {{label:Common.Remove}} para o remover. Nos motores na nuvem pode editar o nome e {{label:Engines.Settings.NumOfLines}}. Para cada motor pode escolher em {{label:Settings.Drawing.Color}} a cor do cartão e das setas no tabuleiro, e clicar na imagem para escolher outra.
+
+Para usar uma versão mais recente de um motor, ou se o seu ficheiro de programa foi movido ou substituído, clique em {{label:Engines.Upgrade.Title}}: escolha uma versão do catálogo ou {{label:Engines.Program.ChooseFile}}. O motor mantém todas as definições que o novo programa suporta, a cor e a imagem.
 
 No tabuleiro de análise, abra o separador {{label:Board.Tabs.Analysis}}:
 - Clique em {{label:Board.Analysis.SelectEngines}} para escolher quais os motores instalados carregados no painel, ou em {{label:Board.Analysis.ManageEngines}} para ir para [[page:engines]].

@@ -26,13 +26,13 @@ type EngineUpdate =
     | Promise<Engine[]>
     | ((current: Engine[]) => Engine[] | Promise<Engine[]>);
 
-function engineOwnerApplication<Value>(key: EngineOwnerKey, current: Value, update: unknown) {
+async function engineOwnerApplication<Value>(key: EngineOwnerKey, current: Value, update: unknown) {
     if (typeof update !== "object" || update === null || !("completionId" in update)) return;
     const completion = update as EngineOwnerCompletionUpdate<Value>;
     const previous = engineOwnerCompletionReceipt(key, completion.completionId);
     const { value, disposition } = previous
         ? { value: current, disposition: previous }
-        : completion.apply(current);
+        : await completion.apply(current);
     return { value, receipt: { id: completion.completionId, disposition } };
 }
 
@@ -106,7 +106,7 @@ export function createEngineOwnerAtom<Value, Update, Fallback extends Value | un
                     }
                 }
                 current ??= await storage.getItem(key, initialValue);
-                const application = engineOwnerApplication(key, current, update);
+                const application = await engineOwnerApplication(key, current, update);
                 let next: Value;
                 if (application) {
                     next = application.value;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { EngineOption, InstalledEngineResult } from "@/bindings";
+import type { EngineConfig, EngineOption } from "@/bindings";
 import type { TimeType } from "@/components/common/TimeInput";
 import type { TimeControlField } from "@/utils/clock";
 import {
@@ -10,8 +10,6 @@ import {
     type EngineSettings,
     type LocalEngine,
     advertisedEngineSettings,
-    upgradeEngineFromCatalog,
-    type EngineCatalogMetadata,
 } from "@/utils/engines";
 
 const timeControlSchema: z.ZodType<TimeControlField> = z.object({
@@ -122,22 +120,23 @@ export function updateGameEngineSettings(
     return { ...opponent, engineSettings };
 }
 
+/** Moves a player's copy of the engine to its new program, which offers the options in `config`. */
 export function upgradeOpponentEngine(
     opponent: OpponentSettings,
     engineId: string,
-    catalog: EngineCatalogMetadata,
-    installed: InstalledEngineResult,
+    config: EngineConfig,
+    upgrade: (engine: LocalEngine) => LocalEngine,
 ): OpponentSettings {
     if (opponent.type !== "engine" || opponent.engine?.id !== engineId) return opponent;
     return {
         ...opponent,
-        engine: upgradeEngineFromCatalog(opponent.engine, catalog, installed),
+        engine: upgrade(opponent.engine),
         ...(opponent.engineSettings == null
             ? {}
             : {
                   engineSettings: advertisedEngineSettings(
                       playOverrides(opponent.engineSettings),
-                      installed.config,
+                      config,
                   ),
               }),
     };

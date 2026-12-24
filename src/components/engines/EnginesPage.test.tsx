@@ -57,7 +57,7 @@ vi.mock("react-i18next", async () => {
     useTranslation: () => ({
       t: (key: string, options?: { defaultValue?: string; count?: number }) =>
         options?.defaultValue ??
-        { "Common.Error": "Error", "Engines.FileMissing": "(file missing)" }[key] ??
+        { "Common.Error": "Error", "Engines.Program.Unavailable": "(program gone)" }[key] ??
         (key.startsWith("Engines.Options.") || key === "Engines.Settings.ExpertSettings"
           ? (catalogue.translation as Record<string, string>)[
               options?.count === undefined ? key : `${key}_${options.count === 1 ? "one" : "other"}`
@@ -68,6 +68,7 @@ vi.mock("react-i18next", async () => {
   };
 });
 vi.mock("@mantine/core", () => ({
+  Alert: ({ children }: { children: React.ReactNode }) => <div role="alert">{children}</div>,
   Button: ({ children, onClick, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button type="button" onClick={onClick} {...props}>
       {children}
@@ -425,22 +426,22 @@ describe("EngineName binary inspection state", () => {
 
     expect(mocks.fileExists).toHaveBeenCalledWith(engine.handle.id);
     expect(host.textContent).toContain("Stockfish");
-    expect(host.textContent).not.toContain("(file missing)");
+    expect(host.textContent).not.toContain("(program gone)");
     expect(host.textContent).not.toContain("(Error)");
     expect(host.querySelector('[data-color="danger"]')).toBeNull();
   });
 
-  test("renders the existing missing-file copy when the engine file is absent", async () => {
+  test("says so when the program file is missing or replaced", async () => {
     const engine = makeEngine("engine-capability-missing");
     mocks.fileExists.mockResolvedValue(false);
     await render(engine);
 
     expect(mocks.fileExists).toHaveBeenCalledWith(engine.handle.id);
-    expect(host.textContent).toContain("Stockfish (file missing)");
+    expect(host.textContent).toContain("(program gone)");
     expect(host.querySelector('[data-color="danger"]')).not.toBeNull();
   });
 
-  test("renders Error without claiming the file is missing when inspection rejects", async () => {
+  test("renders Error without claiming the program is gone when inspection rejects", async () => {
     const engine = makeEngine("engine-capability-denied");
     mocks.fileExists.mockRejectedValue(new Error("denied"));
     await render(engine);
@@ -448,9 +449,51 @@ describe("EngineName binary inspection state", () => {
     expect(mocks.fileExists).toHaveBeenCalledWith(engine.handle.id);
     expect(mocks.fileExists).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Stockfish (Error)");
-    expect(host.textContent).not.toContain("(file missing)");
+    expect(host.textContent).not.toContain("(program gone)");
     expect(host.querySelector('[data-color="danger"]')).not.toBeNull();
   });
+});
+
+async function renderFailedSettings(
+  id: string,
+  extra: { engineProgramUnavailable?: true; engineResource?: object } = {},
+) {
+  atomEngines = [makeEngine(id)];
+  mocks.getEngineConfig.mockRejectedValue({
+    tag: "backend-error",
+    category: "conflict",
+    message: "Conflict: own text",
+    ...extra,
+  });
+  await renderSettings();
+  return [...host.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (button) => button.textContent === "Engines.Upgrade.Title",
+  );
+}
+
+test("a settings page whose program is gone says so and offers another program", async () => {
+  const offers = await renderFailedSettings("engine-program-gone", {
+    engineProgramUnavailable: true,
+  });
+  expect(host.textContent).toContain("(program gone)");
+  expect(host.textContent).not.toContain("own text");
+  // One beside the sentence, one in the page's row of actions.
+  expect(offers).toHaveLength(2);
+});
+
+test("an attached file that keeps the engine from starting has its own sentence", async () => {
+  const offers = await renderFailedSettings("engine-resource-gone", {
+    engineResource: { option: "SyzygyPath", displayName: "syzygy" },
+  });
+  expect(host.textContent).toContain("Engines.Attachment.Failure");
+  expect(offers).toHaveLength(1);
+});
+
+test("another settings failure keeps its own text", async () => {
+  const offers = await renderFailedSettings("engine-other-failure");
+  expect(host.textContent).toContain("Conflict: own text");
+  expect(host.textContent).not.toContain("(program gone)");
+  expect(offers).toHaveLength(1);
 });
 
 test("the engine's default limit says it applies in the analysis panel", async () => {

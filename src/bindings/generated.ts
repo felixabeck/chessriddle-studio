@@ -1598,6 +1598,31 @@ async retireEngine(engine: string) : Promise<Result<null, ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Lets an engine start with a program it had before, was taken off, and is about to get again.
+ * Called before the engine's record names the program: an analysis reacts to the record at once.
+ */
+async admitEngineBinary(engine: string, program: EngineHandle) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("admit_engine_binary", { engine, program }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Stops every analysis that still runs the program this engine had before the user chose
+ * `current`, and lets the engine start with `current` from now on. A running game and a copy of
+ * the engine keep their program.
+ */
+async retireEngineBinary(engine: string, retired: EngineHandle, current: EngineHandle) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("retire_engine_binary", { engine, retired, current }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getEngineLogs(engine: string, tab: string) : Promise<Result<EngineLog[], ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_engine_logs", { engine, tab }) };
@@ -1885,6 +1910,10 @@ async getEngineConfig(engine: EngineHandle) : Promise<Result<EngineConfig, Error
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Whether the engine program the user chose is still there. A different file at its path, a link
+ * or a folder counts as absent, because the engine cannot start from it.
+ */
 async fileExists(file: PathRef) : Promise<Result<boolean, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("file_exists", { file }) };
@@ -4730,7 +4759,7 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; engineResource?: EngineResourceFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; engineResource?: EngineResourceFailure | null; engineProgramUnavailable?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 /**
  * How an estimate compares with the engine, in pawns from White's side.

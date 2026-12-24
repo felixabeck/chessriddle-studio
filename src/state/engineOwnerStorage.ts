@@ -41,7 +41,11 @@ export function enginesStorageKeyAbsent(): boolean {
 
 export type EngineOwnerCompletionUpdate<Value> = {
     completionId: string;
-    apply: (current: Value) => { value: Value; disposition: CompletionDisposition };
+    apply: (
+        current: Value,
+    ) =>
+        | { value: Value; disposition: CompletionDisposition }
+        | Promise<{ value: Value; disposition: CompletionDisposition }>;
 };
 
 export function engineOwnerCompletionReceipt(

@@ -2,7 +2,7 @@
 id: engines
 title: Satranç motorları ve analiz paneli
 summary: Yerel ve bulut motorları yükleme veya ekleme, UCI seçeneklerini yapılandırma ve tahta üzerinde canlı analiz kullanma.
-source: 5264babc29910452
+source: 0063f4fe74c53406
 ---
 
 Satranç motorlarınızı [[page:engines]] ({{label:SideBar.Engines}}) sayfasından yönetin.
@@ -13,6 +13,8 @@ Motor eklemek için [[page:engines]] sayfasında {{label:Common.AddNew}} düğme
 - {{label:Engines.Add.FromFile}}: bilgisayarınızda zaten bulunan bir UCI motoru yürütülebilir dosyasını kaydedin.
 
 Yapılandırmak için [[page:engines]] sayfasında herhangi bir motoru seçin. Yerel motorlar için genel ayrıntıları düzenleyebilir, varsayılan UCI seçeneklerini (Threads, Hash ve MultiPV gibi) ayarlayabilir, Syzygy oyunsonu tabloları gibi kaynak dosyalar ekleyebilir, varsayılanlara dönmek için {{label:Engines.Settings.Reset}}, yapılandırmayı kopyalamak için {{label:Common.Duplicate}} veya kaldırmak için {{label:Common.Remove}} düğmelerine tıklayabilirsiniz. Bulut motorları için adı ve {{label:Engines.Settings.NumOfLines}} ayarını düzenleyebilirsiniz. Her motor için {{label:Settings.Drawing.Color}} altında kartının ve tahtadaki oklarının rengini seçebilir, resmine tıklayarak başka bir resim seçebilirsiniz.
+
+Bir motorun daha yeni sürümünü kullanmak için ya da program dosyası taşındığında veya değiştirildiğinde {{label:Engines.Upgrade.Title}} düğmesine tıklayın: katalogdan bir sürüm seçin veya {{label:Engines.Program.ChooseFile}} düğmesine tıklayın. Motor, yeni programın desteklediği tüm ayarları, rengini ve resmini korur.
 
 Analiz tahtasında {{label:Board.Tabs.Analysis}} sekmesini açın:
 - Panelde hangi yüklü motorların çalıştırılacağını seçmek için {{label:Board.Analysis.SelectEngines}} düğmesine veya [[page:engines]] sayfasına geçmek için {{label:Board.Analysis.ManageEngines}} düğmesine tıklayın.

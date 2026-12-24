@@ -47,12 +47,12 @@ function notifyCompletionError(error: unknown) {
 
 function ownerUpdate<Value>(
     completionId: string,
-    apply: (current: Value) => Value,
+    apply: (current: Value) => Value | Promise<Value>,
 ): EngineOwnerCompletionUpdate<Value> {
     return {
         completionId,
-        apply(current) {
-            const value = apply(requireDocument(current));
+        async apply(current) {
+            const value = requireDocument(await apply(requireDocument(current)));
             return { value, disposition: value === current ? "skipped" : "applied" };
         },
     };
@@ -103,7 +103,7 @@ export function applyEngineCompletion(
                 store.get(enginesAtom)?.find((engine) => engine.id === intent.engine_id);
             const receipt = await store.set(
                 enginesAtom,
-                ownerUpdate(id, (current) => {
+                ownerUpdate(id, async (current) => {
                     if (intent.kind === "add") {
                         if (current.some((engine) => engine.id === intent.engine_id))
                             return current;
@@ -115,6 +115,8 @@ export function applyEngineCompletion(
                     const target = current.find((engine) => engine.id === intent.engine_id);
                     if (target?.type !== "local" || target.handle.id.id !== intent.expected.id.id)
                         return current;
+                    // An open analysis asks for the new program as soon as the record names it.
+                    await tauri.admitEngineBinary(intent.engine_id, installed.handle);
                     return current.map((engine) =>
                         engine === target
                             ? upgradeEngineFromCatalog(target, catalog, installed)
@@ -146,8 +148,8 @@ export function applyEngineCompletion(
                             return upgradeOpponentEngine(
                                 opponent,
                                 intent.engine_id,
-                                catalog,
-                                installed,
+                                installed.config,
+                                (engine) => upgradeEngineFromCatalog(engine, catalog, installed),
                             );
                         }),
                     );

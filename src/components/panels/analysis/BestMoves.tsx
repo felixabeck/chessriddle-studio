@@ -28,9 +28,11 @@ import {
 import equal from "fast-deep-equal";
 import { useAtom, useAtomValue } from "jotai";
 import {
+  lazy,
   memo,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  Suspense,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -60,6 +62,9 @@ import { engineFailureMessage } from "./engineFailure";
 import { MoveToWindowAction } from "@/components/boards/MoveToWindowAction";
 import { useDisplayedEngineLines } from "./useDisplayedEngineLines";
 import { useTabEngineSettings } from "./useTabEngineSettings";
+
+// Only a failed engine needs it, so the board does not load the engine catalog's dialog.
+const UpgradeEngineModal = lazy(() => import("@/components/engines/UpgradeEngineModal"));
 
 interface BestMovesProps {
   engine: Engine;
@@ -121,6 +126,7 @@ function BestMovesComponent({
 
   const [settingsOn, toggleSettingsOn] = useToggle();
   const [logsOpen, setLogsOpen] = useState(false);
+  const [programOpen, setProgramOpen] = useState(false);
   const localEngine = engine.type === "local" ? engine : null;
   const logsButton = localEngine && (
     <Button
@@ -401,6 +407,11 @@ function BestMovesComponent({
           onClose={() => setLogsOpen(false)}
         />
       )}
+      {localEngine && programOpen && (
+        <Suspense fallback={null}>
+          <UpgradeEngineModal engine={localEngine} opened setOpened={setProgramOpen} />
+        </Suspense>
+      )}
 
       {isExpanded && (
         <Box className={classes.body} pos="relative">
@@ -421,6 +432,11 @@ function BestMovesComponent({
                           failure.cleanupFailed,
                         )}
                       </Text>
+                      {localEngine && failure.programUnavailable && (
+                        <Button size="xs" onClick={() => setProgramOpen(true)}>
+                          {t("Engines.Upgrade.Title")}
+                        </Button>
+                      )}
                       <Group gap="xs" grow>
                         <Button
                           size="xs"

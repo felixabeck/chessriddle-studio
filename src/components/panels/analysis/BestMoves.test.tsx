@@ -70,6 +70,9 @@ vi.mock("./EngineLogsModal", () => ({
       </div>
     ) : null,
 }));
+vi.mock("@/components/engines/UpgradeEngineModal", () => ({
+  default: ({ engine }: { engine: Engine }) => <div data-testid="program-dialog">{engine.id}</div>,
+}));
 vi.mock("./AnalysisRow", () => ({
   default: ({ moves, inert, fen, halfMoves, chessdb }: any) => (
     <tr
@@ -684,6 +687,34 @@ test("failed BestMoves shows the reason and the cleanup warning", async () => {
   expect(h.host.querySelector('[role="status"]')?.textContent).toContain(
     "Safe engine reason Board.Analysis.EngineCleanupFailed",
   );
+});
+
+async function renderProgramOffer(programUnavailable?: true) {
+  await h.render(panel());
+  await act(async () =>
+    h.store.set(engineTerminalFamily({ tab: "display-tab", engine: displayEngine.id }), {
+      ...terminal(),
+      type: "failed",
+      message: "Safe message",
+      programUnavailable,
+    }),
+  );
+  return [...h.host.querySelectorAll<HTMLButtonElement>('[role="status"] button')].find(
+    (button) => button.textContent === "Engines.Upgrade.Title",
+  );
+}
+
+test("a failure whose program is gone opens the dialog for another program", async () => {
+  const change = await renderProgramOffer(true);
+  await act(async () => change!.click());
+  await act(async () => vi.dynamicImportSettled());
+  expect(h.host.querySelector('[data-testid="program-dialog"]')?.textContent).toBe(
+    displayEngine.id,
+  );
+});
+
+test("another failure offers no other program", async () => {
+  expect(await renderProgramOffer()).toBeUndefined();
 });
 
 test("a failed local engine opens its logs from the failure state", async () => {

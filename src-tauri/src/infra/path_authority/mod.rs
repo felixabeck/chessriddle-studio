@@ -17,7 +17,7 @@ use crate::infra::fs::{
 use crate::infra::fs::{atomic_replace, AtomicFileOutcome};
 use crate::infra::inode_ownership::{FileMetadata, OwnedFile};
 use crate::{
-    error::{Error, ErrorCategory},
+    error::{Error, ErrorCategory, PATH_IS_SYMLINK, PATH_NOT_REGULAR_FILE, PATH_OBJECT_CHANGED},
     infra::fs::{DirectoryEntry, DirectoryEntryKind, VerifiedDir},
 };
 #[cfg(unix)]
@@ -3598,9 +3598,7 @@ impl IdentityBinding {
 fn identity(path: &Path) -> Result<Identity, Error> {
     let meta = fs::symlink_metadata(path)?;
     if is_link_like(&meta) {
-        return Err(Error::InvalidInput(
-            "symbolic links are not path authorities".into(),
-        ));
+        return Err(Error::InvalidInput(PATH_IS_SYMLINK.into()));
     }
     #[cfg(unix)]
     {
@@ -3815,9 +3813,7 @@ fn probe_recorded_leaf(stored: &StoredEntry) -> Result<Option<RecordedLeaf>, Err
 fn verify_parent_identity(parent: &fs::File, expected: Option<&Identity>) -> Result<(), Error> {
     let actual = identity_from_open_file(parent)?;
     if expected != Some(&actual) {
-        return Err(Error::Conflict(
-            "path authority is unavailable because its object changed".into(),
-        ));
+        return Err(Error::Conflict(PATH_OBJECT_CHANGED.into()));
     }
     Ok(())
 }
@@ -4104,9 +4100,7 @@ fn validate_target(path: &Path, class: PathClass) -> Result<Identity, Error> {
     }
     let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() {
-        return Err(Error::InvalidInput(
-            "symbolic links cannot be authorized".into(),
-        ));
+        return Err(Error::InvalidInput(PATH_IS_SYMLINK.into()));
     }
     if class_is_root(class) {
         if !meta.is_dir() {
@@ -4115,9 +4109,7 @@ fn validate_target(path: &Path, class: PathClass) -> Result<Identity, Error> {
             ));
         }
     } else if !meta.is_file() {
-        return Err(Error::InvalidInput(
-            "file authority must be a regular file".into(),
-        ));
+        return Err(Error::InvalidInput(PATH_NOT_REGULAR_FILE.into()));
     }
     identity(path)
 }
@@ -6094,9 +6086,7 @@ impl PathAuthority {
         )
         .map_err(root_error)?;
         if actual != entry.stored.identity {
-            return Err(root_error(Error::Conflict(
-                "path authority is unavailable because its object changed".into(),
-            )));
+            return Err(root_error(Error::Conflict(PATH_OBJECT_CHANGED.into())));
         }
         #[cfg(test)]
         RESOLVE_PRE_ROOT_OPEN_HOOK.with(|slot| {

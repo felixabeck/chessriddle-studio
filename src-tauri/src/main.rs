@@ -84,9 +84,9 @@ use tauri::{Manager, WebviewWindow, Window};
 use tauri_plugin_log::{Target, TargetKind};
 
 use crate::chess::{
-    analyze_game, cancel_analysis, get_engine_config, get_engine_logs, kill_engine, kill_engines,
-    prepare_analysis, prepare_engine_search, release_engine_search, report_sacrifice_flags,
-    retire_engine, stop_engine,
+    admit_engine_binary, analyze_game, cancel_analysis, get_engine_config, get_engine_logs,
+    kill_engine, kill_engines, prepare_analysis, prepare_engine_search, release_engine_search,
+    report_sacrifice_flags, retire_engine, retire_engine_binary, stop_engine,
 };
 use crate::chesscom::{download_chess_com_games, get_public_chess_com_json};
 use crate::db::{
@@ -2047,6 +2047,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             kill_engine,
             kill_engines,
             retire_engine,
+            admit_engine_binary,
+            retire_engine_binary,
             get_engine_logs,
             memory_size,
             get_puzzle,
@@ -8412,6 +8414,14 @@ mod blocking_offload_scans {
             (
                 "retire_engine",
                 "retires an engine id; must cancel parked admissions immediately",
+            ),
+            (
+                "admit_engine_binary",
+                "lets an engine start again with a program it had before; in memory only",
+            ),
+            (
+                "retire_engine_binary",
+                "retires one engine's previous program; must cancel its parked admissions immediately",
             ),
             (
                 "kill_engine",

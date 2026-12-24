@@ -331,6 +331,14 @@ test("a file or folder attached to an engine that cannot be opened shows its own
     );
 });
 
+test("a missing or replaced engine program shows its own sentence, another conflict does not", () => {
+    const payload = { tag: "backend-error", category: "conflict", message: "Conflict: changed" };
+    expect(
+        inlineFailureMessage({ ...payload, engineProgramUnavailable: true }, undefined, "Fallback"),
+    ).toBe("Engines.Program.Unavailable");
+    expect(inlineFailureMessage(payload, undefined, "Fallback")).toBe("Fallback");
+});
+
 test("keeps the pinned Cancellation display silent", () => {
     notifyUnlessCancelled("Common.Error", new Error("Cancellation"));
     expect(notifications.show).not.toHaveBeenCalled();

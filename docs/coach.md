@@ -760,7 +760,7 @@ By-hand features without a Coach tool, each with its reason. A new feature adds 
 
 - Opponent preparation: parked by Felix (2026-12-20).
 - Importing, downloading or converting databases, PGN files, ChessBase or SCID files, puzzle databases and book PDFs: these read the player's files or the network on a chosen path; the player starts them.
-- Engines: adding, removing and configuring engines: they run programs on this computer and may download.
+- Engines: adding, removing and configuring engines, and changing an engine's program: they run programs on this computer and may download.
 - The online position services (the Lichess explorer, Lichess Cloud, the tablebase and ChessDB): they send the position out of Studio, which is on the closed list.
 - Adding a ChessBase opening book to the opening explorer: the player picks the file. Taking one off the list is the player's too, because the list is what the Coach may read (`opening_books`).
 - The Library's folders, moving and renaming files, and the trash: a file's place is the player's; deleting is on the closed list.

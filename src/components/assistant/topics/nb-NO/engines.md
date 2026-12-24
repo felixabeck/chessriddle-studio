@@ -2,7 +2,7 @@
 id: engines
 title: Sjakkcomputere og analysepanelet
 summary: Installer eller legg til lokale motorer og skymotorer, konfigurer UCI-valg og bruk sanntidsanalyse på brettet.
-source: 5264babc29910452
+source: 0063f4fe74c53406
 ---
 
 Administrer sjakkmotorene dine på [[page:engines]] ({{label:SideBar.Engines}}).
@@ -13,6 +13,8 @@ For å legge til en motor klikker du {{label:Common.AddNew}} på [[page:engines]
 - {{label:Engines.Add.FromFile}}: registrer en UCI-motorfil som allerede ligger på datamaskinen din.
 
 Velg hvilken som helst motor på [[page:engines]] for å konfigurere den. For lokale motorer kan du redigere generelle opplysninger, angi standard UCI-valg (som Threads, Hash og MultiPV), legge ved ressursfiler som Syzygy-sluttspilltabeller, klikke {{label:Engines.Settings.Reset}} for å gjenopprette standardverdier, {{label:Common.Duplicate}} for å kopiere oppsettet eller {{label:Common.Remove}} for å fjerne den. For skymotorer kan du redigere navnet og {{label:Engines.Settings.NumOfLines}}. For hver motor kan du under {{label:Settings.Drawing.Color}} velge fargen på kortet og pilene på brettet, og klikke på bildet for å velge et annet.
+
+For å bruke en nyere versjon av en motor, eller når programfilen er flyttet eller erstattet, klikker du {{label:Engines.Upgrade.Title}}: velg en versjon fra katalogen eller {{label:Engines.Program.ChooseFile}}. Motoren beholder alle innstillinger det nye programmet støtter, samt farge og bilde.
 
 På analysebrettet åpner du fanen {{label:Board.Tabs.Analysis}}:
 - Klikk {{label:Board.Analysis.SelectEngines}} for å velge hvilke installerte motorer som lastes i panelet, eller {{label:Board.Analysis.ManageEngines}} for å gå til [[page:engines]].

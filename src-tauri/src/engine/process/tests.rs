@@ -7585,11 +7585,11 @@ async fn reload_completion_retirement_replay_preserves_later_a_actor_and_admissi
 }
 
 #[tokio::test]
-async fn retire_binary_round_trip_readmits_current_and_preserves_game_actors() {
+async fn retire_binary_round_trip_readmits_current_and_keeps_games_and_duplicates() {
     let supervisor = EngineSupervisor::default();
     let a = path_ref("binary-a");
     let b = path_ref("binary-b");
-    let mut games = Vec::new();
+    let mut kept = Vec::new();
     for (side, executable) in [("white", a.clone()), ("black", b.clone())] {
         let key = EngineKey::game("game-id", 42, side, "owner").unwrap();
         let ((actor, _), terminated) = actor_with(&[], false, None);
@@ -7597,8 +7597,16 @@ async fn retire_binary_round_trip_readmits_current_and_preserves_game_actors() {
             .replace_handle(key.clone(), Arc::new(actor), "owner".into(), executable)
             .await
             .unwrap();
-        games.push((key, registered, terminated));
+        kept.push((key, registered, terminated));
     }
+    // A running analysis of a duplicated engine with the same program keeps it too.
+    let key = EngineKey::new("analysis".into(), "duplicate".into()).unwrap();
+    let ((actor, _), terminated) = actor_with(&[], false, None);
+    let registered = supervisor
+        .replace_handle(key.clone(), Arc::new(actor), "duplicate".into(), a.clone())
+        .await
+        .unwrap();
+    kept.push((key, registered, terminated));
     supervisor
         .retire_engine_binary("other-owner".into(), a.clone(), b.clone())
         .await
@@ -7635,7 +7643,7 @@ async fn retire_binary_round_trip_readmits_current_and_preserves_game_actors() {
             .await,
         Err(Error::Conflict(message)) if message == "engine binary pair is retired"
     ));
-    for (key, registered, terminated) in &games {
+    for (key, registered, terminated) in &kept {
         assert_eq!(terminated.load(AtomicOrdering::SeqCst), 0);
         assert_eq!(
             supervisor.get_exact(key).unwrap().generation,
@@ -7644,9 +7652,45 @@ async fn retire_binary_round_trip_readmits_current_and_preserves_game_actors() {
         assert!(registered.actor.logs().await.is_ok());
     }
     supervisor.terminate_all().await.unwrap();
-    for (_, _, terminated) in games {
+    for (_, _, terminated) in kept {
         assert_eq!(terminated.load(AtomicOrdering::SeqCst), 1);
     }
+}
+
+/// A record that names a program used before must not meet its old retirement.
+#[tokio::test]
+async fn admitting_a_binary_again_lifts_only_that_retirement() {
+    let supervisor = EngineSupervisor::default();
+    let [a, b, c] = ["binary-a", "binary-b", "binary-c"].map(path_ref);
+    for engine in ["owner", "other"] {
+        for retired in [&a, &b] {
+            supervisor
+                .retire_engine_binary(engine.into(), retired.clone(), c.clone())
+                .await
+                .unwrap();
+        }
+    }
+    supervisor
+        .admit_engine_binary("owner".into(), a.clone())
+        .unwrap();
+    for (engine, program, admitted) in [
+        ("owner", &a, true),
+        ("owner", &b, false),
+        ("other", &a, false),
+    ] {
+        let key = EngineKey::new("tab".into(), engine.into()).unwrap();
+        let admission = supervisor
+            .admit(key, engine.into(), program.clone(), false)
+            .await;
+        match admission {
+            Ok(_) => assert!(admitted, "{engine} {program:?}"),
+            Err(Error::Conflict(message)) if message == "engine binary pair is retired" => {
+                assert!(!admitted, "{engine} {program:?}")
+            }
+            Err(error) => panic!("{engine} {program:?}: {error}"),
+        }
+    }
+    assert!(supervisor.admit_engine_binary("owner\n".into(), a).is_err());
 }
 
 #[tokio::test]
@@ -7958,6 +8002,65 @@ async fn application_id_retirement_reaches_in_flight_game_launch_resolution() {
     assert!(matches!(result, Err(Error::EngineRetired)));
     assert!(supervisor.admissions.is_empty());
     assert_eq!(supervisor.spawn_attempts.load(Ordering::SeqCst), 0);
+}
+
+/// f-20261223-21: a launch names the engine's program as the cause when the chosen file is gone
+/// or something else took its place.
+#[tokio::test]
+async fn a_launch_names_a_missing_or_replaced_program() {
+    for change in [
+        "replaced",
+        "deleted",
+        "folder moved",
+        "directory",
+        #[cfg(unix)]
+        "symlink",
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(directory.path())
+            .unwrap()
+            .join("programs");
+        std::fs::create_dir(&home).unwrap();
+        let path = home.join("engine");
+        std::fs::write(&path, b"engine").unwrap();
+        let mut authority = PathAuthority::open_for_engine_test(directory.path()).unwrap();
+        let engine = authority.register_engine_file(&path, "engine").unwrap();
+        // The old file stays alive beside its successor, so the two never share an identity.
+        let old = home.join("old-engine");
+        if change == "folder moved" {
+            std::fs::rename(&home, directory.path().join("elsewhere")).unwrap();
+        } else {
+            std::fs::rename(&path, &old).unwrap();
+        }
+        match change {
+            "replaced" => std::fs::write(&path, b"newer engine").unwrap(),
+            "directory" => std::fs::create_dir(&path).unwrap(),
+            #[cfg(unix)]
+            "symlink" => std::os::unix::fs::symlink(&old, &path).unwrap(),
+            _ => {}
+        }
+        let supervisor = EngineSupervisor::default();
+        let key = EngineKey::new("tab".into(), "engine".into()).unwrap();
+        let admission = supervisor
+            .admit_for_launch(key, "engine".into(), engine.id.clone())
+            .await
+            .unwrap();
+        let error = resolve_launch(
+            crate::infra::path_authority::SharedPathAuthority::installed(authority),
+            engine,
+            PathOperation::EngineExecute,
+            &[],
+            &admission,
+        )
+        .await
+        .err()
+        .unwrap();
+        let payload = serde_json::to_value(&error).unwrap();
+        assert_eq!(
+            payload["engineProgramUnavailable"], true,
+            "{change}: {payload}"
+        );
+    }
 }
 
 /// f-20261222-81: neither closing the tab of an engine on a mount that hangs nor cancelling the

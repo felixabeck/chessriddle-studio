@@ -307,6 +307,9 @@ pub struct ErrorPayload {
     pub engine_resource: Option<Box<EngineResourceFailure>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
+    pub engine_program_unavailable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
     pub progress_generation: Option<crate::progress::ProgressGeneration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
@@ -405,6 +408,13 @@ pub(crate) const DATABASE_MOVE_CROSS_DEVICE: &str = "database folder is on anoth
 pub(crate) const DATABASE_OPEN_THROUGH_ANOTHER_DIRECTORY: &str =
     "database is open through another directory";
 pub(crate) const DATABASE_OPEN_THROUGH_ANOTHER_NAME: &str = "database is open through another name";
+
+/// The object at a stored path is not the one that was chosen: another identity, a symbolic link,
+/// or no regular file.
+pub(crate) const PATH_OBJECT_CHANGED: &str =
+    "path authority is unavailable because its object changed";
+pub(crate) const PATH_IS_SYMLINK: &str = "symbolic links cannot be authorized";
+pub(crate) const PATH_NOT_REGULAR_FILE: &str = "file authority must be a regular file";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -589,6 +599,10 @@ pub enum Error {
         cause: Box<Error>,
     },
 
+    /// The program file of an engine is no longer the file that was chosen.
+    #[error("Engine program unavailable: {0}")]
+    EngineProgram(#[source] Box<Error>),
+
     #[error("Progress lease is stale, cleared, or expired")]
     StaleProgressLease,
 
@@ -767,6 +781,32 @@ impl Error {
         matches!(self.unlabelled(), Self::Io(error) if error.kind() == std::io::ErrorKind::TimedOut)
     }
 
+    /// The stored path no longer leads to the chosen file: it is gone (deleted, moved, or on a
+    /// drive that is not connected), or something else took its place. A new choice of the file is
+    /// what helps, unlike for a folder move in progress, a timeout or a refused permission.
+    pub(crate) fn is_missing_or_replaced_file(&self) -> bool {
+        match self.unlabelled() {
+            Self::Io(error) => matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ),
+            Self::Conflict(message) => message == PATH_OBJECT_CHANGED,
+            Self::InvalidInput(message) => {
+                message == PATH_IS_SYMLINK || message == PATH_NOT_REGULAR_FILE
+            }
+            _ => false,
+        }
+    }
+
+    /// Names the engine's program as the cause when its file is missing or replaced.
+    pub(crate) fn label_engine_program(self) -> Self {
+        if self.is_missing_or_replaced_file() {
+            Self::EngineProgram(Box::new(self))
+        } else {
+            self
+        }
+    }
+
     pub(crate) fn with_root_failure(self, reason: RootFailure) -> Self {
         if self.root_failure().is_some() {
             return self;
@@ -857,7 +897,7 @@ impl Error {
         match self {
             Self::Shared(error) => error.category(),
             Self::RootFailure { error, .. } => error.category(),
-            Self::EngineResource { cause, .. } => cause.category(),
+            Self::EngineResource { cause, .. } | Self::EngineProgram(cause) => cause.category(),
             Self::Io(_) if self.is_missing_entry() => ErrorCategory::MissingResource,
             Self::Io(error) => match error.kind() {
                 std::io::ErrorKind::PermissionDenied => ErrorCategory::Permission,
@@ -1477,6 +1517,8 @@ impl Error {
                 Self::EngineResource { failure, .. } => Some(Box::new(failure.clone())),
                 _ => None,
             },
+            engine_program_unavailable: matches!(self.unlabelled(), Self::EngineProgram(_))
+                .then_some(true),
             progress_generation: None,
             folder_switch,
             pgn_batch: self.pgn_batch_refusal(),
@@ -1500,6 +1542,44 @@ mod chessbase_tests {
         }
         let other = serde_json::to_value(Error::InvalidInput("other".into()))?;
         assert!(other.get("chessBaseDatabase").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_missing_or_replaced_program_is_named_as_the_cause() -> Result<(), serde_json::Error> {
+        let io = |kind| Error::from(std::io::Error::from(kind));
+        for error in [
+            Error::Conflict("engine folder move is in progress".into()),
+            Error::InvalidInput("path capability does not permit this operation".into()),
+            Error::UnknownPathCapability,
+            io(std::io::ErrorKind::TimedOut),
+            io(std::io::ErrorKind::PermissionDenied),
+            // An attached file has its own sentence.
+            Error::EngineResource {
+                failure: EngineResourceFailure {
+                    option: "SyzygyPath".into(),
+                    display_name: "tables".into(),
+                },
+                cause: Box::new(io(std::io::ErrorKind::NotFound)),
+            },
+        ] {
+            let before = serde_json::to_value(&error)?;
+            assert!(before.get("engineProgramUnavailable").is_none());
+            assert_eq!(serde_json::to_value(error.label_engine_program())?, before);
+        }
+        for error in [
+            Error::InvalidInput(PATH_IS_SYMLINK.into()),
+            Error::InvalidInput(PATH_NOT_REGULAR_FILE.into()),
+            io(std::io::ErrorKind::NotFound),
+            io(std::io::ErrorKind::NotADirectory),
+        ] {
+            let payload = serde_json::to_value(error.label_engine_program())?;
+            assert_eq!(payload["engineProgramUnavailable"], true, "{payload}");
+        }
+        let labelled = Error::Conflict(PATH_OBJECT_CHANGED.into()).label_engine_program();
+        assert_eq!(labelled.category(), ErrorCategory::Conflict);
+        let shared = serde_json::to_value(Error::Shared(std::sync::Arc::new(labelled)))?;
+        assert_eq!(shared["engineProgramUnavailable"], true);
         Ok(())
     }
 

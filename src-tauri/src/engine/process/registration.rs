@@ -596,7 +596,9 @@ pub(crate) async fn resolve_launch(
         places.extend(option_places(&options));
         let (executable, mut resolved) =
             match authority.with_paths_cancellable(&places, &stop, |authority| {
-                let executable = authority.engine_executable(&engine, operation)?;
+                let executable = authority
+                    .engine_executable(&engine, operation)
+                    .map_err(Error::label_engine_program)?;
                 let resolved = resolve_engine_option_leases(authority, &options)?;
                 Ok::<_, Error>((executable, resolved))
             }) {

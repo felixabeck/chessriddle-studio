@@ -33,6 +33,7 @@ import { useEngineConfig } from "./useEngineConfig";
 import { AttachedEngineResources } from "./AttachedEngineResources";
 import { type EngineAttachmentDraft, replaceEngineById } from "./engineAttachments";
 import { EngineColorPicker } from "./EngineColorPicker";
+import { engineFileFailureMessage } from "./engineFileFailure";
 import { useEngineAttachments } from "./useEngineAttachments";
 import {
   isEngineLogFileOptionName,
@@ -415,7 +416,16 @@ export default function EngineSettings({
         <Divider variant="dashed" label={t("Engines.Settings.AdvancedSettings")} />
         {configFailure && (
           <Alert icon={<AlertCircle size="1rem" />} title={t("Common.Error")} color="danger">
-            {configFailure.message}
+            <Stack gap="xs" align="start">
+              <Text inherit>
+                {engineFileFailureMessage(t, configFailure) ?? configFailure.message}
+              </Text>
+              {configFailure.engineProgramUnavailable && (
+                <Button size="xs" variant="default" onClick={() => setUpgradeOpened(true)}>
+                  {t("Engines.Upgrade.Title")}
+                </Button>
+              )}
+            </Stack>
           </Alert>
         )}
         {renderOptions("essential")}

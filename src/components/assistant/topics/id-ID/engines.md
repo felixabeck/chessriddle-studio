@@ -2,7 +2,7 @@
 id: engines
 title: Mesin catur dan panel analisis
 summary: Pasang atau tambahkan mesin lokal dan cloud, atur opsi UCI, dan gunakan analisis langsung di papan.
-source: 5264babc29910452
+source: 0063f4fe74c53406
 ---
 
 Kelola mesin catur Anda di [[page:engines]] ({{label:SideBar.Engines}}).
@@ -13,6 +13,8 @@ Untuk menambahkan mesin, klik {{label:Common.AddNew}} di [[page:engines]] untuk 
 - {{label:Engines.Add.FromFile}}: daftarkan program mesin UCI yang sudah ada di komputer Anda.
 
 Pilih mesin mana pun di [[page:engines]] untuk mengaturnya. Untuk mesin lokal, Anda dapat mengedit detail umum, menetapkan opsi UCI bawaan (seperti Threads, Hash, dan MultiPV), melampirkan berkas sumber daya seperti tabel akhir permainan Syzygy, mengeklik {{label:Engines.Settings.Reset}} untuk memulihkan nilai bawaan, {{label:Common.Duplicate}} untuk menyalin konfigurasi, atau {{label:Common.Remove}} untuk menghapusnya. Untuk mesin cloud, Anda dapat mengedit nama dan {{label:Engines.Settings.NumOfLines}}. Untuk setiap mesin, Anda dapat memilih {{label:Settings.Drawing.Color}} kartu dan panahnya di papan, dan mengeklik gambarnya untuk memilih gambar lain.
+
+Untuk memakai versi mesin yang lebih baru, atau jika berkas programnya dipindahkan atau diganti, klik {{label:Engines.Upgrade.Title}}: pilih versi dari katalog atau klik {{label:Engines.Program.ChooseFile}}. Mesin mempertahankan semua pengaturan yang didukung program baru, juga warna dan gambarnya.
 
 Di papan analisis, buka tab {{label:Board.Tabs.Analysis}}:
 - Klik {{label:Board.Analysis.SelectEngines}} untuk memilih mesin terpasang yang dimuat di panel, atau {{label:Board.Analysis.ManageEngines}} untuk menuju [[page:engines]].

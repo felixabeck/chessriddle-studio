@@ -2,7 +2,7 @@
 id: engines
 title: Schaakengines en het analysepaneel
 summary: Installeer lokale engines of voeg cloudengines toe, stel UCI-opties in en gebruik live-analyse op het bord.
-source: 5264babc29910452
+source: 0063f4fe74c53406
 ---
 
 Beheer je schaakengines op [[page:engines]] ({{label:SideBar.Engines}}).
@@ -13,6 +13,8 @@ Klik op {{label:Common.AddNew}} op [[page:engines]] om {{label:Engines.Add.Title
 - {{label:Engines.Add.FromFile}}: voeg een UCI-engine toe die al op je computer staat.
 
 Selecteer een engine op [[page:engines]] om haar in te stellen. Bij lokale engines kun je algemene gegevens bewerken, standaard-UCI-opties instellen (zoals Threads, Hash en MultiPV), bestanden zoals Syzygy-tablebases toevoegen, met {{label:Engines.Settings.Reset}} terug naar de standaard gaan, met {{label:Common.Duplicate}} de configuratie kopiëren of met {{label:Common.Remove}} de engine verwijderen. Bij cloudengines kun je de naam en {{label:Engines.Settings.NumOfLines}} bewerken. Bij elke engine kun je de {{label:Settings.Drawing.Color}} van de kaart en de pijlen op het bord kiezen, en op de afbeelding klikken om een andere te kiezen.
+
+Klik op {{label:Engines.Upgrade.Title}} om een nieuwere versie van een engine te gebruiken of als het programmabestand is verplaatst of vervangen: kies een versie uit de catalogus of klik op {{label:Engines.Program.ChooseFile}}. De engine houdt alle instellingen die het nieuwe programma ondersteunt, en ook de kleur en afbeelding.
 
 Open op het analysebord de tab {{label:Board.Tabs.Analysis}}:
 - Klik op {{label:Board.Analysis.SelectEngines}} om te kiezen welke geïnstalleerde engines in het paneel worden geladen, of op {{label:Board.Analysis.ManageEngines}} om naar [[page:engines]] te gaan.

@@ -238,8 +238,8 @@ test("starting a game names the attached engine file or folder that cannot be op
         }),
     );
     expect(error).toMatchObject({
-        kind: "engineResource",
-        failure: { option: "SyzygyPath", displayName: "syzygy" },
+        kind: "engineFile",
+        failure: { engineResource: { option: "SyzygyPath", displayName: "syzygy" } },
     });
     for (const { locale } of shippedCatalogues()) {
         const { t } = await catalogueI18n(locale as Parameters<typeof catalogueI18n>[0]);
@@ -247,4 +247,22 @@ test("starting a game names the attached engine file or folder that cannot be op
         expect(text).toContain("SyzygyPath");
         expect(text).toContain("syzygy");
     }
+});
+
+test("starting a game with a replaced engine program says so", () => {
+    const failure = (extra: { engineProgramUnavailable?: true }) =>
+        translateGameCommandError(
+            ((name: string) => name) as TFunction,
+            createGameCommandError(
+                "start",
+                new TauriCommandError({
+                    tag: "backend-error",
+                    category: "conflict",
+                    message: "Conflict",
+                    ...extra,
+                }),
+            ),
+        );
+    expect(failure({ engineProgramUnavailable: true })).toBe("Engines.Program.Unavailable");
+    expect(failure({})).toBe("Board.Opponent.Error.Start");
 });

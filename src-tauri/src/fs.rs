@@ -3855,6 +3855,8 @@ fn extract_gz(file: std::fs::File, target_path: &Path, limits: ArchiveLimits) ->
     extract_archive_for_test(file, target_path, limits, extract_gz_cancellable)
 }
 
+/// Whether the engine program the user chose is still there. A different file at its path, a link
+/// or a folder counts as absent, because the engine cannot start from it.
 #[tauri::command]
 #[specta::specta]
 pub async fn file_exists(
@@ -3881,6 +3883,7 @@ fn file_exists_blocking(
     })?
 }
 
+/// `None` when the chosen program file is missing or something else took its place.
 fn resolve_engine_binary_for_inspection(
     authority: &mut crate::infra::path_authority::PathAuthority,
     file: &crate::infra::path_authority::PathRef,
@@ -3891,7 +3894,7 @@ fn resolve_engine_binary_for_inspection(
         &[],
     ) {
         Ok(resolved) => Ok(Some(resolved)),
-        Err(error) if error.is_missing_entry() => Ok(None),
+        Err(error) if error.is_missing_or_replaced_file() => Ok(None),
         Err(Error::InvalidInput(_) | Error::UnknownPathCapability) => Err(Error::InvalidInput(
             "engine binary inspection could not be authorized".into(),
         )),
@@ -5518,7 +5521,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn file_exists_returns_false_only_after_the_registered_file_is_deleted() {
+    fn file_exists_returns_false_after_the_registered_file_is_deleted() {
         let dir = tempdir().unwrap();
         let executable = dir.path().join("engine");
         std::fs::write(&executable, b"engine").unwrap();
@@ -5529,6 +5532,22 @@ pub(crate) mod tests {
         assert!(file_exists_with_authority(&mut authority, handle.path_ref()).unwrap());
 
         std::fs::remove_file(&executable).unwrap();
+        assert!(!file_exists_with_authority(&mut authority, handle.path_ref()).unwrap());
+    }
+
+    /// f-20261223-21: another file at the path is not the chosen program.
+    #[test]
+    fn file_exists_returns_false_when_another_file_took_the_place() {
+        let dir = tempdir().unwrap();
+        let executable = dir.path().join("engine");
+        std::fs::write(&executable, b"engine").unwrap();
+        let mut authority = test_path_authority(&dir);
+        let handle = authority
+            .register_engine_file(&executable, "engine")
+            .unwrap();
+        // The old file stays alive, so its successor cannot reuse its identity.
+        std::fs::rename(&executable, dir.path().join("old-engine")).unwrap();
+        std::fs::write(&executable, b"newer engine").unwrap();
         assert!(!file_exists_with_authority(&mut authority, handle.path_ref()).unwrap());
     }
 

@@ -509,3 +509,29 @@ export function upgradeEngineFromCatalog(
         settings: upgradeEngineSettings(engine.settings, installed.config),
     });
 }
+
+/** A program picked on this computer, with what it reported when it was asked for its options. */
+export type PickedEngineProgram = { handle: EngineHandle; config: EngineConfig };
+
+/** The name an engine added from a file is listed under until the user edits it. */
+export function reportedEngineName(config: EngineConfig): string {
+    return config.name || "Engine";
+}
+
+/**
+ * Gives the entry another program and keeps its identity and the user's preferences.
+ * `filename` holds the name the previous program reported, so a `name` that still equals it was
+ * never edited and follows the new program.
+ */
+export function withPickedProgram(engine: LocalEngine, picked: PickedEngineProgram): LocalEngine {
+    const { downloadLink: _link, downloadSize: _size, elo: _elo, ...kept } = engine;
+    const filename = reportedEngineName(picked.config);
+    return localEngineSchema.parse({
+        ...kept,
+        handle: picked.handle,
+        filename,
+        name: engine.name === engine.filename ? filename : engine.name,
+        version: "",
+        settings: upgradeEngineSettings(engine.settings, picked.config),
+    });
+}

@@ -2,7 +2,7 @@
 id: engines
 title: 西洋棋引擎與分析面板
 summary: 安裝或新增本機與雲端引擎、設定 UCI 選項，並在棋盤上使用即時分析。
-source: 5264babc29910452
+source: 0063f4fe74c53406
 ---
 
 在 [[page:engines]] ({{label:SideBar.Engines}}) 管理您的西洋棋引擎。
@@ -13,6 +13,8 @@ source: 5264babc29910452
 - {{label:Engines.Add.FromFile}}：登錄電腦上已有的 UCI 引擎執行檔。
 
 在 [[page:engines]] 上選取任意引擎進行設定。對於本機引擎，您可以編輯一般詳細資料、設定預設 UCI 選項（例如 Threads、Hash 與 MultiPV）、附加如 Syzygy 殘局庫等資源檔案，點擊 {{label:Engines.Settings.Reset}} 還原預設值、{{label:Common.Duplicate}} 複製設定，或 {{label:Common.Remove}} 將其移除。對於雲端引擎，您可以編輯名稱與 {{label:Engines.Settings.NumOfLines}}。對於每個引擎，您都可以在{{label:Settings.Drawing.Color}}中選擇其卡片和棋盤箭頭的顏色，並點擊其圖片來更換圖片。
+
+要使用引擎的較新版本，或引擎的程式檔案被移動或取代時，請點擊 {{label:Engines.Upgrade.Title}}：從目錄中選擇一個版本，或點擊 {{label:Engines.Program.ChooseFile}}。引擎會保留新程式支援的所有設定，以及顏色和圖片。
 
 在分析棋盤上，開啟 {{label:Board.Tabs.Analysis}} 分頁：
 - 點擊 {{label:Board.Analysis.SelectEngines}} 選取要載入面板的已安裝引擎，或點擊 {{label:Board.Analysis.ManageEngines}} 跳轉至 [[page:engines]]。

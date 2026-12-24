@@ -492,8 +492,7 @@ impl PathAuthority {
                 if resolved.is_regular_file()
                     && (error.is_missing_entry()
                         || matches!(&error, Error::InvalidInput(message)
-                        if message == "file authority must be a regular file"
-                            || message == "symbolic links cannot be authorized"))
+                        if message == PATH_NOT_REGULAR_FILE || message == PATH_IS_SYMLINK))
                 {
                     Error::Conflict(VERIFIED_REGISTRATION_CONFLICT.into())
                 } else {

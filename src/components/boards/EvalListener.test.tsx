@@ -1872,6 +1872,28 @@ test("an attached folder that cannot be opened is named in the panel's failure",
   });
 });
 
+test.each([true, undefined])(
+  "a failure names the engine's program only when native did, flag %s",
+  async (engineProgramUnavailable) => {
+    fixtures.getBestMoves.mockRejectedValueOnce({
+      tag: "backend-error",
+      category: "conflict",
+      message: "Conflict: changed",
+      engineProgramUnavailable,
+    });
+    await rerender();
+    await act(async () => flush());
+    const terminal = store.get(noLinesAtom());
+    expect(terminal).toMatchObject({
+      type: "failed",
+      message: engineProgramUnavailable ? "Engines.Program.Unavailable" : "Conflict: changed",
+    });
+    expect(terminal?.type === "failed" && terminal.programUnavailable).toBe(
+      engineProgramUnavailable,
+    );
+  },
+);
+
 test("P2 the mounted listener delivers failure and Retry to the actual shared display owner", async () => {
   let displayed: ReturnType<typeof useDisplayedEngineLines> | undefined;
   function DisplayOwner() {

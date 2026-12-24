@@ -1,14 +1,18 @@
-import { Alert, Center, Loader, ScrollArea, SimpleGrid } from "@mantine/core";
-import { AlertCircle } from "lucide-react";
+import { Alert, Button, Center, Loader, ScrollArea, SimpleGrid, Stack } from "@mantine/core";
+import { AlertCircle, FolderOpen } from "lucide-react";
 import { useStore } from "jotai";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSWRConfig } from "swr";
 import AppModal from "@/components/common/AppModal";
+import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { cancelDownloadJob, useDownloadJob, useRunningDownloadJob } from "@/hooks/downloadJobs";
 import {
   installCatalogEngineJob,
   usePendingEngineCompletion,
 } from "@/state/catalogEngineCompletion";
+import { changeEngineProgram } from "@/state/engineProgramChange";
+import { tauri } from "@/platform/tauri";
 import {
   EngineCapabilityQueryError,
   EngineCatalogVerificationError,
@@ -17,12 +21,14 @@ import {
   type LocalEngine,
 } from "@/utils/engines";
 import { usePlatform } from "@/utils/files";
+import { capabilityKey } from "@/utils/pathCapabilities";
 import CatalogEngineCard from "./CatalogEngineCard";
 
 function upgradeProgressId(engineId: string, downloadLink: string) {
   return `engine-upgrade:${engineId}:${downloadLink}`;
 }
 
+/** "Change engine program": a build from the catalog, or a program file of the user's own. */
 export default function UpgradeEngineModal({
   engine,
   opened,
@@ -45,6 +51,16 @@ export default function UpgradeEngineModal({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [upgradedLink, setUpgradedLink] = useState<string | null>(null);
   const active = useRef<string | null>(null);
+  const { mutate } = useSWRConfig();
+  // The file choice this dialog waits for. Closing the dialog abandons it, whenever it answers.
+  const choice = useRef<symbol | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(
+    () => () => {
+      choice.current = null;
+    },
+    [],
+  );
 
   async function cancel(progressId: string | null) {
     if (pending?.completion.outcome.state === "succeeded") return;
@@ -52,8 +68,43 @@ export default function UpgradeEngineModal({
     return undefined;
   }
 
+  function abandonChoice() {
+    choice.current = null;
+    setChoosing(false);
+  }
+
+  async function chooseFile() {
+    if (choice.current || active.current || runningId !== null || pending) return;
+    const own = Symbol("engine program choice");
+    choice.current = own;
+    setChoosing(true);
+    let changing = false;
+    try {
+      const handle = await tauri.issueEngineBinary();
+      if (choice.current !== own) return;
+      const config = await tauri.getEngineConfig(handle);
+      if (choice.current !== own) return;
+      // The same file can be picked again, for example after its drive was reconnected. What was
+      // read about it before no longer holds, whatever becomes of the change.
+      const key = capabilityKey(handle);
+      await mutate(["engine-config", key], config, { revalidate: false });
+      await mutate(["file-exists", key], true, { revalidate: false });
+      if (choice.current !== own) return;
+      changing = true;
+      setUpgradedLink(null);
+      if (!(await changeEngineProgram(engine.id, { handle, config }, store))) return;
+      if (choice.current === own) setOpened(false);
+    } catch (error) {
+      // An abandoned choice stays silent only while it has changed nothing.
+      if (changing || choice.current === own)
+        notifyUnlessCancelled(t("Common.Error"), error, "engine");
+    } finally {
+      if (choice.current === own) abandonChoice();
+    }
+  }
+
   async function upgrade(catalog: DefaultEngine, progressId: string) {
-    if (active.current) return;
+    if (active.current || choice.current) return;
     if (runningId !== null && runningId !== progressId) return;
     active.current = progressId;
     setActiveId(progressId);
@@ -71,68 +122,81 @@ export default function UpgradeEngineModal({
     <AppModal
       opened={opened}
       onClose={() => {
+        abandonChoice();
         void cancel(active.current ?? runningId)?.catch(() => undefined);
         setOpened(false);
       }}
       title={t("Engines.Upgrade.Title")}
       size="80%"
     >
-      {isLoading && (
-        <Center>
-          <Loader />
-        </Center>
-      )}
-      {error ? (
-        <Alert icon={<AlertCircle size="1rem" />} title={t("Common.Error")} color="danger">
-          {t(
-            error instanceof EngineCatalogVerificationError
-              ? "Engines.Upgrade.ErrorCatalog"
-              : error instanceof EngineCapabilityQueryError
-                ? "Engines.Upgrade.ErrorCapabilities"
-                : "Engines.Upgrade.ErrorLoad",
-          )}
-        </Alert>
-      ) : (
-        <ScrollArea.Autosize mah={720} offsetScrollbars>
-          <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            {defaultEngines?.map((catalog) => {
-              if (!catalog.downloadLink) return null;
-              const id = upgradeProgressId(engine.id, catalog.downloadLink);
-              return (
-                <UpgradeCard
-                  key={id}
-                  catalog={catalog}
-                  id={id}
-                  current={catalog.downloadLink === (upgradedLink ?? engine.downloadLink)}
-                  busy={
-                    activeId !== null ||
-                    (runningId !== null && runningId !== id) ||
-                    Boolean(pending && pending.completion.request.progressId !== id)
-                  }
-                  active={activeId === id}
-                  committing={
-                    pending?.completion.outcome.state === "succeeded" &&
-                    pending.completion.request.progressId === id
-                  }
-                  recovery={
-                    pending?.completion.outcome.state === "succeeded" &&
-                    pending.completion.request.progressId === id
-                      ? {
-                          busy: pending.applying || activeId !== null,
-                          retry: () => void upgrade(catalog, id),
-                        }
-                      : undefined
-                  }
-                  upgrade={() => {
-                    void upgrade(catalog, id);
-                  }}
-                  cancel={cancel}
-                />
-              );
-            })}
-          </SimpleGrid>
-        </ScrollArea.Autosize>
-      )}
+      <Stack>
+        <Button
+          variant="default"
+          leftSection={<FolderOpen size="1rem" />}
+          loading={choosing}
+          disabled={activeId !== null || runningId !== null || pending !== undefined}
+          onClick={() => void chooseFile()}
+        >
+          {t("Engines.Program.ChooseFile")}
+        </Button>
+        {isLoading && (
+          <Center>
+            <Loader />
+          </Center>
+        )}
+        {error ? (
+          <Alert icon={<AlertCircle size="1rem" />} title={t("Common.Error")} color="danger">
+            {t(
+              error instanceof EngineCatalogVerificationError
+                ? "Engines.Upgrade.ErrorCatalog"
+                : error instanceof EngineCapabilityQueryError
+                  ? "Engines.Upgrade.ErrorCapabilities"
+                  : "Engines.Upgrade.ErrorLoad",
+            )}
+          </Alert>
+        ) : (
+          <ScrollArea.Autosize mah={720} offsetScrollbars>
+            <SimpleGrid cols={{ base: 1, sm: 2 }}>
+              {defaultEngines?.map((catalog) => {
+                if (!catalog.downloadLink) return null;
+                const id = upgradeProgressId(engine.id, catalog.downloadLink);
+                return (
+                  <UpgradeCard
+                    key={id}
+                    catalog={catalog}
+                    id={id}
+                    current={catalog.downloadLink === (upgradedLink ?? engine.downloadLink)}
+                    busy={
+                      choosing ||
+                      activeId !== null ||
+                      (runningId !== null && runningId !== id) ||
+                      Boolean(pending && pending.completion.request.progressId !== id)
+                    }
+                    active={activeId === id}
+                    committing={
+                      pending?.completion.outcome.state === "succeeded" &&
+                      pending.completion.request.progressId === id
+                    }
+                    recovery={
+                      pending?.completion.outcome.state === "succeeded" &&
+                      pending.completion.request.progressId === id
+                        ? {
+                            busy: pending.applying || activeId !== null,
+                            retry: () => void upgrade(catalog, id),
+                          }
+                        : undefined
+                    }
+                    upgrade={() => {
+                      void upgrade(catalog, id);
+                    }}
+                    cancel={cancel}
+                  />
+                );
+              })}
+            </SimpleGrid>
+          </ScrollArea.Autosize>
+        )}
+      </Stack>
     </AppModal>
   );
 }

@@ -316,14 +316,10 @@ export function EngineName({ engine, compact = false }: { engine: Engine; compac
     },
   );
 
-  const isMissing = engine.type === "local" && fileExists === false;
+  // The chosen file is gone, or another one took its place.
+  const programUnavailable = engine.type === "local" && fileExists === false;
   const inspectionFailed = engine.type === "local" && error !== undefined;
-  const hasError = isMissing || inspectionFailed;
-  const status = isMissing
-    ? t("Engines.FileMissing")
-    : inspectionFailed
-      ? `(${t("Common.Error")})`
-      : "";
+  const status = inspectionFailed ? `(${t("Common.Error")})` : "";
 
   return (
     <Group wrap={compact ? "wrap" : "nowrap"} miw={0} className={classes.engineName}>
@@ -337,17 +333,21 @@ export function EngineName({ engine, compact = false }: { engine: Engine; compac
           fw="bold"
           lineClamp={compact ? undefined : 1}
           style={{ overflowWrap: "anywhere" }}
-          c={hasError ? "danger" : undefined}
+          c={programUnavailable || inspectionFailed ? "danger" : undefined}
         >
           {engine.name} {status}
         </Text>
         <Text
           size="xs"
-          c="dimmed"
+          c={programUnavailable ? "danger" : "dimmed"}
           style={{ overflowWrap: "anywhere" }}
-          lineClamp={compact ? undefined : 1}
+          lineClamp={compact || programUnavailable ? undefined : 1}
         >
-          {engine.type === "local" ? engine.filename : engine.url}
+          {programUnavailable
+            ? t("Engines.Program.Unavailable")
+            : engine.type === "local"
+              ? engine.filename
+              : engine.url}
         </Text>
       </Stack>
     </Group>

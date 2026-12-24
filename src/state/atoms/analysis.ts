@@ -42,6 +42,8 @@ export type AnalysisTerminal = {
           snapshot?: EngineTerminalSnapshot;
           message?: string;
           cleanupFailed?: boolean;
+          /** The engine's program file is missing or replaced: another one has to be chosen. */
+          programUnavailable?: true;
       }
 );
 

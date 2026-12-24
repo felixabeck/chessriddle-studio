@@ -3770,6 +3770,19 @@ fn file_parent_open_removal_is_conflict() {
     drop(cleanup);
 }
 
+/// The last check before an identity is read names a link as the first one does. On Windows it is
+/// the only one that sees a reparse point which is no symbolic link.
+#[cfg(unix)]
+#[test]
+fn identity_names_a_link_as_a_replaced_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("engine");
+    std::fs::write(&file, b"engine").unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    assert!(identity(&link).unwrap_err().is_missing_or_replaced_file());
+}
+
 #[cfg(windows)]
 #[test]
 fn conflict_if_replaced_maps_windows_swap_errors() {

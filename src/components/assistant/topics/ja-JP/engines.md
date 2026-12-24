@@ -2,7 +2,7 @@
 id: engines
 title: チェスエンジンと分析パネル
 summary: ローカルエンジンとクラウドエンジンを追加し、UCI オプションを設定し、盤でリアルタイムの分析を使います。
-source: 5264babc29910452
+source: 0063f4fe74c53406
 ---
 
 チェスエンジンは [[page:engines]]（{{label:SideBar.Engines}}）で管理します。
@@ -13,6 +13,8 @@ source: 5264babc29910452
 - {{label:Engines.Add.FromFile}}: すでにコンピューターにある UCI エンジンの実行ファイルを登録します。
 
 [[page:engines]] でエンジンを選ぶと設定できます。ローカルエンジンでは、基本情報の編集、既定の UCI オプション（Threads、Hash、MultiPV など）の設定、Syzygy テーブルベースなどのリソースファイルの添付ができます。「{{label:Engines.Settings.Reset}}」で既定値に戻し、「{{label:Common.Duplicate}}」で設定をコピーし、「{{label:Common.Remove}}」でエンジンを削除します。クラウドエンジンでは、名前と「{{label:Engines.Settings.NumOfLines}}」を編集できます。どのエンジンでも、カードと盤の矢印の「{{label:Settings.Drawing.Color}}」を選び、画像をクリックして別の画像に変えられます。
+
+エンジンの新しいバージョンを使うとき、またはプログラムファイルが移動や置き換えで使えなくなったときは、「{{label:Engines.Upgrade.Title}}」をクリックし、カタログのバージョンを選ぶか「{{label:Engines.Program.ChooseFile}}」をクリックします。新しいプログラムが対応する設定、色、画像はすべて引き継がれます。
 
 分析盤では、「{{label:Board.Tabs.Analysis}}」タブを開きます。
 - 「{{label:Board.Analysis.SelectEngines}}」をクリックすると、パネルに読み込むインストール済みエンジンを選べます。「{{label:Board.Analysis.ManageEngines}}」をクリックすると [[page:engines]] に移動します。

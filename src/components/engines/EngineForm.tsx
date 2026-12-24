@@ -4,7 +4,11 @@ import type { UseFormReturnType } from "@mantine/form";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { type LocalEngine, requiredEngineSettingsDefaults } from "@/utils/engines";
+import {
+  type LocalEngine,
+  reportedEngineName,
+  requiredEngineSettingsDefaults,
+} from "@/utils/engines";
 import { EngineAttachmentDraft } from "./engineAttachments";
 import type { EngineOwnerSaveReceipt } from "@/state/engineOwnerStorage";
 import { OptionalEloInput } from "./OptionalEloInput";
@@ -88,7 +92,7 @@ export default function EngineForm({
             const settings = requiredEngineSettingsDefaults(config);
             form.setValues({
               handle,
-              filename: config.name || "Engine",
+              filename: reportedEngineName(config),
               name: config.name,
               settings,
             });

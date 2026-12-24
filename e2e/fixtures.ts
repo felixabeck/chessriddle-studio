@@ -2151,6 +2151,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         acknowledge_engine_completion: { result: null },
         pending_account_completions: { result: [] },
         acknowledge_account_completion: { result: null },
+        admit_engine_binary: { result: null },
         retire_engine_completion: { result: null },
         list_lichess_accounts: { result: [] },
         chessriddle_account: { error: "unavailable" },

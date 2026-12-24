@@ -628,9 +628,25 @@ pub async fn retire_engine(engine: String, state: tauri::State<'_, AppState>) ->
     state.engine_supervisor.retire_engine(engine).await
 }
 
+/// Lets an engine start with a program it had before, was taken off, and is about to get again.
+/// Called before the engine's record names the program: an analysis reacts to the record at once.
 #[tauri::command]
 #[specta::specta]
-#[cfg(test)]
+pub async fn admit_engine_binary(
+    engine: String,
+    program: EngineHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), Error> {
+    state
+        .engine_supervisor
+        .admit_engine_binary(engine, program.id)
+}
+
+/// Stops every analysis that still runs the program this engine had before the user chose
+/// `current`, and lets the engine start with `current` from now on. A running game and a copy of
+/// the engine keep their program.
+#[tauri::command]
+#[specta::specta]
 pub async fn retire_engine_binary(
     engine: String,
     retired: EngineHandle,

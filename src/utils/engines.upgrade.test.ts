@@ -5,6 +5,7 @@ import { toPlayerConfig } from "@/components/boards/playerConfig";
 import {
     upgradeEngineFromCatalog,
     upgradeEngineSettings,
+    withPickedProgram,
     type DefaultEngine,
     type LocalEngine,
 } from "./engines";
@@ -64,6 +65,7 @@ const installed = {
     config,
     filename: "stockfish-linux-x86-64-universal",
 };
+const toCatalog = (engine: LocalEngine) => upgradeEngineFromCatalog(engine, catalog, installed);
 
 test("upgrades Felix's entry without changing identity, preferences, or image", () => {
     const before = structuredClone(oldEngine);
@@ -81,6 +83,31 @@ test("upgrades Felix's entry without changing identity, preferences, or image", 
     });
     expect(oldEngine).toEqual(before);
     expect(inspectEngineOwnerValue("engines", [upgraded])).not.toBeNull();
+});
+
+const picked = { handle: installed.handle, config };
+
+test("a picked program keeps the entry and drops what described the old build", () => {
+    const fromCatalog = { ...oldEngine, downloadLink: "https://example.com/18", downloadSize: 7 };
+    const changed = withPickedProgram(fromCatalog, picked);
+    const { elo: _elo, ...kept } = oldEngine;
+    expect(changed).toEqual({
+        ...kept,
+        handle: installed.handle,
+        // The name still equalled what the old program reported, so it follows the new one.
+        filename: "Stockfish 19",
+        name: "Stockfish 19",
+        version: "",
+        settings: oldEngine.settings!.filter((option) => option.name !== "EvalFileSmall"),
+    });
+    expect(inspectEngineOwnerValue("engines", [changed])).not.toBeNull();
+});
+
+test("a name the user edited stays with a picked program", () => {
+    expect(withPickedProgram({ ...oldEngine, name: "My engine" }, picked)).toMatchObject({
+        name: "My engine",
+        filename: "Stockfish 19",
+    });
 });
 
 test("adds missing required defaults and retains advertised resource preferences", () => {
@@ -110,7 +137,7 @@ test("rewrites same-id player engine and keeps only the player's own overrides, 
         timeControl: { seconds: 3000 },
         engineSettings: [...oldEngine.settings!.filter((option) => option.name !== "Hash"), elo],
     };
-    const next = upgradeOpponentEngine(snapshot, oldEngine.id, catalog, installed);
+    const next = upgradeOpponentEngine(snapshot, oldEngine.id, config, toCatalog);
     expect(next).toMatchObject({
         go: snapshot.go,
         timeControl: snapshot.timeControl,
@@ -120,7 +147,7 @@ test("rewrites same-id player engine and keeps only the player's own overrides, 
     // Hash was never changed in Play, so it is not added and keeps following the engine.
     expect(next.engineSettings).toEqual([{ type: "string", name: "Threads", value: "20" }]);
     expect(inspectEngineOwnerValue("game-player1-settings", next)).not.toBeNull();
-    expect(upgradeOpponentEngine(snapshot, "another-id", catalog, installed)).toBe(snapshot);
+    expect(upgradeOpponentEngine(snapshot, "another-id", config, toCatalog)).toBe(snapshot);
 });
 
 test.each([
@@ -149,7 +176,12 @@ test.each([
             },
         };
         const live = upgradeEngineFromCatalog(oldEngine, catalog, upgradedInstall);
-        const next = upgradeOpponentEngine(snapshot, oldEngine.id, catalog, upgradedInstall);
+        const next = upgradeOpponentEngine(
+            snapshot,
+            oldEngine.id,
+            upgradedInstall.config,
+            (engine) => upgradeEngineFromCatalog(engine, catalog, upgradedInstall),
+        );
         if (next.type !== "engine" || snapshot.type !== "engine")
             throw new Error("expected engine player");
         expect

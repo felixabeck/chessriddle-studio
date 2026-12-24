@@ -450,12 +450,12 @@ for (const layout of ["desktop", "320-200"] as const) {
             else {
                 await page
                     .getByRole("button", {
-                        name: surface === "add" ? "Add New" : "Upgrade from catalog",
+                        name: surface === "add" ? "Add New" : "Change engine program",
                         exact: true,
                     })
                     .click();
                 const dialog = page.getByRole("dialog", {
-                    name: surface === "add" ? "Add Engine" : "Upgrade from catalog",
+                    name: surface === "add" ? "Add Engine" : "Change engine program",
                     exact: true,
                 });
                 await dialog.getByRole("button", { name: "Install", exact: true }).first().click();
@@ -3210,6 +3210,103 @@ test("accounts-puzzles-engines: the compact search limit wraps its row above the
     expect(line.y).toBeGreaterThanOrEqual(depth.y + depth.height);
 });
 
+test("accounts-puzzles-engines: an engine whose program was replaced takes another file", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "engines",
+            JSON.stringify([
+                {
+                    type: "local",
+                    id: "own-engine",
+                    name: "My engine",
+                    version: "18",
+                    handle: { id: { id: "old-program" }, kind: "engine" },
+                    filename: "Stockfish 18",
+                    settings: [{ type: "string", name: "Threads", value: "20" }],
+                },
+            ]),
+        );
+    });
+    const threads = { type: "spin", value: { name: "Threads", default: 1, min: 1, max: 1024 } };
+    await mockScenario({
+        commands: {
+            // Without a catalog the dialog still takes a file.
+            is_bmi2_compatible: { error: "unavailable" },
+            file_exists: { result: false },
+            get_progress: { result: null },
+            get_engine_config: {
+                error: {
+                    tag: "backend-error",
+                    category: "conflict",
+                    message: "Engine program unavailable: Conflict: changed",
+                    engineProgramUnavailable: true,
+                },
+            },
+        },
+    });
+    await page.goto("/engines?selected=0");
+    const gone =
+        "The engine's program file was moved, deleted or replaced, or its drive is not connected.";
+    await expect(page.getByText(gone, { exact: true })).toHaveCount(2);
+    await capture("engine-program-gone");
+    await page
+        .getByRole("alert")
+        .getByRole("button", { name: "Change engine program", exact: true })
+        .click();
+    const dialog = page.getByRole("dialog", { name: "Change engine program", exact: true });
+    const choose = dialog.getByRole("button", {
+        name: "Choose a file from this computer",
+        exact: true,
+    });
+    await expect(choose).toBeEnabled();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await capture("engine-program-dialog-without-catalog");
+    await page.evaluate(
+        (option) =>
+            window.__E2E_TAURI__.configure({
+                commands: {
+                    file_exists: { result: true },
+                    issue_engine_binary: {
+                        result: { id: { id: "new-program" }, kind: "engine" },
+                    },
+                    get_engine_config: { result: { name: "Stockfish 19", options: [option] } },
+                    reconcile_engine_attachments: { result: null },
+                    admit_engine_binary: { result: null },
+                    retire_engine_binary: { result: null },
+                },
+            }),
+        threads,
+    );
+    await choose.click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByText(gone, { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("My engine");
+    await expect(page.getByRole("textbox", { name: "CPU threads", exact: true })).toHaveValue("20");
+    const calls = (await page.evaluate(() => window.__E2E_TAURI__.invocations())).filter(
+        ({ command }) => command === "admit_engine_binary" || command === "retire_engine_binary",
+    );
+    const program = (id: string) => ({ id: { id }, kind: "engine" });
+    expect(calls).toMatchObject([
+        {
+            command: "admit_engine_binary",
+            args: { engine: "own-engine", program: program("new-program") },
+        },
+        {
+            command: "retire_engine_binary",
+            args: {
+                engine: "own-engine",
+                retired: program("old-program"),
+                current: program("new-program"),
+            },
+        },
+    ]);
+    await capture("engine-program-changed");
+});
+
 test("accounts-puzzles-engines: local settings and catalog upgrade modal", async ({
     page,
     mockScenario,
@@ -3262,13 +3359,13 @@ test("accounts-puzzles-engines: local settings and catalog upgrade modal", async
         },
     });
     await page.goto("/engines?selected=0");
-    const upgrade = page.getByRole("button", { name: "Upgrade from catalog", exact: true });
+    const upgrade = page.getByRole("button", { name: "Change engine program", exact: true });
     await expect(upgrade).toBeVisible();
     await upgrade.scrollIntoViewIfNeeded();
     await capture("engine-settings-upgrade");
     await expect(page).toHaveScreenshot("engine-settings-upgrade.png", { fullPage: true });
     await upgrade.click();
-    const dialog = page.getByRole("dialog", { name: "Upgrade from catalog", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Change engine program", exact: true });
     await expect(
         dialog.getByRole("button", { name: "Install", exact: true }).first(),
     ).toBeVisible();
@@ -3747,12 +3844,12 @@ for (const kind of ["add", "upgrade"] as const) {
         await page.goto(kind === "upgrade" ? "/engines?selected=0" : "/engines");
         await page
             .getByRole("button", {
-                name: kind === "upgrade" ? "Upgrade from catalog" : "Add New",
+                name: kind === "upgrade" ? "Change engine program" : "Add New",
                 exact: true,
             })
             .click();
         const dialog = page.getByRole("dialog", {
-            name: kind === "upgrade" ? "Upgrade from catalog" : "Add Engine",
+            name: kind === "upgrade" ? "Change engine program" : "Add Engine",
             exact: true,
         });
         await expect(

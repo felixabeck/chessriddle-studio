@@ -1003,7 +1003,7 @@ pub(super) fn resolve_unix(
         .map_err(|e| {
             let error = super::conflict_if_replaced(
                 Error::from(std::io::Error::from(e)),
-                "path authority is unavailable because its object changed",
+                crate::error::PATH_OBJECT_CHANGED,
             );
             super::label_engine_root_open(error, engine_root, false)
         })?,
@@ -1230,10 +1230,7 @@ pub(super) fn resolve_windows(
         SYNCHRONIZE | GENERIC_READ | if parent_writable { GENERIC_WRITE } else { 0 };
     let mut handle = if root_is_dir {
         let handle = super::open_windows_nofollow(root, parent_writable).map_err(|error| {
-            let error = super::conflict_if_replaced(
-                error,
-                "path authority is unavailable because its object changed",
-            );
+            let error = super::conflict_if_replaced(error, crate::error::PATH_OBJECT_CHANGED);
             super::label_engine_root_open(error, engine_root, parent_writable)
         })?;
         if super::windows_file_identity(&handle)
@@ -1257,12 +1254,7 @@ pub(super) fn resolve_windows(
                 .ok_or_else(|| Error::InvalidInput("file authority has no parent".into()))?,
             parent_writable,
         )
-        .map_err(|error| {
-            super::conflict_if_replaced(
-                error,
-                "path authority is unavailable because its object changed",
-            )
-        })?
+        .map_err(|error| super::conflict_if_replaced(error, crate::error::PATH_OBJECT_CHANGED))?
     };
     if !root_is_dir {
         if let Some(expected_parent) = stored_parent_identity {
