@@ -38371,3 +38371,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Evidence for the unit:** the ChessBase reader crate `cbvault-format` 0.6.0 (`src/game/annotations/timing.rs:123-140`) describes this form, and 11,399 evaluations in a Mega Database export hold no decimal point, with the sign in White's view.
 * **Fix direction:** settle the unit in `splitPgnComment`: a number without a decimal point and with a depth is centipawns; 32000 to 32766 is a mate in 32767 minus the value, with its sign. -32767 is not a mate: ChessBase writes it in won and in drawn games, so set no score and keep the command as it stands. `[%eval 3]` without a depth stays pawns. Return centipawns or a mate, so that `innerParsePGN` no longer multiplies. `[%evp]` is kept untouched today and stays so. Values already saved as `+40.00` need the source or a backup.
 * **Proof:** `[%eval 40,29]` gives 40 centipawns and is written `+0.40,29`; `32765,20` mate in 2; `-32765,20` mate in 2 for Black; `-32767,0` no score, command kept. Controls: `0.34,61` is 34, `#-3,24` stays a mate, `0,0` is 0.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### Pasting an annotated game on the board is refused when a sideline holds a null move
+
+* **ID:** f-20261224-09 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen parser in Node; not in the running app.
+* **Where:** `src/components/boards/pasteGame.ts:49-54`; `src/utils/chess.ts:889-902`, `:953-964`; `src/components/boards/pasteGame.test.ts:78`
+* **Defect:** paste refuses a game with any unplayable move anywhere. Every route that opens the same single game keeps it and ends only that sideline.
+* **Failure scenario:** copy a game from ChessBase that shows a threat as `3. --`, press Ctrl+V on the board: "The PGN contains an illegal or unreadable move." The same text through Import, PGN opens. Rare: 104 of 50,905 games in the PGN files at hand, up to 64 of 7,441 in an annotated collection.
+* **Fix direction:** let `innerParsePGN` record whether the failure lies in the main line. Paste refuses only for that or an illegal start position; otherwise it opens the game and says in its notice that part of a variation was left out. For every unplayable move in a sideline, not only `--`. Leave `parseGameTokens` as it is for the repertoire import.
+* **Proof:** a game with `(2... Nf6 3. -- Nxe4)` opens with its whole main line and reports the shortened variation. Controls: an illegal move in the main line, `1. e4 e5 2. -- Nc6`, and an illegal start are still refused.
+* **Prior art:** f-20261222-40 set the rule "an unplayable move ends its own line". The plan of 2026-11-30 for paste, an agent's, chose the refusal without mentioning sidelines; no numbered decision.
