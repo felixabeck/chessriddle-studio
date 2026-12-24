@@ -38759,7 +38759,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The gap section never says that an opponent's move right at the start has no answer
 
-* **ID:** f-20261224-33 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** felix-decision
+* **ID:** f-20261224-33 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen functions in Node; not in the running app.
 * **Where:** `src/utils/repertoire.ts:628`, `:665`; `src/components/panels/practice/RepertoireInfo.tsx:540-554`, `:1175-1189`, `:1217`, `:1256`; `src/utils/repertoire.test.ts` ("scoped startPath remains strictly excluded")
@@ -38775,6 +38775,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Recommend:** A. The strongest case against it: a file for one opening shows a row the player does not want to act on, every time.
   * **Product impact:** decides whether the panel tells a player that a whole first move of the opponent is unprepared, or stays silent about it.
   * **Session:** 586efdc9-93c3-4555-851b-640a6be5cc11
+* **Decision made:** Option A: yes, a row of its own above "Biggest gap" that names a common opponent move without an answer at the start of the repertoire, for example "No answer to 1.d4". The gaps deeper in the file stay visible below it. — Felix: Felix, 2026-12-24, in chat: "About your first decision, yes, let's do so.", accepting the recommendation. The strongest argument against it, that a file for a single opening always shows this row, was stated.
 
 ---
 
