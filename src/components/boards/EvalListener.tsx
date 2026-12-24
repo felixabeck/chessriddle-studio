@@ -17,6 +17,7 @@ import { match } from "ts-pattern";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { BestMovesPayload, EngineOptions, GoMode } from "@/bindings";
+import { engineResourceFailureMessage } from "@/components/engines/engineResourceFailure";
 import { notifyListenerError, notifyUnlessCancelled } from "@/components/files/notifyError";
 import {
   activeTabAtom,
@@ -504,7 +505,9 @@ function EngineListener({
         ...terminalIdentity(searchedKey),
         type: "failed",
         snapshot: failure.engineFailure,
-        message: failure.message,
+        message: failure.engineResource
+          ? engineResourceFailureMessage(t, failure.engineResource)
+          : failure.message,
         cleanupFailed: failure.backendCategory === "operation-and-cleanup",
       });
       setProgress(0);

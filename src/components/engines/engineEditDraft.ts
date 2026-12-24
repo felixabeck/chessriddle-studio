@@ -14,6 +14,7 @@ export type EngineEditIntent =
     | { kind: "field"; field: "elo"; value: number | undefined }
     | { kind: "field"; field: "go"; value: LocalEngine["go"] }
     | { kind: "option"; name: string; value: string | EngineOption | null }
+    | { kind: "removeResource"; name: string; id: string }
     | { kind: "defaults"; settings: EngineOption[] }
     | { kind: "reset"; settings: EngineOption[] | undefined };
 
@@ -37,6 +38,16 @@ export function applyEngineEdit(engine: Engine, intent: EngineEditIntent): Engin
             ],
         };
     }
+    if (intent.kind === "removeResource") {
+        return {
+            ...engine,
+            settings: engine.settings?.flatMap((option) => {
+                if (option.name !== intent.name || option.type !== "resource") return [option];
+                const resources = option.resources.filter(({ id }) => id.id !== intent.id);
+                return resources.length > 0 ? [{ ...option, resources }] : [];
+            }),
+        };
+    }
     const settings = (engine.settings ?? []).filter((option) => option.name !== intent.name);
     if (intent.value !== null)
         settings.push(
@@ -52,7 +63,9 @@ function intentKey(intent: EngineEditIntent) {
         ? intent.field
         : intent.kind === "option"
           ? `option:${intent.name}`
-          : "settings";
+          : intent.kind === "removeResource"
+            ? `resource:${intent.name}:${intent.id}`
+            : "settings";
 }
 
 /** Retains at most the latest intent for each currently edited field or option. */

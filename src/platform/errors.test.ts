@@ -476,6 +476,17 @@ describe("normalizeError", () => {
         },
     );
 
+    test("carries the attached engine file or folder that failed", () => {
+        const engineResource = { option: "SyzygyPath", displayName: "syzygy" };
+        const payload = {
+            tag: "backend-error",
+            category: "missing-resource",
+            message: "Engine file or folder unavailable: I/O failure",
+        };
+        expect(normalizeError({ ...payload, engineResource })).toMatchObject({ engineResource });
+        expect(normalizeError(payload)).not.toHaveProperty("engineResource");
+    });
+
     test("leaves rootFailure absent when unset", () => {
         const payload = { tag: "backend-error", category: "io", message: "I/O failure" };
         for (const error of [payload, new TauriCommandError(payload), new Error("failed")]) {

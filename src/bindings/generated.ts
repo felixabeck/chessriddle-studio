@@ -1235,6 +1235,18 @@ async issueEngineResource(directory: boolean) : Promise<Result<EngineResourceHan
 }
 },
 /**
+ * Whether an engine could open this attached file or folder now. Settings marks the entries it
+ * could not, because two attached folders may carry the same name.
+ */
+async engineResourceAvailable(resource: EngineResourceHandle) : Promise<Result<boolean, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("engine_resource_available", { resource }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Copies a picker-selected raster image into app-owned storage. The original
  * physical path is consumed natively and never serialized to the renderer.
  */
@@ -4681,6 +4693,11 @@ export type EngineLog = { type: "gui"; value: string } | { type: "engine"; value
 export type EngineOption = { type: "string"; name: string; value: string } | { type: "resource"; name: string; resources: EngineResourceHandle[] }
 export type EngineOptions = { fen: string; moves: string[]; extraOptions: EngineOption[] }
 /**
+ * The file or folder attached to an engine option that kept the engine from starting. The
+ * renderer names both in one translated sentence.
+ */
+export type EngineResourceFailure = { option: string; displayName: string }
+/**
  * Opaque, persistent native resource used as a UCI option value.  It is
  * intentionally distinct from executables and workspaces: a resource picker
  * can grant only a file or directory to an engine option, never authority to
@@ -4701,7 +4718,7 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; engineResource?: EngineResourceFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 /**
  * How an estimate compares with the engine, in pawns from White's side.

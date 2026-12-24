@@ -3073,6 +3073,95 @@ test("accounts-puzzles-engines: explains known settings and reveals experts and 
     await expect(page.getByRole("textbox", { name: "Target Elo", exact: true })).toBeVisible();
 });
 
+test("accounts-puzzles-engines: attached engine folders and files are listed and removable", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 1400 });
+    await page.addInitScript(() => {
+        const attached = (id: string, kind: string, displayName: string) => ({
+            id: { id },
+            kind,
+            displayName,
+        });
+        localStorage.setItem(
+            "engines",
+            JSON.stringify([
+                {
+                    type: "local",
+                    id: "stockfish-attached",
+                    name: "Stockfish 18",
+                    version: "18",
+                    handle: { id: { id: "stockfish-attached" }, kind: "engine" },
+                    filename: "Stockfish 18",
+                    loaded: true,
+                    go: { t: "Infinite" },
+                    settings: [
+                        {
+                            type: "resource",
+                            name: "SyzygyPath",
+                            resources: [
+                                attached("old-tables", "directory", "syzygy"),
+                                attached("new-tables", "directory", "syzygy"),
+                            ],
+                        },
+                        {
+                            type: "resource",
+                            name: "EvalFile",
+                            resources: [
+                                attached("net", "file", "nn-a-network-with-a-long-file-name.nnue"),
+                            ],
+                        },
+                    ],
+                },
+            ]),
+        );
+    });
+    await mockScenario({
+        commands: {
+            is_bmi2_compatible: { result: false },
+            file_exists: { result: true },
+            verify_signed_bytes: { result: null },
+            get_progress: { result: null },
+            // Asked in the order the entries are shown: the first folder is gone.
+            engine_resource_available: { results: [false, true, true] },
+            get_engine_config: {
+                result: {
+                    name: "Stockfish 18",
+                    options: [
+                        { type: "string", value: { name: "SyzygyPath", default: null } },
+                        { type: "string", value: { name: "EvalFile", default: "nn-big.nnue" } },
+                        { type: "string", value: { name: "EvalFileSmall", default: "nn-s.nnue" } },
+                    ],
+                },
+            },
+        },
+    });
+    await page.goto("/engines?selected=0");
+    const expert = page.getByRole("button", { name: /^Expert settings/ });
+    await expert.click();
+    const section = page.locator(`[id="${await expert.getAttribute("aria-controls")}"]`);
+    await expect(section).not.toHaveAttribute("style", /height/);
+    const gone = page.getByRole("button", { name: "Remove: syzygy (Not found)", exact: true });
+    await expect(gone).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(section).toHaveScreenshot("engine-attachments.png");
+    await page.setViewportSize({ width: 600, height: 1700 });
+    await expect(section).toHaveScreenshot("engine-attachments-compact.png");
+
+    await gone.click();
+    await expect(gone).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove: syzygy", exact: true })).toBeVisible();
+
+    const elo = page.getByRole("textbox", { name: "ELO", exact: true });
+    await elo.pressSequentially("3500");
+    await expect(elo).toHaveValue("3500");
+    await elo.press("ControlOrMeta+a");
+    await elo.press("Backspace");
+    await elo.blur();
+    await expect(elo).toHaveValue("");
+});
+
 test("accounts-puzzles-engines: the compact search limit wraps its row above the help line", async ({
     page,
     mockScenario,

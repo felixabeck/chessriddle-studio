@@ -1857,6 +1857,21 @@ test("analysis failure retains the operation-and-cleanup warning flag", async ()
   });
 });
 
+test("an attached folder that cannot be opened is named in the panel's failure", async () => {
+  fixtures.getBestMoves.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "missing-resource",
+    message: "Engine file or folder unavailable: I/O failure",
+    engineResource: { option: "SyzygyPath", displayName: "syzygy" },
+  });
+  await rerender();
+  await act(async () => flush());
+  expect(store.get(noLinesAtom())).toMatchObject({
+    type: "failed",
+    message: "Engines.Attachment.Failure",
+  });
+});
+
 test("P2 the mounted listener delivers failure and Retry to the actual shared display owner", async () => {
   let displayed: ReturnType<typeof useDisplayedEngineLines> | undefined;
   function DisplayOwner() {

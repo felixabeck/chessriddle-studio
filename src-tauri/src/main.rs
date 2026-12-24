@@ -141,13 +141,13 @@ use crate::sound::get_sound_server_port;
 use crate::unsaved_games::{clear_unsaved_games, list_unsaved_games, remove_unsaved_game};
 use crate::workspace_commands::{
     apply_folder_switch, cancel_folder_switch, create_workspace_database,
-    database_download_destination, download_destination_is_known, get_database_folder_status,
-    get_database_workspace, get_engine_folder_status, get_engine_workspace,
-    issue_database_workspace, issue_download_destination, issue_engine_binary, issue_engine_image,
-    issue_engine_resource, issue_engine_workspace, issue_import_workspace, issue_opening_book,
-    issue_pgn_export_destination, issue_pgn_workspace, list_workspace_databases,
-    open_database_workspace, open_engine_workspace, read_engine_image, restore_database_workspace,
-    restore_engine_workspace, save_board_snapshot, save_engine_logs,
+    database_download_destination, download_destination_is_known, engine_resource_available,
+    get_database_folder_status, get_database_workspace, get_engine_folder_status,
+    get_engine_workspace, issue_database_workspace, issue_download_destination,
+    issue_engine_binary, issue_engine_image, issue_engine_resource, issue_engine_workspace,
+    issue_import_workspace, issue_opening_book, issue_pgn_export_destination, issue_pgn_workspace,
+    list_workspace_databases, open_database_workspace, open_engine_workspace, read_engine_image,
+    restore_database_workspace, restore_engine_workspace, save_board_snapshot, save_engine_logs,
 };
 use crate::workspace_session::{
     clear_workspace_session, list_workspace_session_names, quarantine_workspace_session_leaves,
@@ -2006,6 +2006,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             get_engine_folder_status,
             issue_engine_binary,
             issue_engine_resource,
+            engine_resource_available,
             issue_engine_image,
             read_engine_image,
             issue_opening_book,
@@ -5736,6 +5737,10 @@ mod blocking_offload_scans {
                 "issue_engine_resource_blocking",
             ),
             (
+                "async fn engine_resource_available(",
+                "engine_resource_available_blocking",
+            ),
+            (
                 "async fn issue_opening_book(",
                 "issue_opening_book_blocking",
             ),
@@ -8372,6 +8377,10 @@ mod blocking_offload_scans {
             (
                 "issue_engine_resource",
                 "interactive OS file/folder picker (never called at startup); any resource under a quiesced engine root is refused with Conflict at resolve/admission",
+            ),
+            (
+                "engine_resource_available",
+                "asks only whether an attached file or folder opens; answers false under a quiesced engine root and is asked again when Settings shows the entry",
             ),
             (
                 "issue_engine_image",

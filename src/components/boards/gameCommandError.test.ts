@@ -226,3 +226,25 @@ test.each([
     });
     expect(translateGameCommandError(((name: string) => name) as TFunction, result)).toBe(key);
 });
+
+test("starting a game names the attached engine file or folder that cannot be opened", async () => {
+    const error = createGameCommandError(
+        "start",
+        new TauriCommandError({
+            tag: "backend-error",
+            category: "missing-resource",
+            message: "Engine file or folder unavailable: I/O failure",
+            engineResource: { option: "SyzygyPath", displayName: "syzygy" },
+        }),
+    );
+    expect(error).toMatchObject({
+        kind: "engineResource",
+        failure: { option: "SyzygyPath", displayName: "syzygy" },
+    });
+    for (const { locale } of shippedCatalogues()) {
+        const { t } = await catalogueI18n(locale as Parameters<typeof catalogueI18n>[0]);
+        const text = translateGameCommandError(t, error);
+        expect(text).toContain("SyzygyPath");
+        expect(text).toContain("syzygy");
+    }
+});

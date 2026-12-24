@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getEngineConfig: vi.fn(),
   issueEngineImage: vi.fn(),
   issueEngineResource: vi.fn(),
+  engineResourceAvailable: vi.fn(),
   reconcileEngineAttachments: vi.fn(),
   confirmRemoval: vi.fn<() => Promise<void>>(),
   selected: 0,
@@ -26,6 +27,7 @@ vi.mock("@/platform/tauri", () => ({
     retireEngine: mocks.retireEngine,
     issueEngineImage: mocks.issueEngineImage,
     issueEngineResource: mocks.issueEngineResource,
+    engineResourceAvailable: mocks.engineResourceAvailable,
     reconcileEngineAttachments: mocks.reconcileEngineAttachments,
   },
 }));
@@ -368,6 +370,16 @@ function resourceButton(label: string) {
   );
 }
 
+const ADD_TABLES = "Common.Add: Endgame tablebase folders";
+
+/** Settings of an engine whose options `settings` already hold attached files or folders. */
+async function renderAttached(settings: NonNullable<LocalEngine["settings"]>) {
+  const engine = makeEngine(crypto.randomUUID()); // The option list is cached per binary.
+  atomEngines = [{ ...engine, settings: [...engine.settings!, ...settings] }];
+  await renderSettings();
+  await expandExpert();
+}
+
 async function expandExpert() {
   await act(async () => {
     const toggle = host.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
@@ -381,6 +393,7 @@ beforeEach(() => {
   mocks.retireEngine.mockReset().mockResolvedValue(undefined);
   mocks.reconcileEngineAttachments.mockResolvedValue(undefined);
   mocks.issueEngineResource.mockReset();
+  mocks.engineResourceAvailable.mockReset().mockResolvedValue(true);
   mocks.getEngineConfig.mockResolvedValue({
     name: "Stockfish",
     options: [
@@ -627,7 +640,7 @@ test("directory resource picker stores a real path option", async () => {
   await expandExpert();
 
   await act(async () => {
-    resourceButton("Common.Open")?.click();
+    resourceButton(ADD_TABLES)?.click();
     await vi.waitFor(() => expect(mocks.issueEngineResource).toHaveBeenCalledOnce());
   });
 
@@ -647,7 +660,7 @@ test("file resource picker stores a replacement resource", async () => {
   await expandExpert();
 
   await act(async () => {
-    resourceButton("Evaluation network")?.click();
+    resourceButton("Common.Add: Evaluation network")?.click();
     await vi.waitFor(() => expect(mocks.issueEngineResource).toHaveBeenCalledOnce());
   });
   await act(async () => {
@@ -655,7 +668,7 @@ test("file resource picker stores a replacement resource", async () => {
     await Promise.resolve();
   });
   await act(async () => {
-    resourceButton("Evaluation network")?.click();
+    resourceButton("Engines.Attachment.Replace: Evaluation network")?.click();
     await vi.waitFor(() => expect(mocks.issueEngineResource).toHaveBeenCalledTimes(2));
   });
 
@@ -676,7 +689,7 @@ test("path resource picker appends multiple directory handles", async () => {
   await expandExpert();
 
   await act(async () => {
-    resourceButton("Common.Open")?.click();
+    resourceButton(ADD_TABLES)?.click();
     await vi.waitFor(() => expect(mocks.issueEngineResource).toHaveBeenCalledOnce());
   });
   await act(async () => {
@@ -684,7 +697,7 @@ test("path resource picker appends multiple directory handles", async () => {
     await Promise.resolve();
   });
   await act(async () => {
-    resourceButton("Common.Open")?.click();
+    resourceButton(ADD_TABLES)?.click();
     await vi.waitFor(() => expect(mocks.issueEngineResource).toHaveBeenCalledTimes(2));
   });
 
@@ -695,6 +708,76 @@ test("path resource picker appends multiple directory handles", async () => {
   );
 });
 
+test("picking an attached folder again does not attach it twice", async () => {
+  const tables = resource("tables", "directory");
+  await renderAttached([{ type: "resource", name: "SyzygyPath", resources: [tables] }]);
+  mocks.issueEngineResource.mockResolvedValue(tables);
+
+  await act(async () => {
+    resourceButton(ADD_TABLES)?.click();
+    await vi.waitFor(() => expect(setAtomEngines).toHaveBeenCalled());
+  });
+
+  expect(atomEngines[0].settings).toContainEqual({
+    type: "resource",
+    name: "SyzygyPath",
+    resources: [tables],
+  });
+});
+
+test("an attached file is named and can be removed", async () => {
+  await renderAttached([
+    { type: "resource", name: "EvalFile", resources: [resource("own.nnue", "file")] },
+  ]);
+  expect(host.textContent).toContain("own.nnue");
+
+  await act(async () => resourceButton("Common.Remove: own.nnue")!.click());
+
+  expect(atomEngines[0].settings?.some((option) => option.name === "EvalFile")).toBe(false);
+  expect(host.textContent).not.toContain("own.nnue");
+});
+
+test("of two folders with one name only the one that no longer opens is removed", async () => {
+  const gone = { ...resource("gone", "directory"), displayName: "syzygy" };
+  const live = { ...resource("live", "directory"), displayName: "syzygy" };
+  mocks.engineResourceAvailable.mockImplementation(async ({ id }) => id.id === "live");
+  await renderAttached([{ type: "resource", name: "SyzygyPath", resources: [gone, live] }]);
+  const dead = "Common.Remove: syzygy (Engines.Attachment.Unavailable)";
+  await vi.waitFor(() => expect(resourceButton(dead)).toBeDefined());
+
+  await act(async () => resourceButton(dead)!.click());
+
+  expect(atomEngines[0].settings).toContainEqual({
+    type: "resource",
+    name: "SyzygyPath",
+    resources: [live],
+  });
+  expect(resourceButton("Common.Remove: syzygy")).toBeDefined();
+});
+
+test("a log file is offered only to remove one attached earlier", async () => {
+  mocks.getEngineConfig.mockResolvedValue({
+    name: "Stockfish",
+    options: [
+      { type: "string", value: { name: "Debug Log File", default: null } },
+      { type: "string", value: { name: "EvalFile", default: null } },
+    ],
+  });
+  await renderAttached([]);
+  expect(host.textContent).not.toContain("Debug log file");
+  await unmount();
+
+  host.remove();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await renderAttached([
+    { type: "resource", name: "Debug Log File", resources: [resource("uci.log", "file")] },
+  ]);
+  expect(resourceButton("Common.Remove: uci.log")).toBeDefined();
+  expect(resourceButton("Engines.Attachment.Replace: Debug log file")).toBeUndefined();
+});
+
 test("resource picker errors and cancellation do not adopt handles", async () => {
   const engine = makeEngine("engine-resource-errors");
   atomEngines = [engine];
@@ -703,7 +786,7 @@ test("resource picker errors and cancellation do not adopt handles", async () =>
   await expandExpert();
 
   await act(async () => {
-    resourceButton("Common.Open")?.click();
+    resourceButton(ADD_TABLES)?.click();
     await vi.waitFor(() => expect(mocks.notifyUnlessCancelled).toHaveBeenCalledOnce());
   });
   expect(atomEngines[0].settings).toEqual(
@@ -717,7 +800,7 @@ test("resource picker errors and cancellation do not adopt handles", async () =>
   mocks.notifyUnlessCancelled.mockReset();
   mocks.issueEngineResource.mockRejectedValueOnce(new Error("Cancellation"));
   await act(async () => {
-    resourceButton("Common.Open")?.click();
+    resourceButton(ADD_TABLES)?.click();
     await Promise.resolve();
   });
   expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
@@ -740,7 +823,7 @@ test("stale directory resource picker result is abandoned after unmount", async 
   );
   await renderSettings();
   await expandExpert();
-  resourceButton("Common.Open")?.click();
+  resourceButton(ADD_TABLES)?.click();
   await vi.waitFor(() => expect(mocks.issueEngineResource).toHaveBeenCalledOnce());
 
   await unmount();

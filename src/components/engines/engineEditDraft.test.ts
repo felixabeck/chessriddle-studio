@@ -87,6 +87,33 @@ test("named resource intents preserve their type and removal composes with indep
     expect(engine.go).toBeUndefined();
 });
 
+test("removed attachments leave the latest record's others, and the option with the last one", () => {
+    const attached = (id: string) => ({
+        id: { id },
+        kind: "directory" as const,
+        displayName: "syzygy",
+    });
+    const withTables = (...ids: string[]) => ({
+        ...engine,
+        settings: [
+            ...engine.settings!,
+            { type: "resource" as const, name: "SyzygyPath", resources: ids.map(attached) },
+        ],
+    });
+    const remove = (id: string) => ({ kind: "removeResource" as const, name: "SyzygyPath", id });
+
+    // "added" reached the record after the removal was asked for.
+    expect(applyEngineEdit(withTables("old", "kept", "added"), remove("old"))).toEqual(
+        withTables("kept", "added"),
+    );
+    expect(applyEngineEdit(withTables("old"), remove("old")).settings).toEqual(engine.settings);
+
+    const draft = new EngineEditDraft();
+    draft.accept(remove("old"));
+    draft.accept(remove("second"));
+    expect(draft.display(withTables("old", "second", "kept"))).toEqual(withTables("kept"));
+});
+
 test("single named replacement removes duplicate matches and retains unrelated option order immutably", () => {
     const book = { type: "resource" as const, name: "Book", resources: [] };
     const settings = [

@@ -8,9 +8,7 @@ import {
   Collapse,
   Divider,
   Group,
-  Input,
   JsonInput,
-  NumberInput,
   ScrollArea,
   Select,
   SimpleGrid,
@@ -21,7 +19,7 @@ import {
 } from "@mantine/core";
 import { useToggle } from "@mantine/hooks";
 import AppModal from "../common/AppModal";
-import { AlertCircle, ChevronDown, ChevronRight, Copy, Folder, ImagePlus } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronRight, Copy, ImagePlus } from "lucide-react";
 import { useAtom, useStore } from "jotai";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -32,16 +30,17 @@ import { enginesAtom } from "@/state/atoms";
 import type { EngineOwnerSaveReceipt } from "@/state/engineOwnerStorage";
 import { useEngineEditDraft } from "./engineEditDraft";
 import { useEngineConfig } from "./useEngineConfig";
+import { AttachedEngineResources } from "./AttachedEngineResources";
 import { type EngineAttachmentDraft, replaceEngineById } from "./engineAttachments";
 import { EngineColorPicker } from "./EngineColorPicker";
 import { useEngineAttachments } from "./useEngineAttachments";
 import {
-  isEngineResourceFileOptionName,
+  isEngineLogFileOptionName,
+  isEngineResourceOptionName,
   isEngineResourcePathOptionName,
   parsePersistedEngineJson,
   type Engine,
   type LocalEngine,
-  engineOptionValue,
   retireEngine,
   requiredEngineSettingsDefaults,
 } from "@/utils/engines";
@@ -49,6 +48,7 @@ import { errorUnlessCancelled } from "@/platform/errors";
 import ConfirmModal from "../common/ConfirmModal";
 import GoModeInput from "../common/GoModeInput";
 import { searchLimitHelp } from "../common/searchLimitHelp";
+import { OptionalEloInput } from "./OptionalEloInput";
 import UpgradeEngineModal from "./UpgradeEngineModal";
 import { EnginePortraitPicker } from "./EnginePortraitPicker";
 import { getEngineOptionPresentation } from "./engineOptionCatalog";
@@ -111,7 +111,7 @@ export default function EngineSettings({
           ...option,
           value: {
             ...option.value,
-            value: setting ? (engineOptionValue(setting) ?? "") : option.value.default,
+            value: setting?.type === "string" ? setting.value : option.value.default,
           },
         };
       }) || [];
@@ -144,8 +144,11 @@ export default function EngineSettings({
         const settings = [...(current.settings || [])];
         const index = settings.findIndex((setting) => setting.name === name);
         const existing = settings[index];
-        const resources =
-          append && existing?.type === "resource" ? [...existing.resources, resource] : [resource];
+        const kept =
+          append && existing?.type === "resource"
+            ? existing.resources.filter((attached) => attached.id.id !== resource.id.id)
+            : [];
+        const resources = [...kept, resource];
         const next: EngineOption = { type: "resource", name, resources };
         if (index === -1) settings.push(next);
         else settings[index] = next;
@@ -153,6 +156,22 @@ export default function EngineSettings({
       },
       isCurrent,
     );
+  }
+
+  function pickResource(name: string, directory: boolean) {
+    void runUnlessCancelled(t("Common.Error"), async () => {
+      const draft = attachmentDraft.current;
+      return draft.issue(
+        `resource:${name}`,
+        () => tauri.issueEngineResource(directory),
+        (resource, isCurrent) => setResourceSetting(name, resource, directory, isCurrent, draft),
+      );
+    });
+  }
+
+  function attachedResources(name: string): readonly EngineResourceHandle[] {
+    const setting = displayed.settings?.find((stored) => stored.name === name);
+    return setting?.type === "resource" ? setting.resources : [];
   }
 
   const [deleteModal, toggleDeleteModal] = useToggle();
@@ -164,10 +183,13 @@ export default function EngineSettings({
   const alwaysRated = !limitStrength;
   const visibleOptions = completeOptions.filter(
     (option) =>
-      option.value.name.toLowerCase() !== "uci_elo" ||
-      !limitStrength ||
-      limitStrength.value.value === true ||
-      limitStrength.value.value === "true",
+      (option.value.name.toLowerCase() !== "uci_elo" ||
+        !limitStrength ||
+        limitStrength.value.value === true ||
+        limitStrength.value.value === "true") &&
+      // A log file cannot be attached; one attached by an earlier version can still be removed.
+      (!isEngineLogFileOptionName(option.value.name) ||
+        attachedResources(option.value.name).length > 0),
   );
   const expertCount = visibleOptions.filter(
     (option) => getEngineOptionPresentation(option.value.name, t, alwaysRated).tier === "expert",
@@ -199,7 +221,6 @@ export default function EngineSettings({
       t,
       !limitStrength,
     );
-    const fieldId = `${optionsId}-${encodeURIComponent(option.value.name)}`;
     const note = renderDescription(option.value.name, label, description);
     return match(option)
       .with({ type: "spin", value: P.select() }, (v: any) => {
@@ -248,81 +269,24 @@ export default function EngineSettings({
         );
       })
       .with({ type: "string", value: P.select() }, (v: any) => {
-        if (isEngineResourcePathOptionName(v.name)) {
+        if (isEngineResourceOptionName(v.name)) {
+          const directory = isEngineResourcePathOptionName(v.name);
           return (
-            <Input.Wrapper
+            <AttachedEngineResources
               key={v.name}
-              id={fieldId}
               label={label}
               description={note}
-              inputWrapperOrder={["label", "input", "description", "error"]}
-            >
-              <Group align="center" wrap={compact ? "wrap" : "nowrap"}>
-                <TextInput
-                  id={fieldId}
-                  aria-describedby={note ? `${fieldId}-description` : undefined}
-                  flex={1}
-                  miw={0}
-                  style={compact ? { flexBasis: "100%" } : undefined}
-                  placeholder={t("Engines.Settings.SyzygyPathPlaceholder", {
-                    separator: ":",
-                  })}
-                  value={v.value || ""}
-                  readOnly
-                />
-                <Button
-                  variant="default"
-                  leftSection={<Folder size="1rem" />}
-                  onClick={() => {
-                    void runUnlessCancelled(t("Common.Error"), async () => {
-                      const draft = attachmentDraft.current;
-                      return draft.issue(
-                        `resource:${v.name}`,
-                        () => tauri.issueEngineResource(true),
-                        (resource, isCurrent) =>
-                          setResourceSetting(v.name, resource, true, isCurrent, draft),
-                      );
-                    });
-                  }}
-                >
-                  {t("Common.Open")}
-                </Button>
-              </Group>
-            </Input.Wrapper>
-          );
-        }
-        if (isEngineResourceFileOptionName(v.name)) {
-          return (
-            <Input.Wrapper
-              key={v.name}
-              id={fieldId}
-              label={label}
-              description={note}
-              inputWrapperOrder={["label", "input", "description", "error"]}
-            >
-              <Group>
-                <Button
-                  id={fieldId}
-                  aria-label={label}
-                  aria-describedby={note ? `${fieldId}-description` : undefined}
-                  variant="default"
-                  leftSection={<Folder size="1rem" />}
-                  onClick={() => {
-                    void runUnlessCancelled(t("Common.Error"), async () => {
-                      const draft = attachmentDraft.current;
-                      return draft.issue(
-                        `resource:${v.name}`,
-                        () => tauri.issueEngineResource(false),
-                        (resource, isCurrent) =>
-                          setResourceSetting(v.name, resource, false, isCurrent, draft),
-                      );
-                    });
-                  }}
-                >
-                  {t("Common.Open")}
-                </Button>
-              </Group>
-            </Input.Wrapper>
+              kind={directory ? "directory" : "file"}
+              resources={attachedResources(v.name)}
+              onPick={
+                isEngineLogFileOptionName(v.name)
+                  ? undefined
+                  : () => pickResource(v.name, directory)
+              }
+              onRemove={(resource) =>
+                submit({ kind: "removeResource", name: v.name, id: resource.id.id })
+              }
+            />
           );
         }
         return (
@@ -421,18 +385,11 @@ export default function EngineSettings({
               />
             </Group>
             <Group grow>
-              <NumberInput
+              <OptionalEloInput
                 label="ELO"
-                value={displayed.elo || undefined}
-                min={0}
+                value={displayed.elo}
                 placeholder={t("Common.Unknown")}
-                onChange={(v) =>
-                  submit({
-                    kind: "field",
-                    field: "elo",
-                    value: typeof v === "number" ? v : undefined,
-                  })
-                }
+                onChange={(value) => submit({ kind: "field", field: "elo", value })}
               />
             </Group>
             <EngineColorPicker

@@ -319,6 +319,18 @@ test("a refused ChessBase opening book shows its own sentence for each kind", ()
     }
 });
 
+test("a file or folder attached to an engine that cannot be opened shows its own sentence", () => {
+    const payload = {
+        tag: "backend-error",
+        category: "missing-resource",
+        message: "Engine file or folder unavailable: I/O failure",
+        engineResource: { option: "SyzygyPath", displayName: "syzygy" },
+    };
+    expect(inlineFailureMessage(payload, undefined, "Translated fallback")).toBe(
+        "Engines.Attachment.Failure",
+    );
+});
+
 test("keeps the pinned Cancellation display silent", () => {
     notifyUnlessCancelled("Common.Error", new Error("Cancellation"));
     expect(notifications.show).not.toHaveBeenCalled();

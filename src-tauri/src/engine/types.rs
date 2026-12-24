@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::GAME_ENGINE_KEY_PREFIX;
 use crate::infra::path_authority::Place;
 use crate::{
-    error::Error,
+    error::{EngineResourceFailure, Error},
     infra::path_authority::{EngineResourceHandle, EngineResourceHandleKind},
 };
 
@@ -298,7 +298,18 @@ pub(crate) fn resolve_engine_option_leases(
                 validate_engine_option(option)?;
                 let leases = resources
                     .iter()
-                    .map(|resource| authority.engine_resource(resource).map(std::sync::Arc::new))
+                    .map(|resource| {
+                        authority
+                            .engine_resource(resource)
+                            .map(std::sync::Arc::new)
+                            .map_err(|cause| Error::EngineResource {
+                                failure: EngineResourceFailure {
+                                    option: name.clone(),
+                                    display_name: resource.display_name.clone(),
+                                },
+                                cause: Box::new(cause),
+                            })
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
                 // Keep the leases until the launch layer has pinned any file
                 // resources and can construct their values from those pins.
@@ -639,6 +650,53 @@ mod tests {
         let separator = if cfg!(windows) { ";" } else { ":" };
         assert_eq!(resolved.value, [first_value, second_value].join(separator));
         assert_ne!(resolved.resource_values[0], resolved.value);
+    }
+
+    #[test]
+    fn a_deleted_attached_folder_is_named_with_its_option() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut authority = crate::infra::path_authority::PathAuthority::open(
+            directory.path().join("registry.json"),
+            vec![],
+        )
+        .unwrap();
+        let [live, moved] = ["live", "moved"].map(|name| {
+            let path = directory.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            let grant = authority
+                .grant_dialog(
+                    &path,
+                    name,
+                    crate::infra::path_authority::PathClass::SingleDialogGrant,
+                    crate::infra::path_authority::PathOperation::EngineResourceRead,
+                    Duration::from_secs(30),
+                    1,
+                )
+                .unwrap();
+            authority
+                .promote_engine_resource(&grant, EngineResourceHandleKind::Directory, name)
+                .unwrap()
+        });
+        let options = [EngineOption::Resource {
+            name: "SyzygyPath".into(),
+            resources: vec![live, moved],
+        }];
+        let resolved = resolve_engine_option_leases(&mut authority, &options).unwrap();
+        assert_eq!(resolved[0].resources.len(), 2);
+        drop(resolved);
+
+        std::fs::remove_dir(directory.path().join("moved")).unwrap();
+        let error = resolve_engine_option_leases(&mut authority, &options).unwrap_err();
+        let payload = serde_json::to_value(&error).unwrap();
+        assert_eq!(
+            payload["engineResource"],
+            serde_json::json!({ "option": "SyzygyPath", "displayName": "moved" })
+        );
+        assert_eq!(payload["category"], "missing-resource");
+        assert!(!payload["message"]
+            .as_str()
+            .unwrap()
+            .contains(&directory.path().display().to_string()));
     }
 
     /// Path syntax must be refused for *any* option name, including proprietary

@@ -304,6 +304,9 @@ pub struct ErrorPayload {
     pub opening_book: Option<OpeningBookFailure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
+    pub engine_resource: Option<Box<EngineResourceFailure>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
     pub progress_generation: Option<crate::progress::ProgressGeneration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
@@ -334,6 +337,15 @@ pub enum DatabaseImportFailure {
     MemberTooLarge,
     /// The database has games, but none of them could be read.
     NoGames,
+}
+
+/// The file or folder attached to an engine option that kept the engine from starting. The
+/// renderer names both in one translated sentence.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineResourceFailure {
+    pub option: String,
+    pub display_name: String,
 }
 
 /// Why a ChessBase opening book cannot be used. The renderer translates each kind.
@@ -568,6 +580,14 @@ pub enum Error {
 
     #[error("Conflict: {0}")]
     Conflict(String),
+
+    /// A file or folder attached to an engine option could not be opened for the engine's start.
+    #[error("Engine file or folder unavailable: {cause}")]
+    EngineResource {
+        failure: EngineResourceFailure,
+        #[source]
+        cause: Box<Error>,
+    },
 
     #[error("Progress lease is stale, cleared, or expired")]
     StaleProgressLease,
@@ -837,6 +857,7 @@ impl Error {
         match self {
             Self::Shared(error) => error.category(),
             Self::RootFailure { error, .. } => error.category(),
+            Self::EngineResource { cause, .. } => cause.category(),
             Self::Io(_) if self.is_missing_entry() => ErrorCategory::MissingResource,
             Self::Io(error) => match error.kind() {
                 std::io::ErrorKind::PermissionDenied => ErrorCategory::Permission,
@@ -1450,6 +1471,10 @@ impl Error {
             },
             opening_book: match self.unlabelled() {
                 Self::OpeningBook(failure) => Some(*failure),
+                _ => None,
+            },
+            engine_resource: match self.unlabelled() {
+                Self::EngineResource { failure, .. } => Some(Box::new(failure.clone())),
                 _ => None,
             },
             progress_generation: None,

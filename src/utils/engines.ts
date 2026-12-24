@@ -145,7 +145,7 @@ export function isEngineResourcePathOptionName(name: string): boolean {
     return name.toLocaleLowerCase().includes("path");
 }
 
-export function isEngineResourceFileOptionName(name: string): boolean {
+function isEngineResourceFileOptionName(name: string): boolean {
     return name.toLocaleLowerCase().includes("file");
 }
 
@@ -153,10 +153,9 @@ export function isEngineResourceOptionName(name: string): boolean {
     return isEngineResourcePathOptionName(name) || isEngineResourceFileOptionName(name);
 }
 
-export function engineOptionValue(option: EngineOption): string | undefined {
-    return option.type === "string"
-        ? option.value
-        : option.resources.map((resource) => resource.displayName).join(":");
+/** Stockfish's "Debug Log File". The picker can only name an existing file, so it is not offered. */
+export function isEngineLogFileOptionName(name: string): boolean {
+    return name.toLowerCase() === "debug log file";
 }
 
 const persistedEngineSettingsSchema = engineSettingsSchema.transform((settings) => {

@@ -1,5 +1,5 @@
 import { tauri } from "@/platform/tauri";
-import { Button, Input, NumberInput, Text, TextInput } from "@mantine/core";
+import { Button, Input, Text, TextInput } from "@mantine/core";
 import type { UseFormReturnType } from "@mantine/form";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { type LocalEngine, requiredEngineSettingsDefaults } from "@/utils/engines";
 import { EngineAttachmentDraft } from "./engineAttachments";
 import type { EngineOwnerSaveReceipt } from "@/state/engineOwnerStorage";
+import { OptionalEloInput } from "./OptionalEloInput";
 import FileInput from "../common/FileInput";
 
 export default function EngineForm({
@@ -103,7 +104,7 @@ export default function EngineForm({
         disabled={busy}
       />
 
-      <NumberInput
+      <OptionalEloInput
         label={t("Engines.Add.Elo")}
         placeholder={t("Engines.Add.Elo.Desc")}
         {...form.getInputProps("elo")}

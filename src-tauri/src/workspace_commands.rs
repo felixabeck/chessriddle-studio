@@ -1659,6 +1659,44 @@ fn issue_engine_resource_blocking(
     })?
 }
 
+/// Whether an engine could open this attached file or folder now. Settings marks the entries it
+/// could not, because two attached folders may carry the same name.
+#[tauri::command]
+#[specta::specta]
+pub async fn engine_resource_available(
+    resource: crate::infra::path_authority::EngineResourceHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, Error> {
+    let authority = state.pgn_path_authority.clone();
+    crate::infra::operations::run_accepted_blocking(
+        &state.operations,
+        "engine_resource_available",
+        move || engine_resource_available_blocking(&authority, &resource),
+    )
+    .await
+}
+
+fn engine_resource_available_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    resource: &crate::infra::path_authority::EngineResourceHandle,
+) -> Result<bool, Error> {
+    match authority.with_paths(&[Place::Stored(resource.path_ref())], |authority| {
+        authority.engine_resource(resource).map(drop)
+    }) {
+        Ok(Ok(())) => Ok(true),
+        Ok(Err(error)) => {
+            log::info!(
+                "attached engine resource {} unavailable: {}",
+                resource.path_ref().id,
+                error.diagnostic()
+            );
+            Ok(false)
+        }
+        Err(error) if error.is_unanswered() => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 #[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineImageData {
@@ -3570,6 +3608,51 @@ mod tests {
             "non-missing stat failure must skip the sweep and remove nothing"
         );
         assert!(unreadable.is_file());
+    }
+}
+
+#[cfg(test)]
+mod engine_resource_tests {
+    use super::*;
+    use crate::infra::path_authority::{PathAuthority, SharedPathAuthority};
+
+    #[test]
+    fn an_attached_folder_is_available_until_it_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let authority = SharedPathAuthority::installed(
+            PathAuthority::open(dir.path().join("registry.json"), vec![]).unwrap(),
+        );
+        let tables = dir.path().join("tables");
+        std::fs::create_dir(&tables).unwrap();
+        let attached = issue_engine_resource_blocking(&authority, tables.clone(), true).unwrap();
+        assert!(engine_resource_available_blocking(&authority, &attached).unwrap());
+
+        std::fs::remove_dir(&tables).unwrap();
+        assert!(!engine_resource_available_blocking(&authority, &attached).unwrap());
+
+        // Downloading the tables again to the same path attaches a second entry of that name.
+        std::fs::create_dir(&tables).unwrap();
+        let again = issue_engine_resource_blocking(&authority, tables, true).unwrap();
+        assert_eq!(again.display_name, attached.display_name);
+        assert!(engine_resource_available_blocking(&authority, &again).unwrap());
+    }
+
+    #[test]
+    fn an_attached_folder_that_does_not_answer_is_not_available() {
+        use crate::infra::path_authority::HangingCheck;
+        let dir = tempfile::tempdir().unwrap();
+        let authority = SharedPathAuthority::installed(
+            PathAuthority::open(dir.path().join("registry.json"), vec![]).unwrap(),
+        )
+        .with_answer_limit(std::time::Duration::from_millis(300));
+        let tables = dir.path().join("tables");
+        std::fs::create_dir(&tables).unwrap();
+        let attached = issue_engine_resource_blocking(&authority, tables, true).unwrap();
+        authority.forget_answers();
+
+        let check = HangingCheck::on(&attached.id.id);
+        assert!(!engine_resource_available_blocking(&authority, &attached).unwrap());
+        drop(check);
     }
 }
 
