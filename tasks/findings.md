@@ -39333,7 +39333,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Most failed Coach answers leave no cause and no error code in the log
 
-* **ID:** f-20261224-57 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-57 · **Status:** handled · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/http.rs` (`transport_error`); `src-tauri/src/coach/sse.rs`; `src-tauri/src/coach/chat_completions.rs`; `src-tauri/src/coach/responses.rs`; `src-tauri/src/coach/turn_usage.rs` (`TurnEnding::as_str`, `format_line`, `format_call_line`); `docs/coach.md:423`
@@ -39342,6 +39342,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** give `TurnEnding::Failed` the error and write its fixed word. Log a transport error where it is mapped, with `without_url()` (the address may name a private host) and the source chain. Log the other round ends once in each backend, with the finish reason passed through `diagnostic`. No line for a stop. Update the log format in `docs/coach.md`.
 * **Proof:** `LogCaptureScope` tests for an unreachable origin, a stream that just ends and an event that is not JSON; the turn line names the code (red today). Controls: a stop writes no warning; the scrub tests stay green.
 * **Prior art:** f-20261206-04 fixed the same gap for the ChatGPT sign-in only. d-20261207-06 was possible because of one such line in the log.
+* **Closed 2026-12-24** (Claude Code, Opus 5.6, drain, beside f-20261224-55): `TurnEnding::Failed` carries the `CoachError`, written as `outcome=failed:<code>` in both usage lines. `http::transport_error` logs the error with its causes and without the address; `SseStream` logs an unreadable event; both backends log every stream failure with its code and every incomplete round with the finish reason (Chat Completions) or whether the stream completed (Responses). A Grok token refresh answered with HTTP 200 but no valid tokens is logged as well. A stop logs nothing. Not changed: the other silent `ProviderFailure` returns of the Grok sign-in (`grok.rs`), which are no answer of the Coach. Format in `docs/coach.md`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"bcdc55674ebe8449899a89161513465fbb882fd6cb2eca24aaa9c83d8f12bc97","header_sha256":"bdda3c8ef8c561de6e39b2211345f7d96d26be1857c9db335fa2c9799eb824a2","header_status":"handled","input_sha256":"6ce78369a61f6acb7b7ef6b629aeb302f3c3fb06d912c44869692d60fcafacc9","kind":"mutation-receipt","operation":"326df94285992216ce8a03c4e6c2077eeb4e68733a87e534ab5d66f1eabeb25d","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-57"],"target":"f-20261224-57","v":1} -->
 
 ### Stop has no effect while the Coach waits for a sign-in token
 
