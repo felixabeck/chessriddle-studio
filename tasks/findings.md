@@ -38436,3 +38436,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a text field with its own draft that commits on blur or Enter, with the calendar as a picker, and one pure function for typed dates: full year-first dates with `.`, `-` or `/`; `YYYY`, `YYYY.MM` and forms with `??`; `DD.MM.YYYY` with dots. Anything else, slash dates with the day first included, is not stored. Never `new Date(text)`. `src/components/coach/StrictCalendarDateInput.tsx` is the model for the strict rule, but knows only full dates. In `EditGameDataModal` Enter must commit the draft before the form reads it. The four filter fields named above use the same parser and take the strict one. The rating and chapter fields use the same draft; White and Black show an empty field for `?`. Do not reuse `initialGameNames` for the chapter name: it edits Event, and `src/components/common/GameInfo.test.tsx:109-155` pins that the field leaves Event alone (d-20261110-12).
 * **Proof:** `src/components/common/GameInfo.test.tsx`, typing key by key and leaving the field, for each case above, once with `TZ=America/New_York`; clicking into White and typing a name stores no `?`. Controls: `2024.05.12`, picking a day, clearing, and leaving a stored partial date untouched.
 * **Prior art:** f-20261112-50 and f-20261114-12 fixed only the display of a stored partial date.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### "Save to file or database" and "Add lines to repertoire" list files of the same name in different folders as identical entries
+
+* **ID:** f-20261224-13 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/boards/SaveToTargetModal.tsx:64-71`, `:114-125`, `:154-156`, `:198-211`; `src/components/tabs/AddLinesToRepertoireModal.tsx:155`; `src/components/library/libraryData.ts:27`; `src/components/panels/practice/openingsScope.ts:33-43`
+* **Defect:** both pickers and their success notices show only the file name; the folder is dropped in `joinLibraryCollections`.
+* **Failure scenario:** `White/Sidelines.pgn` and `Black/Sidelines.pgn` give two equal rows. The wrong pick appends the game to the other file, the notice names only "Sidelines", and in "Save to" the tab belongs to that file from then on. Only with repeated names, then at every use; nothing is overwritten.
+* **Fix direction:** put the rule "name, plus folder when the name repeats" from `openingsScope.ts` into `libraryData.ts`, on top of `libraryFiles`, and use it there, in both pickers and in both notices.
+* **Proof:** two folders with a file of the same name give different option labels and a notice that names the folder. Control: a unique name stays bare.
+* **Prior art:** f-20261222-26 fixed the same fault in the Move, relink and migration pickers and left these two out.
