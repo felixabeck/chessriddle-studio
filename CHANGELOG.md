@@ -23,6 +23,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - If an engine does not start because an attached folder or file was moved, deleted or replaced, the message now names that entry.
 - If you type an Elo while adding an engine from a file and clear it again, the engine can now be added. Before, Studio refused to save it.
 - "Debug log file" is no longer offered in an engine's settings. If a file is still attached there, you can remove it.
+- In Play, a PGN opening book now stops at "Maximum plies from the book". Before, the game began at the end of a random game from the book, and if that was mate or a draw, it was over at once.
+- If you set up a position or use "Play from here", a PGN or EPD opening book no longer replaces it.
 
 ### Books
 

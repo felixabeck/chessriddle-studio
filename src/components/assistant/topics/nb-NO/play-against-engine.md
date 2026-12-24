@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Spille mot en computer
 summary: Sett opp et parti mot en lokal computer eller et annet menneske, velg tidskontroll og åpningsbøker og spill fra hvilken som helst stilling.
-source: 5c478d55a1c7291f
+source: 99ededc7612811bf
 ---
 
 For å starte et parti åpner du [[page:new-tab]] og klikker {{label:Home.Card.PlayChess.Button}}. Du kan også spille fra hvilken som helst stilling på et analysebrett ved å klikke {{label:Board.Action.PlayFromHere}} i brettets topplinje eller høyreklikke et trekk i notasjonen.
@@ -12,7 +12,7 @@ Før partiet starter:
 - Klikk {{label:Board.Action.ChangeColors}} for å bytte mellom hvit og svart.
 - Under {{label:Board.Opponent.TimeSettings}} velger en menneskelig side {{label:GoMode.Time}} (med {{label:GoMode.Time}} og {{label:Board.Opponent.Increment}}) eller {{label:Board.Opponent.Unlimited}}. En motorside velger {{label:Board.Opponent.PerMove}}, der den tenker en fast tid på hvert trekk (3 sekunder om du ikke endrer det, eller i stedet en dybde eller et antall noder), eller {{label:Board.Opponent.Clock}}, der den spiller med klokke som et menneske. Når begge sider spiller med klokke, holder {{label:Board.Opponent.SameTimeControl}} tidene like: endrer du tiden for én side, endres den andre sidens tid også. Valget vises ikke mens en motor spiller med {{label:Board.Opponent.PerMove}}, fordi den motoren beholder sin egen tid.
 - For en motorside tilbyr {{label:Board.Opponent.Strength}} valget mellom {{label:Board.Opponent.FullStrength}} og {{label:Board.Opponent.LimitedStrength}}. Med {{label:Board.Opponent.LimitedStrength}} stiller en glidebryter inn ratingen motoren spiller på, for eksempel omtrent 1500 Elo. Dette vises bare for motorer som støtter styrkebegrensning, som Stockfish. Motorens CPU-tråder og hash-størrelse finner du under {{label:Board.Opponent.AdvancedSettings}}. Maia har ingen full styrke: Glidebryteren stiller inn Lichess-ratingen til mennesket den spiller som.
-- Kryss eventuelt av for {{label:Board.Opponent.EnableOpeningBook}}, velg en {{label:Board.Opponent.OpeningBookFile}} og angi {{label:Board.Opponent.OpeningBookMaxPlies}}.
+- Kryss eventuelt av for {{label:Board.Opponent.EnableOpeningBook}}, velg en {{label:Board.Opponent.OpeningBookFile}} og angi {{label:Board.Opponent.OpeningBookMaxPlies}}. En PGN- eller EPD-bok gir partiet en tilfeldig start; den brukes ikke hvis du starter fra din egen stilling eller egne trekk.
 - Bruk {{label:Board.Action.EditPosition}} i menyen {{label:Board.Action.More}} på brettets topplinje (eller trykk `E`) før start hvis du vil spille fra en egendefinert stilling.
 - Klikk {{label:Board.Opponent.StartGame}} for å begynne.
 

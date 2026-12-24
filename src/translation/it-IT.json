@@ -451,7 +451,7 @@
     "Board.Opponent.Interrupted": "Partita interrotta: {{reason}}",
     "Board.Opponent.LimitedStrength": "Limitata",
     "Board.Opponent.OpeningBookFile": "Libro delle aperture (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "Fai clic per selezionare un libro delle aperture. Per un libro ChessBase, tieni i file .ctg, .cto e .ctb nella stessa cartella.",
+    "Board.Opponent.OpeningBookFile.Desc": "Fai clic per selezionare un libro delle aperture. Per un libro ChessBase, tieni i file .ctg, .cto e .ctb nella stessa cartella. Se parti da una tua posizione o da tue mosse, un libro PGN o EPD non viene utilizzato.",
     "Board.Opponent.OpeningBookMaxPlies": "Semimosse massime dal libro",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Numero massimo di semimosse dalla posizione iniziale per cui viene utilizzato il libro delle aperture.",
     "Board.Opponent.OpeningBookSelected": "Libro delle aperture selezionato",

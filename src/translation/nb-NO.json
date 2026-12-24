@@ -449,7 +449,7 @@
     "Board.Opponent.Interrupted": "Partiet ble avbrutt: {{reason}}",
     "Board.Opponent.LimitedStrength": "Begrenset",
     "Board.Opponent.OpeningBookFile": "Åpningsbok (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "Klikk for å velge en åpningsbok. For en ChessBase-bok må filene .ctg, .cto og .ctb ligge i samme mappe.",
+    "Board.Opponent.OpeningBookFile.Desc": "Klikk for å velge en åpningsbok. For en ChessBase-bok må filene .ctg, .cto og .ctb ligge i samme mappe. Hvis du starter fra din egen stilling eller egne trekk, brukes ikke en PGN- eller EPD-bok.",
     "Board.Opponent.OpeningBookMaxPlies": "Maksimalt antall halvtrekk fra boken",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Maksimalt antall halvtrekk fra startstillingen der åpningsboken brukes.",
     "Board.Opponent.OpeningBookSelected": "Åpningsbok valgt",

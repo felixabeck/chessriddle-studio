@@ -447,7 +447,7 @@
     "Board.Opponent.Interrupted": "対局が中断されました：{{reason}}",
     "Board.Opponent.LimitedStrength": "制限あり",
     "Board.Opponent.OpeningBookFile": "定跡ブック（.pgn/.epd/.bin/.ctg/.zip）",
-    "Board.Opponent.OpeningBookFile.Desc": "クリックして定跡ブックを選びます。ChessBase のブックは、.ctg、.cto、.ctb の各ファイルを同じフォルダーに置いてください。",
+    "Board.Opponent.OpeningBookFile.Desc": "クリックして定跡ブックを選びます。ChessBase のブックは、.ctg、.cto、.ctb の各ファイルを同じフォルダーに置いてください。自分で設定した局面や手順から始める場合、PGN または EPD のブックは使われません。",
     "Board.Opponent.OpeningBookMaxPlies": "ブックを使う最大半手数",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "開始局面から定跡ブックを使う半手数の上限です。",
     "Board.Opponent.OpeningBookSelected": "定跡ブックを選択済み",

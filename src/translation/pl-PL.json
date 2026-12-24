@@ -453,7 +453,7 @@
     "Board.Opponent.Interrupted": "Partia przerwana: {{reason}}",
     "Board.Opponent.LimitedStrength": "Ograniczona",
     "Board.Opponent.OpeningBookFile": "Księga debiutowa (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "Kliknij, aby wybrać księgę debiutową. W przypadku księgi ChessBase trzymaj pliki .ctg, .cto i .ctb w jednym folderze.",
+    "Board.Opponent.OpeningBookFile.Desc": "Kliknij, aby wybrać księgę debiutową. W przypadku księgi ChessBase trzymaj pliki .ctg, .cto i .ctb w jednym folderze. Jeśli zaczynasz od własnej pozycji lub własnych posunięć, księga PGN lub EPD nie jest używana.",
     "Board.Opponent.OpeningBookMaxPlies": "Maksymalna liczba półruchów z księgi",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Maksymalna liczba półruchów od pozycji początkowej, dla których używana jest księga debiutowa.",
     "Board.Opponent.OpeningBookSelected": "Wybrano księgę debiutową",

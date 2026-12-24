@@ -453,7 +453,7 @@
     "Board.Opponent.Interrupted": "Партію перервано: {{reason}}",
     "Board.Opponent.LimitedStrength": "Обмежена",
     "Board.Opponent.OpeningBookFile": "Книга дебютів (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "Натисніть, щоб вибрати книгу дебютів. Для книги ChessBase тримайте файли .ctg, .cto і .ctb в одній теці.",
+    "Board.Opponent.OpeningBookFile.Desc": "Натисніть, щоб вибрати книгу дебютів. Для книги ChessBase тримайте файли .ctg, .cto і .ctb в одній теці. Якщо ви починаєте з власної позиції або власних ходів, книга PGN або EPD не використовується.",
     "Board.Opponent.OpeningBookMaxPlies": "Максимум напівходів із книги",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Максимальна кількість напівходів від початкової позиції, для яких використовується книга дебютів.",
     "Board.Opponent.OpeningBookSelected": "Книгу дебютів вибрано",

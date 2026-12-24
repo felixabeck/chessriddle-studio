@@ -449,7 +449,7 @@
     "Board.Opponent.Interrupted": "बाजी बाधित हुई: {{reason}}",
     "Board.Opponent.LimitedStrength": "सीमित",
     "Board.Opponent.OpeningBookFile": "ओपनिंग बुक (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "ओपनिंग बुक चुनने के लिए क्लिक करें। ChessBase बुक के लिए उसकी .ctg, .cto और .ctb फ़ाइलें एक ही फ़ोल्डर में रखें।",
+    "Board.Opponent.OpeningBookFile.Desc": "ओपनिंग बुक चुनने के लिए क्लिक करें। ChessBase बुक के लिए उसकी .ctg, .cto और .ctb फ़ाइलें एक ही फ़ोल्डर में रखें। यदि आप अपनी स्थिति या अपनी चालों से शुरू करते हैं, तो PGN या EPD बुक का उपयोग नहीं होता।",
     "Board.Opponent.OpeningBookMaxPlies": "बुक से अधिकतम अर्ध-चालें",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "शुरुआती स्थिति से अधिकतम कितनी अर्ध-चालों तक ओपनिंग बुक का उपयोग हो।",
     "Board.Opponent.OpeningBookSelected": "ओपनिंग बुक चुनी गई",

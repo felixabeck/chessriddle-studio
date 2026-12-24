@@ -449,7 +449,7 @@
     "Board.Opponent.Interrupted": "Partie unterbrochen: {{reason}}",
     "Board.Opponent.LimitedStrength": "Begrenzt",
     "Board.Opponent.OpeningBookFile": "Eröffnungsbuch (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "Klicke, um ein Eröffnungsbuch auszuwählen. Bei einem ChessBase-Buch müssen die Dateien .ctg, .cto und .ctb im selben Ordner liegen.",
+    "Board.Opponent.OpeningBookFile.Desc": "Klicke, um ein Eröffnungsbuch auszuwählen. Bei einem ChessBase-Buch müssen die Dateien .ctg, .cto und .ctb im selben Ordner liegen. Beginnst du mit einer eigenen Stellung oder eigenen Zügen, wird ein PGN- oder EPD-Buch nicht verwendet.",
     "Board.Opponent.OpeningBookMaxPlies": "Maximale Halbzüge aus dem Buch",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Maximale Anzahl der Halbzüge ab der Ausgangsstellung, für die das Eröffnungsbuch verwendet wird.",
     "Board.Opponent.OpeningBookSelected": "Eröffnungsbuch ausgewählt",

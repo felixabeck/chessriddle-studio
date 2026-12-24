@@ -449,7 +449,7 @@
     "Board.Opponent.Interrupted": "Partij onderbroken: {{reason}}",
     "Board.Opponent.LimitedStrength": "Beperkt",
     "Board.Opponent.OpeningBookFile": "Openingsboek (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "Klik om een openingsboek te selecteren. Bewaar bij een ChessBase-boek de .ctg-, .cto- en .ctb-bestanden in één map.",
+    "Board.Opponent.OpeningBookFile.Desc": "Klik om een openingsboek te selecteren. Bewaar bij een ChessBase-boek de .ctg-, .cto- en .ctb-bestanden in één map. Als je vanuit je eigen stelling of zetten begint, wordt een PGN- of EPD-boek niet gebruikt.",
     "Board.Opponent.OpeningBookMaxPlies": "Maximaal aantal halve zetten uit het boek",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Maximaal aantal halve zetten vanaf de beginstelling waarvoor het openingsboek wordt gebruikt.",
     "Board.Opponent.OpeningBookSelected": "Openingsboek geselecteerd",

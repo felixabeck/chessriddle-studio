@@ -453,7 +453,7 @@
     "Board.Opponent.Interrupted": "Партыя перарвана: {{reason}}",
     "Board.Opponent.LimitedStrength": "Абмежаваная",
     "Board.Opponent.OpeningBookFile": "Дэбютная кніга (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "Націсніце, каб выбраць дэбютную кнігу. Для кнігі ChessBase трымайце файлы .ctg, .cto і .ctb у адной папцы.",
+    "Board.Opponent.OpeningBookFile.Desc": "Націсніце, каб выбраць дэбютную кнігу. Для кнігі ChessBase трымайце файлы .ctg, .cto і .ctb у адной папцы. Калі вы пачынаеце з уласнай пазіцыі або ўласных хадоў, кніга PGN або EPD не выкарыстоўваецца.",
     "Board.Opponent.OpeningBookMaxPlies": "Максімум паўхадоў з кнігі",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Максімальная колькасць паўхадоў ад пачатковай пазіцыі, для якіх выкарыстоўваецца дэбютная кніга.",
     "Board.Opponent.OpeningBookSelected": "Дэбютная кніга выбрана",

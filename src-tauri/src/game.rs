@@ -336,6 +336,33 @@ struct GameEngineRegistration {
     executable_ref: crate::infra::path_authority::PathRef,
 }
 
+/// The result the rules give `position` without a clock or a resignation. `is_third_occurrence`
+/// tells whether the position is on the board for at least the third time.
+fn result_on_board(
+    position: &Chess,
+    is_third_occurrence: impl FnOnce() -> bool,
+) -> Option<GameResult> {
+    let draw = |reason| Some(GameResult::Draw { reason });
+    if position.is_checkmate() {
+        let reason = GameEndReason::Checkmate;
+        Some(if position.turn() == Color::White {
+            GameResult::BlackWins { reason }
+        } else {
+            GameResult::WhiteWins { reason }
+        })
+    } else if position.is_stalemate() {
+        draw(DrawReason::Stalemate)
+    } else if position.is_insufficient_material() {
+        draw(DrawReason::InsufficientMaterial)
+    } else if position.halfmoves() >= 100 {
+        draw(DrawReason::FiftyMoveRule)
+    } else if is_third_occurrence() {
+        draw(DrawReason::ThreefoldRepetition)
+    } else {
+        None
+    }
+}
+
 impl GameController {
     fn new(game_id: GameId, session: u64, config: GameConfig) -> Result<Self, Error> {
         validate_time_controls(&config)?;
@@ -701,37 +728,11 @@ impl GameController {
     }
 
     fn check_game_end(&mut self) {
-        let result = if self.position.is_checkmate() {
-            Some(if self.position.turn() == Color::White {
-                GameResult::BlackWins {
-                    reason: GameEndReason::Checkmate,
-                }
-            } else {
-                GameResult::WhiteWins {
-                    reason: GameEndReason::Checkmate,
-                }
-            })
-        } else if self.position.is_stalemate() {
-            Some(GameResult::Draw {
-                reason: DrawReason::Stalemate,
-            })
-        } else if self.position.is_insufficient_material() {
-            Some(GameResult::Draw {
-                reason: DrawReason::InsufficientMaterial,
-            })
-        } else if self.position.halfmoves() >= 100 {
-            Some(GameResult::Draw {
-                reason: DrawReason::FiftyMoveRule,
-            })
-        } else {
-            let pos_key = Self::position_key(&self.position);
+        let result = result_on_board(&self.position, || {
             self.position_history
-                .get(&pos_key)
-                .filter(|count| **count >= 3)
-                .map(|_| GameResult::Draw {
-                    reason: DrawReason::ThreefoldRepetition,
-                })
-        };
+                .get(&Self::position_key(&self.position))
+                .is_some_and(|count| *count >= 3)
+        });
 
         if let Some(result) = result {
             self.end_game(result);
@@ -2525,29 +2526,52 @@ fn validate_epd_operations(operations: &str) -> Result<(), Error> {
 struct OpeningBookPgnVisitor {
     selected: Option<OpeningBookSelection>,
     seen: u64,
+    max_ply: usize,
     current_position: Chess,
     initial_position: Chess,
     castling_mode: CastlingMode,
     initial_fen: Option<String>,
     moves: Vec<String>,
+    /// The position after each of `moves`.
+    positions: Vec<Chess>,
+    /// Drops the whole game, unlike a line that has reached `max_ply`.
     skip: bool,
     exceeded_resource_limit: bool,
 }
 
 impl OpeningBookPgnVisitor {
-    fn new() -> Self {
+    fn new(max_ply: usize) -> Self {
         let start = Chess::default();
         Self {
             selected: None,
             seen: 0,
+            max_ply,
             current_position: start.clone(),
             initial_position: start,
             castling_mode: CastlingMode::Standard,
             initial_fen: None,
             moves: Vec::new(),
+            positions: Vec::new(),
             skip: false,
             exceeded_resource_limit: false,
         }
+    }
+
+    fn is_third_occurrence(&self) -> bool {
+        // A position can only recur within the current run of reversible moves, and a third
+        // occurrence needs at least eight of them.
+        let reversible = self.current_position.halfmoves() as usize;
+        if reversible < 8 {
+            return false;
+        }
+        let key = GameController::position_key(&self.current_position);
+        std::iter::once(&self.initial_position)
+            .chain(&self.positions)
+            .rev()
+            .take(reversible + 1)
+            .filter(|position| GameController::position_key(position) == key)
+            .count()
+            >= 3
     }
 }
 
@@ -2561,6 +2585,7 @@ impl Visitor for OpeningBookPgnVisitor {
         self.castling_mode = CastlingMode::Standard;
         self.initial_fen = None;
         self.moves.clear();
+        self.positions.clear();
         self.skip = false;
     }
 
@@ -2589,6 +2614,7 @@ impl Visitor for OpeningBookPgnVisitor {
     }
 
     fn end_headers(&mut self) -> Skip {
+        self.skip |= result_on_board(&self.initial_position, || false).is_some();
         Skip(self.skip)
     }
 
@@ -2598,7 +2624,8 @@ impl Visitor for OpeningBookPgnVisitor {
     }
 
     fn san(&mut self, san: SanPlus) {
-        if self.skip {
+        // Moves past the limit are not part of the book line, so not even an illegal one counts.
+        if self.skip || self.moves.len() >= self.max_ply {
             return;
         }
 
@@ -2618,6 +2645,10 @@ impl Visitor for OpeningBookPgnVisitor {
         }
         self.moves.push(uci);
         self.current_position.play_unchecked(&mv);
+        self.positions.push(self.current_position.clone());
+        // A line that ends the game leaves nothing to play.
+        self.skip =
+            result_on_board(&self.current_position, || self.is_third_occurrence()).is_some();
     }
 
     fn end_game(&mut self) -> Self::Result {
@@ -2652,15 +2683,16 @@ impl Visitor for OpeningBookPgnVisitor {
 
 #[cfg(test)]
 fn select_random_pgn_entry(input: impl Read) -> Result<OpeningBookSelection, Error> {
-    select_random_pgn_entry_cancellable(input, &CancellationToken::new())
+    select_random_pgn_entry_cancellable(input, 40, &CancellationToken::new())
 }
 
 fn select_random_pgn_entry_cancellable(
     input: impl Read,
+    max_ply: usize,
     cancellation: &CancellationToken,
 ) -> Result<OpeningBookSelection, Error> {
     let mut reader = BufferedReader::new(CancellableRead::new(input, cancellation));
-    let mut visitor = OpeningBookPgnVisitor::new();
+    let mut visitor = OpeningBookPgnVisitor::new(max_ply);
 
     loop {
         ensure_opening_book_not_cancelled(cancellation)?;
@@ -2847,6 +2879,9 @@ fn apply_opening_book_descriptor(
         (PlayerConfig::Human { .. }, PlayerConfig::Human { .. })
     );
 
+    // A PGN or EPD entry is a start of its own, so it never replaces the one the player set up.
+    let has_own_start = config.initial_fen.is_some() || !config.initial_moves.is_empty();
+
     enum BookAction {
         Selection(OpeningBookSelection),
         Book(GameBookSource),
@@ -2872,13 +2907,16 @@ fn apply_opening_book_descriptor(
     let file = descriptor.into_file();
 
     let action = match ext {
+        Some("epd" | "pgn") if has_own_start => BookAction::Skip,
         Some("epd") => BookAction::Selection(select_random_epd_entry_cancellable(
             BufReader::new(file),
             cancellation,
         )?),
-        Some("pgn") => {
-            BookAction::Selection(select_random_pgn_entry_cancellable(file, cancellation)?)
-        }
+        Some("pgn") => BookAction::Selection(select_random_pgn_entry_cancellable(
+            file,
+            max_ply,
+            cancellation,
+        )?),
         Some("bin") => {
             if is_human_vs_human {
                 BookAction::Skip
@@ -2891,12 +2929,14 @@ fn apply_opening_book_descriptor(
         Some("zip") => {
             let (inner_name, data) = read_zip_inner_cancellable(file, cancellation)?;
             match opening_book_ext(&inner_name) {
+                Some("epd" | "pgn") if has_own_start => BookAction::Skip,
                 Some("epd") => BookAction::Selection(select_random_epd_entry_cancellable(
                     BufReader::new(Cursor::new(data)),
                     cancellation,
                 )?),
                 Some("pgn") => BookAction::Selection(select_random_pgn_entry_cancellable(
                     Cursor::new(data),
+                    max_ply,
                     cancellation,
                 )?),
                 Some("bin") => {
@@ -6172,6 +6212,166 @@ done
     }
 
     #[test]
+    fn every_rule_that_ends_a_game_on_the_board_gives_its_result() {
+        let draw = |reason| Some(GameResult::Draw { reason });
+        for (fen, repeated, expected) in [
+            (
+                "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1",
+                false,
+                draw(DrawReason::Stalemate),
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K1N1 w - - 0 1",
+                false,
+                draw(DrawReason::InsufficientMaterial),
+            ),
+            (
+                "4k3/8/8/8/8/8/4P3/4K3 w - - 100 60",
+                false,
+                draw(DrawReason::FiftyMoveRule),
+            ),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 99 60", false, None),
+            (
+                "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+                true,
+                draw(DrawReason::ThreefoldRepetition),
+            ),
+        ] {
+            let (position, _) = parse_fen_to_position(fen).unwrap();
+            assert_eq!(result_on_board(&position, || repeated), expected, "{fen}");
+        }
+    }
+
+    #[test]
+    fn a_live_game_ends_at_the_third_occurrence() {
+        let mut controller = GameController::new("threefold".into(), 1, human_config()).unwrap();
+        let shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"];
+        for uci in shuffle.iter().chain(&shuffle[..3]) {
+            controller.apply_move(uci).unwrap();
+        }
+        assert_eq!(controller.status, GameStatus::Playing);
+        controller.apply_move("f6g8").unwrap();
+        assert_eq!(
+            controller.status,
+            GameStatus::Finished {
+                result: GameResult::Draw {
+                    reason: DrawReason::ThreefoldRepetition
+                }
+            }
+        );
+    }
+
+    fn apply_book_bytes(
+        name: &str,
+        bytes: &[u8],
+        config: GameConfig,
+        max_ply: usize,
+    ) -> Result<OpeningBookResult, Error> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let mut authority = PathAuthority::open(dir.path().join("registry.json"), vec![]).unwrap();
+        let book = authority.register_opening_book(&path, name).unwrap();
+        let descriptor = authority.opening_book_descriptor(&book).unwrap();
+        apply_opening_book_descriptor(config, descriptor, max_ply, &CancellationToken::new())
+    }
+
+    fn zipped(name: &str, bytes: &[u8]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_pgn_book_line_stops_at_the_half_move_limit() {
+        let opening = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 \
+                       8. c3 O-O 9. h3 Nb8 10. d4 Nbd7";
+        let full = format!("{opening} 11. c4 c6 *\n");
+        let illegal_later = format!("{opening} 11. Ke5 c6 *\n");
+        for (name, bytes) in [
+            ("book.pgn", full.clone().into_bytes()),
+            ("book.pgn", illegal_later.into_bytes()),
+            ("book.zip", zipped("book.pgn", full.as_bytes())),
+        ] {
+            let moves = apply_book_bytes(name, &bytes, human_config(), 16)
+                .unwrap()
+                .config
+                .initial_moves;
+            assert_eq!(moves.len(), 16, "{name}");
+            assert_eq!(moves.last().map(String::as_str), Some("e8g8"), "{name}");
+        }
+        let whole = apply_book_bytes("book.pgn", full.as_bytes(), human_config(), 40).unwrap();
+        assert_eq!(whole.config.initial_moves.len(), 22);
+    }
+
+    #[test]
+    fn a_pgn_book_line_that_ends_the_game_is_never_drawn() {
+        let mate = "1. f3 e5 2. g4 Qh4# 0-1";
+        let repetition = "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 5. e4 e5 1/2-1/2";
+        for ended in [mate, repetition] {
+            assert!(select_random_pgn_entry(Cursor::new(ended.to_owned())).is_err());
+            for _ in 0..20 {
+                let book = format!("{ended}\n\n1. d4 d5 *\n\n{ended}\n");
+                let selection = select_random_pgn_entry(Cursor::new(book)).unwrap();
+                assert_eq!(selection.initial_moves, ["d2d4", "d7d5"]);
+            }
+        }
+        // The fifty-move draw stands before the pawn move that would reset the count.
+        assert!(select_random_pgn_entry(Cursor::new(
+            "[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 100 60\"]\n\n1. e4 *\n"
+        ))
+        .is_err());
+        // The same games are usable up to the move before they end.
+        for (ended, max_ply) in [(mate, 3), (repetition, 7)] {
+            let selection = select_random_pgn_entry_cancellable(
+                Cursor::new(ended.to_owned()),
+                max_ply,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert_eq!(selection.initial_moves.len(), max_ply);
+        }
+    }
+
+    #[test]
+    fn a_pgn_or_epd_book_never_replaces_the_players_own_start() {
+        let pgn = b"1. d4 d5 *\n".as_slice();
+        let epd = b"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - bm e4;\n".as_slice();
+        let own_fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+        for (name, bytes) in [
+            ("book.pgn", pgn.to_vec()),
+            ("book.epd", epd.to_vec()),
+            ("book.zip", zipped("book.pgn", pgn)),
+            ("book.zip", zipped("book.epd", epd)),
+        ] {
+            for (fen, moves) in [
+                (Some(own_fen), vec!["e2e4"]),
+                (Some(own_fen), vec![]),
+                (None, vec!["e2e4", "e7e5"]),
+            ] {
+                let mut config = human_config();
+                config.initial_fen = fen.map(str::to_owned);
+                config.initial_moves = moves.iter().map(|uci| (*uci).to_owned()).collect();
+                let result = apply_book_bytes(name, &bytes, config, 40).unwrap();
+                assert_eq!(result.config.initial_fen.as_deref(), fen, "{name}");
+                assert_eq!(result.config.initial_moves, moves, "{name}");
+                assert!(result.book.is_none());
+            }
+        }
+
+        // A Polyglot book answers any position, so it stays in use.
+        let mut config = engine_config();
+        config.initial_fen = Some(own_fen.to_owned());
+        let bytes = polyglot_book_bytes(&[(1, "e2e4", 1)]);
+        let result = apply_book_bytes("book.bin", &bytes, config, 12).unwrap();
+        assert!(result.book.is_some());
+        assert_eq!(result.book_max_ply, 12);
+        assert_eq!(result.config.initial_fen.as_deref(), Some(own_fen));
+    }
+
+    #[test]
     fn zipped_opening_book_member_over_32_mib_is_resource_limit() {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default()
@@ -6732,7 +6932,7 @@ done
         cancellation.cancel();
 
         assert!(matches!(
-            select_random_pgn_entry_cancellable(Cursor::new(b"1. e4 e5 *"), &cancellation),
+            select_random_pgn_entry_cancellable(Cursor::new(b"1. e4 e5 *"), 40, &cancellation),
             Err(Error::Cancellation)
         ));
         assert!(matches!(
@@ -6755,7 +6955,7 @@ done
         };
 
         assert!(matches!(
-            select_random_pgn_entry_cancellable(reader, &cancellation),
+            select_random_pgn_entry_cancellable(reader, 40, &cancellation),
             Err(Error::Cancellation)
         ));
     }

@@ -447,7 +447,7 @@
     "Board.Opponent.Interrupted": "Partai terhenti: {{reason}}",
     "Board.Opponent.LimitedStrength": "Terbatas",
     "Board.Opponent.OpeningBookFile": "Buku pembukaan (.pgn/.epd/.bin/.ctg/.zip)",
-    "Board.Opponent.OpeningBookFile.Desc": "Klik untuk memilih buku pembukaan. Untuk buku ChessBase, simpan berkas .ctg, .cto, dan .ctb dalam satu folder.",
+    "Board.Opponent.OpeningBookFile.Desc": "Klik untuk memilih buku pembukaan. Untuk buku ChessBase, simpan berkas .ctg, .cto, dan .ctb dalam satu folder. Jika Anda memulai dari posisi atau langkah Anda sendiri, buku PGN atau EPD tidak dipakai.",
     "Board.Opponent.OpeningBookMaxPlies": "Maksimum setengah langkah dari buku",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Jumlah maksimum setengah langkah dari posisi awal yang memakai buku pembukaan.",
     "Board.Opponent.OpeningBookSelected": "Buku pembukaan dipilih",
