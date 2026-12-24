@@ -38922,3 +38922,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in the backend, take the logs of both engines before they are stopped, keep them with the completed snapshot, and let `get_engine_logs` answer for a completed session. One log is limited to 2,000 lines and 512 KiB, so keep them for a small fixed number of games. The renderer keeps game and session for this read; it cannot fetch the logs itself, that would race with the end of the session. If that is judged too much, hide the button once nothing can be read.
 * **Proof:** backend: after a finished game `get_engine_logs` returns the last lines. `src/components/boards/BoardGame.test.tsx`: finish a game, press Logs, the entries are there. Control: an interrupted game still shows its logs.
 * **Prior art:** d-20261012-04 rejected an archive of logs for failed engines; logs kept with one completed game are not that, but name the decision.
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### In a repertoire's tree tab the FEN field and the position editor can only end in a refused save or an emptied repertoire
+
+* **ID:** f-20261224-41 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 77fd7404-974a-4a31-b119-61f243bef937
+* **Impact class:** data-loss
+* **Found by:** Claude Code (drain session 77fd7404), 2026-12-24, review of f-20261224-34; two agy lenses named it independently. Read from source and the existing save tests; not reproduced in the running app.
+* **Where:** `src/components/panels/info/InfoPanel.tsx:88` (`FenSearch`); `src/components/panels/info/FenSearch.tsx:30-45`; `src/components/boards/BoardControls.tsx` (Edit position); `src/components/boards/EditingCard.tsx:41-49`; `src/state/store/tree.ts:1266-1274`, `:1718-1735`; `src/utils/repertoireTreeSave.ts` (`planTreeSave`)
+* **Defect:** both controls install a new root and drop every move. With another position the tree save always refuses ("the games of this repertoire cannot hold this change"), so the tab can never be saved again except by undo. With the same position and only other move counters the save compares four FEN fields, sees the old start position without its moves, and deletes the repertoire's moves from the file. A Chess960 flag alone is called saved and dropped.
+* **Failure scenario:** open a repertoire, Edit, Info, change the last number of the FEN and press Enter: the notation is empty and autosave writes the empty repertoire. Rare, visible at once and undoable in the session, but the file is changed. Any other position, or one piece moved in the position editor, leaves a tab that refuses to save.
+* **Fix direction:** the start position belongs to the games, like the tags (f-20261224-34). In a tree tab do not offer Edit position, its key and the FEN field as edits; keep looking up and copying the FEN. Decide whether an empty repertoire may still take a start position: its first game would have to carry it. In the store or the save, a root replaced without its moves must not count as "delete every move".
+* **Proof:** a tree tab in Edit offers neither control; a tree save after `setHeaders` with new counters leaves the file's games alone. Control: both work in a game tab, and deleting every move by hand still saves.
+* **Prior art:** f-20261224-34 removed the clock field, "Game ended here", the title rename and tag edits from tree tabs; d-20261213-10.
