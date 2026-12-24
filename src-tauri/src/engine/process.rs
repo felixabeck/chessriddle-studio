@@ -40,7 +40,7 @@ use crate::infra::{
 };
 
 use super::{
-    canonicalize_engine_position,
+    canonicalize_engine_position, is_bestmove_line,
     types::{
         effective_engine_options, option_places, resolve_engine_option_leases, validate_uci_text,
         EngineDeadlines, EngineExitStatus, EngineFailureKind, EngineKey, EngineOption,

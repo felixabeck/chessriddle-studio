@@ -99,8 +99,9 @@ pub enum EngineState {
 /// complete stop exchange, including its command write. `uciok` and `readyok`
 /// bound their post-write drains; command writes retain `send`'s `readyok`
 /// bound. `collect_engine_configuration` also applies a caller-side wall-clock
-/// bound to its full `uciok` drain. `search` is a per-line stall bound. These
-/// values are supplied so tests and game sessions can use shorter limits
+/// bound to its full `uciok` drain. `search` is how long a search may stay
+/// silent before the engine is asked for a sign of life with `isready`; it
+/// fails when no line follows within `readyok`. These values are supplied so tests and game sessions can use shorter limits
 /// without global mutable configuration.
 #[derive(Debug, Clone)]
 pub struct EngineDeadlines {

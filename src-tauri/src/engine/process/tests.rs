@@ -8443,6 +8443,226 @@ async fn infinite_search_reads_can_continue_past_the_per_line_stall_budget() {
         .expect("fake search actor must terminate");
 }
 
+/// How [`SolvedPositionIo`] answers an `isready` that arrives during its search.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProbeAnswer {
+    Never,
+    Ready,
+    SearchLineThenReady,
+    /// Only after the search's `bestmove`, behind a stale line.
+    AfterBestmove,
+}
+
+/// An engine that prints one line for each `go` and is then silent, as Stockfish is on a solved
+/// position. It always answers `stop`, and `isready` between searches.
+struct SolvedPositionIo {
+    writes: Arc<Mutex<Vec<String>>>,
+    lines: VecDeque<String>,
+    probe_answer: ProbeAnswer,
+    searching: bool,
+    late_answers: usize,
+}
+
+#[async_trait]
+impl UciIo for SolvedPositionIo {
+    async fn write_line(&mut self, line: &str) -> Result<(), Error> {
+        self.writes.lock().await.push(line.into());
+        match line {
+            "isready" if self.searching => match self.probe_answer {
+                ProbeAnswer::Never => {}
+                ProbeAnswer::Ready => self.lines.push_back("readyok".into()),
+                ProbeAnswer::SearchLineThenReady => {
+                    self.lines.push_back(LATER_LINE.into());
+                    self.lines.push_back("readyok".into());
+                }
+                ProbeAnswer::AfterBestmove => self.late_answers += 1,
+            },
+            "isready" => self.lines.push_back("readyok".into()),
+            "stop" => {
+                self.searching = false;
+                self.lines.push_back("bestmove d1d8".into());
+                for _ in 0..std::mem::take(&mut self.late_answers) {
+                    self.lines
+                        .push_back("info depth 99 score mate 1 pv d1d8".into());
+                    self.lines.push_back("readyok".into());
+                }
+            }
+            command if command.starts_with("go ") => {
+                self.searching = true;
+                self.lines.push_back(SOLVED_LINE.into());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    async fn read_line(&mut self) -> Result<Option<String>, Error> {
+        match self.lines.pop_front() {
+            Some(line) => Ok(Some(line)),
+            None => std::future::pending().await,
+        }
+    }
+
+    async fn terminate(&mut self, _: Duration, _: Duration) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+fn solved_position_actor(probe_answer: ProbeAnswer) -> (Arc<EngineActor>, Arc<Mutex<Vec<String>>>) {
+    let writes = Arc::new(Mutex::new(Vec::new()));
+    let io = SolvedPositionIo {
+        writes: writes.clone(),
+        lines: VecDeque::new(),
+        probe_answer,
+        searching: false,
+        late_answers: 0,
+    };
+    let actor = EngineActor::new(Box::new(io), EngineDeadlines::default());
+    (Arc::new(actor), writes)
+}
+
+const SOLVED_LINE: &str = "info depth 1 score mate 1 pv d1d8";
+const LATER_LINE: &str = "info depth 2 score mate 1 pv d1d8";
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_search_goes_on_while_the_engine_answers_isready() {
+    let (actor, writes) = solved_position_actor(ProbeAnswer::Ready);
+    let request = actor.start_search(&GoMode::Infinite).await.unwrap();
+    assert_eq!(
+        actor.next_search_line(request).await.unwrap().as_deref(),
+        Some(SOLVED_LINE)
+    );
+    let mut read = tokio::spawn({
+        let actor = actor.clone();
+        async move { actor.next_search_line(request).await }
+    });
+
+    // Log snapshots do not postpone the probes.
+    for _ in 0..31 {
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), &mut read)
+                .await
+                .is_err(),
+            "a silent engine that answers isready must keep its search"
+        );
+        actor.logs().await.unwrap();
+    }
+    actor.stop_current().await.unwrap();
+    assert_eq!(read.await.unwrap().unwrap(), None);
+    assert_eq!(
+        *writes.lock().await,
+        vec!["go infinite", "isready", "isready", "isready", "stop"]
+    );
+    actor.terminate().await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_search_fails_when_the_engine_does_not_answer_isready() {
+    let (actor, _) = solved_position_actor(ProbeAnswer::Never);
+    let request = actor.start_search(&GoMode::Infinite).await.unwrap();
+    actor.next_search_line(request).await.unwrap();
+    let silent_since = tokio::time::Instant::now();
+    assert!(matches!(
+        actor
+            .next_search_line(request)
+            .await
+            .as_ref()
+            .map_err(operation_cause),
+        Err(Error::EngineTimeout(message)) if message == "waiting for engine search output"
+    ));
+    let deadlines = EngineDeadlines::default();
+    let waited = silent_since.elapsed();
+    assert!(waited >= deadlines.search + deadlines.readyok);
+    assert!(waited < deadlines.search + deadlines.readyok * 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_search_line_after_a_probe_is_delivered_at_once() {
+    let (actor, writes) = solved_position_actor(ProbeAnswer::SearchLineThenReady);
+    let request = actor.start_search(&GoMode::Infinite).await.unwrap();
+    actor.next_search_line(request).await.unwrap();
+    let deadlines = EngineDeadlines::default();
+    let silent_since = tokio::time::Instant::now();
+    let line = tokio::time::timeout(deadlines.search * 2, actor.next_search_line(request))
+        .await
+        .expect("the line must not be withheld until the engine's next answer");
+    assert_eq!(line.unwrap().as_deref(), Some(LATER_LINE));
+    assert!(silent_since.elapsed() >= deadlines.search);
+    assert!(silent_since.elapsed() < deadlines.search + deadlines.readyok);
+    actor.stop_current().await.unwrap();
+    assert_eq!(*writes.lock().await, vec!["go infinite", "isready", "stop"]);
+    actor.terminate().await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_probe_answer_does_not_release_the_next_search() {
+    let (actor, writes) = solved_position_actor(ProbeAnswer::AfterBestmove);
+    let first = actor.start_search(&GoMode::Infinite).await.unwrap();
+    actor.next_search_line(first).await.unwrap();
+    let read = tokio::spawn({
+        let actor = actor.clone();
+        async move { actor.next_search_line(first).await }
+    });
+    tokio::time::sleep(EngineDeadlines::default().search + Duration::from_secs(1)).await;
+    actor.stop_current().await.unwrap();
+    assert_eq!(read.await.unwrap().unwrap(), None);
+
+    // The probe's `readyok` and a stale line are still unread here.
+    let second = actor.start_search(&GoMode::Depth(2)).await.unwrap();
+    assert_eq!(
+        actor.next_search_line(second).await.unwrap().as_deref(),
+        Some(SOLVED_LINE)
+    );
+    assert_eq!(
+        *writes.lock().await,
+        vec!["go infinite", "isready", "stop", "isready", "go depth 2"]
+    );
+    actor.terminate().await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bestmove_without_a_move_ends_the_search() {
+    // Before `stop`: the search is over, so `stop` has nothing to wait for.
+    let (io, writes, _, _) = deadline_test_io(
+        &[],
+        &[(Duration::ZERO, Some("bestmove (none)"))],
+        None,
+        Duration::ZERO,
+    );
+    let actor = EngineActor::new(Box::new(io), EngineDeadlines::default());
+    let request = actor.start_search(&GoMode::Infinite).await.unwrap();
+    assert_eq!(
+        actor.next_search_line(request).await.unwrap().as_deref(),
+        Some("bestmove (none)")
+    );
+    assert_eq!(actor.next_search_line(request).await.unwrap(), None);
+    actor.stop_current().await.unwrap();
+    assert_eq!(*writes.lock().await, vec!["go infinite"]);
+
+    // Only after `stop`.
+    let (io, _, _, _) = deadline_test_io(
+        &[],
+        &[(Duration::ZERO, Some("bestmove (none)"))],
+        None,
+        Duration::ZERO,
+    );
+    let actor = EngineActor::new(Box::new(io), EngineDeadlines::default());
+    actor.start_search(&GoMode::Infinite).await.unwrap();
+    let stopping = tokio::time::Instant::now();
+    actor.stop_current().await.unwrap();
+    assert_eq!(stopping.elapsed(), Duration::ZERO);
+
+    // A caller that needs a move gets a typed error.
+    let (actor, _) = self::actor(&["bestmove (none)"]);
+    let request = actor.start_search(&GoMode::Depth(1)).await.unwrap();
+    assert!(matches!(
+        actor
+            .wait_bestmove_cancellable(request, &CancellationToken::new())
+            .await,
+        Err(Error::NoMovesFound)
+    ));
+}
+
 #[tokio::test(start_paused = true)]
 async fn chatty_stop_obeys_one_write_inclusive_wall_clock_deadline() {
     let budget = Duration::from_millis(100);

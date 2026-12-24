@@ -8,9 +8,7 @@ use std::{
 };
 
 use derivative::Derivative;
-use governor::{Quota, RateLimiter};
 use log::{info, warn};
-use nonzero_ext::*;
 use serde::{Deserialize, Serialize};
 use shakmaty::{
     fen::Fen, san::SanPlus, uci::UciMove, ByColor, Chess, Color, EnPassantMode, Position, Role,
@@ -26,9 +24,10 @@ use vampirc_uci::{
 use crate::{
     db::{DatabaseRepository, GameQuery, PositionQueryJs},
     engine::{
-        resolve_launch, resolve_option_leases, spawn_registered, verify_option_resources,
-        AdmissionLease, EngineActor, EngineDeadlines, EngineKey, EngineLog, EngineOption,
-        EngineRequestId, GoMode, RegistrationGuard, ResolvedEngineOption, SupervisedEngine,
+        is_bestmove_line, resolve_launch, resolve_option_leases, spawn_registered,
+        verify_option_resources, AdmissionLease, EngineActor, EngineDeadlines, EngineKey,
+        EngineLog, EngineOption, EngineRequestId, GoMode, RegistrationGuard, ResolvedEngineOption,
+        SupervisedEngine,
     },
     error::{cancelled_search_error, Error},
     infra::{
@@ -403,9 +402,15 @@ impl EngineProcess {
         Ok(())
     }
 
-    async fn next_line(&mut self) -> Result<Option<String>, Error> {
-        let request_id = self.request_id.ok_or(Error::EngineNotInitialized)?;
-        self.base.next_search_line(request_id).await
+    /// The read owns its actor handle, so the process stays usable while it is pending.
+    fn next_line(&self) -> impl std::future::Future<Output = Result<Option<String>, Error>> {
+        let actor = self.base.clone();
+        let request_id = self.request_id;
+        async move {
+            actor
+                .next_search_line(request_id.ok_or(Error::EngineNotInitialized)?)
+                .await
+        }
     }
 
     async fn next_line_cancellable(
@@ -732,11 +737,23 @@ fn interactive_best_moves_payload(
     }
 }
 
+/// Sends the search's retained result. `false` means the search was cancelled and nothing was sent.
 fn emit_live_interactive_best_moves<R: tauri::Runtime>(
+    process: &EngineProcess,
+    engine: &str,
+    tab: &str,
     supervised: &SupervisedEngine,
     app: &tauri::AppHandle<R>,
-    payload: BestMovesPayload,
+    progress: f64,
 ) -> Result<bool, Error> {
+    let payload = interactive_best_moves_payload(
+        process,
+        engine,
+        tab,
+        supervised.owner_generation(),
+        process.last_best_moves.clone(),
+        progress,
+    );
     // Publication barrier: the same lock `mark_cancelled` takes. Stop/kill
     // cannot return while a dequeued line is still free to emit.
     supervised.try_publish(|| {
@@ -745,6 +762,9 @@ fn emit_live_interactive_best_moves<R: tauri::Runtime>(
     })
 }
 
+/// The shortest time between two intermediate results of one interactive search.
+const LIVE_RESULT_INTERVAL: Duration = Duration::from_millis(200);
+
 async fn process_interactive_search_output<R: tauri::Runtime>(
     process: &mut EngineProcess,
     engine: &str,
@@ -752,10 +772,31 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
     supervised: &SupervisedEngine,
     app: &tauri::AppHandle<R>,
 ) -> Result<(), Error> {
-    let limiter = RateLimiter::direct(Quota::per_second(nonzero!(5u32)));
     let mut parse_error = None;
+    let mut next_result_at = tokio::time::Instant::now();
+    // Progress of the newest retained result that has not been sent yet.
+    let mut withheld: Option<f64> = None;
     loop {
-        let Some(line) = process.next_line().await? else {
+        // One read stays pinned until it answers: dropping it could lose a line the actor has
+        // already taken. An engine falls silent once a position is solved, so a withheld result
+        // is sent when its interval ends and never waits for another line.
+        let read = process.next_line();
+        tokio::pin!(read);
+        let line = loop {
+            tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(next_result_at), if withheld.is_some() => {
+                    if let Some(progress) = withheld.take() {
+                        emit_live_interactive_best_moves(
+                            process, engine, tab, supervised, app, progress,
+                        )?;
+                        next_result_at = tokio::time::Instant::now() + LIVE_RESULT_INTERVAL;
+                    }
+                }
+                line = &mut read => break line?,
+            }
+        };
+        let Some(line) = line else {
             break;
         };
         #[cfg(test)]
@@ -789,25 +830,26 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
                                 })
                                 .clamp(0.0, 100.0);
                                 // Retain every complete set under the search barrier;
-                                // only intermediate events consume the rate limit.
-                                let generation = supervised.owner_generation();
-                                supervised.try_publish(|| -> Result<(), Error> {
-                                    process.last_depth = set.depth;
-                                    process.last_best_moves = set.lines;
-                                    process.last_progress = progress as f32;
-                                    if limiter.check().is_ok() {
-                                        interactive_best_moves_payload(
-                                            process,
-                                            engine,
-                                            tab,
-                                            generation,
-                                            process.last_best_moves.clone(),
-                                            progress,
-                                        )
-                                        .emit(app)?;
+                                // only intermediate events wait for their interval.
+                                let retained =
+                                    supervised.try_publish(|| -> Result<(), Error> {
+                                        process.last_depth = set.depth;
+                                        process.last_best_moves = set.lines;
+                                        process.last_progress = progress as f32;
+                                        Ok(())
+                                    })?;
+                                if retained {
+                                    let now = tokio::time::Instant::now();
+                                    if now < next_result_at {
+                                        withheld = Some(progress);
+                                    } else {
+                                        withheld = None;
+                                        emit_live_interactive_best_moves(
+                                            process, engine, tab, supervised, app, progress,
+                                        )?;
+                                        next_result_at = now + LIVE_RESULT_INTERVAL;
                                     }
-                                    Ok(())
-                                })?;
+                                }
                             }
                         }
                     }
@@ -818,24 +860,15 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
                     }
                 }
             }
-            UciMessage::BestMove { .. } => {
+            _ if is_bestmove_line(&line) => {
+                withheld = None;
                 if process.last_best_moves.is_empty() {
                     if let Some(error) = parse_error.take() {
                         return Err(error);
                     }
                 }
-                let published = emit_live_interactive_best_moves(
-                    supervised,
-                    app,
-                    interactive_best_moves_payload(
-                        process,
-                        engine,
-                        tab,
-                        supervised.owner_generation(),
-                        process.last_best_moves.clone(),
-                        100.0,
-                    ),
-                )?;
+                let published =
+                    emit_live_interactive_best_moves(process, engine, tab, supervised, app, 100.0)?;
                 if published {
                     process.last_progress = 100.0;
                 }
@@ -1504,7 +1537,7 @@ async fn analyze_position_with_owner(
                 Err(Error::NoMovesFound) => {}
                 Err(error) => warn!("Failed to parse info line: {line}, error: {error:?}"),
             },
-            UciMessage::BestMove { .. } => {
+            _ if is_bestmove_line(&line) => {
                 ensure_analysis_owner_active(supervised, cancellation)?;
                 break;
             }
@@ -3624,6 +3657,15 @@ done
     }
 
     async fn interactive_search_probe(lines: &[&str], cancelled: bool) -> InteractiveSearchProbe {
+        let (actor, _) = EngineActor::recording_test_actor(lines);
+        interactive_search_probe_on(actor, GoMode::Depth(16), cancelled).await
+    }
+
+    async fn interactive_search_probe_on(
+        actor: Arc<EngineActor>,
+        go_mode: GoMode,
+        cancelled: bool,
+    ) -> InteractiveSearchProbe {
         let app = engine_test_app();
         let emitted = Arc::new(std::sync::Mutex::new(Vec::new()));
         let observed = emitted.clone();
@@ -3634,8 +3676,7 @@ done
                 .push(serde_json::from_str::<serde_json::Value>(event.payload()).unwrap());
         });
 
-        let (actor, _) = EngineActor::recording_test_actor(lines);
-        let request_id = actor.start_search(&GoMode::Depth(16)).await.unwrap();
+        let request_id = actor.start_search(&go_mode).await.unwrap();
         let generation = 9_007_199_254_740_993;
         InteractiveSearchProbe {
             app,
@@ -3662,7 +3703,7 @@ done
                     extra_options: Vec::new(),
                 },
                 resource_leases: Vec::new(),
-                go_mode: GoMode::Depth(16),
+                go_mode,
                 running: true,
                 request_id: Some(request_id),
                 real_multipv: 1,
@@ -3714,6 +3755,123 @@ done
             assert_eq!(terminal["bestLines"][1]["depth"], 12);
         }
         assert_eq!(probe.process.last_depth, 12);
+        probe.actor.terminate().await.unwrap();
+    }
+
+    /// Complete results for depth 1 to 12 at once, then silence until the search is stopped.
+    async fn solved_position_probe() -> InteractiveSearchProbe {
+        let lines = (1..=12)
+            .map(|depth| {
+                format!("info depth {depth} multipv 1 score cp {depth} nodes {depth} pv e2e4")
+            })
+            .collect::<Vec<_>>();
+        let borrowed = lines.iter().map(String::as_str).collect::<Vec<_>>();
+        let actor = EngineActor::recording_silent_test_actor(&borrowed);
+        interactive_search_probe_on(actor, GoMode::Infinite, false).await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn interactive_result_withheld_by_the_interval_is_sent_when_the_engine_falls_silent() {
+        let mut probe = solved_position_probe().await;
+        let started = tokio::time::Instant::now();
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            process_interactive_search_output(
+                &mut probe.process,
+                "engine",
+                "tab",
+                &probe.supervised,
+                &probe.app,
+            ),
+        )
+        .await
+        .expect_err("the silent search is still running");
+        assert!(started.elapsed() >= Duration::from_secs(1));
+        {
+            let payloads = probe.emitted.lock().unwrap();
+            assert_eq!(payloads.len(), 2);
+            assert_eq!(payloads[0]["bestLines"][0]["depth"], 1);
+            assert_eq!(payloads[1]["bestLines"][0]["depth"], 12);
+            assert_eq!(payloads[1]["progress"], 99.99);
+            assert_eq!(payloads[1]["generation"], probe.generation.to_string());
+        }
+        probe.actor.terminate().await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sending_a_withheld_result_does_not_restart_the_pending_read() {
+        let mut probe = solved_position_probe().await;
+        let started = tokio::time::Instant::now();
+        let result = process_interactive_search_output(
+            &mut probe.process,
+            "engine",
+            "tab",
+            &probe.supervised,
+            &probe.app,
+        )
+        .await;
+        // This engine never answers the probe. A second read would start its silence limit when
+        // the withheld result was sent, one interval after the last line.
+        assert!(result.is_err());
+        let deadlines = EngineDeadlines::default();
+        assert!(started.elapsed() < deadlines.search + deadlines.readyok + LIVE_RESULT_INTERVAL);
+        assert_eq!(probe.emitted.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn interactive_search_without_a_legal_move_publishes_its_end() {
+        let mut probe = interactive_search_probe(&["bestmove (none)"], false).await;
+        process_interactive_search_output(
+            &mut probe.process,
+            "engine",
+            "tab",
+            &probe.supervised,
+            &probe.app,
+        )
+        .await
+        .unwrap();
+        {
+            let payloads = probe.emitted.lock().unwrap();
+            assert_eq!(payloads.len(), 1);
+            assert_eq!(payloads[0]["progress"], 100.0);
+            assert_eq!(payloads[0]["bestLines"], serde_json::json!([]));
+        }
+        probe.actor.terminate().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn report_search_without_a_legal_move_ends_without_lines() {
+        assert!(scripted_report_search(&["bestmove (none)"])
+            .await
+            .is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn interactive_result_withheld_at_cancellation_is_never_sent() {
+        let mut probe = solved_position_probe().await;
+        let supervised = probe.supervised.clone();
+        let cancel = async {
+            tokio::time::sleep(LIVE_RESULT_INTERVAL / 2).await;
+            supervised.mark_cancelled();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        };
+        tokio::select! {
+            biased;
+            result = process_interactive_search_output(
+                &mut probe.process,
+                "engine",
+                "tab",
+                &probe.supervised,
+                &probe.app,
+            ) => panic!("the silent search ended: {result:?}"),
+            () = cancel => {}
+        }
+        {
+            let payloads = probe.emitted.lock().unwrap();
+            assert_eq!(payloads.len(), 1);
+            assert_eq!(payloads[0]["bestLines"][0]["depth"], 1);
+        }
+        assert_eq!(probe.process.last_depth, 12, "the result was withheld");
         probe.actor.terminate().await.unwrap();
     }
 
@@ -4885,7 +5043,7 @@ done
             extra_options: vec![string_option("Skill Level", "3")],
         };
         let cancelled = AtomicBool::new(false);
-        let mut first = warm
+        let first = warm
             .start(override_options, &GoMode::Depth(1), &cancelled)
             .await
             .unwrap();
@@ -4897,7 +5055,7 @@ done
             ..EngineOptions::default()
         };
         assert!(warm.can_reuse(&options));
-        let mut next = warm
+        let next = warm
             .start(options, &GoMode::Depth(1), &cancelled)
             .await
             .unwrap();
@@ -4956,7 +5114,7 @@ done
                 moves: Vec::new(),
                 extra_options: vec![string_option("Threads", "4"), string_option("Hash", "16")],
             };
-            let mut first = warm
+            let first = warm
                 .start(baseline.clone(), &GoMode::Depth(1), &cancelled)
                 .await
                 .unwrap();
@@ -4996,7 +5154,7 @@ done
                 );
             }
             assert!(warm.can_reuse(&baseline), "{cancelled_write}");
-            let mut next = warm
+            let next = warm
                 .start(baseline.clone(), &GoMode::Depth(1), &AtomicBool::new(false))
                 .await
                 .unwrap();
@@ -5070,7 +5228,7 @@ done
             .iter()
             .any(|option| option.has_same_value(&resource_option)));
         assert!(warm.can_reuse(&options));
-        let mut next = warm
+        let next = warm
             .start(options, &GoMode::Depth(1), &AtomicBool::new(false))
             .await
             .unwrap();
@@ -6426,14 +6584,10 @@ done
 
     #[test]
     fn uci_numeric_overflow_is_not_terminal_but_bestmove_is() {
-        assert!(!matches!(
-            parse_one("info depth 8 score cp 34 wdl 2147483648 0 0 pv e2e4"),
-            UciMessage::BestMove { .. }
+        assert!(!is_bestmove_line(
+            "info depth 8 score cp 34 wdl 2147483648 0 0 pv e2e4"
         ));
-        assert!(matches!(
-            parse_one("bestmove e2e4"),
-            UciMessage::BestMove { .. }
-        ));
+        assert!(is_bestmove_line("bestmove e2e4"));
     }
 
     fn ingest(
@@ -6598,7 +6752,7 @@ done
                 "emit_live_interactive_best_moves(",
             ),
             (
-                "async fn process_interactive_search_output",
+                "fn emit_live_interactive_best_moves<",
                 "interactive_best_moves_payload(",
             ),
             ("pub async fn get_best_moves", "get_best_moves_core("),

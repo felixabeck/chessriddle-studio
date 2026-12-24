@@ -81,6 +81,11 @@ recomputed on the next read.
   shared cleanup attempt outcome for its exact generation. Physical teardown binds that attempt
   under the publication barrier before waiting for a lifecycle lease. Warm search stop retains
   its actor until physical cleanup is required.
+* Treat silence during a search as normal: under `go infinite` an engine prints its last line once a
+  position is solved and then waits for `stop`. Nothing that must reach the user may wait for
+  another line, and a silent engine fails only when it leaves an `isready` probe unanswered. A search
+  ends with any line whose first word is `bestmove`, including `bestmove (none)`
+  (`is_bestmove_line`).
 * Keep the original child handle and executable/resource leases until a successful OS wait confirms
   cleanup, including incomplete IO construction. Protocol service closes permanently on teardown.
   The existing generation-keyed pending registry retains failed cleanup owners. Each explicit

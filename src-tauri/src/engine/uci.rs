@@ -32,6 +32,14 @@ pub(crate) fn engine_setup_to_chess(setup: Setup) -> Result<(Chess, CastlingMode
     }
 }
 
+/// A search ends with its `bestmove` line, whatever follows that word: an engine without a legal
+/// move answers `bestmove (none)`, which the UCI parser does not recognise as a message.
+pub(crate) fn is_bestmove_line(line: &str) -> bool {
+    line.split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("bestmove"))
+}
+
 // Stockfish sf_19, stockfish/src/position.cpp:425-426: inclusive rule50 range 0..32767.
 const MAX_UCI_HALFMOVES: u32 = 32767;
 // Stockfish sf_19, stockfish/src/position.cpp:428-433: inclusive *input fullmove*

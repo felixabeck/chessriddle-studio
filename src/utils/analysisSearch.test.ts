@@ -82,6 +82,15 @@ test.each(["4k3/8/8/8/8/8/4r3/4K3 w - - 0 7", "4k3/4R3/8/8/8/8/8/4K3 b - - 0 7"]
     },
 );
 
+test("a side without a legal move after the skipped turn has no threat to search", () => {
+    const fen = "k7/2Q5/8/8/8/8/8/4K3 w - - 0 1";
+    expect(analysisSearch(fen, [], false).available).toBe(true);
+    const threat = analysisSearch(fen, [], true);
+    expect(threat.available).toBe(false);
+    expect(threat.key).toBeNull();
+    expect(threat.finalFen).toBe(fen);
+});
+
 test.each(["white", "black"])(
     "threat boards preserve Chess960 castling and clocks from %s",
     (turn) => {

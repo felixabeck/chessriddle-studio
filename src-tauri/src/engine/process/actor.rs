@@ -69,6 +69,9 @@ pub(super) struct EngineRuntime {
     /// still emits after its `bestmove` is attributable only by this ready
     /// barrier: the engine answers `isready` after it, never before.
     pub(super) search_output_unsynchronized: bool,
+    /// `isready` commands a silent search was probed with and whose `readyok` is still to come.
+    /// `read_line` swallows exactly that many, so none can close a later ready barrier.
+    pub(super) unanswered_probes: usize,
     pub(super) deadlines: EngineDeadlines,
     pub(super) logs: BoundedLogs,
     pub(super) resource_redactions: ResourceRedactions,
@@ -187,6 +190,7 @@ impl EngineRuntime {
             state: EngineState::Idle,
             next_request: 0,
             search_output_unsynchronized: false,
+            unanswered_probes: 0,
             deadlines,
             logs: BoundedLogs::default(),
             resource_redactions: ResourceRedactions::default(),
@@ -481,7 +485,7 @@ impl EngineRuntime {
                 deadline,
                 "waiting for bestmove after stop",
                 interrupt,
-                |line| matches!(vampirc_uci::parse_one(line), UciMessage::BestMove { .. }),
+                is_bestmove_line,
             )
             .await
         }
@@ -587,17 +591,38 @@ impl EngineRuntime {
         })
     }
 
+    /// A probe answer is counted before the next await, so a dropped read cannot lose one.
     pub(super) async fn read_line(&mut self) -> Result<Option<String>, Error> {
-        let line = self.io.read_line().await.map_err(protocol_failure)?;
-        if let Some(line) = &line {
-            if line.len() > MAX_ENGINE_LINE_BYTES {
-                return Err(protocol_failure(Error::ResourceLimit(format!(
-                    "engine emitted a line larger than {MAX_ENGINE_LINE_BYTES} bytes"
-                ))));
+        loop {
+            let line = self.io.read_line().await.map_err(protocol_failure)?;
+            if let Some(line) = &line {
+                if line.len() > MAX_ENGINE_LINE_BYTES {
+                    return Err(protocol_failure(Error::ResourceLimit(format!(
+                        "engine emitted a line larger than {MAX_ENGINE_LINE_BYTES} bytes"
+                    ))));
+                }
+                let answers_probe = self.unanswered_probes > 0 && line.trim() == "readyok";
+                if answers_probe {
+                    self.unanswered_probes -= 1;
+                }
+                self.record_output_line(line).await;
+                if answers_probe {
+                    continue;
+                }
             }
-            self.record_output_line(line).await;
+            return Ok(line);
         }
-        Ok(line)
+    }
+
+    /// Asks a silent search for a sign of life. A solved position leaves a healthy engine silent
+    /// until `stop`, and UCI requires it to answer `isready` during a search.
+    pub(super) async fn probe_silent_search(
+        &mut self,
+        interrupt: &CancellationToken,
+    ) -> Result<(), Error> {
+        self.send("isready", Some(interrupt)).await?;
+        self.unanswered_probes += 1;
+        Ok(())
     }
 
     pub(super) async fn record_output_line(&mut self, line: &str) {
@@ -772,6 +797,17 @@ impl EngineActor {
             EngineDeadlines::default(),
             None,
         )
+    }
+
+    /// Prints `lines` for its search and is then silent instead of closing its output.
+    #[cfg(test)]
+    pub(crate) fn recording_silent_test_actor(lines: &[&str]) -> Arc<Self> {
+        let mut io = FakeIo::new(
+            Arc::default(),
+            lines.iter().map(|line| Some((*line).into())),
+        );
+        io.pending_when_empty = true;
+        Arc::new(Self::new(Box::new(io), EngineDeadlines::default()))
     }
 
     #[cfg(test)]
@@ -1114,8 +1150,11 @@ impl EngineActor {
                     let Some(line) = line? else {
                         return Err(Error::EngineDisconnected);
                     };
-                    if let UciMessage::BestMove { best_move, .. } = vampirc_uci::parse_one(&line) {
-                        return Ok(best_move.to_string());
+                    if is_bestmove_line(&line) {
+                        return match vampirc_uci::parse_one(&line) {
+                            UciMessage::BestMove { best_move, .. } => Ok(best_move.to_string()),
+                            _ => Err(Error::NoMovesFound),
+                        };
                     }
                 }
             }
@@ -1858,6 +1897,10 @@ pub(super) async fn service_search_read(
         let _ = reply.send(Ok(None));
         return true;
     }
+    // Absolute, so that log snapshots during the read cannot postpone it.
+    let mut silence_ends = Instant::now() + runtime.deadlines.search;
+    // The number of unanswered probes right after this read wrote its own.
+    let mut probe: Option<usize> = None;
     loop {
         tokio::select! {
             biased;
@@ -1895,10 +1938,10 @@ pub(super) async fn service_search_read(
             _ = reply.closed() => {
                 return true;
             }
-            result = timeout(runtime.deadlines.search, runtime.read_line()) => {
+            result = timeout_at(silence_ends, runtime.read_line()) => {
                 let result = match result {
                     Ok(Ok(Some(line))) => {
-                        if matches!(vampirc_uci::parse_one(&line), UciMessage::BestMove { .. }) {
+                        if is_bestmove_line(&line) {
                             runtime.state = EngineState::Idle;
                         }
                         Ok(Some(line))
@@ -1908,7 +1951,23 @@ pub(super) async fn service_search_read(
                         Err(disconnected_failure())
                     }
                     Ok(Err(error)) => Err(error),
-                    Err(_) => Err(Error::EngineTimeout("waiting for engine search output".into())),
+                    Err(_) => match probe.take() {
+                        None => match runtime.probe_silent_search(interrupt).await {
+                            Ok(()) => {
+                                probe = Some(runtime.unanswered_probes);
+                                silence_ends = Instant::now() + runtime.deadlines.readyok;
+                                continue;
+                            }
+                            Err(error) => Err(error),
+                        },
+                        Some(unanswered) if runtime.unanswered_probes < unanswered => {
+                            silence_ends = Instant::now() + runtime.deadlines.search;
+                            continue;
+                        }
+                        Some(_) => {
+                            Err(Error::EngineTimeout("waiting for engine search output".into()))
+                        }
+                    },
                 };
                 let failed = result.is_err();
                 let result = recover_failed_protocol(runtime, registration_identity, result).await;

@@ -53,7 +53,8 @@ export function analysisSearch(fen: string, moves: string[], threat: boolean): A
         // The previous move's en-passant right expires when skipping this turn.
         setup.epSquare = undefined;
         const hypothetical = Chess.fromSetup(setup);
-        if (hypothetical.isErr) return unavailable(position);
+        // Without a move to threaten there is nothing to search: engines answer `bestmove (none)`.
+        if (hypothetical.isErr || !hypothetical.value.hasDests()) return unavailable(position);
         searchedBoardFen = makeFen(hypothetical.value.toSetup());
     }
     const searchingFen = threat ? searchedBoardFen : fen;
