@@ -10199,7 +10199,7 @@ mod tests {
         authority: &crate::infra::path_authority::SharedPathAuthority,
         workspace: &crate::infra::path_authority::FileWorkspaceHandle,
     ) -> crate::file_workspace::WorkspaceListing {
-        crate::file_workspace::collect_tree_entries(
+        crate::file_workspace::collect_tree_for_test(
             authority,
             workspace,
             &tokio_util::sync::CancellationToken::new(),

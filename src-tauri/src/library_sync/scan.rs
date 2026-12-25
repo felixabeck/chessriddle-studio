@@ -353,17 +353,12 @@ pub(crate) fn scan_workspace_blocking(
     hash_cache: &ScanHashCache,
     token: &CancellationToken,
 ) -> Result<ScanResult, Error> {
-    let listing = {
-        let _guard = crate::file_workspace::lock_workspace(
-            authority,
-            workspace_mutation,
-            &[workspace],
-            token,
-        )?;
-        let (listing, _missing) =
-            crate::file_workspace::collect_tree_entries(authority, workspace, token)?;
-        listing
-    };
+    let (listing, _missing) = crate::file_workspace::lock_and_collect_tree_entries(
+        authority,
+        workspace_mutation,
+        workspace,
+        token,
+    )?;
 
     let (excluded_handles, excluded_locators) = match authority.collections()? {
         Some(collections) => collections.account_linked_files(authority, workspace, token)?,

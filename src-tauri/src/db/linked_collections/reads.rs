@@ -103,6 +103,7 @@ pub(crate) async fn list_linked_collections_core(
         let listing = crate::file_workspace::list_file_workspace_core(
             &workspace,
             authority,
+            &service.workspace_mutation,
             repository,
             cancellation,
         )
@@ -478,6 +479,8 @@ impl CollectionService {
             return Ok(None);
         };
         let (generation, _) = self.refresh(authority, record.id, token)?;
+        // The refresh follows a file that was renamed or replaced outside Studio.
+        let record = &self.record(record.id, token)?;
         let target = self.target(record)?;
         let mut db = self.repository.connection(&target, Some(token))?;
         let ids = super::super::queries::game_list_ids(&mut db, authority, file, query, token)?;
@@ -598,6 +601,8 @@ impl CollectionService {
             return Ok(SourceGameLookup::NotLinked);
         };
         let (generation, _) = self.refresh(authority, record.id, token)?;
+        // The refresh follows a file that was renamed or replaced outside Studio.
+        let record = &self.record(record.id, token)?;
         let target = self.target(record)?;
         let mut db = self.repository.connection(&target, Some(token))?;
         let rows = match key {

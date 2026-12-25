@@ -3169,7 +3169,7 @@ fn listed_workspace_file(
         }
         None
     }
-    let listing = crate::file_workspace::collect_tree_entries(
+    let listing = crate::file_workspace::collect_tree_for_test(
         authority,
         workspace,
         &CancellationToken::new(),

@@ -387,8 +387,9 @@ pub(crate) async fn reselect_linked_collection(
                     if record.file != source || record.workspace != workspace {
                         service.validate_reselection_batch(&authority, &record, token)?;
                     }
-                    let (listing, _) =
-                        crate::file_workspace::collect_tree_entries(&authority, &workspace, token)?;
+                    let (listing, _) = crate::file_workspace::lock_and_collect_tree_entries(
+                        &authority, &mutation, &workspace, token,
+                    )?;
                     let mut metadata =
                         selected_metadata(&listing.entries, &source).ok_or_else(|| {
                             Error::InvalidInput(

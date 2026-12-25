@@ -1592,9 +1592,13 @@ const MAX_WORKSPACE_LISTING_DEPTH: usize = 64;
 // wrapper, so the command holds the spawn. Same keep-name rule as puzzle.rs:
 // `collect_tree_entries`, `create_workspace_directory_inner`, `trash_entry`,
 // `restore_entry`.
+/// Lists the workspace and drops the entries of the files it no longer finds. A rename or move
+/// changes the disk first and its entry afterwards, and a listing between the two would drop that
+/// entry, so the caller holds the workspace mutation lock for the whole walk.
 pub(crate) fn collect_tree_entries(
     pgn_path_authority: &SharedPathAuthority,
     workspace: &FileWorkspaceHandle,
+    _mutation: &std::sync::MutexGuard<'_, ()>,
     token: &CancellationToken,
 ) -> Result<(WorkspaceListing, Vec<FileWorkspaceHandle>), Error> {
     struct Staged {
@@ -1951,6 +1955,58 @@ pub(crate) fn collect_tree_entries(
     })?
 }
 
+/// `collect_tree_entries` for a caller that needs the workspace mutation lock for nothing else.
+pub(crate) fn lock_and_collect_tree_entries(
+    pgn_path_authority: &SharedPathAuthority,
+    workspace_mutation: &Mutex<()>,
+    workspace: &FileWorkspaceHandle,
+    token: &CancellationToken,
+) -> Result<(WorkspaceListing, Vec<FileWorkspaceHandle>), Error> {
+    let guard = lock_workspace(pgn_path_authority, workspace_mutation, &[workspace], token)?;
+    collect_tree_entries(pgn_path_authority, workspace, &guard, token)
+}
+
+/// For tests in which nothing changes the workspace beside the listing.
+#[cfg(test)]
+pub(crate) fn collect_tree_for_test(
+    pgn_path_authority: &SharedPathAuthority,
+    workspace: &FileWorkspaceHandle,
+    token: &CancellationToken,
+) -> Result<(WorkspaceListing, Vec<FileWorkspaceHandle>), Error> {
+    let mutation = Mutex::new(());
+    let guard = mutation.lock().unwrap();
+    collect_tree_entries(pgn_path_authority, workspace, &guard, token)
+}
+
+/// Runs `access` on its own thread once the next rename or move on this thread has changed the
+/// disk and not yet the registry. The rename goes on when `access` has ended or waits for the
+/// workspace mutation lock.
+#[cfg(test)]
+pub(crate) fn run_in_the_middle_of_the_next_rename<T: Send + 'static>(
+    workspace_mutation: &Arc<Mutex<()>>,
+    access: impl FnOnce() -> T + Send + 'static,
+) -> std::sync::mpsc::Receiver<std::thread::JoinHandle<T>> {
+    use std::time::{Duration, Instant};
+    let (handle_tx, handle_rx) = std::sync::mpsc::channel();
+    let workspace_mutation = Arc::clone(workspace_mutation);
+    PAIRED_RENAME_POST_PRIMARY_HOOK.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(move || {
+            let waiting =
+                crate::infra::cancellable_lock::observe_std_lock_wait(workspace_mutation.as_ref());
+            let worker = std::thread::spawn(access);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !worker.is_finished() && waiting.recv_timeout(Duration::from_millis(5)).is_err() {
+                assert!(
+                    Instant::now() < deadline,
+                    "the access neither ends nor waits"
+                );
+            }
+            handle_tx.send(worker).unwrap();
+        }));
+    });
+    handle_rx
+}
+
 pub(crate) fn workspace_entry_mut<'a>(
     entries: &'a mut [WorkspaceEntry],
     handle: &FileWorkspaceHandle,
@@ -2190,6 +2246,7 @@ mod file_picker_scan_tests {
 pub(crate) async fn list_file_workspace_core(
     workspace: &FileWorkspaceHandle,
     authority_arc: &SharedPathAuthority,
+    workspace_mutation: &Arc<Mutex<()>>,
     repository: &crate::pgn::PgnRepository,
     cancellation: &CancellationToken,
 ) -> Result<WorkspaceListing, Error> {
@@ -2199,12 +2256,18 @@ pub(crate) async fn list_file_workspace_core(
         }
         let pgn_path_authority = authority_arc.clone();
         let workspace_for_tree = workspace.clone();
+        let workspace_mutation = Arc::clone(workspace_mutation);
         let (mut listing, missing) = BLOCKING_GATEWAY
             .spawn_cancellable(cancellation.clone(), move |token| {
                 if let Some(collections) = pgn_path_authority.collections()? {
                     collections.discover(&pgn_path_authority, &workspace_for_tree, token)
                 } else {
-                    collect_tree_entries(&pgn_path_authority, &workspace_for_tree, token)
+                    lock_and_collect_tree_entries(
+                        &pgn_path_authority,
+                        &workspace_mutation,
+                        &workspace_for_tree,
+                        token,
+                    )
                 }
             })
             .await?;
@@ -2283,9 +2346,17 @@ pub async fn list_file_workspace(
     let operation = crate::native_read_operation(ticket, &window, &state, "list_file_workspace")?;
     let cancellation = operation.token();
     let authority_arc = state.pgn_path_authority.clone();
+    let workspace_mutation = Arc::clone(&state.workspace_mutation);
     let repository = state.pgn_repository.clone();
     crate::infra::operations::run_native_operation(operation, "list_file_workspace", async move {
-        list_file_workspace_core(&workspace, &authority_arc, &repository, &cancellation).await
+        list_file_workspace_core(
+            &workspace,
+            &authority_arc,
+            &workspace_mutation,
+            &repository,
+            &cancellation,
+        )
+        .await
     })
     .await
 }
@@ -6406,7 +6477,7 @@ mod tests {
         );
         assert!(directory.path().join("workspace/completed.info").is_file());
         assert!(registry_has_display_name(&directory, "completed.pgn"));
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             &listed_workspace,
             &CancellationToken::new(),
@@ -9509,7 +9580,7 @@ mod tests {
                 hook_transitioned.set(true);
             }
         })));
-        let listing = collect_tree_entries(
+        let listing = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -9558,6 +9629,98 @@ mod tests {
         assert_eq!(missing.len(), 3);
         for handle in &missing {
             mutation_target(&state.pgn_path_authority, handle).expect("listed PGN is registered");
+        }
+    }
+
+    /// A listing that runs while a file or folder has its new name on disk and its old one in the
+    /// registry must not take the entry for a removed one (f-20261224-101).
+    #[test]
+    fn a_rename_or_move_keeps_its_entry_when_the_folder_is_listed_in_the_middle() {
+        for change in ["rename", "move file", "move folder"] {
+            let (_directory, state, workspace) = workspace_state();
+            let root = workspace_root(&state.pgn_path_authority, &workspace).expect("root");
+            fs::create_dir(root.join("target")).unwrap();
+            fs::create_dir(root.join("folder")).unwrap();
+            fs::write(root.join("folder/child.pgn"), b"1. d4 *").unwrap();
+            fs::write(root.join("game.pgn"), b"1. e4 *").unwrap();
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let list = {
+                let authority = state.pgn_path_authority.clone();
+                let mutation = Arc::clone(&state.workspace_mutation);
+                let repository = state.pgn_repository.clone();
+                let workspace = workspace.clone();
+                let runtime = runtime.handle().clone();
+                move || {
+                    runtime.block_on(list_file_workspace_core(
+                        &workspace,
+                        &authority,
+                        &mutation,
+                        &repository,
+                        &CancellationToken::new(),
+                    ))
+                }
+            };
+            let before = list().unwrap().entries;
+            let handle = |name: &str| {
+                let entry = before.iter().find(|entry| entry.name == name).unwrap();
+                entry.handle.clone()
+            };
+            let child = before
+                .iter()
+                .find(|entry| entry.name == "folder")
+                .unwrap()
+                .children[0]
+                .handle
+                .clone();
+            let listing =
+                run_in_the_middle_of_the_next_rename(&state.workspace_mutation, list.clone());
+            let (entry, expected) = match change {
+                "rename" => (handle("game"), root.join("renamed.pgn")),
+                "move file" => (handle("game"), root.join("target/game.pgn")),
+                _ => (handle("folder"), root.join("target/folder")),
+            };
+            let result = if change == "rename" {
+                rename_workspace_file_blocking(
+                    workspace.clone(),
+                    entry.clone(),
+                    "renamed".into(),
+                    WorkspaceMetadata::default(),
+                    &state.pgn_path_authority,
+                    &state.workspace_mutation,
+                    &CancellationToken::new(),
+                )
+            } else {
+                move_workspace_entry_blocking(
+                    workspace.clone(),
+                    entry.clone(),
+                    handle("target"),
+                    &state.pgn_path_authority,
+                    &state.workspace_mutation,
+                    &CancellationToken::new(),
+                )
+            };
+            let during = listing.recv().expect("a listing ran").join().unwrap();
+            result.unwrap_or_else(|error| panic!("{change}: {}", error.diagnostic()));
+            during.unwrap_or_else(|error| panic!("{change}: {}", error.diagnostic()));
+            let path = |entry: &FileWorkspaceHandle| {
+                mutation_target(&state.pgn_path_authority, entry)
+                    .unwrap_or_else(|error| panic!("{change}: {}", error.diagnostic()))
+                    .path()
+                    .to_path_buf()
+            };
+            assert_eq!(path(&entry), expected, "{change}");
+            if change == "move folder" {
+                assert_eq!(path(&child), expected.join("child.pgn"));
+            }
+            // A file removed outside Studio still loses its entry.
+            if change == "rename" {
+                fs::remove_file(&expected).unwrap();
+                list().unwrap();
+                assert!(!state
+                    .pgn_path_authority
+                    .with_mut(|authority| authority.has_persistent_id(&entry.path_ref().id))
+                    .unwrap());
+            }
         }
     }
 
@@ -10026,7 +10189,7 @@ mod tests {
     }
 
     fn listed_workspace(state: &AppState, workspace: &FileWorkspaceHandle) -> WorkspaceListing {
-        let (listing, _) = collect_tree_entries(
+        let (listing, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             workspace,
             &CancellationToken::new(),
@@ -10207,7 +10370,7 @@ mod tests {
         fs::write(&child_path, b"1. e4 *").unwrap();
         fs::write(source_path.join("notes.txt"), b"retained directory bytes").unwrap();
         fs::create_dir(&destination).unwrap();
-        let (listing, missing) = collect_tree_entries(
+        let (listing, missing) = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -12475,7 +12638,7 @@ mod tests {
         assert!(root.join("reg-sync.pgn").is_file());
         assert!(root.join("reg-sync.info").is_file());
         assert!(registry_has_display_name(&directory, "reg-sync"));
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -12716,7 +12879,7 @@ mod tests {
             .await
             .expect("count starts")
             .expect("count hook");
-        let listed = collect_tree_entries(
+        let listed = collect_tree_for_test(
             &app.state::<AppState>().pgn_path_authority,
             &list_workspace,
             &CancellationToken::new(),
@@ -12751,7 +12914,7 @@ mod tests {
             mutation_target(&app.state::<AppState>().pgn_path_authority, &second.handle)
                 .expect("second identity")
                 .identity;
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &app.state::<AppState>().pgn_path_authority,
             &retry_workspace,
             &CancellationToken::new(),
@@ -13616,7 +13779,7 @@ mod tests {
 
         let token = CancellationToken::new();
         token.cancel();
-        let result = collect_tree_entries(&state.pgn_path_authority, &workspace, &token);
+        let result = collect_tree_for_test(&state.pgn_path_authority, &workspace, &token);
         assert!(matches!(result, Err(Error::Cancellation)));
     }
 
@@ -13639,9 +13802,13 @@ mod tests {
         let listing_task = tokio::spawn({
             let workspace = workspace.clone();
             let authority = state.pgn_path_authority.clone();
+            let mutation = Arc::clone(&state.workspace_mutation);
             let repository = state.pgn_repository.clone();
             let token = token.clone();
-            async move { list_file_workspace_core(&workspace, &authority, &repository, &token).await }
+            async move {
+                list_file_workspace_core(&workspace, &authority, &mutation, &repository, &token)
+                    .await
+            }
         });
 
         tokio::time::timeout(std::time::Duration::from_secs(5), entered)
@@ -13700,6 +13867,7 @@ mod tests {
                 let listing = list_file_workspace_core(
                     workspace,
                     &state.pgn_path_authority,
+                    &state.workspace_mutation,
                     repository,
                     token,
                 )
@@ -13757,7 +13925,7 @@ mod tests {
         assert!(!parent.is_cancelled());
 
         let (entries, missing) =
-            collect_tree_entries(&state.pgn_path_authority, &workspace, &parent).expect("collect");
+            collect_tree_for_test(&state.pgn_path_authority, &workspace, &parent).expect("collect");
         assert_eq!(missing.len(), 1);
         let _ = entries;
 
@@ -13809,7 +13977,7 @@ mod tests {
         fs::create_dir(&sub).unwrap();
         fs::write(sub.join("listed.pgn"), b"1. e4 *").unwrap();
 
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -13872,7 +14040,7 @@ mod tests {
         let sub = root.join("sub");
         fs::create_dir(&sub).unwrap();
         fs::write(sub.join("a.pgn"), b"1. e4 *").unwrap();
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -13921,7 +14089,7 @@ mod tests {
             registrations += 1;
         })));
 
-        let result = collect_tree_entries(
+        let result = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -13961,7 +14129,7 @@ mod tests {
         let root = workspace_root(&state.pgn_path_authority, &workspace).unwrap();
         let sub = root.join("sub");
         fs::create_dir(&sub).unwrap();
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -14021,7 +14189,7 @@ mod tests {
         let sub = root.join("sub");
         fs::create_dir(&sub).unwrap();
         fs::write(root.join("a.pgn"), b"1. e4 *").unwrap();
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -14086,7 +14254,7 @@ mod tests {
         fs::create_dir(&outer_path).unwrap();
         fs::write(root.join("move.pgn"), b"1. e4 *").unwrap();
         fs::write(outer_path.join("child.pgn"), b"1. d4 *").unwrap();
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -14134,7 +14302,7 @@ mod tests {
                 .is_ok());
         }
 
-        let (entries, _) = collect_tree_entries(
+        let (entries, _) = collect_tree_for_test(
             &state.pgn_path_authority,
             &workspace,
             &CancellationToken::new(),
@@ -14243,7 +14411,7 @@ mod root_failure_tests {
 
         let (directory, registry, workspace, root) = root_failure_fixture();
         fs::write(root.join("known.pgn"), b"*").unwrap();
-        collect_tree_entries(&registry, &workspace, &CancellationToken::new()).unwrap();
+        collect_tree_for_test(&registry, &workspace, &CancellationToken::new()).unwrap();
         let before = fs::read(directory.path().join("registry.json")).unwrap();
         fs::write(root.join("new.pgn"), b"*").unwrap();
         let attempts = Arc::new(AtomicUsize::new(0));
@@ -14251,6 +14419,7 @@ mod root_failure_tests {
         let result = list_file_workspace_core(
             &workspace,
             &registry,
+            &Arc::default(),
             &pgn::PgnRepository::default(),
             &CancellationToken::new(),
         )
@@ -14293,6 +14462,7 @@ mod root_failure_tests {
         let error = list_file_workspace_core(
             &workspace,
             &registry,
+            &Arc::default(),
             &pgn::PgnRepository::default(),
             &token,
         )
@@ -14321,8 +14491,8 @@ mod root_failure_tests {
                 RootFailure::Unusable => fs::write(&root, b"not a directory").unwrap(),
                 _ => unreachable!(),
             }
-            let original =
-                collect_tree_entries(&registry, &workspace, &CancellationToken::new()).unwrap_err();
+            let original = collect_tree_for_test(&registry, &workspace, &CancellationToken::new())
+                .unwrap_err();
             assert_eq!(original.root_failure(), None);
             if reason == RootFailure::Unusable {
                 assert!(
@@ -14337,6 +14507,7 @@ mod root_failure_tests {
             let error = list_file_workspace_core(
                 &workspace,
                 &registry,
+                &Arc::default(),
                 &pgn::PgnRepository::default(),
                 &CancellationToken::new(),
             )
@@ -14371,6 +14542,7 @@ mod root_failure_tests {
             let error = list_file_workspace_core(
                 &workspace,
                 &registry,
+                &Arc::default(),
                 &pgn::PgnRepository::default(),
                 &CancellationToken::new(),
             )
@@ -14413,6 +14585,7 @@ mod root_failure_tests {
             let error = list_file_workspace_core(
                 &workspace,
                 &registry,
+                &Arc::default(),
                 &pgn::PgnRepository::default(),
                 &CancellationToken::new(),
             )
@@ -14445,6 +14618,7 @@ mod root_failure_tests {
             let error = list_file_workspace_core(
                 &workspace,
                 &registry,
+                &Arc::default(),
                 &pgn::PgnRepository::default(),
                 &CancellationToken::new(),
             )
@@ -14490,6 +14664,7 @@ mod root_failure_tests {
             let error = list_file_workspace_core(
                 &workspace,
                 &registry,
+                &Arc::default(),
                 &pgn::PgnRepository::default(),
                 &CancellationToken::new(),
             )
@@ -14522,8 +14697,8 @@ mod root_failure_tests {
         let again = issue_file_workspace_blocking(&registry, root).unwrap();
         assert_eq!(picked.handle, again.handle);
         assert_ne!(picked.handle, workspace);
-        collect_tree_entries(&registry, &picked.handle, &CancellationToken::new()).unwrap();
-        let error = collect_tree_entries(&registry, &workspace, &CancellationToken::new())
+        collect_tree_for_test(&registry, &picked.handle, &CancellationToken::new()).unwrap();
+        let error = collect_tree_for_test(&registry, &workspace, &CancellationToken::new())
             .err()
             .unwrap();
         assert!(
@@ -14538,14 +14713,14 @@ mod root_failure_tests {
         let (_directory, registry, workspace, root) = root_failure_fixture();
         fs::write(root.join("child.pgn"), b"*").unwrap();
         fs::write(root.join("intact.pgn"), b"*").unwrap();
-        collect_tree_entries(&registry, &workspace, &CancellationToken::new()).unwrap();
+        collect_tree_for_test(&registry, &workspace, &CancellationToken::new()).unwrap();
         let child = root.join("child.pgn");
         crate::infra::fs::set_read_directory_pre_stat_hook(Some(Box::new(move |name| {
             if name == OsStr::new("child.pgn") {
                 fs::remove_file(&child).unwrap();
             }
         })));
-        let listing = collect_tree_entries(&registry, &workspace, &CancellationToken::new());
+        let listing = collect_tree_for_test(&registry, &workspace, &CancellationToken::new());
         crate::infra::fs::set_read_directory_pre_stat_hook(None);
         let (listing, _) = listing.unwrap();
         assert!(listing.unread.is_empty());
@@ -14610,7 +14785,7 @@ mod workspace_directory_enumeration_tests {
             }
             fs::write(root.join("healthy.pgn"), b"*").unwrap();
             let (before, _) =
-                collect_tree_entries(&authority, &workspace, &CancellationToken::new()).unwrap();
+                collect_tree_for_test(&authority, &workspace, &CancellationToken::new()).unwrap();
             let healthy = before
                 .entries
                 .iter()
@@ -14640,7 +14815,7 @@ mod workspace_directory_enumeration_tests {
                     )
                 })
             })));
-            let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+            let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
             crate::infra::fs::set_listing_child_stat_hook(None);
             let (listing, missing) = result.unwrap();
             assert_eq!(listing.entries.len(), 1);
@@ -14684,7 +14859,7 @@ mod workspace_directory_enumeration_tests {
         fs::create_dir(&child).unwrap();
         fs::write(child.join("inner.pgn"), b"*").unwrap();
         fs::write(root.join("healthy.pgn"), b"*").unwrap();
-        collect_tree_entries(&authority, &workspace, &CancellationToken::new()).unwrap();
+        collect_tree_for_test(&authority, &workspace, &CancellationToken::new()).unwrap();
         let before = authority
             .raw_for_test()
             .lock()
@@ -14705,7 +14880,7 @@ mod workspace_directory_enumeration_tests {
                 (kind, std::io::ErrorKind::PermissionDenied.into())
             })
         })));
-        let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
         crate::infra::fs::set_listing_child_stat_hook(None);
         let (listing, _) = result.unwrap();
         assert_eq!(listing.entries.len(), 1);
@@ -14740,7 +14915,7 @@ mod workspace_directory_enumeration_tests {
             }
             fs::write(root.join("healthy.pgn"), b"*").unwrap();
             let (before, _) =
-                collect_tree_entries(&authority, &workspace, &CancellationToken::new()).unwrap();
+                collect_tree_for_test(&authority, &workspace, &CancellationToken::new()).unwrap();
             let healthy = before
                 .entries
                 .iter()
@@ -14759,6 +14934,7 @@ mod workspace_directory_enumeration_tests {
             let listing = list_file_workspace_core(
                 &workspace,
                 &authority,
+                &Arc::default(),
                 &pgn::PgnRepository::default(),
                 &CancellationToken::new(),
             )
@@ -14824,6 +15000,7 @@ mod workspace_directory_enumeration_tests {
         let result = list_file_workspace_core(
             &workspace,
             &authority,
+            &Arc::default(),
             &pgn::PgnRepository::default(),
             &CancellationToken::new(),
         )
@@ -14859,9 +15036,15 @@ mod workspace_directory_enumeration_tests {
             fs::write(root.join("a.info"), bytes).unwrap();
             let token = CancellationToken::new();
             let repository = pgn::PgnRepository::default();
-            let listing = list_file_workspace_core(&workspace, &authority, &repository, &token)
-                .await
-                .unwrap();
+            let listing = list_file_workspace_core(
+                &workspace,
+                &authority,
+                &Arc::default(),
+                &repository,
+                &token,
+            )
+            .await
+            .unwrap();
             assert!(listing.unread.is_empty());
             let file = &listing.entries[0];
             assert_eq!(file.read_error, Some(category));
@@ -14894,6 +15077,7 @@ mod workspace_directory_enumeration_tests {
         let result = list_file_workspace_core(
             &workspace,
             &authority,
+            &Arc::default(),
             &pgn::PgnRepository::default(),
             &CancellationToken::new(),
         )
@@ -14920,6 +15104,7 @@ mod workspace_directory_enumeration_tests {
         let listing = list_file_workspace_core(
             &workspace,
             &authority,
+            &Arc::default(),
             &pgn::PgnRepository::default(),
             &CancellationToken::new(),
         )
@@ -15023,7 +15208,7 @@ mod workspace_directory_enumeration_tests {
         assert!(status.success());
 
         let (entries, missing) =
-            collect_tree_entries(&authority, &workspace, &CancellationToken::new()).unwrap();
+            collect_tree_for_test(&authority, &workspace, &CancellationToken::new()).unwrap();
         let top_names = entries
             .entries
             .iter()
@@ -15168,14 +15353,14 @@ mod workspace_directory_enumeration_tests {
             fs::write(root.join(format!("{index}.txt")), b"")?;
         }
         assert!(
-            collect_tree_entries(&registry, &workspace, &CancellationToken::new())?
+            collect_tree_for_test(&registry, &workspace, &CancellationToken::new())?
                 .0
                 .entries
                 .is_empty()
         );
         fs::write(root.join("overflow.pgn"), b"*")?;
         assert!(matches!(
-            collect_tree_entries(&registry, &workspace, &CancellationToken::new()),
+            collect_tree_for_test(&registry, &workspace, &CancellationToken::new()),
             Err(ref error) if matches!(error.unlabelled(), Error::ResourceLimit(_))
         ));
         assert_eq!(
@@ -15210,7 +15395,7 @@ mod workspace_directory_enumeration_tests {
             }
         }
         assert!(matches!(
-            collect_tree_entries(&registry, &workspace, &CancellationToken::new()),
+            collect_tree_for_test(&registry, &workspace, &CancellationToken::new()),
             Err(ref error) if matches!(error.unlabelled(), Error::ResourceLimit(_))
         ));
         assert_eq!(
@@ -15233,7 +15418,7 @@ mod workspace_directory_enumeration_tests {
             let (_directory, registry, workspace, root) = workspace_fixture();
             let registry = Arc::new(registry);
             fs::write(root.join("old.pgn"), b"*")?;
-            collect_tree_entries(&registry, &workspace, &CancellationToken::new())?;
+            collect_tree_for_test(&registry, &workspace, &CancellationToken::new())?;
             fs::remove_file(root.join("old.pgn"))?;
             fs::write(root.join("new.pgn"), b"*")?;
             let repository = pgn::PgnRepository::default();
@@ -15245,7 +15430,16 @@ mod workspace_directory_enumeration_tests {
                 let workspace = workspace.clone();
                 let repository = repository.clone();
                 let token = token.clone();
-                async move { list_file_workspace_core(&workspace, &registry, &repository, &token).await }
+                async move {
+                    list_file_workspace_core(
+                        &workspace,
+                        &registry,
+                        &Arc::default(),
+                        &repository,
+                        &token,
+                    )
+                    .await
+                }
             });
             tokio::time::timeout(Duration::from_secs(5), entered).await??;
             let snapshot = registry
@@ -15291,7 +15485,7 @@ mod workspace_directory_enumeration_tests {
         let (_directory, registry, workspace, root) = workspace_fixture();
         let registry = Arc::new(registry);
         fs::write(root.join("removed.pgn"), b"*")?;
-        collect_tree_entries(&registry, &workspace, &CancellationToken::new())?;
+        collect_tree_for_test(&registry, &workspace, &CancellationToken::new())?;
         fs::remove_file(root.join("removed.pgn"))?;
         fs::create_dir(root.join(TRASH_DIRECTORY))?;
         let trash_file = root.join(TRASH_DIRECTORY).join("hidden.pgn");
@@ -15344,7 +15538,7 @@ mod workspace_directory_enumeration_tests {
             })();
             assert!(created.is_ok(), "{created:?}");
         })));
-        let result = collect_tree_entries(&registry, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&registry, &workspace, &CancellationToken::new());
         set_capability_directory_post_entries_hook(None);
         assert!(result?.0.entries.is_empty());
         let mut lock = registry.raw_for_test().lock().unwrap();
@@ -15394,7 +15588,7 @@ mod workspace_directory_enumeration_tests {
         let workspace = FileWorkspaceHandle::new(id);
         let authority = SharedPathAuthority::installed(authority);
         let (entries, _) =
-            collect_tree_entries(&authority, &workspace, &CancellationToken::new()).unwrap();
+            collect_tree_for_test(&authority, &workspace, &CancellationToken::new()).unwrap();
         assert_eq!(entries.entries[0].name, "a");
     }
 
@@ -15414,7 +15608,7 @@ mod workspace_directory_enumeration_tests {
             fs::rename(&sub_for_hook, &old).unwrap();
             symlink(&outside_for_hook, &sub_for_hook).unwrap();
         })));
-        let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
         set_capability_child_pre_open_hook(None);
         assert!(matches!(result, Err(Error::Conflict(_))), "{result:?}");
         use std::os::unix::fs::MetadataExt;
@@ -15482,7 +15676,7 @@ mod workspace_directory_enumeration_tests {
             )
             .unwrap();
         })));
-        let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
         set_workspace_metadata_pre_open_hook(None);
         set_workspace_metadata_post_open_hook(None);
         assert!(replacement_ran.load(Ordering::SeqCst));
@@ -15522,7 +15716,7 @@ mod workspace_directory_enumeration_tests {
             fs::write(&replacement, b"replacement").unwrap();
             fs::rename(&replacement, &pgn_for_hook).unwrap();
         })));
-        let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
         set_capability_directory_post_entries_hook(None);
         assert!(matches!(result, Err(Error::Conflict(_))), "{result:?}");
         assert!(!authority
@@ -15554,7 +15748,7 @@ mod workspace_directory_enumeration_tests {
             fs::rename(&pgn_for_hook, &replacement).unwrap();
             fs::write(&pgn_for_hook, b"replacement").unwrap();
         })));
-        let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
         set_workspace_listing_pre_confirm_hook(None);
         assert!(matches!(result, Err(Error::Conflict(_))));
         assert_eq!(
@@ -15586,7 +15780,7 @@ mod workspace_directory_enumeration_tests {
                 fs::create_dir(&sub_for_hook).unwrap();
             }
         })));
-        let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
         set_workspace_listing_pre_confirm_hook(None);
         assert!(matches!(result, Err(Error::Conflict(_))));
         let after = authority
@@ -15617,14 +15811,14 @@ mod workspace_directory_enumeration_tests {
             let pgn = parent.join("a.pgn");
             fs::write(&pgn, b"*").unwrap();
             fs::write(parent.join("sibling.pgn"), b"*").unwrap();
-            collect_tree_entries(&authority, &workspace, &CancellationToken::new()).unwrap();
+            collect_tree_for_test(&authority, &workspace, &CancellationToken::new()).unwrap();
             let pgn_for_hook = pgn.clone();
             crate::infra::fs::set_read_directory_pre_stat_hook(Some(Box::new(move |name| {
                 if name == OsStr::new("a.pgn") {
                     fs::remove_file(&pgn_for_hook).unwrap();
                 }
             })));
-            let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+            let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
             crate::infra::fs::set_read_directory_pre_stat_hook(None);
             let (listing, _) = result.unwrap();
             assert!(listing.unread.is_empty());
@@ -15654,7 +15848,7 @@ mod workspace_directory_enumeration_tests {
         let token = CancellationToken::new();
         let cancel = token.clone();
         set_capability_directory_post_entries_hook(Some(Box::new(move || cancel.cancel())));
-        let result = collect_tree_entries(&authority, &workspace, &token);
+        let result = collect_tree_for_test(&authority, &workspace, &token);
         set_capability_directory_post_entries_hook(None);
         assert!(matches!(result, Err(Error::Cancellation)));
     }
@@ -15673,7 +15867,7 @@ mod workspace_directory_enumeration_tests {
         let token = CancellationToken::new();
         let cancel = token.clone();
         set_capability_directory_post_entries_hook(Some(Box::new(move || cancel.cancel())));
-        let result = collect_tree_entries(&authority, &workspace, &token);
+        let result = collect_tree_for_test(&authority, &workspace, &token);
         set_capability_directory_post_entries_hook(None);
         assert!(matches!(result, Err(Error::Cancellation)));
         assert_eq!(
@@ -15706,7 +15900,7 @@ mod workspace_directory_enumeration_tests {
             .unwrap()
             .set_modified(old)
             .unwrap();
-        let (entries, _) = collect_tree_entries(&authority, &workspace, &CancellationToken::new())
+        let (entries, _) = collect_tree_for_test(&authority, &workspace, &CancellationToken::new())
             .expect("a pre-1970 PGN must be listed, not refused");
         let listed = entries
             .entries
@@ -15721,7 +15915,7 @@ mod workspace_directory_enumeration_tests {
         fs::create_dir(&sub).unwrap();
         fs::write(sub.join("a.pgn"), b"*").unwrap();
         fs::File::open(&sub).unwrap().set_modified(old).unwrap();
-        let (entries, _) = collect_tree_entries(&authority, &workspace, &CancellationToken::new())
+        let (entries, _) = collect_tree_for_test(&authority, &workspace, &CancellationToken::new())
             .expect("a pre-1970 directory must be listed, not refused");
         let listed = entries
             .entries
@@ -15753,7 +15947,7 @@ mod workspace_directory_enumeration_tests {
             .unwrap()
             .set_modified(old)
             .unwrap();
-        let (entries, _) = collect_tree_entries(&authority, &workspace, &CancellationToken::new())
+        let (entries, _) = collect_tree_for_test(&authority, &workspace, &CancellationToken::new())
             .expect("a non-PGN entry is skipped, not refused");
         assert!(entries.entries.is_empty(), "{entries:?}");
     }
@@ -15766,7 +15960,7 @@ mod workspace_directory_enumeration_tests {
             current = current.join(format!("d{index}"));
             fs::create_dir(&current).unwrap();
         }
-        let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
         let (entries, _) = result.unwrap();
         let mut cursor = &entries.entries[0];
         for index in 1..MAX_WORKSPACE_LISTING_DEPTH {
@@ -15788,7 +15982,7 @@ mod workspace_directory_enumeration_tests {
             .unwrap()
             .persistent_snapshot_for_test();
         assert!(matches!(
-            collect_tree_entries(&authority, &workspace, &CancellationToken::new()),
+            collect_tree_for_test(&authority, &workspace, &CancellationToken::new()),
             Err(ref error) if matches!(error.unlabelled(), Error::ResourceLimit(_))
         ));
         assert_eq!(
@@ -15848,7 +16042,7 @@ mod workspace_directory_enumeration_tests {
                 _ => {}
             }
         })));
-        let result = collect_tree_entries(&authority, &workspace, &CancellationToken::new());
+        let result = collect_tree_for_test(&authority, &workspace, &CancellationToken::new());
         set_workspace_listing_pre_register_hook(None);
         let (entries, _) = result.unwrap();
         assert_eq!(entries.entries.len(), 5);
@@ -15927,7 +16121,7 @@ mod workspace_directory_enumeration_tests {
                 cancel.cancel();
             }
         })));
-        let result = collect_tree_entries(&authority, &workspace, &token);
+        let result = collect_tree_for_test(&authority, &workspace, &token);
         set_workspace_listing_pre_register_hook(None);
         assert!(matches!(result, Err(Error::Cancellation)));
         let snapshot = authority
@@ -15958,7 +16152,7 @@ mod workspace_directory_enumeration_tests {
                 cancel.cancel();
             }
         })));
-        let result = collect_tree_entries(&authority, &workspace, &token);
+        let result = collect_tree_for_test(&authority, &workspace, &token);
         set_workspace_listing_pre_register_hook(None);
         assert!(matches!(result, Err(Error::Cancellation)));
         let snapshot = authority
@@ -16012,7 +16206,7 @@ mod workspace_directory_enumeration_tests {
                 writes: std::sync::atomic::AtomicUsize::new(0),
             });
             set_test_atomic_file_injector(Some(injector.clone()));
-            let result = collect_tree_entries(&registry, &workspace, &CancellationToken::new());
+            let result = collect_tree_for_test(&registry, &workspace, &CancellationToken::new());
             set_test_atomic_file_injector(None);
             let snapshot = registry
                 .raw_for_test()

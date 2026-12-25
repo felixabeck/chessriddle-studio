@@ -3275,7 +3275,7 @@ fn workspace_bodies_are_single_ungated_delegations() {
         ),
         (
             "fn collect_tree_entries(",
-            "fncollect_tree_entries(pgn_path_authority:&SharedPathAuthority,workspace:&FileWorkspaceHandle,token:&CancellationToken,)->Result<(WorkspaceListing,Vec<FileWorkspaceHandle>),Error>",
+            "fncollect_tree_entries(pgn_path_authority:&SharedPathAuthority,workspace:&FileWorkspaceHandle,_mutation:&std::sync::MutexGuard<'_,()>,token:&CancellationToken,)->Result<(WorkspaceListing,Vec<FileWorkspaceHandle>),Error>",
             &[
                 ".capability_directory(workspace.path_ref(),PathOperation::ReadPgn)?",
                 "dir.listing_entries(token,&mut|name|",

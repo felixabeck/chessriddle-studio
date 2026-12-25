@@ -1524,6 +1524,21 @@ mod native_tests {
             .unwrap();
         }
 
+        fn rename(&self, file: &FileWorkspaceHandle, name: &str) -> Result<(), Error> {
+            crate::file_workspace::rename_workspace_file_blocking(
+                self.workspace.clone(),
+                file.clone(),
+                name.into(),
+                WorkspaceMetadata {
+                    file_type: WorkspaceFileType::Game,
+                    tags: vec![],
+                },
+                &self.state.pgn_path_authority,
+                &self.state.workspace_mutation,
+                &CancellationToken::new(),
+            )
+        }
+
         fn restore(&self, file: &FileWorkspaceHandle) {
             crate::file_workspace::restore_entry(
                 &self.state.pgn_path_authority,
@@ -2084,7 +2099,7 @@ mod native_tests {
         );
         let original_before = fixture.directory.path().join("original-before.pgn");
         std::fs::copy(fixture.path("prior"), &original_before).unwrap();
-        let before_listing = crate::file_workspace::collect_tree_entries(
+        let before_listing = crate::file_workspace::collect_tree_for_test(
             &fixture.state.pgn_path_authority,
             &fixture.workspace,
             &CancellationToken::new(),
@@ -2147,7 +2162,7 @@ mod native_tests {
             .path()
             .join(format!("{}-original.pgn", intent.id));
         assert_eq!(std::fs::read(archive).unwrap(), original.as_bytes());
-        let after_listing = crate::file_workspace::collect_tree_entries(
+        let after_listing = crate::file_workspace::collect_tree_for_test(
             &fixture.state.pgn_path_authority,
             &fixture.workspace,
             &CancellationToken::new(),
@@ -3417,7 +3432,7 @@ mod native_tests {
         let temporary = fixture.directory.path().join("replacement.pgn");
         std::fs::write(&temporary, &replacement).unwrap();
         std::fs::rename(temporary, &source).unwrap();
-        // Exercise current_record's fallback before reconciliation can renew the source handle.
+        // No listing before this: current_record itself has to bring the record up to date.
         let rebound = fixture
             .service
             .current_record(
@@ -5547,6 +5562,7 @@ mod native_tests {
         crate::file_workspace::list_file_workspace_core(
             &fixture.workspace,
             &fixture.state.pgn_path_authority,
+            &fixture.state.workspace_mutation,
             &fixture.state.pgn_repository,
             &CancellationToken::new(),
         )
@@ -5775,7 +5791,7 @@ mod native_tests {
             fixture.workspace.clone(),
         );
         move || {
-            crate::file_workspace::collect_tree_entries(
+            crate::file_workspace::collect_tree_for_test(
                 &authority,
                 &workspace,
                 &CancellationToken::new(),
@@ -5915,6 +5931,216 @@ mod native_tests {
         assert!(written.stamp.is_some());
     }
 
+    /// The renderer asks for a collection's state at any time. The check finds the source gone while
+    /// a rename has moved the file and not yet its entry, and looks for it in the folder.
+    #[test]
+    fn a_rename_keeps_its_entry_when_the_collection_is_checked_in_the_middle() {
+        let fixture = Fixture::new();
+        let body = game(Some("1"), "e4 e5", "a word");
+        let file = fixture.create("games", &body, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        let database = collection.database.unwrap();
+        let (authority, service) = (
+            fixture.state.pgn_path_authority.clone(),
+            fixture.service.clone(),
+        );
+        let check = crate::file_workspace::run_in_the_middle_of_the_next_rename(
+            &fixture.state.workspace_mutation,
+            move || service.metadata_for_database(&authority, &database, &CancellationToken::new()),
+        );
+        let renamed = fixture.rename(&file, "renamed");
+        let checked = check.recv().expect("a check ran").join().unwrap();
+        renamed.unwrap();
+        let checked = checked.unwrap().unwrap();
+        assert_eq!(checked.file, file);
+        assert_eq!(checked.status, CollectionStatus::Stale);
+        assert!(!fixture.path("games").exists());
+        assert_eq!(
+            relative_locator(&fixture.state.pgn_path_authority, &fixture.workspace, &file).unwrap(),
+            [OsString::from("renamed.pgn")]
+        );
+        let listed = fixture.list();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, collection.id);
+        assert_eq!(listed[0].file, file);
+        assert_eq!(listed[0].status, CollectionStatus::Ready);
+    }
+
+    #[test]
+    fn a_collection_checked_while_its_source_moves_does_not_take_a_new_file_at_the_old_place() {
+        for (change, status) in [
+            ("trash", CollectionStatus::Unavailable),
+            ("rename", CollectionStatus::Stale),
+        ] {
+            let fixture = Fixture::new();
+            let body = game(Some("1"), "e4 e5", "a word");
+            let file = fixture.create("games", &body, WorkspaceFileType::Game);
+            let collection = fixture.list().pop().unwrap();
+            let database = collection.database.unwrap();
+            let (authority, service) = (
+                fixture.state.pgn_path_authority.clone(),
+                fixture.service.clone(),
+            );
+            let path = fixture.path("games");
+            let check = crate::file_workspace::run_in_the_middle_of_the_next_rename(
+                &fixture.state.workspace_mutation,
+                move || {
+                    std::fs::write(path, game(Some("2"), "d4 d5", "another game")).unwrap();
+                    service.metadata_for_database(&authority, &database, &CancellationToken::new())
+                },
+            );
+            if change == "trash" {
+                fixture.trash(&file);
+            } else {
+                fixture.rename(&file, "renamed").unwrap();
+            }
+            let checked = check.recv().expect("a check ran").join().unwrap();
+            assert_eq!(checked.unwrap().unwrap().status, status, "{change}");
+            let id = Uuid::parse_str(&collection.id).unwrap();
+            let record = fixture
+                .service
+                .record(id, &CancellationToken::new())
+                .unwrap();
+            assert_eq!(record.file, file, "{change}");
+            if change == "rename" {
+                assert_eq!(record.locator, [OsString::from("renamed.pgn")]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_collection_checked_while_another_source_takes_its_place_leaves_that_one_alone() {
+        let fixture = Fixture::new();
+        let gone = fixture.create(
+            "games",
+            &game(Some("1"), "e4 e5", "a word"),
+            WorkspaceFileType::Game,
+        );
+        let other = fixture.create(
+            "other",
+            &game(Some("2"), "d4 d5", "another word"),
+            WorkspaceFileType::Game,
+        );
+        let listed = fixture.list();
+        let of = |file: &FileWorkspaceHandle| {
+            let found = listed.iter().find(|entry| entry.file == *file).unwrap();
+            found.clone()
+        };
+        let (gone, other_id) = (of(&gone), of(&other).id);
+        std::fs::remove_file(fixture.path("games")).unwrap();
+        std::fs::remove_file(fixture.path("games").with_extension("info")).unwrap();
+        let (authority, service) = (
+            fixture.state.pgn_path_authority.clone(),
+            fixture.service.clone(),
+        );
+        let database = gone.database.unwrap();
+        let check = crate::file_workspace::run_in_the_middle_of_the_next_rename(
+            &fixture.state.workspace_mutation,
+            move || service.metadata_for_database(&authority, &database, &CancellationToken::new()),
+        );
+        fixture.rename(&other, "games").unwrap();
+        let checked = check.recv().expect("a check ran").join().unwrap();
+        assert_eq!(
+            checked.unwrap().unwrap().status,
+            CollectionStatus::Unavailable
+        );
+        let after = fixture.list();
+        let owner = after.iter().find(|entry| entry.id == other_id).unwrap();
+        assert_eq!(owner.file, other);
+        assert_eq!(owner.status, CollectionStatus::Ready);
+        assert!(after
+            .iter()
+            .all(|entry| entry.id == other_id || entry.file != other));
+    }
+
+    /// Each read is the first one after a rename in the file manager.
+    #[test]
+    fn a_read_after_a_rename_outside_studio_uses_the_file_under_its_new_name() {
+        let fixture = Fixture::new();
+        let body = game(Some("1"), "e4 e5", "a word");
+        fixture.create("games", &body, WorkspaceFileType::Game);
+        let database = fixture.list().pop().unwrap().database.unwrap();
+        let (service, authority) = (&fixture.service, &fixture.state.pgn_path_authority);
+        let token = CancellationToken::new();
+        let mut name = "games".to_string();
+        for read in ["export", "game", "selection", "metadata", "description"] {
+            for extension in ["pgn", "info"] {
+                std::fs::rename(
+                    fixture.path(&name).with_extension(extension),
+                    fixture.path(read).with_extension(extension),
+                )
+                .unwrap();
+            }
+            name = read.into();
+            let found = match read {
+                "export" => {
+                    let snapshot = service.export_snapshot(authority, &database, &token);
+                    // A snapshot carries no name: the old one would not resolve.
+                    assert!(snapshot.unwrap().is_some());
+                    continue;
+                }
+                "game" => {
+                    let found = service.source_game(
+                        authority,
+                        CollectionOf::Database(&database),
+                        SourceGameKey::Ordinal(0),
+                        &token,
+                    );
+                    let SourceGameLookup::Found(found) = found.unwrap() else {
+                        panic!("the game is not found");
+                    };
+                    let locator = relative_locator(authority, &fixture.workspace, &found.file);
+                    locator.unwrap()[0].clone().into_string().unwrap()
+                }
+                "selection" => {
+                    let sources =
+                        service.listed_sources(authority, &database, GameQuery::new(), &token);
+                    sources.unwrap().unwrap().record.source_name()
+                }
+                "metadata" => {
+                    let found = service.metadata_for_database(authority, &database, &token);
+                    found.unwrap().unwrap().name
+                }
+                _ => {
+                    let records = CollectionService::state(&mut service.lock(&token).unwrap())
+                        .unwrap()
+                        .records
+                        .clone();
+                    let described = service.describe(authority, &records[0], &token).unwrap();
+                    assert_eq!(described.status, CollectionStatus::Ready);
+                    described.name
+                }
+            };
+            assert_eq!(found, format!("{read}.pgn"));
+        }
+    }
+
+    #[test]
+    fn a_check_after_a_rename_outside_studio_uses_the_files_new_type() {
+        let fixture = Fixture::new();
+        let body = game(Some("1"), "e4 e5", "a word");
+        fixture.create("games", &body, WorkspaceFileType::Game);
+        let database = fixture.list().pop().unwrap().database.unwrap();
+        std::fs::rename(fixture.path("games"), fixture.path("lines")).unwrap();
+        std::fs::remove_file(fixture.path("games").with_extension("info")).unwrap();
+        std::fs::write(
+            fixture.path("lines").with_extension("info"),
+            br#"{"type":"repertoire","tags":[]}"#,
+        )
+        .unwrap();
+        let checked = fixture
+            .service
+            .metadata_for_database(
+                &fixture.state.pgn_path_authority,
+                &database,
+                &CancellationToken::new(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(checked.status, CollectionStatus::Retired);
+        assert_eq!(checked.database, None);
+    }
+
     #[test]
     fn export_keeps_the_destination_handle_when_the_folder_is_listed_after_the_rename() {
         let fixture = Fixture::new();
@@ -5995,7 +6221,7 @@ mod native_tests {
             fixture.create(name, &body, WorkspaceFileType::Other);
         }
         let list = || {
-            let (listing, _) = crate::file_workspace::collect_tree_entries(
+            let (listing, _) = crate::file_workspace::collect_tree_for_test(
                 &fixture.state.pgn_path_authority,
                 &fixture.workspace,
                 &CancellationToken::new(),
@@ -6775,7 +7001,7 @@ mod native_tests {
             ],
             "the account file keeps the username as sent and names the provider"
         );
-        let (listing, _) = crate::file_workspace::collect_tree_entries(
+        let (listing, _) = crate::file_workspace::collect_tree_for_test(
             &fixture.state.pgn_path_authority,
             &fixture.workspace,
             &CancellationToken::new(),
@@ -7182,7 +7408,7 @@ mod native_tests {
                     creation.identity,
                     Some(authority::opened_file_identity(&File::open(&source).unwrap()).unwrap())
                 );
-                let (stale, _) = crate::file_workspace::collect_tree_entries(
+                let (stale, _) = crate::file_workspace::collect_tree_for_test(
                     &fixture.state.pgn_path_authority,
                     &fixture.workspace,
                     &CancellationToken::new(),
@@ -7210,6 +7436,7 @@ mod native_tests {
                 let authority = fixture.state.pgn_path_authority.clone();
                 let repository = fixture.state.pgn_repository.clone();
                 let workspace = fixture.workspace.clone();
+                let mutation = Arc::clone(&fixture.state.workspace_mutation);
                 let discovery = tokio::spawn(async move {
                     let token = CancellationToken::new();
                     let result = if linked_first {
@@ -7225,6 +7452,7 @@ mod native_tests {
                         crate::file_workspace::list_file_workspace_core(
                             &workspace,
                             &authority,
+                            &mutation,
                             &repository,
                             &token,
                         )
@@ -7292,6 +7520,7 @@ mod native_tests {
                     let listing = crate::file_workspace::list_file_workspace_core(
                         &fixture.workspace,
                         &fixture.state.pgn_path_authority,
+                        &fixture.state.workspace_mutation,
                         &fixture.state.pgn_repository,
                         &CancellationToken::new(),
                     )
@@ -7408,10 +7637,12 @@ mod native_tests {
         let authority = fixture.state.pgn_path_authority.clone();
         let repository = fixture.state.pgn_repository.clone();
         let workspace = fixture.workspace.clone();
+        let mutation = Arc::clone(&fixture.state.workspace_mutation);
         let discovery = tokio::spawn(async move {
             crate::file_workspace::list_file_workspace_core(
                 &workspace,
                 &authority,
+                &mutation,
                 &repository,
                 &worker_token,
             )
@@ -7440,6 +7671,7 @@ mod native_tests {
         let listing = crate::file_workspace::list_file_workspace_core(
             &fixture.workspace,
             &fixture.state.pgn_path_authority,
+            &fixture.state.workspace_mutation,
             &fixture.state.pgn_repository,
             &CancellationToken::new(),
         )
@@ -7466,7 +7698,7 @@ mod native_tests {
                 account: "player".into(),
             };
             let creation = interrupt_account_before_sidecar(&fixture, &account).await;
-            let (before_publication, _) = crate::file_workspace::collect_tree_entries(
+            let (before_publication, _) = crate::file_workspace::collect_tree_for_test(
                 &fixture.state.pgn_path_authority,
                 &fixture.workspace,
                 &CancellationToken::new(),
@@ -7483,6 +7715,7 @@ mod native_tests {
             let listing = crate::file_workspace::list_file_workspace_core(
                 &fixture.workspace,
                 &fixture.state.pgn_path_authority,
+                &fixture.state.workspace_mutation,
                 &fixture.state.pgn_repository,
                 &CancellationToken::new(),
             )
@@ -7551,6 +7784,7 @@ mod native_tests {
             let listing = crate::file_workspace::list_file_workspace_core(
                 &fixture.workspace,
                 &fixture.state.pgn_path_authority,
+                &fixture.state.workspace_mutation,
                 &fixture.state.pgn_repository,
                 &CancellationToken::new(),
             )
@@ -7990,7 +8224,7 @@ mod native_tests {
             account: "player".into(),
         };
         let creation = refuse_account_activation(&fixture, &account).await;
-        let (listing, _) = crate::file_workspace::collect_tree_entries(
+        let (listing, _) = crate::file_workspace::collect_tree_for_test(
             &fixture.state.pgn_path_authority,
             &fixture.workspace,
             &CancellationToken::new(),
@@ -8089,7 +8323,7 @@ mod native_tests {
             let body = game(None, "d4 d5", "plain file must remain independent");
             let plain = fixture.create("plain", &body, WorkspaceFileType::Other);
             let token = CancellationToken::new();
-            let (listing, _) = crate::file_workspace::collect_tree_entries(
+            let (listing, _) = crate::file_workspace::collect_tree_for_test(
                 &fixture.state.pgn_path_authority,
                 &fixture.workspace,
                 &token,
@@ -9298,7 +9532,7 @@ mod native_tests {
         only_collection(&fixture, "Player renamed");
 
         // The new name sorts after the old one, so the copy at the old name is listed first and
-        // must not take the collection by its name; nor may a refresh before the next listing.
+        // must not take the collection by its name; nor may it in a refresh before the next listing.
         rename_outside("Player renamed", "Player z moved");
         for extension in ["pgn", "info"] {
             std::fs::copy(
@@ -9307,15 +9541,15 @@ mod native_tests {
             )
             .unwrap();
         }
-        assert!(
-            matches!(
-                fixture.service.refresh(
-                    &fixture.state.pgn_path_authority,
-                    Uuid::parse_str(&collection.id).unwrap(),
-                    &CancellationToken::new()
-                ),
-                Err(Error::StaleGame)
-            ),
+        let id = Uuid::parse_str(&collection.id).unwrap();
+        let token = CancellationToken::new();
+        fixture
+            .service
+            .refresh(&fixture.state.pgn_path_authority, id, &token)
+            .unwrap();
+        assert_eq!(
+            fixture.service.record(id, &token).unwrap().locator,
+            [OsString::from("Player z moved.pgn")],
             "a refresh bound the collection to the new file at its old name"
         );
         let collections = fixture.list();
@@ -11316,7 +11550,7 @@ mod native_tests {
             .unwrap();
         let token = CancellationToken::new();
         let authority = &fixture.state.pgn_path_authority;
-        crate::file_workspace::collect_tree_entries(authority, &outer, &token).unwrap();
+        crate::file_workspace::collect_tree_for_test(authority, &outer, &token).unwrap();
         let (_, excluded) = fixture
             .service
             .account_linked_files(authority, &outer, &token)
@@ -11543,7 +11777,7 @@ mod native_tests {
         assert!(other_index.is_some());
         replace_library(&mut fixture, &stored, false);
         let authority = fixture.state.pgn_path_authority.clone();
-        crate::file_workspace::collect_tree_entries(&authority, &fixture.workspace, &token)
+        crate::file_workspace::collect_tree_for_test(&authority, &fixture.workspace, &token)
             .unwrap();
         let (_, locators) = fixture
             .service

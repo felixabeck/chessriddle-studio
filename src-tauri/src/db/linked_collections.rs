@@ -885,11 +885,17 @@ impl CollectionService {
     ) -> Result<Option<CollectionStatus>, Error> {
         let mut guard = self.lock(token)?;
         let registry = Self::state(&mut guard)?;
+        // A reconcile since `record` was read may have changed the file's type.
+        let purpose = registry
+            .records
+            .iter()
+            .find(|current| current.id == record.id)
+            .map_or(&record.purpose, |current| &current.purpose);
         if registry.preserves_original(record.id) {
             Ok(Some(CollectionStatus::PreservedOriginal))
         } else if registry.pending_destination(record.id)
             || !matches!(
-                record.purpose,
+                purpose,
                 WorkspaceFileType::Game | WorkspaceFileType::Tournament
             )
         {
@@ -1200,7 +1206,8 @@ impl CollectionService {
         record
             .map(|record| {
                 self.refresh(authority, record.id, cancellation)?;
-                Self::snapshot(&record, authority)
+                // The refresh follows a file that was renamed or replaced outside Studio.
+                Self::snapshot(&self.record(record.id, cancellation)?, authority)
             })
             .transpose()
     }
@@ -1519,19 +1526,34 @@ impl CollectionService {
         cancellation: &CancellationToken,
     ) -> Result<(WorkspaceListing, Vec<FileWorkspaceHandle>), Error> {
         self.maintain(cancellation)?;
+        let listed = self.reconcile_listing(authority, workspace, cancellation)?;
+        // Migration takes its database owner before workspace publication. Removing a trashed
+        // collection takes both as well, so it runs after releasing workspace ownership.
+        self.remove_trashed_records(authority, workspace, cancellation)?;
+        Ok(listed)
+    }
+
+    /// Lists the workspace and brings the collection records up to date with it, both under the
+    /// mutation lock.
+    fn reconcile_listing(
+        &self,
+        authority: &SharedPathAuthority,
+        workspace: &FileWorkspaceHandle,
+        cancellation: &CancellationToken,
+    ) -> Result<(WorkspaceListing, Vec<FileWorkspaceHandle>), Error> {
         self.wait_for_records(authority, workspace, cancellation)?;
         let workspace_guard = crate::infra::cancellable_lock::lock_std_cancellable(
             &self.workspace_mutation,
             cancellation,
             "workspace mutation lock was poisoned",
         )?;
-        let (mut listing, missing) =
-            crate::file_workspace::collect_tree_entries(authority, workspace, cancellation)?;
+        let (mut listing, missing) = crate::file_workspace::collect_tree_entries(
+            authority,
+            workspace,
+            &workspace_guard,
+            cancellation,
+        )?;
         self.reconcile_owned(authority, workspace, &mut listing, cancellation)?;
-        // Migration takes its database owner before workspace publication. Removing a trashed
-        // collection takes both as well, so it runs after releasing workspace ownership.
-        drop(workspace_guard);
-        self.remove_trashed_records(authority, workspace, cancellation)?;
         Ok((listing, missing))
     }
 
@@ -1871,7 +1893,7 @@ impl CollectionService {
         let mut descriptor = Self::descriptor(&record);
         let check = (|| {
             let current = self.current_record(authority, record.id, cancellation)?;
-            descriptor.file = current.file.clone();
+            descriptor = Self::descriptor(&current);
             descriptor.generation = pgn::revision_string(&Self::snapshot(&current, authority)?);
             let metadata = self.index_metadata(&self.target(&current)?, cancellation)?;
             if let Some((generation, omitted)) = metadata {
@@ -1912,6 +1934,8 @@ impl CollectionService {
         }
         match self.refresh(authority, record.id, cancellation) {
             Ok((generation, omitted)) => {
+                // The refresh follows a file that was renamed or replaced outside Studio.
+                descriptor = Self::descriptor(&self.record(record.id, cancellation)?);
                 descriptor.generation = generation;
                 descriptor.omitted = omitted;
                 descriptor.status = CollectionStatus::Ready;
@@ -1965,73 +1989,24 @@ impl CollectionService {
     ) -> Result<Record, Error> {
         self.require_active(id, cancellation)?;
         self.maintain(cancellation)?;
-        let mut guard = self.lock(cancellation)?;
-        let mut record = Self::state(&mut guard)?
-            .records
-            .iter()
-            .find(|record| record.id == id)
-            .cloned()
-            .ok_or_else(|| Error::InvalidInput("unknown linked collection".into()))?;
-        drop(guard);
+        let mut record = self.record(id, cancellation)?;
         if record.source_is_trashed(authority) {
             return Err(Error::StaleGame);
         }
-        if let Err(error) = Self::snapshot(&record, authority) {
-            if error.is_unanswered() {
-                return Err(error);
-            }
-            let captured = record.binding();
-            let (listing, _) = crate::file_workspace::collect_tree_entries(
-                authority,
-                &record.workspace,
-                cancellation,
-            )?;
-            let mut candidates = vec![];
-            visit_file_entries(&listing.entries, &mut |entry| {
-                candidates.push(entry.handle.clone());
-            });
-            // A source renamed outside Studio left its storage key on another file: a file now
-            // at the old name is not this source, and the next listing rebinds the record.
-            let moved_away = candidates.iter().any(|file| {
-                *file != record.file
-                    && record.storage_key().is_some_and(|key| {
-                        source_storage_key(authority, file).as_deref() == Some(key)
-                    })
-                    && relative_locator(authority, &record.workspace, file)
-                        .is_ok_and(|locator| locator != record.locator)
-            });
-            let matches = candidates
-                .into_iter()
-                .filter_map(|file| {
-                    let relative = relative_locator(authority, &record.workspace, &file);
-                    match relative {
-                        Ok(locator) if locator == record.locator => Some(file),
-                        _ => None,
-                    }
-                })
-                .collect::<Vec<_>>();
-            if moved_away || matches.len() != 1 {
+        let resolves = |record: &Record| match Self::snapshot(record, authority) {
+            Ok(_) => Ok(true),
+            Err(error) if error.is_unanswered() => Err(error),
+            Err(_) => Ok(false),
+        };
+        if !resolves(&record)? {
+            // A rename or move in Studio that is still running, or a change from outside. The
+            // reconcile waits for the one and follows the other as every listing does.
+            self.reconcile_listing(authority, &record.workspace, cancellation)?;
+            self.require_active(id, cancellation)?;
+            record = self.record(id, cancellation)?;
+            if !resolves(&record)? {
                 return Err(Error::StaleGame);
             }
-            record.bind_source(authority, matches[0].clone());
-            record.identity = Self::snapshot(&record, authority)?.identity.pair();
-            let mut guard = self.lock(cancellation)?;
-            let mut registry = Self::state(&mut guard)?.clone();
-            let target_record = registry
-                .records
-                .iter_mut()
-                .find(|prior| prior.id == id)
-                .ok_or(Error::StaleGame)?;
-            if target_record.binding() != captured {
-                return Err(Error::StaleGame);
-            }
-            target_record.file = record.file;
-            target_record.source_key = record.source_key;
-            target_record.key_released = record.key_released;
-            target_record.identity = record.identity;
-            record = target_record.clone();
-            registry.claim_key(authority, id);
-            self.save(&mut guard, registry)?;
         }
         if self.target(&record).is_err() || record.database.is_none() {
             self.ensure_cache(authority, &mut record)?;

@@ -578,8 +578,9 @@ impl CollectionService {
             .destination
             .clone()
             .ok_or_else(|| Error::InvalidInput("migration requires a selected PGN".into()))?;
-        let (listing, _) = crate::file_workspace::collect_tree_entries(
+        let (listing, _) = crate::file_workspace::lock_and_collect_tree_entries(
             authority,
+            workspace_mutation,
             &intent.workspace,
             cancellation,
         )?;
