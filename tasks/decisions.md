@@ -23244,8 +23244,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** A tooltip of its own, in 20 languages, for a rated choice the website has fixed: measured at 5,322,859 B total, 656 B more, for an occasional case whose existing text ("You can change this only before your first move and before a hint") stays true.
 * **Reason:** The growth is the fixed rated choice, the repeated settings read, the order of the rating sources and the repeated submission after a new sign-in. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
 * **Supersedes:** d-20261225-22.
-* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"73ff70f146c72fd9baed7a075c95a30538d2673a5a64371fa3797351623ec240","input_sha256":"6a3d6915ff2204a0116e57809d569fb23504605413bab03c942e93ab4dc58fc9","kind":"mutation-receipt","operation":"4936b95fb1652221433978aeb0c44dd1298179082464aad5680576193283b42f","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-24"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** d-20261225-23
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"144fa8ce40852023f12af37ae98a02f3203eeeab97a9fa2cd72cb01987295064","input_sha256":"6a3d6915ff2204a0116e57809d569fb23504605413bab03c942e93ab4dc58fc9","kind":"mutation-receipt","operation":"4936b95fb1652221433978aeb0c44dd1298179082464aad5680576193283b42f","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-24"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261225-25 — What does the ChessRiddle training do when the account's settings cannot be read, and when the website has fixed a puzzle's rated choice?
 
