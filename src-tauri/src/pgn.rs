@@ -1141,14 +1141,14 @@ fn starts_with_tag_header(text: &str) -> bool {
 
 /// Edits opening tag pairs without rewriting moves or comments. Values are already PGN-escaped,
 /// so a heading transferred from another game retains its exact value text. The game is read line
-/// by line ([`crate::db::decode_pgn_lines`]) and returned as UTF-8, so a non-UTF-8 game Studio
+/// by line ([`crate::db::decode_text_lines`]) and returned as UTF-8, so a non-UTF-8 game Studio
 /// edits is written as UTF-8 (d-20261203-14).
 pub(crate) fn edit_tag_pair(
     pgn: &[u8],
     name: &str,
     value: Option<&[u8]>,
 ) -> Result<Vec<u8>, Error> {
-    let pgn = crate::db::decode_pgn_lines(pgn);
+    let pgn = crate::db::decode_text_lines(pgn);
     let pgn: &str = &pgn;
     let eol = if pgn.contains("\r\n") { "\r\n" } else { "\n" };
     let sections: Vec<_> = opening_tag_pairs(pgn)
@@ -1209,7 +1209,7 @@ pub(crate) fn edit_tag_pair(
 /// game lacks, or repeats, goes through [`edit_tag_pair`], which leaves one copy after the others.
 /// `value` is already PGN-escaped.
 pub(crate) fn set_tag_value(pgn: &[u8], name: &str, value: &str) -> Result<Vec<u8>, Error> {
-    let decoded = crate::db::decode_pgn_lines(pgn);
+    let decoded = crate::db::decode_text_lines(pgn);
     let text: &str = &decoded;
     let matching: Vec<_> = opening_tag_pairs(text)
         .into_iter()
@@ -1900,7 +1900,7 @@ fn read_ranges(
         let stamp = game_stamp(&data);
         let pgn = match String::from_utf8(data) {
             Ok(pgn) => pgn,
-            Err(error) => crate::db::decode_pgn_lines(error.as_bytes()).into_owned(),
+            Err(error) => crate::db::decode_text_lines(error.as_bytes()).into_owned(),
         };
         games.push(RangeText { pgn, stamp });
     }
@@ -3884,7 +3884,7 @@ fn prepare_move(
         if headings[old].as_deref() != heading {
             bytes = edit_tag_pair(&bytes, "Section", heading)?;
         }
-        if index > 0 && !starts_with_tag_header(&crate::db::decode_pgn_lines(&bytes)) {
+        if index > 0 && !starts_with_tag_header(&crate::db::decode_text_lines(&bytes)) {
             bytes.splice(0..0, b"[Event \"?\"]".iter().chain(eol).copied());
         }
         if index + 1 < games.len() && order[index + 1] != old + 1 {
@@ -4844,7 +4844,7 @@ const ORIENTATION_TAG: &str = "Orientation";
 
 /// The value, as written, of the last opening tag called `name`: the one the renderer reads.
 fn last_opening_tag_value(pgn: &[u8], name: &str) -> Option<String> {
-    let text = crate::db::decode_pgn_lines(pgn);
+    let text = crate::db::decode_text_lines(pgn);
     let text: &str = &text;
     opening_tag_pairs(text)
         .into_iter()

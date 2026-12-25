@@ -864,7 +864,7 @@ fn escaped_tag_text(value: RawHeader<'_>) -> String {
 
 /// A valid UTF-8 value stays as it is; any other is read as Windows-1252 (a superset of Latin-1).
 /// Also used per line by the PGN scanner, the streaming game counter and the lenient game splitter
-/// of `pgn.rs`, through [`decode_pgn_lines`], and per value by the linked player rename.
+/// of `pgn.rs`, through [`decode_text_lines`], and per value by the linked player rename.
 pub(crate) fn decode_pgn_text(bytes: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return Cow::Borrowed(text);
@@ -880,11 +880,11 @@ pub(crate) fn decode_pgn_text(bytes: &[u8]) -> Cow<'_, str> {
     )
 }
 
-/// The text of PGN file bytes, decided line by line: a slice that is valid UTF-8 stays borrowed;
+/// The text of a file's bytes, decided line by line: a slice that is valid UTF-8 stays borrowed;
 /// otherwise each line (line ends kept byte for byte) goes through [`decode_pgn_text`] on its own,
 /// so the UTF-8 lines of a file mixing encodings stay intact. Used wherever the file library turns
-/// game bytes into text (d-20261203-14).
-pub(crate) fn decode_pgn_lines(bytes: &[u8]) -> Cow<'_, str> {
+/// game bytes into text (d-20261203-14), and for the text files the Coach reads.
+pub(crate) fn decode_text_lines(bytes: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return Cow::Borrowed(text);
     }

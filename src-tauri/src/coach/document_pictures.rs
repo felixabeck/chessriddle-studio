@@ -9,14 +9,14 @@
 //! command; nothing is written to disk and nothing is kept on the native side.
 //!
 //! A picture never fails the reading of the text: a relations part that is missing, larger than
-//! [`MAX_RELATIONS_PART_BYTES`] unpacked, damaged or nested beyond [`MAX_XML_DEPTH`] makes every
+//! [`MAX_RELATIONS_PART_BYTES`] unpacked, damaged or nested too deep makes every
 //! drawing not readable, and so does, for one drawing, a relation outside the document's own
 //! media entries or to an outside address, a missing entry, an entry that is no JPEG, PNG or WebP
 //! by its first bytes, or one that fails a bound. Only cancelling the read fails it.
 
 use std::{
     collections::HashMap,
-    io::{BufReader, Cursor, Read},
+    io::{Cursor, Read},
 };
 
 use quick_xml::events::{BytesStart, Event};
@@ -25,7 +25,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    document_text::{CountingReader, MAX_XML_DEPTH},
+    document_text::{read_xml_part, unless_cancelled, CountingReader},
     error::CoachError,
     scoresheet_photo::{process_image_bytes_within, MAX_INPUT_FILE_BYTES, MAX_PICTURE_LONG_EDGE},
 };
@@ -257,7 +257,7 @@ fn media_entry(target: &str) -> Option<String> {
 
 /// The relations of the main part by id. `None` makes every drawing not readable: the part is
 /// missing, over [`MAX_RELATIONS_PART_BYTES`], damaged (also in one attribute), declares a
-/// document type or is nested deeper than [`MAX_XML_DEPTH`].
+/// document type or is nested too deep ([`read_xml_part`]).
 fn read_relations(
     archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
     cancellation: &CancellationToken,
@@ -265,45 +265,19 @@ fn read_relations(
     let Ok(part) = archive.by_name(RELATIONS_PART) else {
         return Ok(None);
     };
-    let counting = CountingReader::new(part, MAX_RELATIONS_PART_BYTES, cancellation);
-    let mut reader = quick_xml::Reader::from_reader(BufReader::new(counting));
     let mut relations = HashMap::new();
-    let mut depth = 0usize;
-    let mut buf = Vec::new();
-    loop {
-        let event = match reader.read_event_into(&mut buf) {
-            Ok(event) => event,
-            Err(_) => {
-                return if reader.get_ref().get_ref().cancelled() {
-                    Err(CoachError::Cancelled)
-                } else {
-                    Ok(None)
-                };
+    let read = read_xml_part(
+        part,
+        MAX_RELATIONS_PART_BYTES,
+        cancellation,
+        |event| match event {
+            Event::Start(start) | Event::Empty(start) => {
+                relation(&start, &mut relations).map_err(|_| CoachError::DocumentUnreadable)
             }
-        };
-        match event {
-            Event::Start(start) => {
-                depth += 1;
-                if depth > MAX_XML_DEPTH || relation(&start, &mut relations).is_err() {
-                    return Ok(None);
-                }
-            }
-            Event::Empty(start) => {
-                if depth + 1 > MAX_XML_DEPTH || relation(&start, &mut relations).is_err() {
-                    return Ok(None);
-                }
-            }
-            Event::End(_) => depth = depth.saturating_sub(1),
-            Event::DocType(_) => return Ok(None),
-            Event::Eof => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-    if depth != 0 {
-        return Ok(None);
-    }
-    Ok(Some(relations))
+            _ => Ok(()),
+        },
+    );
+    Ok(unless_cancelled(read)?.map(|()| relations))
 }
 
 /// An attribute of a `Relationship` element that cannot be read: the relations part is damaged.
@@ -346,6 +320,7 @@ mod tests {
 
     use super::*;
     use crate::coach::{
+        document_text::MAX_XML_DEPTH,
         note_import::{docx_content, picture_marker},
         scoresheet_photo::{tests::make_rgb_jpeg, MAX_DECODE_DIMENSION},
     };

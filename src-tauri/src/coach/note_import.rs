@@ -1439,6 +1439,128 @@ pub(crate) mod tests {
         );
     }
 
+    /// The text of `content` in a document whose `word/styles.xml` holds `styles`.
+    fn text_with_styles(styles: &str, content: &[String]) -> String {
+        docx_content(
+            &docx_with(&body(&content.concat()), &[("word/styles.xml", styles)]),
+            &CancellationToken::new(),
+        )
+        .expect("a readable document")
+        .text
+    }
+
+    fn style_definitions(styles: &[(&str, &str, &str, &str)]) -> String {
+        let styles: String = styles
+            .iter()
+            .map(|(id, name, based_on, properties)| {
+                format!(
+                    "<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{name}\"/>\
+                     <w:basedOn w:val=\"{based_on}\"/><w:pPr>{properties}</w:pPr></w:style>"
+                )
+            })
+            .collect();
+        format!("<w:styles xmlns:w=\"x\"><w:docDefaults/>{styles}</w:styles>")
+    }
+
+    #[test]
+    fn the_style_definitions_name_headings_and_lists_in_any_language() {
+        let styles = style_definitions(&[
+            ("Normal", "Normal", "", ""),
+            ("Titre", "Title", "Normal", ""),
+            ("Titre1", "heading 1", "Normal", ""),
+            (
+                "Titolo2",
+                "Heading 2",
+                "Normal",
+                "<w:outlineLvl w:val=\"1\"/>",
+            ),
+            ("Chapitre", "Mon chapitre", "Titolo2", ""),
+            (
+                "Outline",
+                "My outline",
+                "Normal",
+                "<w:outlineLvl w:val=\"2\"/>",
+            ),
+            // Its own level counts before its name, and says body text whatever it is based on.
+            ("Deep", "heading 1", "Normal", "<w:outlineLvl w:val=\"3\"/>"),
+            ("Body", "heading 2", "Normal", "<w:outlineLvl w:val=\"9\"/>"),
+            (
+                "TOCHeading",
+                "TOC Heading",
+                "Titre1",
+                "<w:outlineLvl w:val=\"9\"/>",
+            ),
+            ("Paragraphedeliste", "List Paragraph", "Normal", ""),
+            ("Liste", "Ma liste", "Paragraphedeliste", ""),
+            // The definition counts, not what the identifier looks like.
+            ("Heading3", "Citation", "Normal", ""),
+            ("LoopA", "a", "LoopB", ""),
+            ("LoopB", "b", "LoopA", ""),
+        ]);
+        let ids = [
+            "Titre",
+            "Titre1",
+            "Titolo2",
+            "Chapitre",
+            "Outline",
+            "Deep",
+            "Body",
+            "TOCHeading",
+            "Paragraphedeliste",
+            "Liste",
+            "Heading3",
+            "LoopA",
+            // Not defined in the document: known by its identifier.
+            "Heading4",
+        ];
+        let content: Vec<String> = ids.iter().map(|id| styled(id, id)).collect();
+        assert_eq!(
+            text_with_styles(&styles, &content),
+            "# Titre\n# Titre1\n## Titolo2\n## Chapitre\n### Outline\n#### Deep\nBody\nTOCHeading\n\
+             - Paragraphedeliste\n- Liste\nHeading3\nLoopA\n#### Heading4"
+        );
+    }
+
+    #[test]
+    fn a_table_style_s_parts_do_not_change_the_style() {
+        let styles = "<w:styles xmlns:w=\"x\"><w:style w:type=\"table\" w:styleId=\"Grille\">\
+                      <w:name w:val=\"Table Grid\"/><w:tblStylePr w:type=\"firstRow\"><w:pPr>\
+                      <w:outlineLvl w:val=\"0\"/></w:pPr></w:tblStylePr></w:style></w:styles>";
+        assert_eq!(
+            text_with_styles(styles, &[styled("Grille", "Cell")]),
+            "Cell"
+        );
+    }
+
+    #[test]
+    fn damaged_style_definitions_leave_the_identifiers_and_the_text() {
+        let content = [styled("Heading1", "Openings"), styled("Titre1", "Plan")];
+        let whole = style_definitions(&[("Titre1", "heading 1", "", "")]);
+        assert_eq!(text_with_styles(&whole, &content), "# Openings\n# Plan");
+        for damaged in [
+            "",
+            "no xml <",
+            &whole[..whole.len() - 12],
+            "<!DOCTYPE x><w:styles/>",
+        ] {
+            assert_eq!(
+                text_with_styles(damaged, &content),
+                "# Openings\nPlan",
+                "{damaged}"
+            );
+        }
+        // Definitions beyond the bound are not read either.
+        let large = whole.replace("<w:docDefaults/>", &"<w:docDefaults/>".repeat(1_000));
+        let text = |limit| {
+            let bytes = docx_with(&body(&content.concat()), &[("word/styles.xml", &large)]);
+            docx_content_within(&bytes, limit, &CancellationToken::new())
+                .unwrap()
+                .text
+        };
+        assert_eq!(text(8 * 1024), "# Openings\nPlan");
+        assert_eq!(text(64 * 1024), "# Openings\n# Plan");
+    }
+
     #[test]
     fn no_metadata_of_the_word_document_reaches_the_text() {
         let core = "<cp:coreProperties><dc:creator>Felix Author</dc:creator>\
@@ -1587,8 +1709,38 @@ pub(crate) mod tests {
                 .unwrap(),
             "# Notes\nfirst\n\nsecond\nthird"
         );
+    }
+
+    #[test]
+    fn a_text_file_in_the_windows_encoding_or_in_utf_16_is_read() {
         assert_eq!(
-            text_from_plain(b"bad \xFF utf-8"),
+            text_from_plain(b"K\xF6nigsindisch \x96 E97\r\nPlan: \xC3\xBC").unwrap(),
+            "Königsindisch – E97\nPlan: ü"
+        );
+        let text = "Königsindisch\r\n♔ 𝄞";
+        let units = |bytes: fn(u16) -> [u8; 2]| -> Vec<u8> {
+            format!("\u{FEFF}{text}")
+                .encode_utf16()
+                .flat_map(bytes)
+                .collect()
+        };
+        for file in [units(u16::to_le_bytes), units(u16::to_be_bytes)] {
+            assert_eq!(text_from_plain(&file).unwrap(), "Königsindisch\n♔ 𝄞");
+            // A cut last character is a damaged file.
+            assert_eq!(
+                text_from_plain(&file[..file.len() - 1]),
+                Err(CoachError::DocumentUnreadable)
+            );
+            assert_eq!(
+                text_from_plain(&file[..file.len() - 2]),
+                Err(CoachError::DocumentUnreadable)
+            );
+        }
+        // Without its mark, UTF-16 of plain letters is valid UTF-8 with NUL characters.
+        assert_eq!(text_from_plain(b"e\x004\x00").unwrap(), "e4");
+        // Other bytes with a NUL are no text.
+        assert_eq!(
+            text_from_plain(b"\x89PNG\x00\xFF"),
             Err(CoachError::DocumentUnreadable)
         );
     }
@@ -1701,7 +1853,7 @@ pub(crate) mod tests {
         );
 
         let invalid = dir.path().join("invalid.md");
-        std::fs::write(&invalid, b"\xC3\x28").unwrap();
+        std::fs::write(&invalid, b"\xC3\x28\x00").unwrap();
         assert_eq!(
             pick_path(&state, &invalid).await,
             Err(CoachError::DocumentUnreadable)

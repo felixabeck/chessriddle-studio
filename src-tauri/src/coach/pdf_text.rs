@@ -624,24 +624,8 @@ fn name_tree_lookup<'a>(root: Dict<'a>, key: &[u8]) -> Option<Object<'a>> {
 /// A PDF text string: UTF-16 with a byte-order mark, else PDFDocEncoding read as Latin-1;
 /// control characters become spaces and the result is bounded.
 fn pdf_text_string(bytes: &[u8]) -> String {
-    let text: String = if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        char::decode_utf16(
-            rest.as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| u16::from_be_bytes(*pair)),
-        )
-        .map(|ch| ch.unwrap_or('\u{FFFD}'))
-        .collect()
-    } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        char::decode_utf16(
-            rest.as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| u16::from_le_bytes(*pair)),
-        )
-        .map(|ch| ch.unwrap_or('\u{FFFD}'))
-        .collect()
+    let text: String = if let Some((units, _)) = super::document_text::utf16_units(bytes) {
+        String::from_utf16_lossy(&units)
     } else if let Ok(text) =
         std::str::from_utf8(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes))
     {

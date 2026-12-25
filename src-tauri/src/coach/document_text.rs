@@ -6,14 +6,16 @@
 //! grant, and the bounded no-follow read with the kind's own file bound ([`pick_and_run`],
 //! [`read_picked_file`]). No path is kept; only the file's display name ([`display_name`]).
 //!
-//! Conversion: a text file in UTF-8 ([`text_from_plain`]) and a Word document's main part
+//! Conversion: a text file ([`text_from_plain`]) and a Word document's main part
 //! ([`docx_content`]) become lines: headings `#` by level, list items `- `, table rows joined by
-//! ` | `, and each drawing the marker `[picture N]`. Decoding the pictures a Word document's
+//! ` | `, and each drawing the marker `[picture N]`. Which paragraph styles are headings or lists
+//! is read from the document's style definitions ([`DocxStyles`]). Decoding the pictures a Word document's
 //! drawings show is not part of the conversion: only the import asks for it
 //! ([`super::document_pictures::read_pictures`]).
 
 use crate::infra::path_authority::Place;
 use std::{
+    collections::HashMap,
     future::Future,
     io::{BufReader, Cursor, Read},
     path::{Path, PathBuf},
@@ -36,14 +38,19 @@ pub(crate) const MAX_TEXT_FILE_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) const MAX_DOCX_FILE_BYTES: usize = 256 * 1024 * 1024;
 /// Entries in a `.docx` archive.
 pub(crate) const MAX_DOCX_ENTRIES: usize = 2_000;
-/// Unpacked bytes of `word/document.xml`, counted while reading.
+/// Unpacked bytes of `word/document.xml`, and of `word/styles.xml`, counted while reading.
 pub(crate) const MAX_DOCX_PART_BYTES: u64 = 16 * 1024 * 1024;
-/// Nesting of XML elements in `word/document.xml`.
+/// Nesting of XML elements in a part of a Word document.
 pub(crate) const MAX_XML_DEPTH: usize = 64;
 
-/// The main part of a Word document, the only one read for the text (the pictures of its drawings
+/// Styles a style is followed through by `w:basedOn`, itself included. Word nests fewer.
+const MAX_STYLE_CHAIN: usize = 16;
+
+/// The main part of a Word document, the only one whose text is read (the pictures of its drawings
 /// are read by [`document_pictures`]).
 pub(crate) const DOCX_MAIN_PART: &str = "word/document.xml";
+/// The style definitions of a Word document.
+const DOCX_STYLES_PART: &str = "word/styles.xml";
 /// The start of the marker a drawing becomes, `[picture N]`.
 const PICTURE_MARKER_START: &str = "[picture ";
 /// Digits of a marker's number that are read: nine always fit a `u32`.
@@ -287,11 +294,42 @@ pub(crate) fn display_name(path: &Path) -> String {
     }
 }
 
-/// A `.txt` or `.md` file: valid UTF-8, a byte-order mark dropped, line ends made `\n`.
+/// A `.txt` or `.md` file, line ends made `\n`: UTF-16 by its byte-order mark, else UTF-8 with or
+/// without one, else read line by line as a game file is, a line that is not UTF-8 as Windows-1252
+/// ([`crate::db::decode_text_lines`]). Only in that last case is a file with a NUL byte refused: it
+/// is no text (UTF-16 without a mark that holds only plain letters is valid UTF-8, and [`tidy`]
+/// drops its NUL characters).
 pub(crate) fn text_from_plain(bytes: &[u8]) -> Result<String, CoachError> {
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    let text = std::str::from_utf8(bytes).map_err(|_| CoachError::DocumentUnreadable)?;
+    let text = match utf16_units(bytes) {
+        Some((units, true)) => String::from_utf16(&units)
+            .map_err(|_| CoachError::DocumentUnreadable)?
+            .into(),
+        Some((_, false)) => return Err(CoachError::DocumentUnreadable),
+        None => {
+            let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+            if bytes.contains(&0) && std::str::from_utf8(bytes).is_err() {
+                return Err(CoachError::DocumentUnreadable);
+            }
+            crate::db::decode_text_lines(bytes)
+        }
+    };
     Ok(tidy(&text.replace("\r\n", "\n").replace('\r', "\n")))
+}
+
+/// The UTF-16 units after a UTF-16 byte-order mark, and whether the bytes end with a whole one;
+/// `None` without such a mark.
+pub(super) fn utf16_units(bytes: &[u8]) -> Option<(Vec<u16>, bool)> {
+    let (bytes, unit): (_, fn([u8; 2]) -> u16) =
+        if let Some(bytes) = bytes.strip_prefix(b"\xFF\xFE") {
+            (bytes, u16::from_le_bytes)
+        } else {
+            (bytes.strip_prefix(b"\xFE\xFF")?, u16::from_be_bytes)
+        };
+    let (pairs, rest) = bytes.as_chunks::<2>();
+    Some((
+        pairs.iter().map(|pair| unit(*pair)).collect(),
+        rest.is_empty(),
+    ))
 }
 
 /// Control characters other than tab and line end become nothing; trailing white space on each
@@ -403,30 +441,21 @@ pub(crate) fn docx_content_within(
     if archive.len() > MAX_DOCX_ENTRIES {
         return Err(CoachError::DocumentTooLarge);
     }
+    let styles = docx_styles(&mut archive, part_limit, cancellation)?;
     let part = match archive.by_name(DOCX_MAIN_PART) {
         Ok(part) => part,
         Err(zip::result::ZipError::FileNotFound) => return Err(CoachError::DocumentUnsupported),
         Err(_) => return Err(CoachError::DocumentUnreadable),
     };
-    let counting = CountingReader::new(part, part_limit, cancellation);
-    let mut reader = quick_xml::Reader::from_reader(BufReader::new(counting));
-    let mut text = DocxText::default();
-    let mut buf = Vec::new();
-    loop {
-        let event = match reader.read_event_into(&mut buf) {
-            Ok(event) => event,
-            Err(_) => {
-                return Err(match reader.get_ref().get_ref().stop {
-                    Some(ReadStop::TooLarge) => CoachError::DocumentTooLarge,
-                    Some(ReadStop::Cancelled) => CoachError::Cancelled,
-                    None => CoachError::DocumentUnreadable,
-                })
-            }
-        };
+    let mut text = DocxText {
+        styles,
+        ..DocxText::default()
+    };
+    read_xml_part(part, part_limit, cancellation, |event| {
         match event {
-            Event::Start(start) => text.start(&start)?,
+            Event::Start(start) => text.start(&start),
             Event::Empty(start) => {
-                text.start(&start)?;
+                text.start(&start);
                 text.end();
             }
             Event::End(_) => text.end(),
@@ -443,20 +472,194 @@ pub(crate) fn docx_content_within(
                 text.characters(&content);
             }
             Event::GeneralRef(reference) => text.reference(&reference)?,
-            // A document type can declare entities; Word never writes one.
-            Event::DocType(_) => return Err(CoachError::DocumentUnreadable),
-            Event::Decl(_) | Event::PI(_) | Event::Comment(_) => {}
-            Event::Eof => break,
+            _ => {}
         }
-        buf.clear();
-    }
-    if !text.stack.is_empty() {
-        return Err(CoachError::DocumentUnreadable);
-    }
+        Ok(())
+    })?;
     Ok(DocxContent {
         text: tidy(&text.lines.join("\n")),
         drawings: text.drawings,
     })
+}
+
+/// Feeds every event of one XML part of a Word document to `act`. The part is refused when it
+/// unpacks to more than `limit` bytes, nests deeper than [`MAX_XML_DEPTH`], ends inside an element
+/// or has a document type (which can declare entities; Word never writes one).
+pub(super) fn read_xml_part(
+    part: impl Read,
+    limit: u64,
+    cancellation: &CancellationToken,
+    mut act: impl FnMut(Event<'_>) -> Result<(), CoachError>,
+) -> Result<(), CoachError> {
+    let counting = CountingReader::new(part, limit, cancellation);
+    let mut reader = quick_xml::Reader::from_reader(BufReader::new(counting));
+    let mut depth = 0usize;
+    let mut buf = Vec::new();
+    loop {
+        let event = match reader.read_event_into(&mut buf) {
+            Ok(event) => event,
+            Err(_) => {
+                return Err(match reader.get_ref().get_ref().stop {
+                    Some(ReadStop::TooLarge) => CoachError::DocumentTooLarge,
+                    Some(ReadStop::Cancelled) => CoachError::Cancelled,
+                    None => CoachError::DocumentUnreadable,
+                })
+            }
+        };
+        match event {
+            Event::Start(_) | Event::Empty(_) if depth == MAX_XML_DEPTH => {
+                return Err(CoachError::DocumentUnreadable)
+            }
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            Event::DocType(_) => return Err(CoachError::DocumentUnreadable),
+            Event::Eof => break,
+            _ => {}
+        }
+        act(event)?;
+        buf.clear();
+    }
+    if depth == 0 {
+        Ok(())
+    } else {
+        Err(CoachError::DocumentUnreadable)
+    }
+}
+
+/// What was read of a part the document can do without: `None` when it could not be read. Only a
+/// cancellation ends the whole read.
+pub(super) fn unless_cancelled<T>(read: Result<T, CoachError>) -> Result<Option<T>, CoachError> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        Err(CoachError::Cancelled) => Err(CoachError::Cancelled),
+        Err(_) => Ok(None),
+    }
+}
+
+/// What a paragraph style makes of its paragraphs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct StyleRole {
+    heading: Option<usize>,
+    list: bool,
+}
+
+/// One style as `word/styles.xml` defines it.
+#[derive(Default)]
+struct DocxStyle {
+    /// Its name in lower case. Word writes the names of its built-in styles in English whatever
+    /// the interface language; only the identifiers differ.
+    name: String,
+    based_on: Option<String>,
+    /// Its own `w:outlineLvl`, from 0; 9 is body text.
+    outline: Option<usize>,
+}
+
+/// The document's styles by identifier; empty when it has no readable style definitions.
+#[derive(Default)]
+struct DocxStyles(HashMap<String, DocxStyle>);
+
+impl DocxStyles {
+    /// A style's own outline level, else its name, else the style it is based on says whether it is
+    /// a heading; it is a list when it or a style it is based on is Word's list style. `None` for a
+    /// style the document does not define.
+    fn role(&self, id: &str) -> Option<StyleRole> {
+        let mut style = self.0.get(id)?;
+        let mut heading = None;
+        let mut list = false;
+        for _ in 0..MAX_STYLE_CHAIN {
+            if heading.is_none() {
+                heading = match style.outline {
+                    Some(level) => Some(outline_heading(level)),
+                    None => heading_by_name(&style.name).map(Some),
+                };
+            }
+            list |= style.name == "list paragraph";
+            match style.based_on.as_ref().and_then(|base| self.0.get(base)) {
+                Some(base) => style = base,
+                None => break,
+            }
+        }
+        Some(StyleRole {
+            heading: heading.flatten(),
+            list,
+        })
+    }
+}
+
+/// The heading level of an outline level, which Word counts from 0; 9 is body text.
+fn outline_heading(level: usize) -> Option<usize> {
+    (level < 9).then_some(level + 1)
+}
+
+/// The level of Word's built-in heading and title styles by their name in lower case.
+fn heading_by_name(name: &str) -> Option<usize> {
+    if name == "title" {
+        return Some(1);
+    }
+    heading_digits(name.strip_prefix("heading ")?)
+}
+
+/// The style definitions of a Word document. A document without them, or with damaged ones, has
+/// none: its headings are then found by the identifiers alone ([`role_by_identifier`]).
+fn docx_styles(
+    archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
+    limit: u64,
+    cancellation: &CancellationToken,
+) -> Result<DocxStyles, CoachError> {
+    let Ok(part) = archive.by_name(DOCX_STYLES_PART) else {
+        return Ok(DocxStyles::default());
+    };
+    let mut styles = HashMap::new();
+    let mut path: Vec<Vec<u8>> = Vec::new();
+    let mut current: Option<(String, DocxStyle)> = None;
+    let read = read_xml_part(part, limit, cancellation, |event| {
+        match event {
+            Event::Start(start) => {
+                style_element(&path, &start, &mut current);
+                path.push(start.local_name().as_ref().to_vec());
+            }
+            Event::Empty(start) => style_element(&path, &start, &mut current),
+            Event::End(_) => {
+                path.pop();
+                if path.len() == 1 {
+                    styles.extend(current.take());
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    });
+    Ok(DocxStyles(
+        unless_cancelled(read)?.map(|()| styles).unwrap_or_default(),
+    ))
+}
+
+/// Notes what one element below `path` says about the style being read: only its own name, base
+/// and outline level count, not those of the table parts a style can define.
+fn style_element(
+    path: &[Vec<u8>],
+    start: &BytesStart<'_>,
+    current: &mut Option<(String, DocxStyle)>,
+) {
+    let local = start.local_name();
+    let parents: Vec<&[u8]> = path.iter().skip(1).map(Vec::as_slice).collect();
+    if parents.is_empty() && path.len() == 1 && local.as_ref() == b"style" {
+        *current = attribute(start, b"styleId").map(|id| (id, DocxStyle::default()));
+        return;
+    }
+    let Some((_, style)) = current else {
+        return;
+    };
+    match (parents.as_slice(), local.as_ref()) {
+        ([b"style"], b"name") => {
+            style.name = attribute(start, b"val").unwrap_or_default().to_lowercase();
+        }
+        ([b"style"], b"basedOn") => style.based_on = attribute(start, b"val"),
+        ([b"style", b"pPr"], b"outlineLvl") => {
+            style.outline = attribute(start, b"val").and_then(|level| level.parse().ok());
+        }
+        _ => {}
+    }
 }
 
 /// The elements of `word/document.xml` the reader acts on, by local name.
@@ -514,6 +717,7 @@ struct Row {
 /// picture is noted.
 #[derive(Default)]
 struct DocxText {
+    styles: DocxStyles,
     lines: Vec<String>,
     stack: Vec<Tag>,
     paragraphs: Vec<Paragraph>,
@@ -568,10 +772,7 @@ impl DocxText {
             });
     }
 
-    fn start(&mut self, start: &BytesStart<'_>) -> Result<(), CoachError> {
-        if self.stack.len() >= MAX_XML_DEPTH {
-            return Err(CoachError::DocumentUnreadable);
-        }
+    fn start(&mut self, start: &BytesStart<'_>) {
         let local = start.local_name();
         let tag = Tag::of(local.as_ref());
         let skipped = self.in_skipped();
@@ -579,7 +780,7 @@ impl DocxText {
         self.stack.push(tag);
         if skipped {
             self.drawing_relation(local.as_ref(), start);
-            return Ok(());
+            return;
         }
         match tag {
             Tag::Paragraph => self.paragraphs.push(Paragraph::default()),
@@ -603,31 +804,28 @@ impl DocxText {
             }
             _ => {}
         }
-        Ok(())
     }
 
     fn paragraph_property(&mut self, local: &[u8], start: &BytesStart<'_>) {
-        let value = value_attribute(start);
+        let value = attribute(start, b"val");
         let Some(paragraph) = self.paragraphs.last_mut() else {
             return;
         };
         match local {
             b"pStyle" => {
                 if let Some(style) = value {
-                    let style = style.to_lowercase();
-                    if let Some(level) = heading_level(&style) {
-                        paragraph.heading = Some(level);
-                    } else if style == "listparagraph" || style == "listenabsatz" {
-                        paragraph.list = true;
-                    }
+                    let role = self
+                        .styles
+                        .role(&style)
+                        .unwrap_or_else(|| role_by_identifier(&style));
+                    paragraph.heading = role.heading;
+                    paragraph.list |= role.list;
                 }
             }
             b"outlineLvl" => {
-                if let Some(level) = value.and_then(|value| value.parse::<usize>().ok()) {
-                    // Word writes 9 for body text.
-                    if level < 9 {
-                        paragraph.heading = Some(level + 1);
-                    }
+                let level = value.and_then(|value| value.parse().ok());
+                if let Some(heading) = level.and_then(outline_heading) {
+                    paragraph.heading = Some(heading);
                 }
             }
             b"numPr" => paragraph.list = true,
@@ -732,26 +930,36 @@ fn paragraph_line(paragraph: Paragraph) -> String {
     }
 }
 
-/// The level of a heading style by its identifier: Word's English and German built-in styles
-/// (`Heading1`, `berschrift1` for "Überschrift 1") and the title style (level 1).
-fn heading_level(style: &str) -> Option<usize> {
-    if style == "title" || style == "titel" {
-        return Some(1);
-    }
-    let digits = ["heading", "berschrift", "überschrift"]
-        .iter()
-        .find_map(|prefix| style.strip_prefix(prefix))?;
-    match digits.parse::<usize>() {
-        Ok(level @ 1..=9) => Some(level),
-        _ => None,
+/// What a style is by its identifier alone, for a document that does not define it: Word's English
+/// and German built-in headings (`Heading1`, `berschrift1` for "Überschrift 1"), the title style
+/// (level 1) and the list style.
+fn role_by_identifier(style: &str) -> StyleRole {
+    let style = style.to_lowercase();
+    let heading = if style == "title" || style == "titel" {
+        Some(1)
+    } else {
+        ["heading", "berschrift", "überschrift"]
+            .iter()
+            .find_map(|prefix| style.strip_prefix(prefix))
+            .and_then(heading_digits)
+    };
+    StyleRole {
+        heading,
+        list: style == "listparagraph" || style == "listenabsatz",
     }
 }
 
-fn value_attribute(start: &BytesStart<'_>) -> Option<String> {
+/// The level a heading style's digits name.
+fn heading_digits(digits: &str) -> Option<usize> {
+    digits.parse().ok().filter(|level| (1..=9).contains(level))
+}
+
+/// The value of an element's attribute by its local name.
+fn attribute(start: &BytesStart<'_>, local: &[u8]) -> Option<String> {
     start
         .attributes()
         .flatten()
-        .find(|attribute| attribute.key.local_name().as_ref() == b"val")
+        .find(|attribute| attribute.key.local_name().as_ref() == local)
         .and_then(|attribute| {
             std::str::from_utf8(&attribute.value)
                 .ok()

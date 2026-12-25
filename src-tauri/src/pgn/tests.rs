@@ -7114,14 +7114,14 @@ fn latin1_file() -> Vec<u8> {
 }
 
 #[test]
-fn decode_pgn_lines_reads_each_line_on_its_own_and_keeps_line_ends() {
+fn decode_text_lines_reads_each_line_on_its_own_and_keeps_line_ends() {
     assert!(matches!(
-        crate::db::decode_pgn_lines(UTF8_GAME),
+        crate::db::decode_text_lines(UTF8_GAME),
         std::borrow::Cow::Borrowed(_)
     ));
     // One game mixing a UTF-8 line ("Möller") with Windows-1252 lines: a whole-slice decode
     // would turn the UTF-8 line into mojibake.
-    assert_eq!(crate::db::decode_pgn_lines(LATIN1_GAME), LATIN1_GAME_TEXT);
+    assert_eq!(crate::db::decode_text_lines(LATIN1_GAME), LATIN1_GAME_TEXT);
 }
 
 #[test]

@@ -562,7 +562,7 @@ impl CollectionService {
             game: pgn::StampedGame {
                 pgn: match String::from_utf8(game.bytes) {
                     Ok(pgn) => pgn,
-                    Err(error) => super::super::decode_pgn_lines(error.as_bytes()).into_owned(),
+                    Err(error) => super::super::decode_text_lines(error.as_bytes()).into_owned(),
                 },
                 stamp: game.stamp,
                 revision: game.generation,
