@@ -9076,9 +9076,6 @@ mod native_tests {
             ("duplicate source binding", |registry| {
                 registry.records[1].file = registry.records[0].file.clone()
             }),
-            ("duplicate relative locator", |registry| {
-                registry.records[1].locator = registry.records[0].locator.clone()
-            }),
             ("empty relative locator", |registry| {
                 registry.records[1].locator.clear()
             }),
@@ -9571,11 +9568,344 @@ mod native_tests {
         assert_eq!(copy.account, None);
     }
 
-    /// A linked file moved outside Studio onto another linked file's name: the record still
-    /// named like the file keeps it, so the registry never holds two live records with one
-    /// name and loads again after a restart.
+    fn delete_outside(fixture: &Fixture, name: &str) {
+        for extension in ["pgn", "info"] {
+            std::fs::remove_file(fixture.path(name).with_extension(extension)).unwrap();
+        }
+    }
+
+    fn stored_record(fixture: &Fixture, id: &str) -> Record {
+        let id = Uuid::parse_str(id).unwrap();
+        fixture
+            .service
+            .record(id, &CancellationToken::new())
+            .unwrap()
+    }
+
+    /// Two linked collections, `games.pgn` with an account and `other.pgn`. `games.pgn` was
+    /// deleted outside Studio and `other.pgn` then renamed to its name in Studio. Returns the ids
+    /// of both collections.
+    fn renamed_onto_a_deleted_source(fixture: &Fixture, list_between: bool) -> (String, String) {
+        let games = game(Some("1"), "e4 e5", "games");
+        fixture.create("games", &games, WorkspaceFileType::Game);
+        let other = fixture.create(
+            "other",
+            &game(Some("2"), "d4 d5", "other"),
+            WorkspaceFileType::Game,
+        );
+        let before = fixture.list();
+        let id = |name: &str| {
+            let found = before.iter().find(|current| current.name == name).unwrap();
+            found.id.clone()
+        };
+        let (deleted, renamed) = (id("games.pgn"), id("other.pgn"));
+        fixture.account(&deleted, "chesscom");
+        fixture.set_coverage_cursor(&deleted, 7);
+        delete_outside(fixture, "games");
+        if list_between {
+            fixture.list();
+        }
+        fixture.rename(&other, "games").unwrap();
+        (deleted, renamed)
+    }
+
+    /// The renamed file keeps its collection, and the deleted file's record is still there with
+    /// its account and download state but holds no place.
+    fn assert_place_belongs_to_renamed(fixture: &Fixture, deleted: &str, renamed: &str) {
+        let listed = fixture.list();
+        assert_eq!(listed.len(), 2, "a listing added or dropped a record");
+        let ready = listed
+            .iter()
+            .filter(|current| current.status == CollectionStatus::Ready)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ready.len(),
+            1,
+            "the file at the place has not one collection"
+        );
+        assert_eq!(
+            ready[0].id, renamed,
+            "the deleted file's collection took it"
+        );
+        assert_eq!(ready[0].name, "games.pgn");
+        assert_eq!(ready[0].account, None);
+        assert!(stored_record(fixture, renamed).holds_place());
+        let gone = stored_record(fixture, deleted);
+        assert!(!gone.holds_place());
+        assert_eq!(gone.account.unwrap().provider, "chesscom");
+        assert_eq!(gone.coverage_cursor_ms, Some(7));
+        CollectionService::load(&fixture.service.root).unwrap();
+    }
+
+    /// f-20261225-47
     #[test]
-    fn outside_move_onto_another_linked_file_keeps_the_registry_loadable() {
+    fn a_source_renamed_to_the_name_of_a_deleted_one_keeps_its_collection_after_a_restart() {
+        for list_between in [true, false] {
+            let mut fixture = Fixture::new();
+            let (deleted, renamed) = renamed_onto_a_deleted_source(&fixture, list_between);
+            assert_place_belongs_to_renamed(&fixture, &deleted, &renamed);
+            fixture.restart();
+            assert_place_belongs_to_renamed(&fixture, &deleted, &renamed);
+
+            // Library sync leaves account files out. The file at the place is none.
+            let (_, account_places) = fixture
+                .service
+                .account_linked_files(
+                    &fixture.state.pgn_path_authority,
+                    &fixture.workspace,
+                    &CancellationToken::new(),
+                )
+                .unwrap();
+            assert!(account_places.is_empty());
+
+            // A file put at the place after the renamed one was deleted too continues the
+            // collection that held it last.
+            let path = fixture.path("games");
+            let bytes = std::fs::read(&path).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            fixture.list();
+            std::fs::write(&path, bytes).unwrap();
+            assert_place_belongs_to_renamed(&fixture, &deleted, &renamed);
+        }
+    }
+
+    /// A record that gave its place up takes a new one when its file comes back.
+    #[test]
+    fn a_collection_without_a_place_holds_the_one_of_the_source_it_is_bound_to_again() {
+        let mut fixture = Fixture::new();
+        let (deleted, renamed) = renamed_onto_a_deleted_source(&fixture, true);
+        assert_place_belongs_to_renamed(&fixture, &deleted, &renamed);
+        let selected = fixture.create(
+            "selected",
+            &game(Some("1"), "e4 e5", "games"),
+            WorkspaceFileType::Other,
+        );
+        let app = fixture.app();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let bound = runtime
+            .block_on(reselect_linked_collection(
+                deleted.clone(),
+                fixture.workspace.clone(),
+                selected,
+                tauri::Manager::state(&app),
+            ))
+            .unwrap();
+        drop(app);
+        assert_eq!(bound.id, deleted);
+        assert_eq!(bound.status, CollectionStatus::Ready);
+        fixture.restart();
+        let names = fixture
+            .list()
+            .into_iter()
+            .map(|current| (current.name, current.id))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(names["selected.pgn"], deleted);
+        assert_eq!(names["games.pgn"], renamed);
+        assert!(stored_record(&fixture, &deleted).holds_place());
+    }
+
+    /// Registries saved before records gave their place up name it twice. They load, and the next
+    /// listing leaves the place to the collection whose file is there, also when that file was
+    /// replaced outside Studio in the meantime.
+    #[test]
+    fn a_registry_with_two_live_records_at_one_place_loads_and_is_settled() {
+        for replaced_outside in [false, true] {
+            let mut fixture = Fixture::new();
+            let (deleted, renamed) = renamed_onto_a_deleted_source(&fixture, true);
+            fixture.list();
+            let path = fixture.service.root.path().join(REGISTRY);
+            let mut saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let released = saved["records"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .filter_map(|record| record.as_object_mut().unwrap().remove("place_released"))
+                .count();
+            assert_eq!(released, 1);
+            std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+            if replaced_outside {
+                let source = fixture.path("games");
+                let staged = source.with_extension("tmp");
+                std::fs::copy(&source, &staged).unwrap();
+                std::fs::rename(&staged, &source).unwrap();
+            }
+            fixture.restart();
+            assert_place_belongs_to_renamed(&fixture, &deleted, &renamed);
+            fixture.restart();
+            assert_place_belongs_to_renamed(&fixture, &deleted, &renamed);
+        }
+    }
+
+    /// A migration that makes its PGN at the place of a deleted source takes the place over.
+    #[test]
+    fn a_migration_to_the_name_of_a_deleted_source_keeps_the_registry_settled() {
+        let mut fixture = Fixture::new();
+        let database = fixture.reference("history", &game(None, "e4 e5", "history"));
+        let mut intent = fixture.migration(database, None, MigrationChoice::Database);
+        intent.destination_name = "games".into();
+        let source = game(Some("1"), "d4 d5", "deleted");
+        fixture.create("games", &source, WorkspaceFileType::Game);
+        let deleted = fixture.list().remove(0).id;
+        delete_outside(&fixture, "games");
+        fixture.list();
+        let migrated = fixture
+            .service
+            .migrate(
+                &fixture.state.pgn_path_authority,
+                &fixture.state.workspace_mutation,
+                intent,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_ne!(migrated.id, deleted);
+        assert_eq!(migrated.name, "games.pgn");
+        assert!(stored_record(&fixture, &migrated.id).holds_place());
+        assert!(!stored_record(&fixture, &deleted).holds_place());
+        fixture.restart();
+        assert!(fixture
+            .list()
+            .iter()
+            .any(|current| current.id == migrated.id && current.status == CollectionStatus::Ready));
+    }
+
+    /// The original of a migration was renamed in Studio and not listed since, and the migration
+    /// makes its PGN at the original's old name. The new collection holds that place.
+    #[test]
+    fn a_migration_to_the_old_name_of_its_renamed_original_holds_the_place() {
+        let fixture = Fixture::new();
+        let body = game(None, "d4 d5", "original");
+        let source = fixture.create("other", &body, WorkspaceFileType::Game);
+        let original = fixture.list().remove(0).id;
+        let database = fixture.reference("history", &game(None, "e4 e5", "history"));
+        fixture.rename(&source, "renamed").unwrap();
+        let mut intent = fixture.migration(database, Some(source), MigrationChoice::Database);
+        intent.destination_name = "other".into();
+        let migrated = fixture
+            .service
+            .migrate(
+                &fixture.state.pgn_path_authority,
+                &fixture.state.workspace_mutation,
+                intent,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_ne!(migrated.id, original);
+        assert_eq!(migrated.name, "other.pgn");
+        assert!(stored_record(&fixture, &migrated.id).holds_place());
+        fixture.list();
+        assert!(stored_record(&fixture, &migrated.id).holds_place());
+        let original = stored_record(&fixture, &original);
+        assert!(original.holds_place());
+        assert_eq!(original.locator, [OsString::from("renamed.pgn")]);
+    }
+
+    /// A place that was given up and is free again is open to a linked file moved there outside
+    /// Studio and to a new account collection.
+    #[test]
+    fn a_free_place_that_was_given_up_takes_other_collections() {
+        for new_account in [false, true] {
+            let fixture = Fixture::new();
+            let body = game(Some("3"), "c4 c5", "third");
+            fixture.create("third", &body, WorkspaceFileType::Game);
+            let (deleted, renamed) = renamed_onto_a_deleted_source(&fixture, true);
+            let listed = fixture.list();
+            let third = listed.iter().find(|current| current.name == "third.pgn");
+            let third = third.unwrap().id.clone();
+            let back = stored_record(&fixture, &renamed).file;
+            fixture.rename(&back, "back").unwrap();
+            fixture.list();
+            assert!(!stored_record(&fixture, &deleted).holds_place());
+
+            let expected = if new_account {
+                let file = fixture.create("games", &body, WorkspaceFileType::Game);
+                let id = Uuid::new_v4();
+                let token = CancellationToken::new();
+                let identity = fixture
+                    .state
+                    .pgn_path_authority
+                    .with_mut(|authority| {
+                        authority
+                            .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
+                            .pgn_snapshot()
+                    })
+                    .unwrap()
+                    .unwrap()
+                    .identity
+                    .pair();
+                let mut guard = fixture.service.lock(&token).unwrap();
+                let mut registry = CollectionService::state(&mut guard).unwrap().clone();
+                registry.creations.push(CreationIntent {
+                    id,
+                    workspace: fixture.workspace.clone(),
+                    name: "games".into(),
+                    account: AccountIdentity {
+                        provider: "lichess".into(),
+                        account: "player".into(),
+                    },
+                    identity: Some(identity),
+                    folder: None,
+                });
+                fixture.service.save(&mut guard, registry).unwrap();
+                id.to_string()
+            } else {
+                for extension in ["pgn", "info"] {
+                    std::fs::rename(
+                        fixture.path("third").with_extension(extension),
+                        fixture.path("games").with_extension(extension),
+                    )
+                    .unwrap();
+                }
+                third
+            };
+            let after = fixture.list();
+            let at_place = after
+                .iter()
+                .filter(|current| {
+                    current.name == "games.pgn" && current.status == CollectionStatus::Ready
+                })
+                .map(|current| current.id.clone())
+                .collect::<Vec<_>>();
+            assert_eq!(at_place, [expected]);
+            assert!(after
+                .iter()
+                .any(|current| current.name == "back.pgn" && current.id == renamed));
+        }
+    }
+
+    /// Selecting a file that stands at the place of a deleted source takes the place over.
+    #[tokio::test]
+    async fn a_source_selected_at_the_place_of_a_deleted_one_takes_the_place() {
+        use tauri::Manager;
+        let fixture = Fixture::new();
+        let body = game(Some("1"), "e4 e5", "games");
+        fixture.create("games", &body, WorkspaceFileType::Game);
+        let deleted = fixture.list().remove(0).id;
+        fixture.create("other", &body, WorkspaceFileType::Game);
+        let listed = fixture.list();
+        let other = listed.iter().find(|current| current.id != deleted);
+        let other = other.unwrap().id.clone();
+        delete_outside(&fixture, "games");
+        fixture.list();
+        let selected = fixture.create("games", &body, WorkspaceFileType::Other);
+        let app = fixture.app();
+        let bound = reselect_linked_collection(
+            other.clone(),
+            fixture.workspace.clone(),
+            selected,
+            app.state::<AppState>(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bound.id, other);
+        assert!(stored_record(&fixture, &other).holds_place());
+        assert!(!stored_record(&fixture, &deleted).holds_place());
+    }
+
+    /// A linked file moved outside Studio onto another linked file's name: the record still
+    /// named like the file keeps it, also after a restart.
+    #[test]
+    fn outside_move_onto_another_linked_file_keeps_the_record_of_that_name() {
         let mut fixture = Fixture::new();
         fixture.create(
             "first",
@@ -9618,7 +9948,7 @@ mod native_tests {
     /// Outside renames that reuse another linked file's name are matched over the whole listing,
     /// whatever order it lists the files in: a swap and a chain of renames keep every collection
     /// with its file, and a later rename follows the record the move left in place. Every state
-    /// survives a restart, so the registry never holds two live records with one name.
+    /// survives a restart.
     #[test]
     fn outside_swaps_and_chained_renames_keep_every_collection() {
         let mut fixture = Fixture::new();
@@ -10191,6 +10521,7 @@ mod native_tests {
             file,
             source_key: None,
             key_released: false,
+            place_released: false,
             identity: snapshot.identity.pair(),
             source_epoch: 0,
             purpose: WorkspaceFileType::Game,

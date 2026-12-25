@@ -654,6 +654,7 @@ impl CollectionService {
             trash_locator: vec![],
             source_key: source_storage_key(authority, &file).filter(|key| *key != file.id.id),
             key_released: false,
+            place_released: false,
             file,
             identity: snapshot.identity.pair(),
             source_epoch: prior.map_or(0, |prior| prior.source_epoch),
@@ -705,6 +706,7 @@ impl CollectionService {
                         source_key: source_storage_key(authority, source)
                             .filter(|key| *key != source.id.id),
                         key_released: false,
+                        place_released: false,
                         identity: original_snapshot.identity.pair(),
                         source_epoch: 0,
                         purpose: original_metadata.file_type,
@@ -722,6 +724,7 @@ impl CollectionService {
         }
         registry.records.retain(|prior| prior.id != collection);
         registry.records.push(record.clone());
+        registry.claim(authority, collection);
         intent.collection = Some(collection);
         if let Some(prior) = registry
             .migrations

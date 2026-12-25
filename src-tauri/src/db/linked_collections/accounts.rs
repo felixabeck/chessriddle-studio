@@ -379,7 +379,7 @@ impl CollectionService {
             } else {
                 if own {
                     handles.insert(record.file.clone());
-                    if !record.locator.is_empty() {
+                    if record.holds_place() {
                         locators.insert(record.locator.clone());
                     }
                 }

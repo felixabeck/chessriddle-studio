@@ -131,10 +131,15 @@ struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_key: Option<String>,
     /// This record's source was moved outside Studio onto another record's file, and that record
-    /// now follows the key (`Registry::claim_key`). This record follows no key until it is bound
+    /// now follows the key (`Registry::claim`). This record follows no key until it is bound
     /// to a file again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     key_released: bool,
+    /// Another record's file now stands at `locator` while this record's own file is gone
+    /// (`Registry::claim`). The record keeps the name it is shown under, but no file is matched
+    /// to it by place until it is bound to a file again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    place_released: bool,
     identity: (u64, u64),
     #[serde(default)]
     source_epoch: u64,
@@ -212,6 +217,11 @@ impl Record {
         !self.trash_locator.is_empty()
     }
 
+    /// Whether a file found at `locator` belongs to this record.
+    fn holds_place(&self) -> bool {
+        !self.is_trashed() && !self.place_released
+    }
+
     /// The source's stable storage key: kept across a rename outside Studio, unlike `file`.
     fn storage_key(&self) -> Option<&str> {
         (!self.key_released).then(|| self.source_key.as_deref().unwrap_or(&self.file.id.id))
@@ -221,6 +231,7 @@ impl Record {
     fn bind_source(&mut self, authority: &SharedPathAuthority, file: FileWorkspaceHandle) {
         self.source_key = source_storage_key(authority, &file).filter(|key| *key != file.id.id);
         self.key_released = false;
+        self.place_released = false;
         self.file = file;
     }
 
@@ -405,7 +416,7 @@ impl Registry {
                         || record.file == *file
                         || record.identity == identity
                         || record.workspace == *workspace
-                            && !record.is_trashed()
+                            && record.holds_place()
                             && record.locator == locator
                         || record.account.as_ref() == Some(&creation.account))
                         && !(record.id == creation.id
@@ -433,22 +444,35 @@ impl Registry {
         Ok(matched)
     }
 
-    /// Record `id` now follows its key alone: any other record of its workspace that follows the
-    /// same key but whose own file is gone, the one a move outside Studio left behind, gives it
-    /// up, so a later rename of the file has exactly one record to follow.
-    fn claim_key(&mut self, authority: &SharedPathAuthority, id: Uuid) {
-        let Some((workspace, key)) = self
+    /// Record `id` has just been bound to its file and is now the only one at its place and the
+    /// only one that follows its key. Another record of its workspace at the same place has lost
+    /// its file and gives the place up. One that follows the same key but whose own file is gone,
+    /// the one a move outside Studio left behind, gives the key up. So a file found there later, or
+    /// a later rename of the file, has exactly one record to continue.
+    fn claim(&mut self, authority: &SharedPathAuthority, id: Uuid) {
+        let Some((workspace, locator, key)) = self
             .records
             .iter()
             .find(|record| record.id == id)
-            .and_then(|record| Some((record.workspace.clone(), record.storage_key()?.to_owned())))
+            .map(|record| {
+                (
+                    record.workspace.clone(),
+                    record.locator.clone(),
+                    record.storage_key().map(str::to_owned),
+                )
+            })
         else {
             return;
         };
         for other in &mut self.records {
-            if other.id != id
-                && other.workspace == workspace
-                && other.storage_key() == Some(key.as_str())
+            if other.id == id || other.workspace != workspace {
+                continue;
+            }
+            if other.holds_place() && other.locator == locator {
+                other.place_released = true;
+            }
+            if key.is_some()
+                && other.storage_key() == key.as_deref()
                 && source_storage_key(authority, &other.file).is_none()
             {
                 other.key_released = true;
@@ -487,9 +511,9 @@ impl Registry {
     /// any record moves, so the outcome does not depend on listing order. In turn: the record
     /// bound to the file's handle; the only record whose storage key the file inherited, either of
     /// this workspace (a source renamed outside Studio, f-20261204-03) or of one of the `replaced`
-    /// ones (f-20261222-75); the live record at the file's name. A record follows a key only where
-    /// no record that stays put holds the file's name, so two live records never share a locator,
-    /// which `load` refuses. `None` leaves the file to a new record.
+    /// ones (f-20261222-75); the record that holds the file's place. A record follows a key to
+    /// another place only where no record that stays put holds that place. `None` leaves the file
+    /// to a new record.
     fn plan_listed_records(
         &self,
         workspace: &FileWorkspaceHandle,
@@ -546,10 +570,20 @@ impl Registry {
                 None => record.locator.clone(),
             };
             let before = followed.len();
-            followed.retain(|(index, _)| {
-                !self.records.iter().filter(live).any(|record| {
-                    !moving.contains(&record.id) && *stays_at(record) == listed[*index].locator
-                })
+            followed.retain(|(index, id)| {
+                let place = &listed[*index].locator;
+                let mut holders = self
+                    .records
+                    .iter()
+                    .filter(live)
+                    .filter(|record| record.holds_place());
+                // A registry saved before places were given up can name two holders of one place.
+                // The one that follows the key is the one whose file is there.
+                holders
+                    .clone()
+                    .any(|record| record.id == *id && record.locator == *place)
+                    || !holders
+                        .any(|record| !moving.contains(&record.id) && stays_at(record) == *place)
             });
             if followed.len() == before {
                 break;
@@ -568,6 +602,7 @@ impl Registry {
                 .records
                 .iter()
                 .filter(live)
+                .filter(|record| record.holds_place())
                 .find(|record| !taken.contains(&record.id) && record.locator == source.locator)
             {
                 planned[index] = Some(record.id);
@@ -1300,19 +1335,16 @@ impl CollectionService {
                 "unsupported collection registry".into(),
             ));
         }
+        // Two records may name one place: a registry saved before `place_released`, or by the first
+        // save in `reconcile_owned` for a source restored from the trash while another file stands
+        // at its old place. The next listing leaves the place to the one whose file is there.
         let mut ids = HashSet::new();
         let mut accounts = HashSet::new();
         let mut sources = HashSet::new();
-        let mut locators = HashSet::new();
         let mut caches = HashSet::new();
         for record in &registry.records {
             if !ids.insert(record.id)
                 || !sources.insert(record.file.path_ref().id.clone())
-                || !record.is_trashed()
-                    && !locators.insert((
-                        record.workspace.path_ref().id.clone(),
-                        record.locator.clone(),
-                    ))
                 || record.locator.is_empty()
                 || record.locator.iter().any(|part| single_leaf(part).is_err())
                 || record.is_trashed()
@@ -1713,6 +1745,7 @@ impl CollectionService {
                     file: entry.handle.clone(),
                     source_key: None,
                     key_released: false,
+                    place_released: false,
                     identity: (0, 0),
                     source_epoch: 0,
                     purpose: metadata.file_type.clone(),
@@ -1766,7 +1799,7 @@ impl CollectionService {
             }
         }
         for id in bound {
-            registry.claim_key(authority, id);
+            registry.claim(authority, id);
         }
         if *Self::state(&mut guard)? != registry {
             self.save(&mut guard, registry)?;
@@ -2098,6 +2131,7 @@ impl CollectionService {
                 file: source,
                 source_key: None,
                 key_released: false,
+                place_released: false,
                 identity: (0, 0),
                 source_epoch: 0,
                 purpose: WorkspaceFileType::Game,

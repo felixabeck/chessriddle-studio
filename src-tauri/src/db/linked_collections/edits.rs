@@ -453,11 +453,12 @@ pub(crate) async fn reselect_linked_collection(
                     current.file = record.file;
                     current.source_key = record.source_key;
                     current.key_released = record.key_released;
+                    current.place_released = record.place_released;
                     current.workspace = record.workspace;
                     current.locator = record.locator;
                     current.identity = record.identity;
                     record = current.clone();
-                    registry.claim_key(&authority, id);
+                    registry.claim(&authority, id);
                     service.save(&mut guard, registry)?;
                     drop(guard);
                     service.describe(&authority, &record, token)
