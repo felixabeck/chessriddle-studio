@@ -40247,6 +40247,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected:** loading the lists on first opening; splitting the shared chunks put Entry and total over their ceilings.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c7b4baab9b5abb78d0d5c2a58d50effaf3590ed8fa517f9e64608702b9e333c5","header_sha256":"a06f6382ee2c80d5e535e0d7aa9031e3e6b3ee10da7fe4578c2840cd34adbff6","header_status":"handled","input_sha256":"122d6b9210326466cb20ce4a3269b7a4f70d68af9e3da011b161c7eb892acf4f","kind":"mutation-receipt","operation":"e0aa973a706c82b52d9cd143d1828373b38f95f25a4918e9da98ca6982041cc0","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-09"],"target":"f-20261225-09","v":1} -->
 
+* **Commit:** after the rebase the change is 115fe9904, "fix(practice): count a run that is left, restore the view and ask Again cards once more" (083bc6913 before it).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b5634c5f208be360828700609874fdc5c30bf61ece57ce47a5346c0aa383ec91","input_sha256":"c3f8b0bc2fa851a858e8bf676e9f319030aaecc6fdc726246f156813f54391ff","kind":"mutation-receipt","operation":"e630dadb7f15a5173b61989cdbd3e514950506d646963771d9209ac224d2bb2e","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-09"],"target":"f-20261225-09","v":1} -->
+
 ### Ending practice switches moves, comments and the evaluation bar on, also when the player had them off
 
 * **ID:** f-20261225-10 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
