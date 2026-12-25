@@ -39601,7 +39601,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach's additions to a game note lose the kind of mistake, and text that does not fit is cut without a word
 
-* **ID:** f-20261224-74 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-74 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; three agents found it independently, others tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/notebook/game_notes.rs:1726-1798`; `src-tauri/src/coach/notebook/coach_changes.rs:1416-1431`, `:1506-1511`; `src-tauri/src/coach/game_note_tools.rs:55`, `:95-104`, `:512-517`, `:940-965`; `src-tauri/src/coach/game_note_proposal.rs:148-209`; `src/state/trackingSheetImport.ts:310-389`; `src/utils/coach/gameNoteProposal.ts:136`; `src/components/coach/TrackingSheetImportDialog.tsx:564`, `:675-684`
@@ -39610,6 +39610,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) Fill an empty kind and count it as a change; a stored kind stays. Add the kind's name to the read-back. (2) The merge reports what it left out. A Coach write that does not fit is refused with the room left; this needs a one-line decision. The import keeps the cut and shows the unused `cut` flag in its review, also for two sheet rows of one game. A shortened read-back is marked and shows the end after an addition.
 * **Proof:** a stored takeaway without a kind, `add` with the same text and a kind: `Updated` with the kind, undo clears it. 3,900 bytes plus 900: refused with the reason. A cut preview shows a notice (all red today). Controls: a stored kind stays; an addition that fits is stored whole; `a_sheet_import_creates_fresh_notes_and_merges_into_existing_ones`.
 * **Prior art:** d-20261202-67 already decides both halves: the Coach's kind "only fills an empty one", and only added text is cut. d-20261209-19 is about the import, which sends no kinds.
+* **Fixed 2026-12-25:** beabb4d81. (1) `merge_into_note` fills the kind of mistake of a takeaway that has none and counts it as a change; a stored kind stays; the read-back names each kind. (2) A Coach addition that does not fit is refused with the room there is (d-20261225-01). The import keeps the cut and its review says so, also for several rows of one game and for a row saved after another one. A conclusion over 600 characters is read back by its start and its end.
+* **Open, on f-20261224-75:** the tracking-sheet parser cuts long texts before the review sees them.
+* **Proof:** the kind is stored and undone; 3,900 bytes plus 900 are refused with 194 bytes of room, and 194 bytes fit exactly; the notice appears and goes when the text is shortened (seen in real renders at 1440 and 320 px).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"7585c0854bd620b263b4ff586ed9f84253842ed75b347093e54a4e18ff2af629","header_sha256":"43970fb94feb2ee1442f57790b077c5b150e5d547c0f1cd85904ce33b11745e2","header_status":"handled","input_sha256":"5fbbc342ca419125fdb6fa383a029e370fec476dd0fa1b51afcf370da802a51b","kind":"mutation-receipt","operation":"89c26a80c8c87a9f64638b5c2bff8d1efaf8aaa37d0986c44644660b1759f648","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-74"],"target":"f-20261224-74","v":1} -->
 
 ### One unusable takeaway throws away a whole part of a tracking sheet, and rows without an opponent disappear uncounted
 
