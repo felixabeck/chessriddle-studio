@@ -40650,3 +40650,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** when a list is cut, name the count beside it ("12 of 20, the most likely"), as `player_games` and `position_stats` do since f-20261224-71 and f-20261224-83.
 * **Proof:** `src/utils/coach/personalToolHandlers.test.ts`: 13 gaps, 13 lines and 13 wrong positions each say how many more there are (red today). Control: twelve or fewer carry no such words.
 * **Prior art:** f-20261224-71 and f-20261224-83 fixed the same silent cut in the native look-ups.
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### Scheduled Mutation run 51760627894: annotate-comment red with ten survivors in the comment escaping rules
+
+* **ID:** f-20261225-44 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** dc80d5cd-55a8-4c18-85dc-139fe4d49ec6
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, `pnpm ci:remote:check` before the push of f-20261224-75. Same kind as f-20261223-02.
+* **CI run:** 51760627894
+* **First red:** scheduled Mutation run 51760627894 on `03e56afc4` (2026-12-25), job `frontend-mutation (annotate-comment)`.
+* **Where:** `src/utils/commentSerializer.ts:205`, `:213`, `:224` (two), `:231` (three), `:238`, `:259`, `:376`, rewritten by 6e33b2eb3.
+* **Failure scenario:** the job ended at 98.94 under the threshold of 100. `pnpm ci:remote:check` lists it and refuses every push until this is repaired.
+* **Defect:** no test observes these conditions of the escaping rules: the cases for a backslash (:205) and `[` (:213); that `_` is left alone only between exactly two letters or digits (:224, both anchors); the bracket rule at the end of a text inside a link (:231); that `https`, `http` or `ftp` must stand directly before the colon (:238); the answer for any other character (:259); the default of `escaping` (:376).
+* **Fix direction:** a test per rule through what is written and read again. Where a mutant changes nothing a reader can see, simplify the condition instead of excluding the mutant.
+* **Proof:** each surviving mutation applied by hand makes a named test fail, and `FRONTEND_MUTATION_PACKAGE=annotate-comment pnpm mutation:frontend --full` exits 0.
