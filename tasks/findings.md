@@ -39749,7 +39749,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Headings that a PDF draws filled and outlined are read with doubled letters, so searches miss them
 
-* **ID:** f-20261224-79 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-79 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source; the doubling and the fix were recalculated in a probe, the text mode was found in a real PDF.
 * **Where:** `src-tauri/src/coach/pdf_text.rs:290-306`, `:429-478`; `src-tauri/src/book/search.rs:229`; `show_glyph_run` in the crate `hayro-interpret` 0.9.0
@@ -39758,6 +39758,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in `line_chars` drop a letter with the same text as the one before it and nearly the same position (a tenth of the font size). Skipping only the outline would miss the offset case, and text drawn only as an outline must stay.
 * **Proof:** a page with `2 Tr (King safety) Tj` through the real helper; the same text twice 0.3 points apart; a book search for the word gives one hit (all red today). Controls: `1 Tr` and `3 Tr` text is read; "Bobby", "ill will" and "11.Bb5" keep their letters; the column tests stay green.
 * **Prior art:** f-20261223-32 and d-20261224-06 (columns) changed the same function and do not cover this.
+* **Handled 2026-12-25 (drain, Claude Code, Opus 5.6), together with f-20261224-82:** `printed_once` in `src-tauri/src/coach/pdf_text.rs` leaves out a letter with the text of a kept one within a tenth of the font size, across and down (`SAME_PLACE_SHARE`). Only a kept letter can show another one to be a copy, so copies never lead on to the next letter. The Coach's reader and the book search both read through it.
+* **Measured:** the first 60 pages of 2,553 PDFs of this system. 397 of them print text again, far more than the one of 12 above. At 0.1 no word lost a letter. At 0.15 "f′′" became "f′" and a narrow "ill" became "il", so the limit must not grow.
+* **Left as it is:** a shadow further away than a tenth of the font size stays doubled. A page's glyph bound and its share of glyphs without text still count the copies.
+* **Proof:** `a_letter_printed_again_in_its_place_is_read_once` (through the real child) and `a_search_finds_a_heading_printed_filled_and_outlined_or_twice`, both seen red without the fix; `only_a_letter_within_a_tenth_of_the_font_size_is_a_copy` holds the limit on both sides at two font sizes. The column tests stay green.
+* **Commit:** 93b567256 (before the rebase of this push).
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"85cc1565b057f511c7395a81c5e7a06b75203bd0181410bd0a7f8b40be864917","header_sha256":"d0580b424c2d953415f8fe20debc2c6325e0b595839e1ecb7f6932b60afbd09e","header_status":"handled","input_sha256":"69d7289350e24bb0c8f2a7bf6f9b9d717e2789f317a3938c481096d6a3c28740","kind":"mutation-receipt","operation":"5d213a668d4544530cc4d598c42a731b83e1e249e671775b4bbe72e91c63961a","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-79"],"target":"f-20261224-79","v":1} -->
 
 ### The text editor of a training material overwrites what the Coach wrote while it was open
 
