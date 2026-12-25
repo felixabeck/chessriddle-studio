@@ -39473,7 +39473,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Asked about two or three months, the Coach's training log loses the tournaments first
 
-* **ID:** f-20261224-65 · **Status:** open · **Area:** db-search · **Root:** coach-result-cut · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-65 · **Status:** handled · **Area:** db-search · **Root:** coach-result-cut · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source; the sizes were computed from the real line formats.
 * **Root evidence:** `bound_tool_result` (`src-tauri/src/coach/personal_tools.rs:1562-1578`) cuts a tool's text at its end at 24 KiB, whatever stands there, and adds one general line. Each tool with this root puts what matters most last or offers no way to the rest.
@@ -39483,6 +39483,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** dates directly after the summary, then tasks and sessions as whole lines through `pack_counted_items`, each with "n of m shown; ask for a shorter period from <date>".
 * **Proof:** 90 days with one session and two tasks a day and a tournament on the last day: the result contains it (red today). Control: a one-week result has the same lines.
 * **Prior art:** d-20261205-10 promises "tasks and dates of its range".
+* **Fixed 2026-12-25:** 886571ed3. `training_log` lists summary, dates, tasks and sessions in this order, whole lines only (`pack_log_parts`). Each list gets at least half of the room that is left, and a shortened one ends with "n of m shown; for the rest ask for a shorter period from (or: that ends on) <day>".
+* **Proof:** 90 days with a session and two tasks a day and a tournament on the last day hold the tournament (red without the change); a week has all its lines and no such sentence.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"e76b6a01d38f622307bdfb09519f049cb65404bb0b3873d874a3ae2df3bc764d","header_sha256":"31f19a8e45018e8882e4472da34587b6126df992666333ca5c1e7456add3baf5","header_status":"handled","input_sha256":"701e95c09eaf0f8853c967ccc8eb42a9ec30225f8f865076e11486fac9a7c939","kind":"mutation-receipt","operation":"33cadaa4a77e3a6a42a9a1abec97f83f2ed9219e03803a13d034beec45bb1256","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-65"],"target":"f-20261224-65","v":1} -->
 
 ### The Coach can skip parts of a long attached file, and its file search does not say that pages are missing
 
