@@ -39609,7 +39609,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach's database look-ups hide a game's start position, how many games match, and other players of the same name
 
-* **ID:** f-20261224-71 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-71 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/personal_databases.rs:53-54`, `:392-402`, `:590-625`, `:774-786`, `:907-934`, `:1001-1050`, `:1083-1100`; `src-tauri/src/db/queries.rs:556-585`, `:621-632`, `:1715-1731`, `:2305-2316`; right in `src-tauri/src/coach/repertoire_tools.rs:400-402`, `:478-498`
@@ -39618,6 +39618,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) `start_fen` when the start is not the usual one, and a mark in the list. Headers first, moves last, cut at a move, with a move range to go on. (2) `{ total, listed, games }` and an offset; `get_games_blocking` already returns the count. (3) Always run the search for names that contain the text, exact matches first and marked, and say that more exist.
 * **Proof:** a game from a FEN returns it; 12 games of one pair with the default limit name 12; "Müller" and "Müller, Hans" are both answered; 11 matches say there are more; a game of 40 KB still names White and the result (all red today). Controls: a usual game has no `start_fen`, three games give total 3, a unique name gives one player. `src-tauri/src/coach/personal_databases/tests.rs:421-457` pins the order of the calls and changes.
 * **Prior art:** f-20261222-35 changed how names match, not the exact-first rule.
+* **Handled 2026-12-25 (drain, lens):** commit 6254b01db. (1) `read_db_game` and `player_games` give `start_fen` when a game does not begin from the usual position (`game_start_fen`, normalised, so the usual start in another spelling is not marked). Results are ordered structs: headers first, moves last. `personal_databases/game_page.rs` cuts after a whole main-line move and names the `from_move` to go on from. When one move's notes alone are too long they are cut, and the moves played there are named (review finding: a plain cut lost Black's reply). (2) `player_games` gives `total`, `listed` and `next_offset`, takes `offset`, and tells the Coach to read a score from the totals. (3) `find_player` always runs both searches, exact names first and marked, with `total` and `listed` per database. When the wider search fails, the exact match still answers beside `failed`.
+* **Rejected:** a mark without the FEN in the game list (the FEN is short and saves a second call); cutting an oversized move without naming its moves.
+* **Proof:** `src-tauri/src/coach/personal_databases/tests.rs`, with a real database for 12 games of one pair, 12 players of one name and a game from a FEN. The same silent cut in the renderer's opponent preparation and practice results was filed separately on 2026-12-25.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"26acbff07b5c756d1b9046ea572142ff3f094b74f90756fcd232609fd58a28d9","header_sha256":"c82e4d4cb9bc8d900d38db64ce7e8cb6f998f9092a0ab945e227d36287c3d4ba","header_status":"handled","input_sha256":"56a37cc3f2ff6bc7962e169df488d81ff4da1f9e474b986d76a9c1cafe555e41","kind":"mutation-receipt","operation":"08ed23be025939d59ad9c4e0607ce4f3f6fdf48709f68d8198969e75de1dea88","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-71"],"target":"f-20261224-71","v":1} -->
 
 ### The Coach cannot add a game to a linked collection, although "New game" can
 
