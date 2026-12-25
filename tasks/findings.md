@@ -40137,6 +40137,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected:** carrying the deselected moves instead of the asked ones, because a transposed branch below a deselected move would still give the answer.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"85fcc5eab1611f17f43f55b311dace684b2d8f6f9931ef7b2087934add98c46e","header_sha256":"761c49bbfa3e1286e9a630e2353d3d626920ac9b6577f8d0bf65bd12952285b3","header_status":"handled","input_sha256":"ef5ea0bdff637a412df6e7ce050d6eeee0d3711576aeba16f114f03a58c5671e","kind":"mutation-receipt","operation":"ffc80a86a78b48de1fc020d2f572dffacdbd5f91618fdf120277f4f867465964","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-03"],"target":"f-20261225-03","v":1} -->
 
+* **Commit:** the change is 68d4219a3 on master (fffa2bdc5 before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"f84d7d79f15c10f3ce4d0f24ae62f7acb6878f6780282410224c6e65b1dcdb35","input_sha256":"de7878217e0b2f1aa43a0b4f6153d94d47b3a25d816a355580d981d77fb4462a","kind":"mutation-receipt","operation":"8a6c367332ad0d5857988d353588ac95c7f23d4ef98560d320f5a75094b66758","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-03"],"target":"f-20261225-03","v":1} -->
+
 ### "Train openings" says "Nothing due" for a repertoire whose Practice panel was never opened, leaves out newly added lines and counts deleted ones
 
 * **ID:** f-20261225-04 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
