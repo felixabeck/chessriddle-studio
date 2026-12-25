@@ -40696,7 +40696,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### One unusable file in the puzzle folder makes every offline puzzle database unavailable
 
-* **ID:** f-20261225-41 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-41 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. SQLite's answers to seven kinds of unusable file were probed; not reproduced in the running app.
 * **Where:** `src-tauri/src/puzzle.rs:228-251`, `:666-717`, `:743-762`; `src-tauri/src/infra/path_authority/mod.rs:323-358`; `src/components/puzzles/Puzzles.tsx:254-268`, `:318-345`; `src/components/puzzles/AddPuzzle.tsx:43-89`; the right pattern `src/utils/db.ts:737-790`
@@ -40705,6 +40705,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a file that cannot be counted becomes an unusable entry with its name and a reason (not a puzzle database, damaged, busy, unreadable), and the others go on. Show it disabled in the list; do not skip it silently. Cancellation and a failing folder still end the command. Make the type a union, so that an unusable entry can never be the selected database, and keep it out of the catalog card's "installed" check.
 * **Proof:** a folder with one puzzle and one game database: the valid entry plus one unusable one (red: an error); the same for an empty and a cut-off file. Controls: cancellation and an unreadable folder still fail as today. Interface: the valid database stays selectable beside the unusable one.
 * **Prior art:** d-20261018-13 says "Puzzle listings stay fail-fast", with scope as its only reason; supersede that clause. d-20261113-02 already replaced another one on the same argument.
+* **Handled:** 2026-12-25, Claude Code (Opus 5.6), drain session, commit 31f7059c6, d-20261225-26. The listing answers usable databases and unusable files with their problem. Rejected: the tagged union the entry proposed, because two lists give the same guarantee without a filter in every reader. A file Studio may not read, which failed one step earlier in the folder read, is covered too. While a file is unusable, the puzzle of a selection that is not listed stays on the board.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1c42faad1ee88423ba277eaa2ef613673a95a0730c5af4f1d5071dc12c527942","header_sha256":"791b242af182755ec4476687ff1293980386497fd5a66b8c44d97b4e6a48d7d3","header_status":"handled","input_sha256":"7b09a1a5a701da3e2303a30cc96cc73d651885ca0c8f67b9f2b0f05c1970af24","kind":"mutation-receipt","operation":"9a201db6072bef9b0ad0f92588ea68cc07f9f4a6135b13bbfb052b4665daafb1","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-41"],"target":"f-20261225-41","v":1} -->
 
 ---
 
