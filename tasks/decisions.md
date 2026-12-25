@@ -23182,3 +23182,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix's order of 2026-12-20 lets the user choose the defence and trains what will come up. Reversal path: drop `answers` from `PracticeRunRequest`; `chosenChapters`; the walk back in `preparationLikelihood`.
 * **Decided by:** Claude Code (Opus 5.6), drain next-finding f-20261225-03, 2026-12-25 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e25c4b1935c2fa1ce129e79ced9d9be5e9091e12e14c69cc29f98cee03eac494","input_sha256":"b7c8129a60e213ca5996c02932e7c308934d481d89c1265add13a6fff72c20eb","kind":"mutation-receipt","operation":"3edec8149175c6b5d3963fd68043a72010d40e0089e0a9db089c5f6fb5e73452","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-17"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-18 — Which total bundle ceiling holds a preparation's chosen defence in training and the corrected chance?
+
+* **Question:** f-20261225-03 and f-20261225-12 pass the total ceiling of d-20261225-15 by 718 B. The published base has 188 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 830,000 B; total becomes 5,322,000 B. Base `5e88988ae`, built in a detached worktree: 771,506 B Entry, 829,224 B largest lazy (`src/routes/index.lazy.tsx`), 5,319,812 B total; candidate on the same base, before its review: 771,513 B Entry, 829,529 B largest lazy (same route), 5,320,718 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +7 B Entry, +305 B largest lazy, +906 B total. No library and no text was added.
+* **Rejected:** Trimming unrelated code to stay under a ceiling with 188 B left: it saves nothing a user notices.
+* **Reason:** The growth is the chosen reply in the practice session, the chapters left out below a deselected move and the walk back for the chance. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-15.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"b84669db4375b75730729bf665336409120c6702df23da34827288ad763fcd3f","input_sha256":"b67c10751184e4bca4db221faaa0bec7789d7ea01750f452a9bf37cadcae9a14","kind":"mutation-receipt","operation":"0b43599cc9c3ee82e98601914d8ae13e362c4cf271f36a6e08b0a6addc9ea634","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-18"],"target":"decisions-ledger","v":1} -->
