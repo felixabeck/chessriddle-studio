@@ -1071,3 +1071,732 @@ async fn the_training_pages_pass_fails_open_on_the_practice_store_and_reports_th
         Err(NotebookError::Cancelled)
     );
 }
+
+/// The one entry, whose session or task may have changed since.
+async fn only_entry(store: &Arc<NotebookStore>) -> TrainingSessionNote {
+    let mut all = entries(store).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    all.remove(0)
+}
+
+/// What the player's dialog sends for `note` as it is stored.
+fn unchanged(note: &TrainingSessionNote) -> UpdateTrainingSessionNoteInput {
+    UpdateTrainingSessionNoteInput {
+        id: note.id.clone(),
+        date: note.date.clone(),
+        minutes: note.minutes,
+        area_id: note.area_id.clone(),
+        material_id: note.material_id.clone(),
+        text: note.text.clone(),
+        task_id: note.task_id.clone(),
+    }
+}
+
+async fn save(
+    store: &Arc<NotebookStore>,
+    input: UpdateTrainingSessionNoteInput,
+) -> TrainingSessionNote {
+    store
+        .update_session_note(input, EditBase::Replace)
+        .await
+        .unwrap()
+}
+
+/// The id of a new plan area.
+async fn area(store: &Arc<NotebookStore>) -> String {
+    store
+        .save_training_plan(
+            super::super::SaveTrainingPlanInput {
+                goal: "Improve".into(),
+                note: String::new(),
+                first_weekday: 1,
+                areas: vec![super::super::SaveTrainingAreaInput {
+                    id: None,
+                    name: "Calculation".into(),
+                    weekly_target_minutes: None,
+                }],
+                weekly_questions: vec![],
+                monthly_questions: vec![],
+            },
+            EditBase::Nothing,
+        )
+        .await
+        .unwrap()
+        .areas
+        .remove(0)
+        .id
+}
+
+/// Four minutes the player logs toward a task, without an area or a material.
+async fn four_minutes_by_hand(store: &Arc<NotebookStore>, task_id: &str) -> TrainingSessionNote {
+    store
+        .create_session_note(CreateTrainingSessionNoteInput {
+            date: DAY.into(),
+            minutes: 4,
+            area_id: None,
+            material_id: None,
+            text: String::new(),
+            task_id: Some(task_id.into()),
+        })
+        .await
+        .unwrap()
+}
+
+/// The id of a new material.
+async fn material(store: &Arc<NotebookStore>) -> String {
+    store
+        .create_material(super::super::CreateTrainingMaterialInput {
+            title: "Tactics book".into(),
+            kind: None,
+            area_id: None,
+            location: None,
+            note: String::new(),
+            source: None,
+            series: None,
+            status: None,
+        })
+        .await
+        .unwrap()
+        .id
+}
+
+/// Changes the trainer of `planned` as the player's dialog does, everything else kept.
+async fn set_trainer(
+    store: &Arc<NotebookStore>,
+    planned: &TrainingTask,
+    activity: Option<PracticeSurface>,
+) -> TrainingTask {
+    store
+        .update_task(
+            UpdateTrainingTaskInput {
+                id: planned.id.clone(),
+                date: planned.date.clone(),
+                title: planned.title.clone(),
+                minutes: planned.minutes,
+                area_id: planned.area_id.clone(),
+                material_id: planned.material_id.clone(),
+                activity,
+            },
+            EditBase::Replace,
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_open_session_is_logged_up_to_its_last_answer_and_its_entry_grows() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    let first = only_entry(&store).await;
+    assert_eq!((first.minutes, first.exercises), (5, Some(6)));
+
+    session(&sessions, riddle("tab"), DAY_START + 7 * MINUTE, 2).await;
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    let grown = only_entry(&store).await;
+    assert_eq!(grown.id, first.id);
+    assert_eq!((grown.minutes, grown.exercises), (7, Some(8)));
+
+    // Its end adds nothing, and a deleted entry of a session that goes on stays deleted.
+    end(&sessions, &store, "tab").await;
+    assert_eq!(only_entry(&store).await, grown);
+    session(&sessions, practice("open"), DAY_START + 60 * MINUTE, 6).await;
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    let open = entries(&store)
+        .await
+        .into_iter()
+        .find(|entry| entry.id != first.id)
+        .unwrap();
+    store.delete_session_note(open.id).await.unwrap();
+    session(&sessions, practice("open"), DAY_START + 66 * MINUTE, 6).await;
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+    assert_eq!(only_entry(&store).await.id, first.id);
+}
+
+#[tokio::test]
+async fn a_practice_session_over_midnight_is_one_entry_on_its_first_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let before_midnight = DAY_START + (24 * 60 - 3) * MINUTE;
+    session(&sessions, practice("late"), before_midnight, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    session(&sessions, practice("late"), before_midnight + 6 * MINUTE, 2).await;
+    end(&sessions, &store, "late").await;
+    let entry = only_entry(&store).await;
+    assert_eq!((entry.date.as_str(), entry.minutes), (DAY, 7));
+}
+
+#[tokio::test]
+async fn a_pass_that_read_the_session_earlier_takes_no_answers_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 4).await;
+    let earlier = sessions.loggable_since(0).await.unwrap();
+    session(&sessions, riddle("tab"), DAY_START + 5 * MINUTE, 4).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let written = store.write_auto_log(earlier).await.unwrap();
+    assert_eq!(written, PassWritten::default());
+    assert_eq!(only_entry(&store).await.minutes, 7);
+}
+
+#[tokio::test]
+async fn an_entry_grows_after_an_edit_that_keeps_its_minutes_and_not_after_one_that_sets_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let mut input = unchanged(&only_entry(&store).await);
+    input.text = "Forks".into();
+    save(&store, input).await;
+
+    session(&sessions, riddle("tab"), DAY_START + 7 * MINUTE, 2).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let grown = only_entry(&store).await;
+    assert_eq!((grown.minutes, grown.text.as_str()), (7, "Forks"));
+
+    let mut input = unchanged(&grown);
+    input.minutes = 6;
+    save(&store, input).await;
+    session(&sessions, riddle("tab"), DAY_START + 9 * MINUTE, 4).await;
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+    assert_eq!(only_entry(&store).await.minutes, 6);
+}
+
+#[tokio::test]
+async fn a_task_that_comes_after_the_entry_takes_it_and_the_training_counts_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let area = area(&store).await;
+    let material = material(&store).await;
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    // A task of another trainer takes nothing.
+    task(&store, "Rooks", Some(9), Some(PracticeSurface::Endgames)).await;
+    assert_eq!(only_entry(&store).await.task_id, None);
+
+    let created = store
+        .create_tasks(CreateTrainingTasksInput {
+            date: DAY.into(),
+            title: "Tactics".into(),
+            minutes: Some(30),
+            area_id: Some(area.clone()),
+            material_id: Some(material.clone()),
+            repeat: None,
+            activity: Some(PracticeSurface::Chessriddle),
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(created.logged_minutes, Some(5));
+    let entry = only_entry(&store).await;
+    assert_eq!(entry.task_id.as_deref(), Some(created.id.as_str()));
+    assert_eq!(entry.area_id, Some(area));
+    assert_eq!(entry.material_id, Some(material));
+    store.set_task_done(created.id.clone(), true).await.unwrap();
+    assert_eq!(logged_minutes_of_day(&store).await, 5);
+
+    // It is still followed, and the task with it.
+    session(&sessions, riddle("tab"), DAY_START + 7 * MINUTE, 2).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    assert_eq!(logged_minutes_of_day(&store).await, 7);
+}
+
+#[tokio::test]
+async fn a_task_given_a_trainer_or_moved_to_the_day_takes_the_entry() {
+    for moved in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = notebook(&dir).await;
+        let sessions = practice_store(&dir);
+        session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+        log_for_training_page(&sessions, &store).await.unwrap();
+        let (day, trainer) = if moved {
+            ("2023-11-16", Some(PracticeSurface::Chessriddle))
+        } else {
+            (DAY, None)
+        };
+        let planned = store
+            .create_tasks(CreateTrainingTasksInput {
+                date: day.into(),
+                title: "Tactics".into(),
+                minutes: Some(5),
+                area_id: None,
+                material_id: None,
+                repeat: None,
+                activity: trainer,
+            })
+            .await
+            .unwrap()
+            .remove(0);
+        assert_eq!(only_entry(&store).await.task_id, None);
+        let changed = store
+            .update_task(
+                UpdateTrainingTaskInput {
+                    id: planned.id.clone(),
+                    date: DAY.into(),
+                    title: "Tactics".into(),
+                    minutes: Some(5),
+                    area_id: None,
+                    material_id: None,
+                    activity: Some(PracticeSurface::Chessriddle),
+                },
+                EditBase::Replace,
+            )
+            .await
+            .unwrap();
+        assert_eq!(changed.logged_minutes, Some(5), "moved: {moved}");
+        assert!(changed.done);
+        assert_eq!(only_entry(&store).await.task_id, Some(planned.id));
+    }
+}
+
+#[tokio::test]
+async fn an_entry_detached_by_hand_is_not_attached_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let tactics = Some(PracticeSurface::Chessriddle);
+    task(&store, "Tactics", Some(30), tactics).await;
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let mut input = unchanged(&only_entry(&store).await);
+    assert!(input.task_id.take().is_some());
+    save(&store, input).await;
+
+    // Neither the next pass, nor one that lets it grow, nor another task of the trainer.
+    log_for_training_page(&sessions, &store).await.unwrap();
+    session(&sessions, riddle("tab"), DAY_START + 7 * MINUTE, 2).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    task(&store, "More tactics", Some(30), tactics).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let entry = only_entry(&store).await;
+    assert_eq!((entry.task_id, entry.minutes), (None, 7));
+}
+
+#[tokio::test]
+async fn linking_an_entry_gives_it_the_tasks_area_and_the_sum_is_the_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let area = area(&store).await;
+    let material = material(&store).await;
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    // Planned without a trainer, ticked by hand: Studio cannot tell, so both count.
+    let planned = store
+        .create_tasks(CreateTrainingTasksInput {
+            date: DAY.into(),
+            title: "Tactics".into(),
+            minutes: Some(25),
+            area_id: Some(area.clone()),
+            material_id: Some(material.clone()),
+            repeat: None,
+            activity: None,
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    store.set_task_done(planned.id.clone(), true).await.unwrap();
+    assert_eq!(logged_minutes_of_day(&store).await, 30);
+
+    let mut input = unchanged(&only_entry(&store).await);
+    input.task_id = Some(planned.id.clone());
+    let linked = save(&store, input).await;
+    assert_eq!(linked.area_id, Some(area));
+    assert_eq!(linked.material_id, Some(material));
+    assert_eq!(logged_minutes_of_day(&store).await, 5);
+    assert!(task_now(&store, &planned.id).await.unwrap().done);
+
+    // A hand-logged session takes them the same way.
+    let by_hand = four_minutes_by_hand(&store, &planned.id).await;
+    assert_eq!(
+        (by_hand.area_id, by_hand.material_id),
+        (linked.area_id.clone(), linked.material_id.clone())
+    );
+    store.delete_session_note(by_hand.id).await.unwrap();
+
+    // The player may take the area away again without losing the link.
+    let mut input = unchanged(&linked);
+    input.area_id = None;
+    let cleared = save(&store, input).await;
+    assert_eq!((cleared.area_id, cleared.task_id), (None, Some(planned.id)));
+}
+
+#[tokio::test]
+async fn undoing_the_trainer_the_coach_set_detaches_what_it_attached() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let planned = task(&store, "Tactics", Some(5), None).await;
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let changed = store
+        .coach_change_task(
+            "turn-1".into(),
+            planned.id.clone(),
+            super::super::coach_training::CoachTaskPatch {
+                activity: Some(Some(PracticeSurface::Chessriddle)),
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(changed.item.done);
+    store.undo_coach_change(changed.change_id).await.unwrap();
+    let back = task_now(&store, &planned.id).await.unwrap();
+    assert_eq!(
+        (back.activity, back.logged_minutes, back.done),
+        (None, None, false)
+    );
+    assert_eq!(only_entry(&store).await.task_id, None);
+}
+
+#[tokio::test]
+async fn undoing_the_coachs_link_keeps_the_minutes_trained_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let planned = task(&store, "Tactics", Some(30), None).await;
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let change = |patch| {
+        let store = store.clone();
+        async move {
+            let id = only_entry(&store).await.id;
+            store
+                .coach_change_session("turn-1".into(), id, patch, true)
+                .await
+                .unwrap()
+                .unwrap()
+                .change_id
+        }
+    };
+    let link = change(super::super::coach_training::CoachSessionPatch {
+        task_id: Some(Some(planned.id.clone())),
+        ..Default::default()
+    })
+    .await;
+    session(&sessions, riddle("tab"), DAY_START + 7 * MINUTE, 2).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    store.undo_coach_change(link).await.unwrap();
+    let entry = only_entry(&store).await;
+    assert_eq!(
+        (entry.task_id, entry.minutes, entry.exercises),
+        (None, 7, Some(8))
+    );
+
+    // Minutes the Coach itself set are taken back.
+    let minutes = change(super::super::coach_training::CoachSessionPatch {
+        minutes: Some(50),
+        ..Default::default()
+    })
+    .await;
+    store.undo_coach_change(minutes).await.unwrap();
+    assert_eq!(only_entry(&store).await.minutes, 7);
+}
+
+#[tokio::test]
+async fn a_v21_notebook_follows_its_untouched_entries_and_leaves_changed_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let coach_dir = dir.path().join("coach");
+    std::fs::create_dir_all(&coach_dir).unwrap();
+    let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+    Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(&format!(
+            "{} INSERT INTO TrainingSessionNotes (Id, Date, Minutes, Text, CreatedAt, UpdatedAt) \
+                 VALUES ('same', '{DAY}', 5, '', 1, 1), ('changed', '{DAY}', 9, '', 1, 2); \
+             INSERT INTO AutoLoggedSessions (PracticeSessionId, NoteId, NoteUpdatedAt, LoggedAt) \
+                 VALUES ('a', 'same', 1, 1), ('b', 'changed', 1, 1), ('c', NULL, 1, 1);",
+            super::super::schema::notebook_v21_schema_sql()
+        ))
+        .unwrap();
+    let store = NotebookStore::for_test_in_zone(
+        AppDataDir::for_test(dir.path()),
+        true,
+        MAX_ENTRIES,
+        clock(DAY_START),
+        chrono::FixedOffset::east_opt(0).unwrap(),
+    );
+    assert_eq!(entries(&store).await.len(), 2);
+    let db = Connection::open(&db_path).unwrap();
+    let minutes: Vec<Option<i64>> = db
+        .prepare("SELECT Minutes FROM AutoLoggedSessions ORDER BY PracticeSessionId")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(minutes, [Some(5), None, None]);
+}
+
+#[tokio::test]
+async fn a_task_whose_trainer_is_corrected_lets_go_of_the_other_trainers_entries_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let tactics = Some(PracticeSurface::Chessriddle);
+    // The wrong trainer by mistake: the entry attached itself, one by hand is the player's.
+    let mut rooks = task(&store, "Rooks", Some(5), None).await;
+    rooks.area_id = Some(area(&store).await);
+    rooks.material_id = Some(material(&store).await);
+    let rooks = set_trainer(&store, &rooks, tactics).await;
+    assert_eq!(only_entry(&store).await.area_id, rooks.area_id);
+    let by_hand = four_minutes_by_hand(&store, &rooks.id).await;
+    assert_eq!(
+        task_now(&store, &rooks.id).await.unwrap().logged_minutes,
+        Some(9)
+    );
+    let corrected = set_trainer(&store, &rooks, Some(PracticeSurface::Endgames)).await;
+    assert_eq!((corrected.logged_minutes, corrected.done), (Some(4), false));
+
+    // The training is free for the task it belongs to, without the area and material of the other.
+    let right_one = task(&store, "Tactics", Some(5), tactics).await;
+    assert_eq!(right_one.logged_minutes, Some(5));
+    let trained = entries(&store)
+        .await
+        .into_iter()
+        .find(|entry| entry.id != by_hand.id)
+        .unwrap();
+    assert_eq!((trained.area_id, trained.material_id), (None, None));
+    // Without any trainer it lets go too.
+    let removed = set_trainer(&store, &right_one, None).await;
+    assert_eq!(removed.logged_minutes, None);
+    let still = entries(&store)
+        .await
+        .into_iter()
+        .find(|entry| entry.id == by_hand.id)
+        .unwrap();
+    assert_eq!(still.task_id, Some(rooks.id));
+}
+
+#[tokio::test]
+async fn the_pass_attaches_an_entry_that_lost_its_task_to_another_of_its_trainer() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let tactics = Some(PracticeSurface::Chessriddle);
+    let first = task(&store, "Tactics", Some(30), tactics).await;
+    let second = task(&store, "More tactics", Some(30), tactics).await;
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    assert_eq!(only_entry(&store).await.task_id, Some(first.id.clone()));
+    store
+        .delete_task(first.id, super::super::calendar::TaskDeleteScope::One)
+        .await
+        .unwrap();
+    assert_eq!(only_entry(&store).await.task_id, None);
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(only_entry(&store).await.task_id, Some(second.id));
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+}
+
+#[tokio::test]
+async fn undoing_the_removal_of_a_trainer_counts_what_was_trained_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let tactics = Some(PracticeSurface::Chessriddle);
+    let planned = task(&store, "Tactics", Some(30), tactics).await;
+    let changed = store
+        .coach_change_task(
+            "turn-1".into(),
+            planned.id.clone(),
+            super::super::coach_training::CoachTaskPatch {
+                activity: Some(None),
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    // Meanwhile the automatic entry finds no task, and the player logs one toward it by hand.
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    assert_eq!(only_entry(&store).await.task_id, None);
+    four_minutes_by_hand(&store, &planned.id).await;
+    store.undo_coach_change(changed.change_id).await.unwrap();
+    let back = task_now(&store, &planned.id).await.unwrap();
+    assert_eq!((back.activity, back.logged_minutes), (tactics, Some(9)));
+}
+
+#[tokio::test]
+async fn an_entry_whose_deletion_is_undone_grows_with_its_session_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let id = only_entry(&store).await.id;
+    let deleted = store
+        .coach_delete_item(
+            "turn-1".into(),
+            CoachChangeKind::SessionNote,
+            id.clone(),
+            true,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(entries(&store).await.is_empty());
+    store.undo_coach_change(deleted.change_id).await.unwrap();
+    session(&sessions, riddle("tab"), DAY_START + 7 * MINUTE, 2).await;
+    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    let back = only_entry(&store).await;
+    assert_eq!((back.id, back.minutes), (id, 7));
+}
+
+#[tokio::test]
+async fn undoing_a_deleted_task_or_a_removed_trainer_gives_the_area_back_unless_it_was_cleared() {
+    for cleared in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = notebook(&dir).await;
+        let sessions = practice_store(&dir);
+        let mut planned = task(&store, "Tactics", Some(30), None).await;
+        planned.area_id = Some(area(&store).await);
+        let planned = set_trainer(&store, &planned, Some(PracticeSurface::Chessriddle)).await;
+        session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+        log_for_training_page(&sessions, &store).await.unwrap();
+        if cleared {
+            let mut input = unchanged(&only_entry(&store).await);
+            input.area_id = None;
+            save(&store, input).await;
+        }
+        let changed = store
+            .coach_delete_item(
+                "turn-1".into(),
+                CoachChangeKind::Task,
+                planned.id.clone(),
+                true,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        store.undo_coach_change(changed.change_id).await.unwrap();
+        let back = only_entry(&store).await;
+        assert_eq!(back.task_id, Some(planned.id.clone()));
+        assert_eq!(back.area_id.is_none(), cleared);
+
+        let changed = store
+            .coach_change_task(
+                "turn-2".into(),
+                planned.id.clone(),
+                super::super::coach_training::CoachTaskPatch {
+                    activity: Some(None),
+                    ..Default::default()
+                },
+                true,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let freed = only_entry(&store).await;
+        assert_eq!(freed.task_id.is_some(), cleared);
+        assert_eq!(freed.area_id, None);
+        store.undo_coach_change(changed.change_id).await.unwrap();
+        let back = only_entry(&store).await;
+        assert_eq!(back.task_id, Some(planned.id));
+        assert_eq!(back.area_id.is_none(), cleared);
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_tasks_area_and_material_never_outlive_the_correction() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let tactics = Some(PracticeSurface::Chessriddle);
+    let wrong_area = area(&store).await;
+    let wrong_material = material(&store).await;
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    // The Coach adds a task with the wrong trainer; undoing it puts the entry back as it was.
+    let added = store
+        .coach_add_task(
+            "turn-1".into(),
+            DAY.into(),
+            "Rooks".into(),
+            Some(30),
+            Some(wrong_area.clone()),
+            Some(wrong_material.clone()),
+            tactics,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(only_entry(&store).await.area_id, Some(wrong_area.clone()));
+    store.undo_coach_change(added.change_id).await.unwrap();
+    let back = only_entry(&store).await;
+    assert_eq!(
+        (back.task_id, back.area_id, back.material_id),
+        (None, None, None)
+    );
+
+    // One save gives the task another day and the right trainer.
+    let mut moved = task(&store, "Rooks", Some(30), tactics).await;
+    moved.area_id = Some(wrong_area.clone());
+    let mut moved = set_trainer(&store, &moved, None).await;
+    moved = set_trainer(&store, &moved, tactics).await;
+    assert_eq!(only_entry(&store).await.area_id, Some(wrong_area));
+    moved.date = "2023-11-16".into();
+    set_trainer(&store, &moved, Some(PracticeSurface::Endgames)).await;
+    let entry = only_entry(&store).await;
+    assert_eq!((entry.task_id, entry.area_id), (None, None));
+
+    // A deleted task leaves its area behind, and the next task's replace it, here none.
+    let mut deleted = task(&store, "Tactics", Some(30), None).await;
+    deleted.area_id = moved.area_id;
+    let deleted = set_trainer(&store, &deleted, tactics).await;
+    store
+        .delete_task(deleted.id, super::super::calendar::TaskDeleteScope::One)
+        .await
+        .unwrap();
+    let entry = only_entry(&store).await;
+    assert_eq!((entry.task_id, entry.area_id), (None, deleted.area_id));
+    let next = task(&store, "More tactics", Some(30), tactics).await;
+    let entry = only_entry(&store).await;
+    assert_eq!((entry.task_id, entry.area_id), (Some(next.id), None));
+}
+
+#[tokio::test]
+async fn an_undone_deletion_gives_the_entry_its_own_tasks_area_not_that_of_a_task_in_between() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = notebook(&dir).await;
+    let sessions = practice_store(&dir);
+    let tactics = Some(PracticeSurface::Chessriddle);
+    let other_area = area(&store).await;
+    let first = task(&store, "Tactics", Some(30), tactics).await;
+    session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
+    log_for_training_page(&sessions, &store).await.unwrap();
+    let deleted = store
+        .coach_delete_item(
+            "turn-1".into(),
+            CoachChangeKind::Task,
+            first.id.clone(),
+            true,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let mut between = task(&store, "Rooks", Some(30), None).await;
+    between.area_id = Some(other_area.clone());
+    set_trainer(&store, &between, tactics).await;
+    assert_eq!(only_entry(&store).await.area_id, Some(other_area));
+    store
+        .delete_task(between.id, super::super::calendar::TaskDeleteScope::One)
+        .await
+        .unwrap();
+    store.undo_coach_change(deleted.change_id).await.unwrap();
+    let entry = only_entry(&store).await;
+    assert_eq!((entry.task_id, entry.area_id), (Some(first.id), None));
+}

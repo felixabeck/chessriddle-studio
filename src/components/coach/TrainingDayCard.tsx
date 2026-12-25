@@ -44,6 +44,7 @@ import {
 } from "./coachPageState";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { TaskStartButton, TodayTrainingProvider, TrainingDueRows } from "./TrainingDueRows";
+import { TrainingCountSessionDialog } from "./TrainingCountSessionDialog";
 import { TrainingEventLine } from "./TrainingEventLine";
 import { RangeState } from "./TrainingPeriodDays";
 import { formatTrainingErrorMessage } from "./trainingErrors";
@@ -53,7 +54,8 @@ import { useCalendarRange } from "./useCalendarRange";
  * The selected day on top of the Calendar view (rows 43, 44): its dates, its tasks with a tick
  * and a comment each, and one field to add a task by typing its title. Today's card is the Today
  * view (#21): what is due now with Start above the tasks, and a Start on each open task naming a
- * trainer; a task shows its trainer and the minutes logged toward it.
+ * trainer; a task shows its trainer and the minutes logged toward it. Ticking a task without a
+ * trainer asks whether training Studio logged on its day belongs to it.
  */
 export function TrainingDayCard({
   day,
@@ -109,6 +111,11 @@ export function TrainingDayCard({
   const tasks = current?.tasks ?? [];
   const dayEvents = current ? (eventsByDay(current, day, day).get(day) ?? []) : [];
   const summary = summarizeTasks(tasks);
+
+  /** The task without a trainer the player ticked last, while its question is open. */
+  const [counting, setCounting] = useState<TrainingTask | null>(null);
+  const closeCounting = useCallback(() => setCounting(null), []);
+  useEffect(() => closeCounting, [day, closeCounting]);
 
   /** Puts a task the store answered into the list without reading the day again. */
   const replaceTask = useCallback(
@@ -221,6 +228,9 @@ export function TrainingDayCard({
                     task={task}
                     onStored={replaceTask}
                     onChanged={onChanged}
+                    onDoneStored={(changed) =>
+                      setCounting(changed.done && changed.activity === null ? changed : null)
+                    }
                     onError={handleError}
                     onEdit={() => onEditTask(task)}
                     onDelete={() => onDeleteTask(task)}
@@ -239,6 +249,12 @@ export function TrainingDayCard({
           </WithTodayTraining>
         )}
       </Stack>
+      <TrainingCountSessionDialog
+        task={counting}
+        onDone={closeCounting}
+        onLinked={onChanged}
+        onError={handleError}
+      />
     </Card>
   );
 }
@@ -268,6 +284,7 @@ function TrainingTaskRow({
   task,
   onStored,
   onChanged,
+  onDoneStored,
   onError,
   onEdit,
   onDelete,
@@ -275,6 +292,8 @@ function TrainingTaskRow({
   task: TrainingTask;
   onStored: (task: TrainingTask) => void;
   onChanged: () => void;
+  /** The player's tick or untick is stored. */
+  onDoneStored: (task: TrainingTask) => void;
   onError: (cause: unknown) => NotebookError | null;
   onEdit: () => void;
   onDelete: () => void;
@@ -336,7 +355,10 @@ function TrainingTaskRow({
         wantedRef.current = stored.done;
         onStored(stored);
         onChanged();
-        if (mountedRef.current) setShownDone(stored.done);
+        if (mountedRef.current) {
+          setShownDone(stored.done);
+          onDoneStored(stored);
+        }
         return;
       }
     } finally {

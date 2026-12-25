@@ -2013,7 +2013,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         // The automatic training log (#21): on, and nothing new to log when the page opens.
         notebook_get_auto_log: { result: true },
         notebook_set_auto_log: { result: false },
-        notebook_log_finished_sessions: { result: 0 },
+        notebook_log_pending_sessions: { result: 0 },
         notebook_lesson_training_items: { result: { items: [], groups: [] } },
         notebook_create_tasks: {
             result: [

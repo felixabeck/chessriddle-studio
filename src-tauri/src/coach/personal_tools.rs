@@ -284,7 +284,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                                 "activity": {
                                     "type": "string",
                                     "enum": ["practice", "chessriddle", "offline_puzzles", "endgames", "coordinates"],
-                                    "description": "The trainer whose finished sessions Studio logs by itself and counts toward the task; leave out for other training."
+                                    "description": "The trainer whose sessions Studio logs by itself and counts toward the task; leave out for other training."
                                 }
                             },
                             "required": ["date", "title"],
@@ -2981,10 +2981,10 @@ impl PersonalTools {
                 summary.without_area_minutes
             ));
         }
-        // #21: whether Studio writes finished sessions into the log by itself.
+        // #21: whether Studio writes practice sessions into the log by itself.
         match self.notebook.auto_log_on().await {
             Ok(on) => lines.push(format!(
-                "Automatic logging of finished sessions: {} (write_calendar set_auto_log changes it).",
+                "Automatic logging of practice sessions: {} (write_calendar set_auto_log changes it).",
                 if on { "on" } else { "off" }
             )),
             Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
@@ -2994,7 +2994,7 @@ impl PersonalTools {
                     self.turn_id
                 );
                 lines.push(format!(
-                    "Automatic logging of finished sessions: {STORE_UNREADABLE_LINE}"
+                    "Automatic logging of practice sessions: {STORE_UNREADABLE_LINE}"
                 ));
             }
         }

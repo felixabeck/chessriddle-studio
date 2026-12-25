@@ -252,10 +252,11 @@ fn calendar_spec() -> ToolSpec {
                       weeks before the new start_date, so for a change from some week on end the \
                       series with repeat_until and add a new one. Only a date of one day has \
                       times or repeats weekly. minutes 0, area '', material_id '', activity '' and task_id \
-                      '' remove the value. activity is the trainer whose finished sessions Studio \
+                      '' remove the value. activity is the trainer whose sessions Studio \
                       logs by itself and counts toward the task. task_id names a task of the \
-                      session's own day that the session counts toward. set_auto_log switches \
-                      Studio's automatic logging of finished sessions on or off; it is a \
+                      session's own day that the session counts toward; the session takes the \
+                      task's area and material where it has none. set_auto_log switches \
+                      Studio's automatic logging of practice sessions on or off; it is a \
                       setting, not undone from the change list, and the player can switch it \
                       back on the Training page. The result says per operation what was done or \
                       refused, with the change id; 'unchanged' means the item already was \

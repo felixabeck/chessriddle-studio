@@ -64,7 +64,7 @@ const mocks = vi.hoisted(() => ({
   notebookUpdateSessionNote: vi.fn(),
   notebookDeleteSessionNote: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
-  notebookLogFinishedSessions: vi.fn(),
+  notebookLogPendingSessions: vi.fn(),
   notebookGetAutoLog: vi.fn(),
   notebookSetAutoLog: vi.fn(),
   notebookListCalendar: vi.fn(),
@@ -125,7 +125,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookUpdateSessionNote: mocks.notebookUpdateSessionNote,
     notebookDeleteSessionNote: mocks.notebookDeleteSessionNote,
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
-    notebookLogFinishedSessions: mocks.notebookLogFinishedSessions,
+    notebookLogPendingSessions: mocks.notebookLogPendingSessions,
     notebookGetAutoLog: mocks.notebookGetAutoLog,
     notebookSetAutoLog: mocks.notebookSetAutoLog,
     notebookListCalendar: mocks.notebookListCalendar,
@@ -327,7 +327,7 @@ describe("TrainingSection", () => {
       truncated: false,
     });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
-    mocks.notebookLogFinishedSessions.mockResolvedValue(0);
+    mocks.notebookLogPendingSessions.mockResolvedValue(0);
     mocks.notebookGetAutoLog.mockResolvedValue(true);
     mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
     mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
@@ -2248,10 +2248,10 @@ describe("TrainingSection", () => {
     ).toContain('"count":3');
   });
 
-  test("opening the page logs finished sessions once and reads the week again when it wrote (#21)", async () => {
+  test("opening the page logs pending sessions once and reads the week again when it wrote (#21)", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
     let answer!: (written: number) => void;
-    mocks.notebookLogFinishedSessions.mockReturnValueOnce(
+    mocks.notebookLogPendingSessions.mockReturnValueOnce(
       new Promise<number>((resolve) => {
         answer = resolve;
       }),
@@ -2264,14 +2264,14 @@ describe("TrainingSection", () => {
     const before = mocks.notebookListSessionNotes.mock.calls.length;
     const dayBefore = dayReads();
     await act(async () => answer(2));
-    expect(mocks.notebookLogFinishedSessions).toHaveBeenCalledTimes(1);
+    expect(mocks.notebookLogPendingSessions).toHaveBeenCalledTimes(1);
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(before);
     // The day card too: its tasks' logged minutes and ticks come from the new entries.
     expect(dayReads()).toBeGreaterThan(dayBefore);
   });
 
   test("recovering a broken store runs the page's pass again (#21)", async () => {
-    mocks.notebookLogFinishedSessions.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookLogPendingSessions.mockRejectedValueOnce(new NotebookCommandError("damaged"));
     mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
     mocks.notebookStartEmpty.mockResolvedValue(undefined);
     await renderTraining("week");
@@ -2285,13 +2285,13 @@ describe("TrainingSection", () => {
       ).click();
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
-    expect(mocks.notebookLogFinishedSessions).toHaveBeenCalledTimes(2);
+    expect(mocks.notebookLogPendingSessions).toHaveBeenCalledTimes(2);
   });
 
   test("a pass that writes nothing reads nothing again; a failed one leaves the page, a broken store shows its card (#21)", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
     let answer!: (written: number) => void;
-    mocks.notebookLogFinishedSessions.mockReturnValueOnce(
+    mocks.notebookLogPendingSessions.mockReturnValueOnce(
       new Promise<number>((resolve) => {
         answer = resolve;
       }),
@@ -2301,14 +2301,14 @@ describe("TrainingSection", () => {
     await act(async () => answer(0));
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBe(before);
 
-    mocks.notebookLogFinishedSessions.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    mocks.notebookLogPendingSessions.mockRejectedValueOnce(new NotebookCommandError("storage"));
     await renderTraining("week");
     await act(async () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
     expect(container.querySelector('[data-testid="coach-training-section"]')).not.toBeNull();
 
-    mocks.notebookLogFinishedSessions.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookLogPendingSessions.mockRejectedValueOnce(new NotebookCommandError("damaged"));
     await renderTraining("week");
     await act(async () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();

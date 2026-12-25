@@ -19,7 +19,10 @@
 //! (`calendar::update_task_tx`, `insert_session_note_tx`, `write_training_plan_tx`, ...), so the
 //! bounds and checks are the same.
 
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashSet},
+    sync::Arc,
+};
 
 use chrono::{Datelike, Days, NaiveDate};
 use rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension};
@@ -759,8 +762,19 @@ fn check_change(
             ),
         );
     }
+    if table == OwnedTable::SessionNotes {
+        snapshot.insert(
+            LOGGED_SESSIONS_KEY.to_owned(),
+            Value::from(auto_log::sessions_of(conn, id)?),
+        );
+    }
     Ok(Ok(snapshot))
 }
+
+/// The key under which a log entry's snapshot keeps the practice sessions Studio wrote it from, so
+/// the undo of its deletion lets it grow with them again. Not a column, like
+/// [`ATTACHED_NOTES_KEY`].
+const LOGGED_SESSIONS_KEY: &str = "_LoggedSessions";
 
 /// The key under which a task's snapshot keeps the ids of the log entries attached to it, so an
 /// undo puts them back (#21). It is not a column: the undo takes it out before restoring the row.
@@ -2316,7 +2330,16 @@ fn restore_training_change(
             super::training::delete_session_note_tx(conn, &record.entry_id, undo_now())?;
         }
         (CoachChangeAction::Written, _) => {
-            // A task's entries lose their link through the foreign key.
+            if table == OwnedTable::Tasks {
+                // What the task gave its untouched automatic entries goes with it.
+                auto_log::detach_notes_of_other_trainers(
+                    conn,
+                    &record.entry_id,
+                    None,
+                    &BTreeSet::new(),
+                )?;
+            }
+            // The other entries of a task lose their link through the foreign key.
             conn.execute(
                 &format!("DELETE FROM {} WHERE Id = ?1", table.table()),
                 [&record.entry_id],
@@ -2341,6 +2364,7 @@ fn restore_training_change(
             }
             drop_missing_refs(conn, &mut snapshot)?;
             let attached = snapshot.remove(ATTACHED_NOTES_KEY);
+            let logged = snapshot.remove(LOGGED_SESSIONS_KEY);
             // The task an entry counted toward before the undo, whose progress may change.
             let task_before: Option<String> = if table == OwnedTable::SessionNotes {
                 conn.query_row(
@@ -2353,6 +2377,9 @@ fn restore_training_change(
             } else {
                 None
             };
+            if table == OwnedTable::SessionNotes {
+                keep_grown_minutes(conn, &record.entry_id, &mut snapshot)?;
+            }
             restore_row(conn, table.table(), "Id", &snapshot, change_id)?;
             if table == OwnedTable::Materials && record.action == CoachChangeAction::Deleted {
                 relink(conn, &snapshot, Links::OfMaterial, change_id)?;
@@ -2360,10 +2387,12 @@ fn restore_training_change(
             let now = undo_now();
             match table {
                 OwnedTable::Tasks => {
-                    relink_task_notes(conn, &record.entry_id, attached.as_ref())?;
-                    auto_log::refresh_task_progress(conn, [record.entry_id.as_str()], now)?;
+                    relink_task_notes(conn, &record.entry_id, attached.as_ref(), now)?;
                 }
                 OwnedTable::SessionNotes => {
+                    for session in strings_of(logged.as_ref()) {
+                        auto_log::reconnect_session(conn, session, &record.entry_id)?;
+                    }
                     let task_after = snapshot.get("TaskId").and_then(Value::as_str);
                     auto_log::refresh_task_progress(
                         conn,
@@ -2385,40 +2414,72 @@ fn restore_training_change(
     Ok(())
 }
 
-/// The time an undo stamps on a task whose tick it recomputes.
+/// The strings of a JSON list in a snapshot; none when the snapshot has no such list.
+fn strings_of(list: Option<&Value>) -> impl Iterator<Item = &str> {
+    list.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+}
+
+/// The time an undo stamps on a task whose tick it recomputes, and on the entries it attaches.
 fn undo_now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-/// After a task's row was put back: its entries on another day leave it, and the entries the
-/// snapshot names come back when they still exist on its day and count toward no other task (#21).
+/// Puts the minutes and exercises an automatic entry has now into the `snapshot` about to be
+/// restored, when they are the ones Studio wrote: the change being undone did not set them, and the
+/// session may have gone on since.
+fn keep_grown_minutes(
+    conn: &Connection,
+    note_id: &str,
+    snapshot: &mut Map<String, Value>,
+) -> rusqlite::Result<()> {
+    if auto_log::follows_its_session(conn, note_id)? {
+        if let Some(current) = snapshot_item(conn, OwnedTable::SessionNotes, note_id)? {
+            for column in ["Minutes", "Exercises"] {
+                if let Some(value) = current.get(column) {
+                    snapshot.insert(column.to_owned(), value.clone());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// After a task's row was put back: its entries on another day leave it, the entries the snapshot
+/// names come back when they still exist on its day and count toward no other task (#21), entries
+/// attached since for a trainer it no longer names leave it, and its tick is recomputed.
 fn relink_task_notes(
     conn: &Connection,
     task_id: &str,
     attached: Option<&Value>,
+    now: i64,
 ) -> rusqlite::Result<()> {
-    let Some(date) = conn
-        .query_row(
-            "SELECT Date FROM TrainingTasks WHERE Id = ?1",
-            [task_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-    else {
+    let Some(task) = fetch_task(conn, task_id)? else {
         return Ok(());
     };
+    let date = task.date;
+    // A snapshot from before the ids were kept names none and says nothing about its entries.
+    let named: BTreeSet<&str> = strings_of(attached).collect();
+    if attached.is_some() {
+        // Before the day, as in `update_task_tx`: a wrong trainer's entries go without its area.
+        auto_log::detach_notes_of_other_trainers(conn, task_id, task.activity, &named)?;
+    }
     detach_notes_off_date(conn, task_id, &date)?;
-    for note_id in attached
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
-        conn.execute(
+    for note_id in named {
+        let relinked = conn.execute(
             "UPDATE TrainingSessionNotes SET TaskId = ?1 \
              WHERE Id = ?2 AND TaskId IS NULL AND Date = ?3",
             params![task_id, note_id, date],
         )?;
+        if relinked > 0 && auto_log::is_untouched(conn, note_id)? {
+            auto_log::replace_task_refs(conn, note_id)?;
+        }
+    }
+    auto_log::refresh_task_progress(conn, [task_id], now)?;
+    if let Some(activity) = task.activity {
+        auto_log::attach_untouched_entries(conn, activity, &date, now)?;
     }
     Ok(())
 }

@@ -135,7 +135,7 @@ pub(crate) struct TrainingTask {
     pub(crate) material_title: Option<String>,
     pub(crate) done: bool,
     pub(crate) comment: String,
-    /// The trainer whose finished sessions count toward this task (#21).
+    /// The trainer whose sessions count toward this task (#21).
     pub(crate) activity: Option<PracticeSurface>,
     /// The minutes of the log entries attached to this task; `None` without one.
     pub(crate) logged_minutes: Option<u32>,
@@ -164,7 +164,7 @@ pub(crate) struct CreateTrainingTasksInput {
     pub(crate) area_id: Option<String>,
     pub(crate) material_id: Option<String>,
     pub(crate) repeat: Option<TaskRepeat>,
-    /// The trainer whose finished sessions count toward the task (#21).
+    /// The trainer whose sessions count toward the task (#21).
     #[serde(default)]
     #[specta(optional)]
     pub(crate) activity: Option<PracticeSurface>,
@@ -179,7 +179,7 @@ pub(crate) struct UpdateTrainingTaskInput {
     pub(crate) minutes: Option<u32>,
     pub(crate) area_id: Option<String>,
     pub(crate) material_id: Option<String>,
-    /// The trainer whose finished sessions count toward the task (#21). Required: an edit sends
+    /// The trainer whose sessions count toward the task (#21). Required: an edit sends
     /// the trainer it keeps, so an omitted field never clears it.
     pub(crate) activity: Option<PracticeSurface>,
 }
@@ -193,7 +193,7 @@ pub(crate) struct AddProposedTaskInput {
     pub(crate) minutes: Option<u32>,
     pub(crate) area_id: Option<String>,
     pub(crate) material_id: Option<String>,
-    /// The trainer whose finished sessions count toward the task (#21).
+    /// The trainer whose sessions count toward the task (#21).
     #[serde(default)]
     #[specta(optional)]
     pub(crate) activity: Option<PracticeSurface>,
@@ -792,6 +792,8 @@ pub(super) struct NewTask<'a> {
     pub(super) activity: Option<PracticeSurface>,
 }
 
+/// Adds a task after the others of its day; sessions of its trainer already logged that day count
+/// toward it.
 pub(super) fn insert_task(
     conn: &Connection,
     task: &NewTask<'_>,
@@ -817,6 +819,9 @@ pub(super) fn insert_task(
             task.activity.map(PracticeSurface::key),
         ],
     )?;
+    if let Some(activity) = task.activity {
+        auto_log::attach_untouched_entries(conn, activity, &task.date, now)?;
+    }
     Ok(id)
 }
 
@@ -874,10 +879,17 @@ pub(super) fn update_task_tx(
             fields.activity.map(PracticeSurface::key),
         ],
     )?;
+    // Before the day: what a wrong trainer attached goes without the task's area and material.
+    if fields.activity != existing.activity {
+        auto_log::detach_notes_of_other_trainers(conn, id, fields.activity, &BTreeSet::new())?;
+    }
     // A session counts toward a task of its own day only: a task moved to another day leaves its
     // entries behind (#21).
     detach_notes_off_date(conn, id, &date)?;
     auto_log::refresh_task_progress(conn, [id], now)?;
+    if let Some(activity) = fields.activity {
+        auto_log::attach_untouched_entries(conn, activity, &date, now)?;
+    }
     fetch_task_or_not_found(conn, id)
 }
 

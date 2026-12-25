@@ -2171,7 +2171,8 @@ pub(super) fn ensure_session_note_refs(
 }
 
 /// Logs a session inside the caller's transaction (the player's and the Coach's share it):
-/// `Full` past `max_session_notes`.
+/// `Full` past `max_session_notes`. One that counts toward a task takes the task's area and material
+/// where it names none.
 pub(super) fn insert_session_note_tx(
     conn: &Connection,
     id: &str,
@@ -2206,12 +2207,14 @@ pub(super) fn insert_session_note_tx(
         ],
     )?;
     if let Some(task_id) = validated.task_id.as_deref() {
+        auto_log::take_task_refs(conn, id)?;
         auto_log::refresh_task_progress(conn, [task_id], now)?;
     }
     fetch_session_note_by_id(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
 }
 
-/// Changes a logged session inside the caller's transaction.
+/// Changes a logged session inside the caller's transaction. One that now counts toward another task
+/// takes that task's area and material where it names none; a later change can clear them again.
 pub(super) fn update_session_note_tx(
     conn: &Connection,
     id: &str,
@@ -2238,6 +2241,9 @@ pub(super) fn update_session_note_tx(
             validated.task_id.as_deref(),
         ],
     )?;
+    if validated.task_id != previous.task_id {
+        auto_log::take_task_refs(conn, id)?;
+    }
     auto_log::refresh_task_progress(
         conn,
         previous

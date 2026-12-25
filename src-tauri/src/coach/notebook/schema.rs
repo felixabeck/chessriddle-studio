@@ -24,7 +24,8 @@ pub(super) const SCHEMA_VERSION_V18: i32 = 18;
 pub(super) const SCHEMA_VERSION_V19: i32 = 19;
 pub(super) const SCHEMA_VERSION_V20: i32 = 20;
 pub(super) const SCHEMA_VERSION_V21: i32 = 21;
-pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V21;
+pub(super) const SCHEMA_VERSION_V22: i32 = 22;
+pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V22;
 pub(super) const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 pub(super) const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -164,6 +165,8 @@ pub(super) const NOTEBOOK_V20_REQUIRED_TABLES: &[&str] = &[
     "LessonReviews",
     "AutoLoggedSessions",
 ];
+/// Schema 22 adds a column only, so version 21 requires the same tables.
+pub(super) const NOTEBOOK_V21_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 pub(super) const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -225,6 +228,8 @@ pub(super) const MIGRATION_V20_BACKUP_NAME: &str = "notebook-before-v20.db3";
 pub(super) const MIGRATION_V20_TMP_NAME: &str = "notebook-before-v20.tmp";
 pub(super) const MIGRATION_V21_BACKUP_NAME: &str = "notebook-before-v21.db3";
 pub(super) const MIGRATION_V21_TMP_NAME: &str = "notebook-before-v21.tmp";
+pub(super) const MIGRATION_V22_BACKUP_NAME: &str = "notebook-before-v22.db3";
+pub(super) const MIGRATION_V22_TMP_NAME: &str = "notebook-before-v22.tmp";
 
 pub(super) const V2_ADDITIONS_SQL: &str = "\
     CREATE TABLE NotebookMeta ( \
@@ -1035,17 +1040,28 @@ pub(super) fn notebook_schema_sql() -> String {
          {V19_ADDITIONS_SQL} \
          {V20_ADDITIONS_SQL} \
          {V21_ADDITIONS_SQL} \
+         {V22_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
 }
 
 #[cfg(test)]
-pub(super) fn notebook_v20_schema_sql() -> String {
+pub(super) fn notebook_v21_schema_sql() -> String {
     notebook_schema_sql()
-        .replace(V21_ADDITIONS_SQL, "")
+        .replace(V22_ADDITIONS_SQL, "")
         .replace(
             &format!("user_version = {SCHEMA_VERSION}"),
+            &format!("user_version = {SCHEMA_VERSION_V21}"),
+        )
+}
+
+#[cfg(test)]
+pub(super) fn notebook_v20_schema_sql() -> String {
+    notebook_v21_schema_sql()
+        .replace(V21_ADDITIONS_SQL, "")
+        .replace(
+            &format!("user_version = {SCHEMA_VERSION_V21}"),
             &format!("user_version = {SCHEMA_VERSION_V20}"),
         )
 }
@@ -1554,11 +1570,19 @@ pub(super) const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V20,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V21,
         from_required_tables: NOTEBOOK_V20_REQUIRED_TABLES,
         additions_sql: V21_ADDITIONS_SQL,
         backup_name: MIGRATION_V21_BACKUP_NAME,
         tmp_name: MIGRATION_V21_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V21,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V21_REQUIRED_TABLES,
+        additions_sql: V22_ADDITIONS_SQL,
+        backup_name: MIGRATION_V22_BACKUP_NAME,
+        tmp_name: MIGRATION_V22_TMP_NAME,
     },
 ];
 
@@ -1872,14 +1896,8 @@ pub(super) fn open_notebook_store(
                 "notebook schema version {found} is newer than supported {expected}"
             )),
             Err(OpenExistingError::WrongVersion {
-                found:
-                    found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
-                    | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
-                    | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
-                    | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12
-                    | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14 | SCHEMA_VERSION_V15
-                    | SCHEMA_VERSION_V16 | SCHEMA_VERSION_V17 | SCHEMA_VERSION_V18
-                    | SCHEMA_VERSION_V19 | SCHEMA_VERSION_V20),
+                // Every older version has its step in `MIGRATION_STEPS`.
+                found: found @ SCHEMA_VERSION_V1..SCHEMA_VERSION,
                 ..
             }) => migrate_notebook_from(
                 dir,

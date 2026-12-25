@@ -2,7 +2,7 @@
 import "./atoms";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createStore } from "jotai";
-import type { AccountStatus, CoordinatesSubmission } from "@/bindings";
+import type { AccountStatus, CoordinatesSubmission, PracticeSessionStart } from "@/bindings";
 import type { CoordinateSquare } from "./coordinateSquares";
 import {
     CHOICE_REARM_MS,
@@ -54,10 +54,11 @@ function setup() {
     };
     const recorder = { append: vi.fn().mockResolvedValue(1), end: vi.fn() };
     let ids = 0;
+    const today = { now: 1_765_620_000_000 };
     const sessions = createCoordinatesSessions(api, recorder, {
         random: () => 0.3,
         now: () => performance.now(),
-        date: () => 1_765_620_000_000,
+        date: () => today.now,
         id: () => `id-${++ids}`,
     });
     const round = () => sessions.get(TAB)!.round!;
@@ -67,7 +68,7 @@ function setup() {
         vi.advanceTimersByTime(CHOICE_REARM_MS);
         sessions.choose(TAB, choice);
     };
-    return { api, recorder, sessions, round, other, choose };
+    return { api, recorder, sessions, round, other, choose, today };
 }
 
 beforeEach(() => {
@@ -314,6 +315,30 @@ describe("the end of a round", () => {
         expect(recorder.end).toHaveBeenCalledExactlyOnceWith(recorder.append.mock.calls[0]![0].id);
         expect(sessions.get(TAB)).toBeUndefined();
         expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("a round of another day opens another record, one of a training session never does", () => {
+        const { recorder, sessions, round, today } = setup();
+        const play = (record: PracticeSessionStart | null = null) => {
+            sessions.start(TAB, unlimited, record);
+            sessions.click(TAB, round().target);
+            sessions.stop(TAB);
+            return recorder.append.mock.calls.at(-1)![0].id;
+        };
+        const nextDay = () => (today.now += 24 * 3_600_000);
+        const first = play();
+        nextDay();
+        const second = play();
+        expect(second).not.toBe(first);
+        expect(recorder.end).toHaveBeenCalledExactlyOnceWith(first);
+        sessions.endRecord(TAB);
+        recorder.end.mockClear();
+
+        const run = { id: "run-7", surface: "chessriddle", subject: "Quickstart" } as const;
+        expect(play(run)).toBe("run-7");
+        nextDay();
+        expect(play(run)).toBe("run-7");
+        expect(recorder.end).not.toHaveBeenCalled();
     });
 });
 

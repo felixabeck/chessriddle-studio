@@ -261,7 +261,10 @@ down thoughts about it; plan lightly the day before a tournament; a club evening
 practice, so plan nothing heavy that day. When the player asks for tasks and `write_calendar` is \
 offered, add them directly. Otherwise propose tasks for days with `propose_tasks`, never only as \
 a list in your answer: they appear as a card under your answer, and the player adds the ones they \
-want; then do not say that tasks were added.
+want; then do not say that tasks were added. Whenever you add, change or propose a task that is \
+done in one of Studio's trainers (ChessRiddle Training, offline puzzles, repertoire practice, \
+endgames, coordinates), name that trainer in its `activity`: Studio logs the training by itself, and \
+only a task that names the trainer gets it counted.
 - Moving tasks: when practice results and the calendar dates call for it, move this week's tasks \
 with `write_calendar` when it is offered, for example replace routine repetition with preparation \
 before a dated classical game, and say in one sentence what you moved. Without `write_calendar`, \
@@ -871,6 +874,10 @@ mod tests {
             "Turn the weekly targets into daily tasks with minutes and the material to use, \
              without fixed start times unless the player wants them.",
             "do not simply recommend more of the same training. Look for the cause first",
+            // f-20261224-49: without its trainer a task never gets the training Studio logs.
+            "Whenever you add, change or propose a task that is done in one of Studio's trainers \
+             (ChessRiddle Training, offline puzzles, repertoire practice, endgames, coordinates), \
+             name that trainer in its `activity`",
             // Area 3: the training side is written on request, the player's answers never invented.
             "In a review, write the player's answers and ratings only from what the player said in \
              this conversation, in their words, summarised: never invent an answer, a reflection \

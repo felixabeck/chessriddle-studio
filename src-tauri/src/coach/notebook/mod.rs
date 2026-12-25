@@ -48,7 +48,7 @@ mod puzzle_notes;
 mod recovery;
 mod schema;
 mod training;
-use auto_log::V20_ADDITIONS_SQL;
+use auto_log::{V20_ADDITIONS_SQL, V22_ADDITIONS_SQL};
 use calendar::V8_ADDITIONS_SQL;
 pub(crate) use coach_access::*;
 pub(crate) use coach_changes::*;

@@ -4,7 +4,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ReactNode } from "react";
-import type { CalendarEvent, CalendarRange, TrainingPlan, TrainingTask } from "@/bindings";
+import type {
+  CalendarEvent,
+  CalendarRange,
+  TrainingPlan,
+  TrainingSessionNote,
+  TrainingTask,
+} from "@/bindings";
 import { NotebookCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { stubScrollIntoView } from "@/tests/scrollIntoView";
@@ -32,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   notebookExportCalendar: vi.fn(),
   notebookListMaterials: vi.fn(),
   notebookListSessionNotes: vi.fn(),
+  notebookUpdateSessionNote: vi.fn(),
   notebookDeleteSessionNote: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
   notebookGetAutoLog: vi.fn(),
@@ -136,6 +143,28 @@ function makeEvent(fields: Partial<CalendarEvent>): CalendarEvent {
     repeatUntil: null,
     createdAt: 0,
     updatedAt: 0,
+    ...fields,
+  };
+}
+
+/** An entry Studio logged by itself on today's day. */
+function makeEntry(fields: Partial<TrainingSessionNote>): TrainingSessionNote {
+  return {
+    id: "n1",
+    date: TODAY,
+    minutes: 31,
+    areaId: null,
+    areaName: null,
+    materialId: null,
+    materialTitle: null,
+    text: "",
+    source: "chessriddle",
+    exercises: 24,
+    taskId: null,
+    taskTitle: null,
+    coachWritten: false,
+    createdAt: 0,
+    updatedAt: 7,
     ...fields,
   };
 }
@@ -391,6 +420,156 @@ describe("Training calendar view", () => {
     await flush();
     expect(mocks.notebookSetTaskDone).toHaveBeenCalledTimes(1);
     expect(tick(rows()[0]).checked).toBe(false);
+  });
+
+  describe("ticking a task without a trainer (f-20261224-49)", () => {
+    const task = (fields: Partial<TrainingTask> = {}) => makeTask({ id: "t1", ...fields });
+    const dayHas = (notes: TrainingSessionNote[]) =>
+      mocks.notebookListSessionNotes.mockResolvedValue({ notes, total: notes.length });
+    async function tickFirst(ticked: TrainingTask = task({ done: true })) {
+      mocks.notebookSetTaskDone.mockResolvedValueOnce(ticked);
+      await act(async () => tick(rows()[0]).click());
+      await flush();
+      await flush();
+    }
+    const dialog = () => byTestId("training-count-session");
+    const entryBoxes = () =>
+      [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter((box) =>
+        box.closest('[data-testid="training-count-session"]'),
+      );
+
+    test("asks about the day's unlinked automatic entry; Yes links it", async () => {
+      dayHas([makeEntry({ text: "Forks" })]);
+      mocks.notebookUpdateSessionNote.mockResolvedValue(makeEntry({ taskId: "t1" }));
+      await render();
+      await tickFirst();
+      expect(mocks.notebookListSessionNotes).toHaveBeenCalledWith(
+        expect.objectContaining({ startDate: TODAY, endDate: TODAY }),
+      );
+      expect(dialog()?.textContent).toContain("Coach.Training.Session.Automatic");
+      expect(mocks.notebookUpdateSessionNote).not.toHaveBeenCalled();
+      onChanged.mockClear();
+      await click(byTestId("training-count-session-yes"));
+      expect(mocks.notebookUpdateSessionNote).toHaveBeenCalledExactlyOnceWith(
+        {
+          id: "n1",
+          date: TODAY,
+          minutes: 31,
+          areaId: null,
+          materialId: null,
+          text: "Forks",
+          taskId: "t1",
+        },
+        { kind: "loaded", updatedAt: 7 },
+      );
+      expect(onChanged).toHaveBeenCalledOnce();
+      expect(dialog()).toBeNull();
+    });
+
+    test("No leaves the task ticked and the entry alone", async () => {
+      dayHas([makeEntry({})]);
+      await render();
+      await tickFirst();
+      await click(byTestId("training-count-session-no"));
+      expect(dialog()).toBeNull();
+      expect(mocks.notebookUpdateSessionNote).not.toHaveBeenCalled();
+      expect(tick(rows()[0]).checked).toBe(true);
+    });
+
+    test("of several entries the player names the ones that belong", async () => {
+      dayHas([makeEntry({}), makeEntry({ id: "n2", source: "endgames", minutes: 12 })]);
+      await render();
+      await tickFirst();
+      const yes = byTestId<HTMLButtonElement>("training-count-session-yes")!;
+      expect(yes.disabled).toBe(true);
+      await click(entryBoxes()[1]);
+      await click(yes);
+      expect(mocks.notebookUpdateSessionNote.mock.calls.map(([input]) => input.id)).toEqual(["n2"]);
+    });
+
+    test("two entries: the first is linked when the second changed, and only that one is asked again", async () => {
+      const second = makeEntry({ id: "n2", source: "endgames", minutes: 12 });
+      dayHas([makeEntry({}), second]);
+      await render();
+      await tickFirst();
+      await click(entryBoxes()[0]);
+      await click(entryBoxes()[1]);
+      onChanged.mockClear();
+      mocks.notebookUpdateSessionNote
+        .mockResolvedValueOnce(makeEntry({ taskId: "t1" }))
+        .mockRejectedValueOnce(new NotebookCommandError("conflict"));
+      dayHas([{ ...second, minutes: 15, updatedAt: 9 }]);
+      await click(byTestId("training-count-session-yes"));
+      expect(mocks.notebookUpdateSessionNote.mock.calls.map(([input]) => input.id)).toEqual([
+        "n1",
+        "n2",
+      ]);
+      expect(onChanged).toHaveBeenCalledOnce();
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
+        "Coach.Training.CountSession.Changed",
+      );
+      expect(entryBoxes()).toHaveLength(0);
+      await click(byTestId("training-count-session-yes"));
+      expect(mocks.notebookUpdateSessionNote).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "n2", minutes: 15 }),
+        { kind: "loaded", updatedAt: 9 },
+      );
+      expect(dialog()).toBeNull();
+    });
+
+    test("asks nothing without such an entry, for a task with a trainer, or on an untick", async () => {
+      dayHas([makeEntry({ source: null }), makeEntry({ id: "n2", taskId: "other" })]);
+      await render();
+      await tickFirst();
+      expect(dialog()).toBeNull();
+
+      dayHas([makeEntry({})]);
+      mocks.notebookListSessionNotes.mockClear();
+      await tickFirst(task({ done: false }));
+      await tickFirst(task({ done: true, activity: "endgames" }));
+      expect(mocks.notebookListSessionNotes).not.toHaveBeenCalled();
+      expect(dialog()).toBeNull();
+    });
+
+    test("an entry that changed meanwhile is read again and asked about once more", async () => {
+      dayHas([makeEntry({})]);
+      await render();
+      await tickFirst();
+      dayHas([makeEntry({ minutes: 40, updatedAt: 9 })]);
+      mocks.notebookUpdateSessionNote.mockRejectedValueOnce(new NotebookCommandError("conflict"));
+      await click(byTestId("training-count-session-yes"));
+      expect(dialog()?.querySelector('[role="alert"]')).toBeTruthy();
+      await click(byTestId("training-count-session-yes"));
+      expect(mocks.notebookUpdateSessionNote).toHaveBeenLastCalledWith(
+        expect.objectContaining({ minutes: 40 }),
+        { kind: "loaded", updatedAt: 9 },
+      );
+      expect(dialog()).toBeNull();
+    });
+
+    test("a failed read says so, a broken store is handed on, and another day drops the question", async () => {
+      await render();
+      mocks.notebookListSessionNotes.mockRejectedValueOnce(new NotebookCommandError("storage"));
+      await tickFirst();
+      expect(dialog()?.querySelector('[role="alert"]')).toBeTruthy();
+      await click(byTestId("training-count-session-no"));
+      expect(dialog()).toBeNull();
+
+      mocks.notebookListSessionNotes.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+      await tickFirst(task({ done: false }));
+      await tickFirst();
+      expect(onStoreFatal).toHaveBeenCalledWith("damaged");
+      expect(dialog()).toBeNull();
+
+      const late = deferred<{ notes: TrainingSessionNote[]; total: number }>();
+      await tickFirst(task({ done: false }));
+      mocks.notebookListSessionNotes.mockReturnValueOnce(late.promise);
+      await tickFirst();
+      await click(byTestId("training-day-next"));
+      await act(async () => late.resolve({ notes: [makeEntry({})], total: 1 }));
+      await flush();
+      expect(dialog()).toBeNull();
+    });
   });
 
   test("a comment saves on blur, keeps the draft on failure, and Escape discards it", async () => {

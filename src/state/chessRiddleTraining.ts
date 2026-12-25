@@ -28,6 +28,7 @@ import type { SolutionMarks } from "@/utils/solutionMarks";
 import {
     MAX_RECORDED_MOVES,
     MAX_RECORDED_SHOWN_PLIES,
+    isAnotherDaysTraining,
     practiceSessionRecorder,
     type PracticeSessionRecorder,
 } from "@/utils/coach/practiceSessionRecorder";
@@ -300,7 +301,8 @@ function mainlinePath(root: TreeNode): number[] {
 
 /** What belongs into one record for the Coach: a source and mode, or a whole training session. */
 type CoachRun = { key: string; subject: string };
-type CoachRecord = CoachRun & { id: string; attempts: number };
+/** `lastAt` is when its last attempt was finished, `null` before the first. */
+type CoachRecord = CoachRun & { id: string; attempts: number; lastAt: number | null };
 /** A training session's record has an id of its own, so that it can go on after a pause. */
 type SessionRun = CoachRun & { id: string };
 
@@ -556,13 +558,15 @@ export function createChessRiddleTrainingSessions(
         verdict: TrainingVerdict,
     ) => {
         try {
+            const at = wallClock();
+            record.lastAt = at;
             const stored = recorder.append(
                 {
                     id: record.id,
                     surface: "chessriddle",
                     subject: record.subject,
                 },
-                trainingAttempt(submitted, verdict, wallClock()),
+                trainingAttempt(submitted, verdict, at),
             );
             if (!verdict.tooShort)
                 void stored.then((number) => {
@@ -843,6 +847,10 @@ export function createChessRiddleTrainingSessions(
     const sendOnce = async (tabId: string, entry: Entry, request: TrainingSubmission) => {
         const identity = begin(entry);
         const submitted = entry.coachCopy?.request === request ? entry.coachCopy : null;
+        // The record of a website training session (`entry.run`) goes on over days; the tab's own
+        // record is split by day.
+        if (!entry.run && entry.record && isAnotherDaysTraining(entry.record.lastAt, wallClock()))
+            endRecord(entry);
         entry.record ??= {
             id: uuid(),
             ...(entry.run ??
@@ -851,6 +859,7 @@ export function createChessRiddleTrainingSessions(
                     trainingFetchMode(entry.state.source, entry.state.mode),
                 )),
             attempts: 0,
+            lastAt: null,
         };
         const record = entry.record;
         const accountIdentity = summary.identity();

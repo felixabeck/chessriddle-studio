@@ -134,7 +134,7 @@ const mocks = vi.hoisted(() => ({
     notebookTrainingMinutesSummary: vi.fn(),
     notebookGetAutoLog: vi.fn(),
     notebookSetAutoLog: vi.fn(),
-    notebookLogFinishedSessions: vi.fn(),
+    notebookLogPendingSessions: vi.fn(),
     notebookTrainingReviewOfferFacts: vi.fn(),
     notebookCreateTrainingReview: vi.fn(),
     notebookSkipTrainingReview: vi.fn(),
@@ -798,7 +798,7 @@ test.each([
     "notebookTrainingMinutesSummary",
     "notebookGetAutoLog",
     "notebookSetAutoLog",
-    "notebookLogFinishedSessions",
+    "notebookLogPendingSessions",
     "notebookTrainingReviewOfferFacts",
     "notebookCreateTrainingReview",
     "notebookSkipTrainingReview",
@@ -1068,8 +1068,8 @@ test.each([
                 return tauri.notebookGetAutoLog();
             case "notebookSetAutoLog":
                 return tauri.notebookSetAutoLog(false);
-            case "notebookLogFinishedSessions":
-                return tauri.notebookLogFinishedSessions();
+            case "notebookLogPendingSessions":
+                return tauri.notebookLogPendingSessions();
             case "notebookTrainingReviewOfferFacts":
                 return tauri.notebookTrainingReviewOfferFacts({
                     weekStartDate: "2026-11-16",
@@ -1517,7 +1517,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
         notebookGetAutoLog: mocks.notebookGetAutoLog,
         notebookSetAutoLog: mocks.notebookSetAutoLog,
-        notebookLogFinishedSessions: mocks.notebookLogFinishedSessions,
+        notebookLogPendingSessions: mocks.notebookLogPendingSessions,
         notebookTrainingReviewOfferFacts: mocks.notebookTrainingReviewOfferFacts,
         notebookCreateTrainingReview: mocks.notebookCreateTrainingReview,
         notebookSkipTrainingReview: mocks.notebookSkipTrainingReview,

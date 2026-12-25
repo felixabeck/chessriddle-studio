@@ -10,7 +10,7 @@ import { formatTrainingErrorMessage } from "./trainingErrors";
 type SwitchError = { kind: "read" | "save"; code: NotebookError };
 
 /**
- * The switch for the automatic training log (#21): finished practice sessions become training
+ * The switch for the automatic training log (#21): practice sessions become training
  * log entries while it is on. The Coach turns it on and off through `write_calendar`'s
  * `set_auto_log`; this is the same notebook value.
  */

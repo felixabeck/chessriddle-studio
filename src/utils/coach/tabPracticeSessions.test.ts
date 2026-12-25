@@ -49,6 +49,31 @@ describe("a tab's practice session", () => {
         expect(recorder.end.mock.calls).toEqual([["s1"], ["s3"]]);
     });
 
+    test("another day's training starts a session of its own; an evening past midnight does not", () => {
+        const recorder = {
+            append: vi.fn(
+                async (_start: PracticeSessionStart, _attempt: PracticeAttemptInput) => 1,
+            ),
+            end: vi.fn(),
+        };
+        let next = 0;
+        const sessions = createTabPracticeSessions("endgames", recorder, () => `s${++next}`);
+        const at = (day: number, hour: number, minute: number) =>
+            attempt({ at: new Date(2026, 11, day, hour, minute).getTime() });
+        // A long pause within one day, then an evening that passes midnight.
+        sessions.append("t", "A", at(8, 9, 0));
+        sessions.append("t", "A", at(8, 23, 58));
+        sessions.append("t", "A", at(9, 0, 3));
+        expect(recorder.append.mock.calls.map(([start]) => start.id)).toEqual(["s1", "s1", "s1"]);
+        expect(recorder.end).not.toHaveBeenCalled();
+        // The next evening in the same tab.
+        sessions.append("t", "A", at(10, 20, 0));
+        expect(recorder.append.mock.calls[3][0].id).toBe("s2");
+        expect(recorder.end.mock.calls).toEqual([["s1"]]);
+        sessions.end("t");
+        expect(recorder.end.mock.calls).toEqual([["s1"], ["s2"]]);
+    });
+
     test("an attempt is cut to the bounds the store takes", () => {
         const recorder = {
             append: vi.fn(

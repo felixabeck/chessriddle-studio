@@ -3403,7 +3403,7 @@ async notebookTrainingMinutesSummary(query: TrainingMinutesSummaryQuery) : Promi
 }
 },
 /**
- * Whether Studio logs finished practice sessions by itself.
+ * Whether Studio logs practice sessions by itself.
  */
 async notebookGetAutoLog() : Promise<Result<boolean, NotebookError>> {
     try {
@@ -3425,13 +3425,14 @@ async notebookSetAutoLog(on: boolean) : Promise<Result<boolean, NotebookError>> 
 }
 },
 /**
- * Logs the finished practice sessions no pass has logged yet, for the Training page that opens
- * (#21); answers how many training log entries were written or updated, so the page reads again
- * when it is more than 0. An unreadable practice store answers 0; a notebook error is returned.
+ * Logs the practice sessions no pass has logged yet, open ones up to their last answer, for the
+ * Training page that opens (#21); answers how many training log entries were written or updated, so
+ * the page reads again when it is more than 0. An unreadable practice store answers 0; a notebook
+ * error is returned.
  */
-async notebookLogFinishedSessions() : Promise<Result<number, NotebookError>> {
+async notebookLogPendingSessions() : Promise<Result<number, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_log_finished_sessions") };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_log_pending_sessions") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3742,7 +3743,7 @@ export type AccountStatus = { status: "disconnected" } | { status: "reconnectNee
  */
 export type AddProposedTaskInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; 
 /**
- * The trainer whose finished sessions count toward the task (#21).
+ * The trainer whose sessions count toward the task (#21).
  */
 activity?: PracticeSurface | null }
 export type AdjacentDirection = "next" | "previous"
@@ -4551,7 +4552,7 @@ export type CreateTrainingSessionNoteInput = { date: string; minutes: number; ar
 taskId?: string | null }
 export type CreateTrainingTasksInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; repeat: TaskRepeat | null; 
 /**
- * The trainer whose finished sessions count toward the task (#21).
+ * The trainer whose sessions count toward the task (#21).
  */
 activity?: PracticeSurface | null }
 export type CrossTableGame = { id: number; white_id: number; white: string; white_elo: number | null; black_id: number; black: string; black_elo: number | null; date: string | null; round: string | null; result: Outcome }
@@ -6764,7 +6765,7 @@ export type ProposedTakeaway = { moveNumber: number; side: ProposedSide; categor
  */
 export type ProposedTask = { date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; 
 /**
- * The trainer whose finished sessions count toward the task (#21).
+ * The trainer whose sessions count toward the task (#21).
  */
 activity: PracticeSurface | null }
 /**
@@ -7660,7 +7661,7 @@ language: string }
  */
 export type TrainingTask = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; done: boolean; comment: string; 
 /**
- * The trainer whose finished sessions count toward this task (#21).
+ * The trainer whose sessions count toward this task (#21).
  */
 activity: PracticeSurface | null; 
 /**
@@ -7781,7 +7782,7 @@ export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes
 taskId: string | null }
 export type UpdateTrainingTaskInput = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; 
 /**
- * The trainer whose finished sessions count toward the task (#21). Required: an edit sends
+ * The trainer whose sessions count toward the task (#21). Required: an edit sends
  * the trainer it keeps, so an omitted field never clears it.
  */
 activity: PracticeSurface | null }

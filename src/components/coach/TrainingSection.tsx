@@ -165,18 +165,18 @@ export function TrainingSection({
     }
   }, []);
 
-  // Finished practice sessions no pass has logged yet (one the practice store's open sweep closed,
-  // or one whose end hook failed) become log entries when the page opens (#21). The pass runs
-  // beside the first reads, and the page reads again when it wrote or changed an entry. A practice
-  // store that cannot be read logs nothing and the page reads on; an unusable notebook shows the
-  // same card as every other read.
+  // Practice sessions no pass has logged yet (one still open in a trainer's tab, one the practice
+  // store's open sweep closed, or one whose end hook failed) become log entries when the page opens
+  // (#21). The pass runs beside the first reads, and the page reads again when it wrote or changed
+  // an entry. A practice store that cannot be read logs nothing and the page reads on; an unusable
+  // notebook shows the same card as every other read.
   useEffect(() => {
     // Recovering a broken store (`reloadNonce`) runs the pass again.
     // An answer is kept while the page is mounted, even after a newer pass started (a plan
     // Retry): what an earlier pass wrote is read again either way.
     void reloadNonce;
     tauri
-      .notebookLogFinishedSessions()
+      .notebookLogPendingSessions()
       .then((written) => {
         if (mountedRef.current && written > 0) setSessionsReloadNonce((n) => n + 1);
       })

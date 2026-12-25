@@ -97,6 +97,9 @@ pub(crate) const MAX_SHOWN_PLIES: usize = 40;
 pub(crate) const MAX_NOTE_CHARS: usize = 500;
 /// The most of the time between two answers that counts as spent on the session; more is a break.
 pub(crate) const MAX_ACTIVE_GAP_MS: i64 = 10 * MS_PER_MINUTE;
+/// A session's first response longer than this is an exercise left open, for example over night:
+/// its time says nothing about the training, so it counts none and the session starts at the answer.
+const LEFT_OPEN_RESPONSE_MS: i64 = 60 * MS_PER_MINUTE;
 const MS_PER_MINUTE: i64 = 60_000;
 /// Sessions the tool lists at once without a session id.
 const LISTED_SESSIONS: u32 = 20;
@@ -361,8 +364,9 @@ pub(crate) struct SessionSummary {
     pub solutions: u32,
     /// The average response time of the asked attempts, in milliseconds.
     pub average_ms: Option<u32>,
-    /// The time spent on the session: the first response and the time from answer to answer, each
-    /// counted up to `MAX_ACTIVE_GAP_MS`.
+    /// The time spent on the session: the first response (none when its exercise was left open,
+    /// `LEFT_OPEN_RESPONSE_MS`) and the time from answer to answer, each counted up to
+    /// `MAX_ACTIVE_GAP_MS`.
     pub active_ms: i64,
     /// The totals of the session's recorded puzzles.
     pub puzzles: Option<PuzzleTotals>,
@@ -374,9 +378,10 @@ pub(crate) struct SessionSummary {
     pub run: Option<PracticeRun>,
 }
 
-/// A session that ended, as the notebook's automatic log reads it (GitHub #21).
+/// A session as the notebook's automatic log reads it (GitHub #21): one that ended, or one still
+/// open, whose end so far is its last answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FinishedSession {
+pub(crate) struct LoggableSession {
     pub id: String,
     pub surface: PracticeSurface,
     pub started_at: i64,
@@ -634,16 +639,18 @@ impl PracticeSessionStore {
         .await
     }
 
-    /// Every session of a known surface that ended at or after `since` (ms), oldest end first.
-    /// Bounded by the store's [`MAX_SESSIONS`].
-    pub(crate) async fn finished_since(
+    /// Every session of a known surface that ended, or is open and got its last answer, at or after
+    /// `since` (ms), oldest first. A trainer's tab keeps its session open while the player is
+    /// elsewhere, so an open session is training done too. Bounded by the store's
+    /// [`MAX_SESSIONS`].
+    pub(crate) async fn loggable_since(
         &self,
         since: i64,
-    ) -> Result<Vec<FinishedSession>, PracticeStoreError> {
-        self.run("finished", move |open, cancel| {
+    ) -> Result<Vec<LoggableSession>, PracticeStoreError> {
+        self.run("loggable", move |open, cancel| {
             let mut select = open.prepare(&format!(
-                "{} WHERE {KNOWN_SURFACE} AND s.EndedAt IS NOT NULL AND s.EndedAt >= ?1 \
-                 ORDER BY s.EndedAt ASC, s.Seq ASC",
+                "{} WHERE {KNOWN_SURFACE} AND COALESCE(s.EndedAt, s.LastAt) >= ?1 \
+                 ORDER BY COALESCE(s.EndedAt, s.LastAt) ASC, s.Seq ASC",
                 *SUMMARY_SELECT
             ))?;
             let rows = select.query_map([since], row_to_summary)?;
@@ -653,10 +660,7 @@ impl PracticeSessionStore {
                     return Err(StoreOpError::Cancelled);
                 }
                 let Some(summary) = row? else { continue };
-                let Some(ended_at) = summary.ended_at else {
-                    continue;
-                };
-                sessions.push(FinishedSession {
+                sessions.push(LoggableSession {
                     exercises: summary
                         .attempts
                         .saturating_sub(summary.introduced)
@@ -664,7 +668,7 @@ impl PracticeSessionStore {
                     id: summary.id,
                     surface: summary.surface,
                     started_at: summary.started_at,
-                    ended_at,
+                    ended_at: summary.ended_at.unwrap_or(summary.last_at),
                     active_ms: summary.active_ms,
                 });
             }
@@ -909,11 +913,12 @@ const KNOWN_SURFACE: &str =
     "s.Surface IN ('practice', 'chessriddle', 'coordinates', 'offline_puzzles', 'endgames')";
 
 /// The time from the answer before to the answer of `PracticeAttempts a`, or the response time of a
-/// session's first one, as far as it counts as spent on the session.
+/// session's first one, as far as it counts as spent on the session ([`LEFT_OPEN_RESPONSE_MS`]).
 static ACTIVE_GAP: LazyLock<String> = LazyLock::new(|| {
     format!(
         "MAX(0, MIN(a.At - COALESCE(LAG(a.At) OVER (PARTITION BY a.SessionId ORDER BY a.Ord), \
-         a.At - a.ResponseMs), {MAX_ACTIVE_GAP_MS}))"
+         CASE WHEN a.ResponseMs > {LEFT_OPEN_RESPONSE_MS} THEN a.At ELSE a.At - a.ResponseMs END), \
+         {MAX_ACTIVE_GAP_MS}))"
     )
 });
 
@@ -1100,9 +1105,15 @@ fn append_in(
             count
         }
         None => {
-            // The session began when its first exercise was shown, not when it was answered.
+            // The session began when its first exercise was shown, not when it was answered, unless
+            // that exercise was left open.
             let first = attempts.first().map_or(0, |(at, attempt)| {
-                at.saturating_sub(i64::from(attempt.response_ms)).max(0)
+                let response = i64::from(attempt.response_ms);
+                if response > LEFT_OPEN_RESPONSE_MS {
+                    *at
+                } else {
+                    at.saturating_sub(response).max(0)
+                }
             });
             let seq = next_seq(&tx)?;
             tx.execute(

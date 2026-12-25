@@ -1,6 +1,7 @@
-//! The automatic training log (GitHub #21): a practice session that ended is written into the
-//! training log by itself, with its active time and its number of exercises, and is attached to
-//! the task of its day that names its trainer.
+//! The automatic training log (GitHub #21): a practice session is written into the training log by
+//! itself, with its active time and its number of exercises, and is attached to the task of its
+//! day that names its trainer. A session still open counts too, up to its last answer (a trainer's
+//! tab keeps its session while the player is elsewhere), and its entry grows with it.
 //!
 //! The practice records live in their own store (`coach/practice-sessions.db3`, d-20261213-04) and
 //! keep only the newest sessions, so an entry keeps its own minutes and exercises. The ledger
@@ -8,11 +9,17 @@
 //! entry. Its `NoteId` turns NULL when the entry is deleted (the foreign key), and such a session is
 //! never logged again, so a deleted entry stays deleted.
 //!
-//! One pass, [`log_pending_sessions`], reads the sessions that ended since automatic logging was
+//! One pass, [`log_pending_sessions`], reads the sessions trained in since automatic logging was
 //! switched on and writes what is missing in one notebook transaction. It runs, awaited, when a
 //! session ends, at the start of a Coach turn (which covers the Coach's `training_log` in that
 //! turn) and when the Training page opens ([`log_for_training_page`]). It never nests one store's
 //! blocking work inside the other's.
+//!
+//! The ledger also says what became of an entry since Studio wrote it. While the entry has the
+//! minutes Studio wrote last (`Minutes`), it grows with its session, whatever else was changed.
+//! While nothing of it was changed (`NoteUpdatedAt` is the entry's `UpdatedAt`), it is attached to a
+//! task of its day by [`attach_untouched_entries`], also one that got its trainer or its day after
+//! the entry was written; an entry the player detached stays detached.
 //!
 //! A task's progress is kept by [`refresh_task_progress`] in `TrainingTasks.AutoDone`: a task whose
 //! attached entries reach its planned minutes (or that has any, without minutes) is ticked
@@ -29,11 +36,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::{
-    insert_session_note_tx, maybe_run_daily_backup, NotebookError, NotebookStore, StoreOpError,
-    ValidatedSessionNoteFields, MAX_SESSION_MINUTES, MIN_SESSION_MINUTES,
+    fetch_session_note_by_id, insert_session_note_tx, maybe_run_daily_backup, NotebookError,
+    NotebookStore, StoreOpError, ValidatedSessionNoteFields, MAX_SESSION_MINUTES,
+    MIN_SESSION_MINUTES,
 };
 use crate::coach::practice_sessions::{
-    active_minutes, FinishedSession, PracticeSessionStore, PracticeStoreError, PracticeSurface,
+    active_minutes, LoggableSession, PracticeSessionStore, PracticeStoreError, PracticeSurface,
 };
 
 /// The `NotebookMeta` key holding when automatic logging was switched on, in ms since the epoch.
@@ -82,6 +90,15 @@ pub(super) const V20_ADDITIONS_SQL: &str = "\
             AND NOT EXISTS (SELECT 1 FROM TrainingSessionNotes n WHERE n.TaskId = t.Id); \
     INSERT INTO NotebookMeta (Key, Value) \
         VALUES ('auto_log_since', CAST(CAST(strftime('%s', 'now') AS INTEGER) * 1000 AS TEXT));";
+
+/// Schema 22: the minutes Studio wrote last into an entry. An entry changed before this schema has
+/// none and stays as it is.
+pub(super) const V22_ADDITIONS_SQL: &str = "\
+    ALTER TABLE AutoLoggedSessions ADD COLUMN Minutes INTEGER; \
+    UPDATE AutoLoggedSessions SET Minutes = ( \
+        SELECT n.Minutes FROM TrainingSessionNotes n \
+        WHERE n.Id = AutoLoggedSessions.NoteId \
+        AND n.UpdatedAt = AutoLoggedSessions.NoteUpdatedAt);";
 
 /// A surface read from a nullable column; an unknown value reads as none, with one warning.
 pub(super) fn surface_column(
@@ -205,8 +222,9 @@ pub(super) fn task_is_on(conn: &Connection, task_id: &str, date: &str) -> rusqli
     )
 }
 
-/// A task an automatic entry counts toward: its id, area and material.
-type TaskTarget = (String, Option<String>, Option<String>);
+/// SQL: the entry `n` is an automatic one nobody changed since Studio last wrote it.
+const UNTOUCHED_ENTRY: &str = "EXISTS (SELECT 1 FROM AutoLoggedSessions l \
+     WHERE l.NoteId = n.Id AND l.NoteUpdatedAt = n.UpdatedAt)";
 
 /// The task an entry of `surface` on `date` is attached to: the first task of the day naming that
 /// trainer that is not complete yet, else the first one naming it; `None` without one.
@@ -214,16 +232,156 @@ fn task_for(
     conn: &Connection,
     surface: PracticeSurface,
     date: &str,
-) -> rusqlite::Result<Option<TaskTarget>> {
+) -> rusqlite::Result<Option<String>> {
     conn.query_row(
-        "SELECT t.Id, t.AreaId, t.MaterialId FROM TrainingTasks t \
+        "SELECT t.Id FROM TrainingTasks t \
          WHERE t.Date = ?1 AND t.Activity = ?2 \
          ORDER BY CASE WHEN t.Done = 0 THEN 0 ELSE 1 END, t.SortOrder ASC, t.Id ASC \
          LIMIT 1",
         params![date, surface.key()],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        |row| row.get(0),
     )
     .optional()
+}
+
+/// Gives an entry the area and the material of the task it counts toward, where it has none: for a
+/// link the player or the Coach sets. Studio's own links use [`replace_task_refs`], and an undo
+/// leaves a changed entry as it is.
+pub(super) fn take_task_refs(conn: &Connection, note_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE TrainingSessionNotes AS n SET \
+             AreaId = COALESCE(AreaId, \
+                 (SELECT t.AreaId FROM TrainingTasks t WHERE t.Id = n.TaskId)), \
+             MaterialId = COALESCE(MaterialId, \
+                 (SELECT t.MaterialId FROM TrainingTasks t WHERE t.Id = n.TaskId)) \
+         WHERE n.Id = ?1",
+        [note_id],
+    )?;
+    Ok(())
+}
+
+/// Gives an untouched entry ([`is_untouched`]) exactly the area and the material of the task it
+/// counts toward. It has them only from a task, so what is left of an earlier one is replaced.
+pub(super) fn replace_task_refs(conn: &Connection, note_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE TrainingSessionNotes SET AreaId = NULL, MaterialId = NULL WHERE Id = ?1",
+        [note_id],
+    )?;
+    take_task_refs(conn, note_id)
+}
+
+/// Attaches the untouched automatic entries of `surface` on `date` that count toward no task to
+/// the task [`task_for`] names, with its area and material, and recomputes its tick; answers how
+/// many it attached. The pass calls it, and so does every write that gives a task a trainer or a
+/// day, so the training counts once in whichever order the entry and the task came.
+pub(super) fn attach_untouched_entries(
+    conn: &Connection,
+    surface: PracticeSurface,
+    date: &str,
+    now: i64,
+) -> rusqlite::Result<u32> {
+    let free: Vec<String> = conn
+        .prepare_cached(&format!(
+            "SELECT n.Id FROM TrainingSessionNotes n \
+             WHERE n.Date = ?1 AND n.Source = ?2 AND n.TaskId IS NULL AND {UNTOUCHED_ENTRY} \
+             ORDER BY n.CreatedAt ASC, n.rowid ASC"
+        ))?
+        .query_map(params![date, surface.key()], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut attached = 0;
+    for note_id in free {
+        // Asked again for each entry: the one before may have completed its task.
+        let Some(task_id) = task_for(conn, surface, date)? else {
+            break;
+        };
+        conn.execute(
+            "UPDATE TrainingSessionNotes SET TaskId = ?2, UpdatedAt = ?3 WHERE Id = ?1",
+            params![note_id, task_id, now],
+        )?;
+        replace_task_refs(conn, &note_id)?;
+        conn.execute(
+            "UPDATE AutoLoggedSessions SET NoteUpdatedAt = ?2 WHERE NoteId = ?1",
+            params![note_id, now],
+        )?;
+        refresh_task_progress(conn, [task_id.as_str()], now)?;
+        attached += 1;
+    }
+    Ok(attached)
+}
+
+/// The practice sessions entry `note_id` was written from.
+pub(super) fn sessions_of(conn: &Connection, note_id: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn
+        .prepare("SELECT PracticeSessionId FROM AutoLoggedSessions WHERE NoteId = ?1 ORDER BY 1")?;
+    let ids = stmt.query_map([note_id], |row| row.get(0))?;
+    ids.collect()
+}
+
+/// Connects an entry whose deletion was undone to its practice `session` again: deleting it had
+/// cleared the link through the foreign key.
+pub(super) fn reconnect_session(
+    conn: &Connection,
+    session: &str,
+    note_id: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE AutoLoggedSessions SET NoteId = ?2 \
+         WHERE PracticeSessionId = ?1 AND NoteId IS NULL",
+        [session, note_id],
+    )?;
+    Ok(())
+}
+
+/// Whether the entry still has the minutes Studio wrote last, so it grows with its session.
+pub(super) fn follows_its_session(conn: &Connection, note_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes n \
+             JOIN AutoLoggedSessions l ON l.NoteId = n.Id AND l.Minutes = n.Minutes \
+             WHERE n.Id = ?1)",
+        [note_id],
+        |row| row.get(0),
+    )
+}
+
+/// Whether `note_id` is an automatic entry nobody changed since Studio last wrote it.
+pub(super) fn is_untouched(conn: &Connection, note_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes n WHERE n.Id = ?1 AND {UNTOUCHED_ENTRY})"
+        ),
+        [note_id],
+        |row| row.get(0),
+    )
+}
+
+/// Detaches the untouched automatic entries of task `id` whose trainer it no longer names, except
+/// `kept`: they were attached only because it named their trainer, and their area and material are
+/// the task's. A task about to be removed names none (`None`).
+pub(super) fn detach_notes_of_other_trainers(
+    conn: &Connection,
+    id: &str,
+    activity: Option<PracticeSurface>,
+    kept: &BTreeSet<&str>,
+) -> rusqlite::Result<()> {
+    let attached: Vec<String> = conn
+        .prepare(&format!(
+            "SELECT n.Id FROM TrainingSessionNotes n \
+             WHERE n.TaskId = ?1 AND n.Source IS NOT ?2 AND {UNTOUCHED_ENTRY}"
+        ))?
+        .query_map(params![id, activity.map(PracticeSurface::key)], |row| {
+            row.get(0)
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    for note_id in attached {
+        if !kept.contains(note_id.as_str()) {
+            conn.execute(
+                "UPDATE TrainingSessionNotes \
+                 SET TaskId = NULL, AreaId = NULL, MaterialId = NULL WHERE Id = ?1",
+                [note_id],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// What one pass wrote.
@@ -235,9 +393,9 @@ pub(crate) struct PassWritten {
 
 /// Writes the entries of `sessions` that are missing or behind, in one transaction: a store failure
 /// leaves nothing half written. A session whose day cannot be told is passed over with a warning.
-pub(super) fn write_finished_sessions(
+pub(super) fn write_sessions(
     conn: &Connection,
-    sessions: &[FinishedSession],
+    sessions: &[LoggableSession],
     local_day: &dyn Fn(f64) -> Option<chrono::NaiveDate>,
     now: i64,
     max_session_notes: usize,
@@ -261,37 +419,45 @@ pub(super) fn write_finished_sessions(
         match ledger {
             // Its entry was deleted: it stays deleted.
             Some((None, _)) => {}
-            // A training session that went on after its end: its entry follows while untouched.
+            // A session that went on: its entry grows with it while it has the minutes Studio wrote.
+            // Only ever grows: a pass that read the session earlier must not take answers back.
             Some((Some(note_id), note_updated_at)) => {
-                let current: Option<(i64, i64, Option<i64>, Option<String>)> = conn
-                    .query_row(
-                        "SELECT UpdatedAt, Minutes, Exercises, TaskId FROM TrainingSessionNotes \
-                         WHERE Id = ?1",
-                        [&note_id],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-                    )
-                    .optional()?;
-                let Some((updated_at, stored_minutes, stored_exercises, task_id)) = current else {
+                let Some(entry) = fetch_session_note_by_id(conn, &note_id)? else {
                     continue;
                 };
-                let behind = stored_minutes != minutes
-                    || stored_exercises != Some(i64::from(session.exercises));
-                if note_updated_at != Some(updated_at) || !behind {
-                    continue;
+                let untouched = note_updated_at == Some(entry.updated_at as i64);
+                let grew =
+                    minutes > i64::from(entry.minutes) || Some(session.exercises) > entry.exercises;
+                let mut changed = false;
+                if grew && follows_its_session(conn, &note_id)? {
+                    conn.execute(
+                        "UPDATE TrainingSessionNotes SET Minutes = ?2, Exercises = ?3, \
+                             UpdatedAt = ?4 \
+                         WHERE Id = ?1",
+                        params![note_id, minutes, session.exercises, now],
+                    )?;
+                    // A changed entry stays marked as changed.
+                    conn.execute(
+                        "UPDATE AutoLoggedSessions SET Minutes = ?2, NoteUpdatedAt = ?3 \
+                         WHERE PracticeSessionId = ?1",
+                        params![
+                            session.id,
+                            minutes,
+                            if untouched {
+                                Some(now)
+                            } else {
+                                note_updated_at
+                            }
+                        ],
+                    )?;
+                    refresh_task_progress(conn, entry.task_id.as_deref(), now)?;
+                    changed = true;
                 }
-                conn.execute(
-                    "UPDATE TrainingSessionNotes SET Minutes = ?2, Exercises = ?3, UpdatedAt = ?4 \
-                     WHERE Id = ?1",
-                    params![note_id, minutes, session.exercises, now],
-                )?;
-                conn.execute(
-                    "UPDATE AutoLoggedSessions SET NoteUpdatedAt = ?2 WHERE PracticeSessionId = ?1",
-                    params![session.id, now],
-                )?;
-                if let Some(task_id) = task_id.as_deref() {
-                    refresh_task_progress(conn, [task_id], now)?;
+                if untouched && entry.task_id.is_none() {
+                    changed |=
+                        attach_untouched_entries(conn, session.surface, &entry.date, now)? > 0;
                 }
-                written.updated += 1;
+                written.updated += u32::from(changed);
             }
             None => {
                 let Some(day) = local_day(session.started_at as f64) else {
@@ -303,22 +469,17 @@ pub(super) fn write_finished_sessions(
                     continue;
                 };
                 let date = day.format("%Y-%m-%d").to_string();
-                let task = task_for(conn, session.surface, &date)?;
-                let (task_id, area_id, material_id) = match task {
-                    Some((id, area, material)) => (Some(id), area, material),
-                    None => (None, None, None),
-                };
                 let note_id = Uuid::new_v4().to_string();
                 insert_session_note_tx(
                     conn,
                     &note_id,
                     &ValidatedSessionNoteFields {
-                        date,
+                        date: date.clone(),
                         minutes: u32::try_from(minutes).unwrap_or(MIN_SESSION_MINUTES),
-                        area_id,
-                        material_id,
+                        area_id: None,
+                        material_id: None,
                         text: String::new(),
-                        task_id,
+                        task_id: None,
                         source: Some(session.surface),
                         exercises: Some(session.exercises),
                     },
@@ -327,10 +488,11 @@ pub(super) fn write_finished_sessions(
                 )?;
                 conn.execute(
                     "INSERT INTO AutoLoggedSessions \
-                        (PracticeSessionId, NoteId, NoteUpdatedAt, LoggedAt) \
-                     VALUES (?1, ?2, ?3, ?3)",
-                    params![session.id, note_id, now],
+                        (PracticeSessionId, NoteId, NoteUpdatedAt, LoggedAt, Minutes) \
+                     VALUES (?1, ?2, ?3, ?3, ?4)",
+                    params![session.id, note_id, now, minutes],
                 )?;
+                attach_untouched_entries(conn, session.surface, &date, now)?;
                 written.created += 1;
             }
         }
@@ -366,7 +528,7 @@ impl NotebookStore {
 
     async fn write_auto_log(
         self: &Arc<Self>,
-        sessions: Vec<FinishedSession>,
+        sessions: Vec<LoggableSession>,
     ) -> Result<PassWritten, NotebookError> {
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -378,13 +540,13 @@ impl NotebookStore {
                 return Ok(PassWritten::default());
             };
             maybe_run_daily_backup(open, today, cancel);
-            let sessions: Vec<FinishedSession> = sessions
+            let sessions: Vec<LoggableSession> = sessions
                 .into_iter()
+                // An open session ends at its last answer so far.
                 .filter(|session| session.ended_at >= since)
                 .collect();
             let tx = open.connection.unchecked_transaction()?;
-            let written =
-                write_finished_sessions(&tx, &sessions, &*local_day, now, max_session_notes)?;
+            let written = write_sessions(&tx, &sessions, &*local_day, now, max_session_notes)?;
             tx.commit()?;
             Ok(written)
         })
@@ -424,8 +586,9 @@ fn note_success() {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
-/// Writes the entries of every session that ended since automatic logging was switched on and has
-/// none yet (see the module comment). Each store is used in its own call, one after the other.
+/// Writes the entries of every session trained in since automatic logging was switched on that are
+/// missing or behind (see the module comment). Each store is used in its own call, one after the
+/// other.
 /// `trigger` names what ran the pass (a session's end, a Coach turn, the Training page opening) in
 /// the one line a failure logs.
 pub(crate) async fn log_pending_sessions(
@@ -440,7 +603,7 @@ pub(crate) async fn log_pending_sessions(
             Err(NotebookError::Cancelled) => return Err(PassFailure::Cancelled),
             Err(error) => return Err(PassFailure::Notebook(error)),
         };
-        let sessions = match practice.finished_since(since).await {
+        let sessions = match practice.loggable_since(since).await {
             Ok(sessions) => sessions,
             Err(PracticeStoreError::Cancelled) => return Err(PassFailure::Cancelled),
             Err(error) => return Err(PassFailure::Practice(error)),
@@ -463,11 +626,12 @@ pub(crate) async fn log_pending_sessions(
     result
 }
 
-/// The pass the Training page runs when it opens (#21), beside its first reads: finished sessions
-/// no pass logged yet (one the practice store's open sweep closed, or one whose end hook failed)
-/// reach the log, and the page reads again when this answers more than 0. Answers how many entries
-/// were written or updated. A practice store that cannot be read fails open (`0`, logged by the
-/// pass); a notebook failure, `Cancelled` included, is the page's to handle.
+/// The pass the Training page runs when it opens (#21), beside its first reads: sessions no pass
+/// logged yet (one still open in a trainer's tab, one the practice store's open sweep closed, or
+/// one whose end hook failed) reach the log, and the page reads again when this answers more than
+/// 0. Answers how many entries were written or updated. A practice store that cannot be read fails
+/// open (`0`, logged by the pass); a notebook failure, `Cancelled` included, is the page's to
+/// handle.
 pub(crate) async fn log_for_training_page(
     practice: &PracticeSessionStore,
     notebook: &Arc<NotebookStore>,
@@ -480,7 +644,7 @@ pub(crate) async fn log_for_training_page(
     }
 }
 
-/// Whether Studio logs finished practice sessions by itself.
+/// Whether Studio logs practice sessions by itself.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_get_auto_log(
@@ -499,12 +663,13 @@ pub(crate) async fn notebook_set_auto_log(
     state.notebook.set_auto_log(on).await
 }
 
-/// Logs the finished practice sessions no pass has logged yet, for the Training page that opens
-/// (#21); answers how many training log entries were written or updated, so the page reads again
-/// when it is more than 0. An unreadable practice store answers 0; a notebook error is returned.
+/// Logs the practice sessions no pass has logged yet, open ones up to their last answer, for the
+/// Training page that opens (#21); answers how many training log entries were written or updated, so
+/// the page reads again when it is more than 0. An unreadable practice store answers 0; a notebook
+/// error is returned.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn notebook_log_finished_sessions(
+pub(crate) async fn notebook_log_pending_sessions(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<u32, NotebookError> {
     log_for_training_page(&state.practice_sessions, &state.notebook).await

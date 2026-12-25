@@ -559,7 +559,7 @@ pub(crate) struct ProposedTask {
     pub area_name: Option<String>,
     pub material_id: Option<String>,
     pub material_title: Option<String>,
-    /// The trainer whose finished sessions count toward the task (#21).
+    /// The trainer whose sessions count toward the task (#21).
     pub activity: Option<crate::coach::practice_sessions::PracticeSurface>,
 }
 
@@ -1763,7 +1763,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         return cancelled_outcome();
     }
 
-    // Finished sessions not in the training log yet are written first (#21), so the briefing and
+    // Practice sessions not in the training log yet are written first (#21), so the briefing and
     // `training_log` read them. The log fails open: a broken store is logged by the pass and the
     // turn goes on.
     if let Some(practice) = context.practice_sessions.as_deref() {
@@ -13587,13 +13587,13 @@ pub(crate) mod tests {
             };
             let out = read(&store).await;
             assert!(
-                out.contains("Automatic logging of finished sessions: on"),
+                out.contains("Automatic logging of practice sessions: on"),
                 "{out}"
             );
             store.set_auto_log(false).await.unwrap();
             let out = read(&store).await;
             assert!(
-                out.contains("Automatic logging of finished sessions: off"),
+                out.contains("Automatic logging of practice sessions: off"),
                 "{out}"
             );
             break_table(
@@ -13603,7 +13603,7 @@ pub(crate) mod tests {
             let out = read(&store).await;
             assert!(
                 out.contains(&format!(
-                    "Automatic logging of finished sessions: {STORE_UNREADABLE_LINE}"
+                    "Automatic logging of practice sessions: {STORE_UNREADABLE_LINE}"
                 )),
                 "{out}"
             );

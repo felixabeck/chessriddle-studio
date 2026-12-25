@@ -18,6 +18,24 @@ export type PracticeSessionOutcome = { stored: number; cut: boolean; failed: boo
  */
 export const runSessionId = (run: number) => `run-${run}`;
 
+/** A pause longer than this may end a trainer's session ({@link isAnotherDaysTraining}). */
+const MAX_SESSION_PAUSE_MS = 10 * 60_000;
+
+/**
+ * Whether an exercise finished at `at` starts another session than the tab's last one, finished at
+ * `last`: on another local day and after a pause. A tab stays open for days, and its session is
+ * dated on the day it started (`auto_log.rs`). Both are asked, so that an evening that passes
+ * midnight stays one session. A training session of the website ({@link runSessionId}) goes on when
+ * it is resumed and is never split.
+ */
+export function isAnotherDaysTraining(last: number | null, at: number): boolean {
+    return (
+        last !== null &&
+        at - last > MAX_SESSION_PAUSE_MS &&
+        new Date(last).toDateString() !== new Date(at).toDateString()
+    );
+}
+
 /** The most moves one stored attempt keeps (`MAX_MOVES_PLAYED` in `practice_sessions.rs`). */
 export const MAX_RECORDED_MOVES = 10;
 /** The longest time one stored attempt names: a day. */

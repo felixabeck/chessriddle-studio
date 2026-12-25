@@ -1063,6 +1063,40 @@ async fn a_session_starts_when_its_first_exercise_is_shown_and_counts_no_breaks(
     assert!(text.contains("; about 15 min spent;"), "{text}");
 }
 
+/// The next puzzle stays on the board of a tab left open over night.
+#[tokio::test]
+async fn an_exercise_left_open_starts_its_session_at_the_answer_and_counts_no_time() {
+    let (store, _dir) = store();
+    let answered = |at: f64, response_ms| PracticeAttemptInput {
+        response_ms,
+        ..right(at)
+    };
+    let minute = 60_000.0;
+    append_session(
+        &store,
+        riddle("overnight"),
+        vec![
+            answered(T0, 9 * 3_600_000),
+            answered(T0 + 3.0 * minute, 30_000),
+        ],
+    )
+    .await
+    .unwrap();
+    // An hour of thought is still a response, counted up to the ten minutes of any gap.
+    append_session(&store, riddle("long"), vec![answered(T0, 3_600_000)])
+        .await
+        .unwrap();
+    let (sessions, _) = store.list(0, 20, &CancellationToken::new()).await.unwrap();
+    assert_eq!(
+        (sessions[1].started_at, sessions[1].active_ms),
+        (T0 as i64, 3 * 60_000)
+    );
+    assert_eq!(
+        (sessions[0].started_at, sessions[0].active_ms),
+        (T0 as i64 - 3_600_000, 10 * 60_000)
+    );
+}
+
 #[tokio::test]
 async fn every_stored_session_can_be_listed() {
     let (store, dir) = store();

@@ -14,6 +14,7 @@ import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import {
     MAX_RECORDED_MS,
+    isAnotherDaysTraining,
     practiceSessionRecorder,
     type PracticeSessionRecorder,
 } from "@/utils/coach/practiceSessionRecorder";
@@ -145,6 +146,8 @@ type Entry = {
     saves: number;
     /** The tab's record for the Coach, minted with its first finished round. */
     record: PracticeSessionStart | null;
+    /** When the last round of `record` ended. */
+    recordedAt: number | null;
     /** The training session's record the running round belongs to; null for the tab's own. */
     runRecord: PracticeSessionStart | null;
 };
@@ -205,6 +208,7 @@ export function createCoordinatesSessions(
                 fresh: {},
                 saves: 0,
                 record: null,
+                recordedAt: null,
                 runRecord: null,
             };
             entries.set(tabId, entry);
@@ -266,6 +270,12 @@ export function createCoordinatesSessions(
         publish(entry, { ...patch, saving: entry.saves > 0 });
     };
 
+    const endRecord = (entry: Entry) => {
+        if (entry.record) recorder.end(entry.record.id);
+        entry.record = null;
+        entry.recordedAt = null;
+    };
+
     /** Ends the running round and, unless it is thrown away, hands its result on. */
     const end = (entry: Entry, keep: boolean) => {
         const { round } = entry.state;
@@ -292,6 +302,9 @@ export function createCoordinatesSessions(
             },
         });
         if (!played) return;
+        if (!entry.runRecord && isAnotherDaysTraining(entry.recordedAt, finishedAt))
+            endRecord(entry);
+        entry.recordedAt = finishedAt;
         entry.record ??= entry.runRecord ?? {
             id: id(),
             surface: "coordinates",
@@ -383,10 +396,6 @@ export function createCoordinatesSessions(
     });
 
     const leave = (entry: Entry) => end(entry, entry.state.round?.config.seconds === null);
-    const endRecord = (entry: Entry) => {
-        if (entry.record) recorder.end(entry.record.id);
-        entry.record = null;
-    };
 
     return {
         get: (tabId: string) => entries.get(tabId)?.state,

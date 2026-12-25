@@ -100,6 +100,7 @@ function fixture(
     };
     let clock = 0;
     let key = 0;
+    const today = { now: 1_765_620_000_000 };
     const settings = createTrainingSettingsStore(settingsApi);
     const summary = createTrainingSummaryStore(
         vi.fn().mockResolvedValue({
@@ -119,7 +120,7 @@ function fixture(
         settings,
         summary,
         recorder,
-        () => 1_765_620_000_000,
+        () => today.now,
         () => interfaceLanguage.current,
     );
     created.ensure("tab");
@@ -139,6 +140,7 @@ function fixture(
         load: created.next,
         settings,
         summary,
+        today,
         tick: () => {
             clock += 1000;
         },
@@ -1727,6 +1729,40 @@ test.each(["remove", "leave", "source", "mode"] as const)(
     },
 );
 
+/** An exercise of a training session with its own filters. */
+const runExercise = {
+    source: "tactics",
+    mode: "tactic",
+    difficulty: -250,
+    motif: "fork",
+    maxSolution: 3,
+    positionalPercentage: null,
+    preMoves: null,
+    pieces: null,
+    openingMoves: null,
+} as const;
+
+test.each([false, true])(
+    "an attempt of another day opens another run; one of a training session (%s) goes on",
+    async (training) => {
+        const { sessions, recorder, today } = fixture();
+        const run = { key: "run 7", id: "run-7", subject: "Quickstart" };
+        const attempt = async () => {
+            if (training) await sessions.serve("tab", runExercise, run);
+            else await sessions.next("tab");
+            sessions.playEntrance("tab");
+            fill(sessions);
+            await sessions.submit("tab");
+            return recorder.append.mock.calls.at(-1)![0].id;
+        };
+        const first = await attempt();
+        today.now += 24 * 3_600_000;
+        expect((await attempt()) === first).toBe(training);
+        await Promise.resolve();
+        expect(recorder.end.mock.calls).toEqual(training ? [] : [[first]]);
+    },
+);
+
 test("a verdict that comes back after the tab closed is kept before the run's end", async () => {
     const { api, sessions, recorder } = fixture();
     await sessions.next("tab");
@@ -2633,17 +2669,7 @@ test.each([
 });
 
 describe("the exercises of a training session", () => {
-    const exercise = {
-        source: "tactics",
-        mode: "tactic",
-        difficulty: -250,
-        motif: "fork",
-        maxSolution: 3,
-        positionalPercentage: null,
-        preMoves: null,
-        pieces: null,
-        openingMoves: null,
-    } as const;
+    const exercise = runExercise;
     const run = { key: "run 7", id: "run-7", subject: "ChessRiddle training session, saved plan" };
 
     test("bring their own filters and leave the account's settings alone", async () => {
