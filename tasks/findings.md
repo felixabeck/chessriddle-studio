@@ -38813,7 +38813,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A swipe on a touchpad over the board races through the game, and a sideways swipe steps back
 
-* **ID:** f-20261224-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-25 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/boards/Board.tsx:679-687`; `src/components/databases/GamePreview.tsx:311-317`; `src/state/atoms/preferences.ts:269-273`; `src/utils/bookLayout.ts:186-201`
@@ -38822,6 +38822,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one shared hook for both boards on top of `wheelPixels` in `src/utils/bookLayout.ts`: step on the first event of a movement, then once per distance of a wheel notch; start over after a pause or a change of direction; ignore sideways movement and Ctrl. Do not reuse `createPageTurner`: its 200 ms pause would swallow quick notches of a mouse wheel. The preview respects the setting.
 * **Proof:** `src/components/boards/Board.test.tsx`: twenty events with `deltaY: 4` give far fewer than twenty steps, `{deltaX: 40, deltaY: 0}` none. Controls: one event of 100 is one step, five quick events of 100 are five.
 * **Prior art:** d-20261218-25 solved the same stream for the book pages.
+* **Fixed 2026-12-25 (Claude Code, Opus 5.6), commit `abc84adba`.** The main board and the preview board share `src/components/boards/useMoveWheel.ts`: a movement steps at once, then once per 100 px, and an event of 50 px or more is a whole mouse notch and always steps. A pause of 200 ms or a change of direction starts a new movement. Sideways movement and Ctrl or Cmd step nothing. The preview now follows "Scroll Through Moves".
+* **Measured:** one mouse notch in WebKitGTK 2.52 grows with the window: 62 px at a height of 500 px, 86 at 800, 105 at 1080, 125 at 1400. A distance of 100 px alone would have lost quick notches in lower windows, hence the second rule. A real touchpad swipe was not measured.
+* **Proof:** `useMoveWheel.test.ts`, `Board.test.tsx` (twenty events of 4 px are one step, five quick events of 100 are five, `deltaX: 40` none) and `GamePreview.test.tsx`.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"7efd3605392e8071fde60668af03d7c07532cc002060c61bd75e9f7013984111","header_sha256":"eb400e4070c822b4010366c4349357126cc8471c2cf6527fdbf147b58b8d0e3d","header_status":"handled","input_sha256":"c14b21979906270a9eb08a9be2549d4ccd08de503f56113eadee89fe71e134d2","kind":"mutation-receipt","operation":"aac09b1544720bd76118a4afb8f462680d9def3287815e19902214c6756d928c","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-25"],"target":"f-20261224-25","v":1} -->
 
 ---
 
