@@ -1523,6 +1523,7 @@
     "Coach.SheetImport.Matching": "Buscando las partidas entre las tuyas…",
     "Coach.SheetImport.NoEntries": "La hoja no contenía ninguna partida con un texto tuyo.",
     "Coach.SheetImport.NoGame": "No se encontró ninguna partida tuya para esta entrada.",
+    "Coach.SheetImport.NoteCut": "La nota de esta partida no admite todo esto. Lo que no cabe no se guarda; acorta la conclusión o quita una lección.",
     "Coach.SheetImport.NotRead": "Partes no leídas: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "La conclusión después de guardar:",
     "Coach.SheetImport.Progress": "Leyendo la parte {{number}} de {{total}}…",

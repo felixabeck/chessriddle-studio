@@ -1465,6 +1465,7 @@
     "Coach.SheetImport.Matching": "Die Partien werden unter deinen gesucht…",
     "Coach.SheetImport.NoEntries": "Die Übersicht enthielt keine Partie mit einem Text von dir dazu.",
     "Coach.SheetImport.NoGame": "Für diesen Eintrag wurde keine deiner Partien gefunden.",
+    "Coach.SheetImport.NoteCut": "Die Notiz dieser Partie kann das nicht alles aufnehmen. Was nicht passt, wird nicht gespeichert; kürze das Fazit oder entferne eine Erkenntnis.",
     "Coach.SheetImport.NotRead": "Nicht gelesene Teile: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "Das Fazit nach dem Speichern:",
     "Coach.SheetImport.Progress": "Teil {{number}} von {{total}} wird gelesen…",

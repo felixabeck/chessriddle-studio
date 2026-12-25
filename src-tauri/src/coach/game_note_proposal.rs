@@ -146,20 +146,51 @@ pub(crate) const HISTORY_LIMITS: ProposalLimits = ProposalLimits {
 /// renderer's `mergeProposal` applies the same rule when a proposal is laid over the player's
 /// note; `src/utils/coach/gameNoteMergeCases.json` pins both (step 11b, T5).
 fn merge_takeaway(first: &mut ProposedTakeaway, later: ProposedTakeaway) {
-    first.text = merge_takeaway_text(&first.text, &later.text);
+    first.text = merge_takeaway_text(&first.text, &later.text).text;
     if first.category.is_none() {
         first.category = later.category;
+    }
+}
+
+/// What stands between a takeaway's text and one merged into it.
+pub(crate) const TAKEAWAY_SEPARATOR: &str = "\n";
+/// What stands between the paragraphs of a conclusion.
+pub(crate) const PARAGRAPH_SEPARATOR: &str = "\n\n";
+
+/// A text after another was laid under it, and whether some of the other did not fit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MergedText {
+    pub(crate) text: String,
+    pub(crate) cut: bool,
+}
+
+impl MergedText {
+    fn within(merged: &str, max_bytes: usize) -> Self {
+        Self {
+            text: cut_to_bytes(merged, max_bytes),
+            cut: merged.len() > max_bytes,
+        }
+    }
+
+    fn unchanged(first: &str) -> Self {
+        Self {
+            text: first.to_owned(),
+            cut: false,
+        }
     }
 }
 
 /// The text of a takeaway after a later text for the same move is merged into it: the later
 /// text on a new line unless it equals or is contained in the first's, cut at the takeaway's
 /// bound. `src/utils/coach/gameNoteMergeCases.json` pins it with the renderer.
-pub(crate) fn merge_takeaway_text(first: &str, later: &str) -> String {
+pub(crate) fn merge_takeaway_text(first: &str, later: &str) -> MergedText {
     if first.contains(later) {
-        return first.to_owned();
+        return MergedText::unchanged(first);
     }
-    cut_to_bytes(&format!("{first}\n{later}"), MAX_TAKEAWAY_TEXT_BYTES)
+    MergedText::within(
+        &format!("{first}{TAKEAWAY_SEPARATOR}{later}"),
+        MAX_TAKEAWAY_TEXT_BYTES,
+    )
 }
 
 /// A game note's conclusion after a later conclusion is laid under it, paragraph by paragraph:
@@ -168,21 +199,25 @@ pub(crate) fn merge_takeaway_text(first: &str, later: &str) -> String {
 /// earlier merge kept only some paragraphs, repeats nothing; the result is cut at the conclusion's
 /// bound. The renderer's `mergeProposal` applies the same rule;
 /// `src/utils/coach/gameNoteConclusionMergeCases.json` pins both.
-pub(crate) fn merge_conclusion(first: &str, later: &str) -> String {
+pub(crate) fn merge_conclusion(first: &str, later: &str) -> MergedText {
     let mut merged = first.to_owned();
-    for paragraph in later.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+    for paragraph in later
+        .split(PARAGRAPH_SEPARATOR)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
         if merged.contains(paragraph) {
             continue;
         }
         if !merged.trim().is_empty() {
-            merged.push_str("\n\n");
+            merged.push_str(PARAGRAPH_SEPARATOR);
         }
         merged.push_str(paragraph);
     }
     if merged == first {
-        return merged;
+        return MergedText::unchanged(first);
     }
-    cut_to_bytes(&merged, MAX_CONCLUSION_BYTES)
+    MergedText::within(&merged, MAX_CONCLUSION_BYTES)
 }
 
 fn error(message: &str) -> String {
@@ -711,7 +746,8 @@ mod tests {
             let fill = "a".repeat(MAX_CONCLUSION_BYTES - 3);
             let first = case.first.replace("{A4093}", &fill);
             let merged = case.merged.replace("{A4093}", &fill);
-            let result = merge_conclusion(&first, &case.later);
+            let MergedText { text: result, cut } = merge_conclusion(&first, &case.later);
+            assert_eq!(cut, case.name.contains("cut"), "{}", case.name);
             assert_eq!(result, merged, "{}", case.name);
             assert!(result.len() <= MAX_CONCLUSION_BYTES, "{}", case.name);
         }

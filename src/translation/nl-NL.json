@@ -1465,6 +1465,7 @@
     "Coach.SheetImport.Matching": "De partijen worden tussen de jouwe gezocht…",
     "Coach.SheetImport.NoEntries": "Het blad bevatte geen partij met tekst van jou erover.",
     "Coach.SheetImport.NoGame": "Geen partij van jou gevonden voor dit item.",
+    "Coach.SheetImport.NoteCut": "De notitie van deze partij kan dit niet allemaal bevatten. Wat niet past, wordt niet opgeslagen; kort de conclusie in of verwijder een leerpunt.",
     "Coach.SheetImport.NotRead": "Niet gelezen delen: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "De conclusie na het opslaan:",
     "Coach.SheetImport.Progress": "Deel {{number}} van {{total}} wordt gelezen…",

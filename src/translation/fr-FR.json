@@ -1523,6 +1523,7 @@
     "Coach.SheetImport.Matching": "Recherche des parties parmi les tiennes…",
     "Coach.SheetImport.NoEntries": "Le tableau ne contenait aucune partie avec un texte de toi.",
     "Coach.SheetImport.NoGame": "Aucune de tes parties trouvée pour cette entrée.",
+    "Coach.SheetImport.NoteCut": "La note de cette partie ne peut pas tout contenir. Ce qui dépasse n’est pas enregistré ; raccourcissez la conclusion ou retirez un enseignement.",
     "Coach.SheetImport.NotRead": "Parties non lues : {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "La conclusion après l'enregistrement :",
     "Coach.SheetImport.Progress": "Lecture de la partie {{number}} sur {{total}}…",

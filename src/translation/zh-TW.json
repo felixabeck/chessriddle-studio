@@ -1407,6 +1407,7 @@
     "Coach.SheetImport.Matching": "正在你的對局中尋找…",
     "Coach.SheetImport.NoEntries": "記錄表中沒有帶你自己文字的對局。",
     "Coach.SheetImport.NoGame": "沒有為此條目找到你的對局。",
+    "Coach.SheetImport.NoteCut": "這局的筆記容不下全部內容。放不下的部分不會儲存；請縮短總結或刪除一個要點。",
     "Coach.SheetImport.NotRead": "未讀取的部分：{{parts}}。",
     "Coach.SheetImport.PreviewLabel": "儲存後的總結：",
     "Coach.SheetImport.Progress": "正在讀取第 {{number}} 部分，共 {{total}} 部分…",

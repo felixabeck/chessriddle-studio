@@ -325,19 +325,17 @@ impl NotebookStore {
         .await
     }
 
-    /// The player's kinds of mistake by name, in their order, for the board part of a personal
-    /// Coach turn (step 4, K1). Reads only: unlike [`Self::list_mistake_categories`] it never seeds
-    /// the default set, so a player who has not opened the categories yet has none.
-    pub(crate) async fn mistake_category_names_for_coach(
+    /// The player's kinds of mistake, in their order, for the board part of a personal Coach turn
+    /// (step 4, K1) and what a game-note write reads back. Reads only: unlike
+    /// [`Self::list_mistake_categories`] it never seeds the default set, so a player who has not
+    /// opened the categories yet has none.
+    pub(crate) async fn mistake_categories_for_coach(
         self: &Arc<Self>,
-    ) -> Result<Vec<String>, NotebookError> {
+    ) -> Result<Vec<MistakeCategory>, NotebookError> {
         self.run_db(
-            "mistake_category_names_for_coach",
+            "mistake_categories_for_coach",
             move |open, _max_entries, cancel| {
-                Ok(fetch_all_mistake_categories(&open.connection, cancel)?
-                    .into_iter()
-                    .map(|category| category.name)
-                    .collect())
+                fetch_all_mistake_categories(&open.connection, cancel)
             },
         )
         .await

@@ -1439,12 +1439,12 @@ impl NotebookStore {
 
     /// Writes a game note for the Coach (Coach write access, area 1) in one transaction: a game
     /// without a note gets one (the Coach's); a game with one gets the incoming content added
-    /// ([`GameNoteWriteMode::Add`], through [`merge_into_note`]) or replaces the note's content
-    /// ([`GameNoteWriteMode::Replace`]), which a note of the player's takes only with
-    /// `player_agreed`. Every write records a `gameNote` change with the complete previous note
-    /// and marks the note with that change; a write that changes nothing records nothing. Kinds of
-    /// mistake and principle marks are checked on the incoming items only. A refusal stores
-    /// nothing and is an outcome; only store-wide failures are errors.
+    /// ([`GameNoteWriteMode::Add`], through [`merge_into_note`]; refused when it does not fit) or
+    /// replaces the note's content ([`GameNoteWriteMode::Replace`]), which a note of the player's
+    /// takes only with `player_agreed`. Every write records a `gameNote` change with the complete
+    /// previous note and marks the note with that change; a write that changes nothing records
+    /// nothing. Kinds of mistake and principle marks are checked on the incoming items only. A
+    /// refusal stores nothing and is an outcome; only store-wide failures are errors.
     pub(crate) async fn coach_write_game_note(
         self: &Arc<Self>,
         input: CoachGameNoteWrite,
@@ -1556,10 +1556,16 @@ impl NotebookStore {
                 }
                 Some(stored) => {
                     let (write, created_at) = match input.mode {
-                        GameNoteWriteMode::Add => match merge_into_note(stored.clone(), incoming) {
-                            Some(merged) => merged,
-                            None => return Ok(CoachGameNoteOutcome::Unchanged { note: stored }),
-                        },
+                        GameNoteWriteMode::Add => {
+                            let merged = merge_into_note(stored.clone(), incoming);
+                            if let Some(left_out) = merged.left_out {
+                                return refused(Refusal::DoesNotFit(left_out));
+                            }
+                            match merged.write {
+                                Some(write) => write,
+                                None => return Ok(CoachGameNoteOutcome::Unchanged { note: stored }),
+                            }
+                        }
                         GameNoteWriteMode::Replace => {
                             if stored.writer == NotebookEntryWriter::User && !input.player_agreed {
                                 return refused(Refusal::PlayersNote);
@@ -1787,7 +1793,7 @@ pub(crate) struct CoachGameNoteWrite {
 }
 
 /// Why the store refused a Coach write of a game note; nothing is stored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CoachGameNoteRefusal {
     /// A replace of a note the player wrote, without the player's agreement.
     PlayersNote,
@@ -1801,6 +1807,8 @@ pub(crate) enum CoachGameNoteRefusal {
     PrincipleNotInFocus,
     /// Content outside the bounds of a game note, or no content at all.
     Invalid,
+    /// An addition the stored note has no room for; a Coach write is never cut.
+    DoesNotFit(GameNoteLeftOut),
 }
 
 /// What a Coach write of a game note did.

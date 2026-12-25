@@ -879,7 +879,7 @@ impl NotebookStore {
                         result.created = result.created.saturating_add(1);
                         writes.push((note, now));
                     }
-                    Some(stored) => match merge_into_note(stored, note) {
+                    Some(stored) => match merge_into_note(stored, note).write {
                         Some((merged, created_at)) => {
                             result.merged = result.merged.saturating_add(1);
                             writes.push((merged, created_at));
@@ -1722,17 +1722,61 @@ pub(super) fn delete_game_note_rows(
     )
 }
 
-/// The stored note `stored` with an import's `incoming` content merged into it (O4): the
+/// What of an incoming note did not fit into the stored one, with the room there was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GameNoteLeftOut {
+    /// The bytes the conclusion could still take.
+    Conclusion { room: usize },
+    /// The bytes the takeaway of the move (`None` for the whole game) could still take.
+    Takeaway {
+        move_label: Option<String>,
+        room: usize,
+    },
+    /// The note holds [`MAX_TAKEAWAYS_PER_NOTE`] takeaways.
+    Takeaways,
+    /// The note holds [`MAX_PRINCIPLE_MARKS_PER_NOTE`] marks.
+    PrincipleMarks,
+}
+
+/// What a merge came to.
+pub(super) struct MergedGameNote {
+    /// The merged note with its creation time; `None` when the merge changes nothing.
+    pub(super) write: Option<(ValidatedGameNote, i64)>,
+    /// The first part of the incoming content that was cut or left out.
+    pub(super) left_out: Option<GameNoteLeftOut>,
+}
+
+/// The bytes that still fit below `text` and a `separator`.
+fn room_below(text: &str, separator: &str, max_bytes: usize) -> usize {
+    let taken = if text.is_empty() {
+        0
+    } else {
+        text.len() + separator.len()
+    };
+    max_bytes.saturating_sub(taken)
+}
+
+/// The stored note `stored` with an incoming note's content merged into it (O4): the
 /// conclusion by [`merge_conclusion`]; each takeaway into the stored takeaway of the same move by
 /// [`merge_takeaway_text`] (a whole-game takeaway only when no whole-game takeaway already
 /// contains it), any other appended while the note has room; the stored marks, kinds of mistake,
-/// game fields and creation time stay, and an incoming mark of a principle the note does not mark
-/// yet is added while the note has room. `None` when the merge changes nothing.
-pub(super) fn merge_into_note(
-    stored: GameNote,
-    incoming: ValidatedGameNote,
-) -> Option<(ValidatedGameNote, i64)> {
-    let conclusion = merge_conclusion(&stored.conclusion, &incoming.conclusion);
+/// game fields and creation time stay, an incoming kind of mistake fills a takeaway that has none,
+/// and an incoming mark of a principle the note does not mark yet is added while the note has room.
+/// What does not fit is cut or left out and named in `left_out`: a Coach write is then refused; the
+/// import keeps the cut, which its review announced before the save (`entriesCutOnSave`).
+pub(super) fn merge_into_note(stored: GameNote, incoming: ValidatedGameNote) -> MergedGameNote {
+    let mut left_out = None;
+    let merged = merge_conclusion(&stored.conclusion, &incoming.conclusion);
+    if merged.cut {
+        left_out.get_or_insert(GameNoteLeftOut::Conclusion {
+            room: room_below(
+                &stored.conclusion,
+                PARAGRAPH_SEPARATOR,
+                MAX_CONCLUSION_BYTES,
+            ),
+        });
+    }
+    let conclusion = merged.text;
     let mut changed = conclusion != stored.conclusion;
     let (source_id, content_id, row_number_hint) = if origin_omitted(&incoming) {
         (
@@ -1774,32 +1818,52 @@ pub(super) fn merge_into_note(
                 None => existing.moves_before.is_none() && existing.text.contains(&takeaway.text),
             });
         if let Some(index) = same_move {
-            let text = merge_takeaway_text(&takeaways[index].text, &takeaway.text);
-            if text != takeaways[index].text {
-                takeaways[index].text = text;
+            let existing = &mut takeaways[index];
+            let merged = merge_takeaway_text(&existing.text, &takeaway.text);
+            if merged.cut {
+                left_out.get_or_insert(GameNoteLeftOut::Takeaway {
+                    move_label: existing.move_label.clone(),
+                    room: room_below(&existing.text, TAKEAWAY_SEPARATOR, MAX_TAKEAWAY_TEXT_BYTES),
+                });
+            }
+            if merged.text != existing.text {
+                existing.text = merged.text;
+                changed = true;
+            }
+            if existing.category_id.is_none() && takeaway.category_id.is_some() {
+                existing.category_id = takeaway.category_id;
                 changed = true;
             }
         } else if takeaways.len() < MAX_TAKEAWAYS_PER_NOTE {
             takeaways.push(takeaway);
             changed = true;
+        } else {
+            left_out.get_or_insert(GameNoteLeftOut::Takeaways);
         }
     }
     let mut principle_marks = stored.principle_marks;
     for mark in incoming.principle_marks {
-        if principle_marks.len() < MAX_PRINCIPLE_MARKS_PER_NOTE
-            && !principle_marks
-                .iter()
-                .any(|existing| existing.principle_id == mark.principle_id)
+        if principle_marks
+            .iter()
+            .any(|existing| existing.principle_id == mark.principle_id)
         {
+            continue;
+        }
+        if principle_marks.len() < MAX_PRINCIPLE_MARKS_PER_NOTE {
             principle_marks.push(mark);
             changed = true;
+        } else {
+            left_out.get_or_insert(GameNoteLeftOut::PrincipleMarks);
         }
     }
     if !changed {
-        return None;
+        return MergedGameNote {
+            write: None,
+            left_out,
+        };
     }
     let created_at = stored.created_at as i64;
-    Some((
+    let write = Some((
         ValidatedGameNote {
             analysis_key: stored.analysis_key,
             white: stored.white,
@@ -1821,7 +1885,8 @@ pub(super) fn merge_into_note(
             time_class: incoming.time_class,
         },
         created_at,
-    ))
+    ));
+    MergedGameNote { write, left_out }
 }
 
 pub(super) fn validate_game_note_input(

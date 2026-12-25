@@ -350,6 +350,7 @@ describe("the review and the save", () => {
     await readSheet();
     await waitFor("sheet-import-review");
     expect(query("sheet-import-item-adds")).not.toBeNull();
+    expect(query("sheet-import-item-cut")).toBeNull();
     expect(query("sheet-import-item-preview")?.textContent).toContain(
       "Played too fast.\n\nZeiteinteilung mittel.",
     );
@@ -357,6 +358,21 @@ describe("the review and the save", () => {
     const [notes] = mocks.importNotes.mock.calls[0] as [SaveGameNoteInput[]];
     expect(notes[0].conclusion).toBe("Zeiteinteilung mittel.");
     expect(notes[0].principleMarks).toEqual([]);
+  });
+
+  test("text that does not fit into the game's note is announced until it is shortened", async () => {
+    mocks.notesExist.mockImplementation(async (keys: string[]) => keys.map(() => true));
+    mocks.getNote.mockResolvedValue({
+      conclusion: "s".repeat(4_000),
+      takeaways: [],
+      principleMarks: [],
+    });
+    await readSheet();
+    await waitFor("sheet-import-review");
+    await type("sheet-import-item-conclusion", "z".repeat(200));
+    expect(query("sheet-import-item-cut")?.textContent).toBe("Coach.SheetImport.NoteCut");
+    await type("sheet-import-item-conclusion", "Short.");
+    expect(query("sheet-import-item-cut")).toBeNull();
   });
 
   test("no game found and a game that cannot be opened are told apart", async () => {

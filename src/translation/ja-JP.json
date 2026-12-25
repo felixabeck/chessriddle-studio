@@ -1407,6 +1407,7 @@
     "Coach.SheetImport.Matching": "自分の対局から該当するものを探しています…",
     "Coach.SheetImport.NoEntries": "自分の文章が書かれた対局は、記録表にありませんでした。",
     "Coach.SheetImport.NoGame": "この項目に当てはまる自分の対局が見つかりません。",
+    "Coach.SheetImport.NoteCut": "この対局のメモにはすべては収まりません。収まらない部分は保存されません。まとめを短くするか、学んだ点を削除してください。",
     "Coach.SheetImport.NotRead": "読み取っていない部分：{{parts}}。",
     "Coach.SheetImport.PreviewLabel": "保存後のまとめ：",
     "Coach.SheetImport.Progress": "{{total}} 部中 第 {{number}} 部を読み取り中…",

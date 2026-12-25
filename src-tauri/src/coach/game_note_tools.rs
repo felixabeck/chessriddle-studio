@@ -8,7 +8,7 @@
 //! changes the Coach names. Offered only while the player lets the Coach write game notes; undo
 //! is always offered, since it only restores.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -29,11 +29,12 @@ use super::{
         truncate_chars, CoachGameNoteMark, CoachGameNoteOutcome, CoachGameNoteRefusal,
         CoachGameNoteTakeaway, CoachGameNoteWrite, CoachUndoFailure, CoachUndoItem,
         CoachUndoOutcome, CoachUndoReason, CoachUndoResult, CoachUndoSelection, EarlierCoachAnswer,
-        GameNote, GameNoteHeader, GameNoteWriteMode, NotebookError, NotebookStore,
+        GameNote, GameNoteHeader, GameNoteLeftOut, GameNoteWriteMode, NotebookError, NotebookStore,
         MAX_COACH_UNDO_IDS, MAX_FOCUS_PRINCIPLES, MAX_PRINCIPLE_MARKS_PER_NOTE,
         MAX_TAKEAWAYS_PER_NOTE,
     },
     personal::{PersonalActivity, PersonalActivitySource},
+    personal_briefing::handle_store_read,
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
     personal_games::AMBIGUOUS_GAME_ID_LINE,
     personal_tools::{bound_tool_result_with_tail, error_result, written_items_result},
@@ -54,8 +55,9 @@ pub(crate) const UNDO_CHANGES: &str = "undo_changes";
 pub(crate) const MAX_NOTES_PER_CALL: usize = 20;
 /// The review sources a turn names at most (the look-up databases' bound).
 pub(crate) const MAX_REVIEW_SOURCES: usize = 64;
-/// How much of a stored conclusion a write result reads back.
-const READ_BACK_CONCLUSION_CHARS: usize = 600;
+/// A stored conclusion longer than twice this is read back by this much of its start and of its
+/// end, where an addition stands.
+const READ_BACK_CONCLUSION_END_CHARS: usize = 300;
 
 /// A review source the renderer found ready: the source a reviewed game names and its database.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
@@ -403,6 +405,15 @@ impl<'a> NoteWriteTools<'a> {
             PersonalActivitySource::GameNote,
             None,
         ));
+        // For what the write reads back; the write itself checks the kinds it is given.
+        let kinds: HashMap<String, String> = handle_store_read(
+            "mistake_kinds",
+            self.notebook.mistake_categories_for_coach().await,
+        )?
+        .into_iter()
+        .flatten()
+        .map(|kind| (kind.id, kind.name))
+        .collect();
         let total = args.notes.len();
         let mut items = Vec::with_capacity(total);
         for (index, note) in args.notes.into_iter().enumerate() {
@@ -411,7 +422,7 @@ impl<'a> NoteWriteTools<'a> {
                 return Err(CoachError::Cancelled);
             }
             let game = note.game.clone();
-            match self.write_one(note).await? {
+            match self.write_one(note, &kinds).await? {
                 ItemOutcome::Done(value) => items.push(value),
                 ItemOutcome::StoreFailed(err) => {
                     log::warn!(
@@ -435,7 +446,11 @@ impl<'a> NoteWriteTools<'a> {
         ))
     }
 
-    async fn write_one(&self, note: NoteArg) -> Result<ItemOutcome, CoachError> {
+    async fn write_one(
+        &self,
+        note: NoteArg,
+        kinds: &HashMap<String, String>,
+    ) -> Result<ItemOutcome, CoachError> {
         let game_name = note.game.trim().to_owned();
         let refused = |reason: Refused| {
             Ok(ItemOutcome::Done(json!({
@@ -502,7 +517,7 @@ impl<'a> NoteWriteTools<'a> {
             let mut value = json!({
                 "game": game_name,
                 "outcome": outcome,
-                "note": read_back(note),
+                "note": read_back(note, kinds),
             });
             if let Some(change_id) = change_id {
                 value["change_id"] = json!(change_id);
@@ -526,7 +541,7 @@ impl<'a> NoteWriteTools<'a> {
             Ok(CoachGameNoteOutcome::Unchanged { note }) => {
                 Ok(ItemOutcome::Done(item("unchanged", &note, None)))
             }
-            Ok(CoachGameNoteOutcome::Refused(refusal)) => refused(refusal_text(refusal).to_owned()),
+            Ok(CoachGameNoteOutcome::Refused(refusal)) => refused(refusal_text(&refusal)),
             Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
             Err(NotebookError::InvalidInput) => {
                 refused("The note is outside the bounds of a game note.".to_owned())
@@ -1033,8 +1048,8 @@ fn note_game_refusal_text(refusal: NoteGameRefusal) -> Refused {
     }
 }
 
-fn refusal_text(refusal: CoachGameNoteRefusal) -> &'static str {
-    match refusal {
+fn refusal_text(refusal: &CoachGameNoteRefusal) -> String {
+    let text = match refusal {
         CoachGameNoteRefusal::PlayersNote => {
             "The player wrote this note. Ask the player before replacing it, and replace it only \
              with player_agreed after the player agreed; or add to it."
@@ -1050,22 +1065,58 @@ fn refusal_text(refusal: CoachGameNoteRefusal) -> &'static str {
             "A mark names a principle that is not in focus; use the identifiers in the briefing."
         }
         CoachGameNoteRefusal::Invalid => "The note is empty or outside the bounds of a game note.",
+        CoachGameNoteRefusal::DoesNotFit(left_out) => return does_not_fit_text(left_out),
+    };
+    text.to_owned()
+}
+
+/// Why an addition does not fit, with the room there is; nothing of it was stored.
+fn does_not_fit_text(left_out: &GameNoteLeftOut) -> String {
+    const NOTHING_ADDED: &str = "Nothing was added";
+    match left_out {
+        GameNoteLeftOut::Conclusion { room } => format!(
+            "{NOTHING_ADDED}: the note's conclusion has room for {room} more bytes. Say it \
+             shorter, or rewrite the note with mode 'replace'."
+        ),
+        GameNoteLeftOut::Takeaway { move_label, room } => format!(
+            "{NOTHING_ADDED}: the takeaway at {} has room for {room} more bytes. Say it shorter, \
+             or rewrite the note with mode 'replace'.",
+            move_label.as_deref().unwrap_or("the whole game")
+        ),
+        GameNoteLeftOut::Takeaways => format!(
+            "{NOTHING_ADDED}: the note has room for {MAX_TAKEAWAYS_PER_NOTE} takeaways and this \
+             would be more."
+        ),
+        GameNoteLeftOut::PrincipleMarks => format!(
+            "{NOTHING_ADDED}: the note has room for {MAX_PRINCIPLE_MARKS_PER_NOTE} marks of \
+             principles and this would be more."
+        ),
     }
 }
 
-/// The stored note as a write result reads it back: conclusion (cut), takeaways, marks, writer.
-fn read_back(note: &GameNote) -> Value {
-    let conclusion: String = note
-        .conclusion
-        .chars()
-        .take(READ_BACK_CONCLUSION_CHARS)
-        .collect();
+/// `text`, or its start and its end around a mark that says how much is not shown.
+fn start_and_end(text: &str, chars: usize) -> String {
+    let left_out = text.chars().count().saturating_sub(2 * chars);
+    if left_out == 0 {
+        return text.to_owned();
+    }
+    let start: String = text.chars().take(chars).collect();
+    let end: String = text.chars().skip(chars + left_out).collect();
+    format!("{start} [… {left_out} stored characters not shown here …] {end}")
+}
+
+/// The stored note as a write result reads it back: conclusion (a long one by its start and end),
+/// takeaways with their kinds of mistake by name, marks, writer.
+fn read_back(note: &GameNote, kinds: &HashMap<String, String>) -> Value {
     json!({
         "players": format!("{} – {}", note.white, note.black),
         "date": note.date,
-        "conclusion": conclusion,
+        "conclusion": start_and_end(&note.conclusion, READ_BACK_CONCLUSION_END_CHARS),
         "takeaways": note.takeaways.iter().map(|takeaway| json!({
             "move": takeaway.move_label,
+            "category": takeaway.category_id.as_ref().map(|id| {
+                kinds.get(id).map_or("(its name could not be read)", String::as_str)
+            }),
             "text": takeaway.text,
         })).collect::<Vec<_>>(),
         "principle_marks": note.principle_marks.iter().map(|mark| json!({
@@ -1539,6 +1590,40 @@ pub(crate) mod tests {
                 "{item}"
             );
         }
+    }
+
+    /// f-20261224-74: the read-back names each takeaway's kind of mistake and shows a long
+    /// conclusion's end, where an addition stands; a refused addition says how much room there is.
+    #[tokio::test]
+    async fn a_write_reads_back_the_kind_and_the_end_of_a_long_conclusion() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let kinds = s
+            .notebook
+            .list_mistake_categories(vec!["Time trouble".into()])
+            .await
+            .unwrap();
+        let tools = s.tools(true);
+        let long = format!("Start. {}", "ä".repeat(1_900));
+        let first = json!({ "notes": [{ "game": review_id(), "conclusion": long,
+            "takeaways": [{ "text": "Too slow." }] }] });
+        let first = call(&tools, WRITE_GAME_NOTES, first).await;
+        assert!(first["notes"][0]["note"]["takeaways"][0]["category"].is_null());
+        let more = json!({ "notes": [{ "game": review_id(), "conclusion": "The new end.",
+            "takeaways": [{ "text": "Too slow.", "category": kinds[0].name }] }] });
+        let more = call(&tools, WRITE_GAME_NOTES, more).await;
+        assert_eq!(more["notes"][0]["outcome"], "updated", "{more}");
+        let note = &more["notes"][0]["note"];
+        assert_eq!(note["takeaways"][0]["category"], kinds[0].name.as_str());
+        let conclusion = note["conclusion"].as_str().unwrap();
+        assert!(conclusion.starts_with("Start. ") && conclusion.ends_with("The new end."));
+        assert!(conclusion.contains("[… 1321 stored characters not shown here …]"));
+        let over = json!({ "notes": [{ "game": review_id(), "conclusion": "x".repeat(900) }] });
+        let over = call(&tools, WRITE_GAME_NOTES, over).await;
+        assert_eq!(over["notes"][0]["outcome"], "refused", "{over}");
+        assert!(over["notes"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("has room for 273 more bytes"));
     }
 
     #[tokio::test]

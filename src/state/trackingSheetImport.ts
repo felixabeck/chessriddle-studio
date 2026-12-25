@@ -1,7 +1,6 @@
 import { atom } from "jotai";
 import type {
     CoachError,
-    GameNote,
     GameNotesImportResult,
     NotebookError,
     SaveGameNoteInput,
@@ -16,7 +15,12 @@ import {
     type GameNoteTakeawayDraft,
     validateGameNoteDraft,
 } from "@/utils/coach/notebook";
-import type { SheetCandidate, SheetGame, SheetItemMatch } from "@/utils/coach/trackingSheet";
+import type {
+    SheetCandidate,
+    SheetGame,
+    SheetItemMatch,
+    StoredNote,
+} from "@/utils/coach/trackingSheet";
 
 /**
  * Whether this window's import of game notes from a tracking sheet is open. In memory only: the
@@ -256,7 +260,10 @@ export function sheetCandidateChosen(run: SheetRun, entry: number): SheetRun {
 export function sheetCandidateLoaded(
     run: SheetRun,
     entry: number,
-    loaded: { game: SheetGame; existing: GameNote | null } | { notesFailed: NotebookError } | null,
+    loaded:
+        | { game: SheetGame; existing: StoredNote | null }
+        | { notesFailed: NotebookError }
+        | null,
 ): SheetRun {
     return {
         ...run,
@@ -335,13 +342,11 @@ function joinDrafts(
     });
 }
 
-/**
- * How the note of a matched item will read once saved (display only): its content laid under
- * the stored note, or the item's own content for a game without one.
- */
-export function previewOf(item: SheetItem) {
-    if (item.match.kind !== "matched" || !item.match.existing) return null;
-    const stored = item.match.existing;
+/** `draft` laid under a stored note, as the notebook merges it. */
+function underStored(
+    stored: StoredNote,
+    draft: { conclusion: string; takeaways: MergeTakeaway[] },
+) {
     return joinDrafts(
         {
             conclusion: stored.conclusion,
@@ -352,8 +357,67 @@ export function previewOf(item: SheetItem) {
                 move: null,
             })),
         },
-        { conclusion: item.conclusion, takeaways: asMerge(item.takeaways) },
+        draft,
     );
+}
+
+/**
+ * How the note of a matched item will read once saved (display only): its content laid under
+ * the stored note, or the item's own content for a game without one.
+ */
+export function previewOf(item: SheetItem) {
+    if (item.match.kind !== "matched" || !item.match.existing) return null;
+    return underStored(item.match.existing, {
+        conclusion: item.conclusion,
+        takeaways: asMerge(item.takeaways),
+    });
+}
+
+/** The items of one game that a save stores together, joined in the sheet's order. */
+type JoinedItems = {
+    entries: number[];
+    game: SheetGame;
+    existing: StoredNote | null;
+    conclusion: string;
+    takeaways: MergeTakeaway[];
+    /** Some of the later items' text did not fit below the first's. */
+    cut: boolean;
+};
+
+/** The items switched on and not yet saved, joined per game (the same analysis key). */
+function joinedByGame(run: SheetRun): JoinedItems[] {
+    const groups = new Map<string, JoinedItems>();
+    for (const item of run.items) {
+        if (!item.include || item.saved || item.match.kind !== "matched") continue;
+        const { game, existing } = item.match;
+        const key = game.snapshot.analysisKey;
+        const own = { conclusion: item.conclusion, takeaways: asMerge(item.takeaways) };
+        const group = groups.get(key);
+        if (!group) {
+            groups.set(key, { entries: [item.entry], game, existing, cut: false, ...own });
+            continue;
+        }
+        const joined = joinDrafts(group, own);
+        groups.set(key, {
+            ...group,
+            entries: [...group.entries, item.entry],
+            conclusion: joined.conclusion,
+            takeaways: joined.takeaways,
+            cut: group.cut || joined.cut,
+        });
+    }
+    return [...groups.values()];
+}
+
+/**
+ * The entries whose game's note cannot hold all of their text once saved: a note has bounds, and
+ * what goes beyond them is left out.
+ */
+export function entriesCutOnSave(run: SheetRun): ReadonlySet<number> {
+    const cut = joinedByGame(run).filter(
+        (group) => group.cut || (group.existing !== null && underStored(group.existing, group).cut),
+    );
+    return new Set(cut.flatMap((group) => group.entries));
 }
 
 /** One note a save sends, with the items it holds. */
@@ -366,30 +430,8 @@ export type SheetSaveGroup = { entries: number[]; payload: SaveGameNoteInput };
  * notebook merges it into the note as stored at that moment.
  */
 export function sheetNotesToSave(run: SheetRun): SheetSaveGroup[] | null {
-    const groups = new Map<
-        string,
-        { entries: number[]; game: SheetGame; conclusion: string; takeaways: MergeTakeaway[] }
-    >();
-    for (const item of run.items) {
-        if (!item.include || item.saved || item.match.kind !== "matched") continue;
-        const { game } = item.match;
-        const key = game.snapshot.analysisKey;
-        const own = { conclusion: item.conclusion, takeaways: asMerge(item.takeaways) };
-        const group = groups.get(key);
-        if (!group) {
-            groups.set(key, { entries: [item.entry], game, ...own });
-            continue;
-        }
-        const joined = joinDrafts(group, own);
-        groups.set(key, {
-            entries: [...group.entries, item.entry],
-            game,
-            conclusion: joined.conclusion,
-            takeaways: joined.takeaways,
-        });
-    }
     const out: SheetSaveGroup[] = [];
-    for (const group of groups.values()) {
+    for (const group of joinedByGame(run)) {
         const { mainlineMoves: _moves, ...snapshot } = group.game.snapshot;
         const takeaways: GameNoteTakeawayDraft[] = group.takeaways.map((takeaway, index) => ({
             localId: `sheet-save-${index}`,
@@ -413,14 +455,29 @@ export function sheetNotesToSave(run: SheetRun): SheetSaveGroup[] | null {
     return out;
 }
 
-/** The items of a successful save call are stored: switched off and marked saved. */
+/**
+ * The items of a successful save call are stored: switched off and marked saved. The other items
+ * of their games now meet the note as this call left it.
+ */
 export function sheetItemsSaved(run: SheetRun, entries: readonly number[]): SheetRun {
     const saved = new Set(entries);
+    const notes = new Map<string, StoredNote>();
+    for (const group of joinedByGame(run)) {
+        if (!group.entries.some((entry) => saved.has(entry))) continue;
+        const note = group.existing ? underStored(group.existing, group) : group;
+        notes.set(group.game.snapshot.analysisKey, {
+            conclusion: note.conclusion,
+            takeaways: note.takeaways,
+        });
+    }
     return {
         ...run,
-        items: run.items.map((item) =>
-            saved.has(item.entry) ? { ...item, include: false, saved: true } : item,
-        ),
+        items: run.items.map((item) => {
+            if (saved.has(item.entry)) return { ...item, include: false, saved: true };
+            if (item.saved || item.match.kind !== "matched") return item;
+            const existing = notes.get(item.match.game.snapshot.analysisKey);
+            return existing ? { ...item, match: { ...item.match, existing } } : item;
+        }),
     };
 }
 

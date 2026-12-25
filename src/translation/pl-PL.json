@@ -1581,6 +1581,7 @@
     "Coach.SheetImport.Matching": "Szukanie partii wśród twoich…",
     "Coach.SheetImport.NoEntries": "Zestawienie nie zawierało żadnej partii z twoim tekstem.",
     "Coach.SheetImport.NoGame": "Nie znaleziono żadnej twojej partii dla tego wpisu.",
+    "Coach.SheetImport.NoteCut": "Notatka tej partii nie pomieści tego wszystkiego. To, co się nie mieści, nie zostanie zapisane; skróć tekst lub usuń jeden z wniosków.",
     "Coach.SheetImport.NotRead": "Nieodczytane części: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "Wniosek po zapisaniu:",
     "Coach.SheetImport.Progress": "Odczytywanie części {{number}} z {{total}}…",

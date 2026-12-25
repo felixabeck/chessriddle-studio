@@ -302,7 +302,8 @@ pub(crate) fn pack_counted_items(
 }
 
 /// Maps a `NotebookStore` read result: `Cancelled` ends the turn as `CoachError::Cancelled`;
-/// any other store error becomes `Ok(None)` so the briefing writes an unreadable-part line.
+/// any other store error is logged and becomes `Ok(None)`, so the caller says that the part could
+/// not be read.
 pub(crate) fn handle_store_read<T>(
     part: &str,
     result: Result<T, NotebookError>,
@@ -311,7 +312,7 @@ pub(crate) fn handle_store_read<T>(
         Ok(value) => Ok(Some(value)),
         Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
         Err(err) => {
-            log::warn!("personal_coach: briefing read failed for {part} ({err:?})");
+            log::warn!("personal_coach: notebook read failed for {part} ({err:?})");
             Ok(None)
         }
     }

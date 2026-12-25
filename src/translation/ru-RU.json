@@ -1581,6 +1581,7 @@
     "Coach.SheetImport.Matching": "Поиск партий среди ваших…",
     "Coach.SheetImport.NoEntries": "В таблице нет партий с вашим текстом о них.",
     "Coach.SheetImport.NoGame": "Для этой записи не найдено ни одной вашей партии.",
+    "Coach.SheetImport.NoteCut": "Заметка этой партии не вмещает всего этого. То, что не помещается, не сохранится; сократите текст или удалите один из выводов.",
     "Coach.SheetImport.NotRead": "Непрочитанные части: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "Вывод после сохранения:",
     "Coach.SheetImport.Progress": "Чтение части {{number}} из {{total}}…",

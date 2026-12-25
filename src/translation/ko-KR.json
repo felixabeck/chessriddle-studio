@@ -1407,6 +1407,7 @@
     "Coach.SheetImport.Matching": "내 대국에서 찾는 중…",
     "Coach.SheetImport.NoEntries": "기록표에 직접 쓴 내용이 있는 대국이 없었습니다.",
     "Coach.SheetImport.NoGame": "이 항목에 해당하는 내 대국을 찾지 못했습니다.",
+    "Coach.SheetImport.NoteCut": "이 대국의 메모에 모두 들어가지 않습니다. 들어가지 않는 부분은 저장되지 않으니 결론을 줄이거나 교훈을 삭제하세요.",
     "Coach.SheetImport.NotRead": "읽지 못한 부분: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "저장 후 결론:",
     "Coach.SheetImport.Progress": "{{total}}개 중 {{number}}번째 부분 읽는 중…",

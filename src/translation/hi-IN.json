@@ -1465,6 +1465,7 @@
     "Coach.SheetImport.Matching": "आपकी बाजियों में ये बाजियाँ खोजी जा रही हैं…",
     "Coach.SheetImport.NoEntries": "शीट में ऐसी कोई बाजी नहीं थी जिसके बारे में आपने कुछ लिखा हो।",
     "Coach.SheetImport.NoGame": "इस प्रविष्टि के लिए आपकी कोई बाजी नहीं मिली।",
+    "Coach.SheetImport.NoteCut": "इस बाजी के नोट में यह सब नहीं समाता। जो नहीं समाता, वह सहेजा नहीं जाता; निष्कर्ष छोटा करें या कोई सीख हटाएँ।",
     "Coach.SheetImport.NotRead": "न पढ़े गए भाग: {{parts}}।",
     "Coach.SheetImport.PreviewLabel": "सहेजने के बाद निष्कर्ष:",
     "Coach.SheetImport.Progress": "{{total}} में से भाग {{number}} पढ़ा जा रहा है…",

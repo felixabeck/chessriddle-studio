@@ -1465,6 +1465,7 @@
     "Coach.SheetImport.Matching": "Leter etter partiene blant dine…",
     "Coach.SheetImport.NoEntries": "Oversikten inneholdt ingen partier med tekst fra deg.",
     "Coach.SheetImport.NoGame": "Fant ingen av partiene dine for denne oppføringen.",
+    "Coach.SheetImport.NoteCut": "Notatet til dette partiet har ikke plass til alt dette. Det som ikke får plass, lagres ikke; forkort konklusjonen eller fjern en lærdom.",
     "Coach.SheetImport.NotRead": "Deler som ikke ble lest: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "Konklusjonen etter lagring:",
     "Coach.SheetImport.Progress": "Leser del {{number}} av {{total}}…",

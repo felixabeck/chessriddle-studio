@@ -1465,6 +1465,7 @@
     "Coach.SheetImport.Matching": "Looking for the games among yours…",
     "Coach.SheetImport.NoEntries": "The sheet held no game with text of yours about it.",
     "Coach.SheetImport.NoGame": "No game of yours found for this entry.",
+    "Coach.SheetImport.NoteCut": "The note of this game cannot hold all of this. What does not fit is not saved; shorten the conclusion or remove a takeaway.",
     "Coach.SheetImport.NotRead": "Parts not read: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "The conclusion after saving:",
     "Coach.SheetImport.Progress": "Reading part {{number}} of {{total}}…",

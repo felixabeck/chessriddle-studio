@@ -257,9 +257,17 @@ export async function storedNotes(
     return notes;
 }
 
+/** What the review reads of the note a game has: what a save lays the sheet's text under. */
+export type StoredNote = Pick<GameNote, "conclusion"> & {
+    takeaways: readonly Pick<
+        GameNote["takeaways"][number],
+        "text" | "categoryId" | "movesBefore"
+    >[];
+};
+
 /** What the matching of a run's entries found for one entry. */
 export type SheetItemMatch =
-    | { kind: "matched"; game: SheetGame; existing: GameNote | null }
+    | { kind: "matched"; game: SheetGame; existing: StoredNote | null }
     | { kind: "choose"; candidates: SheetCandidate[] }
     | { kind: "none" }
     | { kind: "unopenable" };

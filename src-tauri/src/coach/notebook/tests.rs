@@ -9390,6 +9390,180 @@ async fn the_coach_creates_and_adds_to_a_game_note_and_a_retry_records_nothing()
     assert!(stored_note(&store, "a").await.is_none());
 }
 
+/// f-20261224-74: a kind of mistake the Coach adds fills a takeaway that has none, also when its
+/// text is there already; a stored kind stays.
+#[tokio::test]
+async fn an_added_kind_of_mistake_fills_only_a_takeaway_without_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    let kinds = store
+        .list_mistake_categories(default_cat_names())
+        .await
+        .unwrap();
+    store
+        .import_game_notes(vec![sheet_note(
+            "e1",
+            "",
+            &[(Some(0), "Think first."), (None, "Too fast.")],
+        )])
+        .await
+        .unwrap();
+    let write = |kind: &str| {
+        let mut write = coach_note_write("t1", "e1", "");
+        write.header.analysis_key = sample_analysis_key("e1");
+        write.takeaways = vec![
+            coach_takeaway(Some(0), "Think first."),
+            coach_takeaway(None, "Too fast."),
+        ];
+        for takeaway in &mut write.takeaways {
+            takeaway.category = Some(kind.to_owned());
+        }
+        write
+    };
+    let kinds_of = |note: &GameNote| -> Vec<Option<String>> {
+        let takeaways = note.takeaways.iter();
+        takeaways.map(|t| t.category_id.clone()).collect()
+    };
+    let (note, change) = created_change(
+        store
+            .coach_write_game_note(write(&kinds[0].name))
+            .await
+            .unwrap(),
+    );
+    assert_eq!(kinds_of(&note), vec![Some(kinds[0].id.clone()); 2]);
+    assert_eq!(note.takeaways[0].text, "Think first.");
+    // Another kind does not replace the stored one.
+    let again = store
+        .coach_write_game_note(write(&kinds[1].name))
+        .await
+        .unwrap();
+    assert_eq!(again, CoachGameNoteOutcome::Unchanged { note });
+    store.undo_coach_change(change).await.unwrap();
+    let before = store
+        .get_game_note(sample_analysis_key("e1"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kinds_of(&before), vec![None, None]);
+}
+
+/// f-20261224-74: an addition the note has no room for is refused whole with the room there is;
+/// one that fits is stored whole.
+#[tokio::test]
+async fn an_addition_that_does_not_fit_is_refused_and_never_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    let mut first = coach_note_write("t1", "a", &"c".repeat(3_900));
+    first.takeaways = vec![coach_takeaway(
+        Some(0),
+        &"t".repeat(MAX_TAKEAWAY_TEXT_BYTES - 11),
+    )];
+    first.takeaways.extend(
+        (1..MAX_TAKEAWAYS_PER_NOTE).map(|n| coach_takeaway(None, &format!("Takeaway {n:02}"))),
+    );
+    let (stored, _) = created_change(store.coach_write_game_note(first).await.unwrap());
+
+    let conclusion = coach_note_write("t1", "a", &"d".repeat(900));
+    let mut takeaway = coach_note_write("t1", "a", "");
+    takeaway.takeaways = vec![coach_takeaway(Some(0), "Eleven char")];
+    let mut takeaways = coach_note_write("t1", "a", "");
+    takeaways.takeaways = vec![coach_takeaway(None, "One more")];
+    for (write, left_out) in [
+        (conclusion, GameNoteLeftOut::Conclusion { room: 194 }),
+        (
+            takeaway,
+            GameNoteLeftOut::Takeaway {
+                move_label: Some("1. e4".into()),
+                room: 10,
+            },
+        ),
+        (takeaways, GameNoteLeftOut::Takeaways),
+    ] {
+        assert_eq!(
+            store.coach_write_game_note(write).await.unwrap(),
+            CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::DoesNotFit(left_out))
+        );
+    }
+    assert_eq!(stored_note(&store, "a").await.unwrap(), stored);
+    let changes = store.list_coach_changes(Some("t1".into())).await.unwrap();
+    assert_eq!(changes.len(), 1, "a refusal records nothing");
+
+    // Exactly the room that was named.
+    let mut fits = coach_note_write("t1", "a", &"d".repeat(194));
+    fits.takeaways = vec![coach_takeaway(Some(0), "Ten chars.")];
+    let (note, _) = created_change(store.coach_write_game_note(fits).await.unwrap());
+    assert_eq!(note.conclusion.len(), MAX_CONCLUSION_BYTES);
+    assert!(note.conclusion.ends_with(&"d".repeat(194)));
+    assert!(note.takeaways[0].text.ends_with("\nTen chars."));
+}
+
+/// f-20261224-74: a note with all its marks takes no further one from the Coach, and a mark it
+/// holds already needs no room.
+#[tokio::test]
+async fn a_mark_beyond_a_full_note_is_refused_and_a_repeated_one_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    let mut ids = Vec::new();
+    for title in ["Calm", "Candidate moves"] {
+        let principle = store.create_entry(principle_input(title)).await.unwrap();
+        store
+            .set_principle_focus(principle.id.clone(), true)
+            .await
+            .unwrap();
+        ids.push(principle.id);
+    }
+    let mut full = sample_game_note_input(note_key("a"));
+    full.principle_marks = (0..MAX_PRINCIPLE_MARKS_PER_NOTE)
+        .map(|n| GameNotePrincipleMark {
+            principle_id: if n == 0 {
+                ids[0].clone()
+            } else {
+                format!("principle-{n}")
+            },
+            principle_title: format!("Principle {n}"),
+            kept: true,
+        })
+        .collect();
+    store.save_game_note(full, EditBase::Replace).await.unwrap();
+    let write = |id: &String| {
+        let mut write = coach_note_write("t1", "a", "New words.");
+        write.principle_marks = vec![CoachGameNoteMark {
+            principle_id: id.clone(),
+            kept: false,
+        }];
+        write
+    };
+    assert_eq!(
+        store.coach_write_game_note(write(&ids[1])).await.unwrap(),
+        CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::DoesNotFit(
+            GameNoteLeftOut::PrincipleMarks
+        ))
+    );
+    created_change(store.coach_write_game_note(write(&ids[0])).await.unwrap());
+}
+
+/// d-20261209-19: the player's own import keeps what fits; its review said before the save that
+/// the rest is cut.
+#[tokio::test]
+async fn a_sheet_import_that_does_not_fit_is_cut_at_the_bound_and_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    let note = |letter: &str, length: usize| sheet_note("f1", &letter.repeat(length), &[]);
+    store
+        .import_game_notes(vec![note("a", 3_900)])
+        .await
+        .unwrap();
+    let saved = store.import_game_notes(vec![note("b", 900)]).await.unwrap();
+    assert_eq!((saved.merged, saved.unchanged), (1, 0));
+    let stored = store
+        .get_game_note(sample_analysis_key("f1"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.conclusion.len(), MAX_CONCLUSION_BYTES);
+    assert!(stored.conclusion.ends_with(&"b".repeat(194)));
+}
+
 /// Area 1: undoing the creation of a note with takeaways and marks deletes them with it, and an
 /// addition merges a mark of a principle the note does not mark yet beside the stored one.
 #[tokio::test]

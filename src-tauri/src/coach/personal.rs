@@ -1273,14 +1273,15 @@ pub(crate) async fn read_board_notebook_parts(
     analysis_key: Option<&str>,
     turn_id: &str,
 ) -> Result<BoardNotebookParts, CoachError> {
-    let names = personal_briefing::handle_store_read(
+    let kinds = personal_briefing::handle_store_read(
         "mistake_kinds",
-        notebook.mistake_category_names_for_coach().await,
+        notebook.mistake_categories_for_coach().await,
     )?;
-    let mistake_kinds = match names {
+    let mistake_kinds = match kinds {
         None => STORE_UNREADABLE_LINE.to_owned(),
-        Some(names) if names.is_empty() => NO_MISTAKE_KINDS_LINE.to_owned(),
-        Some(names) => {
+        Some(kinds) if kinds.is_empty() => NO_MISTAKE_KINDS_LINE.to_owned(),
+        Some(kinds) => {
+            let names: Vec<&str> = kinds.iter().map(|kind| kind.name.as_str()).collect();
             let list = names.join("\n");
             prompt::fenced(
                 "mistake_kinds",
@@ -7016,7 +7017,7 @@ pub(crate) mod tests {
         assert_eq!(empty.mistake_kinds, NO_MISTAKE_KINDS_LINE);
         assert_eq!(empty.game_note, NO_GAME_NOTE_LINE);
         assert!(store
-            .mistake_category_names_for_coach()
+            .mistake_categories_for_coach()
             .await
             .unwrap()
             .is_empty());
@@ -7084,7 +7085,7 @@ pub(crate) mod tests {
         assert!(present.game_note.ends_with("\n</game_note>"));
 
         // Cut with its line at the part's bound: sixteen kinds with the longest names.
-        let names = store.mistake_category_names_for_coach().await.unwrap();
+        let names = store.mistake_categories_for_coach().await.unwrap();
         assert_eq!(names.len(), 2);
         let (full, _full_dir) = test_notebook();
         for index in 0..crate::coach::notebook::MAX_MISTAKE_CATEGORIES {

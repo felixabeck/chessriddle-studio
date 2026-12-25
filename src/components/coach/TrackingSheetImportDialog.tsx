@@ -24,6 +24,7 @@ import { tauri } from "@/platform/tauri";
 import {
   candidatesOf,
   partsToReadAgain,
+  entriesCutOnSave,
   previewOf,
   readPartsAgain,
   type SheetItem,
@@ -291,6 +292,7 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
   };
 
   const reviewing = run?.stage === "review";
+  const cutEntries = run ? entriesCutOnSave(run) : null;
   return (
     <>
       <AppModal
@@ -322,6 +324,7 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
                   key={item.entry}
                   run={run}
                   item={item}
+                  cut={cutEntries?.has(item.entry) ?? false}
                   onChange={(patch) => setRun(updateSheetItem(run, item.entry, patch))}
                   onChoose={(candidate) => void choose(item.entry, candidate)}
                 />
@@ -551,11 +554,14 @@ function candidateLabel(candidate: SheetCandidate): string {
 function ItemCard({
   run,
   item,
+  cut,
   onChange,
   onChoose,
 }: {
   run: SheetRun;
   item: SheetItem;
+  /** Not all of its text fits into the game's note. */
+  cut: boolean;
   onChange: (patch: Partial<Pick<SheetItem, "include" | "conclusion" | "takeaways">>) => void;
   onChoose: (candidate: SheetCandidate) => void;
 }) {
@@ -681,6 +687,11 @@ function ItemCard({
               {preview.conclusion}
             </Text>
           </Paper>
+        )}
+        {cut && (
+          <Text size="xs" c="danger" role="status" data-testid="sheet-import-item-cut">
+            {t("Coach.SheetImport.NoteCut")}
+          </Text>
         )}
       </Stack>
     </Paper>

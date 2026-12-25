@@ -4,6 +4,7 @@ import type { GameNoteBoardSnapshot } from "@/utils/coach/notebook";
 import type { SheetGame } from "@/utils/coach/trackingSheet";
 import {
     partsToReadAgain,
+    entriesCutOnSave,
     previewOf,
     readPartsAgain,
     sheetCandidateChosen,
@@ -221,6 +222,79 @@ describe("the review and the save (O3, O4)", () => {
             ["c6", "c6 first\nc6 again"],
         ]);
         expect(sheetNotesToSaveCount(run)).toBe(1);
+    });
+
+    test("the entries of a game whose note cannot hold all their text are named (f-20261224-74)", () => {
+        const long = (letter: string, length: number) => letter.repeat(length);
+        const run = sheetMatched(
+            readRun([
+                [
+                    entry("A", { conclusion: long("a", 900) }),
+                    entry("B", { conclusion: long("b", 2_500) }),
+                    entry("B", { conclusion: long("c", 2_500), day: null }),
+                    entry("C", { conclusion: "Fits." }),
+                ],
+            ]),
+            [0, 1, 2, 3],
+            [
+                { kind: "matched", game: game("a"), existing: stored(long("s", 3_900)) },
+                { kind: "matched", game: game("b"), existing: null },
+                { kind: "matched", game: game("b"), existing: null },
+                { kind: "matched", game: game("c"), existing: stored("Played too fast.") },
+            ],
+        );
+        expect([...entriesCutOnSave(run)]).toEqual([0, 1, 2]);
+        // An entry that is not saved cuts nothing, and what is left of its game fits.
+        const less = updateSheetItem(run, 2, { include: false });
+        expect([...entriesCutOnSave(less)]).toEqual([0]);
+        // Once the first entry of the game is stored, the second meets its note.
+        const later = updateSheetItem(sheetItemsSaved(less, [0, 1]), 2, { include: true });
+        expect([...entriesCutOnSave(later)]).toEqual([2]);
+        expect(previewOf(later.items[2])?.conclusion.startsWith(long("b", 2_500))).toBe(true);
+        expect(previewOf(later.items[1])).toBeNull();
+    });
+
+    test("a later entry of a game that had a note meets that note with the entry saved before", () => {
+        const long = (letter: string, length: number) => letter.repeat(length);
+        const match = () => ({
+            kind: "matched" as const,
+            game: game("a"),
+            existing: stored(long("s", 2_000)),
+        });
+        let run = sheetMatched(
+            readRun([
+                [
+                    entry("A", { conclusion: long("a", 1_500) }),
+                    entry("A", { conclusion: long("b", 1_000), day: null }),
+                ],
+            ]),
+            [0, 1],
+            [match(), match()],
+        );
+        run = sheetItemsSaved(updateSheetItem(run, 1, { include: false }), [0]);
+        run = updateSheetItem(run, 1, { include: true });
+        expect([...entriesCutOnSave(run)]).toEqual([1]);
+        expect(previewOf(run.items[1])?.conclusion.slice(0, 3_502)).toBe(
+            `${long("s", 2_000)}\n\n${long("a", 1_500)}`,
+        );
+    });
+
+    test("a takeaway that does not fit into the stored one counts as cut too", () => {
+        const takeaway = (text: string) => [
+            { moveNumber: 1, side: "white" as const, category: null, text },
+        ];
+        const note = {
+            ...stored("Played too fast."),
+            takeaways: [{ id: "t", movesBefore: 0, categoryId: null, text: "s".repeat(900) }],
+        } as unknown as GameNote;
+        const run = sheetMatched(
+            readRun([[entry("A", { takeaways: takeaway("n".repeat(200)) })]]),
+            [0],
+            [{ kind: "matched", game: game("a"), existing: note }],
+        );
+        expect([...entriesCutOnSave(run)]).toEqual([0]);
+        const without = updateSheetItem(run, 0, { takeaways: [] });
+        expect(entriesCutOnSave(without).size).toBe(0);
     });
 
     test("a failed candidate load keeps the choice; saved items are left out of a later save", () => {

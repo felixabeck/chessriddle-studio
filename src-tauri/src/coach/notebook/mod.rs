@@ -64,7 +64,9 @@ pub(crate) use training::*;
 use crate::{
     coach::{
         game_comments::NativeCoachGames,
-        game_note_proposal::{merge_conclusion, merge_takeaway_text},
+        game_note_proposal::{
+            merge_conclusion, merge_takeaway_text, PARAGRAPH_SEPARATOR, TAKEAWAY_SEPARATOR,
+        },
         game_note_tools::ReviewSourceInput,
         lines::{self, resolve_line, LineError},
         material_file::{

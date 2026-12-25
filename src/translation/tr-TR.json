@@ -1465,6 +1465,7 @@
     "Coach.SheetImport.Matching": "Oyunlar seninkiler arasında aranıyor…",
     "Coach.SheetImport.NoEntries": "Tabloda senin yazdığın bir metni olan oyun yoktu.",
     "Coach.SheetImport.NoGame": "Bu kayıt için oyunlarından hiçbiri bulunamadı.",
+    "Coach.SheetImport.NoteCut": "Bu oyunun notu bunların hepsini alamıyor. Sığmayan kısım kaydedilmez; sonucu kısaltın veya bir çıkarımı kaldırın.",
     "Coach.SheetImport.NotRead": "Okunmayan parçalar: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "Kaydettikten sonra sonuç:",
     "Coach.SheetImport.Progress": "{{total}} parçadan {{number}}. parça okunuyor…",

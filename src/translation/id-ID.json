@@ -1407,6 +1407,7 @@
     "Coach.SheetImport.Matching": "Mencari partai di antara milik Anda…",
     "Coach.SheetImport.NoEntries": "Lembar ini tidak berisi partai dengan tulisan Anda.",
     "Coach.SheetImport.NoGame": "Tidak ditemukan partai Anda untuk entri ini.",
+    "Coach.SheetImport.NoteCut": "Catatan partai ini tidak dapat memuat semuanya. Yang tidak muat tidak disimpan; persingkat kesimpulan atau hapus satu pelajaran penting.",
     "Coach.SheetImport.NotRead": "Bagian yang tidak dibaca: {{parts}}.",
     "Coach.SheetImport.PreviewLabel": "Kesimpulan setelah disimpan:",
     "Coach.SheetImport.Progress": "Membaca bagian {{number}} dari {{total}}…",
