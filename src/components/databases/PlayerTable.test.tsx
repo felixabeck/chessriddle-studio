@@ -1,10 +1,13 @@
 import { act, type ChangeEventHandler, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { normalizeError } from "@/platform/errors";
+import { registerCollectionCheck } from "@/state/fileFreshness";
 import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { ELO_FILTER_MAX, query_players, type SuccessDatabaseInfo } from "@/utils/db";
+import { capabilityKey } from "@/utils/pathCapabilities";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import PlayerTable from "./PlayerTable";
 import { INITIAL_WINDOW_ROWS } from "./useWindowedTableRows";
@@ -15,6 +18,8 @@ const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({
   getPlayers: vi.fn(),
+  getPlayer: vi.fn(),
+  collectionForDatabase: vi.fn(),
   inputs: new Map<string, (value: number | string) => void>(),
   tableProps: undefined as
     | {
@@ -24,7 +29,13 @@ const mocks = vi.hoisted(() => ({
       }
     | undefined,
 }));
-vi.mock("@/platform/tauri", () => ({ tauri: { getPlayers: mocks.getPlayers } }));
+vi.mock("@/platform/tauri", () => ({
+  tauri: {
+    getPlayers: mocks.getPlayers,
+    getPlayer: mocks.getPlayer,
+    collectionForDatabase: mocks.collectionForDatabase,
+  },
+}));
 vi.mock("@/utils/db", async (original) => {
   const actual = await original<typeof import("@/utils/db")>();
   return { ...actual, query_players: vi.fn(actual.query_players) };
@@ -190,12 +201,25 @@ vi.mock("mantine-datatable", () => ({
   },
 }));
 vi.mock("@/components/common/IconAction", () => ({ IconAction: () => null }));
-vi.mock("./PlayerCard", () => ({ default: () => null }));
+vi.mock("./PlayerCard", () => ({
+  default: ({ player }: { player: import("@/bindings").Player }) => (
+    <span data-test-card>{player.name}</span>
+  ),
+}));
 vi.mock("./GridLayout", () => ({
-  default: ({ search, table }: { search: ReactNode; table: ReactNode }) => (
+  default: ({
+    search,
+    table,
+    preview,
+  }: {
+    search: ReactNode;
+    table: ReactNode;
+    preview: ReactNode;
+  }) => (
     <div>
       {search}
       {table}
+      <div data-test-preview>{preview}</div>
     </div>
   ),
 }));
@@ -210,6 +234,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.inputs.clear();
   mocks.getPlayers.mockResolvedValue({ data: [], count: 0 });
+  mocks.collectionForDatabase.mockResolvedValue(null);
   viewStore.getState().setDatabase({ file, title: "Elo fixture" } as SuccessDatabaseInfo);
   container = document.createElement("div");
   document.body.append(container);
@@ -221,6 +246,95 @@ afterEach(async () => {
   container.remove();
   resetViewStore(viewStore);
   vi.useRealTimers();
+});
+
+describe("the selected player", () => {
+  const others = Array.from({ length: 25 }, (_, index) => ({
+    id: index + 1,
+    name: `Schmidt, M ${index}`,
+    elo: null,
+    game_count: 100 - index,
+  }));
+  const opponent = { id: 99, name: "Schmidt, M", elo: null, game_count: 12 };
+  const preview = () => container.querySelector("[data-test-preview]")!.textContent;
+
+  async function renderSelected(id: number) {
+    mocks.getPlayers.mockResolvedValue({ data: others, count: 40 });
+    viewStore.getState().setPlayersSelectedPlayer(id, "Schmidt, M");
+    await act(async () =>
+      root.render(
+        <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
+            <PlayerTable />
+          </DatabaseViewStateContext.Provider>
+        </SWRConfig>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+  }
+
+  test("beyond the rows of the search is read by id and shown", async () => {
+    mocks.getPlayer.mockResolvedValue(opponent);
+    await renderSelected(99);
+
+    expect(mocks.getPlayer).toHaveBeenCalledExactlyOnceWith(file, 99);
+    expect(preview()).toBe("Schmidt, M");
+  });
+
+  test("among the rows causes no further read", async () => {
+    await renderSelected(3);
+
+    expect(preview()).toBe("Schmidt, M 2");
+    expect(mocks.getPlayer).not.toHaveBeenCalled();
+  });
+
+  test("that no longer exists shows no selection, and a failed read says so", async () => {
+    mocks.getPlayer.mockResolvedValue(null);
+    await renderSelected(99);
+    expect(preview()).toBe("Databases.Player.NoSelection");
+
+    mocks.getPlayer.mockRejectedValue(new Error("C:\\secret\\path diag"));
+    await renderSelected(98);
+    expect(preview()).toBe("Databases.LoadError.Title");
+  });
+
+  test("is not shown from an older answer once a read of him failed", async () => {
+    mocks.getPlayer.mockResolvedValue(opponent);
+    await renderSelected(99);
+    expect(preview()).toBe("Schmidt, M");
+
+    mocks.getPlayer.mockRejectedValue(new Error("disk"));
+    await act(async () => recordDatabaseWrite([file]));
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(preview()).toBe("Databases.LoadError.Title");
+  });
+
+  test("in a database whose search index cannot be read says so", async () => {
+    mocks.collectionForDatabase.mockRejectedValue(new Error("disk"));
+    await renderSelected(99);
+
+    expect(preview()).toBe("Collections.Unavailable");
+    expect(mocks.getPlayer).not.toHaveBeenCalled();
+  });
+
+  test("is not shown any longer once the search index becomes unreadable", async () => {
+    mocks.getPlayer.mockResolvedValue(opponent);
+    await renderSelected(99);
+    expect(preview()).toBe("Schmidt, M");
+
+    const read = vi.fn().mockRejectedValue(new Error("disk"));
+    mocks.collectionForDatabase.mockImplementation(read);
+    // A further reader of the database has the index checked again for all of them.
+    const release = registerCollectionCheck(capabilityKey(file), {
+      read,
+      rebuild: vi.fn(),
+      receive: () => undefined,
+    });
+    onTestFinished(release);
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(read).toHaveBeenCalled();
+    expect(preview()).toBe("Collections.Unavailable");
+  });
 });
 
 test("name search debounces rapid typing until 250 ms after the final change", async () => {

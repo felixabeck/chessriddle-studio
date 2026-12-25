@@ -7,6 +7,7 @@ import { useStore } from "zustand";
 import type { Player, PlayerSort } from "@/bindings";
 import DraftNumberInput from "@/components/common/DraftNumberInput";
 import { IconAction } from "@/components/common/IconAction";
+import { inlineFailureMessage } from "@/components/files/notifyError";
 import {
   ELO_FILTER_MAX,
   NAME_SEARCH_DEBOUNCE_MS,
@@ -21,6 +22,7 @@ import layoutClasses from "./GridLayout.module.css";
 import PlayerCard from "./PlayerCard";
 import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
+import { useSelectedPlayer } from "./useSelectedPlayer";
 
 // The native query takes whole-number bounds; a fraction or an out-of-range number is not stored.
 function isEloBound(value: number | string): value is number {
@@ -55,7 +57,19 @@ function PlayerTable() {
     debounceMs: NAME_SEARCH_DEBOUNCE_MS,
     fetchPage: query_players,
   });
-  const player = list.records.find((p) => p.id === selectedPlayer);
+  const selected = useSelectedPlayer(
+    file,
+    selectedPlayer,
+    list.records,
+    list.hasData || list.error !== undefined,
+  );
+  const { player } = selected;
+  const playerFailure = selected.unavailable
+    ? t("Collections.Unavailable", {
+        defaultValue:
+          "The search index is unavailable. Retry, or select the collection's source file again.",
+      })
+    : inlineFailureMessage(selected.error, "database", t("Databases.LoadError.Title"));
 
   const [open, setOpen] = useState(false);
 
@@ -164,7 +178,7 @@ function PlayerTable() {
           <PlayerCard player={player} file={file} writableTitle={writableTitle} />
         ) : (
           <Center h="100%">
-            <Text>{t("Databases.Player.NoSelection")}</Text>
+            <Text>{playerFailure ?? t("Databases.Player.NoSelection")}</Text>
           </Center>
         )
       }

@@ -31,8 +31,8 @@ function showPlayerCard(view: DatabaseViewStoreApi, player: { id: number; name: 
         state.setPlayersQuery({
             name: player.name,
             range: undefined,
-            // The opponent plays in every game of his own database, so sorted by games he is on
-            // the first page, where the table resolves the selection.
+            // The strongest matches first. The search matches loosely, so the player himself may lie
+            // beyond the first page; the table then reads the selected player by id.
             options: { ...defaultPlayersQueryOptions, sort: "games", direction: "desc" },
         }) &&
         state.setPlayersSelectedPlayer(player.id, player.name) &&
