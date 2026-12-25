@@ -40742,7 +40742,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The `rust` CI job fails now and then in `parallel_open_cancellation_interrupts_validation_without_publishing_a_mapping`, because the test counts entries before its cancellation is set
 
-* **ID:** f-20261225-46 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-46 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 9329eedf-ca3e-4748-a81a-c465f4a2b192
 * **Impact class:** tooling
 * **CI run:** 51801199805
@@ -40754,3 +40754,6 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** any push goes red under load, coverage builds first, and refuses every other push until someone looks.
 * **Fix direction:** entries after the eighth wait in the observer until the cancellation is set. The bound then measures only what the validators do after it.
 * **Proof:** with a pause of 50 ms before the cancellation the old test fails and the new one passes.
+* **Handled:** 2026-12-25, Claude Code (Opus 5.6), drain, commit `25947042a`. Entries after the eighth wait in the observer until the cancellation is set, so the bound counts only what the validators do after it.
+* **Proof run:** with a pause of 50 ms before the cancellation the old test fails at 4,121 of 8,209 entries, the symptom of the CI run, and the new one stops at 9 and passes. All `db::search_index` tests are green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"d68f7a07d62021070521f227c80120bca91f1ab86d4832cdc9231b211510f12c","header_sha256":"f8a858dcb1dfe94990e2ae7f19d1e5f465e23addc894da197bb3d8c7f30b2bab","header_status":"handled","input_sha256":"2d54ba7dc1cec7672ddfc69cfdf1f2256443da386882215412ca799b49f1f3e8","kind":"mutation-receipt","operation":"01862260f6c82eac02c4acddf297dc0a024d94f10821c737e2214266a50af8bd","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-46"],"target":"f-20261225-46","v":1} -->
