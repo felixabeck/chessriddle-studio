@@ -15,7 +15,9 @@ import type {
   PathRef,
   Puzzle as NativePuzzle,
   PuzzleDatabaseInfo,
+  PuzzleDatabaseListing,
   PuzzleRootDescriptor,
+  UnusablePuzzleDatabase,
 } from "@/bindings";
 import { TreeStateContext, TreeStateProvider } from "@/components/common/TreeStateContext";
 import {
@@ -27,6 +29,7 @@ import {
 import { makeUci, parseSquare } from "chessops";
 import type { Key } from "@lichess-org/chessground/types";
 import { positionFromFen } from "@/utils/chessops";
+import { uciLineTree } from "@/utils/uciLine";
 import { INITIAL_FEN } from "chessops/fen";
 import { getPuzzleProgress, type Puzzle } from "@/utils/puzzles";
 import { defaultPuzzleDatabaseProgressId } from "@/utils/db";
@@ -36,6 +39,7 @@ import {
   chooseVariationAtom,
   eraseDrawablesOnClickAtom,
   jumpToNextPuzzleAtom,
+  progressivePuzzlesAtom,
   puzzleRatingRangeAtom,
   puzzleThemeAtom,
   puzzleWorkspaceGenerationAtom,
@@ -303,6 +307,10 @@ const otherDatabase: PuzzleDatabaseInfo = {
   title: "Other.db3",
   path: otherDb,
 };
+const listing = (
+  databases: PuzzleDatabaseInfo[],
+  unusable: UnusablePuzzleDatabase[] = [],
+): PuzzleDatabaseListing => ({ databases, unusable });
 const workspace: PuzzleRootDescriptor = {
   root: { id: { id: "puzzle-root" }, kind: "puzzleRoot" },
   displayName: "Puzzles",
@@ -2742,6 +2750,7 @@ test.each(["history", "cached"] as const)(
       expect.any(Number),
       expect.any(Number),
       "fork",
+      "pooled",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(mocks.notificationShow).not.toHaveBeenCalled();
@@ -4147,6 +4156,7 @@ test("admission suppresses a stale malformed fetched row after valid history sel
       _min: unknown,
       _max: unknown,
       _theme: unknown,
+      _pick: unknown,
       options: { signal: AbortSignal },
     ) => {
       signal = options.signal;
@@ -4178,7 +4188,7 @@ test("admission suppresses a stale malformed fetched row after valid history sel
 });
 
 test("database dropdown cancels a fetched malformed candidate without stale notification", async () => {
-  mocks.listPuzzleDatabases.mockResolvedValue([selectedDatabase, otherDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase, otherDatabase]));
   const atoms = await renderPriorPuzzle([puzzleRow({ completion: "correct" })]);
   let resolvePuzzle!: (puzzle: NativePuzzle) => void;
   let signal!: AbortSignal;
@@ -4188,6 +4198,7 @@ test("database dropdown cancels a fetched malformed candidate without stale noti
       _min: unknown,
       _max: unknown,
       _theme: unknown,
+      _pick: unknown,
       options: { signal: AbortSignal },
     ) => {
       signal = options.signal;
@@ -4336,7 +4347,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.setItem("puzzle-db", JSON.stringify(selectedDb));
   mocks.getPuzzleWorkspace.mockResolvedValue(workspace);
-  mocks.listPuzzleDatabases.mockResolvedValue([selectedDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase]));
   mocks.getPuzzleThemes.mockResolvedValue([]);
   mocks.getPuzzle.mockResolvedValue({
     id: 1,
@@ -5581,6 +5592,7 @@ test("successful puzzle requests retain the saved theme and rating range", async
       1000,
       1400,
       "fork",
+      "pooled",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ),
   );
@@ -5671,6 +5683,7 @@ test("database replacement cancels held theme and puzzle requests and rejects st
       _min: unknown,
       _max: unknown,
       _theme: unknown,
+      _pick: unknown,
       { signal }: { signal: AbortSignal },
     ) => {
       puzzleSignal = signal;
@@ -5755,7 +5768,7 @@ test.each([
 ] as const)(
   "completing an attempt %s after a database switch requests themes only when its recorded database is selected",
   async (_name, source, looksUp) => {
-    mocks.listPuzzleDatabases.mockResolvedValue([selectedDatabase, otherDatabase]);
+    mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase, otherDatabase]));
     mocks.getThemesForPuzzle.mockResolvedValue(["themeFromOtherDb"]);
     const atoms = await renderPriorPuzzle([puzzleRow()], 0, ["e4"], source);
     await act(async () => atoms.set(jumpToNextPuzzleAtom, false));
@@ -5785,7 +5798,7 @@ test("another workspace ends the offline practice session even when the board ca
   });
   const sessionId = await openOfflineSession();
   mocks.getPuzzleWorkspace.mockResolvedValue(otherWorkspace);
-  mocks.listPuzzleDatabases.mockResolvedValue([otherDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([otherDatabase]));
   const refused = refusePuzzleTreeWrites();
   try {
     await act(async () => {
@@ -5807,7 +5820,7 @@ test("retains a stored database across workspace switches and restores it on ret
 
   const sessionId = await openOfflineSession();
   mocks.getPuzzleWorkspace.mockResolvedValue(otherWorkspace);
-  mocks.listPuzzleDatabases.mockResolvedValue([otherDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([otherDatabase]));
   await act(async () => {
     store.set(puzzleWorkspaceGenerationAtom, store.get(puzzleWorkspaceGenerationAtom) + 1);
   });
@@ -5824,7 +5837,7 @@ test("retains a stored database across workspace switches and restores it on ret
   expect(mocks.getPuzzleThemes).toHaveBeenCalledTimes(1);
 
   mocks.getPuzzleWorkspace.mockResolvedValue(workspace);
-  mocks.listPuzzleDatabases.mockResolvedValue([selectedDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase]));
   await act(async () => {
     store.set(puzzleWorkspaceGenerationAtom, store.get(puzzleWorkspaceGenerationAtom) + 1);
   });
@@ -5839,7 +5852,7 @@ test("retains a stored database across workspace switches and restores it on ret
 });
 
 test.each([
-  ["missing", () => mocks.listPuzzleDatabases.mockResolvedValue([])],
+  ["missing", () => mocks.listPuzzleDatabases.mockResolvedValue(listing([]))],
   ["offline", () => mocks.listPuzzleDatabases.mockRejectedValue(new Error("offline"))],
 ])("keeps the stored database but does not use it when the listing is %s", async (_case, setup) => {
   setup();
@@ -5860,11 +5873,11 @@ test("ignores a stale workspace listing after a newer generation restores the se
   const store = await renderPuzzles();
   await vi.waitFor(() => expect(mocks.getPuzzleThemes).toHaveBeenCalledTimes(1));
 
-  let finishStaleListing: (databases: PuzzleDatabaseInfo[]) => void = () => undefined;
+  let finishStaleListing: (databases: PuzzleDatabaseListing) => void = () => undefined;
   mocks.getPuzzleWorkspace.mockResolvedValue(otherWorkspace);
   mocks.listPuzzleDatabases.mockImplementation(
     () =>
-      new Promise<PuzzleDatabaseInfo[]>((resolve) => {
+      new Promise<PuzzleDatabaseListing>((resolve) => {
         finishStaleListing = resolve;
       }),
   );
@@ -5876,7 +5889,7 @@ test("ignores a stale workspace listing after a newer generation restores the se
   ).toBe("none");
 
   mocks.getPuzzleWorkspace.mockResolvedValue(workspace);
-  mocks.listPuzzleDatabases.mockResolvedValue([selectedDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase]));
   await act(async () => {
     store.set(puzzleWorkspaceGenerationAtom, store.get(puzzleWorkspaceGenerationAtom) + 1);
   });
@@ -5886,7 +5899,7 @@ test("ignores a stale workspace listing after a newer generation restores the se
     ).toBe(selectedDb.id);
   });
 
-  await act(async () => finishStaleListing([otherDatabase]));
+  await act(async () => finishStaleListing(listing([otherDatabase])));
   expect(
     document.querySelector('[data-testid="puzzle-state"]')?.getAttribute("data-database"),
   ).toBe(selectedDb.id);
@@ -5915,9 +5928,9 @@ test("the real download and picker keep the new workspace inventory when an old 
     ).toBe(selectedDb.id);
   });
 
-  const staleListing = deferred<PuzzleDatabaseInfo[]>();
-  const previewListing = deferred<PuzzleDatabaseInfo[]>();
-  const parentListing = deferred<PuzzleDatabaseInfo[]>();
+  const staleListing = deferred<PuzzleDatabaseListing>();
+  const previewListing = deferred<PuzzleDatabaseListing>();
+  const parentListing = deferred<PuzzleDatabaseListing>();
   const databaseSelect = () =>
     document.querySelector<HTMLInputElement>('[placeholder="Puzzle.SelectDatabase"]')!;
   const options = () =>
@@ -5970,7 +5983,7 @@ test("the real download and picker keep the new workspace inventory when an old 
     });
     await vi.waitFor(() => expect(mocks.listPuzzleDatabases).toHaveBeenCalledTimes(4));
     expect(mocks.issuePuzzleWorkspace).toHaveBeenCalledOnce();
-    await act(async () => previewListing.resolve([otherDatabase]));
+    await act(async () => previewListing.resolve(listing([otherDatabase])));
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(document.querySelector('[data-testid="puzzle-database-count"]')?.textContent).toBe("1");
     await act(async () => databaseSelect().click());
@@ -5980,8 +5993,8 @@ test("the real download and picker keep the new workspace inventory when an old 
       document.querySelector('[data-testid="puzzle-state"]')?.getAttribute("data-database"),
     ).toBe("none");
 
-    await act(async () => parentListing.resolve([otherDatabase]));
-    await act(async () => staleListing.resolve([selectedDatabase]));
+    await act(async () => parentListing.resolve(listing([otherDatabase])));
+    await act(async () => staleListing.resolve(listing([selectedDatabase])));
     expect(
       document.querySelector('[data-testid="puzzle-state"]')?.getAttribute("data-database"),
     ).toBe("none");
@@ -6000,9 +6013,9 @@ test("the real download and picker keep the new workspace inventory when an old 
   } finally {
     // Settle the real download job and pending native adapters even if an assertion fails.
     await act(async () => {
-      previewListing.resolve([otherDatabase]);
-      parentListing.resolve([otherDatabase]);
-      staleListing.resolve([selectedDatabase]);
+      previewListing.resolve(listing([otherDatabase]));
+      parentListing.resolve(listing([otherDatabase]));
+      staleListing.resolve(listing([selectedDatabase]));
     });
   }
 });
@@ -6015,7 +6028,7 @@ test("an unchanged-workspace download refresh publishes the new inventory", asyn
     ).toBe(selectedDb.id);
   });
 
-  mocks.listPuzzleDatabases.mockResolvedValue([selectedDatabase, otherDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase, otherDatabase]));
   await act(async () => mocks.addPuzzleProps!.refreshPuzzleDbs());
 
   expect(document.querySelector('[data-testid="puzzle-database-count"]')?.textContent).toBe("2");
@@ -6034,14 +6047,14 @@ test("an aborted child refresh cannot publish its database inventory", async () 
     ).toBe(selectedDb.id);
   });
 
-  const listing = deferred<PuzzleDatabaseInfo[]>();
-  mocks.listPuzzleDatabases.mockReturnValueOnce(listing.promise);
+  const held = deferred<PuzzleDatabaseListing>();
+  mocks.listPuzzleDatabases.mockReturnValueOnce(held.promise);
   const controller = new AbortController();
   const refresh = mocks.addPuzzleProps!.refreshPuzzleDbs(controller.signal);
   expect(mocks.listPuzzleDatabases).toHaveBeenLastCalledWith({ signal: controller.signal });
   controller.abort();
   await act(async () => {
-    listing.resolve([selectedDatabase, otherDatabase]);
+    held.resolve(listing([selectedDatabase, otherDatabase]));
     await refresh;
   });
 
@@ -6179,7 +6192,7 @@ test("applied deletion converges state, closes the modal and still reports clean
 });
 
 test("landed deletion does not clear a concurrently selected different database", async () => {
-  mocks.listPuzzleDatabases.mockResolvedValue([selectedDatabase, otherDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase, otherDatabase]));
   let finishDeletion: () => void = () => undefined;
   mocks.deletePuzzleDatabase.mockImplementation(
     () =>
@@ -6213,6 +6226,7 @@ test("landed deletion does not clear a concurrently selected different database"
       expect.any(Number),
       expect.any(Number),
       null,
+      "pooled",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ),
   );
@@ -6256,7 +6270,7 @@ test("landed deletion clears its retained selection after the workspace view swi
   await openAndConfirmDeletion();
 
   mocks.getPuzzleWorkspace.mockResolvedValue(otherWorkspace);
-  mocks.listPuzzleDatabases.mockResolvedValue([otherDatabase]);
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([otherDatabase]));
   await act(async () => {
     store.set(puzzleWorkspaceGenerationAtom, store.get(puzzleWorkspaceGenerationAtom) + 1);
   });
@@ -6272,4 +6286,228 @@ test("landed deletion clears its retained selection after the workspace view swi
   await vi.waitFor(() => expect(store.get(selectedPuzzleDbAtom)).toBeNull());
   expect(document.querySelector('[data-testid="puzzle-database-count"]')?.textContent).toBe("1");
   expect(document.querySelector('[data-testid="confirm-delete"]')).toBeNull();
+});
+
+const promotionPuzzle = puzzleRow({
+  fen: "7k/4P3/8/8/8/K7/8/7r b - - 0 40",
+  moves: ["h1h2", "e7e8q", "h8g7", "e8e5"],
+});
+
+test.each([
+  ["a promotion in its solution", promotionPuzzle, ["Rh2", "e8=Q+", "Kg7", "Qe5+"], "white"],
+  ["no promotion", puzzleRow(), ["e4", "e5"], "black"],
+] as const)(
+  "Analyze Position opens every move of a puzzle with %s",
+  async (_name, puzzle, line, orientation) => {
+    const initial = defaultTree();
+    initial.puzzleSession = testSession([puzzle]);
+    // The cursor stands on the opening move the puzzle loaded with.
+    const opened = uciLineTree(puzzle.fen, puzzle.moves.slice(0, 1), "white");
+    const store = await renderPuzzles({
+      initial: { ...initial, root: opened.root, headers: opened.headers, position: [0] },
+    });
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.AnalyzePosition"]')!.click();
+    });
+
+    const tab = store.get(tabsAtom).find((candidate) => candidate.type === "analysis")!;
+    const { state } = deserializeStorageValue<{ state: TreeState }>(
+      sessionStorage.getItem(tab.value)!,
+    )!;
+    const moves: (string | null)[] = [];
+    for (let node = state.root.children[0]; node; node = node.children[0]) moves.push(node.san);
+    expect(moves).toEqual(line);
+    expect(state.root.fen).toBe(puzzle.fen);
+    expect(state.headers.orientation).toBe(orientation);
+    expect(mocks.notificationShow).not.toHaveBeenCalled();
+  },
+);
+
+async function openDatabaseList() {
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('[placeholder="Puzzle.SelectDatabase"]')!.click(),
+  );
+  return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+}
+
+test("choosing the selected puzzle database again keeps it, and another one or Add new still works", async () => {
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase, otherDatabase]));
+  const store = await renderPuzzles();
+  const choose = async (label: string) => {
+    const options = await openDatabaseList();
+    await act(async () => options.find((option) => option.textContent === label)!.click());
+  };
+
+  await choose("Tactics");
+  expect(store.get(selectedPuzzleDbAtom)).toEqual(selectedDb);
+  await choose("+ Common.AddNew");
+  expect(mocks.addPuzzleProps?.opened).toBe(true);
+  expect(store.get(selectedPuzzleDbAtom)).toEqual(selectedDb);
+  await choose("Other");
+  expect(store.get(selectedPuzzleDbAtom)).toEqual(otherDb);
+});
+
+test("an unusable puzzle file is shown with its problem and cannot be chosen", async () => {
+  mocks.listPuzzleDatabases.mockResolvedValue(
+    listing(
+      [selectedDatabase],
+      [
+        { title: "Games.db3", problem: "not-puzzle-database" },
+        { title: "Copy.db3", problem: "damaged" },
+        { title: "Busy.db3", problem: "busy" },
+        { title: "Locked.db3", problem: "unreadable" },
+      ],
+    ),
+  );
+  const store = await renderPuzzles();
+  const options = await openDatabaseList();
+
+  expect(options.map((option) => option.textContent)).toEqual([
+    "Tactics",
+    "Games (Puzzle.DatabaseProblem.NotPuzzleDatabase)",
+    "Copy (Puzzle.DatabaseProblem.Damaged)",
+    "Busy (Puzzle.DatabaseProblem.Busy)",
+    "Locked (Puzzle.DatabaseProblem.Unreadable)",
+    "+ Common.AddNew",
+  ]);
+  expect(options.map((option) => option.hasAttribute("data-combobox-disabled"))).toEqual([
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+  ]);
+  await act(async () => options[1].click());
+  expect(store.get(selectedPuzzleDbAtom)).toEqual(selectedDb);
+  // The catalog cards see only usable databases, so a broken file never counts as installed.
+  expect(mocks.addPuzzleProps?.puzzleDbs).toEqual([selectedDatabase]);
+  await newPuzzle();
+  expect(mocks.getPuzzle).toHaveBeenCalledOnce();
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["may be an unusable file", [{ title: "Tactics.db3", problem: "busy" }], 1],
+  ["is gone", [], 0],
+] as const)(
+  "a listing in which the selected database %s decides whether its puzzles stay",
+  async (_name, unusable, kept) => {
+    const store = await renderPriorPuzzle([puzzleRow()]);
+    mocks.listPuzzleDatabases.mockResolvedValue(listing([otherDatabase], [...unusable]));
+    await act(async () => store.set(puzzleWorkspaceGenerationAtom, (generation) => generation + 1));
+
+    expect(storedPuzzles()).toHaveLength(kept);
+    expect(
+      document.querySelector('[data-testid="puzzle-state"]')?.getAttribute("data-database"),
+    ).toBe("none");
+  },
+);
+
+const nativePuzzle = (id: number, rating: number): NativePuzzle => ({
+  id,
+  fen: INITIAL_FEN,
+  moves: "e2e4 e7e5",
+  rating,
+  rating_deviation: 50,
+  popularity: 1,
+  nb_plays: 1,
+});
+const drawnRanges = () =>
+  mocks.getPuzzle.mock.calls.map(([, min, max, , pick]) => [min, max, pick]);
+
+async function renderProgressive(rating: number) {
+  const store = await renderPriorPuzzle([puzzleRow({ rating, completion: "correct" })]);
+  await act(async () => {
+    store.set(puzzleRatingRangeAtom, [1000, 1500]);
+    store.set(progressivePuzzlesAtom, true);
+  });
+  return store;
+}
+
+test("Progressive climbs from the last puzzle and leaves the player's own rating range alone", async () => {
+  const store = await renderProgressive(1200);
+  mocks.getPuzzle
+    .mockResolvedValueOnce(nativePuzzle(21, 1280))
+    .mockResolvedValueOnce(nativePuzzle(22, 1350));
+
+  await newPuzzle();
+  await newPuzzle();
+
+  expect(drawnRanges()).toEqual([
+    [1250, 1300, "single"],
+    [1330, 1380, "single"],
+  ]);
+  expect(store.get(puzzleRatingRangeAtom)).toEqual([1000, 1500]);
+  expect(JSON.parse(localStorage.getItem("puzzle-ratings")!)).toEqual([1000, 1500]);
+
+  await act(async () => store.set(progressivePuzzlesAtom, false));
+  await newPuzzle();
+  expect(drawnRanges().at(-1)).toEqual([1000, 1500, "pooled"]);
+});
+
+test("Progressive climbs from a puzzle rated 0 too", async () => {
+  await renderProgressive(0);
+  mocks.getPuzzle.mockRejectedValue(commandError("no-puzzles", "No puzzles"));
+  await newPuzzle();
+  expect(drawnRanges()).toEqual([
+    [50, 100, "single"],
+    [1, 65_535, "easiest"],
+  ]);
+  expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
+    color: "warning",
+    message: "Puzzle.NoHarderPuzzle",
+  });
+});
+
+test("Progressive takes the next harder puzzle when its step holds none", async () => {
+  await renderProgressive(2700);
+  mocks.getPuzzle
+    .mockRejectedValueOnce(commandError("no-puzzles", "No puzzles"))
+    .mockResolvedValueOnce(nativePuzzle(21, 2950));
+
+  await newPuzzle();
+
+  expect(drawnRanges()).toEqual([
+    [2750, 2800, "single"],
+    [2701, 65_535, "easiest"],
+  ]);
+  expect(storedPuzzles().map((puzzle) => puzzle.rating)).toEqual([2700, 2950]);
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["Progressive at the hardest puzzle", true, 2, "Puzzle.NoHarderPuzzle"],
+  ["an empty rating range", false, 1, "Puzzle.NoPuzzles"],
+] as const)("%s says so and keeps the puzzle", async (_name, progressive, requests, message) => {
+  const store = await renderProgressive(3000);
+  await act(async () => store.set(progressivePuzzlesAtom, progressive));
+  mocks.getPuzzle.mockRejectedValue(commandError("no-puzzles", "No puzzles"));
+
+  await newPuzzle();
+
+  expect(mocks.getPuzzle).toHaveBeenCalledTimes(requests);
+  expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({ color: "warning", message });
+  expect(storedPuzzles()).toHaveLength(1);
+});
+
+test("Progressive reports another failure at once and asks nothing more for a replaced database", async () => {
+  const store = await renderProgressive(1200);
+  mocks.getPuzzle.mockRejectedValueOnce(commandError("database", "puzzle query failed"));
+  await newPuzzle();
+  expect(mocks.getPuzzle).toHaveBeenCalledOnce();
+  expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ message: "puzzle query failed" }),
+  );
+
+  mocks.getPuzzle.mockClear();
+  mocks.notificationShow.mockClear();
+  const band = deferred<NativePuzzle>();
+  mocks.getPuzzle.mockReturnValueOnce(band.promise);
+  await newPuzzle();
+  await act(async () => store.set(selectedPuzzleDbAtom, otherDb));
+  await act(async () => band.reject(commandError("no-puzzles", "No puzzles")));
+  expect(mocks.getPuzzle).toHaveBeenCalledOnce();
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
 });

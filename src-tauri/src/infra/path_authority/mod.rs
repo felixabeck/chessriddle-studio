@@ -1260,6 +1260,13 @@ pub struct PuzzleDatabaseDescriptor {
     pub file: PathRef,
     pub filename: String,
 }
+
+/// The `.db3` files of the puzzle folder; `unread` names those Studio is not allowed to read.
+#[derive(Debug)]
+pub(crate) struct PuzzleFolderFiles {
+    pub(crate) entries: Vec<PuzzleDatabaseDescriptor>,
+    pub(crate) unread: Vec<String>,
+}
 impl DatabaseRootHandle {
     pub(crate) fn new(id: PathRef) -> Self {
         Self {

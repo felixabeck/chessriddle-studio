@@ -20,72 +20,32 @@ use windows_sys::{
 };
 
 #[test]
-fn listing_child_windows_prepare_permission_is_partial_only_for_databases() {
-    for puzzle in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
-        let root_path = directory.path().join("root");
-        fs::create_dir(&root_path).unwrap();
-        fs::write(root_path.join("blocked.db3"), b"blocked").unwrap();
-        fs::write(root_path.join("healthy.db3"), b"healthy").unwrap();
-        let mut authority =
-            PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
-        let (root, purpose, operation) = if puzzle {
-            let root = authority
-                .get_or_create_puzzle_root(&root_path, "Puzzles", None)
-                .unwrap();
-            (
-                root.path_ref().clone(),
-                EntryPurpose::PuzzleFile,
-                PathOperation::PuzzleRead,
-            )
-        } else {
-            let root = authority
-                .get_or_create_database_root(&root_path, "Databases", None)
-                .unwrap();
-            (
-                root.path_ref().clone(),
-                EntryPurpose::DatabaseFile,
-                PathOperation::DatabaseRead,
-            )
-        };
-        let before = authority.persistent.clone();
-        let result = authority.reconcile_db3_listing(
+fn listing_child_windows_prepare_permission_keeps_the_other_puzzle_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let root_path = directory.path().join("root");
+    fs::create_dir(&root_path).unwrap();
+    fs::write(root_path.join("blocked.db3"), b"blocked").unwrap();
+    fs::write(root_path.join("healthy.db3"), b"healthy").unwrap();
+    let mut authority =
+        PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
+    let root = authority
+        .get_or_create_puzzle_root(&root_path, "Puzzles", None)
+        .unwrap();
+    let files = authority
+        .reconcile_puzzle_listing(
             &root,
-            purpose,
-            operation,
             &CancellationToken::new(),
-            |authority, filename, display, observed| {
+            |authority, filename, observed| {
                 if filename == OsStr::new("blocked.db3") {
                     return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
                 }
-                let entry = if puzzle {
-                    authority.prepare_puzzle_listing_child(
-                        &PuzzleRootHandle::new(root.clone()),
-                        &filename,
-                        observed,
-                    )?
-                } else {
-                    authority.prepare_database_listing_child(
-                        &DatabaseRootHandle::new(root.clone()),
-                        &filename,
-                        display,
-                        observed,
-                        true,
-                    )?
-                };
-                Ok((entry, ()))
+                authority.prepare_puzzle_listing_child(&root, filename, observed)
             },
-        );
-        if puzzle {
-            assert_eq!(result.unwrap_err().category(), ErrorCategory::Permission);
-            assert!(authority.persistent == before);
-        } else {
-            let (entries, unread) = result.unwrap();
-            assert_eq!(entries.len(), 1);
-            assert_eq!(unread.len(), 1);
-            assert_eq!(unread[0].category, ErrorCategory::Permission);
-        }
-    }
+        )
+        .unwrap();
+    assert_eq!(files.entries.len(), 1);
+    assert_eq!(files.entries[0].filename, "healthy.db3");
+    assert_eq!(files.unread, ["blocked.db3"]);
 }
 
 #[test]

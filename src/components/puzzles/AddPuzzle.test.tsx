@@ -140,8 +140,8 @@ async function render(puzzleDbs: { title: string }[] = []) {
   const setOpened = vi.fn();
   const publish = vi.fn();
   const refreshPuzzleDbs = vi.fn(async (signal?: AbortSignal) => {
-    const databases = await mocks.getPuzzleDatabases(signal);
-    if (!signal?.aborted) publish(databases);
+    const listed = await mocks.getPuzzleDatabases(signal);
+    if (!signal?.aborted) publish(listed);
   });
   const onWorkspaceChanged = vi.fn();
   await act(async () =>
@@ -160,12 +160,18 @@ async function render(puzzleDbs: { title: string }[] = []) {
 
 test("refreshes puzzle databases and closes after choosing a workspace", async () => {
   mocks.choosePuzzleDatabase.mockResolvedValue({ switched: true, displayName: "Puzzles" });
-  mocks.getPuzzleDatabases.mockResolvedValue([{ title: "Tactics.db3" }]);
+  mocks.getPuzzleDatabases.mockResolvedValue({
+    databases: [{ title: "Tactics.db3" }],
+    unusable: [],
+  });
   const actions = await render();
   await act(async () => host.querySelector("button")!.click());
   expect(mocks.choosePuzzleDatabase).toHaveBeenCalledOnce();
   expect(actions.onWorkspaceChanged).toHaveBeenCalledOnce();
-  expect(actions.publish).toHaveBeenCalledWith([{ title: "Tactics.db3" }]);
+  expect(actions.publish).toHaveBeenCalledWith({
+    databases: [{ title: "Tactics.db3" }],
+    unusable: [],
+  });
   expect(actions.setOpened).toHaveBeenCalledWith(false);
   expect(mocks.notify).not.toHaveBeenCalled();
 });
@@ -261,7 +267,10 @@ test("installs a downloaded database and refreshes the visible collection", asyn
   mocks.defaultDatabases = [tacticsManifest];
   mocks.issueDownloadDestination.mockResolvedValue({ id: { id: "destination" }, kind: "path" });
   mocks.downloadFile.mockResolvedValue(undefined);
-  mocks.getPuzzleDatabases.mockResolvedValue([{ title: "Lichess.db3" }]);
+  mocks.getPuzzleDatabases.mockResolvedValue({
+    databases: [{ title: "Lichess.db3" }],
+    unusable: [],
+  });
   const actions = await render();
   await act(async () => host.querySelectorAll("button")[1].click());
   expect(mocks.downloadFile).toHaveBeenCalledOnce();
@@ -275,7 +284,10 @@ test("installs a downloaded database and refreshes the visible collection", asyn
     { sha256: tacticsManifest.sha256, signature: tacticsManifest.signature },
   );
   expect(mocks.progressButtonProps?.clearOnCancel).toBe(false);
-  expect(actions.publish).toHaveBeenCalledWith([{ title: "Lichess.db3" }]);
+  expect(actions.publish).toHaveBeenCalledWith({
+    databases: [{ title: "Lichess.db3" }],
+    unusable: [],
+  });
   expect(mocks.notify).not.toHaveBeenCalled();
 });
 
@@ -348,7 +360,7 @@ test("does not notify when cancellation loses the completed-job race", async () 
     }),
   );
   mocks.downloadFile.mockResolvedValue(undefined);
-  mocks.getPuzzleDatabases.mockResolvedValue([]);
+  mocks.getPuzzleDatabases.mockResolvedValue({ databases: [], unusable: [] });
   await render();
   await act(async () => host.querySelectorAll("button")[1].click());
   await vi.waitFor(() => expect(mocks.progressButtonProps?.onCancel).toEqual(expect.any(Function)));
@@ -364,7 +376,7 @@ test("does not notify when cancellation loses the completed-job race", async () 
 test("unmount cancels a held workspace preview and refuses its stale database list", async () => {
   mocks.choosePuzzleDatabase.mockResolvedValue({ switched: true, displayName: "Puzzles" });
   let signal!: AbortSignal;
-  let resolve!: (value: Array<{ title: string }>) => void;
+  let resolve!: (value: { databases: { title: string }[]; unusable: [] }) => void;
   mocks.getPuzzleDatabases.mockImplementation(
     (nextSignal: AbortSignal) =>
       new Promise((done) => {
@@ -377,7 +389,7 @@ test("unmount cancels a held workspace preview and refuses its stale database li
   await vi.waitFor(() => expect(mocks.getPuzzleDatabases).toHaveBeenCalledOnce());
   await act(async () => root.unmount());
   expect(signal.aborted).toBe(true);
-  resolve([{ title: "Stale.db3" }]);
+  resolve({ databases: [{ title: "Stale.db3" }], unusable: [] });
   await act(async () => Promise.resolve());
   expect(actions.publish).not.toHaveBeenCalled();
   expect(mocks.notify).not.toHaveBeenCalled();

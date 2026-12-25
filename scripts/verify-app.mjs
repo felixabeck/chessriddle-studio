@@ -2587,8 +2587,8 @@ async function verifySelectedRootPermissions(session, puzzleRoot, engineRoot) {
     const selectedEngine = await invoke("get_engine_workspace", {});
     const acquired = await workflowProbe("RF0", catalog);
     const ready =
-      Array.isArray(before.value) &&
-      before.value.length === 0 &&
+      before.value?.databases?.length === 0 &&
+      before.value?.unusable?.length === 0 &&
       healthyWorkflow(acquired) &&
       selectedPuzzle.value?.root?.id?.id === puzzle.id.id &&
       selectedEngine.value?.root?.id?.id === engine.id.id;
@@ -2688,8 +2688,8 @@ async function verifySelectedRootPermissions(session, puzzleRoot, engineRoot) {
     const recoveredEngine = await invoke("get_engine_workspace", {});
     const destination = await workflowProbe("RF8", catalog);
     check(
-      Array.isArray(recovered.value) &&
-        recovered.value.length === 0 &&
+      recovered.value?.databases?.length === 0 &&
+        recovered.value?.unusable?.length === 0 &&
         recoveredPuzzle.value?.root?.id?.id === puzzle.id.id &&
         recoveredEngine.value?.root?.id?.id === engine.id.id &&
         healthyWorkflow(destination),

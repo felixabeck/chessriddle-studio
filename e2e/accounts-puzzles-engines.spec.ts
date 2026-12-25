@@ -4007,15 +4007,18 @@ async function openTestPuzzle(
     await mockScenario({
         commands: {
             list_puzzle_databases: {
-                result: [
-                    {
-                        title: `${options.databaseName}.db3`,
-                        description: options.databaseName,
-                        puzzleCount: 1,
-                        storageSize: "1024",
-                        path: { id: options.databaseId },
-                    },
-                ],
+                result: {
+                    databases: [
+                        {
+                            title: `${options.databaseName}.db3`,
+                            description: options.databaseName,
+                            puzzleCount: 1,
+                            storageSize: "1024",
+                            path: { id: options.databaseId },
+                        },
+                    ],
+                    unusable: [],
+                },
             },
             get_puzzle_themes: { result: [] },
             get_themes_for_puzzle: { result: [] },
@@ -4167,15 +4170,18 @@ test("accounts-puzzles-engines: selected puzzle B survives reload, refused admis
     await mockScenario({
         commands: {
             list_puzzle_databases: {
-                result: [
-                    {
-                        title: "Session.db3",
-                        description: "Session",
-                        puzzleCount: 2,
-                        storageSize: "1024",
-                        path: { id: "session-puzzles" },
-                    },
-                ],
+                result: {
+                    databases: [
+                        {
+                            title: "Session.db3",
+                            description: "Session",
+                            puzzleCount: 2,
+                            storageSize: "1024",
+                            path: { id: "session-puzzles" },
+                        },
+                    ],
+                    unusable: [],
+                },
             },
             get_puzzle_themes: { result: [] },
             get_themes_for_puzzle: { result: [] },

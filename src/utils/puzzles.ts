@@ -1,5 +1,5 @@
 import { tauri } from "@/platform/tauri";
-import type { PuzzleDatabaseInfo } from "@/bindings";
+import type { PuzzleDatabaseListing } from "@/bindings";
 import { runFolderSwitch, type FolderSwitchResult } from "@/components/settings/folderSwitch";
 import { isNormal, parseUci, type Move, type NormalMove } from "chessops";
 import type { Chess } from "chessops/chess";
@@ -122,7 +122,7 @@ export function captureTreePositionOwner(
 
 /** Native code enumerates and grants puzzle capabilities; renderer code never
  * reconstructs a database path from a directory and filename. */
-export async function getPuzzleDatabases(signal?: AbortSignal): Promise<PuzzleDatabaseInfo[]> {
+export async function getPuzzleDatabases(signal?: AbortSignal): Promise<PuzzleDatabaseListing> {
     return await tauri.listPuzzleDatabases({ signal });
 }
 

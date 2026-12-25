@@ -2436,7 +2436,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         },
         search_positions_stats: { result: [] },
         search_positions_counts: { result: [] },
-        list_puzzle_databases: { result: [] },
+        list_puzzle_databases: { result: { databases: [], unusable: [] } },
         kill_engines: { result: null },
         kill_engine: { result: null },
         // The Coach is off unless a scenario turns it on. Release builds have it since 2026-11-24;

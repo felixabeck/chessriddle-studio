@@ -2,11 +2,12 @@ import { useTabAtom } from "@/state/tabScope";
 import { tauri } from "@/platform/tauri";
 import { Badge, Button, Divider, Group, Paper, Portal, Stack, Text } from "@mantine/core";
 import { Plus, X, ScanSearch } from "lucide-react";
+import { notifications } from "@mantine/notifications";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import type { PathRef, PracticeAttemptInput, PuzzleDatabaseInfo } from "@/bindings";
+import type { PathRef, PracticeAttemptInput, PuzzleDatabaseListing, PuzzlePick } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import {
@@ -33,6 +34,7 @@ import {
   restorePuzzleSession,
   selectedPuzzleIndex,
 } from "@/state/puzzleSession";
+import { PUZZLE_RATING_MAX } from "@/state/preferenceSchemas";
 import { persistStorageWriteError } from "@/state/storageWriteError";
 import { reportPersistError } from "@/state/persistError";
 import { formatThemeLabel } from "@/utils/format";
@@ -53,6 +55,7 @@ import {
   type Puzzle,
 } from "@/utils/puzzles";
 import { createTab, runTabCreation, useTabActions } from "@/utils/tabs";
+import { uciLineTree } from "@/utils/uciLine";
 import ChessRiddleTraining from "../chessriddle/ChessRiddleTraining";
 import { useTrainingSession } from "../chessriddle/useTrainingSession";
 import { chessRiddleTrainingSessions } from "@/state/chessRiddleTraining";
@@ -91,6 +94,12 @@ function pausedTimer(timer: PuzzleTimer, elapsed: number): PuzzleTimer {
 }
 
 const emptySession = emptyPuzzleSession();
+const emptyListing: PuzzleDatabaseListing = { databases: [], unusable: [] };
+
+const isNoPuzzlesError = (error: unknown) => normalizeError(error).backendCategory === "no-puzzles";
+
+/** How far above the last puzzle Progressive asks for the next one. */
+const PROGRESSIVE_STEP = { min: 50, max: 100 } as const;
 
 // Lesson training (and its scheduler) loads only when the tab opens it.
 const loadLessonTraining = () => import("./LessonTraining");
@@ -231,7 +240,8 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
   } | null>(null);
   const mounted = useRef(true);
 
-  const [puzzleDbs, setPuzzleDbs] = useState<PuzzleDatabaseInfo[]>([]);
+  const [listing, setListing] = useState(emptyListing);
+  const puzzleDbs = listing.databases;
   const [selectedDb, setSelectedDb] = useAtom(selectedPuzzleDbAtom);
   const [workspaceGeneration, setWorkspaceGeneration] = useAtom(puzzleWorkspaceGenerationAtom);
   const [listedWorkspaceGeneration, setListedWorkspaceGeneration] = useState<number | null>(null);
@@ -253,11 +263,11 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
 
   async function refreshPuzzleDbs(signal?: AbortSignal): Promise<void> {
     const generation = workspaceGenerationRef.current;
-    const databases = await getPuzzleDatabases(signal);
+    const listed = await getPuzzleDatabases(signal);
     // A listing started under an older workspace generation must not be published (f-20261106-43).
     if (signal?.aborted || !mounted.current || workspaceGenerationRef.current !== generation)
       return;
-    setPuzzleDbs(databases);
+    setListing(listed);
   }
 
   const effectiveSelectedDb =
@@ -316,19 +326,22 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
     requestGeneration.current++;
     puzzleRequest.current?.abort();
     void Promise.all([tauri.getPuzzleWorkspace(), getPuzzleDatabases(controller.signal)])
-      .then(([workspace, databases]) => {
+      .then(([workspace, listed]) => {
         if (!active || listingRequest !== workspaceRequest.current) return;
         const workspaceKey = capabilityKey(workspace.root);
         const workspaceChanged =
           workspaceRef.current !== null && workspaceRef.current !== workspaceKey;
         workspaceRef.current = workspaceKey;
-        setPuzzleDbs(databases);
+        setListing(listed);
         setListedWorkspaceGeneration(workspaceGeneration);
         const currentSelection = selectedDbRef.current;
         if (
           workspaceChanged ||
+          // One of the unusable files may be the selection (busy, or not readable right now): its
+          // puzzle stays on the board.
           (currentSelection &&
-            !databases.some(
+            listed.unusable.length === 0 &&
+            !listed.databases.some(
               (database) => capabilityKey(database.path) === capabilityKey(currentSelection),
             ))
         ) {
@@ -339,7 +352,7 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
       })
       .catch((error) => {
         if (active && listingRequest === workspaceRequest.current) {
-          setPuzzleDbs([]);
+          setListing(emptyListing);
           setListedWorkspaceGeneration(null);
           notifyUnlessCancelled(commonErrorRef.current, error, "puzzle");
         }
@@ -350,7 +363,7 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
     };
   }, [workspaceGeneration]);
 
-  const [ratingRange, setRatingRange] = useAtom(puzzleRatingRangeAtom);
+  const ratingRange = useAtomValue(puzzleRatingRangeAtom);
 
   const [selectedTheme, setSelectedTheme] = useAtom(puzzleThemeAtom);
   const [availableThemes, setAvailableThemes] = useState<string[]>([]);
@@ -480,10 +493,8 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
       }
       solutionAbortRef.current?.abort();
       setIsPlayingSolution(false);
-      return true;
     } catch (error) {
       if (isCurrent()) notifyUnlessCancelled(commonErrorRef.current, error);
-      return undefined;
     }
   }
 
@@ -514,13 +525,8 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
     solutionAbortRef.current?.abort();
     setIsPlayingSolution(false);
 
-    let range = ratingRange;
-    if (progressive) {
-      const rating = attempts[selectedIndex]?.puzzle.rating;
-      if (rating) {
-        range = [rating + 50, rating + 100];
-      }
-    }
+    // Progressive goes on from the puzzle on the board; the player's own range stays as it is.
+    const level = progressive ? attempts[selectedIndex]?.puzzle.rating : undefined;
     const generation = ++requestGeneration.current;
     puzzleRequest.current?.abort();
     const request = new AbortController();
@@ -534,30 +540,35 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
       mounted.current &&
       generation === requestGeneration.current &&
       ownsDatabaseRequest(db, request.signal);
-    let result;
+    const draw = (min: number, max: number, pick: PuzzlePick) =>
+      tauri.getPuzzle(db, min, max, effectiveSelectedTheme, pick, { signal: request.signal });
+    let puzzle;
     try {
-      result = await tauri.getPuzzle(db, range[0], range[1], effectiveSelectedTheme, {
-        signal: request.signal,
-      });
+      if (level !== undefined) {
+        try {
+          puzzle = await draw(level + PROGRESSIVE_STEP.min, level + PROGRESSIVE_STEP.max, "single");
+        } catch (error) {
+          if (!isCurrent() || !isNoPuzzlesError(error)) throw error;
+          puzzle = await draw(level + 1, PUZZLE_RATING_MAX, "easiest");
+        }
+      } else puzzle = await draw(...ratingRange, "pooled");
     } catch (error) {
-      if (isCurrent()) {
-        notifyUnlessCancelled(commonErrorRef.current, error);
-      }
+      if (!isCurrent()) return;
+      if (isNoPuzzlesError(error))
+        notifications.show({
+          color: "warning",
+          message: level !== undefined ? t("Puzzle.NoHarderPuzzle") : t("Puzzle.NoPuzzles"),
+        });
+      else notifyUnlessCancelled(commonErrorRef.current, error);
       return;
     }
     if (!isCurrent()) return;
-    const puzzle = result;
     const newPuzzle: Puzzle = {
       ...puzzle,
       moves: puzzle.moves.split(" "),
       completion: "incomplete",
     };
-    if (
-      admitPuzzle(newPuzzle, null, { isCurrent, database: db }) &&
-      progressive &&
-      range !== ratingRange
-    )
-      setRatingRange(range);
+    admitPuzzle(newPuzzle, null, { isCurrent, database: db });
   }
 
   async function changeCompletion(
@@ -875,9 +886,12 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
       await runDestructiveWithRefresh(
         () => tauri.deletePuzzleDatabase(deletedDb),
         () => {
-          setPuzzleDbs((dbs) =>
-            dbs.filter((db) => capabilityKey(db.path) !== capabilityKey(deletedDb)),
-          );
+          setListing((listed) => ({
+            ...listed,
+            databases: listed.databases.filter(
+              (db) => capabilityKey(db.path) !== capabilityKey(deletedDb),
+            ),
+          }));
           if (
             selectedDbRef.current &&
             capabilityKey(selectedDbRef.current) === capabilityKey(deletedDb)
@@ -945,6 +959,7 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
           />
           <PuzzleDatabaseToolbar
             puzzleDbs={puzzleDbs}
+            unusableDbs={listing.unusable}
             selectedDb={effectiveSelectedDb}
             onSelectDb={(database) => {
               // Another database is another practice session.
@@ -1008,17 +1023,17 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
                 label={t("Puzzle.AnalyzePosition")}
                 disabled={!effectiveSelectedDb || !turnToMove}
                 onClick={() => {
+                  const { fen, moves } = puzzles[currentPuzzle];
                   void runTabCreation({
                     create: () =>
                       createTab({
                         tab: { name: t("Puzzle.AnalysisTitle"), type: "analysis" },
                         setTabs,
-                        pgn: puzzles[currentPuzzle]?.moves.join(" "),
-                        headers: {
-                          ...defaultTree().headers,
-                          fen: puzzles[currentPuzzle]?.fen,
-                          orientation: turnToMove === "white" ? "black" : "white",
-                        },
+                        initialTree: uciLineTree(
+                          fen,
+                          moves,
+                          turnToMove === "white" ? "black" : "white",
+                        ),
                       }),
                     onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
                   });

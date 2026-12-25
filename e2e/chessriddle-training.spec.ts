@@ -1512,15 +1512,18 @@ for (const layout of ["desktop", "narrow"] as const) {
             commands: {
                 ...commands,
                 list_puzzle_databases: {
-                    result: [
-                        {
-                            title: "Offline.db3",
-                            description: "Offline",
-                            puzzleCount: 1,
-                            storageSize: "1024",
-                            path: { id: "offline-puzzles" },
-                        },
-                    ],
+                    result: {
+                        databases: [
+                            {
+                                title: "Offline.db3",
+                                description: "Offline",
+                                puzzleCount: 1,
+                                storageSize: "1024",
+                                path: { id: "offline-puzzles" },
+                            },
+                        ],
+                        unusable: [],
+                    },
                 },
                 get_puzzle_themes: { result: [] },
                 get_themes_for_puzzle: { result: [] },
@@ -1608,15 +1611,18 @@ test("offline puzzles wait for the chosen reply speed, set in the puzzle setting
         commands: {
             ...commands,
             list_puzzle_databases: {
-                result: [
-                    {
-                        title: "Offline.db3",
-                        description: "Offline",
-                        puzzleCount: 1,
-                        storageSize: "1024",
-                        path: { id: "offline-puzzles" },
-                    },
-                ],
+                result: {
+                    databases: [
+                        {
+                            title: "Offline.db3",
+                            description: "Offline",
+                            puzzleCount: 1,
+                            storageSize: "1024",
+                            path: { id: "offline-puzzles" },
+                        },
+                    ],
+                    unusable: [],
+                },
             },
             get_puzzle_themes: { result: [] },
             get_themes_for_puzzle: { result: [] },

@@ -208,94 +208,54 @@ impl PathAuthority {
         &mut self,
         root: &PuzzleRootHandle,
         cancellation: &CancellationToken,
-    ) -> Result<Vec<PuzzleDatabaseDescriptor>, Error> {
+    ) -> Result<PuzzleFolderFiles, Error> {
         if self.has_unresolved_journal(FolderSwitchKind::Puzzle) {
             return Err(Self::interrupted_move_root_error());
         }
-        self.reconcile_db3_listing(
-            root.path_ref(),
-            EntryPurpose::PuzzleFile,
-            PathOperation::PuzzleRead,
-            cancellation,
-            |authority, filename, display_name, identity| {
-                let entry = authority.prepare_puzzle_listing_child(root, &filename, identity)?;
-                let id = entry.id();
-                Ok((
-                    entry,
-                    PuzzleDatabaseDescriptor {
-                        file: id,
-                        filename: display_name,
-                    },
-                ))
-            },
-        )
-        .map(|(entries, _)| entries)
+        self.reconcile_puzzle_listing(root, cancellation, |authority, filename, identity| {
+            authority.prepare_puzzle_listing_child(root, filename, identity)
+        })
     }
 
-    pub(super) fn reconcile_db3_listing<T>(
+    /// A file Studio is not allowed to read is named in `unread` and keeps its stored entry; one
+    /// that is gone is left out. Any other failure ends the listing without a commit.
+    pub(super) fn reconcile_puzzle_listing(
         &mut self,
-        root: &PathRef,
-        purpose: EntryPurpose,
-        operation: PathOperation,
+        root: &PuzzleRootHandle,
         cancellation: &CancellationToken,
-        mut adapt: impl FnMut(
-            &mut Self,
-            OsString,
-            String,
-            (u64, u64),
-        ) -> Result<(PreparedEntry, T), Error>,
-    ) -> Result<(Vec<T>, Vec<DatabaseUnread>), Error> {
-        let snapshot = self.directory_listing_snapshot(root, &[purpose], false, None)?;
-        let root_directory = self.capability_directory(root, operation)?;
+        mut prepare: impl FnMut(&mut Self, &OsStr, (u64, u64)) -> Result<PreparedEntry, Error>,
+    ) -> Result<PuzzleFolderFiles, Error> {
+        let root = root.path_ref();
+        let snapshot =
+            self.directory_listing_snapshot(root, &[EntryPurpose::PuzzleFile], false, None)?;
+        let root_directory = self.capability_directory(root, PathOperation::PuzzleRead)?;
         let mut prepared = Vec::new();
         let mut unread = Vec::new();
         let mut unread_paths = Vec::new();
-        let mut database_names = BTreeMap::new();
-        if purpose == EntryPurpose::DatabaseFile {
-            for entry in &snapshot.entries {
-                if let Some(leaf) = entry.path.to_path()?.file_name() {
-                    database_names.insert(nfc_leaf_name(leaf), leaf.to_os_string());
-                }
-            }
-        }
-        let children = map_db3_children_cancellable(
+        let entries = map_db3_children_cancellable(
             &root_directory,
             cancellation,
             |filename, display_name, identity| {
-                if purpose == EntryPurpose::DatabaseFile {
-                    let normalized = nfc_leaf_name(&filename);
-                    if database_names
-                        .get(&normalized)
-                        .is_some_and(|name| name != &filename)
-                    {
-                        return Err(Error::Conflict(
-                            crate::error::DATABASE_FILENAME_TAKEN.into(),
-                        ));
-                    }
-                    database_names.insert(normalized, filename.clone());
-                }
                 let result = identity.and_then(|identity| {
-                    let prepared = adapt(self, filename.clone(), display_name.clone(), identity)?;
+                    let entry = prepare(self, &filename, identity)?;
                     // Probe read access without opening a Unix leaf held by SQLite.
                     let probed = probe_regular_file_at(&root_directory.directory, &filename)?;
                     refuse_unobserved(VerifiedIdentity::from_pair(probed.identity), identity)?;
-                    Ok(prepared)
+                    Ok(entry)
                 });
                 match result {
-                    Ok((entry, child)) => {
+                    Ok(entry) => {
+                        let file = entry.id();
                         prepared.push(entry);
-                        Ok(Some(child))
+                        Ok(Some(PuzzleDatabaseDescriptor {
+                            file,
+                            filename: display_name,
+                        }))
                     }
-                    Err(error) if purpose == EntryPurpose::PuzzleFile => Err(error),
                     Err(error) => {
-                        if let Some(category) = listing_child_outcome(error)? {
+                        if listing_child_outcome(error)?.is_some() {
                             unread_paths.push((vec![filename], false));
-                            unread.push(DatabaseUnread {
-                                filename: display_name,
-                                category,
-                                kind: DatabaseUnreadKind::Database,
-                                parent: None,
-                            });
+                            unread.push(display_name);
                         }
                         Ok(None)
                     }
@@ -304,7 +264,7 @@ impl PathAuthority {
         )?;
         let retained = snapshot.retained_ids(&unread_paths)?;
         self.commit_directory_listing(snapshot, prepared, &retained, cancellation)?;
-        Ok((children, unread))
+        Ok(PuzzleFolderFiles { entries, unread })
     }
 
     pub(crate) fn puzzle_download_destination(
@@ -386,7 +346,7 @@ impl PathAuthority {
         Ok(DatabaseHandle::new(commit.id))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn prepare_database_listing_child(
         &mut self,
         root: &DatabaseRootHandle,

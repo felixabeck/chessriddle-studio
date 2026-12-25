@@ -94,6 +94,7 @@ pub enum ErrorCategory {
     EngineFailure,
     Permission,
     PuzzleThemesUnavailable,
+    NoPuzzles,
     NotIndexed,
 }
 
@@ -123,6 +124,7 @@ impl std::fmt::Display for ErrorCategory {
             Self::EngineFailure => "engine failure",
             Self::Permission => "permission denied",
             Self::PuzzleThemesUnavailable => "puzzle themes unavailable",
+            Self::NoPuzzles => "no puzzles",
             Self::NotIndexed => "not indexed",
         })
     }
@@ -708,6 +710,20 @@ impl Error {
         }
     }
 
+    /// SQLite finding the file itself broken (`SQLITE_CORRUPT`), for example a cut-off copy.
+    pub(crate) fn is_database_corrupt(&self) -> bool {
+        matches!(self.unlabelled(), Self::Diesel(error)
+            if matches!(error.as_ref(), diesel::result::Error::DatabaseError(_, information)
+                if information.message().contains("database disk image is malformed")))
+    }
+
+    /// SQLite refusing a query because the database has no table `table`.
+    pub(crate) fn is_missing_table(&self, table: &str) -> bool {
+        matches!(self.unlabelled(), Self::Diesel(error)
+            if matches!(error.as_ref(), diesel::result::Error::DatabaseError(_, information)
+                if information.message() == format!("no such table: {table}")))
+    }
+
     pub(crate) fn is_database_busy(&self) -> bool {
         match self.unlabelled() {
             Self::Diesel(error) => {
@@ -934,7 +950,6 @@ impl Error {
             | Self::NoMovesFound
             | Self::MissingReferenceDatabase
             | Self::NoOpeningFound
-            | Self::NoPuzzles
             | Self::GameNotFound(_)
             | Self::FileTrashed
             | Self::UnknownPathCapability
@@ -964,6 +979,7 @@ impl Error {
             } => ErrorCategory::OperationAndCleanup,
             Self::EngineFailure { .. } => ErrorCategory::EngineFailure,
             Self::PuzzleThemesUnavailable => ErrorCategory::PuzzleThemesUnavailable,
+            Self::NoPuzzles => ErrorCategory::NoPuzzles,
             Self::NotIndexed => ErrorCategory::NotIndexed,
             Self::EndgameTables(_) => ErrorCategory::MissingResource,
             Self::Tablebase(error) => match error.as_ref() {

@@ -2340,7 +2340,7 @@ async fn legacy_default_migration_moves_content_keeps_ids_and_removes_legacy_dir
             let puzzle_listing = auth
                 .list_puzzle_children_cancellable(&puzzle_root, &CancellationToken::new())
                 .unwrap();
-            let puzzle_handle = puzzle_listing[0].file.clone();
+            let puzzle_handle = puzzle_listing.entries[0].file.clone();
 
             // Seed legacy engine root with one catalog install and one registered resource file.
             let engine_root = auth
@@ -2818,7 +2818,7 @@ async fn legacy_default_migration_gate_waits_for_commands_and_engine_admissions(
             let puzzle_listing = auth
                 .list_puzzle_children_cancellable(&puzzle_root, &CancellationToken::new())
                 .unwrap();
-            let puzzle_handle = puzzle_listing[0].file.clone();
+            let puzzle_handle = puzzle_listing.entries[0].file.clone();
 
             let engine_root = auth
                 .get_or_create_engine_root(

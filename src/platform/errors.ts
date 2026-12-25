@@ -91,6 +91,7 @@ const BACKEND_CATEGORY: Record<ErrorCategory, AppErrorCategory> = {
     "engine-failure": "unexpected",
     permission: "permission",
     "puzzle-themes-unavailable": "not-found",
+    "no-puzzles": "not-found",
     "not-indexed": "not-found",
 };
 

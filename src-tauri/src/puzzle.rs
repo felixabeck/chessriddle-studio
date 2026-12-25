@@ -1,4 +1,4 @@
-use crate::infra::path_authority::{FolderSwitchKind, Place};
+use crate::infra::path_authority::{FolderSwitchKind, Place, PuzzleFolderFiles};
 use std::{
     collections::VecDeque,
     convert::TryFrom,
@@ -6,14 +6,18 @@ use std::{
     sync::Arc,
 };
 
-use diesel::{dsl::sql, sql_types::Bool, ExpressionMethods, QueryDsl, RunQueryDsl};
-use serde::Serialize;
+use diesel::{
+    dsl::{exists, sql},
+    sql_types::Bool,
+    ExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl,
+};
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     db::{puzzle_themes, puzzles, themes, DatabaseIdentity, DatabaseRepository, Puzzle},
-    error::{CommittedRemoval, Error},
+    error::{CommittedRemoval, Error, ErrorCategory},
     file_workspace::{map_picker_join, open_resolved_folder, seed_folder_picker},
     infra::blocking::BLOCKING_GATEWAY,
 };
@@ -182,11 +186,61 @@ fn load_puzzles(
     Ok(rows)
 }
 
+/// Which puzzle of the rating range a request asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum PuzzlePick {
+    /// A random one, with more of the same range kept for the next requests.
+    Pooled,
+    /// A random one for a range that is asked once.
+    Single,
+    /// The one with the lowest rating.
+    Easiest,
+}
+
+/// One puzzle of a range that is asked once. The themes are an `EXISTS` here, not the join of
+/// `load_puzzles`: that starts at the rating index instead of reading a whole broad theme for a
+/// narrow range.
+fn load_one_puzzle(
+    repository: &DatabaseRepository,
+    target: &crate::infra::path_authority::DatabaseFileTarget,
+    min_rating: u16,
+    max_rating: u16,
+    theme: Option<&str>,
+    pick: PuzzlePick,
+    cancellation: &CancellationToken,
+) -> Result<Puzzle, Error> {
+    let mut database_connection = repository.leased_read_only_connection(target, cancellation)?;
+    let db = &mut *database_connection;
+    let mut query = puzzles::table
+        .filter(puzzles::rating.le(i32::from(max_rating)))
+        .filter(puzzles::rating.ge(i32::from(min_rating)))
+        .limit(1)
+        .into_boxed();
+    if let Some(theme_name) = theme {
+        query = query.filter(exists(
+            puzzle_themes::table
+                .inner_join(themes::table)
+                .filter(puzzle_themes::puzzle_id.eq(puzzles::id))
+                .filter(themes::name.eq(theme_name)),
+        ));
+    }
+    query = match pick {
+        PuzzlePick::Easiest => query.order(puzzles::rating.asc()),
+        PuzzlePick::Single | PuzzlePick::Pooled => query.order(sql::<Bool>("RANDOM()")),
+    };
+    crate::db::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
+        query.first::<Puzzle>(db).optional()
+    })?
+    .ok_or(Error::NoPuzzles)
+}
+
 fn themes_query_error(error: diesel::result::Error) -> Error {
-    if error.to_string().contains("no such table: themes") {
+    let error = Error::from(error);
+    if error.is_missing_table("themes") {
         Error::PuzzleThemesUnavailable
     } else {
-        Error::from(error)
+        error
     }
 }
 
@@ -295,11 +349,13 @@ async fn lock_puzzle_cache_cancellable<'a>(
 
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)] // IPC contract is generated and intentionally stable.
 pub async fn get_puzzle(
     file: crate::infra::path_authority::PathRef,
     min_rating: u16,
     max_rating: u16,
     theme: Option<String>,
+    pick: PuzzlePick,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
@@ -322,6 +378,22 @@ pub async fn get_puzzle(
     let repository = state.database_repository.clone();
     let puzzle_cache = Arc::clone(&state.puzzle_cache);
     crate::infra::operations::run_native_operation(operation, "get_puzzle", async move {
+        if pick != PuzzlePick::Pooled {
+            return BLOCKING_GATEWAY
+                .spawn_cancellable(cancellation, move |token| {
+                    let target = resolved.puzzle_database_target()?;
+                    load_one_puzzle(
+                        repository.as_ref(),
+                        &target,
+                        min_rating,
+                        max_rating,
+                        theme.as_deref(),
+                        pick,
+                        token,
+                    )
+                })
+                .await;
+        }
         let key = cache_key(
             repository.clone(),
             Arc::clone(&resolved),
@@ -374,6 +446,50 @@ pub struct PuzzleDatabaseInfo {
     puzzle_count: i32,
     storage_size: u64,
     path: crate::infra::path_authority::PathRef,
+}
+
+/// Why a `.db3` file in the puzzle folder cannot be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum PuzzleDatabaseProblem {
+    NotPuzzleDatabase,
+    Damaged,
+    Busy,
+    Unreadable,
+}
+
+/// A file the player sees with its problem. It carries no capability, so nothing can select it.
+#[derive(Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UnusablePuzzleDatabase {
+    title: String,
+    problem: PuzzleDatabaseProblem,
+}
+
+#[derive(Default, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PuzzleDatabaseListing {
+    databases: Vec<PuzzleDatabaseInfo>,
+    unusable: Vec<UnusablePuzzleDatabase>,
+}
+
+/// The problem of the one file whose count failed, `None` when the file is gone. Cancellation and
+/// a failing folder end the listing instead.
+fn puzzle_database_problem(error: Error) -> Result<Option<PuzzleDatabaseProblem>, Error> {
+    if error.category() == ErrorCategory::Cancellation || error.root_failure().is_some() {
+        return Err(error);
+    }
+    Ok(if error.is_missing_entry() {
+        None
+    } else if error.is_missing_table("puzzles") || crate::error::is_sqlite_notadb(&error) {
+        Some(PuzzleDatabaseProblem::NotPuzzleDatabase)
+    } else if error.is_database_corrupt() {
+        Some(PuzzleDatabaseProblem::Damaged)
+    } else if error.is_database_busy() {
+        Some(PuzzleDatabaseProblem::Busy)
+    } else {
+        Some(PuzzleDatabaseProblem::Unreadable)
+    })
 }
 
 /// Refuses an unusable selected root; creates and activates the default only without a selection.
@@ -668,7 +784,7 @@ pub async fn list_puzzle_databases(
     ticket: Option<String>,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
-) -> Result<Vec<PuzzleDatabaseInfo>, Error> {
+) -> Result<PuzzleDatabaseListing, Error> {
     crate::wait_for_read_migration(
         &state,
         crate::infra::path_authority::FolderSwitchKind::Puzzle,
@@ -694,34 +810,68 @@ pub async fn list_puzzle_databases(
                 Ok(files)
             })
             .await?;
-        let mut databases = Vec::with_capacity(files.len());
-        for file in files {
-            if cancellation.is_cancelled() {
-                return Err(Error::Cancellation);
-            }
-            databases.push(
-                puzzle_database_info_for_file(
-                    authority.clone(),
-                    Arc::clone(&repository),
-                    file.file,
-                    cancellation.clone(),
-                )
-                .await?,
-            );
-        }
+        count_puzzle_databases(authority, repository, files, cancellation).await
+    })
+    .await
+}
+
+/// Counts the puzzles of every listed file; a file that cannot be counted keeps the others usable.
+async fn count_puzzle_databases(
+    authority: crate::infra::path_authority::SharedPathAuthority,
+    repository: Arc<DatabaseRepository>,
+    files: PuzzleFolderFiles,
+    cancellation: CancellationToken,
+) -> Result<PuzzleDatabaseListing, Error> {
+    let mut listing = PuzzleDatabaseListing::default();
+    for file in files.entries {
         if cancellation.is_cancelled() {
             return Err(Error::Cancellation);
         }
-        Ok(databases)
-    })
-    .await
+        let counted = puzzle_database_info_for_file(
+            authority.clone(),
+            Arc::clone(&repository),
+            file.file,
+            cancellation.clone(),
+        )
+        .await;
+        match counted {
+            Ok(database) => listing.databases.push(database),
+            Err(error) => {
+                let diagnostic = error.diagnostic();
+                let Some(problem) = puzzle_database_problem(error)? else {
+                    continue;
+                };
+                log::warn!(
+                    "puzzle database {:?} cannot be used: {diagnostic}",
+                    file.filename
+                );
+                listing.unusable.push(UnusablePuzzleDatabase {
+                    title: file.filename,
+                    problem,
+                });
+            }
+        }
+    }
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    listing.unusable.extend(
+        files
+            .unread
+            .into_iter()
+            .map(|title| UnusablePuzzleDatabase {
+                title,
+                problem: PuzzleDatabaseProblem::Unreadable,
+            }),
+    );
+    Ok(listing)
 }
 
 fn list_puzzle_databases_blocking<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     authority: &crate::infra::path_authority::SharedPathAuthority,
     cancellation: &CancellationToken,
-) -> Result<Vec<crate::infra::path_authority::PuzzleDatabaseDescriptor>, Error> {
+) -> Result<PuzzleFolderFiles, Error> {
     let workspace = crate::infra::path_authority::with_app_default_lookups(app, |lookups| {
         active_or_default_puzzle_workspace(lookups, authority)
     })?;
@@ -2611,6 +2761,185 @@ mod tests {
     }
 
     #[test]
+    fn one_puzzle_request_takes_the_easiest_or_any_puzzle_of_the_range_and_theme() {
+        let (_directory, path, repository) = puzzle_database("one.db3", 1200);
+        let target = crate::db::test_target(&path);
+        repository
+            .schema_specific_connection(&target)
+            .unwrap()
+            .batch_execute(
+                "INSERT INTO puzzles VALUES (2, 'fen-1700', 'e2e4', 1700, 10, 1, 1), (3, 'fen-1500', 'e2e4', 1500, 10, 1, 1), (4, 'fen-1400', 'e2e4', 1400, 10, 1, 1);
+                 INSERT INTO themes VALUES (2, 'pin');
+                 INSERT INTO puzzle_themes VALUES (2, 1), (3, 1), (4, 2);",
+            )
+            .unwrap();
+        let ratings = |min, max, theme, pick| {
+            load_one_puzzle(
+                &repository,
+                &target,
+                min,
+                max,
+                theme,
+                pick,
+                &CancellationToken::new(),
+            )
+            .map(|puzzle| puzzle.rating)
+        };
+
+        assert_eq!(
+            ratings(1201, u16::MAX, None, PuzzlePick::Easiest).unwrap(),
+            1400
+        );
+        assert_eq!(
+            ratings(1201, u16::MAX, Some("fork"), PuzzlePick::Easiest).unwrap(),
+            1500
+        );
+        assert_eq!(
+            ratings(1600, 1700, Some("fork"), PuzzlePick::Single).unwrap(),
+            1700
+        );
+        assert_eq!(ratings(1400, 1400, None, PuzzlePick::Single).unwrap(), 1400);
+        for (min, max, theme) in [
+            (1701, u16::MAX, None),
+            (1250, 1300, None),
+            (1400, 1499, Some("fork")),
+            (0, u16::MAX, Some("unknown")),
+        ] {
+            for pick in [PuzzlePick::Single, PuzzlePick::Easiest] {
+                let error = ratings(min, max, theme, pick).unwrap_err();
+                assert!(matches!(error, Error::NoPuzzles), "{error:?}");
+                assert_eq!(serialized_payload(&error).1["category"], "no-puzzles");
+            }
+        }
+    }
+
+    /// Lists and counts the folder like the command does.
+    fn counted_puzzle_folder(
+        authority: &crate::infra::path_authority::SharedPathAuthority,
+        repository: &Arc<DatabaseRepository>,
+        cancellation: &CancellationToken,
+    ) -> Result<PuzzleDatabaseListing, Error> {
+        assert_active_puzzle_root(authority, "the seeded puzzle root must be active");
+        let app = tauri::test::mock_app();
+        let files =
+            list_puzzle_databases_blocking(app.handle(), authority, &CancellationToken::new())?;
+        tauri::async_runtime::block_on(count_puzzle_databases(
+            authority.clone(),
+            Arc::clone(repository),
+            files,
+            cancellation.clone(),
+        ))
+    }
+
+    #[test]
+    fn unusable_files_are_named_and_keep_the_puzzle_database_beside_them_usable() {
+        let (directory, path, repository) = puzzle_database("puzzles/good.db3", 1200);
+        let root_path = path.parent().unwrap().to_owned();
+        let good = std::fs::read(&path).unwrap();
+        // The header still promises the pages this copy lost.
+        std::fs::write(root_path.join("cut-off.db3"), &good[..good.len() / 2]).unwrap();
+        std::fs::write(root_path.join("empty.db3"), b"").unwrap();
+        std::fs::write(root_path.join("text.db3"), [b'x'; 4096]).unwrap();
+        let games = crate::db::test_target(&root_path.join("games.db3"));
+        repository
+            .schema_specific_connection(&games)
+            .unwrap()
+            .batch_execute(
+                "CREATE TABLE Games (ID INTEGER PRIMARY KEY); PRAGMA wal_checkpoint(TRUNCATE);",
+            )
+            .unwrap();
+        repository.close_and_invalidate(&games).unwrap();
+        let (authority, _root) = puzzle_workspace_authority(directory.path(), &root_path);
+        let repository = Arc::new(repository);
+
+        let listing =
+            counted_puzzle_folder(&authority, &repository, &CancellationToken::new()).unwrap();
+
+        let databases: Vec<_> = listing
+            .databases
+            .iter()
+            .map(|database| (database.title.as_str(), database.puzzle_count))
+            .collect();
+        assert_eq!(databases, [("good.db3", 1)]);
+        let unusable: Vec<_> = listing
+            .unusable
+            .iter()
+            .map(|file| (file.title.as_str(), file.problem))
+            .collect();
+        assert_eq!(
+            unusable,
+            [
+                ("cut-off.db3", PuzzleDatabaseProblem::Damaged),
+                ("empty.db3", PuzzleDatabaseProblem::NotPuzzleDatabase),
+                ("games.db3", PuzzleDatabaseProblem::NotPuzzleDatabase),
+                ("text.db3", PuzzleDatabaseProblem::NotPuzzleDatabase),
+            ]
+        );
+
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert!(matches!(
+            counted_puzzle_folder(&authority, &repository, &cancelled),
+            Err(Error::Cancellation)
+        ));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_puzzle_file_studio_may_not_read_is_named_as_unreadable() {
+        use crate::infra::path_authority::TestRootPermissionGuard;
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (directory, path, repository) = puzzle_database("puzzles/good.db3", 1200);
+        let root_path = path.parent().unwrap().to_owned();
+        let locked = root_path.join("locked.db3");
+        std::fs::copy(&path, &locked).unwrap();
+        let (authority, _root) = puzzle_workspace_authority(directory.path(), &root_path);
+        let permissions = TestRootPermissionGuard::restrict(&locked, 0o000);
+
+        let listing =
+            counted_puzzle_folder(&authority, &Arc::new(repository), &CancellationToken::new());
+        drop(permissions);
+
+        let listing = listing.unwrap();
+        assert_eq!(listing.databases.len(), 1);
+        assert_eq!(
+            listing.unusable,
+            [UnusablePuzzleDatabase {
+                title: "locked.db3".into(),
+                problem: PuzzleDatabaseProblem::Unreadable,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_failed_count_ends_the_listing_only_for_cancellation_and_a_failing_folder() {
+        use crate::error::RootFailure;
+        assert!(matches!(
+            puzzle_database_problem(Error::Cancellation),
+            Err(Error::Cancellation)
+        ));
+        let folder = Error::Conflict("folder".into()).with_root_failure(RootFailure::Changed);
+        assert_eq!(
+            puzzle_database_problem(folder).unwrap_err().root_failure(),
+            Some(RootFailure::Changed)
+        );
+        let gone = Error::from(std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert_eq!(puzzle_database_problem(gone).unwrap(), None);
+        let busy = Error::Conflict("database connection acquisition timed out".into());
+        assert_eq!(
+            puzzle_database_problem(busy).unwrap(),
+            Some(PuzzleDatabaseProblem::Busy)
+        );
+        let other = Error::from(std::io::Error::other("native failure"));
+        assert_eq!(
+            puzzle_database_problem(other).unwrap(),
+            Some(PuzzleDatabaseProblem::Unreadable)
+        );
+    }
+
+    #[test]
     fn invalid_puzzle_schema_is_reported_as_an_error() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("invalid.db3");
@@ -2933,6 +3262,7 @@ mod tests {
                 .unwrap();
 
         let filenames: Vec<_> = databases
+            .entries
             .iter()
             .map(|database| database.filename.as_str())
             .collect();
@@ -3002,6 +3332,7 @@ mod tests {
             assert_eq!(
                 list_puzzle_databases_blocking(app.handle(), &authority, &CancellationToken::new())
                     .unwrap()
+                    .entries
                     .len(),
                 1
             );

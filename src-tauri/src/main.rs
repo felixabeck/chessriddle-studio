@@ -6761,7 +6761,9 @@ mod blocking_offload_scans {
         let puzzle = include_str!("puzzle.rs");
         let list_puzzles = body_at_indent(puzzle, "pub async fn list_puzzle_databases(");
         assert!(
-            list_puzzles.contains("puzzle_database_info_for_file"),
+            list_puzzles.contains("count_puzzle_databases(")
+                && body_at_indent(puzzle, "async fn count_puzzle_databases(")
+                    .contains("puzzle_database_info_for_file"),
             "list_puzzle_databases must keep puzzle_database_info_for_file on the async side: {list_puzzles}"
         );
     }

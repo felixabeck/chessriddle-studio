@@ -7525,8 +7525,9 @@ fn puzzle_listing_mints_a_stable_capability_for_a_replaced_file() {
     let first = authority
         .list_puzzle_children_cancellable(&root, &CancellationToken::new())
         .unwrap();
-    assert_eq!(first.len(), 2);
+    assert_eq!(first.entries.len(), 2);
     let old_x = first
+        .entries
         .iter()
         .find(|entry| entry.filename == "x.db3")
         .unwrap()
@@ -7541,10 +7542,15 @@ fn puzzle_listing_mints_a_stable_capability_for_a_replaced_file() {
     let second = authority
         .list_puzzle_children_cancellable(&root, &CancellationToken::new())
         .unwrap();
-    assert_eq!(second.len(), 2);
-    let names: BTreeSet<_> = second.iter().map(|entry| entry.filename.as_str()).collect();
+    assert_eq!(second.entries.len(), 2);
+    let names: BTreeSet<_> = second
+        .entries
+        .iter()
+        .map(|entry| entry.filename.as_str())
+        .collect();
     assert_eq!(names, BTreeSet::from(["x.db3", "y.db3"]));
     let new_x = second
+        .entries
         .iter()
         .find(|entry| entry.filename == "x.db3")
         .unwrap()
@@ -7562,6 +7568,7 @@ fn puzzle_listing_mints_a_stable_capability_for_a_replaced_file() {
         .list_puzzle_children_cancellable(&root, &CancellationToken::new())
         .unwrap();
     let listed_again = third
+        .entries
         .iter()
         .find(|entry| entry.filename == "x.db3")
         .unwrap()

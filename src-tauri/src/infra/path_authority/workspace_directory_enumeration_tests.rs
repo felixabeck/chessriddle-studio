@@ -228,7 +228,7 @@ fn directory_listing_bound_list_db3(
             }),
         Db3RootHandle::Puzzle(root) => authority
             .list_puzzle_children_cancellable(root, token)
-            .map(|entries| entries.into_iter().map(|entry| entry.file).collect()),
+            .map(|files| files.entries.into_iter().map(|entry| entry.file).collect()),
     }
 }
 
@@ -347,15 +347,13 @@ fn directory_listing_bound_database_identity_replacement_at_capacity() -> Result
 }
 
 #[test]
-fn listing_child_permission_is_unread_for_database_and_fatal_for_puzzle() {
+fn listing_child_permission_is_unread_and_keeps_the_stored_entry() {
     use std::os::unix::fs::PermissionsExt;
     for kind in [Db3ListingKind::Database, Db3ListingKind::Puzzle] {
         let (_directory, root, mut authority, handle) = db3_root_fixture(kind);
         let original =
             directory_listing_bound_list_db3(&mut authority, &handle, &CancellationToken::new())
                 .unwrap();
-        let before = authority.persistent.clone();
-        let disk = fs::read(&authority.registry_path).unwrap();
         fs::write(root.join("healthy.db3"), b"healthy").unwrap();
         fs::set_permissions(root.join("a.db3"), fs::Permissions::from_mode(0o000)).unwrap();
         match &handle {
@@ -374,12 +372,13 @@ fn listing_child_permission_is_unread_for_database_and_fatal_for_puzzle() {
                 assert!(!payload.to_string().contains(root.to_str().unwrap()));
             }
             Db3RootHandle::Puzzle(root_handle) => {
-                let error = authority
+                let files = authority
                     .list_puzzle_children_cancellable(root_handle, &CancellationToken::new())
-                    .unwrap_err();
-                assert_eq!(error.category(), ErrorCategory::Permission);
-                assert!(authority.persistent == before);
-                assert_eq!(fs::read(&authority.registry_path).unwrap(), disk);
+                    .unwrap();
+                assert_eq!(files.entries.len(), 1);
+                assert_eq!(files.entries[0].filename, "healthy.db3");
+                assert_eq!(files.unread, ["a.db3"]);
+                assert!(authority.persistent.contains_key(&original[0].id));
             }
         }
         fs::set_permissions(root.join("a.db3"), fs::Permissions::from_mode(0o600)).unwrap();
@@ -703,6 +702,7 @@ fn database_and_puzzle_listing_skip_symlinked_and_non_db3_and_keep_order() {
     );
     assert_eq!(
         puzzles
+            .entries
             .iter()
             .map(|entry| entry.filename.as_str())
             .collect::<Vec<_>>(),
@@ -727,7 +727,7 @@ fn database_and_puzzle_listing_skip_symlinked_and_non_db3_and_keep_order() {
             .resolve(entry.handle.path_ref(), PathOperation::DatabaseRead, &[])
             .is_ok());
     }
-    for entry in &puzzles {
+    for entry in &puzzles.entries {
         assert_eq!(
             authority.parent_identity_for_test(&entry.file),
             Some(puzzle_parent)

@@ -1663,9 +1663,9 @@ async getEngineLogs(engine: string, tab: string) : Promise<Result<EngineLog[], E
 async memorySize() : Promise<number> {
     return await TAURI_INVOKE("memory_size");
 },
-async getPuzzle(file: PathRef, minRating: number, maxRating: number, theme: string | null, ticket: string | null) : Promise<Result<Puzzle, ErrorPayload>> {
+async getPuzzle(file: PathRef, minRating: number, maxRating: number, theme: string | null, pick: PuzzlePick, ticket: string | null) : Promise<Result<Puzzle, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_puzzle", { file, minRating, maxRating, theme, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("get_puzzle", { file, minRating, maxRating, theme, pick, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1723,7 +1723,7 @@ async openPuzzleWorkspace() : Promise<Result<null, ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
-async listPuzzleDatabases(ticket: string | null) : Promise<Result<PuzzleDatabaseInfo[], ErrorPayload>> {
+async listPuzzleDatabases(ticket: string | null) : Promise<Result<PuzzleDatabaseListing, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("list_puzzle_databases", { ticket }) };
 } catch (e) {
@@ -4809,7 +4809,7 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  * An absent reason asks the renderer to localize the failure kind/status.
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
-export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
+export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "no-puzzles" | "not-indexed"
 export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; engineResource?: EngineResourceFailure | null; engineProgramUnavailable?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 /**
@@ -6801,6 +6801,27 @@ export type PutGameSummaryInput = { sourceId: string; contentId: string; state: 
 sheet?: GameSheetWrite | null }
 export type Puzzle = { id: number; fen: string; moves: string; rating: number; rating_deviation: number; popularity: number; nb_plays: number }
 export type PuzzleDatabaseInfo = { title: string; description: string; puzzleCount: number; storageSize: bigint; path: PathRef }
+export type PuzzleDatabaseListing = { databases: PuzzleDatabaseInfo[]; unusable: UnusablePuzzleDatabase[] }
+/**
+ * Why a `.db3` file in the puzzle folder cannot be used.
+ */
+export type PuzzleDatabaseProblem = "not-puzzle-database" | "damaged" | "busy" | "unreadable"
+/**
+ * Which puzzle of the rating range a request asks for.
+ */
+export type PuzzlePick = 
+/**
+ * A random one, with more of the same range kept for the next requests.
+ */
+"pooled" | 
+/**
+ * A random one for a range that is asked once.
+ */
+"single" | 
+/**
+ * The one with the lowest rating.
+ */
+"easiest"
 export type PuzzleRootDescriptor = { root: PuzzleRootHandle; displayName: string }
 /**
  * Opaque handle for the active puzzle-database directory. It is deliberately
@@ -7785,6 +7806,10 @@ default: string | null } }
 export type UnsavedGameInventory = { records: UnsavedGameRecord[]; skipped: UnsavedGameSkip[]; omitted: number }
 export type UnsavedGameRecord = { id: string; document: string }
 export type UnsavedGameSkip = { id: string; reason: string }
+/**
+ * A file the player sees with its problem. It carries no capability, so nothing can select it.
+ */
+export type UnusablePuzzleDatabase = { title: string; problem: PuzzleDatabaseProblem }
 export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; 
 /**
  * The lesson's board picture as it should be stored: `None` removes it. Required on the wire
