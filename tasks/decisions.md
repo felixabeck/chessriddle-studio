@@ -23306,8 +23306,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Leaving out the reason for a download that is too large, or the Guide's clause: one string in 20 languages and one clause in 19 are most of the growth, and without the reason a very large account fails without saying what helps.
 * **Reason:** The growth is the required behaviour; the period and time controls are one shared component. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
 * **Supersedes:** d-20261225-23.
-* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"9dadbb73c05f062944294b7e53dffa1ab897d1c5b8aec8a1a3b63d0019ecfb13","input_sha256":"8a4c3323d9065ad9730cef4d013fe4b30bfd731baab2ec638ee20106f1a2171c","kind":"mutation-receipt","operation":"07542bc31a6520162e86ecc29bd0646d0553d862392b0938be7766974770cb60","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-30"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** d-20261225-31
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"c46df1a33cf0580c239e8ec6c8724cebddaca6fe02723b3db00144ac43068965","input_sha256":"8a4c3323d9065ad9730cef4d013fe4b30bfd731baab2ec638ee20106f1a2171c","kind":"mutation-receipt","operation":"07542bc31a6520162e86ecc29bd0646d0553d862392b0938be7766974770cb60","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-30"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261225-31 — Which total bundle ceiling holds the online opponent's controls together with the puzzle messages?
 
