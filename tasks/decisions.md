@@ -23233,8 +23233,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** A new string for the row in 20 languages: about 400 B more, while `Board.Repertoire.Gaps.NoAnswer` already says it in the Repertoire panel.
 * **Reason:** The growth is the second kind of gap with its row and the Coach's card placement from the index. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
 * **Supersedes:** d-20261225-22.
-* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"a627f3a0d31228d115c6cb230ad1c22400dd07613146ebc68426bf7ac55bf3e9","input_sha256":"b6a40d84b4e8ef2470c03933c877cf9869d2dfafe7e518983a4dc70840483a7c","kind":"mutation-receipt","operation":"cb47a8ebbedc9048723bd123c5c5e7ec3595e16db73195fc72ea68e831f29169","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-23"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** d-20261225-30
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"d5ae0ecdde088c0b7b00722e0086baccf6ac149a16263405d405489cce1f7927","input_sha256":"b6a40d84b4e8ef2470c03933c877cf9869d2dfafe7e518983a4dc70840483a7c","kind":"mutation-receipt","operation":"cb47a8ebbedc9048723bd123c5c5e7ec3595e16db73195fc72ea68e831f29169","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-23"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261225-24 — Which total bundle ceiling holds the five training repairs?
 
