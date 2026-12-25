@@ -22999,3 +22999,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261202-67 in part (its cut at the takeaway bound, for Coach writes; the rest stands)
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"c0227e5320dff5c7c4c4e0390e8bf778f2864ae81fd6e8df614d37c796748c5d","input_sha256":"c7f8fd64b8e647c5d234cd2659763b1b176e34ef76043bba8417c732c9f7e3ef","kind":"mutation-receipt","operation":"4792742ec0925154ac21ac5d53f2ea2ae8079ec5d677019ea42496d6fc508468","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-01"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-02 — Which total bundle ceiling holds the fixes of free editing, wheel stepping and castling arrows?
+
+* **Question:** The fixes of f-20261224-26, f-20261224-25 and f-20261224-22 pass the total ceiling of d-20261224-27 by 344 B. The published base has 164 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 829,000 B; the total becomes 5,306,000 B. Base `64d35cc44`, built in a detached worktree: 770,502 B Entry, 827,576 B largest lazy (`src/routes/index.lazy.tsx`), 5,303,836 B total; candidate: 770,522 B Entry, 828,060 B largest lazy (same route), 5,304,344 B total (gzip, `vite build`, `buildBundleReport`, same lockfile). Deltas: +20 B Entry, +484 B largest lazy, +508 B total. No text and no library was added.
+* **Rejected:** Trimming 344 B elsewhere: nothing in the change is dead or doubled. Reading `wheelPixels` out of `src/utils/bookLayout.ts`, which carried the book reader's layout code into the board route and passed the largest-lazy ceiling too; the two shared pieces stand in `src/components/boards/wheelMovement.ts` instead.
+* **Reason:** The growth is the step rule of the wheel, the rule for the squares a castling move is drawn on, and the options of a board on which a position is set up; all of them are required behaviour. The margin of 1,656 B is of the size the last decisions left. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261224-27.
+* **Decided by:** Claude Code (Opus 5.6), 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"ad604deaa1cefcb229387c71193752123fca62cb48fae1decc03835dd414dbc1","input_sha256":"281d429befbdc16f5abecd0c7d08a29e5eb5103f0ece76677b81a431cd62992b","kind":"mutation-receipt","operation":"aec0e4908b1ccf3b51977647a6845c11ab6206a452358df4a52ac63662af684d","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-02"],"target":"decisions-ledger","v":1} -->
