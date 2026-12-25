@@ -40265,6 +40265,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** `usePracticeSession.test.tsx`: opposite of the defaults and the defaults, Stop, leaving the panel, a second start inside a session; hidden during a card. Red with the fixed values.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ac284e141f2c39ad60a79ad4be1c27e3dac9dbd440a3a4332b46b5fab4c4cb5e","header_sha256":"18badc868ff79d727eaf8d096a890dd7ae2898673809adbfb09b8e858aa30670","header_status":"handled","input_sha256":"aa4272e7bb0370623061512f6847ce511408c7a8aab6c98c9eb2be0a5cf5e214","kind":"mutation-receipt","operation":"d9f74d3b2013afa5874ccc3fc2b1bb370a5d192f88d7719120119e1c8083a563","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-10"],"target":"f-20261225-10","v":1} -->
 
+* **Commit:** after the rebase the change is 115fe9904, "fix(practice): count a run that is left, restore the view and ask Again cards once more" (083bc6913 before it).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b5634c5f208be360828700609874fdc5c30bf61ece57ce47a5346c0aa383ec91","input_sha256":"c3f8b0bc2fa851a858e8bf676e9f319030aaecc6fdc726246f156813f54391ff","kind":"mutation-receipt","operation":"4ee43c70f64109616db2f05fe0a2d99b915bff52ae9180822860291f093d2778","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-10"],"target":"f-20261225-10","v":1} -->
+
 ### With manual grading, "Again" does not bring the card back in the session
 
 * **ID:** f-20261225-11 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
