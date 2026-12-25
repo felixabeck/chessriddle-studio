@@ -13,6 +13,7 @@ import {
     practiceStartRequestFamily,
     practiceTrainMinutesAtom,
     backgroundReviewStrengthAtom,
+    backgroundReviewTriggerAtom,
     reportLinesAtom,
     soundVolumeAtom,
     tabsAtom,
@@ -20,6 +21,7 @@ import {
 import { coachToolHostAtom, type StudioNavigate } from "@/state/coachToolHost";
 import { closeTreeStore, createTreeStore } from "@/state/store/tree";
 import type { Tab } from "@/state/workspaceTypes";
+import { computeAnalysisKeyFromRoot, computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { defaultTree } from "@/utils/treeReducer";
 
@@ -28,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     openFile: vi.fn(),
     openDatabaseGame: vi.fn(),
     getDbGame: vi.fn(),
+    getGames: vi.fn(),
     resolveLinkedGame: vi.fn(),
     lexPgn: vi.fn(),
     warnSafely: vi.fn(),
@@ -48,6 +51,7 @@ vi.mock("@/platform/tauri", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     tauri: {
         getDbGame: mocks.getDbGame,
+        getGames: mocks.getGames,
         resolveLinkedGame: mocks.resolveLinkedGame,
         lexPgn: mocks.lexPgn,
     },
@@ -427,6 +431,183 @@ describe("open_in_studio", () => {
         // Stopped before the read: nothing is asked.
         mocks.getDbGame.mockClear();
         expect(await open({ kind: "game", database, gameId: 7 }, stoppedSignal())).toEqual(tooSlow);
+        expect(mocks.getDbGame).not.toHaveBeenCalled();
+    });
+
+    /** The target native code names for `storedGame`, reviewed at row 7. */
+    async function reviewed(beforeHalfMoves?: number): Promise<StudioTarget> {
+        const { root } = await databaseGameToTree(storedGame);
+        return {
+            kind: "reviewedGame",
+            database,
+            game: {
+                sourceId: "database:my-games.db3",
+                contentId: await computeGameContentId(storedGame),
+                rowNumberHint: 7,
+                players: "A – B",
+                dateKey: "20261120",
+                analysisKey: await computeAnalysisKeyFromRoot(root),
+            },
+            ...(beforeHalfMoves === undefined ? {} : { beforeHalfMoves }),
+        };
+    }
+    const otherGame: NormalizedGame = { ...storedGame, white: "Somebody", black: "Else" };
+    /** The source's only page of games. */
+    const listed = (...games: NormalizedGame[]) =>
+        mocks.getGames.mockResolvedValueOnce({ data: games, count: games.length });
+
+    test("a reviewed game whose row holds another game now is found where it is", async () => {
+        const moved = { ...storedGame, id: 12 };
+        mocks.getDbGame.mockResolvedValueOnce({ kind: "found", game: otherGame });
+        listed(otherGame, moved);
+        mocks.resolveLinkedGame.mockResolvedValue(null);
+        mocks.openDatabaseGame.mockResolvedValueOnce("g12");
+        const target = await reviewed(2);
+        mocks.lexPgn.mockClear();
+        // Before 2. Nf3.
+        expect(await open(target)).toEqual({ kind: "ok", text: "The game is shown." });
+        // The moves are read once: the place of the move is known from finding it.
+        expect(mocks.lexPgn).toHaveBeenCalledTimes(1);
+        expect(mocks.openDatabaseGame).toHaveBeenCalledTimes(1);
+        expect(mocks.openDatabaseGame).toHaveBeenCalledWith(
+            expect.objectContaining({ game: moved, database }),
+        );
+        expect(mocks.resolveLinkedGame).toHaveBeenCalledWith(database, 12, null, {
+            signal: expect.any(AbortSignal),
+        });
+        expect(store.get(focusLandingFamily("g12"))).toMatchObject({ path: [0, 0] });
+    });
+
+    test("a reviewed game already open moves to the move named, or is shown as it is when its tab lost it", async () => {
+        const gameTab: Tab = {
+            value: crypto.randomUUID(),
+            name: "A - B",
+            type: "analysis",
+            gameOrigin: { kind: "database", database, gameId: 7 },
+        };
+        const other = withShownOther(gameTab);
+        mocks.getDbGame.mockResolvedValue({ kind: "found", game: storedGame });
+        mocks.resolveLinkedGame.mockResolvedValue(null);
+        const target = await reviewed(2);
+        for (const [tree, path, text] of [
+            [await databaseGameToTree(storedGame), [0, 0], "The game is shown."],
+            [
+                defaultTree(),
+                null,
+                "The game is shown in its open tab, which no longer has that position.",
+            ],
+        ] as const) {
+            focusLandingFamily.remove(gameTab.value);
+            store.set(activeTabAtom, other.value);
+            createTreeStore(gameTab.value, tree);
+            try {
+                expect(await open(target)).toEqual({ kind: "ok", text });
+                expect(store.get(activeTabAtom)).toBe(gameTab.value);
+                expect(store.get(focusLandingFamily(gameTab.value))?.path ?? null).toEqual(path);
+            } finally {
+                closeTreeStore(gameTab.value);
+            }
+        }
+        expect(mocks.openDatabaseGame).not.toHaveBeenCalled();
+    });
+
+    test("a reviewed game still at its row opens without a search, also after a comment edit", async () => {
+        mocks.resolveLinkedGame.mockResolvedValue(null);
+        const commented = { ...storedGame, moves: "1. e4 {Mine.} e5 2. Nf3 Nc6 1-0" };
+        for (const game of [storedGame, commented]) {
+            mocks.getDbGame.mockResolvedValueOnce({ kind: "found", game });
+            mocks.openDatabaseGame.mockResolvedValueOnce("g7");
+            expect(await open(await reviewed())).toMatchObject({ kind: "ok" });
+            expect(mocks.openDatabaseGame).toHaveBeenLastCalledWith(
+                expect.objectContaining({ game }),
+            );
+        }
+        expect(mocks.getGames).not.toHaveBeenCalled();
+    });
+
+    test("a reviewed game that is gone opens nothing and asks for a review pass", async () => {
+        const passes = store.get(backgroundReviewTriggerAtom);
+        mocks.getDbGame.mockResolvedValueOnce({ kind: "found", game: otherGame });
+        listed(otherGame);
+        expect(await open(await reviewed(2))).toEqual({ kind: "error", code: "gameNotFound" });
+        expect(store.get(backgroundReviewTriggerAtom)).toBe(passes + 1);
+        // A review without the main line names two games of the same players and day: neither opens.
+        const target = await reviewed(2);
+        if (target.kind !== "reviewedGame") throw new Error("a reviewed game");
+        target.game.contentId = "f".repeat(64);
+        target.game.analysisKey = null;
+        mocks.getDbGame.mockResolvedValueOnce({ kind: "missing" });
+        listed(storedGame, { ...storedGame, id: 8, moves: "1. d4 d5 1-0" });
+        expect(await open(target)).toEqual({ kind: "error", code: "gameNotFound" });
+        expect(store.get(backgroundReviewTriggerAtom)).toBe(passes + 1);
+        expect(mocks.openDatabaseGame).not.toHaveBeenCalled();
+        expect(navigate).not.toHaveBeenCalled();
+    });
+
+    test("a move the reviewed game does not have opens nothing", async () => {
+        mocks.getDbGame.mockResolvedValue({ kind: "found", game: storedGame });
+        // The game ends with 2... Nc6: four half-moves are played before a move it does not have.
+        expect(await open(await reviewed(4))).toEqual({ kind: "error", code: "unknownMove" });
+        expect(mocks.openDatabaseGame).not.toHaveBeenCalled();
+        mocks.resolveLinkedGame.mockResolvedValue(null);
+        mocks.openDatabaseGame.mockResolvedValueOnce("g7");
+        expect(await open(await reviewed(3))).toMatchObject({ kind: "ok" });
+        expect(store.get(focusLandingFamily("g7"))).toMatchObject({ path: [0, 0, 0] });
+    });
+
+    test("a reviewed game's move is counted from move 1, also in a game that starts later", async () => {
+        const target = await reviewed(20);
+        // Starts at move 10 with Black to move: 10... Nc6 11. Nf3.
+        const later: NormalizedGame = {
+            ...storedGame,
+            fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 10",
+            moves: "10... Nc6 11. Nf3 1-0",
+        };
+        if (target.kind !== "reviewedGame") throw new Error("a reviewed game");
+        target.game.contentId = await computeGameContentId(later);
+        mocks.lexPgn.mockResolvedValue(["Nc6", "Nf3"].map((value) => ({ type: "San", value })));
+        mocks.getDbGame.mockResolvedValue({ kind: "found", game: later });
+        mocks.resolveLinkedGame.mockResolvedValue(null);
+        mocks.openDatabaseGame.mockResolvedValueOnce("g7");
+        // Before 11. Nf3: after one move of the game.
+        expect(await open(target)).toMatchObject({ kind: "ok" });
+        expect(store.get(focusLandingFamily("g7"))).toMatchObject({ path: [0] });
+        expect(await open({ ...target, beforeHalfMoves: 18 })).toEqual({
+            kind: "error",
+            code: "unknownMove",
+        });
+    });
+
+    test("a reviewed game call stopped while it searches opens nothing; a failed read is thrown", async () => {
+        const controller = new AbortController();
+        const target = await reviewed();
+        mocks.getDbGame.mockResolvedValueOnce({ kind: "missing" });
+        mocks.getGames.mockImplementationOnce(async () => {
+            controller.abort();
+            return { data: [storedGame], count: 1 };
+        });
+        expect(await open(target, controller.signal)).toEqual(tooSlow);
+        // Stopped while the move is looked up in the game found.
+        const landing = await reviewed(2);
+        const late = new AbortController();
+        mocks.getDbGame.mockResolvedValueOnce({ kind: "found", game: storedGame });
+        mocks.lexPgn.mockImplementationOnce(async () => {
+            late.abort();
+            throw new Error("read failed");
+        });
+        expect(await open(landing, late.signal)).toEqual(tooSlow);
+        expect(mocks.lexPgn).toHaveBeenLastCalledWith(expect.anything(), {
+            signal: late.signal,
+        });
+        // Any other failure there is the handler's to report.
+        mocks.getDbGame.mockResolvedValueOnce({ kind: "found", game: storedGame });
+        mocks.lexPgn.mockRejectedValueOnce(new Error("no such file"));
+        await expect(open(landing)).rejects.toThrow("no such file");
+        mocks.getDbGame.mockRejectedValueOnce(new Error("the database is locked"));
+        await expect(open(target)).rejects.toThrow("the database is locked");
+        expect(mocks.openDatabaseGame).not.toHaveBeenCalled();
+        mocks.getDbGame.mockClear();
+        expect(await open(target, stoppedSignal())).toEqual(tooSlow);
         expect(mocks.getDbGame).not.toHaveBeenCalled();
     });
 

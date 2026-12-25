@@ -25,6 +25,7 @@ use super::{
     personal::PersonalActivity,
     personal_bridge::{ask_window, PersonalToolBridge, PersonalToolCall, PersonalToolErrorCode},
     personal_databases::LookupList,
+    personal_game_links::PersonalGameLink,
     personal_tools::error_result,
     repertoire_files::{find_chapter, find_file, RepertoireFile},
     review_cache::{ReviewCache, MAX_SOURCE_ID_BYTES},
@@ -87,6 +88,16 @@ pub(crate) enum StudioTarget {
         game_id: i32,
         #[specta(optional)]
         fen: Option<String>,
+    },
+    /// A reviewed game, which the window finds in `database` as it is stored now: the row of its
+    /// review may hold another game since. `before_half_moves`, when given, is the move of its
+    /// main line to land before, as the half-moves played until then counted from move 1.
+    #[serde(rename_all = "camelCase")]
+    ReviewedGame {
+        database: DatabaseHandle,
+        game: PersonalGameLink,
+        #[specta(optional)]
+        before_half_moves: Option<u32>,
     },
     /// A repertoire file's tree.
     #[serde(rename_all = "camelCase")]
@@ -197,6 +208,8 @@ pub(crate) enum OwnGamesRequest {
 /// Most characters of an own name; must match `MAX_OWN_NAME_LENGTH` in
 /// `src/state/ownGamesIdentity.ts`.
 pub(super) const MAX_OWN_NAME_CHARS: usize = 128;
+
+const NO_SUCH_MOVE: &str = "The game has no such move.";
 
 const PAGE_NAMES: &str = "library, databases, coach_games, coach_profile, coach_notebook, \
                           coach_training, settings, engines, accounts, guide";
@@ -346,16 +359,22 @@ pub(super) fn fen_before_move(
     Some(Fen::from_position(position, EnPassantMode::Legal).to_string())
 }
 
-/// The plies before a move: move 1 by White is after none.
+/// The half-moves before a move, counted from move 1 by White; `None` for a number no move has.
+fn half_moves_before(move_number: u32, white: bool) -> Option<u32> {
+    move_number
+        .checked_sub(1)?
+        .checked_mul(2)?
+        .checked_add(u32::from(!white))
+}
+
+/// The plies a game that begins at `start` plays before a move.
 pub(super) fn plies_before(
     start: &shakmaty::Chess,
     move_number: u32,
     white: bool,
 ) -> Option<usize> {
-    let start_number = start.fullmoves().get();
-    let start_white = start.turn().is_white();
-    let index = |number: u32, white: bool| i64::from(number) * 2 + if white { 0 } else { 1 };
-    let plies = index(move_number, white) - index(start_number, start_white);
+    let before_start = half_moves_before(start.fullmoves().get(), start.turn().is_white())?;
+    let plies = half_moves_before(move_number, white)?.checked_sub(before_start)?;
     usize::try_from(plies).ok()
 }
 
@@ -480,6 +499,7 @@ impl StudioTools<'_> {
                 game_number: chapter - 1,
             }));
         }
+        let named_move = args.move_number.zip(white);
         let named = resolve_stored_game_name(
             name.trim(),
             self.list,
@@ -495,9 +515,22 @@ impl StudioTools<'_> {
             Ok(StoredGameName::Library {
                 database, game_id, ..
             }) => (database, game_id),
-            Ok(StoredGameName::Reviewed { source, row, .. }) => (source.database.clone(), row),
+            Ok(StoredGameName::Reviewed { target, source, .. }) => {
+                let before_half_moves = match named_move {
+                    None => None,
+                    Some((move_number, white)) => match half_moves_before(move_number, white) {
+                        Some(half_moves) => Some(half_moves),
+                        None => return Ok(Err(error_result(NO_SUCH_MOVE))),
+                    },
+                };
+                return Ok(Ok(StudioTarget::ReviewedGame {
+                    database: source.database.clone(),
+                    game: target.into_link(),
+                    before_half_moves,
+                }));
+            }
         };
-        let fen = match args.move_number.zip(white) {
+        let fen = match named_move {
             None => None,
             Some((move_number, white)) => {
                 match self.landing(&database, game_id, move_number, white).await? {
@@ -513,7 +546,7 @@ impl StudioTools<'_> {
         }))
     }
 
-    /// The position before the move named, read from the stored game.
+    /// The position before the move named, read from the game at its row.
     async fn landing(
         &self,
         database: &DatabaseHandle,
@@ -521,7 +554,7 @@ impl StudioTools<'_> {
         move_number: u32,
         white: bool,
     ) -> Result<Result<String, String>, CoachError> {
-        let no_move = || Ok(Err(error_result("The game has no such move.")));
+        let no_move = || Ok(Err(error_result(NO_SUCH_MOVE)));
         let Some(store) = &self.store else {
             return Ok(Err(error_result("The game cannot be read in this turn.")));
         };

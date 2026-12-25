@@ -41,6 +41,7 @@ import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNotice
 import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposalCard";
 import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksProposalCard";
 import { repertoireLinkKey } from "@/components/coach/openRepertoireLink";
+import { gameLinkTarget } from "@/components/coach/openReviewedGame";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
 import type { SpokenRange } from "@/utils/coach/answerSpeech";
@@ -116,7 +117,7 @@ import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro"
 import { PersonalCoachGameLink } from "./PersonalCoachGameLink";
 import { PersonalCoachPuzzleLink } from "./PersonalCoachPuzzleLink";
 import { PersonalCoachRepertoireLink } from "./PersonalCoachRepertoireLink";
-import { gameLinkTarget, useAnswerGames } from "./useAnswerGames";
+import { useAnswerGames } from "./useAnswerGames";
 import { puzzleLinkKey, useOpenRecordedPuzzle } from "./useOpenRecordedPuzzle";
 import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
 import { streamedSegments, withoutCoachMarks } from "./personalCoachMarks";

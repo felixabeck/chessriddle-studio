@@ -196,6 +196,10 @@ pub(crate) enum PersonalToolErrorCode {
     Unconfirmed,
     /// What `open_in_studio` names is not there.
     UnknownTarget,
+    /// The reviewed game was not found for certain in its source; nothing was opened.
+    GameNotFound,
+    /// The game has no move of that number and side; nothing was opened.
+    UnknownMove,
     /// The setting cannot be read or changed here.
     SettingUnavailable,
     /// The value is not one of the setting's allowed values.
@@ -712,6 +716,16 @@ pub(crate) fn error_code_result(code: PersonalToolErrorCode) -> String {
         PersonalToolErrorCode::UnknownTarget => coded_error_result(
             "unknownTarget",
             "Studio has nothing of this name open or in the Library; nothing was opened.",
+        ),
+        PersonalToolErrorCode::GameNotFound => coded_error_result(
+            "gameNotFound",
+            "The game was not found for certain in its database: it was removed or changed since \
+             its review, more than one game fits, or part of the database could not be read. \
+             Nothing was opened.",
+        ),
+        PersonalToolErrorCode::UnknownMove => coded_error_result(
+            "unknownMove",
+            "The game has no such move; nothing was opened.",
         ),
         PersonalToolErrorCode::SettingUnavailable => coded_error_result(
             "settingUnavailable",

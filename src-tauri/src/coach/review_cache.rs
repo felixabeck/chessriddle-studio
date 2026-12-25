@@ -739,14 +739,35 @@ pub(crate) struct FoundGames {
 /// an answer about a batch of game notes links every game of up to three calls of 20 (area 1).
 pub(crate) const MAX_GAME_LINK_IDS: usize = 60;
 
-/// Where a reviewed game lives, for a Coach write of its note (area 1).
+/// Where a reviewed game lives and what names it: for the Coach's writes (area 1) and for opening
+/// it in Studio.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GameNoteTarget {
     pub(crate) source_id: String,
     pub(crate) content_id: String,
     pub(crate) row_number_hint: i64,
+    /// Empty when the review stores none.
     pub(crate) analysis_key: String,
     pub(crate) user_side: Option<ReviewUserSide>,
+    /// Both players as the review stores them, empty when none are stored.
+    pub(crate) players: String,
+    pub(crate) date_key: Option<String>,
+}
+
+impl GameNoteTarget {
+    /// What the window finds the game by, as an answer's game link has it.
+    pub(crate) fn into_link(self) -> PersonalGameLink {
+        PersonalGameLink {
+            source_id: self.source_id,
+            content_id: self.content_id,
+            // 0 names no row: the window then searches at once.
+            row_number_hint: u32::try_from(self.row_number_hint).unwrap_or(0),
+            players: self.players,
+            date_key: self.date_key,
+            // An empty key would name a main line that no game has.
+            analysis_key: Some(self.analysis_key).filter(|key| !key.is_empty()),
+        }
+    }
 }
 
 /// What an identifier the Coach names stands for.
@@ -1833,9 +1854,9 @@ impl ReviewCache {
         .await
     }
 
-    /// Where the game the Coach names by `id` lives and under which key it was reviewed (Coach
-    /// write access, area 1): its source, row hint, analysis key and the player's side, for the
-    /// game [`Self::read_game_sheet`] would read.
+    /// Where the game the Coach names by `id` lives and what names it: its source, row
+    /// hint, identifiers, players, date and the player's side, for the game
+    /// [`Self::read_game_sheet`] would read.
     pub(crate) async fn note_target(
         self: &Arc<Self>,
         id: String,
@@ -1848,7 +1869,8 @@ impl ReviewCache {
         self.run_db("note_target", move |open, _bounds, _cancel| {
             find_game_by_id(
                 &open.connection,
-                "g.SourceId, g.ContentId, g.RowNumberHint, s.AnalysisKey, g.UserSide",
+                "g.SourceId, g.ContentId, g.RowNumberHint, s.AnalysisKey, g.UserSide, s.Players, \
+                 g.DateKey",
                 rules_version,
                 &id,
                 |row| {
@@ -1861,6 +1883,8 @@ impl ReviewCache {
                             .get::<_, Option<String>>(4)?
                             .as_deref()
                             .and_then(ReviewUserSide::from_stored),
+                        players: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                        date_key: row.get(6)?,
                     })
                 },
             )
@@ -6441,6 +6465,29 @@ mod tests {
         assert_eq!(target.content_id, content);
         assert_eq!(target.row_number_hint, 7);
         assert_eq!(target.analysis_key, hex_key('a'));
+        let link = PersonalGameLink {
+            source_id: "database:mine.db3".into(),
+            content_id: content,
+            row_number_hint: 7,
+            players: "Me – Opp".into(),
+            date_key: Some("20261201".into()),
+            analysis_key: Some(hex_key('a')),
+        };
+        assert_eq!(target.clone().into_link(), link);
+        // Without a stored main line the game is named without one, and a hint that is no row by 0.
+        let bare = GameNoteTarget {
+            analysis_key: String::new(),
+            row_number_hint: -1,
+            ..target
+        };
+        assert_eq!(
+            bare.into_link(),
+            PersonalGameLink {
+                analysis_key: None,
+                row_number_hint: 0,
+                ..link
+            }
+        );
     }
 
     fn seen(content_id: String, row_number: u32) -> SeenGameInput {

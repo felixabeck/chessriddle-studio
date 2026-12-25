@@ -1,6 +1,12 @@
 import type { Color } from "chessops";
 import type { getDefaultStore } from "jotai";
-import type { DatabaseHandle, GameListQuery, NormalizedGame, QueryResponse } from "@/bindings";
+import type {
+    DatabaseHandle,
+    GameListQuery,
+    NormalizedGame,
+    PersonalGameLink,
+    QueryResponse,
+} from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import {
     activeTabAtom,
@@ -57,6 +63,21 @@ export interface ReviewedGameTarget extends ReviewedGameRef {
     narrowToPlayer?: string;
     /** Finds the game after an edit of its comments replaced `contentId`. */
     identity?: StoredGameIdentity;
+}
+
+/** What a game link of the Coach opens: the game as stored now, found again after a comment edit. */
+export function gameLinkTarget(link: PersonalGameLink): ReviewedGameTarget {
+    return {
+        sourceId: link.sourceId,
+        contentId: link.contentId,
+        rowNumberHint: link.rowNumberHint,
+        identity: {
+            kind: "players",
+            players: link.players,
+            dateKey: link.dateKey,
+            analysisKey: link.analysisKey,
+        },
+    };
 }
 
 export interface OpenReviewedGameDeps {
@@ -302,7 +323,7 @@ export async function findReviewedGame(
 }
 
 /** The position before a game's mainline move, and the side that plays the move. */
-export type PositionBeforeMove = FocusLanding & { side: Color };
+export type PositionBeforeMove = FocusLanding & { fen: string; side: Color };
 
 /**
  * The position before mainline move `ply` (1 = the first move) of `game` as stored now, or `null`
@@ -329,6 +350,7 @@ export async function positionBeforeMove(
     return {
         path,
         boardState: getBoardState(node.fen),
+        fen: node.fen,
         side: move.halfMoves % 2 === 1 ? "white" : "black",
     };
 }

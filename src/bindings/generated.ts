@@ -6121,6 +6121,14 @@ export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | 
  */
 "unknownTarget" | 
 /**
+ * The reviewed game was not found for certain in its source; nothing was opened.
+ */
+"gameNotFound" | 
+/**
+ * The game has no move of that number and side; nothing was opened.
+ */
+"unknownMove" | 
+/**
  * The setting cannot be read or changed here.
  */
 "settingUnavailable" | 
@@ -7309,6 +7317,12 @@ export type StudioTarget = { kind: "page"; page: StudioPage } |
  * A database game; `fen`, when given, is the position of its main line to land on.
  */
 { kind: "game"; database: DatabaseHandle; gameId: number; fen?: string | null } | 
+/**
+ * A reviewed game, which the window finds in `database` as it is stored now: the row of its
+ * review may hold another game since. `before_half_moves`, when given, is the move of its
+ * main line to land before, as the half-moves played until then counted from move 1.
+ */
+{ kind: "reviewedGame"; database: DatabaseHandle; game: PersonalGameLink; beforeHalfMoves?: number | null } | 
 /**
  * A repertoire file's tree.
  */

@@ -7,11 +7,13 @@ use super::{
     backend::ToolCall,
     error::CoachError,
     game_comments::CoachGameStore,
+    game_note_tools::ReviewSourceInput,
     personal_bridge::{
         BridgeFailure, PersonalToolBridge, PersonalToolCall, PersonalToolErrorCode,
         PersonalToolOutcome,
     },
     personal_databases::LookupList,
+    personal_game_links::PersonalGameLink,
     repertoire_files::RepertoireFile,
     review_cache::{ReviewCache, MAX_SOURCE_ID_BYTES},
     studio_tools::*,
@@ -20,7 +22,8 @@ use crate::infra::path_authority::FileWorkspaceHandle;
 use crate::{
     coach::{
         game_comments_tests::{database, encoded, MemoryGames},
-        game_note_tools::tests::{reviewed_cache, RULES},
+        game_note_game::NoteGame,
+        game_note_tools::tests::{reviewed_cache, CONTENT, MOVES, RULES},
         personal_bridge::{tests::FakeBridge, PersonalColor},
         personal_databases::{validate_lookup, LookupDatabaseInput, PersonalLookupInput},
         repertoire_files::{validate_repertoire_files, RepertoireFileInput},
@@ -31,6 +34,7 @@ use crate::{
 struct Setup {
     list: LookupList,
     files: Vec<RepertoireFile>,
+    sources: Vec<ReviewSourceInput>,
     cache: Arc<ReviewCache>,
     games: Arc<MemoryGames>,
     _dir: tempfile::TempDir,
@@ -59,6 +63,10 @@ async fn setup() -> Setup {
     Setup {
         list,
         files,
+        sources: vec![ReviewSourceInput {
+            source_id: "src".into(),
+            database: database(),
+        }],
         cache,
         games: MemoryGames::new(encoded(&["e4", "e5", "Nf3"])),
         _dir: dir,
@@ -69,7 +77,7 @@ impl Setup {
     fn tools(&self, bridge: Option<Arc<FakeBridge>>) -> StudioTools<'_> {
         StudioTools {
             list: &self.list,
-            sources: &[],
+            sources: &self.sources,
             review_cache: Arc::clone(&self.cache),
             rules_version: RULES,
             turn_id: "turn-1".into(),
@@ -180,6 +188,56 @@ async fn each_target_is_named_for_the_window() {
             "{arguments}"
         );
     }
+}
+
+/// The row of the review is only a hint: the window gets what names the game and finds it.
+#[tokio::test]
+async fn a_reviewed_game_is_named_by_its_identity_and_not_by_its_row() {
+    let s = setup().await;
+    let fake = bridge(Ok(PersonalToolOutcome::Ok {
+        text: "shown".into(),
+    }));
+    let tools = s.tools(Some(fake.clone()));
+    let id = &CONTENT[..12];
+    for (arguments, before_half_moves) in [
+        (json!({ "game": id }), None),
+        (
+            json!({ "game": id, "move_number": 1, "side": "white" }),
+            Some(0),
+        ),
+        (
+            json!({ "game": id, "move_number": 23, "side": "black" }),
+            Some(45),
+        ),
+    ] {
+        call(&tools, OPEN_IN_STUDIO, arguments.clone()).await;
+        assert_eq!(
+            fake.asked.lock().unwrap().pop(),
+            Some(PersonalToolCall::OpenInStudio {
+                target: StudioTarget::ReviewedGame {
+                    database: database(),
+                    game: PersonalGameLink {
+                        source_id: "src".into(),
+                        content_id: CONTENT.into(),
+                        row_number_hint: 7,
+                        players: "Me – Boos".into(),
+                        date_key: Some("20261029".into()),
+                        analysis_key: Some(
+                            NoteGame::from_stored("", MOVES).unwrap().analysis_key()
+                        ),
+                    },
+                    before_half_moves,
+                }
+            }),
+            "{arguments}"
+        );
+    }
+    for number in [0, u32::MAX] {
+        let arguments = json!({ "game": id, "move_number": number, "side": "white" });
+        let answer = call(&tools, OPEN_IN_STUDIO, arguments).await;
+        assert!(answer.contains("no such move"), "{number}: {answer}");
+    }
+    assert!(fake.asked.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -299,6 +357,18 @@ async fn a_lost_or_late_answer_is_unconfirmed_and_no_window_is_unavailable() {
                 code: PersonalToolErrorCode::UnknownTarget,
             }),
             "unknownTarget",
+        ),
+        (
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::GameNotFound,
+            }),
+            "gameNotFound",
+        ),
+        (
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::UnknownMove,
+            }),
+            "unknownMove",
         ),
     ] {
         let tools = s.tools(Some(bridge(answer)));

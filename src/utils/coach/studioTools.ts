@@ -1,5 +1,7 @@
 import type {
+    DatabaseHandle,
     FileWorkspaceHandle,
+    NormalizedGame,
     PersonalToolOutcome,
     StudioPage,
     StudioSettingsRequest,
@@ -8,9 +10,13 @@ import type {
 import type { FileMetadata } from "@/components/files/file";
 import {
     activateOrOpenTab,
+    findReviewedGame,
+    gameLinkTarget,
     isCancelled,
     locateInOpenTab,
     type OpenReviewedGameResult,
+    type PositionBeforeMove,
+    positionBeforeMove,
 } from "@/components/coach/openReviewedGame";
 import type { Atom, WritableAtom } from "jotai";
 import { normalizeError, warnSafely } from "@/platform/errors";
@@ -18,6 +24,7 @@ import { tauri } from "@/platform/tauri";
 import type { Atoms } from "@/state/aiTurnController";
 import {
     addRecentFileAtom,
+    backgroundReviewTriggerAtom,
     type FocusLanding,
     practiceStartRequestFamily,
     tabsAtom,
@@ -47,6 +54,11 @@ const PAGE_ROUTES: Record<StudioPage, Parameters<StudioNavigate>[0]> = {
     guide: { to: "/guide" },
 };
 
+const setTabsOf =
+    (atoms: Atoms): SetTabs =>
+    (update, activeTab, onSaved) =>
+        atoms.set(tabsAtom, update, activeTab, onSaved);
+
 /** The answer of a call its deadline or the turn stopped, as the other handlers give it. */
 const stopped = () => error("tooSlow");
 
@@ -64,8 +76,7 @@ export async function openInStudio(
 ): Promise<PersonalToolOutcome> {
     const host = atoms.get(coachToolHostAtom);
     if (!host) return error("unavailable");
-    const setTabs: SetTabs = (update, activeTab, onSaved) =>
-        atoms.set(tabsAtom, update, activeTab, onSaved);
+    const setTabs = setTabsOf(atoms);
     const toBoard = () => host.navigate({ to: "/" });
     switch (target.kind) {
         case "page": {
@@ -87,72 +98,41 @@ export async function openInStudio(
             const found = await tauri.getDbGame(target.database, target.gameId, null, { signal });
             if (signal.aborted) return stopped();
             if (found.kind === "missing") return error("unknownTarget");
-            // The origin a fresh open gives the tab, so a linked collection's game is found in
-            // its file's tab, as the Coach page's own open finds it.
-            const stored: DatabaseGameOrigin = {
-                kind: "database",
-                database: target.database,
-                gameId: target.gameId,
-            };
-            let origin: GameOrigin = stored;
-            try {
-                ({ origin } = await storedGameOrigin(stored, found.game, signal));
-            } catch (cause) {
-                if (isCancelled(cause, signal)) return stopped();
-                // Any other failure opens as before: the open path asks the same and reports its
-                // own failure.
-            }
-            // The move named, at its own moment of the game: a position the game repeats lands on
-            // that move, not its first occurrence. On the open tab's own tree when the game is
-            // already open there, otherwise on the stored game's tree.
-            let landing: FocusLanding | null = null;
-            let missing: "openTab" | "storedGame" | null = null;
-            if (target.fen) {
-                const { fen } = target;
-                const boardState = getBoardState(fen);
-                const locate = (root: TreeNode) => locatePositionAt(root, fen, rootHalfMoves(fen));
-                let path = locateInOpenTab(atoms, origin, locate);
-                const shown = path;
-                if (shown === undefined) {
-                    try {
-                        path = locate(
-                            (await databaseGameToTree(found.game, undefined, { signal })).root,
-                        );
-                    } catch (cause) {
-                        if (isCancelled(cause, signal)) return stopped();
-                        throw cause;
-                    }
-                }
-                if (path) landing = { path, boardState };
-                // A position the game no longer has: it is shown as it is.
-                else missing = shown === null ? "openTab" : "storedGame";
-            }
+            return showStoredGame(
+                atoms,
+                toBoard,
+                target.database,
+                found.game,
+                signal,
+                target.fen ? { fen: target.fen } : undefined,
+            );
+        }
+        case "reviewedGame": {
             if (signal.aborted) return stopped();
-            const result = await activateOrOpenTab({
-                store: atoms,
-                origin,
-                landing,
-                open: () =>
-                    openDatabaseGame({
-                        game: found.game,
-                        database: target.database,
-                        setTabs,
-                        addRecentFile: (entry) => atoms.set(addRecentFileAtom, entry),
-                        store: atoms,
-                        signal,
-                    }),
-                navigateToBoard: toBoard,
+            const { database } = target;
+            // The row of its review may hold another game now: it is checked, then searched for.
+            const found = await findReviewedGame(gameLinkTarget(target.game), {
+                resolveDatabase: async () => ({ database }),
+                requestReviewerPass: () => atoms.set(backgroundReviewTriggerAtom, (n) => n + 1),
                 signal,
             });
-            return opened(
-                result,
-                signal,
-                missing === "openTab"
-                    ? "The game is shown in its open tab, which no longer has that position."
-                    : missing === "storedGame"
-                      ? "The game is shown; it no longer has that position."
-                      : "The game is shown.",
-            );
+            if (signal.aborted || found.status === "cancelled") return stopped();
+            if (found.status === "failed") throw found.error;
+            if (found.status !== "found") return error("gameNotFound");
+            const { game } = found;
+            if (target.beforeHalfMoves == null) {
+                return showStoredGame(atoms, toBoard, database, game, signal);
+            }
+            const ply = target.beforeHalfMoves - rootHalfMoves(game.fen) + 1;
+            let before: PositionBeforeMove | null;
+            try {
+                before = await positionBeforeMove(game, ply, signal);
+            } catch (cause) {
+                if (isCancelled(cause, signal)) return stopped();
+                throw cause;
+            }
+            if (!before) return error("unknownMove");
+            return showStoredGame(atoms, toBoard, database, game, signal, before);
         }
         case "repertoireFile":
         case "practice":
@@ -202,6 +182,80 @@ export async function openInStudio(
             );
         }
     }
+}
+
+/**
+ * Shows `game` as it is stored now in `database`, on the position `at` of its main line when one is
+ * given; `at.path` is its place in the stored game's tree, when that is known.
+ */
+async function showStoredGame(
+    atoms: Atoms,
+    toBoard: () => Promise<unknown>,
+    database: DatabaseHandle,
+    game: NormalizedGame,
+    signal: AbortSignal,
+    at?: { fen: string; path?: number[] },
+): Promise<PersonalToolOutcome> {
+    // The origin a fresh open gives the tab, so a linked collection's game is found in its file's
+    // tab, as the Coach page's own open finds it.
+    const stored: DatabaseGameOrigin = { kind: "database", database, gameId: game.id };
+    let origin: GameOrigin = stored;
+    try {
+        ({ origin } = await storedGameOrigin(stored, game, signal));
+    } catch (cause) {
+        if (isCancelled(cause, signal)) return stopped();
+        // Any other failure opens as before: the open path asks the same and reports its own
+        // failure.
+    }
+    // The move named, at its own moment of the game: a position the game repeats lands on that
+    // move, not its first occurrence. On the open tab's own tree when the game is already open
+    // there, otherwise on the stored game's tree.
+    let landing: FocusLanding | null = null;
+    let missing: "openTab" | "storedGame" | null = null;
+    if (at) {
+        const { fen } = at;
+        const boardState = getBoardState(fen);
+        const locate = (root: TreeNode) => locatePositionAt(root, fen, rootHalfMoves(fen));
+        const shown = locateInOpenTab(atoms, origin, locate);
+        let path = shown === undefined ? at.path : shown;
+        if (path === undefined) {
+            try {
+                path = locate((await databaseGameToTree(game, undefined, { signal })).root);
+            } catch (cause) {
+                if (isCancelled(cause, signal)) return stopped();
+                throw cause;
+            }
+        }
+        if (path) landing = { path, boardState };
+        // A position the game no longer has: it is shown as it is.
+        else missing = shown === null ? "openTab" : "storedGame";
+    }
+    if (signal.aborted) return stopped();
+    const result = await activateOrOpenTab({
+        store: atoms,
+        origin,
+        landing,
+        open: () =>
+            openDatabaseGame({
+                game,
+                database,
+                setTabs: setTabsOf(atoms),
+                addRecentFile: (entry) => atoms.set(addRecentFileAtom, entry),
+                store: atoms,
+                signal,
+            }),
+        navigateToBoard: toBoard,
+        signal,
+    });
+    return opened(
+        result,
+        signal,
+        missing === "openTab"
+            ? "The game is shown in its open tab, which no longer has that position."
+            : missing === "storedGame"
+              ? "The game is shown; it no longer has that position."
+              : "The game is shown.",
+    );
 }
 
 /** The answer to an open through `activateOrOpenTab`; a failure is logged with its cause. */

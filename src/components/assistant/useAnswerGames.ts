@@ -1,26 +1,11 @@
 import { atom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback, useMemo } from "react";
-import type { PersonalAnswerGame, PersonalGameLink } from "@/bindings";
-import type { ReviewedGameTarget } from "@/components/coach/openReviewedGame";
+import type { PersonalAnswerGame } from "@/bindings";
+import { gameLinkTarget } from "@/components/coach/openReviewedGame";
 import { reviewedGameKey, type useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { tabsAtom } from "@/state/atoms";
 import { gameOriginKey } from "@/utils/tabs";
 import { rootHalfMoves } from "@/utils/treeReducer";
-
-/** What a game link of an answer opens: the game as stored now, found again after a comment edit. */
-export function gameLinkTarget(link: PersonalGameLink): ReviewedGameTarget {
-    return {
-        sourceId: link.sourceId,
-        contentId: link.contentId,
-        rowNumberHint: link.rowNumberHint,
-        identity: {
-            kind: "players",
-            players: link.players,
-            dateKey: link.dateKey,
-            analysisKey: link.analysisKey,
-        },
-    };
-}
 
 /**
  * The tabs an answer's moves and lines opened their games in, by tab, with the origin each tab had

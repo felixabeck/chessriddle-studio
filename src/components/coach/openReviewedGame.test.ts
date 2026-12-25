@@ -760,6 +760,7 @@ describe("landing on the move that left the repertoire (sheet row 58)", () => {
         expect(await positionBeforeMove(game, 3)).toEqual({
             path: [0, 0],
             boardState: getBoardState(AFTER_E4_E5),
+            fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
             side: "white",
         });
         expect(await positionBeforeMove(game, 1)).toMatchObject({ path: [], side: "white" });

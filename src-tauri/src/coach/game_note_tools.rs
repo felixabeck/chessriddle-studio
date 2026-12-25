@@ -1161,7 +1161,8 @@ pub(crate) mod tests {
 
     pub(crate) const RULES: u32 = 1;
     pub(crate) const MOVES: &str = "1. e4 e5 2. Nf3 Nc6 *";
-    const CONTENT: &str = "abcdef012345abcdef012345abcdef012345abcdef012345abcdef0123456789";
+    pub(crate) const CONTENT: &str =
+        "abcdef012345abcdef012345abcdef012345abcdef012345abcdef0123456789";
 
     fn stored_game(id: i32, moves: &str) -> NormalizedGame {
         NormalizedGame {
