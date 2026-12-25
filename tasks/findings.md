@@ -40831,3 +40831,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 * **Commit after the rebase:** `15826b8f5` (was `3fba80dd5`), same code.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"40e3b2c0957abbf0302ab56a50cdabc0e027c55199640e82ac5e1b371322cece","input_sha256":"c7fe63a319653a25217d195393fc98d5905bd72d20a972f95454d8361df97aa7","kind":"mutation-receipt","operation":"8ae55754911842ee1f41c864419b2fa32cc1b9d762e098609bb22ec1adc23092","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-47"],"target":"f-20261225-47","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### The Coach's look-ups call a newly added repertoire move "no practice card" and count the cards of deleted chapters
+
+* **ID:** f-20261225-48 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** c545fd7d-9821-4c80-ad39-2a6eb36723d3
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, `review-root-cause` lens (agy) on the diff of f-20261225-04, confirmed in the source; not reproduced in the running app.
+* **Where:** `src/utils/coach/personalToolHandlers.ts` `readFilePractice` as called by `repertoireLookup` and `practiceResults`; `src/components/panels/practice/fileDeckSources.ts` `trainablePositions`
+* **Defect:** cards enter and leave a file's stored deck only while its Practice panel is shown. f-20261225-04 made the Coach's overview, runs and due counts take the cards from the file itself; the two look-ups still read the stored deck.
+* **Failure scenario:** add a line to a repertoire in the Repertoire panel and ask the Coach about it: `repertoire_lookup` answers "this position is no practice card; not practised", while the overview counts it as never practised. Delete a chapter with due cards: `practice_results` keeps counting them, the overview does not. Every time lines are added or deleted without opening Practice.
+* **Open question for the fix:** look-ups tell every card, paused or not, and deliberately read no document (two tests in `personalToolHandlers.test.ts` pin that). Reading and parsing the whole document of each file in turn could pass the 20 s `TOOL_DEADLINE_MS` with many large files. The repertoire index the look-ups already hold has each chapter's nodes (`chapterCardStates` derives its cards), so the cards can probably come from there with the deck's schedules, without a document.
+* **Proof:** `personalToolHandlers.test.ts`: an empty deck and a chapter that asks the position: "this position is a practice card (never practised)" (red); a deck holding a due card no chapter asks: `practice_results` counts 0 due (red). Controls: a paused chapter's card is still told; an out-of-scope card is none; no document is read.
+* **Prior art:** f-20261225-04 (same cause, the overview and the runs).
