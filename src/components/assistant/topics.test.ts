@@ -5,6 +5,7 @@ import {
     type SettingsBuildFacts,
 } from "@/components/settings/settingsDescription";
 import { supportedLocales, type SupportedLocale } from "@/i18n";
+import { shippedCatalogues } from "@/tests/catalogues";
 import deDE from "@/translation/de-DE.json";
 import enUS from "@/translation/en-US.json";
 import { buildAssistantTargets } from "./targets";
@@ -486,30 +487,15 @@ describe("help topics", () => {
         );
         expect(aiConnections).toContain("{{label:Coach.Notebook.Badge.ChangedByCoach}}");
         expect(aiConnections).toContain("it creates training materials from text you send it");
+        expect(aiConnections).toContain(
+            "the Coach saves training plans itself. When it is off, it only proposes them",
+        );
         expect(aiConnections).not.toContain("Coach.Notebook.Tab.CoachNotes");
         expect(aiConnections).toContain(
             "For your rating it uses the newest rated game of each site and time control among the reviewed games it reads, each with the date of that game, so an old rating shows as old.",
         );
         expect(aiConnections).toContain(
             "Of each training material it knows the title, kind, area, note, source, series, status and the time you logged with it, never its location",
-        );
-        expect(aiConnections).toContain(
-            "your training materials with their notes, source, series and status, the time logged with each, and whether a file is attached and how many parts it has",
-        );
-        expect(aiConnections).toContain(
-            "both players' ratings and the site, with your newest rating for each site and time control",
-        );
-        // Step 8: the notice's sections and the notebook entries the notes import compares with.
-        for (const section of [
-            "With every question:",
-            "When the Coach looks something up for its answer:",
-            "When you ask from an analysis board, also:",
-            "Only when you start it yourself:",
-        ]) {
-            expect(aiConnections).toContain(section);
-        }
-        expect(aiConnections).toContain(
-            "the titles and beginnings of the principles, lessons and notes already in your notebook, to find doubles",
         );
         // One Coach: notice at first question, ShowNotice on the intro card, removal stops it.
         expect(aiConnections).toContain(
@@ -528,6 +514,52 @@ describe("help topics", () => {
         expect(aiConnections).toContain(
             "a card offers to let the Coach get to know you: {{label:PersonalCoach.Setup.Start}} begins a few short questions about your goal, your time and how you train, any of which you can skip, and the Coach can then suggest a training plan. {{label:PersonalCoach.Setup.NotNow}} puts the card away, and {{label:PersonalCoach.Setup.Button}} starts the questions later.",
         );
+    });
+
+    test("the Guide lists every item of the Coach's notice in every language, by the notice's own texts", () => {
+        const noticeKeys = Object.keys(enCatalogue).filter((key) =>
+            /^PersonalCoach\.Notice\.\w+\.\w+$/.test(key),
+        );
+        // Every section has its heading and at least one item.
+        expect(noticeKeys.filter((key) => key.endsWith(".Title"))).toHaveLength(4);
+        expect(noticeKeys.length).toBeGreaterThan(8);
+        const catalogues = new Map(
+            shippedCatalogues().map(({ locale, translation }) => [locale, translation]),
+        );
+        for (const locale of ["en-US", ...REQUIRED_TRANSLATED_LOCALES]) {
+            const source =
+                locale === "en-US"
+                    ? englishTopicSources["./topics/ai-connections.md"]
+                    : localizedTopicSources[`./topics/${locale}/ai-connections.md`];
+            const refs = extractLabelRefs(source).filter((key) => noticeKeys.includes(key));
+            expect({ locale, refs: sortedMultiset(refs) }).toEqual({
+                locale,
+                refs: sortedMultiset(noticeKeys),
+            });
+            // The notice's texts make the page long: it must still fit the native bound.
+            const translation = catalogues.get(locale)!;
+            const { body } = resolveHelpTopic(
+                parseHelpTopic(source, locale),
+                (key) => translation[key] ?? key,
+            );
+            expect({
+                locale,
+                fits: utf8Bytes(body) <= NATIVE_BOUNDS.MAX_ASSISTANT_TOPIC_BODY_BYTES,
+            }).toEqual({ locale, fits: true });
+        }
+    });
+
+    test("the Guide names the context length a local model needs in every language", () => {
+        for (const locale of ["en-US", ...REQUIRED_TRANSLATED_LOCALES]) {
+            const source =
+                locale === "en-US"
+                    ? englishTopicSources["./topics/ai-connections.md"]
+                    : localizedTopicSources[`./topics/${locale}/ai-connections.md`];
+            const line = source
+                .split("\n")
+                .find((text) => text.startsWith("- {{label:Settings.Coach.Connections.Add}}"));
+            expect(`${locale}: ${line}`).toMatch(/64[,.\s]?000/u);
+        }
     });
 
     test("the Guide says in every language that Continue with ChatGPT needs Plus or Pro", () => {

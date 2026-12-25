@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach en AI-verbindingen
 summary: Verbind een AI-aanbieder of lokaal model om de Coach op het analysebord en de Assistent te gebruiken.
-source: 6360119af9e7b693
+source: 69261e43895812a1
 ---
 
 AI-verbindingen vormen de basis voor de Coach (op het analysebord) en de Assistent. Beheer je verbindingen in [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -12,7 +12,7 @@ Een verbinding kan ook de stelling van een les uit een afbeelding lezen in [[pag
 Kies een van deze mogelijkheden in [[settings-category:coach]] om een verbinding toe te voegen:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: meld je in de browser aan met je ChatGPT-account. Daarvoor is een abonnement op ChatGPT Plus of Pro nodig: ChatGPT staat andere apps niet toe een gratis account te gebruiken.
 - {{label:Settings.Coach.SignIn.Grok}}: meld je aan bij Grok met een apparaatcode (niet officieel).
-- {{label:Settings.Coach.Connections.Add}}: voer een OpenAI-compatibel basisadres en eventueel een API-sleutel in. Er zijn voorinstellingen voor OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama en LM Studio.
+- {{label:Settings.Coach.Connections.Add}}: voer een OpenAI-compatibel basisadres en eventueel een API-sleutel in. Er zijn voorinstellingen voor OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama en LM Studio. De Coach stuurt met elke vraag meer dan 20.000 tokens mee, nog vóór je eigen woorden. Een lokaal model in Ollama of LM Studio heeft daarom een contextlengte van minstens 64.000 tokens nodig, die je in dat programma instelt. Is die kleiner, dan mislukken vragen of ziet het model een deel ervan nooit.
 
 Sleutels en aanmeldgegevens worden in de sleutelbos van je computer bewaard. Zodra er minstens één verbinding is opgeslagen, verschijnt de Assistent in het menu {{label:Menu.Help}} ({{label:Menu.Help.Assistant}}) en in de navigatiebalk ({{label:Navigation.Assistant}}).
 
@@ -29,7 +29,7 @@ Zo gebruik je de Coach op het analysebord:
 Zo gebruik je je persoonlijke Coach:
 - Je persoonlijke Coach kent je trainingsplan en materiaal, je notitieboek, je trainingslogboek en terugblikken en je beoordeelde partijen, en praat met je over je training, partijen en vooruitgang. Voor je rating gebruikt hij per site en speeltempo de nieuwste partij met rating uit de beoordeelde partijen die hij leest, telkens met de datum van die partij, zodat een oude rating ook als oud herkenbaar is. Van elk trainingsmateriaal kent hij de titel, de soort, het gebied, de notitie, de bron, de serie, de status en de tijd die je ermee hebt vastgelegd, maar nooit de locatie, en hij kan het materiaal zelf niet openen. Als je een bestand aan materiaal toevoegt, kan de Coach het doorzoeken en de delen lezen die een vraag nodig maakt.
 - De eerste vraag die je met een AI-verbinding verstuurt, opent de melding van de Coach; klik op {{label:PersonalCoach.Notice.Accept}} om de vraag te versturen (daarvoor wordt er niets verstuurd). Je kunt de melding ook vooraf openen met {{label:PersonalCoach.ShowNotice}} op de introductiekaart op [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}), of als een importvenster of een gestarte actie haar aanbiedt voor een verbinding die haar nog niet heeft geaccepteerd. Wil je de Coach voor een verbinding stoppen, verwijder de verbinding dan onder [[settings-category:coach]] ({{label:Settings.AI}}). Als een nieuwe tekst van de melding verandert wat er wordt verstuurd, vraagt de Coach vóór je volgende vraag opnieuw om toestemming; de introductiekaart en het paneel van de Coach vermelden dat.
-- Vóór de eerste vraag met een verbinding toont Studio een melding met wat er naar de aanbieder van die verbinding wordt gestuurd. Bij elke vraag: je vraag en je gesprek met de Coach tot nu toe, ook wat de Coach voor je vorige vraag heeft opgezocht; de notities van de Coach, je trainingsplan en je principes in focus; je trainingslogboek en terugblikken, met het materiaal van elke sessie; je trainingsmateriaal met notities, bron, serie en status, de tijd die je ermee hebt vastgelegd, en of er een bestand is toegevoegd en uit hoeveel delen het bestaat; een samenvatting van je beoordeelde partijen met data, uitslagen, namen van tegenstanders, de ratings van beide spelers en de site, met je nieuwste rating per site en speeltempo; en wat de geopende pagina toont. Als de Coach iets opzoekt voor zijn antwoord: items uit het notitieboek en partijnotities; partijen die je hebt gespeeld, met de zetten, je commentaar erin, de beoordeling en je partijnotitie; en van een bestand bij trainingsmateriaal de naam, de titels van de delen, zoekresultaten, de delen die de Coach leest en de afbeeldingen waarvan hij de stelling leest. Als je vanaf een analysebord vraagt, ook: de stelling en de partij met je commentaar, wat je repertoirebestanden vanuit die stelling spelen, de beoordeling van de partij en je partijnotitie erbij, en wat de engine en je referentiedatabase op deze computer over de stelling zeggen. Alleen als je het zelf start: als je notities importeert, de tekst ervan deel voor deel en de titels en het begin van de principes, lessen en notities die al in je notitieboek staan, om dubbele te vinden; als je van je geannoteerde partijen partijnotities laat maken, elke partij die je kiest met je commentaar, één tegelijk; en als je om de stelling van een afbeelding in een geïmporteerd document vraagt, die afbeelding.
+- Vóór de eerste vraag met een verbinding toont Studio een melding met wat er naar de aanbieder van die verbinding wordt gestuurd. Dezelfde lijst staat onderaan deze pagina.
 - Klik bovenaan op {{label:Navigation.AskCoach}} om naast elke pagina zonder analysebord het zijpaneel in de modus {{label:PersonalCoach.Title}} te openen (met een schakelaar bovenaan wissel je tussen {{label:PersonalCoach.Title}} en {{label:Assistant.Title}}), of open [[page:coach]] ({{label:SideBar.Coach}}). Op een analysebord opent {{label:Navigation.AskCoach}} het paneel {{label:Board.Tabs.Coach}} van het bord. Daar is het dezelfde Coach met hetzelfde gesprek: hij ziet ook de partij, controleert varianten met de engine, en je kunt zijn varianten als zijvarianten invoegen. Aan het bord heeft hij een engine nodig. Als de Coach een zet uit de partij noemt, klik je erop om het bord op die zet te zetten. Je kunt elke vraag en elk antwoord selecteren en kopiëren. Het gesprek hoort bij het venster, niet bij de partij. Studio bewaart het op deze computer, zodat het na een herstart weer open is. {{label:Coach.Conversations}} naast {{label:Coach.NewConversation}} toont je eerdere gesprekken per dag om te openen, te hernoemen of te verwijderen, met een zoekveld zodra het er meer dan een paar zijn; een eerder gesprek dat je opent, leest de partij die nu open is.
 - De eerste keer dat je het zijpaneel in de modus {{label:PersonalCoach.Title}} opent, zolang de Coach nog geen notities over jou heeft, biedt een kaart aan waarmee de Coach je leert kennen: {{label:PersonalCoach.Setup.Start}} begint met een paar korte vragen over je doel, je tijd en hoe je traint, die je allemaal kunt overslaan, en daarna kan de Coach een trainingsplan voorstellen. {{label:PersonalCoach.Setup.NotNow}} haalt de kaart weg, en met {{label:PersonalCoach.Setup.Button}} start je de vragen later.
 - In [[page:coach]] → {{label:Coach.Section.MyGames}} vraagt {{label:Coach.Insights.AskCoach}} de Coach wat zich herhaalt in de partijen die daar worden getoond, met de gekozen periode en filters; de Coach leest dan één regel per partij, tot 100 partijen. Bij de nieuwste wekelijkse en de nieuwste maandelijkse terugblik in [[page:coach-training]] bespreekt {{label:Coach.Training.Review.Discuss}} die terugblik met je. Beide verschijnen zolang er een AI-verbinding is.
@@ -37,6 +37,47 @@ Zo gebruik je je persoonlijke Coach:
 - Als een van je partijen nog geen beoordeling heeft, kan de Coach je vertellen waarom, en je kunt hem vragen de partij te laten beoordelen: tot 20 partijen tegelijk, ook partijen ouder dan 12 maanden en als de automatische beoordeling uitstaat. Je engine beoordeelt ze op de achtergrond op deze computer, vóór alle andere partijen. Vraag de Coach later opnieuw om het resultaat te bespreken. Alleen partijen die je zelf hebt gespeeld, kunnen zo worden beoordeeld.
 - De Coach houdt zijn geheugen over jou bij in [[page:coach]] → {{label:Coach.Section.Profile}} ({{label:Coach.Profile.Title}}): je profiel en {{label:Coach.Profile.CoachNotesTitle}}, die hij zelf bijwerkt en bij elke vraag leest. Je schaakachtergrond staat daar ook; de Coach leest die als een vraag dat nodig maakt. Als je het hem vraagt, of nadat je het met hem hebt besproken, wijzigt de Coach ook je eigen items in het notitieboek, gemarkeerd met "{{label:Coach.Notebook.Badge.ChangedByCoach}}", en hij maakt trainingsmateriaal van tekst die je hem stuurt. Klik op {{label:Coach.Notebook.Changes.Action.Undo}} onder een antwoord of onder {{label:Coach.Profile.CoachNotesTitle}} om een wijziging ongedaan te maken. Hij schrijft ook zelf partijnotities zolang {{label:Coach.WriteAccess.GameNotes}} aanstaat onder {{label:Coach.WriteAccess.Title}} in [[page:coach]] → {{label:Coach.Section.MyGames}}: hij vult een notitie van jou aan en vervangt je eigen tekst alleen als je akkoord gaat. Als één antwoord meerdere wijzigingen heeft gemaakt, draait {{label:Coach.Notebook.Changes.Action.UndoAll}} ze samen terug.
 - Wat je met de hand kunt doen, doet de Coach als je erom vraagt, en je vraag is genoeg: principes in focus, gearchiveerde items, soorten fouten, het verwijderen van notitieboekitems, partijnotities en materialen, de gegevens van je partijen en nieuwe partijen, nieuwe varianten en hoofdstukken in je repertoire en nieuwe repertoirebestanden, het openen van een partij, een pagina of een trainer, het starten van een oefensessie, en de instellingen van Studio voor weergave, bord, geluid, notatie, oefenen en puzzels. Je kunt zijn wijzigingen ongedaan maken, behalve een nieuw repertoirebestand, instellingen en welke partijen als de jouwe tellen; die zet je zelf terug. Hij verwijdert nooit bestanden of databases, verandert nooit de zetten die je speelde, stuurt niets buiten Studio, geeft geen geld uit en verandert zijn eigen verbindingen en schakelaars niet. Hij leest je oefensessies uit Oefenen van het repertoire, ChessRiddle Training, de offline puzzels, de eindspeltrainer en de coördinatentrainer. Zeg je dat partijen onder een andere naam of in een andere database van jou zijn, dan voegt hij de naam toe of zet hij de bron aan onder {{label:Coach.YourGames.Title}} in [[page:coach]]; terugzetten doe je daar zelf. Vraag hem wat je ChessBase-openingsboeken in een stelling geven: hij leest de boeken die je aan de openingsverkenner hebt toegevoegd ({{label:Board.Database.OpeningBooks}}) en geen andere.
-- Trainingsplannen stelt hij alleen voor: je opent ze met {{label:PersonalCoach.Proposal.Review}} in [[page:coach-training]] ({{label:Coach.Section.Training}}) en slaat ze zelf op.
+- Zolang schrijftoegang voor {{label:Coach.WriteAccess.Training}} aanstaat onder {{label:Coach.WriteAccess.Title}}, zoals in het begin, slaat de Coach trainingsplannen zelf op. Staat die uit, dan stelt hij ze alleen voor: je opent ze met {{label:PersonalCoach.Proposal.Review}} in [[page:coach-training]] ({{label:Coach.Section.Training}}) en slaat ze zelf op.
 - Klik op de luidspreker ({{label:CoachVoice.Read}}) onder een antwoord om het te horen. De eerste keer biedt Studio het spraakprogramma en een stem voor de taal van het antwoord als download aan; nog niet elke taal heeft een stem. [[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}}) bepaalt wanneer antwoorden vanzelf worden voorgelezen en [[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}}) hoe snel. De stem draait op deze computer.
 - Klik op de microfoon ({{label:CoachVoice.Input.Start}}) naast het vraagveld om je vraag in te spreken, en klik er nog een keer op of druk op Enter om te stoppen. Een opname duurt hoogstens 2 minuten. Studio schrijft op deze computer op wat je hebt gezegd en zet het in het veld, waar je het kunt aanpassen; het wordt pas verstuurd als jij het verstuurt. De opname wordt niet bewaard.
+
+**{{label:PersonalCoach.Notice.Title}}**
+
+{{label:PersonalCoach.Notice.EveryQuestion.Title}}:
+- {{label:PersonalCoach.Notice.EveryQuestion.Conversation}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Pictures}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Profile}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Notes}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Log}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Calendar}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Materials}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Games}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Overview}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Page}}
+
+{{label:PersonalCoach.Notice.LookUp.Title}}:
+- {{label:PersonalCoach.Notice.LookUp.Notebook}}
+- {{label:PersonalCoach.Notice.LookUp.Background}}
+- {{label:PersonalCoach.Notice.LookUp.Games}}
+- {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
+- {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
+- {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}
+- {{label:PersonalCoach.Notice.LookUp.Settings}}
+- {{label:PersonalCoach.Notice.LookUp.OwnGames}}
+- {{label:PersonalCoach.Notice.LookUp.Databases}}
+- {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
+- {{label:PersonalCoach.Notice.LookUp.File}}
+
+{{label:PersonalCoach.Notice.Board.Title}}:
+- {{label:PersonalCoach.Notice.Board.Position}}
+- {{label:PersonalCoach.Notice.Board.Repertoire}}
+- {{label:PersonalCoach.Notice.Board.Review}}
+- {{label:PersonalCoach.Notice.Board.Engine}}
+
+{{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
+- {{label:PersonalCoach.Notice.OnStart.GameNotes}}
+- {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}
+- {{label:PersonalCoach.Notice.OnStart.Picture}}
+- {{label:PersonalCoach.Notice.OnStart.PracticeFeedback}}

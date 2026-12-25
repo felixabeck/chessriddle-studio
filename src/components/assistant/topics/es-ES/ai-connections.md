@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach y conexiones de IA
 summary: Conecta un proveedor de IA o un modelo local para habilitar el Coach en el tablero de análisis y el Assistant.
-source: 6360119af9e7b693
+source: 69261e43895812a1
 ---
 
 Las conexiones de IA dan soporte tanto al Coach (en el tablero de análisis) como al Assistant. Gestiona tus conexiones en [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -12,7 +12,7 @@ Una conexión también puede leer la posición de una lección a partir de una i
 Para añadir una conexión, elige una de estas opciones en [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: inicia sesión con tu cuenta de ChatGPT en el navegador. Requiere un plan ChatGPT Plus o Pro: ChatGPT no permite a otras aplicaciones usar una cuenta gratuita.
 - {{label:Settings.Coach.SignIn.Grok}}: inicia sesión con Grok usando un código de dispositivo (no oficial).
-- {{label:Settings.Coach.Connections.Add}}: introduce una dirección base compatible con OpenAI y una clave de API opcional. Hay ajustes predefinidos para OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama y LM Studio.
+- {{label:Settings.Coach.Connections.Add}}: introduce una dirección base compatible con OpenAI y una clave de API opcional. Hay ajustes predefinidos para OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama y LM Studio. El Coach envía más de 20 000 tokens con cada pregunta, antes de tus propias palabras. Por eso, un modelo local en Ollama o LM Studio necesita una longitud de contexto de al menos 64 000 tokens, que se ajusta en ese programa. Con menos, las preguntas fallan o el modelo no llega a ver una parte.
 
 Las claves y credenciales de inicio de sesión se guardan en el llavero del sistema de tu ordenador. Cuando haya al menos una conexión guardada, el Assistant aparecerá en el menú {{label:Menu.Help}} ({{label:Menu.Help.Assistant}}) y en la barra de navegación ({{label:Navigation.Assistant}}).
 
@@ -29,7 +29,7 @@ Para usar el Coach en el tablero de análisis:
 Para usar tu Coach personal:
 - Tu Coach personal conoce tu plan de entrenamiento y tus materiales, tu cuaderno, tu registro y tus revisiones de entrenamiento, así como tus partidas revisadas, y habla contigo sobre tu entrenamiento, tus partidas y tu progreso. Para tu Elo usa la partida con Elo más reciente de cada sitio y ritmo entre las partidas revisadas que lee, cada una con la fecha de esa partida, de modo que un Elo antiguo se ve como antiguo. De cada material de entrenamiento conoce el título, el tipo, el área, la nota, la fuente, la serie, el estado y el tiempo que registraste con él, nunca su ubicación, y no puede abrir el material en sí. Cuando adjuntas un archivo a un material, el Coach puede revisarlo y leer las partes que una pregunta necesita.
 - Acepta el aviso del Coach una vez por conexión de IA: la primera pregunta que envías con una conexión abre el aviso y hacer clic en {{label:PersonalCoach.Notice.Accept}} envía la pregunta (antes no se envía nada). También puedes abrir el aviso antes con {{label:PersonalCoach.ShowNotice}} en la tarjeta de introducción de [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}), o cuando un diálogo de importación o una acción iniciada lo ofrece para una conexión que aún no lo ha aceptado. Para detener el Coach de una conexión, elimina la conexión en [[settings-category:coach]] ({{label:Settings.AI}}). Cuando un nuevo texto del aviso cambia lo que se envía, el Coach vuelve a preguntar una vez antes de tu siguiente pregunta; la tarjeta de introducción y el panel del Coach lo indican.
-- Antes de la primera pregunta con una conexión, Studio muestra un aviso con lo que se envía al proveedor de esa conexión. Con cada pregunta: tu pregunta y tu conversación con el Coach hasta ahora, incluido lo que el Coach consultó para tu pregunta anterior; las notas del Coach, tu plan de entrenamiento y tus principios en foco; tu registro de entrenamiento y tus revisiones, con el material de cada sesión; tus materiales de entrenamiento con sus notas, fuente, serie y estado, el tiempo registrado con cada uno, y si tienen un archivo adjunto y cuántas partes tiene; un resumen de tus partidas revisadas con fechas, resultados, nombres de los rivales, el Elo de ambos jugadores y el sitio, con tu Elo más reciente por sitio y ritmo; y lo que muestra la página abierta. Cuando el Coach consulta algo para su respuesta: entradas del cuaderno y notas de partida; partidas que jugaste, con sus jugadas, tus comentarios en ellas, su revisión y tu nota de partida; y, de un archivo adjunto a un material de entrenamiento, su nombre, los títulos de sus partes, resultados de búsqueda y las partes que lee el Coach y las imágenes cuyas posiciones lee. Cuando preguntas desde un tablero de análisis, además: la posición y la partida con tus comentarios, lo que tus archivos de repertorio juegan desde esa posición, la revisión de la partida y tu nota de partida, y lo que el motor y tu base de datos de referencia en este ordenador dicen de la posición. Solo cuando lo inicias tú: al importar notas, su texto parte por parte y los títulos y comienzos de los principios, lecciones y notas que ya están en tu cuaderno, para encontrar duplicados; al leer tus partidas comentadas como notas de partida, cada partida que eliges con tus comentarios, de una en una; y cuando pides la posición de una imagen de un documento importado, esa imagen.
+- Antes de la primera pregunta con una conexión, Studio muestra un aviso con lo que se envía al proveedor de esa conexión. La misma lista está al final de esta página.
 - Haz clic en {{label:Navigation.AskCoach}} en la cabecera para abrir el panel lateral en el modo {{label:PersonalCoach.Title}} junto a cualquier página que no sea de análisis (un selector arriba alterna entre {{label:PersonalCoach.Title}} y {{label:Assistant.Title}}), o abre [[page:coach]] ({{label:SideBar.Coach}}). En un tablero de análisis, {{label:Navigation.AskCoach}} abre el panel {{label:Board.Tabs.Coach}} del tablero. Allí es el mismo Coach con la misma conversación: también ve la partida, comprueba líneas con el motor y puedes insertar sus líneas como variantes. En el tablero necesita un motor. Cuando el Coach nombra una jugada de la partida, un clic en ella lleva el tablero a esa jugada. Puedes seleccionar y copiar las preguntas y las respuestas. La conversación pertenece a la ventana, no a la partida. Studio la guarda en este ordenador, así que tras reiniciar vuelve a estar abierta. {{label:Coach.Conversations}}, junto a {{label:Coach.NewConversation}}, muestra tus conversaciones anteriores por días para abrirlas, cambiarles el nombre o eliminarlas, con una búsqueda si la lista es larga; una conversación anterior que abras lee la partida abierta en ese momento.
 - La primera vez que abres el panel lateral en modo {{label:PersonalCoach.Title}}, mientras el Coach aún no tiene notas sobre ti, una tarjeta ofrece que el Coach te conozca: {{label:PersonalCoach.Setup.Start}} empieza unas pocas preguntas breves sobre tu objetivo, tu tiempo y cómo entrenas, cualquiera de las cuales puedes saltarte, y después el Coach puede sugerirte un plan de entrenamiento. {{label:PersonalCoach.Setup.NotNow}} aparta la tarjeta y {{label:PersonalCoach.Setup.Button}} inicia las preguntas más tarde.
 - En [[page:coach]] → {{label:Coach.Section.MyGames}}, {{label:Coach.Insights.AskCoach}} pregunta al Coach qué se repite en las partidas que muestra la sección, con su periodo y sus filtros; el Coach lee entonces una línea por partida, hasta 100. En la revisión semanal más reciente y en la mensual más reciente de [[page:coach-training]], {{label:Coach.Training.Review.Discuss}} comenta esa revisión. Ambos aparecen mientras existe una conexión de IA.
@@ -37,6 +37,47 @@ Para usar tu Coach personal:
 - Cuando una de tus partidas aún no tiene revisión, el Coach puede decirte por qué, y puedes pedirle que la haga revisar: hasta 20 partidas a la vez, también partidas de hace más de 12 meses y con la revisión automática desactivada. Tu motor las revisa en segundo plano en este ordenador, antes que cualquier otra partida. Pregunta de nuevo al Coach más tarde para repasar el resultado. Solo se pueden revisar así las partidas que has jugado tú.
 - El Coach guarda su memoria sobre ti en [[page:coach]] → {{label:Coach.Section.Profile}} ({{label:Coach.Profile.Title}}): tu perfil y {{label:Coach.Profile.CoachNotesTitle}}, que mantiene al día por su cuenta y lee con cada pregunta. Ahí está también tu trayectoria en el ajedrez; el Coach la lee cuando una pregunta la necesita. Cuando se lo pides, o después de hablarlo, el Coach también cambia tus propias entradas del cuaderno, marcadas con «{{label:Coach.Notebook.Badge.ChangedByCoach}}», y crea materiales de entrenamiento a partir del texto que le envías. Haz clic en {{label:Coach.Notebook.Changes.Action.Undo}} bajo una respuesta o bajo {{label:Coach.Profile.CoachNotesTitle}} para deshacer un cambio. También escribe notas de partidas por sí mismo mientras {{label:Coach.WriteAccess.GameNotes}} esté activado en {{label:Coach.WriteAccess.Title}}, en [[page:coach]] → {{label:Coach.Section.MyGames}}: completa una nota que escribiste tú y solo sustituye tu propio texto si estás de acuerdo. Cuando una respuesta hizo varios cambios, {{label:Coach.Notebook.Changes.Action.UndoAll}} los deshace juntos.
 - Lo que puedes hacer a mano, el Coach lo hace cuando se lo pides, y tu petición basta: principios en foco, entradas archivadas, tipos de error, borrar entradas del cuaderno, notas de partidas y materiales, los datos de tus partidas y partidas nuevas, nuevas variantes y capítulos en tu repertorio y nuevos archivos de repertorio, abrir una partida, una página o un entrenador, empezar una sesión de práctica y los ajustes de Studio de visualización, tablero, sonido, notación, práctica y problemas. Puedes deshacer sus cambios, salvo un archivo de repertorio nuevo, los ajustes y qué partidas cuentan como tuyas, que restableces tú. Nunca borra archivos ni bases de datos, no cambia las jugadas que jugaste, no envía nada fuera de Studio, no gasta dinero ni cambia sus propias conexiones e interruptores. Lee tus sesiones de práctica de la Práctica del repertorio, ChessRiddle Training, los problemas sin conexión, el entrenador de finales y el entrenador de coordenadas. Si le dices que las partidas con otro nombre o en otra base de datos son tuyas, añade el nombre o activa la fuente en {{label:Coach.YourGames.Title}} en [[page:coach]]; tú lo deshaces allí. Pregúntale qué dan tus libros de aperturas de ChessBase en una posición: lee los libros que añadiste al explorador de aperturas ({{label:Board.Database.OpeningBooks}}) y ningún otro.
-- Solo propone planes de entrenamiento para que los abras con {{label:PersonalCoach.Proposal.Review}} en [[page:coach-training]] ({{label:Coach.Section.Training}}) y los guardes tú mismo.
+- Mientras el acceso de escritura para {{label:Coach.WriteAccess.Training}} esté activado en {{label:Coach.WriteAccess.Title}}, como lo está al principio, el Coach guarda los planes de entrenamiento por sí mismo. Si está desactivado, solo los propone para que los abras con {{label:PersonalCoach.Proposal.Review}} en [[page:coach-training]] ({{label:Coach.Section.Training}}) y los guardes tú mismo.
 - Haz clic en el altavoz ({{label:CoachVoice.Read}}) debajo de una respuesta para escucharla. La primera vez, Studio ofrece descargar el programa de voz y una voz para el idioma de la respuesta; todavía no todos los idiomas tienen voz. [[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}}) fija cuándo se leen las respuestas por sí solas y [[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}}), a qué velocidad. La voz funciona en este ordenador.
 - Haz clic en el micrófono ({{label:CoachVoice.Input.Start}}) junto al campo de la pregunta para decir tu pregunta, y vuelve a hacer clic o pulsa Intro para terminar. Una grabación dura como máximo 2 minutos. Studio escribe en este ordenador lo que has dicho y lo pone en el campo, donde puedes cambiarlo; solo se envía cuando tú lo envías. La grabación no se guarda.
+
+**{{label:PersonalCoach.Notice.Title}}**
+
+{{label:PersonalCoach.Notice.EveryQuestion.Title}}:
+- {{label:PersonalCoach.Notice.EveryQuestion.Conversation}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Pictures}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Profile}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Notes}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Log}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Calendar}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Materials}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Games}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Overview}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Page}}
+
+{{label:PersonalCoach.Notice.LookUp.Title}}:
+- {{label:PersonalCoach.Notice.LookUp.Notebook}}
+- {{label:PersonalCoach.Notice.LookUp.Background}}
+- {{label:PersonalCoach.Notice.LookUp.Games}}
+- {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
+- {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
+- {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}
+- {{label:PersonalCoach.Notice.LookUp.Settings}}
+- {{label:PersonalCoach.Notice.LookUp.OwnGames}}
+- {{label:PersonalCoach.Notice.LookUp.Databases}}
+- {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
+- {{label:PersonalCoach.Notice.LookUp.File}}
+
+{{label:PersonalCoach.Notice.Board.Title}}:
+- {{label:PersonalCoach.Notice.Board.Position}}
+- {{label:PersonalCoach.Notice.Board.Repertoire}}
+- {{label:PersonalCoach.Notice.Board.Review}}
+- {{label:PersonalCoach.Notice.Board.Engine}}
+
+{{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
+- {{label:PersonalCoach.Notice.OnStart.GameNotes}}
+- {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}
+- {{label:PersonalCoach.Notice.OnStart.Picture}}
+- {{label:PersonalCoach.Notice.OnStart.PracticeFeedback}}

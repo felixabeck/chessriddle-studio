@@ -166,8 +166,15 @@ export function useAiModelSelection({
   };
 }
 
-/** Turn errors after which another model may answer: the provider refused this one or its limit. */
-const SWITCHABLE_ERRORS: ReadonlySet<CoachError> = new Set(["modelUnavailable", "rateLimited"]);
+/**
+ * Turn errors after which another model may answer: the provider refused this one or its limit, or
+ * the request does not fit it.
+ */
+const SWITCHABLE_ERRORS: ReadonlySet<CoachError> = new Set([
+  "modelUnavailable",
+  "rateLimited",
+  "requestTooLong",
+]);
 
 /**
  * "Use <model>" under the newest answer that failed because the provider refused the model or

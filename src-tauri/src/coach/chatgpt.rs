@@ -24,8 +24,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     connections::{ChatGptSecret, ConnectionSaved, Connections},
     error::CoachError,
-    http::{browser_link, diagnostic_without, send_bounded, timed_out},
-    responses::classify_code,
+    http::{browser_link, classify_code, diagnostic_without, send_bounded, timed_out},
 };
 use crate::{
     credentials::CoachCredentials,

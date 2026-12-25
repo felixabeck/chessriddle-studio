@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach ve yapay zekâ bağlantıları
 summary: Analiz tahtasındaki Coach ve Assistant özelliklerini etkinleştirmek için bir yapay zekâ sağlayıcısı veya yerel model bağlayın.
-source: 6360119af9e7b693
+source: 69261e43895812a1
 ---
 
 Yapay zekâ bağlantıları hem Coach (analiz tahtasında) hem de Assistant için çalışır. Bağlantılarınızı [[settings-category:coach]] ({{label:Settings.AI}}) altında yönetin.
@@ -12,7 +12,7 @@ Bir bağlantı, [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) için
 Bağlantı eklemek için [[settings-category:coach]] içinde şu seçeneklerden birini seçin:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: tarayıcıda ChatGPT hesabınızla oturum açın. ChatGPT Plus veya Pro planı gerekir: ChatGPT, diğer uygulamaların ücretsiz hesap kullanmasına izin vermez.
 - {{label:Settings.Coach.SignIn.Grok}}: bir cihaz kodu kullanarak Grok ile oturum açın (resmî olmayan).
-- {{label:Settings.Coach.Connections.Add}}: OpenAI uyumlu bir temel adres ve isteğe bağlı bir API anahtarı girin. OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama ve LM Studio için hazır ayarlar mevcuttur.
+- {{label:Settings.Coach.Connections.Add}}: OpenAI uyumlu bir temel adres ve isteğe bağlı bir API anahtarı girin. OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama ve LM Studio için hazır ayarlar mevcuttur. Antrenör her soruyla birlikte, sizin sözlerinizden önce, 20.000'den fazla token gönderir. Bu yüzden Ollama veya LM Studio'daki yerel bir modelin en az 64.000 token bağlam uzunluğuna ihtiyacı vardır; bunu o programda ayarlarsınız. Daha azıyla sorular başarısız olur ya da model bir kısmını hiç görmez.
 
 Anahtarlar ve oturum açma bilgileri bilgisayarınızın sistem anahtarlığında saklanır. En az bir bağlantı kaydedildiğinde Assistant, {{label:Menu.Help}} menüsünde ({{label:Menu.Help.Assistant}}) ve gezinme satırında ({{label:Navigation.Assistant}}) görünür.
 
@@ -29,7 +29,7 @@ Analiz tahtasında Coach özelliğini kullanmak için:
 Kişisel Coach özelliğini kullanmak için:
 - Kişisel Coach eğitim planınızı ve materyallerinizi, not defterinizi, eğitim günlüğünüzü, değerlendirmelerinizi ve incelenen oyunlarınızı bilir; eğitiminiz, oyunlarınız ve gelişiminiz hakkında sizinle konuşur. Puanınız için okuduğu incelenen oyunlar arasından her site ve zaman kontrolü için en yeni puanlı oyunu, o oyunun tarihiyle birlikte kullanır; böylece eski bir puan eski olarak görünür. Her eğitim materyalinin başlığını, türünü, alanını, notunu, kaynağını, serisini, durumunu ve onunla kaydettiğiniz süreyi bilir, konumunu asla bilmez ve materyalin kendisini açamaz. Bir materyale dosya eklediğinizde Coach onda arama yapabilir ve bir sorunun gerektirdiği bölümleri okuyabilir.
 - Antrenör bildirimini her yapay zeka bağlantısı için bir kez kabul edin: bir bağlantıyla gönderdiğiniz ilk soru bildirimi açar ve {{label:PersonalCoach.Notice.Accept}} düğmesine tıklamak soruyu gönderir (öncesinde hiçbir şey gönderilmez). Bildirimi önceden [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) tanıtım kartındaki {{label:PersonalCoach.ShowNotice}} ile ya da bir içe aktarma iletişim kutusu veya başlatılan bir işlem henüz kabul etmemiş bir bağlantı için sunduğunda da açabilirsiniz. Bir bağlantı için Antrenörü durdurmak üzere bağlantıyı [[settings-category:coach]] ({{label:Settings.AI}}) altından kaldırın. Yeni bir bildirim metni gönderilenleri değiştirdiğinde, Antrenör bir sonraki sorunuzdan önce bir kez daha sorar; tanıtım kartı ve Antrenör paneli bunu belirtir.
-- Bir bağlantıyla ilk sorudan önce Studio, o bağlantının sağlayıcısına neyin gönderildiğini listeleyen bir bildirim gösterir. Her soruyla: sorunuz ve Antrenörle şimdiye kadarki sohbetiniz, Antrenörün önceki sorunuz için baktıkları da dahil; Antrenörün notları, antrenman planınız ve odaktaki ilkeleriniz; her seansın materyaliyle birlikte antrenman günlüğünüz ve değerlendirmeleriniz; notları, kaynağı, serisi ve durumu, her biriyle kaydedilen süre ve ekli bir dosya olup olmadığı ile kaç bölümden oluştuğuyla birlikte antrenman materyalleriniz; tarihleri, sonuçları, rakiplerin adlarını, iki oyuncunun puanlarını ve siteyi içeren, her site ve zaman kontrolü için en yeni puanınızı gösteren incelenen oyunlarınızın özeti; ve açık sayfanın gösterdikleri. Antrenör yanıtı için bir şeye baktığında: not defteri kayıtları ve oyun notları; oynadığınız oyunlar, hamleleri, içlerindeki yorumlarınız, incelemeleri ve oyun notunuzla; ve bir antrenman materyaline eklenmiş dosya için adı, bölümlerinin başlıkları, arama sonuçları ve Antrenörün okuduğu bölümler ile konumlarını okuduğu resimler. Bir analiz tahtasından sorduğunuzda ayrıca: pozisyon ve yorumlarınızla birlikte oyun, repertuvar dosyalarınızın bu pozisyondan ne oynadığı, oyunun incelemesi ve bu oyun için notunuz, ve motorun ve bu bilgisayardaki referans veritabanınızın pozisyon hakkında söyledikleri. Yalnızca siz başlattığınızda: not aktardığınızda, notların metni bölüm bölüm ve kopyaları bulmak için not defterinizde zaten bulunan ilke, ders ve notların başlıkları ile başlangıçları; yorumlu oyunlarınızı oyun notlarına okuttuğunuzda, seçtiğiniz her oyun yorumlarınızla birlikte, tek tek; ve içe aktarılan bir belgedeki resmin konumunu istediğinizde, o resim.
+- Bir bağlantıyla ilk sorudan önce Studio, o bağlantının sağlayıcısına neyin gönderildiğini listeleyen bir bildirim gösterir. Aynı liste bu sayfanın sonundadır.
 - Üst çubuktaki {{label:Navigation.AskCoach}} düğmesine tıklayarak analiz tahtası dışındaki her sayfanın yanında yan paneli {{label:PersonalCoach.Title}} modunda açın (üstteki anahtar {{label:PersonalCoach.Title}} ile {{label:Assistant.Title}} arasında geçiş yapar) veya [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın. Analiz tahtasında {{label:Navigation.AskCoach}}, tahtanın {{label:Board.Tabs.Coach}} panelini açar. Orada aynı Koç aynı sohbetle karşındadır: oyunu da görür, varyantları motorla kontrol eder ve varyantlarını oyuna ekleyebilirsin. Tahtada bir motora ihtiyaç duyar. Koç oyundan bir hamle andığında, ona tıklamak tahtayı o hamleye getirir. Soruları ve yanıtları seçip kopyalayabilirsin. Sohbet oyuna değil pencereye aittir. Studio onu bu bilgisayarda saklar, bu yüzden yeniden başlatınca yine açıktır. {{label:Coach.NewConversation}} yanındaki {{label:Coach.Conversations}} önceki konuşmalarınızı açmanız, yeniden adlandırmanız veya silmeniz için günlere göre listeler, uzun listede arama da vardır; açtığınız önceki bir konuşma o anda açık olan oyunu okur.
 - Yan paneli {{label:PersonalCoach.Title}} modunda ilk kez açtığınızda, Coach'un henüz sizinle ilgili notu yoksa bir kart Coach'un sizi tanımasını önerir: {{label:PersonalCoach.Setup.Start}} hedefiniz, zamanınız ve nasıl çalıştığınız hakkında birkaç kısa soru başlatır, bunlardan herhangi birini atlayabilirsiniz, ardından Coach bir antrenman planı önerebilir. {{label:PersonalCoach.Setup.NotNow}} kartı kaldırır, {{label:PersonalCoach.Setup.Button}} ise soruları daha sonra başlatır.
 - [[page:coach]] → {{label:Coach.Section.MyGames}} içinde {{label:Coach.Insights.AskCoach}}, Koça bölümün gösterdiği oyunlarda neyin tekrar ettiğini, bölümün zaman aralığı ve filtreleriyle sorar; Koç her oyun için bir satır okur, en fazla 100. [[page:coach-training]] içindeki en yeni haftalık ve en yeni aylık değerlendirmede {{label:Coach.Training.Review.Discuss}} o değerlendirmeyi konuşur. İkisi de bir yapay zeka bağlantısı varken görünür.
@@ -37,6 +37,47 @@ Kişisel Coach özelliğini kullanmak için:
 - Oyunlarınızdan biri henüz incelenmediyse Koç nedenini söyleyebilir ve Koçtan oyunu inceletmesini isteyebilirsiniz: bir seferde en fazla 20 oyun, 12 aydan eski oyunlar ve otomatik inceleme kapalıyken de. Motorunuz bunları bu bilgisayarda arka planda, diğer tüm oyunlardan önce inceler. Sonucun üzerinden geçmek için daha sonra Koça yeniden sorun. Yalnızca kendi oynadığınız oyunlar bu şekilde incelenebilir.
 - Antrenör sizin hakkınızdaki hafızasını [[page:coach]] → {{label:Coach.Section.Profile}} ({{label:Coach.Profile.Title}}) içinde tutar: profiliniz ve kendiliğinden güncel tuttuğu, her soruda okuduğu {{label:Coach.Profile.CoachNotesTitle}}. Satranç geçmişiniz de oradadır; Antrenör onu bir soru gerektirdiğinde okur. Siz istediğinizde veya bunu konuştuktan sonra Antrenör kendi not defteri kayıtlarınızı da değiştirir; bunlar "{{label:Coach.Notebook.Badge.ChangedByCoach}}" olarak işaretlenir. Ayrıca ona gönderdiğiniz metinden antrenman materyalleri oluşturur. Bir değişikliği geri almak için bir yanıtın veya {{label:Coach.Profile.CoachNotesTitle}} bölümünün altında {{label:Coach.Notebook.Changes.Action.Undo}} öğesine tıklayın. [[page:coach]] → {{label:Coach.Section.MyGames}} içindeki {{label:Coach.WriteAccess.Title}} altında {{label:Coach.WriteAccess.GameNotes}} açık olduğu sürece oyun notlarını da kendisi yazar: sizin yazdığınız bir nota ekleme yapar ve kendi metninizi yalnızca onay verirseniz değiştirir. Bir yanıt birden fazla değişiklik yaptıysa {{label:Coach.Notebook.Changes.Action.UndoAll}} hepsini birlikte geri alır.
 - Elle yapabildiğiniz şeyleri Antrenör istediğinizde yapar ve isteğiniz yeterlidir: odaktaki ilkeler, arşivlenmiş kayıtlar, hata türleri, not defteri kayıtlarını, oyun notlarını ve materyalleri silmek, oyunlarınızın bilgileri ve yeni oyunlar, repertuvarınızda yeni varyantlar ve bölümler ve yeni repertuvar dosyaları, bir oyunu, sayfayı veya antrenörü açmak, bir alıştırma oturumu başlatmak ve Studio'nun görünüm, tahta, ses, notasyon, egzersiz ve bulmaca ayarları. Değişikliklerini geri alabilirsiniz; yeni bir repertuvar dosyası ile kendiniz geri çevirdiğiniz ayarlar ve hangi oyunların sizin sayıldığı hariç. Asla dosya veya veritabanı silmez, oynadığınız hamleleri değiştirmez, Studio dışına bir şey göndermez, para harcamaz ve kendi bağlantılarını ve anahtarlarını değiştirmez. Repertuvar egzersizindeki, ChessRiddle Training'deki, çevrimdışı bulmacalardaki, oyun sonu antrenöründeki ve koordinat antrenöründeki alıştırma oturumlarınızı okur. Başka bir addaki ya da başka bir veritabanındaki oyunların sizin olduğunu söylediğinizde adı ekler ya da kaynağı [[page:coach]] içinde {{label:Coach.YourGames.Title}} altında açar; bunu orada kendiniz geri alırsınız. ChessBase açılış kitaplarınızın bir konumda ne verdiğini ona sorun: yalnızca açılış gezginine eklediğiniz kitapları ({{label:Board.Database.OpeningBooks}}) okur, başkasını okumaz.
-- Yalnızca eğitim planı önerir; planı [[page:coach-training]] ({{label:Coach.Section.Training}}) içinde {{label:PersonalCoach.Proposal.Review}} ile açıp kendiniz kaydedersiniz.
+- {{label:Coach.WriteAccess.Title}} altında {{label:Coach.WriteAccess.Training}} için yazma erişimi açıkken, başlangıçta olduğu gibi, Antrenör antrenman planlarını kendisi kaydeder. Kapalıyken yalnızca önerir; planı [[page:coach-training]] ({{label:Coach.Section.Training}}) içinde {{label:PersonalCoach.Proposal.Review}} ile açıp kendiniz kaydedersiniz.
 - Bir yanıtı dinlemek için altındaki hoparlöre ({{label:CoachVoice.Read}}) tıklayın. Studio ilk seferde konuşma programını ve yanıtın dili için bir sesi indirmeyi önerir; henüz her dilin bir sesi yoktur. [[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}}) yanıtların ne zaman kendiliğinden okunacağını, [[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}}) ise ne kadar hızlı okunacağını belirler. Ses bu bilgisayarda çalışır.
 - Sorunuzu söylemek için soru alanının yanındaki mikrofona ({{label:CoachVoice.Input.Start}}) tıklayın; bitirmek için yeniden tıklayın veya Enter tuşuna basın. Bir kayıt en fazla 2 dakika sürer. Studio söylediklerinizi bu bilgisayarda yazıya döker ve alana yerleştirir; metni orada değiştirebilirsiniz. Metin ancak siz gönderdiğinizde gönderilir. Kayıt saklanmaz.
+
+**{{label:PersonalCoach.Notice.Title}}**
+
+{{label:PersonalCoach.Notice.EveryQuestion.Title}}:
+- {{label:PersonalCoach.Notice.EveryQuestion.Conversation}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Pictures}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Profile}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Notes}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Log}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Calendar}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Materials}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Games}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Overview}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Page}}
+
+{{label:PersonalCoach.Notice.LookUp.Title}}:
+- {{label:PersonalCoach.Notice.LookUp.Notebook}}
+- {{label:PersonalCoach.Notice.LookUp.Background}}
+- {{label:PersonalCoach.Notice.LookUp.Games}}
+- {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
+- {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
+- {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}
+- {{label:PersonalCoach.Notice.LookUp.Settings}}
+- {{label:PersonalCoach.Notice.LookUp.OwnGames}}
+- {{label:PersonalCoach.Notice.LookUp.Databases}}
+- {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
+- {{label:PersonalCoach.Notice.LookUp.File}}
+
+{{label:PersonalCoach.Notice.Board.Title}}:
+- {{label:PersonalCoach.Notice.Board.Position}}
+- {{label:PersonalCoach.Notice.Board.Repertoire}}
+- {{label:PersonalCoach.Notice.Board.Review}}
+- {{label:PersonalCoach.Notice.Board.Engine}}
+
+{{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
+- {{label:PersonalCoach.Notice.OnStart.GameNotes}}
+- {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}
+- {{label:PersonalCoach.Notice.OnStart.Picture}}
+- {{label:PersonalCoach.Notice.OnStart.PracticeFeedback}}

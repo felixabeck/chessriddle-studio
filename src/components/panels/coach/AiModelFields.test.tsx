@@ -198,37 +198,40 @@ function switchOffers() {
     .map((node) => node.textContent);
 }
 
-test("after a limit, one click moves to the next recommended model and the offer goes", async () => {
-  const failure = <AiModelSwitch error="rateLimited" failedModel={HELIUM} />;
-  await render(
-    <>
-      <Fields />
-      {failure}
-    </>,
-  );
+test.each(["rateLimited", "requestTooLong"] as const)(
+  "after %s, one click moves to the next recommended model and the offer goes",
+  async (error) => {
+    const failure = <AiModelSwitch error={error} failedModel={HELIUM} />;
+    await render(
+      <>
+        <Fields />
+        {failure}
+      </>,
+    );
 
-  await click(button("Coach.SwitchModel:Gemini 4 Hydrogen")!);
-  expect(store.get(coachSelectionAtom)).toEqual({
-    connection: "gemini",
-    model: "models/gemini-4-hydrogen",
-    effort: null,
-  });
-  expect(modelInput().value).toBe("Gemini 4 Hydrogen");
-  expect(switchOffers()).toEqual([]);
+    await click(button("Coach.SwitchModel:Gemini 4 Hydrogen")!);
+    expect(store.get(coachSelectionAtom)).toEqual({
+      connection: "gemini",
+      model: "models/gemini-4-hydrogen",
+      effort: null,
+    });
+    expect(modelInput().value).toBe("Gemini 4 Hydrogen");
+    expect(switchOffers()).toEqual([]);
 
-  // Shown again after the panel was closed and opened: the failure names its model, so it does
-  // not offer to go back to the model that failed.
-  await act(async () => root.unmount());
-  root = createRoot(host);
-  await render(
-    <>
-      <Fields />
-      {failure}
-    </>,
-  );
-  expect(modelInput().value).toBe("Gemini 4 Hydrogen");
-  expect(switchOffers()).toEqual([]);
-});
+    // Shown again after the panel was closed and opened: the failure names its model, so it does
+    // not offer to go back to the model that failed.
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render(
+      <>
+        <Fields />
+        {failure}
+      </>,
+    );
+    expect(modelInput().value).toBe("Gemini 4 Hydrogen");
+    expect(switchOffers()).toEqual([]);
+  },
+);
 
 test("a failure another model does not lift, or one without its model, offers no switch", async () => {
   await render(

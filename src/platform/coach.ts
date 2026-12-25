@@ -60,6 +60,7 @@ const coachErrors: Record<CoachError, true> = {
     providerFailure: true,
     providerTimeout: true,
     providerOverloaded: true,
+    requestTooLong: true,
     busy: true,
     engineFailed: true,
     modelUnavailable: true,

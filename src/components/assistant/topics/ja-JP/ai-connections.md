@@ -2,7 +2,7 @@
 id: ai-connections
 title: コーチと AI 接続
 summary: AI の提供元またはローカルモデルを接続して、分析盤のコーチとアシスタントを使えるようにします。
-source: 6360119af9e7b693
+source: 69261e43895812a1
 ---
 
 コーチ（分析盤）とアシスタントは、どちらも AI 接続を使って動きます。接続は [[settings-category:coach]]（{{label:Settings.AI}}）で管理します。
@@ -12,7 +12,7 @@ source: 6360119af9e7b693
 接続を追加するには、[[settings-category:coach]] で次のいずれかを選びます。
 - {{label:Settings.Coach.SignIn.ChatGpt}}: ブラウザーで ChatGPT アカウントにサインインします。ChatGPT Plus または Pro のプランが必要です。ChatGPT は、無料アカウントをほかのアプリで使うことを認めていません。
 - {{label:Settings.Coach.SignIn.Grok}}: デバイスコードを使って Grok にサインインします（非公式）。
-- {{label:Settings.Coach.Connections.Add}}: OpenAI 互換のベースアドレスと、必要なら API キーを入力します。OpenAI、Google Gemini、DeepSeek、Qwen、OpenRouter、Ollama、LM Studio のプリセットがあります。
+- {{label:Settings.Coach.Connections.Add}}: OpenAI 互換のベースアドレスと、必要なら API キーを入力します。OpenAI、Google Gemini、DeepSeek、Qwen、OpenRouter、Ollama、LM Studio のプリセットがあります。コーチは質問のたびに、あなたの言葉とは別に 20,000 トークン以上を送信します。そのため、Ollama や LM Studio のローカルモデルには 64,000 トークン以上のコンテキスト長が必要です。これはそのプログラムで設定します。それより小さいと、質問が失敗するか、モデルが内容の一部を見られません。
 
 キーとサインインの認証情報は、コンピューターのシステムキーリングに保存されます。接続を 1 つ以上保存すると、アシスタントが「{{label:Menu.Help}}」メニュー（{{label:Menu.Help.Assistant}}）とナビゲーション行（{{label:Navigation.Assistant}}）に表示されます。
 
@@ -29,7 +29,7 @@ source: 6360119af9e7b693
 パーソナルコーチを使うには、次のことを知っておいてください。
 - パーソナルコーチは、あなたのトレーニング計画と教材、ノート、トレーニングの記録と振り返り、レビュー済みの対局を把握し、トレーニング、対局、上達について話し合います。レーティングには、コーチが読むレビュー済みの対局のうち、サイトと持ち時間ごとに最も新しいレーティング対局の値を使います。対局の日付も付くので、古いレーティングは古いものとして分かります。各教材については、タイトル、種類、分野、メモ、出典、シリーズ、状態、記録した時間を把握しますが、保存場所は知らされず、教材そのものを開くこともできません。教材にファイルを添付すると、コーチはその中を調べ、質問に必要な部分を読めます。
 - ある AI 接続で初めて質問を送ると、コーチの確認事項が開きます。「{{label:PersonalCoach.Notice.Accept}}」をクリックすると質問が送信されます（それまでは何も送信されません）。[[page:personal-coach]]（{{label:PersonalCoach.Intro.Title}}）の紹介カードの「{{label:PersonalCoach.ShowNotice}}」で前もって開くこともできます。まだ同意していない接続では、インポートのダイアログや始めた操作から開くこともできます。ある接続でコーチを使うのをやめるには、[[settings-category:coach]]（{{label:Settings.AI}}）でその接続を削除します。確認事項の文章が新しくなり、送信する内容が変わったときは、次の質問の前にコーチがもう一度確認します。紹介カードとコーチのパネルにもそのことが表示されます。
-- ある接続で初めて質問する前に、Studio は、その接続の提供元に送信する内容を並べた確認事項を表示します。すべての質問と一緒に送信するもの: 質問と、これまでのコーチとの会話（前の質問のためにコーチが調べた内容を含む）。コーチのメモ、トレーニング計画、重点項目の原則。トレーニングの記録と振り返り、および各セッションの教材。教材と、そのメモ、出典、シリーズ、状態、記録した時間、添付ファイルの有無と部分の数。レビュー済みの対局の要約（日付、結果、対戦相手の名前、両者のレーティング、サイト、およびサイトと持ち時間ごとの最新のレーティング）。開いているページの表示内容。コーチが回答のために調べるときに送信するもの: ノートの項目と対局メモ。指した対局と、その手、あなたのコメント、レビュー、対局メモ。教材に添付したファイルについては、ファイル名、各部分のタイトル、検索結果、コーチが読む部分、コーチが局面を読み取る画像。分析盤から質問したときは、さらに次のものも送信します: コメント付きの局面と対局、その局面からレパートリーのファイルで指す手、その対局のレビューと対局メモ、このコンピューターのエンジンと参照データベースがその局面について示す内容。自分で始めたときだけ送信するもの: メモをインポートするときは、重複を見つけるために、その文章を部分ごとに、またノートにすでにある原則、レッスン、メモのタイトルと冒頭。注釈付きの対局を対局メモに読み込むときは、選んだ対局をコメント付きで 1 局ずつ。インポートした文書の画像の局面を求めたときは、その画像。
+- ある接続で初めて質問する前に、Studio は、その接続の提供元に送信する内容を並べた確認事項を表示します。同じ一覧がこのページの最後にあります。
 - 分析以外のページでは、上部の「{{label:Navigation.AskCoach}}」をクリックすると、横のパネルが「{{label:PersonalCoach.Title}}」モードで開きます（上のスイッチで「{{label:PersonalCoach.Title}}」と「{{label:Assistant.Title}}」を切り替えます）。[[page:coach]]（{{label:SideBar.Coach}}）を開くこともできます。分析盤では、「{{label:Navigation.AskCoach}}」で盤の「{{label:Board.Tabs.Coach}}」パネルが開きます。そこでも同じコーチと同じ会話です。コーチは対局も見て、エンジンで手順を確かめ、その手順を変化として挿入することもできます。盤ではエンジンが必要です。コーチが対局の手に触れたときは、それをクリックすると盤がその手に移動します。質問も回答も選択してコピーできます。会話は対局ではなくウィンドウに属します。Studio はこのコンピューターに会話を保存するので、再起動後も開いたままです。「{{label:Coach.NewConversation}}」の横の「{{label:Coach.Conversations}}」には、以前の会話が日ごとに並び、開く、名前を変える、削除する操作ができます。数が増えると検索も使えます。以前の会話を開くと、コーチは今開いている対局を読みます。
 - コーチがまだあなたについてのメモを持っていない状態で、横のパネルを初めて「{{label:PersonalCoach.Title}}」モードで開くと、コーチにあなたのことを知ってもらうためのカードが表示されます。「{{label:PersonalCoach.Setup.Start}}」をクリックすると、目標、使える時間、練習の方法について短い質問がいくつか始まります。どの質問も飛ばせます。その後、コーチがトレーニング計画を提案できます。「{{label:PersonalCoach.Setup.NotNow}}」でカードを閉じ、「{{label:PersonalCoach.Setup.Button}}」で後から質問を始められます。
 - [[page:coach]] → {{label:Coach.Section.MyGames}} の「{{label:Coach.Insights.AskCoach}}」は、表示中の期間とフィルターの対局で何が繰り返されているかをコーチに質問します。コーチは 1 局につき 1 行、最大 100 局を読みます。[[page:coach-training]] の最新の週間の振り返りと最新の月間の振り返りでは、「{{label:Coach.Training.Review.Discuss}}」でその内容を話し合えます。どちらも AI 接続がある間だけ表示されます。
@@ -37,6 +37,47 @@ source: 6360119af9e7b693
 - まだレビューのない対局については、コーチがその理由を説明でき、レビューを頼むこともできます。一度に最大 20 局まで、12 か月より古い対局や、自動レビューがオフのときでも頼めます。エンジンがこのコンピューターのバックグラウンドで、ほかの対局より先にレビューします。後でもう一度コーチに質問して、結果を一緒に見てください。この方法でレビューできるのは、自分が指した対局だけです。
 - コーチは、あなたについての記憶を [[page:coach]] → {{label:Coach.Section.Profile}}（{{label:Coach.Profile.Title}}）に保存します。プロフィールと「{{label:Coach.Profile.CoachNotesTitle}}」があり、コーチはこれらを自分で最新に保ち、すべての質問で読みます。チェスの経歴もそこにあり、質問に必要なときにコーチが読みます。あなたが頼んだとき、または話し合った後には、コーチはあなた自身のノートの項目も変更し、その項目には「{{label:Coach.Notebook.Badge.ChangedByCoach}}」という印が付きます。送った文章から教材を作ることもあります。変更を取り消すには、回答の下、または「{{label:Coach.Profile.CoachNotesTitle}}」の下の「{{label:Coach.Notebook.Changes.Action.Undo}}」をクリックします。[[page:coach]] → {{label:Coach.Section.MyGames}} の「{{label:Coach.WriteAccess.Title}}」で「{{label:Coach.WriteAccess.GameNotes}}」がオンの間は、コーチが対局メモも自動で書きます。あなたが書いたメモには追記し、あなた自身の文章を置き換えるのは同意を得た後だけです。1 つの回答で複数の変更をしたときは、「{{label:Coach.Notebook.Changes.Action.UndoAll}}」でまとめて取り消せます。
 - あなたが手作業でできることは、頼めばコーチが行います。頼むだけで十分です：フォーカス中の原則、アーカイブした項目、ミスの種類、ノートの項目・対局メモ・教材の削除、対局の情報と新しい対局、レパートリーへの新しい変化と章、新しいレパートリーファイル、対局・ページ・トレーナーを開くこと、練習セッションの開始、そして表示・盤・サウンド・棋譜表記・練習・パズルに関する Studio の設定。変更は元に戻せますが、新しいレパートリーファイル、設定、どの対局を自分の対局として数えるかは除きます（設定とあなたの対局は自分で戻します）。ファイルやデータベースを削除したり、指した手を変えたり、Studio の外へ何かを送ったり、お金を使ったり、自分の接続やスイッチを変えたりすることはありません。レパートリーの「練習」、ChessRiddle の「トレーニング」、オフラインのパズル、エンドゲームトレーナー、座標トレーナーの練習セッションを読みます。 別の名前やほかのデータベースの対局が自分のものだと伝えると、コーチは [[page:coach]] の「{{label:Coach.YourGames.Title}}」で名前を追加するか、そのソースをオンにします。元に戻すときは、そこで自分で変更します。ChessBase の定跡ブックがある局面で何を示すかを尋ねることもできます。Coach が読むのは、オープニングエクスプローラーに追加したブック（{{label:Board.Database.OpeningBooks}}）だけです。
-- トレーニング計画については、コーチは提案だけを行います。[[page:coach-training]]（{{label:Coach.Section.Training}}）の「{{label:PersonalCoach.Proposal.Review}}」で開いて、自分で保存します。
+- 「{{label:Coach.WriteAccess.Title}}」の「{{label:Coach.WriteAccess.Training}}」がオンの間は（最初はオンです）、コーチがトレーニング計画を自分で保存します。オフのときは提案だけを行います。[[page:coach-training]]（{{label:Coach.Section.Training}}）の「{{label:PersonalCoach.Proposal.Review}}」で開いて、自分で保存します。
 - 回答の下にあるスピーカー（{{label:CoachVoice.Read}}）をクリックすると、回答を音声で聞けます。初回は、音声プログラムと回答の言語の音声のダウンロードが表示されます。まだ音声のない言語もあります。回答を自動で読み上げるタイミングは [[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}})、速さは [[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}}) で設定します。音声はこのコンピューター上で動作します。
 - 質問欄の横にあるマイク（{{label:CoachVoice.Input.Start}}）をクリックすると、質問を声で入力できます。もう一度クリックするか Enter キーを押すと終わります。録音は最長 2 分です。Studio は話した内容をこのコンピューター上で文字にして質問欄に入れます。そこで修正でき、自分で送信するまで送られません。録音は保存されません。
+
+**{{label:PersonalCoach.Notice.Title}}**
+
+{{label:PersonalCoach.Notice.EveryQuestion.Title}}:
+- {{label:PersonalCoach.Notice.EveryQuestion.Conversation}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Pictures}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Profile}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Notes}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Log}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Calendar}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Materials}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Games}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Overview}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Page}}
+
+{{label:PersonalCoach.Notice.LookUp.Title}}:
+- {{label:PersonalCoach.Notice.LookUp.Notebook}}
+- {{label:PersonalCoach.Notice.LookUp.Background}}
+- {{label:PersonalCoach.Notice.LookUp.Games}}
+- {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
+- {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
+- {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}
+- {{label:PersonalCoach.Notice.LookUp.Settings}}
+- {{label:PersonalCoach.Notice.LookUp.OwnGames}}
+- {{label:PersonalCoach.Notice.LookUp.Databases}}
+- {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
+- {{label:PersonalCoach.Notice.LookUp.File}}
+
+{{label:PersonalCoach.Notice.Board.Title}}:
+- {{label:PersonalCoach.Notice.Board.Position}}
+- {{label:PersonalCoach.Notice.Board.Repertoire}}
+- {{label:PersonalCoach.Notice.Board.Review}}
+- {{label:PersonalCoach.Notice.Board.Engine}}
+
+{{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
+- {{label:PersonalCoach.Notice.OnStart.GameNotes}}
+- {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}
+- {{label:PersonalCoach.Notice.OnStart.Picture}}
+- {{label:PersonalCoach.Notice.OnStart.PracticeFeedback}}

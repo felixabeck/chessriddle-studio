@@ -108,12 +108,13 @@ describe("a run of game notes", () => {
         "contentFiltered",
         "providerTimeout",
         "providerOverloaded",
+        "requestTooLong",
         "providerFailure",
         "network",
         "limitExceeded",
     ];
 
-    test("the per-game codes are exactly the plan's seven and the overload", () => {
+    test("the per-game codes are exactly the plan's seven, the overload and the request that is too long", () => {
         expect([...PER_GAME_ERRORS].sort()).toEqual([...perGame].sort());
     });
 

@@ -301,7 +301,7 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     expect(noticeText).toMatch(/game notes/i);
     expect(noticeText).toMatch(/opponents/i);
     expect(noticeText).toMatch(/open page/i);
-    expect(noticeText).toMatch(/undo every change/i);
+    expect(noticeText).toMatch(/undo its changes, except a new repertoire file/i);
     // Step 8: the notice is set in sections, each with a heading.
     expect(dialog.querySelectorAll("h3")).toHaveLength(4);
 

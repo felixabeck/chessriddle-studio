@@ -30,8 +30,8 @@ use super::{
     },
     error::CoachError,
     http::{
-        classify_refusal, diagnostic_without, error_text, timed_out, transport_error,
-        MAX_ERROR_BODY_BYTES,
+        classify_code, classify_code_or_words, classify_refusal, diagnostic_without, error_text,
+        timed_out, transport_error, MAX_ERROR_BODY_BYTES,
     },
     sse::{event_json, SseStream},
 };
@@ -287,19 +287,6 @@ fn error_fields(error: &Value) -> (&str, &str) {
     (field("code"), field("param"))
 }
 
-/// What a provider's error code means for the user, where the code alone says it.
-pub(crate) fn classify_code(code: &str) -> Option<CoachError> {
-    match code {
-        "subscription_sharing_usage_limit_exceeded" => Some(CoachError::UsageLimitReached),
-        "subscription_sharing_user_not_eligible" => Some(CoachError::SubscriptionNotEligible),
-        "subscription_sharing_usage_unavailable" | "subscription_sharing_user_unavailable" => {
-            Some(CoachError::RateLimited)
-        }
-        "rate_limit_exceeded" => Some(CoachError::RateLimited),
-        _ => None,
-    }
-}
-
 /// A refused request of a signed-in connection. `param` is the request field the provider named.
 pub(crate) fn classify_plan_refusal(
     provider: PlanProvider,
@@ -332,11 +319,13 @@ pub(crate) fn classify_plan_refusal(
         status if timed_out(status) => CoachError::ProviderTimeout,
         400 if param.starts_with("reasoning") && effort_sent => CoachError::EffortRejected,
         400 if param.starts_with("tools") => CoachError::NoFunctionCalling,
-        400 | 404 | 422 => match classify_refusal(status, &message, effort_sent, has_images) {
-            // There is no key on this route.
-            CoachError::KeyRejected => CoachError::ProviderFailure,
-            other => other,
-        },
+        400 | 404 | 413 | 422 => {
+            match classify_refusal(status, &message, effort_sent, has_images) {
+                // There is no key on this route.
+                CoachError::KeyRejected => CoachError::ProviderFailure,
+                other => other,
+            }
+        }
         _ => CoachError::ProviderFailure,
     });
     (error, message)
@@ -411,7 +400,7 @@ impl Accumulator {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             (
-                classify_code(code).unwrap_or(CoachError::ProviderFailure),
+                classify_code_or_words(code, message),
                 Some(format!("{code}: {message}")),
             )
         };
@@ -2115,6 +2104,24 @@ pub(crate) mod tests {
             ),
             (
                 StatusCode::BAD_REQUEST,
+                coded("context_length_exceeded", "input"),
+                None,
+                CoachError::RequestTooLong,
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                json!({ "error": { "param": "input", "message": "Your input exceeds the context window of this model. Please adjust your input and try again." } }),
+                None,
+                CoachError::RequestTooLong,
+            ),
+            (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                json!({ "detail": "too large" }),
+                None,
+                CoachError::RequestTooLong,
+            ),
+            (
+                StatusCode::BAD_REQUEST,
                 json!({ "error": { "message": "The model gpt-test does not exist." } }),
                 None,
                 CoachError::ModelUnavailable,
@@ -2175,6 +2182,24 @@ pub(crate) mod tests {
                 vec![text_delta("Half"), nameless, completed()],
                 CoachError::ProviderFailure,
                 "round ended with ProviderFailure, completed=true",
+            ),
+            // A conversation that outgrew the model's context window.
+            (
+                vec![text_delta("Half"), failed("context_length_exceeded")],
+                CoachError::RequestTooLong,
+                "stream failed with RequestTooLong: context_length_exceeded: failed",
+            ),
+            // The same, told only by the words of an event without a known code.
+            (
+                vec![
+                    text_delta("Half"),
+                    event(json!({
+                        "type": "error",
+                        "message": "Your input exceeds the context window of this model.",
+                    })),
+                ],
+                CoachError::RequestTooLong,
+                "stream failed with RequestTooLong: : Your input exceeds the context window of this model.",
             ),
             (
                 vec![text_delta("Half"), failed("server_error")],

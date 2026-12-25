@@ -4257,6 +4257,10 @@ export type CoachError =
  */
 "providerOverloaded" | 
 /**
+ * The request does not fit the model's context window, or is too large for the service.
+ */
+"requestTooLong" | 
+/**
  * This tab already runs a turn, or too many turns run at once.
  */
 "busy" | 

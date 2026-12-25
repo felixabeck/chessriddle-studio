@@ -284,6 +284,12 @@ describe("personalCoach availability & persistence", () => {
                     ["c", "providerFailure"],
                 ),
             ).toEqual(["c"]);
+            // A question too long for the model stays for another model, and goes at the second
+            // refusal, so a short one after it is not refused for its length.
+            expect(questionsAfter(["long", "requestTooLong"])).toEqual(["long"]);
+            expect(questionsAfter(["long", "requestTooLong"], ["short", "requestTooLong"])).toEqual(
+                ["short"],
+            );
             expect(
                 questionsAfter(["long", "providerFailure"], ["short", "contentFiltered"]),
             ).toEqual([]);

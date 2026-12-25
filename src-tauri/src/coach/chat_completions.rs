@@ -15,8 +15,8 @@ use super::{
     },
     error::CoachError,
     http::{
-        classify_refusal, diagnostic, error_text, input_flagged, transport_error,
-        MAX_ERROR_BODY_BYTES,
+        classify_refusal, classify_stream_error, diagnostic, error_text, input_flagged,
+        transport_error, MAX_ERROR_BODY_BYTES,
     },
     sse::{event_json, SseStream},
 };
@@ -25,8 +25,8 @@ use crate::infra::net::read_bounded_body;
 const DONE: &str = "[DONE]";
 
 /// The pauses before a round that an overloaded provider refused is asked again, one per retry.
-/// Such a refusal comes before any answer, so asking again repeats nothing; an overload usually
-/// passes within seconds.
+/// Such a refusal is asked again only before any part of an answer, so asking again repeats
+/// nothing; an overload usually passes within seconds.
 const OVERLOAD_PAUSES: &[Duration] = &[Duration::from_secs(2), Duration::from_secs(5)];
 
 pub(crate) struct ChatCompletions {
@@ -34,6 +34,21 @@ pub(crate) struct ChatCompletions {
     address: Address,
     key: Option<String>,
     overload_pauses: &'static [Duration],
+}
+
+/// Why one request gave no round, and whether asking again could repeat nothing.
+struct AskFailure {
+    failure: RoundFailure,
+    repeatable: bool,
+}
+
+impl From<RoundFailure> for AskFailure {
+    fn from(failure: RoundFailure) -> Self {
+        Self {
+            failure,
+            repeatable: false,
+        }
+    }
 }
 
 impl ChatCompletions {
@@ -49,6 +64,92 @@ impl ChatCompletions {
     /// The provider's own words about a failure, for the native log only.
     fn diagnostic(&self, text: &str) -> String {
         diagnostic(text, self.key.as_deref())
+    }
+
+    /// Sends the request once and reads its stream to the end.
+    async fn ask(
+        &self,
+        request: &RoundRequest<'_>,
+        url: &url::Url,
+        body: &Value,
+        on_text: &mut TextSink<'_>,
+        cancellation: &CancellationToken,
+    ) -> Result<Accumulator, AskFailure> {
+        let cancelled = || RoundFailure::new(CoachError::Cancelled);
+        let mut builder = self.client.post(url.clone()).json(body);
+        if let Some(key) = self.key.as_deref().filter(|_| self.address.owns(url)) {
+            builder = builder.bearer_auth(key);
+        }
+        let response = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(cancelled().into()),
+            response = builder.send() => response.map_err(|error| RoundFailure::new(transport_error(error)))?,
+        };
+        let status = response.status();
+        if !status.is_success() {
+            let refusal = tokio::select! {
+                biased;
+                () = cancellation.cancelled() => return Err(cancelled().into()),
+                body = read_bounded_body(response, MAX_ERROR_BODY_BYTES) => body.unwrap_or_default(),
+            };
+            let message = error_text(&refusal);
+            let flagged = serde_json::from_slice(&refusal).is_ok_and(|body| input_flagged(&body));
+            let error = if flagged {
+                CoachError::ContentFiltered
+            } else {
+                classify_refusal(
+                    status.as_u16(),
+                    &message,
+                    request.effort.is_some(),
+                    request.has_images(),
+                )
+            };
+            log::warn!(
+                "coach: chat completions refused with HTTP {}: {}",
+                status.as_u16(),
+                self.diagnostic(&message)
+            );
+            return Err(AskFailure {
+                repeatable: error == CoachError::ProviderOverloaded,
+                failure: RoundFailure::new(error),
+            });
+        }
+        let mut stream = SseStream::new(response);
+        let mut round = Accumulator {
+            effort_sent: request.effort.is_some(),
+            has_images: request.has_images(),
+            ..Accumulator::default()
+        };
+        loop {
+            let data = match stream.next(cancellation).await {
+                Ok(Some(data)) => data,
+                Ok(None) => break,
+                Err(error) => {
+                    return Err(RoundFailure {
+                        error,
+                        text: round.text,
+                    }
+                    .into())
+                }
+            };
+            if data.trim() == DONE {
+                break;
+            }
+            if let Err((error, message)) = round.accept(&data, on_text) {
+                log::warn!(
+                    "coach: chat completions stream failed with {error:?}: {}",
+                    self.diagnostic(message.as_deref().unwrap_or("no message"))
+                );
+                return Err(AskFailure {
+                    repeatable: error == CoachError::ProviderOverloaded && !round.began,
+                    failure: RoundFailure {
+                        error,
+                        text: round.text,
+                    },
+                });
+            }
+        }
+        Ok(round)
     }
 }
 
@@ -133,6 +234,16 @@ fn request_body(request: &RoundRequest<'_>) -> Value {
     Value::Object(body)
 }
 
+/// Whether a delta's field says nothing: providers fill in the fields they do not use.
+fn is_blank(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 struct PendingCall {
     id: Option<String>,
@@ -144,6 +255,12 @@ struct PendingCall {
 /// Collects the deltas of one streamed round.
 #[derive(Default)]
 struct Accumulator {
+    /// Whether the request named an effort level and carried images: an error is read by them.
+    effort_sent: bool,
+    has_images: bool,
+    /// Whether any part of an answer has arrived: any field of a delta but its role that says
+    /// something, so text, a call, and reasoning under whatever name the provider gives it.
+    began: bool,
     text: String,
     refused: bool,
     reasoning: String,
@@ -166,7 +283,8 @@ impl Accumulator {
                 .get("message")
                 .and_then(Value::as_str)
                 .map_or_else(|| error.to_string(), str::to_owned);
-            return Err((CoachError::ProviderFailure, Some(message)));
+            let error = classify_stream_error(&event, &message, self.effort_sent, self.has_images);
+            return Err((error, Some(message)));
         }
         // Studio does not ask for usage (`stream_options` is not sent: some runners refuse unknown
         // fields), but a provider that reports it anyway is read (step 7, S5).
@@ -185,6 +303,11 @@ impl Accumulator {
             return Ok(());
         };
         if let Some(delta) = choice.get("delta") {
+            self.began |= delta.as_object().is_some_and(|fields| {
+                fields
+                    .iter()
+                    .any(|(name, value)| name != "role" && !is_blank(value))
+            });
             // A model that declines says so in `refusal` instead of `content`: that is its answer.
             for (field, text) in ["content", "refusal"]
                 .into_iter()
@@ -338,44 +461,20 @@ impl ModelBackend for ChatCompletions {
             .collect();
         let body = request_body(&request);
         let mut pauses = self.overload_pauses.iter();
-        let response = loop {
-            let mut builder = self.client.post(url.clone()).json(&body);
-            if let Some(key) = self.key.as_deref().filter(|_| self.address.owns(&url)) {
-                builder = builder.bearer_auth(key);
-            }
-            let response = tokio::select! {
-                biased;
-                () = cancellation.cancelled() => return Err(RoundFailure::new(CoachError::Cancelled)),
-                response = builder.send() => response.map_err(|error| RoundFailure::new(transport_error(error)))?,
+        // Each pass asks once; an overload before any part of an answer is asked again after a
+        // pause, whether it came as an HTTP status or inside the stream.
+        let round = loop {
+            let asked = self.ask(&request, &url, &body, on_text, cancellation);
+            let AskFailure {
+                failure,
+                repeatable,
+            } = match asked.await {
+                Ok(round) => break round,
+                Err(refused) => refused,
             };
-            let status = response.status();
-            if status.is_success() {
-                break response;
-            }
-            let refusal = tokio::select! {
-                biased;
-                () = cancellation.cancelled() => return Err(RoundFailure::new(CoachError::Cancelled)),
-                body = read_bounded_body(response, MAX_ERROR_BODY_BYTES) => body.unwrap_or_default(),
-            };
-            let message = error_text(&refusal);
-            let error = if input_flagged(&refusal) {
-                CoachError::ContentFiltered
-            } else {
-                classify_refusal(
-                    status.as_u16(),
-                    &message,
-                    request.effort.is_some(),
-                    request.has_images(),
-                )
-            };
-            log::warn!(
-                "coach: chat completions refused with HTTP {}: {}",
-                status.as_u16(),
-                self.diagnostic(&message)
-            );
-            let pause = match (error, pauses.next()) {
-                (CoachError::ProviderOverloaded, Some(pause)) => *pause,
-                _ => return Err(RoundFailure::new(error)),
+            let pause = match (repeatable, pauses.next()) {
+                (true, Some(pause)) => *pause,
+                _ => return Err(failure),
             };
             log::info!(
                 "coach: the provider is overloaded; asking again in {} ms",
@@ -387,33 +486,6 @@ impl ModelBackend for ChatCompletions {
                 () = tokio::time::sleep(pause) => {}
             }
         };
-        let mut stream = SseStream::new(response);
-        let mut round = Accumulator::default();
-        loop {
-            let data = match stream.next(cancellation).await {
-                Ok(Some(data)) => data,
-                Ok(None) => break,
-                Err(error) => {
-                    return Err(RoundFailure {
-                        error,
-                        text: round.text,
-                    })
-                }
-            };
-            if data.trim() == DONE {
-                break;
-            }
-            if let Err((error, message)) = round.accept(&data, on_text) {
-                log::warn!(
-                    "coach: chat completions stream failed with {error:?}: {}",
-                    self.diagnostic(message.as_deref().unwrap_or("no message"))
-                );
-                return Err(RoundFailure {
-                    error,
-                    text: round.text,
-                });
-            }
-        }
         let reason = round.finish_reason.clone();
         round.finish(&taken).inspect_err(|failure| {
             log::warn!(
@@ -905,6 +977,15 @@ mod tests {
                 CoachError::ProviderFailure,
                 "stream failed with ProviderFailure: upstream [key] died",
             ),
+            // An overload after text is not asked again: the text would come twice.
+            (
+                vec![
+                    text_delta("Half an ans"),
+                    event(json!({ "error": { "message": "busy", "code": 503 } })),
+                ],
+                CoachError::ProviderOverloaded,
+                "stream failed with ProviderOverloaded: busy",
+            ),
             (
                 vec![text_delta("Half an ans"), "data: not json\n\n".into()],
                 CoachError::ProviderFailure,
@@ -1076,6 +1157,18 @@ mod tests {
             ),
             (
                 StatusCode::BAD_REQUEST,
+                message("This model's maximum context length is 4096 tokens. However, your messages resulted in 24310 tokens."),
+                Some("high"),
+                CoachError::RequestTooLong,
+            ),
+            (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                json!("too large"),
+                None,
+                CoachError::RequestTooLong,
+            ),
+            (
+                StatusCode::BAD_REQUEST,
                 message("bad request"),
                 None,
                 CoachError::ProviderFailure,
@@ -1139,6 +1232,101 @@ mod tests {
             }),
         );
         (test_server::serve(router), requests)
+    }
+
+    #[tokio::test]
+    async fn an_error_event_before_any_answer_is_read_like_the_refusal_it_stands_for() {
+        for (error, expected) in [
+            (
+                json!({ "code": 429, "message": "Rate limit exceeded" }),
+                CoachError::RateLimited,
+            ),
+            (
+                json!({ "code": "rate_limit_exceeded", "message": "slow down" }),
+                CoachError::RateLimited,
+            ),
+            (
+                json!({ "code": 400, "message": "the request exceeds the available context size, try increasing it" }),
+                CoachError::RequestTooLong,
+            ),
+            (
+                json!({ "message": "Cannot truncate prompt: context length of only 4096 tokens" }),
+                CoachError::RequestTooLong,
+            ),
+            (
+                json!({ "code": 403, "message": "flagged", "metadata": { "flagged_input": "take...king" } }),
+                CoachError::ContentFiltered,
+            ),
+            (
+                json!({ "code": 502, "message": "bad gateway" }),
+                CoachError::ProviderFailure,
+            ),
+            (json!({ "message": "died" }), CoachError::ProviderFailure),
+        ] {
+            let (server, seen) = provider(vec![event(json!({ "error": error }))]);
+            let (result, _) = run(&backend(&server, None), &user(), None, &[]).await;
+            assert_eq!(result.unwrap_err(), RoundFailure::new(expected), "{error}");
+            assert_eq!(seen.lock().unwrap().len(), 1, "{error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_error_event_is_read_by_the_effort_and_the_pictures_the_request_carried() {
+        let pictures = vec![Message::UserWithImages {
+            text: "Which position?".into(),
+            images: vec!["data:image/jpeg;base64,AAAA".into()],
+        }];
+        let effort = "Unsupported parameter: 'reasoning_effort'";
+        let images = "This model does not support image inputs.";
+        for (message, messages, sent, expected) in [
+            (effort, user(), Some("high"), CoachError::EffortRejected),
+            (effort, user(), None, CoachError::ProviderFailure),
+            (images, pictures, None, CoachError::ImagesUnsupported),
+            (images, user(), None, CoachError::ProviderFailure),
+        ] {
+            let error = json!({ "error": { "code": 400, "message": message } });
+            let (server, _) = provider(vec![event(error)]);
+            let (result, _) = run(&backend(&server, None), &messages, sent, &[]).await;
+            assert_eq!(
+                result.unwrap_err(),
+                RoundFailure::new(expected),
+                "{message} {sent:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_overload_inside_the_stream_is_asked_again_only_before_any_part_of_an_answer() {
+        let overloaded = || event(json!({ "error": { "code": 503, "message": "busy" } }));
+        let delta = |fields: Value| event(json!({ "choices": [{ "index": 0, "delta": fields }] }));
+        let asked = 1 + TEST_OVERLOAD_PAUSES.len();
+        for (before, requests) in [
+            (vec![], asked),
+            // A first chunk that names the role and fills in unused fields is no answer yet.
+            (
+                vec![delta(
+                    json!({ "role": "assistant", "content": "", "tool_calls": [], "reasoning": null }),
+                )],
+                asked,
+            ),
+            (vec![text_delta("Half")], 1),
+            (vec![delta(json!({ "reasoning_content": "Hm" }))], 1),
+            (vec![delta(json!({ "reasoning": "Hm" }))], 1),
+            (
+                vec![delta(json!({ "tool_calls": [{ "index": 0, "id": "c" }] }))],
+                1,
+            ),
+        ] {
+            let chunks: Vec<String> = before.into_iter().chain([overloaded()]).collect();
+            let (server, seen) = provider(chunks.clone());
+            let (result, _) = run(&backend(&server, None), &user(), None, &tools()).await;
+            assert_eq!(
+                result.unwrap_err().error,
+                CoachError::ProviderOverloaded,
+                "{chunks:?}"
+            );
+            assert_eq!(seen.lock().unwrap().len(), requests, "{chunks:?}");
+        }
     }
 
     #[test]

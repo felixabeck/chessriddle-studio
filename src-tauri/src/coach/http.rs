@@ -121,12 +121,9 @@ pub(crate) fn error_text(body: &[u8]) -> String {
 /// Whether a refusal says that a moderation filter flagged the request. OpenRouter answers it with
 /// the 403 of a missing permission and names what was flagged in the error's `metadata`; a wrong
 /// key is its 401 (openrouter.ai/docs/api-reference/errors, read 2026-12-25).
-pub(crate) fn input_flagged(body: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(body).is_ok_and(|value| {
-        value
-            .pointer("/error/metadata/flagged_input")
-            .is_some_and(Value::is_string)
-    })
+pub(crate) fn input_flagged(body: &Value) -> bool {
+    body.pointer("/error/metadata/flagged_input")
+        .is_some_and(Value::is_string)
 }
 
 /// The provider's own words about a failure, for the native log only: cut short, and with the
@@ -158,6 +155,74 @@ pub(crate) fn key_refused(status: u16, message: &str) -> bool {
         || (status == 400 && (message.contains("api key") || message.contains("authorization")))
 }
 
+/// What providers and local runners say, in lower case, about a request that does not fit the
+/// model's context window. No status or code is shared for it.
+const TOO_LONG_WORDS: &[&str] = &[
+    // OpenAI, OpenRouter, vLLM and LM Studio: "This model's maximum context length is 4096 tokens".
+    "context length",
+    "context_length_exceeded",
+    // OpenAI's Responses route: "Your input exceeds the context window of this model".
+    "context window",
+    // llama.cpp: "the request exceeds the available context size, try increasing it".
+    "context size",
+    // Gemini: "The input token count (N) exceeds the maximum number of tokens allowed (M)".
+    "input token count",
+    // Alibaba Cloud: "Range of input length should be [1, N]", and its other wording.
+    "range of input length",
+    "max_model_seq_len",
+    // xAI: "This model's maximum prompt length is N but the request contains M tokens".
+    "maximum prompt length",
+];
+
+/// Whether the provider's words say that the request is too long for the model.
+fn request_too_long(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    TOO_LONG_WORDS.iter().any(|words| message.contains(words))
+}
+
+/// What a provider's error code means for the user, where the code alone says it.
+pub(crate) fn classify_code(code: &str) -> Option<CoachError> {
+    match code {
+        "subscription_sharing_usage_limit_exceeded" => Some(CoachError::UsageLimitReached),
+        "subscription_sharing_user_not_eligible" => Some(CoachError::SubscriptionNotEligible),
+        "subscription_sharing_usage_unavailable" | "subscription_sharing_user_unavailable" => {
+            Some(CoachError::RateLimited)
+        }
+        "rate_limit_exceeded" => Some(CoachError::RateLimited),
+        "context_length_exceeded" => Some(CoachError::RequestTooLong),
+        _ => None,
+    }
+}
+
+/// What an error without an HTTP status means for the user: by its code where that says it, else
+/// by the words of a request that is too long; anything else is a plain provider failure.
+pub(crate) fn classify_code_or_words(code: &str, message: &str) -> CoachError {
+    classify_code(code).unwrap_or(if request_too_long(message) {
+        CoachError::RequestTooLong
+    } else {
+        CoachError::ProviderFailure
+    })
+}
+
+/// What an error event inside a started Chat Completions stream means. The HTTP status was a
+/// success; a number in the event's `code` is the status the refusal would have had (OpenRouter).
+/// Others send a word there, or no code at all (LM Studio).
+pub(crate) fn classify_stream_error(
+    event: &Value,
+    message: &str,
+    effort_sent: bool,
+    has_images: bool,
+) -> CoachError {
+    if input_flagged(event) {
+        return CoachError::ContentFiltered;
+    }
+    let code = event.pointer("/error/code");
+    match code.and_then(Value::as_u64).map(u16::try_from) {
+        Some(Ok(status)) => classify_refusal(status, message, effort_sent, has_images),
+        _ => classify_code_or_words(code.and_then(Value::as_str).unwrap_or_default(), message),
+    }
+}
+
 /// Tells apart the refusals a user can act on. Providers share no error codes for these, so the
 /// status and the provider's wording decide; anything unclear is a plain provider failure.
 pub(crate) fn classify_refusal(
@@ -166,6 +231,11 @@ pub(crate) fn classify_refusal(
     effort_sent: bool,
     has_images: bool,
 ) -> CoachError {
+    // Before the other words: such a message may also name the key's tier, tools or images. A 429
+    // stays a rate limit, also when it calls the request too large for the minute's tokens.
+    if status == 413 || (matches!(status, 400 | 404 | 422) && request_too_long(message)) {
+        return CoachError::RequestTooLong;
+    }
     if key_refused(status, message) {
         return CoachError::KeyRejected;
     }
@@ -337,6 +407,47 @@ mod tests {
         for status in [500, 502, 504] {
             assert!(!overloaded(status), "{status}");
         }
+    }
+
+    #[test]
+    fn a_request_too_long_for_the_model_is_told_by_status_or_words_but_a_429_stays_a_rate_limit() {
+        for said in [
+            "This model's maximum context length is 4096 tokens. However, your messages resulted in 24310 tokens.",
+            "Your input exceeds the context window of this model. Please adjust your input and try again.",
+            "This endpoint's maximum context length is 32768 tokens. Please use the tools it supports or fewer images.",
+            "the request exceeds the available context size, try increasing it",
+            "The input token count (35868) exceeds the maximum number of tokens allowed (32768).",
+            "Range of input length should be [1, 30720]",
+            "Request validation failed: request->getInputTokenNum() must be smaller than max_model_seq_len_, 40000 vs 32768",
+            r#"{"code":"context_length_exceeded"}"#,
+            "This model's maximum prompt length is 131072 but the request contains 140000 tokens.",
+        ] {
+            for status in [400, 404, 422] {
+                assert_eq!(
+                    classify_refusal(status, said, true, true),
+                    CoachError::RequestTooLong,
+                    "{status}: {said}"
+                );
+            }
+        }
+        assert_eq!(
+            classify_refusal(413, "", false, false),
+            CoachError::RequestTooLong
+        );
+        for said in [
+            "Request too large for gpt-test on tokens per min (TPM)",
+            "maximum context length",
+        ] {
+            assert_eq!(
+                classify_refusal(429, said, false, false),
+                CoachError::RateLimited,
+                "{said}"
+            );
+        }
+        assert_eq!(
+            classify_refusal(400, "bad request", false, false),
+            CoachError::ProviderFailure
+        );
     }
 
     #[tokio::test]

@@ -23,6 +23,7 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             providerFailure: t("Coach.Error.ProviderFailure"),
             providerTimeout: t("Coach.Error.ProviderTimeout"),
             providerOverloaded: t("Coach.Error.ProviderOverloaded"),
+            requestTooLong: t("Coach.Error.RequestTooLong"),
             busy: t("Coach.Error.Busy"),
             engineFailed: t("Coach.Error.EngineFailed"),
             modelUnavailable: t("Coach.Error.ModelUnavailable"),

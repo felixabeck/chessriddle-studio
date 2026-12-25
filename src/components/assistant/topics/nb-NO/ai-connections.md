@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach og KI-tilkoblinger
 summary: Koble til en KI-leverandør eller lokal modell for å aktivere Coach på analysebrettet og Assistant.
-source: 6360119af9e7b693
+source: 69261e43895812a1
 ---
 
 KI-tilkoblinger driver både Coach (på analysebrettet) og Assistant. Administrer tilkoblingene dine under [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -12,7 +12,7 @@ En tilkobling kan også lese stillingen til en leksjon fra et bilde i [[page:coa
 For å legge til en tilkobling velger du ett av disse alternativene i [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: logg inn med ChatGPT-kontoen din i nettleseren. Det krever et ChatGPT Plus- eller Pro-abonnement: ChatGPT lar ikke andre apper bruke en gratiskonto.
 - {{label:Settings.Coach.SignIn.Grok}}: logg inn med Grok ved hjelp av en enhetskode (uoffisiell).
-- {{label:Settings.Coach.Connections.Add}}: skriv inn en OpenAI-kompatibel basisadresse og en valgfri API-nøkkel. Forhåndsinnstillinger finnes for OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama og LM Studio.
+- {{label:Settings.Coach.Connections.Add}}: skriv inn en OpenAI-kompatibel basisadresse og en valgfri API-nøkkel. Forhåndsinnstillinger finnes for OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama og LM Studio. Treneren sender mer enn 20 000 tokener med hvert spørsmål, før dine egne ord. En lokal modell i Ollama eller LM Studio trenger derfor en kontekstlengde på minst 64 000 tokener, som du stiller inn i det programmet. Med mindre mislykkes spørsmål, eller modellen ser aldri en del av dem.
 
 Nøkler og innloggingsdata lagres i systemets nøkkelring på datamaskinen din. Når minst én tilkobling er lagret, vises Assistant i menyen {{label:Menu.Help}} ({{label:Menu.Help.Assistant}}) og på navigasjonslinjen ({{label:Navigation.Assistant}}).
 
@@ -29,7 +29,7 @@ Slik bruker du Coach på analysebrettet:
 Slik bruker du din personlige Coach:
 - Din personlige Coach kjenner treningsplanen og materialene dine, notatboken din, treningsloggen og gjennomgangene dine samt de gjennomgåtte partiene dine, og snakker med deg om trening, partier og fremgang. For ratingen din bruker den det nyeste ratede partiet for hvert nettsted og hver betenkningstid blant de gjennomgåtte partiene den leser, hvert med datoen for det partiet, så en gammel rating vises som gammel. Om hvert treningsmateriale kjenner den tittel, type, område, notat, kilde, serie, status og tiden du har logget med det, aldri plasseringen, og den kan ikke åpne selve materialet. Når du legger ved en fil til et materiell, kan Coachen søke i den og lese delene et spørsmål trenger.
 - Godta merknaden til Coach én gang per KI-tilkobling: det første spørsmålet du sender med en tilkobling åpner merknaden, og et klikk på {{label:PersonalCoach.Notice.Accept}} sender spørsmålet (ingenting sendes før). Du kan også åpne merknaden på forhånd med {{label:PersonalCoach.ShowNotice}} på introduksjonskortet under [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}), eller når en importdialog eller en startet handling tilbyr den for en tilkobling som ennå ikke har godtatt den. For å stoppe Coachen for en tilkobling fjerner du tilkoblingen under [[settings-category:coach]] ({{label:Settings.AI}}). Når en ny tekst i merknaden endrer det som sendes, spør Coachen én gang til før neste spørsmål; introduksjonskortet og Coach-panelet sier fra om det.
-- Før det første spørsmålet med en tilkobling viser Studio en merknad med det som sendes til leverandøren for denne tilkoblingen. Med hvert spørsmål: spørsmålet ditt og samtalen din med treneren så langt, også det treneren slo opp for det forrige spørsmålet ditt; trenerens notater, treningsplanen din og prinsippene dine i fokus; treningsloggen og gjennomgangene dine, med materialet for hver økt; treningsmaterialene dine med notater, kilde, serie og status, tiden som er logget med hvert av dem, og om en fil er lagt ved og hvor mange deler den har; et sammendrag av de gjennomgåtte partiene dine med datoer, resultater, navn på motstandere, begge spillernes rating og nettstedet, med din nyeste rating per nettsted og betenkningstid; og det den åpne siden viser. Når treneren slår opp noe til svaret sitt: notatbokoppføringer og partinotater; partier du har spilt, med trekkene, kommentarene dine i dem, gjennomgangen og partinotatet ditt; og for en fil lagt ved et treningsmateriell navnet, titlene på delene, søkeresultater og delene treneren leser og bildene den leser stillingene fra. Når du spør fra et analysebrett, i tillegg: stillingen og partiet med kommentarene dine, hva repertoarfilene dine spiller fra den stillingen, gjennomgangen av partiet og partinotatet ditt, og hva motoren og referansedatabasen din på denne datamaskinen sier om stillingen. Bare når du starter det selv: når du importerer notater, teksten deres del for del og titlene og begynnelsene på prinsippene, leksjonene og notatene som allerede står i notatboken din, for å finne dobbelter; når du leser inn de kommenterte partiene dine som partinotater, hvert valgte parti med kommentarene dine, ett om gangen; og når du ber om stillingen i et bilde i et importert dokument, det bildet.
+- Før det første spørsmålet med en tilkobling viser Studio en merknad med det som sendes til leverandøren for denne tilkoblingen. Den samme listen står nederst på denne siden.
 - Klikk {{label:Navigation.AskCoach}} i topplinjen for å åpne sidepanelet i {{label:PersonalCoach.Title}}-modus ved siden av enhver side uten analysebrett (en bryter øverst veksler mellom {{label:PersonalCoach.Title}} og {{label:Assistant.Title}}), eller åpne [[page:coach]] ({{label:SideBar.Coach}}). På et analysebrett åpner {{label:Navigation.AskCoach}} brettets {{label:Board.Tabs.Coach}}-panel. Der er det den samme Coachen med den samme samtalen: den ser også partiet, sjekker linjer med motoren, og du kan sette inn linjene som varianter. Ved brettet trenger den en motor. Når Coachen nevner et trekk i partiet, setter et klikk på det brettet til det trekket. Du kan markere og kopiere spørsmål og svar. Samtalen hører til vinduet, ikke partiet. Studio lagrer den på denne datamaskinen, så den er åpen igjen etter en omstart. {{label:Coach.Conversations}} ved siden av {{label:Coach.NewConversation}} viser tidligere samtaler etter dag, som du kan åpne, gi nytt navn eller slette, med søk når listen er lang; en tidligere samtale du åpner, leser partiet som er åpent nå.
 - Første gang du åpner sidepanelet i {{label:PersonalCoach.Title}}-modus, mens Coach ennå ikke har notater om deg, tilbyr et kort at Coach blir kjent med deg: {{label:PersonalCoach.Setup.Start}} starter noen korte spørsmål om målet ditt, tiden din og hvordan du trener, og du kan hoppe over hvert av dem, og deretter kan Coach foreslå en treningsplan. {{label:PersonalCoach.Setup.NotNow}} legger bort kortet, og {{label:PersonalCoach.Setup.Button}} starter spørsmålene senere.
 - I [[page:coach]] → {{label:Coach.Section.MyGames}} spør {{label:Coach.Insights.AskCoach}} Coachen hva som gjentar seg i partiene seksjonen viser, med tidsrommet og filtrene; Coachen leser da én linje per parti, opptil 100. På den nyeste ukeoppsummeringen og den nyeste månedsoppsummeringen i [[page:coach-training]] går {{label:Coach.Training.Review.Discuss}} gjennom den oppsummeringen. Begge vises så lenge det finnes en KI-tilkobling.
@@ -37,6 +37,47 @@ Slik bruker du din personlige Coach:
 - Når et av partiene dine ikke er analysert ennå, kan Coachen si deg hvorfor, og du kan be om å få partiet analysert: opptil 20 partier om gangen, også partier som er eldre enn 12 måneder, og med automatisk analyse slått av. Motoren din analyserer dem i bakgrunnen på denne datamaskinen, før alle andre partier. Spør Coachen igjen senere for å gå gjennom resultatet. Bare partier du selv har spilt, kan analyseres slik.
 - Treneren fører minnet sitt om deg i [[page:coach]] → {{label:Coach.Section.Profile}} ({{label:Coach.Profile.Title}}): profilen din og {{label:Coach.Profile.CoachNotesTitle}}, som den holder oppdatert på egen hånd og leser ved hvert spørsmål. Sjakkbakgrunnen din står også der; treneren leser den når et spørsmål trenger det. Når du ber om det, eller etter at dere har snakket om det, endrer treneren også dine egne oppføringer i notatboken, merket «{{label:Coach.Notebook.Badge.ChangedByCoach}}», og den lager treningsmateriell av tekst du sender den. Klikk {{label:Coach.Notebook.Changes.Action.Undo}} under et svar eller under {{label:Coach.Profile.CoachNotesTitle}} for å angre en endring. Den skriver også partinotater selv så lenge {{label:Coach.WriteAccess.GameNotes}} er slått på under {{label:Coach.WriteAccess.Title}} i [[page:coach]] → {{label:Coach.Section.MyGames}}: den legger til i et notat du har skrevet, og erstatter din egen tekst bare hvis du sier ja. Når ett svar gjorde flere endringer, angrer {{label:Coach.Notebook.Changes.Action.UndoAll}} dem samlet.
 - Det du kan gjøre for hånd, gjør treneren når du ber om det, og forespørselen din er nok: prinsipper i fokus, arkiverte oppføringer, feiltyper, sletting av notatbokoppføringer, partinotater og materialer, opplysningene om partiene dine og nye partier, nye varianter og kapitler i repertoaret ditt og nye repertoarfiler, å åpne et parti, en side eller en trener, å starte en treningsøkt, og Studios innstillinger for visning, brett, lyd, notasjon, trening og oppgaver. Du kan angre endringene, unntatt en ny repertoarfil, innstillinger og hvilke partier som teller som dine, som du endrer tilbake selv. Den sletter aldri filer eller databaser, endrer aldri trekkene du spilte, sender ingenting ut av Studio, bruker ikke penger og endrer ikke sine egne tilkoblinger og brytere. Den leser øktene dine fra repertoartrening, ChessRiddle Training, frakoblede oppgaver, sluttspilltreneren og koordinattreneren. Når du sier at partier under et annet navn eller i en annen database er dine, legger den til navnet eller slår på kilden under {{label:Coach.YourGames.Title}} i [[page:coach]]; du endrer det tilbake selv der. Spør den hva ChessBase-åpningsbøkene dine gir i en stilling: Den leser bøkene du har lagt til i åpningsutforskeren ({{label:Board.Database.OpeningBooks}}), og ingen andre.
-- Den foreslår bare treningsplaner som du åpner med {{label:PersonalCoach.Proposal.Review}} i [[page:coach-training]] ({{label:Coach.Section.Training}}) og lagrer selv.
+- Så lenge skrivetilgangen for {{label:Coach.WriteAccess.Training}} er på under {{label:Coach.WriteAccess.Title}}, slik den er fra starten, lagrer treneren treningsplaner selv. Når den er av, foreslår treneren dem bare, og du åpner dem med {{label:PersonalCoach.Proposal.Review}} i [[page:coach-training]] ({{label:Coach.Section.Training}}) og lagrer dem selv.
 - Klikk på høyttaleren ({{label:CoachVoice.Read}}) under et svar for å høre det. Første gang tilbyr Studio å laste ned taleprogrammet og en stemme for språket i svaret; ikke alle språk har en stemme ennå. [[setting:coach-read-aloud]] ({{label:Settings.Coach.ReadAloud}}) bestemmer når svar leses opp av seg selv, og [[setting:coach-voice-speed]] ({{label:Settings.Coach.VoiceSpeed}}) hvor raskt. Stemmen kjører på denne datamaskinen.
 - Klikk på mikrofonen ({{label:CoachVoice.Input.Start}}) ved siden av spørsmålsfeltet for å si spørsmålet ditt, og klikk igjen eller trykk Enter for å stoppe. Et opptak varer i høyst 2 minutter. Studio skriver ned det du sa på denne datamaskinen og setter det inn i feltet, der du kan endre det; det sendes først når du sender det. Opptaket blir ikke tatt vare på.
+
+**{{label:PersonalCoach.Notice.Title}}**
+
+{{label:PersonalCoach.Notice.EveryQuestion.Title}}:
+- {{label:PersonalCoach.Notice.EveryQuestion.Conversation}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Pictures}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Profile}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Notes}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Log}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Calendar}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Materials}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Games}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Overview}}
+- {{label:PersonalCoach.Notice.EveryQuestion.Page}}
+
+{{label:PersonalCoach.Notice.LookUp.Title}}:
+- {{label:PersonalCoach.Notice.LookUp.Notebook}}
+- {{label:PersonalCoach.Notice.LookUp.Background}}
+- {{label:PersonalCoach.Notice.LookUp.Games}}
+- {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
+- {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
+- {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}
+- {{label:PersonalCoach.Notice.LookUp.Settings}}
+- {{label:PersonalCoach.Notice.LookUp.OwnGames}}
+- {{label:PersonalCoach.Notice.LookUp.Databases}}
+- {{label:PersonalCoach.Notice.LookUp.OpeningBooks}}
+- {{label:PersonalCoach.Notice.LookUp.File}}
+
+{{label:PersonalCoach.Notice.Board.Title}}:
+- {{label:PersonalCoach.Notice.Board.Position}}
+- {{label:PersonalCoach.Notice.Board.Repertoire}}
+- {{label:PersonalCoach.Notice.Board.Review}}
+- {{label:PersonalCoach.Notice.Board.Engine}}
+
+{{label:PersonalCoach.Notice.OnStart.Title}}:
+- {{label:PersonalCoach.Notice.OnStart.ImportNotes}}
+- {{label:PersonalCoach.Notice.OnStart.GameNotes}}
+- {{label:PersonalCoach.Notice.OnStart.TrackingSheet}}
+- {{label:PersonalCoach.Notice.OnStart.Picture}}
+- {{label:PersonalCoach.Notice.OnStart.PracticeFeedback}}

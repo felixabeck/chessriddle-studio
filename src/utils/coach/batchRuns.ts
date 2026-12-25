@@ -12,6 +12,7 @@ const TRANSIENT_ITEM_ERRORS: readonly CoachError[] = [
     "contentFiltered",
     "providerTimeout",
     "providerOverloaded",
+    "requestTooLong",
     "providerFailure",
     "network",
     "limitExceeded",

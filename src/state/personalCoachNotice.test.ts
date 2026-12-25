@@ -1,6 +1,7 @@
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { supportedLocales } from "@/i18n";
+import { shippedCatalogues } from "@/tests/catalogues";
 import enUS from "@/translation/en-US.json";
 
 vi.mock("@/platform/tauri", () => ({ tauri: {} }));
@@ -154,7 +155,7 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
             "an index of your procedures with title and when to use",
         );
         expect(t["PersonalCoach.Notice.Closing"]).toBe(
-            "The Coach keeps its own memory of you in your profile and its notes. When you discuss it, it also changes your own notebook entries, and it creates training materials from text you send it. You can undo every change.",
+            "The Coach keeps its own memory of you in your profile and its notes. It can also change your notebook, your games and repertoires, your training, Studio's settings and which player names count as yours. You can undo its changes, except a new repertoire file, settings and which games count as yours, which you change back yourself.",
         );
         // Step 20: the calendar's dates and the training tasks.
         expect(t["PersonalCoach.Notice.EveryQuestion.Calendar"]).toContain(
@@ -194,21 +195,16 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
     });
 
     test("the notice names the offline puzzles, the endgame trainer and Studio's settings in every language", () => {
-        const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
-            "../translation/*-*.json",
-            { eager: true, import: "default" },
-        );
         const sessions = "PersonalCoach.Notice.LookUp.PracticeSessions";
         const settings = "PersonalCoach.Notice.LookUp.Settings";
         expect(enUS.translation[settings]).toBe(
             "Studio's display, board, sound, notation, practice and puzzle settings, when your question is about them or you ask to change one",
         );
-        const texts = Object.entries(catalogues).map(([file, { translation }]) => ({
-            english: file.includes("/en-"),
+        const texts = shippedCatalogues().map(({ locale, translation }) => ({
+            english: locale.startsWith("en-"),
             sessions: translation[sessions] ?? "",
             settings: translation[settings] ?? "",
         }));
-        expect(texts).toHaveLength(supportedLocales.length);
         expect(texts.filter(({ settings }) => !settings.includes("Studio"))).toEqual([]);
         // Every language but the two English ones has texts of its own.
         for (const key of ["sessions", "settings"] as const) {
@@ -232,15 +228,10 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         ],
     ] as const)("the notice names %s in every language", (key, english) => {
         expect(enUS.translation[key]).toBe(english);
-        const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
-            "../translation/*-*.json",
-            { eager: true, import: "default" },
-        );
-        const texts = Object.entries(catalogues).map(([file, { translation }]) => ({
-            english: file.includes("/en-"),
+        const texts = shippedCatalogues().map(({ locale, translation }) => ({
+            english: locale.startsWith("en-"),
             text: translation[key] ?? "",
         }));
-        expect(texts).toHaveLength(supportedLocales.length);
         expect(texts.filter(({ text }) => text.length === 0)).toEqual([]);
         // Every language but the two English ones has a text of its own.
         const translated = texts.filter(({ english }) => !english).map(({ text }) => text);
@@ -255,15 +246,10 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(enUS.translation[key]).toBe(
             "With a connected ChessRiddle account, your puzzle attempts from the website, the app and Studio on other computers, including rated Duels and finished Arenas: results, ratings, times and why a puzzle failed, and for a puzzle the Coach looks at closely also the position, every line or estimate you submitted and the solution",
         );
-        const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
-            "../translation/*-*.json",
-            { eager: true, import: "default" },
-        );
-        const texts = Object.entries(catalogues).map(([file, { translation }]) => ({
-            english: file.includes("/en-"),
+        const texts = shippedCatalogues().map(({ locale, translation }) => ({
+            english: locale.startsWith("en-"),
             text: translation[key] ?? "",
         }));
-        expect(texts).toHaveLength(supportedLocales.length);
         expect(
             texts.filter(({ text }) => !text.includes("ChessRiddle") || !text.includes("Studio")),
         ).toEqual([]);
@@ -323,6 +309,49 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         );
     });
 
+    test("the notice names the kinds of mistake sent from a board and with each annotated game, in every language", () => {
+        expect(enUS.translation["PersonalCoach.Notice.Board.Review"]).toContain(
+            "the names of your kinds of mistake",
+        );
+        expect(enUS.translation["PersonalCoach.Notice.OnStart.GameNotes"]).toContain(
+            "the names of your kinds of mistake",
+        );
+        const words =
+            /kinds of mistake|fehlerarten|tipos de erro|types d'erreur|tipi di errore|गलतियों के प्रकार|jenis kesalahan|ミスの種類|실수 유형|feiltype|soorten fouten|rodzajów błędów|віда[ўв] памылак|видов ошибок|видів помилок|hata tür|错误类型|錯誤類型/i;
+        for (const { locale, translation } of shippedCatalogues()) {
+            for (const key of [
+                "PersonalCoach.Notice.Board.Review",
+                "PersonalCoach.Notice.OnStart.GameNotes",
+            ]) {
+                expect(`${locale} ${translation[key]}`).toMatch(words);
+            }
+        }
+    });
+
+    test("every text on undoing the Coach's changes names what has no undo, in every language", () => {
+        const { translation } = enUS;
+        expect(translation["PersonalCoach.Notice.Closing"]).toContain(
+            "except a new repertoire file, settings and which games count as yours",
+        );
+        expect(translation["Coach.WriteAccess.Intro"]).toContain(
+            "except a new repertoire file and switching the automatic log",
+        );
+        expect(translation["Coach.WriteAccess.TrainingHint"]).toContain(
+            "except switching the automatic log",
+        );
+        const except =
+            /except|außer|salvo|sauf|सिवाय|kecuali|tranne|除き|예외|unntatt|behalve|poza|exceto|кроме|крім|акрамя|hariç|除外/;
+        for (const { locale, translation: texts } of shippedCatalogues()) {
+            for (const key of [
+                "PersonalCoach.Notice.Closing",
+                "Coach.WriteAccess.Intro",
+                "Coach.WriteAccess.TrainingHint",
+            ]) {
+                expect(`${locale} ${key} ${texts[key]}`).toMatch(except);
+            }
+        }
+    });
+
     test("the notice names the games the Coach looks up and everything at an analysis board", () => {
         const notice = noticeText();
         expect(notice).toContain(
@@ -330,7 +359,9 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         );
         expect(notice).toContain("the game with your comments");
         expect(notice).toContain("What your repertoire files play from that position");
-        expect(notice).toContain("The review of the game and your game note for it");
+        expect(notice).toContain(
+            "The review of the game, your game note for it and the names of your kinds of mistake",
+        );
         expect(notice).toContain(
             "What the engine and your reference database on this computer say about the position",
         );

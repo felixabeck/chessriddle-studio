@@ -502,11 +502,13 @@ const REFUSED_QUESTION_ERRORS: ReadonlySet<CoachError> = new Set([
 
 /**
  * Errors a request may get because of any question it holds: an unknown refusal is
- * `providerFailure`, like an outage.
+ * `providerFailure`, like an outage, and a request can be too long because of one long question,
+ * which another model may take.
  */
 const MAYBE_REFUSED_ERRORS: ReadonlySet<CoachError> = new Set([
     "contentFiltered",
     "providerFailure",
+    "requestTooLong",
 ]);
 
 /**

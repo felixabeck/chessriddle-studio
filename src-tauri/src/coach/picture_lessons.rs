@@ -439,6 +439,7 @@ fn unread_reason(error: CoachError) -> Option<&'static str> {
         CoachError::Network => "the connection failed",
         CoachError::ProviderTimeout => "the provider did not answer in time",
         CoachError::ProviderFailure => "the provider failed",
+        CoachError::RequestTooLong => "the picture is too large for the model",
         CoachError::ContentFiltered => "the provider filtered the content",
         CoachError::AnswerCutOff => "the provider cut the answer off",
         CoachError::LimitExceeded => "the answer exceeded its limits",
@@ -2197,6 +2198,10 @@ mod tests {
                 CoachError::ProviderTimeout,
                 "the provider did not answer in time",
             ),
+            (
+                CoachError::RequestTooLong,
+                "the picture is too large for the model",
+            ),
         ] {
             let f = fixture();
             let id = f.document(vec![vec![Err(error)]; 12]).await;
@@ -2206,7 +2211,10 @@ mod tests {
                 .unwrap();
             assert_eq!(result.matches(reason).count(), 12, "{result}");
             // At most what ran beside the failure that stopped the reading.
-            let before_stop = if reason.contains("in time") { 3 } else { 1 };
+            let before_stop = match error {
+                CoachError::RateLimited | CoachError::ProviderOverloaded => 1,
+                _ => MAX_FAILURES_IN_A_ROW,
+            };
             assert!(
                 f.backend.sent() < before_stop + MAX_PARALLEL_READS,
                 "{error:?}: {}",

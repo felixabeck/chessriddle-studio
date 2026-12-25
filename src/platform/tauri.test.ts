@@ -588,6 +588,7 @@ test.each([
         "subscriptionNotEligible",
         "chatGptSignInRefused",
         "providerOverloaded",
+        "requestTooLong",
         "usageLimitReached",
         "creditsExhausted",
         "photoUnreadable",

@@ -26,8 +26,8 @@ function NoticeSection({ id, title, items }: { id: string; title: string; items:
 
 /**
  * First-use disclosure dialog of the Coach for a connection (C1), asked before its first question.
- * Names every kind of data sent to the provider, in sections by when it is sent, and states that
- * the Coach writes undoable notes. Each heading and item has a key of its own, so the
+ * Names every kind of data sent to the provider, in sections by when it is sent, and states what
+ * the Coach may change and which of its changes have no undo. Each heading and item has a key of its own, so the
  * completeness check makes every catalogue carry all of them.
  */
 export function PersonalCoachNoticeModal({

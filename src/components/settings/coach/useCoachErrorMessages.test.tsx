@@ -24,6 +24,7 @@ const FAILURE_KEY = "Coach.Error.ProviderFailure";
 const OWN_WORDS = [
   ["providerTimeout", "Coach.Error.ProviderTimeout"],
   ["providerOverloaded", "Coach.Error.ProviderOverloaded"],
+  ["requestTooLong", "Coach.Error.RequestTooLong"],
 ] as const;
 
 const catalogues = shippedCatalogues();
@@ -56,6 +57,14 @@ test.each(
   expect(expected?.trim()).toBeTruthy();
   expect(expected).not.toBe(translation[FAILURE_KEY]);
   expect(seen.slice(-3)).toEqual([expected, expected, expected]);
+});
+
+// Native refuses an address with a query or a fragment by the same code as one with a user name.
+const ADDRESS_KEY = "Coach.Error.InvalidAddressCredentials";
+
+test.each(catalogues)("a refused address names ? and # in $locale", ({ translation }) => {
+  expect(translation[ADDRESS_KEY]).toContain("?");
+  expect(translation[ADDRESS_KEY]).toContain("#");
 });
 
 // The picture surface's own codes and their keys, as lookup data.

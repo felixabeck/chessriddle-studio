@@ -34,6 +34,8 @@ pub(crate) enum CoachError {
     ProviderTimeout,
     /// The provider is overloaded for the moment and asks to try again later.
     ProviderOverloaded,
+    /// The request does not fit the model's context window, or is too large for the service.
+    RequestTooLong,
     /// This tab already runs a turn, or too many turns run at once.
     Busy,
     /// The engine could not be started, crashed, or gave no result in time.
