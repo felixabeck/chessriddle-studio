@@ -1013,6 +1013,49 @@ test.each([
     },
 );
 
+test("a preparation's reply is the answer at the first place that holds it, any other reply there an alternative", () => {
+    const root = openingLine(["e4", "c5", "Nf3"]);
+    const afterE4 = root.children[0];
+    afterE4.children.push(
+        ...openingLine(["e4", "e5"]).children[0].children,
+        ...openingLine(["e4", "e6"]).children[0].children,
+        ...openingLine(["e4", "d5"]).children[0].children,
+    );
+    afterE4.children[3].nags = [2];
+    const key = getBoardState(afterE4.fen);
+    const resolve = (answers?: string[]) => resolvePracticeCard(root, key, "black", [], answers)!;
+    expect(resolve().answer).toBe("c5");
+    const card = resolve(["e6", "e5"]);
+    expect(card.answer).toBe("e5");
+    const judge = (san: string) =>
+        classifyPracticeAnswer({ ...card, node: card.frame.node }, san, root, []);
+    expect(["e5", "e6", "c5", "d5", "a6"].map(judge)).toEqual([
+        "answer",
+        "own",
+        "alternative",
+        "mistake",
+        "wrong",
+    ]);
+    // A reply the tree does not hold, or only as a mistake, leaves the usual card.
+    for (const answers of [["Nf6"], ["d5"]]) {
+        expect(resolve(answers)).toMatchObject({ answer: "c5" });
+        expect(resolve(answers).answers).toBeUndefined();
+    }
+    // Under the other colour the position asks nothing.
+    expect(resolvePracticeCard(root, key, "white", [], ["e5"])).toBeUndefined();
+});
+
+test("a preparation's reply is looked for in every branch that reaches the position", () => {
+    const root = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+    root.children.push(...openingLine(["Nf3", "Nc6", "e4", "e5", "Bc4"]).children);
+    const key = getBoardState(openingLineEnd(root, 4).fen);
+    expect(resolvePracticeCard(root, key, "white", [])?.frame.position).toEqual([0, 0, 0, 0]);
+    const card = resolvePracticeCard(root, key, "white", [], ["Bc4"])!;
+    expect(card).toMatchObject({ answer: "Bc4", frame: { position: [1, 0, 0, 0] } });
+    // A place outside the chapter's Start asks nothing.
+    expect(resolvePracticeCard(root, key, "white", [0], ["Bc4"])?.answer).toBe("Bb5");
+});
+
 /** The node `plies` moves down the main line. */
 function openingLineEnd(root: TreeNode, plies: number): TreeNode {
     let node = root;

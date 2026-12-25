@@ -100,12 +100,12 @@ vi.mock("@/state/repertoireDocument", async (importOriginal) => {
 });
 vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/panels/practice/fileDeckSources")>()),
-  cardTrainingGames: (document: {
+  cardTargetsByGame: (document: {
     workspaceKey: string;
     games: readonly { trainingPaused?: boolean }[];
   }) => {
-    const games = new Map<string, number>();
-    // A file whose chapters are paused trains none of them.
+    const games = new Map<string, Map<number, number>>();
+    // These cases pause every chapter of a file; one paused of several is in preparationRun.test.ts.
     if (document.games.some((game) => game.trainingPaused)) return games;
     const snapshot = harness.readRepertoireIndex.mock.results.at(-1)?.value as
       | RepertoireSnapshot
@@ -114,7 +114,8 @@ vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) =
       if (file.workspaceKey !== document.workspaceKey) continue;
       for (const chapter of file.chapters) {
         for (const node of chapter.nodes) {
-          if (!games.has(node.boardState)) games.set(node.boardState, chapter.chapter);
+          const targets = games.get(node.boardState) ?? new Map<number, number>();
+          games.set(node.boardState, targets.set(chapter.chapter, chapter.chapter));
         }
       }
     }

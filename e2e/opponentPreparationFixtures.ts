@@ -50,6 +50,19 @@ export const uncoloredChapter0Tokens: Token[] = chapter0Tokens.filter(
     (token) => !(token.type === "Header" && token.value.tag === "Orientation"),
 );
 
+/** A second defence against 1. e4, in a chapter of its own after the Sicilian. */
+const openGamePgn =
+    '[Event "?"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "Open Game"]\n[Black "Petroff"]\n[Orientation "black"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nf6 *';
+
+const openGameTokens: Token[] = [
+    { type: "Header", value: { tag: "White", value: "Open Game" } },
+    { type: "Header", value: { tag: "Black", value: "Petroff" } },
+    { type: "Header", value: { tag: "Orientation", value: "black" } },
+    { type: "Header", value: { tag: "Result", value: "*" } },
+    ...["e4", "e5", "Nf3", "Nf6"].map((san): Token => ({ type: "San", value: san })),
+    { type: "Outcome", value: "*" },
+];
+
 export const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
 export const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -";
 export const AFTER_E4_C5 = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -";
@@ -78,10 +91,16 @@ export function stat(
 
 export function preparationCommands(
     revision = "e2e-opponent-prep-rev-1",
-    { uncolored = false }: { uncolored?: boolean } = {},
+    {
+        uncolored = false,
+        secondDefence = false,
+    }: { uncolored?: boolean; secondDefence?: boolean } = {},
 ): NonNullable<MockScenario["commands"]> {
     const pgn = uncolored ? uncoloredChapter0Pgn : chapter0Pgn;
     const chapters = [{ pgn, stamp: "a".repeat(64), revision, present: true }];
+    if (secondDefence) {
+        chapters.push({ pgn: openGamePgn, stamp: "c".repeat(64), revision, present: true });
+    }
     const positionRows = [
         {
             fen: START,
@@ -108,13 +127,14 @@ export function preparationCommands(
         ...databaseLayoutCommands,
         ...filesWorkspaceCommands([[repertoireFile]], {
             list_file_workspace: { result: { entries: [repertoireFile], unread: [] } },
-            count_pgn_games: { result: 1 },
+            count_pgn_games: { result: chapters.length },
             read_games: { pgnGames: chapters },
             read_game: { pgnGames: chapters },
             file_revision: { result: revision },
             lex_pgn: {
                 pgnTokens: {
                     [pgn]: uncolored ? uncoloredChapter0Tokens : chapter0Tokens,
+                    [openGamePgn]: openGameTokens,
                 },
             },
         }),

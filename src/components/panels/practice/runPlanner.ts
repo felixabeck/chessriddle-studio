@@ -25,6 +25,8 @@ export type TimedRunCandidate = {
     treeIndex: number;
     /** A lower tier is trained first. Absent: due cards (0) before new ones (1). */
     tier?: number;
+    /** The replies a preparation asks here (`PracticeRunRequest.answers`). */
+    answers?: readonly string[];
 };
 
 /** The tier a candidate is trained in. */
@@ -42,6 +44,8 @@ export type TimedRunSegmentPlan = {
     file: string;
     game: TrainingTarget;
     positionKeys: string[];
+    /** The replies asked per position, where a candidate names them. */
+    answers?: ReadonlyMap<string, readonly string[]>;
 };
 
 function chapterKey(file: string, game: TrainingTarget): string {
@@ -224,10 +228,16 @@ export function planNextSegment(
         (candidate) => candidate.file === top.file && candidate.game === top.game,
     );
     chapterCards.sort((left, right) => left.treeIndex - right.treeIndex);
+    const answers = new Map(
+        chapterCards.flatMap((card) =>
+            card.answers ? [[card.positionKey, card.answers] as const] : [],
+        ),
+    );
     return {
         file: top.file,
         game: top.game,
         positionKeys: chapterCards.map((candidate) => candidate.positionKey),
+        ...(answers.size > 0 ? { answers } : {}),
     };
 }
 

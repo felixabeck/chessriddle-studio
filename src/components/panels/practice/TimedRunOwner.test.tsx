@@ -444,7 +444,7 @@ test("a tree segment opens the file without a game number and reuses its open tr
       timedRunLaunchAtom,
       launch({
         candidates: [
-          { ...dueCandidate("a", "a1"), game: "tree" },
+          { ...dueCandidate("a", "a1"), game: "tree", answers: ["e5"] },
           { ...dueCandidate("a", "a2", 0.2), game: "tree" },
         ],
         chapters: [{ file: fileA, game: "tree", metadata: metadata("a") }],
@@ -455,7 +455,11 @@ test("a tree segment opens the file without a game number and reuses its open tr
   expect(harness.openFile).toHaveBeenCalledOnce();
   expect(harness.openFile.mock.calls[0]?.[2]).not.toHaveProperty("gameNumber");
   expect(store.get(timedRunAtom)?.currentSegment).toMatchObject({ game: "tree", tabId: "tab-a" });
-  expect(store.get(practiceRunRequestFamily("tab-a"))?.positionKeys).toEqual(["a1", "a2"]);
+  // The replies a preparation asks go along; a card without any has none.
+  expect(store.get(practiceRunRequestFamily("tab-a"))).toMatchObject({
+    positionKeys: ["a1", "a2"],
+    answers: new Map([["a1", ["e5"]]]),
+  });
 
   // The next tree segment of the file finds that tab open and trains there; one being closed is
   // not reused (checked at the end).
@@ -474,6 +478,7 @@ test("a tree segment opens the file without a game number and reuses its open tr
   await flush();
   expect(harness.openFile).not.toHaveBeenCalled();
   expect(store.get(practiceRunRequestFamily("tab-a"))?.positionKeys).toEqual(["a3"]);
+  expect(store.get(practiceRunRequestFamily("tab-a"))).not.toHaveProperty("answers");
 
   await endSegment("tab-a", "stop");
   store.set(closingTabsAtom, new Set(["tab-a"]));

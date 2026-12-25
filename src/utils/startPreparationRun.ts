@@ -1,6 +1,5 @@
 import type { createStore } from "jotai";
-import { cardTrainingGames } from "@/components/panels/practice/fileDeckSources";
-import type { TrainingTarget } from "@/components/panels/practice/runPlanner";
+import { cardTargetsByGame, type CardTargets } from "@/components/panels/practice/fileDeckSources";
 import { timedRunLaunchAtom } from "@/state/atoms";
 import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import { currentRepertoireDocument } from "@/state/repertoireDocument";
@@ -62,22 +61,22 @@ export async function startPreparationRun({
         );
         const decks = await readPreparationDecks(store, [...files.keys()], signal);
         signal.throwIfAborted();
-        // Each file's training games (A10), from a document read in full; without one the file's
-        // chapters are left out and counted.
-        const trainingGames = new Map<string, Map<string, TrainingTarget>>();
+        // Where each file's games train their cards, from a document read in full; without one the
+        // file's chapters are left out and counted.
+        const trainingTargets = new Map<string, CardTargets>();
         let paused = false;
         for (const [workspaceKey, file] of files) {
             const document = await currentRepertoireDocument(file.handle);
             signal.throwIfAborted();
             if (document.status === "ready" && document.complete) {
-                trainingGames.set(workspaceKey, cardTrainingGames(document));
+                trainingTargets.set(workspaceKey, cardTargetsByGame(document));
                 paused ||= document.games.some((game) => game.trainingPaused);
             }
         }
         const { candidates, chapters, skippedChapters } = buildPreparationRunCandidates(
             targets,
             decks,
-            trainingGames,
+            trainingTargets,
         );
         if (candidates.length === 0) {
             return { kind: skippedChapters === 0 && paused ? "paused" : "practice-unreadable" };

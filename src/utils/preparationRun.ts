@@ -2,10 +2,10 @@ import type { createStore } from "jotai";
 import { type Card, fsrs } from "ts-fsrs";
 import type { FileMetadata } from "@/components/files/file";
 import { deckCountable } from "@/components/library/useLibraryDueCounts";
+import type { CardTargets } from "@/components/panels/practice/fileDeckSources";
 import {
     TIMED_RUN_INITIAL_PACE_SECONDS,
     type TimedRunCandidate,
-    type TrainingTarget,
 } from "@/components/panels/practice/runPlanner";
 import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
@@ -136,17 +136,19 @@ function forgetting(card: Card | undefined, now: Date): number {
 
 /**
  * Builds timed-run candidates and chapters from a preparation's positions, their files' settled
- * decks (one per file) and each file's training games (`cardTrainingGames`, A10). Within a tier
+ * decks (one per file) and where each file's games train their cards (`cardTargetsByGame`). A
+ * position is asked where a chapter that holds one of its moves is trained, the tree tab before a
+ * chapter's own, and only those moves are the answer. Within a tier
  * the positions that are likely to come up and likely forgotten come first. The same position with
  * the same moves in several files is asked once, by the first file that can. Chapters of a file
  * whose deck cannot be read or written, or whose document is not readable in full (no training
- * games), are left out and counted. All unseen candidates stay (the "New moves per session" cap
+ * targets), are left out and counted. All unseen candidates stay (the "New moves per session" cap
  * does not apply).
  */
 export function buildPreparationRunCandidates(
     targets: readonly PreparationTarget[],
     decks: ReadonlyMap<string, PracticeDeckValue>,
-    trainingGames: ReadonlyMap<string, ReadonlyMap<string, TrainingTarget>>,
+    trainingTargets: ReadonlyMap<string, CardTargets>,
     now: Date = new Date(),
 ): PreparationRunBuildResult {
     const candidates: TimedRunCandidate[] = [];
@@ -158,12 +160,14 @@ export function buildPreparationRunCandidates(
         const asked = new Set<string>();
         for (const { workspaceKey, file, chapters: held, answers, order } of sources) {
             const deck = decks.get(workspaceKey);
-            const games = trainingGames.get(workspaceKey);
-            if (!deck || !deckCountable(deck) || !games) {
+            const targetsOfFile = trainingTargets.get(workspaceKey);
+            if (!deck || !deckCountable(deck) || !targetsOfFile) {
                 for (const chapter of held) skipped.add(`${workspaceKey}\u0000${chapter}`);
                 continue;
             }
-            const game = games.get(boardState);
+            const byChapter = targetsOfFile.get(boardState);
+            const places = held.flatMap((chapter) => byChapter?.get(chapter) ?? []);
+            const game = places.includes("tree") ? "tree" : places[0];
             const answerKey = [...answers].sort().join(" ");
             if (game === undefined || asked.has(answerKey)) continue;
             asked.add(answerKey);
@@ -188,6 +192,7 @@ export function buildPreparationRunCandidates(
                 dueAt: Number.isFinite(dueAt) ? dueAt : 0,
                 treeIndex: order,
                 tier,
+                answers,
             });
             const chapterKey = `${workspaceKey}\u0000${game}`;
             if (!chapters.has(chapterKey)) {

@@ -342,6 +342,43 @@ test("opponent-preparation: names a repertoire without a color and opens its col
     await expect(dialog).toHaveScreenshot("opponent-preparation-color-dialog.png");
 });
 
+test("opponent-preparation: the defence chosen under You play is the one the training teaches", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    await seedBoardLayouts(page);
+    await page.addInitScript(() => {
+        localStorage.setItem("mantine-color-scheme", "light");
+        localStorage.setItem("font-size", "100");
+        localStorage.setItem("auto-save", "false");
+    });
+    await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
+    await mockScenario({
+        commands: preparationCommands("e2e-opponent-prep-defences", { secondDefence: true }),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await expect(page.getByText("Black vs e4")).toBeVisible();
+    await gotoPreservingStorage(page, `/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("tab", { name: "Players", exact: true }).click();
+    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+    await players
+        .locator('[data-database-pane="table"] tbody tr')
+        .filter({ hasText: "First White" })
+        .click();
+    const preview = players.locator('[data-database-pane="preview"]');
+    await preview.getByRole("tab", { name: "Preparation", exact: true }).click();
+    const prep = preview.locator("[data-player-preparation]");
+
+    // The file holds 1...c5 first; the player prepares with 1...e5.
+    await prep.getByRole("textbox", { name: "You play", exact: true }).first().click();
+    await page.getByRole("option", { name: /1.*e5/ }).click();
+    await prep.locator("[data-preparation-train-start]").click();
+    await expect(page.getByText(/New move: 1.*e5/)).toBeVisible();
+    await expect(page.getByText(/New move: 1.*c5/)).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("chosen-defence-training.png") });
+});
+
 test("opponent-preparation: a name on the New Tab page leads to the training and is kept for next time", async ({
     page,
     mockScenario,

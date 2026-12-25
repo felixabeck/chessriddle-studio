@@ -2,12 +2,15 @@ import { createStore } from "jotai";
 import { createEmptyCard } from "ts-fsrs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileMetadata } from "@/components/files/file";
+import { cardTargetsByGame } from "@/components/panels/practice/fileDeckSources";
+import type { TrainingTarget } from "@/components/panels/practice/runPlanner";
 import { deckAtomFamily } from "@/state/atoms";
 import {
     fileDeckKey,
     type PracticeDeckValue,
     resetPracticeMigrationForTests,
 } from "@/state/practiceStorage";
+import { buildDocument } from "@/state/repertoireDocument";
 import type { IndexedRepertoireChapter, IndexedRepertoireFile } from "@/state/repertoireIndex";
 import {
     boardAfter,
@@ -25,6 +28,7 @@ import {
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Position } from "@/utils/practicePosition";
 import { NO_TICKS } from "@/utils/preparationGraph";
+import { defaultTree } from "@/utils/treeReducer";
 import {
     buildPreparationRunCandidates,
     type PreparationScope,
@@ -141,14 +145,15 @@ describe("preparationTargets and buildPreparationRunCandidates", () => {
         ...chapters: IndexedRepertoireChapter[]
     ) => ({ ...makeFile(metadata.name, chapters), workspaceKey: key, file: metadata });
 
-    /** Every position of the files trains in the first chapter that asks it. */
+    /** Every chapter of the files trains its positions in its own tab. */
     function games(files: readonly IndexedRepertoireFile[]) {
         return new Map(
             files.map((file) => {
-                const found = new Map<string, number>();
+                const found = new Map<string, Map<number, TrainingTarget>>();
                 for (const { chapter, nodes } of file.chapters) {
-                    for (const node of nodes) {
-                        if (!found.has(node.boardState)) found.set(node.boardState, chapter);
+                    for (const { boardState } of nodes) {
+                        const targets = found.get(boardState) ?? new Map();
+                        found.set(boardState, targets.set(chapter, chapter));
                     }
                 }
                 return [file.workspaceKey, found];
@@ -309,13 +314,94 @@ describe("preparationTargets and buildPreparationRunCandidates", () => {
         expect(filesAsked({ choices: { [boardAfter(["e4"])]: "c5" } })).toEqual([keyB]);
     });
 
+    test("the chosen defence is asked where a chapter that holds it is trained, and is the answer", () => {
+        const files = [named(keyA, fileA, black(0, line("e4", "c5")), black(1, line("e4", "e5")))];
+        const stats = statsOfGames([{ moves: "e4 e6", year: 2020 }]);
+        const e4 = boardAfter(["e4"]);
+        const asked = (byChapter: [number, TrainingTarget][], choice?: string) =>
+            buildPreparationRunCandidates(
+                plan(files, stats, "strict", choice ? { choices: { [e4]: choice } } : undefined),
+                new Map([[keyA, readyDeck()]]),
+                new Map([[keyA, new Map([[e4, new Map(byChapter)]])]]),
+                now,
+            ).candidates.map(({ game, answers }) => [game, answers]);
+        const tabs: [number, TrainingTarget][] = [
+            [0, 0],
+            [1, 1],
+        ];
+        expect(asked(tabs, "e5")).toEqual([[1, ["e5"]]]);
+        expect(asked(tabs)).toEqual([[0, ["c5", "e5"]]]);
+        const tree: [number, TrainingTarget][] = [
+            [0, "tree"],
+            [1, "tree"],
+        ];
+        expect(asked(tree, "e5")).toEqual([["tree", ["e5"]]]);
+        // Without a choice the tree tab goes before a chapter's own, and a paused chapter is left out.
+        const mixed: [number, TrainingTarget][] = [
+            [0, 0],
+            [1, "tree"],
+        ];
+        expect(asked(mixed)).toEqual([["tree", ["c5", "e5"]]]);
+        expect(asked([[1, 1]])).toEqual([[1, ["c5", "e5"]]]);
+        // The only chapter that holds it trains nothing: no other one asks a move not chosen.
+        expect(asked([[0, 0]], "e5")).toEqual([]);
+    });
+
+    test("with a chapter of the file paused the chosen defence is asked in its own chapter", () => {
+        const chapters = [
+            buildChapter({ headers: { orientation: "black" }, moves: line("e4", "c5") }),
+            buildChapter({
+                chapter: 1,
+                headers: { orientation: "black" },
+                moves: line("e4", "e5"),
+            }),
+            buildChapter({
+                chapter: 2,
+                headers: { orientation: "black" },
+                moves: line("d4", "d5"),
+            }),
+        ];
+        const document = (paused: boolean) => {
+            const read = buildDocument(
+                "r1",
+                chapters.map(({ root }, index) => {
+                    const tree = defaultTree();
+                    tree.root = root;
+                    tree.headers = {
+                        ...tree.headers,
+                        orientation: "black",
+                        ...(paused && index === 2 ? { other: { Training: "paused" } } : {}),
+                    };
+                    return { index, stamp: `s${index}`, parsed: { tree, losses: [] } };
+                }),
+                null,
+            );
+            if (read.status !== "ready") throw new Error("not ready");
+            return read;
+        };
+        const e4 = boardAfter(["e4"]);
+        const files = [named(keyA, fileA, chapters[0].chapter, chapters[1].chapter)];
+        const targets = plan(files, statsOfGames([{ moves: "e4 e6", year: 2020 }]), "strict", {
+            choices: { [e4]: "e5" },
+        });
+        const asked = (paused: boolean) =>
+            buildPreparationRunCandidates(
+                targets,
+                new Map([[keyA, readyDeck()]]),
+                new Map([[keyA, cardTargetsByGame(document(paused))]]),
+                now,
+            ).candidates.map(({ positionKey, game, answers }) => [positionKey, game, answers]);
+        expect(asked(false)).toEqual([[e4, "tree", ["e5"]]]);
+        expect(asked(true)).toEqual([[e4, 1, ["e5"]]]);
+    });
+
     test("without a training game a position is not offered", () => {
         const files = [named(keyA, fileA, dutch)];
         const targets = plan(files, statsOfGames([{ moves: "Nf3 f5 g3", year: 2020 }]), "strict");
         const result = buildPreparationRunCandidates(
             targets,
             new Map([[keyA, readyDeck()]]),
-            new Map([[keyA, new Map([[boardAfter(["Nf3"]), 1]])]]),
+            new Map([[keyA, new Map([[boardAfter(["Nf3"]), new Map([[1, 1]])]])]]),
             now,
         );
         expect(result.candidates.map((candidate) => candidate.positionKey)).toEqual([

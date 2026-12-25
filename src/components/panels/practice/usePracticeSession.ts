@@ -21,6 +21,7 @@ import {
     practiceSessionStatsFamily,
     practiceStateFamily,
     showCommentsFamily,
+    type PracticeRunRequest,
     type PracticeSessionEndReason,
     type PracticeSessionStats,
 } from "@/state/atoms";
@@ -85,6 +86,26 @@ function newPresentation(): Presentation {
         firstMs: null,
         recorded: false,
     };
+}
+
+/**
+ * The card of `positionKey` in the tab's tree as a session asks it: with the replies the run's
+ * preparation asks there, if any. Every look-up of a session goes through it, so all agree.
+ */
+function resolveSessionCard(
+    tree: { root: TreeNode; headers: Pick<GameHeaders, "orientation" | "start"> },
+    positionKey: string | undefined,
+    repertoireColor: "white" | "black",
+    request: PracticeRunRequest | null,
+) {
+    const key = positionKey ?? "";
+    return resolvePracticeCard(
+        tree.root,
+        key,
+        tree.headers.orientation ?? repertoireColor,
+        tree.headers.start || [],
+        request?.answers?.get(key),
+    );
 }
 
 export type UsePracticeSessionParams = {
@@ -367,11 +388,11 @@ export function usePracticeSession({
               (position) => getBoardState(position.fen) === practiceState.positionKey,
           )
         : undefined;
-    const liveCard = resolvePracticeCard(
-        root,
-        practiceState.positionKey ?? "",
-        headers.orientation ?? repertoireColor,
-        headers.start || [],
+    const liveCard = resolveSessionCard(
+        { root, headers },
+        practiceState.positionKey,
+        repertoireColor,
+        runRequest,
     );
     const answerFrame = liveCard?.frame;
     // After another reply of the player's the move played is shown, with its own comment;
@@ -403,14 +424,14 @@ export function usePracticeSession({
             if (transition !== "restart") recordPresentation();
             let latest = sessionStatsRef.current;
             const state = store.getState();
-            let resolved: ReturnType<typeof resolvePracticeCard>;
+            let resolved: ReturnType<typeof resolveSessionCard>;
             while (latest.remainingPositionKeys.length > 0) {
                 const key = latest.remainingPositionKeys[0];
-                resolved = resolvePracticeCard(
-                    state.root,
+                resolved = resolveSessionCard(
+                    state,
                     key,
-                    state.headers.orientation ?? repertoireColorRef.current,
-                    state.headers.start || [],
+                    repertoireColorRef.current,
+                    runRequestRef.current,
                 );
                 if (resolved) break;
                 latest = { ...latest, ...advancePracticeQueue(latest, latest.mode) };
@@ -464,11 +485,11 @@ export function usePracticeSession({
 
             const step = () => {
                 const live = store.getState();
-                const liveCard = resolvePracticeCard(
-                    live.root,
+                const liveCard = resolveSessionCard(
+                    live,
                     key,
-                    live.headers.orientation ?? repertoireColorRef.current,
-                    live.headers.start || [],
+                    repertoireColorRef.current,
+                    runRequestRef.current,
                 );
                 if (!liveCard) {
                     publishStats({
@@ -552,11 +573,11 @@ export function usePracticeSession({
             const session = sessionRef.current;
             const live = store.getState();
             if (!canSubmitPracticeMove(session, live.currentNode().fen)) return;
-            const card = resolvePracticeCard(
-                live.root,
-                session.positionKey ?? "",
-                live.headers.orientation ?? repertoireColorRef.current,
-                live.headers.start || [],
+            const card = resolveSessionCard(
+                live,
+                session.positionKey,
+                repertoireColorRef.current,
+                runRequestRef.current,
             );
             if (!card) {
                 newPractice();
@@ -750,11 +771,11 @@ export function usePracticeSession({
 
     const goBackToPosition = useCallback(() => {
         const state = store.getState();
-        const card = resolvePracticeCard(
-            state.root,
-            sessionRef.current.positionKey ?? "",
-            state.headers.orientation ?? repertoireColorRef.current,
-            state.headers.start || [],
+        const card = resolveSessionCard(
+            state,
+            sessionRef.current.positionKey,
+            repertoireColorRef.current,
+            runRequestRef.current,
         );
         const frame = card?.frame;
         if (!frame) {
@@ -847,11 +868,11 @@ export function usePracticeSession({
             if (phase === "retry") showMove();
             else if (phase === "learning" || phase === "revealed") {
                 const state = store.getState();
-                const card = resolvePracticeCard(
-                    state.root,
-                    sessionRef.current.positionKey ?? "",
-                    state.headers.orientation ?? repertoireColorRef.current,
-                    state.headers.start || [],
+                const card = resolveSessionCard(
+                    state,
+                    sessionRef.current.positionKey,
+                    repertoireColorRef.current,
+                    runRequestRef.current,
                 );
                 if (card) submitMove(card.answer);
             } else if (!manualPrompt && answerCommented) advancePresentation();
@@ -883,11 +904,11 @@ export function usePracticeSession({
             newPractice("restart");
             return;
         }
-        const card = resolvePracticeCard(
-            root,
-            session.positionKey ?? "",
-            headers.orientation ?? repertoireColor,
-            headers.start || [],
+        const card = resolveSessionCard(
+            { root, headers: { orientation: headers.orientation, start: headers.start } },
+            session.positionKey,
+            repertoireColor,
+            runRequestRef.current,
         );
         if (!card) {
             const latest = sessionStatsRef.current;

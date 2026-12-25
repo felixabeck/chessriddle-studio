@@ -764,6 +764,122 @@ test("a Black-to-move card is stored with its own position and side to move", as
   });
 });
 
+/** A Black repertoire with 1. e4 e5 and 1. e4 c5, asked after 1. e4 by a run that names `answers`. */
+async function mountDefenceRun(reps: number, answers?: string[]) {
+  const session = await mountSession({
+    syncedWithTreeAndScope: true,
+    orientation: "black",
+    extend: (tree) => {
+      tree.getState().goToMove([0]);
+      tree.getState().makeMove({ payload: "c5" });
+    },
+    positions: (cards) =>
+      cards
+        .filter(({ answer }) => answer === "e5")
+        .map((card) => ({ ...card, card: { ...card.card, reps, due: new Date(0) } })),
+  });
+  const key = getBoardState(session.deck.positions[0].fen);
+  await act(async () => {
+    session.atoms.set(practiceRunRequestFamily(session.tabId), {
+      runId: "run-defence",
+      segmentId: "seg-1",
+      positionKeys: [key],
+      deadline: Date.now() + 60_000,
+      ...(answers ? { answers: new Map([[key, answers]]) } : {}),
+    });
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  return session;
+}
+
+test("a preparation's run teaches the chosen defence, not the first one in the tree", async () => {
+  const session = await mountDefenceRun(0, ["c5"]);
+  expect(session.getLatest().practiceState.phase).toBe("learning");
+  expect(session.getLatest().liveCard?.answer).toBe("c5");
+  expect(session.atoms.get(practiceMoveControllerFamily(session.tabId))?.hintSan).toBe("c5");
+  await submit(session, "e5");
+  expect(session.getLatest().practiceState.phase).toBe("learning");
+  await submit(session, "c5");
+  expect(session.tree.getState().currentNode().san).toBe("c5");
+});
+
+test("in a preparation's run the defence not chosen is hinted, and Show move shows the chosen one", async () => {
+  const session = await mountDefenceRun(1, ["c5"]);
+  await submit(session, "e5");
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  expect(session.getLatest().alternative).toBe(true);
+  expect(session.getLatest().sessionStats.incorrect).toBe(0);
+  expect(session.setDeck).not.toHaveBeenCalled();
+  await submit(session, "a6");
+  expect(session.getLatest().practiceState.phase).toBe("retry");
+  await act(async () => session.getLatest().showMove());
+  expect(session.getLatest().practiceState).toMatchObject({ phase: "revealed", answer: "c5" });
+  await submit(session, "c5");
+  expect(session.tree.getState().currentNode().san).toBe("c5");
+});
+
+test("the whole session stays in the branch that holds the chosen reply", async () => {
+  const session = await mountSession({
+    syncedWithTreeAndScope: true,
+    // 1. Nf3 Nc6 2. e4 e5 comes to the position of 3. Bb5, too, and goes on with 3. Bc4.
+    extend: (tree) => {
+      tree.getState().goToMove([]);
+      tree.getState().makeMoves({ payload: ["Nf3", "Nc6", "e4", "e5", "Bc4"] });
+    },
+  });
+  const key = getBoardState(session.deck.positions[0].fen);
+  const start = (runId: string) =>
+    act(async () => {
+      session.atoms.set(practiceRunRequestFamily(session.tabId), {
+        runId,
+        segmentId: "seg-1",
+        positionKeys: [key],
+        deadline: Date.now() + 60_000,
+        answers: new Map([[key, ["Bc4"]]]),
+      });
+    });
+  const branch = [1, 0, 0, 0];
+  await start("run-branch");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.tree.getState().position).toEqual(branch);
+  await act(async () => session.tree.getState().goToMove([]));
+  await act(async () => session.getLatest().goBackToPosition());
+  expect(session.tree.getState().position).toEqual(branch);
+
+  // A shown answer outlives a new deck and is what Space plays.
+  await submit(session, "Ba6");
+  await act(async () => session.getLatest().showMove());
+  await session.replaceDeck([...session.deck.positions]);
+  expect(session.getLatest().practiceState).toMatchObject({ phase: "revealed", answer: "Bc4" });
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true }),
+    );
+  });
+  expect(session.tree.getState().position).toEqual([...branch, 0]);
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  expect(recording.append.mock.calls[0][1]).toMatchObject({
+    expected: "Bc4",
+    moves: ["Ba6", "Bc4"],
+  });
+});
+
+test("a run that names no replies teaches the first one and accepts every other", async () => {
+  const fresh = await mountDefenceRun(0);
+  expect(fresh.getLatest().liveCard?.answer).toBe("e5");
+});
+
+test("a run that names no replies counts the second defence as right", async () => {
+  const session = await mountDefenceRun(1);
+  await submit(session, "c5");
+  expect(session.getLatest().alternative).toBe(false);
+  expect(session.setDeck).toHaveBeenCalledTimes(1);
+});
+
 test("a timed run's segment writes to the run's session and ends nothing of it", async () => {
   const session = await mountSession({ syncedWithTreeAndScope: true });
   const key = getBoardState(session.deck.positions[0].fen);

@@ -130,6 +130,81 @@ function userChapters(
     });
 }
 
+/** Per node whether it stands at or below a move the choices take out. */
+function onRemovedMoveLine(
+    nodes: IndexedRepertoireFile["chapters"][number]["nodes"],
+    removedMoves: ReadonlySet<MoveKey>,
+    userColor: PreparationColor,
+): boolean[] {
+    const removed: boolean[] = [];
+    for (const { parent, san } of nodes) {
+        const from = parent >= 0 ? nodes[parent] : null;
+        removed.push(
+            from !== null &&
+                san !== null &&
+                (removed[parent] ||
+                    (isUserToMove(from.halfMoves, userColor) &&
+                        removedMoves.has(moveKey(from.boardState, san)))),
+        );
+    }
+    return removed;
+}
+
+/**
+ * The chapters without those that start from a position the choices take out: one that only stands
+ * below a removed move, in a chapter that stays or in one that goes the same way. A chapter whose
+ * start no other chapter's repertoire moves reach stays; a line below the user's own mistake
+ * reaches nothing.
+ */
+function chosenChapters(
+    files: readonly IndexedRepertoireFile[],
+    chapters: { fileIndex: number; chapterIndex: number }[],
+    removedMoves: ReadonlySet<MoveKey>,
+    userColor: PreparationColor,
+): { fileIndex: number; chapterIndex: number }[] {
+    const startingAt = new Map<string, number[]>();
+    for (const [index, { fileIndex, chapterIndex }] of chapters.entries()) {
+        const root = files[fileIndex].chapters[chapterIndex].nodes[0]?.boardState;
+        if (root === undefined || root === INITIAL_BOARD_STATE) continue;
+        const known = startingAt.get(root);
+        if (known) known.push(index);
+        else startingAt.set(root, [index]);
+    }
+    if (removedMoves.size === 0 || startingAt.size === 0) return chapters;
+
+    /** Per chapter the chapters that start at one of its positions: still open, or taken out. */
+    const leads = chapters.map(({ fileIndex, chapterIndex }) => {
+        const { nodes } = files[fileIndex].chapters[chapterIndex];
+        const open = new Set<number>();
+        const takenOut = new Set<number>();
+        const mistakeLine = onOwnMistakeLine(nodes, userColor);
+        const removed = onRemovedMoveLine(nodes, removedMoves, userColor);
+        for (const [index, node] of nodes.entries()) {
+            if (node.parent < 0 || mistakeLine[index]) continue;
+            for (const start of startingAt.get(node.boardState) ?? []) {
+                (removed[index] ? takenOut : open).add(start);
+            }
+        }
+        return { open, takenOut };
+    });
+    const follow = (from: Iterable<number>, next: (chapter: number) => Iterable<number>) => {
+        const found = new Set(from);
+        // A set hands out what is added while it is walked.
+        for (const chapter of found) for (const start of next(chapter)) found.add(start);
+        return found;
+    };
+    // All that a removed move leads to; what an open way from elsewhere reaches too comes back below.
+    const reachedByRemoved = follow(
+        leads.flatMap(({ takenOut }) => [...takenOut]),
+        (chapter) => [...leads[chapter].open, ...leads[chapter].takenOut],
+    );
+    const kept = follow(
+        [...chapters.keys()].filter((chapter) => !reachedByRemoved.has(chapter)),
+        (chapter) => leads[chapter].open,
+    );
+    return chapters.filter((_, index) => kept.has(index));
+}
+
 /** The user's moves at every choice point, from all files whatever is chosen. */
 function defenceOptions(
     files: readonly IndexedRepertoireFile[],
@@ -414,7 +489,8 @@ function attachBridges(
 
 /**
  * Builds the graph of every chapter of the user's colour. The user's moves marked as a mistake,
- * the moves the choices take out and all that follows them are no part of it. A choice whose move
+ * the moves the choices take out and all that follows them, also in chapters that start there
+ * (`chosenChapters`), are no part of it. A choice whose move
  * the files no longer offer has no effect. With his games, the transpositions they take into the
  * files are part of it too.
  */
@@ -439,11 +515,18 @@ export function buildPreparationGraph(
     const roots = new Set<string>();
     let rank = 0;
 
-    for (const { fileIndex, chapterIndex } of userChapters(files, opponentColor)) {
+    const chapters = userChapters(files, opponentColor);
+    for (const { fileIndex, chapterIndex } of chosenChapters(
+        files,
+        chapters,
+        removedMoves,
+        userColor,
+    )) {
         const chapter = files[fileIndex].chapters[chapterIndex];
         const { nodes } = chapter;
         const start = chapter.headers.start ?? [];
-        const removed = onOwnMistakeLine(nodes, userColor);
+        const mistakeLine = onOwnMistakeLine(nodes, userColor);
+        const removed = onRemovedMoveLine(nodes, removedMoves, userColor);
         const groups = new Array<MoveKey | null>(nodes.length).fill(null);
         const answers = new Map<number, string[]>();
 
@@ -455,14 +538,7 @@ export function buildPreparationGraph(
                 const key = moveKey(parent.boardState, node.san);
                 // The side that moved to reach this node is the one not to move now.
                 const userMoved = !userToMove;
-                if (
-                    removed[nodeIndex] ||
-                    removed[node.parent] ||
-                    (userMoved && removedMoves.has(key))
-                ) {
-                    removed[nodeIndex] = true;
-                    continue;
-                }
+                if (mistakeLine[nodeIndex] || removed[nodeIndex]) continue;
                 groups[nodeIndex] = groups[node.parent] ?? (userMoved ? null : key);
                 const from = positions.get(parent.boardState)!;
                 from.moves.set(node.san, node.boardState);
@@ -549,7 +625,10 @@ const PRIOR_GAMES = 0.5;
 const MIN_PRIOR = 1e-6;
 
 export type Likelihood = {
-    /** How likely each position is, given that the user plays the repertoire (0 to 1, above 0). */
+    /**
+     * How likely each position is, given that the user plays the repertoire and, where it holds
+     * several moves of the user, the one most likely to lead there (0 to 1, above 0).
+     */
     reach: ReadonlyMap<string, number>;
     /** The share of the opponent's move at a position, covered by the repertoire or not. */
     moveShare: (boardState: string, san: string) => number;
@@ -559,7 +638,8 @@ export type Likelihood = {
  * Estimates how likely the opponent's games reach each position of the graph. At the opponent's
  * moves his own games count, newer ones more, pulled slightly towards the general frequency; where
  * none of his games reached the position, those that reached the next one by another move order
- * do, and else the general frequency alone.
+ * do, and else the general frequency alone. Ways that part at a move of the opponent add up; of
+ * ways that part at a move of the user only one can be played, so the likeliest counts.
  */
 export function preparationLikelihood(
     graph: PreparationGraph,
@@ -627,36 +707,66 @@ export function preparationLikelihood(
     const shareOf = ({ own, total, prior }: Shares, san: string) =>
         Math.min(1, ((own.get(san) ?? 0) + PRIOR_GAMES * prior(san)) / (total + PRIOR_GAMES));
 
-    const startGames = positionStatsGames(stats.get(INITIAL_BOARD_STATE));
-    const reach = new Map<string, number>();
-    for (const boardState of graph.order) {
+    // Positions by their place in `graph.order`: what leads to one has a lower number.
+    const { order } = graph;
+    const placeOf = new Map(order.map((boardState, place) => [boardState, place]));
+    /** The ways on from each position, with the share of games that take them (1: a user's move). */
+    const ways = order.map((boardState) => {
         const position = graph.positions.get(boardState)!;
-        if (position.predecessors.size === 0) {
-            reach.set(
-                boardState,
-                boardState === INITIAL_BOARD_STATE
-                    ? 1
-                    : Math.min(
-                          1,
-                          (positionStatsGames(stats.get(boardState)) + PRIOR_GAMES) /
-                              (startGames + PRIOR_GAMES),
-                      ),
-            );
-        }
-        const here = Math.min(1, reach.get(boardState)!);
-        reach.set(boardState, here);
         const shares = position.userToMove ? null : sharesAt(position);
-        for (const [san, child] of position.moves) {
-            const passed = shares ? here * shareOf(shares, san) : here;
-            reach.set(child, (reach.get(child) ?? 0) + passed);
+        return outgoing(position).map(({ sans, child, bridge }) => ({
+            child: placeOf.get(child)!,
+            share: shares ? shareOf(shares, sans[0]) * (bridge?.fraction ?? 1) : 1,
+        }));
+    });
+    const before = order.map((boardState) =>
+        Array.from(graph.positions.get(boardState)!.predecessors, (key) => placeOf.get(key)!),
+    );
+    /** Per position how likely play goes on from there to the target `reachOf` walks back from. */
+    const chances = new Float64Array(order.length);
+    const chanceFrom = (place: number) => {
+        const { userToMove } = graph.positions.get(order[place])!;
+        let chance = 0;
+        for (const { child, share } of ways[place]) {
+            const way = share * chances[child];
+            chance = userToMove ? Math.max(chance, way) : chance + way;
         }
-        // His transpositions start with a move of his, at the share of games that took them.
-        if (shares) {
-            for (const { sans, to, fraction } of position.bridges) {
-                reach.set(to, (reach.get(to) ?? 0) + here * shareOf(shares, sans[0]) * fraction);
+        return chance;
+    };
+
+    const startGames = positionStatsGames(stats.get(INITIAL_BOARD_STATE));
+    const startReach = (boardState: string) =>
+        boardState === INITIAL_BOARD_STATE
+            ? 1
+            : (positionStatsGames(stats.get(boardState)) + PRIOR_GAMES) /
+              (startGames + PRIOR_GAMES);
+    const reached = new Float64Array(order.length);
+    /**
+     * Walks back from the position over what leads there, the nearest first, until all ways pass
+     * one position or start.
+     */
+    const reachOf = (target: number) => {
+        chances.fill(0, 0, target);
+        chances[target] = 1;
+        const pending = new Set(before[target]);
+        let total = 0;
+        for (let place = target - 1; pending.size > 0; place--) {
+            if (!pending.delete(place)) continue;
+            const chance = chanceFrom(place);
+            if (pending.size === 0 || before[place].length === 0) {
+                total += reached[place] * chance;
+                continue;
             }
+            chances[place] = chance;
+            for (const earlier of before[place]) pending.add(earlier);
         }
+        return total;
+    };
+    for (const [place, boardState] of order.entries()) {
+        const here = before[place].length === 0 ? startReach(boardState) : reachOf(place);
+        reached[place] = Math.min(1, here);
     }
+    const reach = new Map(order.map((boardState, place) => [boardState, reached[place]]));
 
     return {
         reach,

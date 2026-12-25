@@ -68,15 +68,48 @@ export function inScopeCards(positions: readonly Position[]): Position[] {
     return positions.filter((position) => !position.outOfScope);
 }
 
-/** The live representative uses exactly the same selection and tree order as deck construction. */
+/** A card at the node of the tree it is asked at. */
+export type LivePracticeCard = {
+    frame: { node: TreeNode; position: number[] };
+    fen: string;
+    answer: string;
+    boardState: string;
+    /** The only replies a preparation asks here; absent: every reply held here counts. */
+    answers?: readonly string[];
+};
+
+/**
+ * The live representative uses exactly the same selection and tree order as deck construction.
+ * With `answers` (a preparation's replies at the position) it is the first place that holds one of
+ * them, and the first such reply in the order of the tree is the answer; a tree that holds none
+ * asks its usual card.
+ */
 export function resolvePracticeCard(
     tree: TreeNode,
     positionKey: string,
     color: "white" | "black",
     start: number[],
-) {
+    answers?: readonly string[],
+): LivePracticeCard | undefined {
     // No position matches an empty key; callers without a session pass one on every render.
     if (!positionKey) return undefined;
+    if (answers) {
+        for (const { node, position } of repertoireNodes(tree, color)) {
+            if (
+                !isInPracticeScope(position, start) ||
+                !isUserToMove(node.halfMoves, color) ||
+                getBoardState(node.fen) !== positionKey
+            ) {
+                continue;
+            }
+            const answer = node.children.find(
+                ({ san, nags }) => san !== null && answers.includes(san) && !hasMistakeNag(nags),
+            )?.san;
+            if (!answer) continue;
+            const frame = { node, position };
+            return { frame, fen: node.fen, answer, boardState: positionKey, answers };
+        }
+    }
     for (const card of firstPracticeCards(tree, color, start)) {
         if (card.boardState === positionKey) return card;
     }
@@ -217,12 +250,13 @@ export function getStats(positions: Position[], now: Date = new Date()) {
  * tree, each under its own colour and Start: the card is the whole file's): a reply held there that
  * is not a mistake is an `"alternative"` the session cannot continue from; one held only as a
  * mistake is a `"mistake"`. Anything else is wrong, also a reply that only stands below an own move
- * marked as a mistake (`repertoireNodes`).
+ * marked as a mistake (`repertoireNodes`). Where a preparation asks only the card's `answers`, any
+ * other one held at the card's node is an `"alternative"` too.
  */
 export type PracticeAnswer = "answer" | "own" | "mistake" | "alternative" | "wrong";
 
 export function classifyPracticeAnswer(
-    card: Pick<Position, "fen" | "answer"> & { node: TreeNode },
+    card: Pick<Position, "fen" | "answer"> & { node: TreeNode } & Pick<LivePracticeCard, "answers">,
     san: string,
     root: TreeNode,
     start: number[],
@@ -230,7 +264,10 @@ export function classifyPracticeAnswer(
 ): PracticeAnswer {
     if (san === card.answer) return "answer";
     const played = card.node.children.find((child) => child.san === san);
-    if (played) return hasMistakeNag(played.nags) ? "mistake" : "own";
+    if (played) {
+        if (hasMistakeNag(played.nags)) return "mistake";
+        return !card.answers || card.answers.includes(san) ? "own" : "alternative";
+    }
     const boardState = getBoardState(card.fen);
     // A card stands where its own side is to move.
     const color = isUserToMove(card.node.halfMoves, "white") ? "white" : "black";

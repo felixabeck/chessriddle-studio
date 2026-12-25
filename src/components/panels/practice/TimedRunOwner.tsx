@@ -401,6 +401,7 @@ async function driveRun(options: {
           segmentId: segment.id,
           positionKeys: plan.positionKeys,
           deadline: run.deadline,
+          ...(plan.answers ? { answers: plan.answers } : {}),
         });
         const ended = await raceLinked<PracticeSessionEndReport | "left">(step.signal, [
           (signal) => waitForSessionEnd(options.store, run.id, segment.id, signal),

@@ -105,7 +105,7 @@ vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
 // Every card trains in game 0.
 vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/panels/practice/fileDeckSources")>()),
-  cardTrainingGames: () => ({ get: () => 0 }),
+  cardTargetsByGame: () => ({ get: () => new Map([[0, 0]]) }),
 }));
 vi.mock("@/components/panels/practice/useReferenceResolution", async (importOriginal) => {
   const { useSyncExternalStore } = await import("react");

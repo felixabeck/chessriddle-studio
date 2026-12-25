@@ -253,6 +253,8 @@ export type PracticeRunRequest = {
     segmentId: string;
     positionKeys: string[];
     deadline: number;
+    /** The only replies a preparation asks, per position; absent: every reply counts. */
+    answers?: ReadonlyMap<string, readonly string[]>;
 };
 
 export const practiceRunRequestFamily = tabAtomFamily((_tab: string) =>

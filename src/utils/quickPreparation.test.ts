@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
     fetchBatchCounts: vi.fn(),
     readDecks: vi.fn(),
     document: vi.fn(),
-    cardTrainingGames: vi.fn(),
+    cardTargetsByGame: vi.fn(),
 }));
 vi.mock("@/platform/tauri", async (importOriginal) => {
     const { tauri } = await importOriginal<typeof import("@/platform/tauri")>();
@@ -69,7 +69,7 @@ vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
 // Every card trains in game 0 unless a test says otherwise.
 vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/components/panels/practice/fileDeckSources")>()),
-    cardTrainingGames: (document: unknown) => mocks.cardTrainingGames(document),
+    cardTargetsByGame: (document: unknown) => mocks.cardTargetsByGame(document),
 }));
 
 const { quickPreparation, REFERENCE_WAIT_MS } = await import("./quickPreparation");
@@ -133,7 +133,7 @@ describe("a quick preparation", () => {
         );
         mocks.readDecks.mockResolvedValue(new Map([["file:Sicilian", deck]]));
         mocks.document.mockResolvedValue({ status: "ready", complete: true, games: [] });
-        mocks.cardTrainingGames.mockReturnValue({ get: () => 0 });
+        mocks.cardTargetsByGame.mockReturnValue({ get: () => new Map([[0, 0]]) });
     });
     afterEach(() => vi.useRealTimers());
 
@@ -426,7 +426,7 @@ describe("a quick preparation", () => {
                     complete: true,
                     games: [{ trainingPaused: true }],
                 });
-                mocks.cardTrainingGames.mockReturnValue(new Map());
+                mocks.cardTargetsByGame.mockReturnValue(new Map());
             },
             { kind: "paused" },
         ],

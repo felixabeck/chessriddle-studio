@@ -129,6 +129,66 @@ describe("buildPreparationGraph", () => {
         expect(build({ [at("e4")]: "e5" }).removedMoves.size).toBe(0);
     });
 
+    describe("chapters that start below a move the choice takes out", () => {
+        const fenAfter = (moves: string) => {
+            let node = buildChapter({ moves: line(...moves.split(" ")) }).root;
+            while (node.children.length > 0) node = node.children[0];
+            return node.fen;
+        };
+        const defences = [black(0, line("e4", "c5", "Nf3", "d6")), black(1, line("e4", "e5"))];
+        const build = (...later: IndexedRepertoireChapter[]) =>
+            buildPreparationGraph([makeFile("Black", [...defences, ...later])], "white", {
+                [at("e4")]: "e5",
+            });
+        const najdorf = black(2, line("d4", "cxd4"), fenAfter("e4 c5 Nf3 d6"));
+
+        test("go with it, also one that starts inside another of them", () => {
+            const deeper = black(3, line("Nxd4", "Nf6"), fenAfter("e4 c5 Nf3 d6 d4 cxd4"));
+            const graph = build(deeper, najdorf);
+            expect([...graph.positions.keys()].sort()).toEqual(
+                [at(""), at("e4"), at("e4 e5")].sort(),
+            );
+        });
+
+        test("stay when a line that is still played reaches them", () => {
+            // 1. Nf3 d6 2. e4 c5 comes to the same position by moves nobody took out.
+            const other = black(3, line("Nf3", "d6", "e4", "c5"));
+            expect(build(najdorf, other).positions.has(at("e4 c5 Nf3 d6 d4"))).toBe(true);
+        });
+
+        test("go with it when only a line the user marked as a mistake reaches them", () => {
+            const mistake = black(3, [
+                { san: "Nf3", children: [{ san: "d6", nags: [2], children: line("e4", "c5") }] },
+            ]);
+            expect(build(najdorf, mistake).positions.has(at("e4 c5 Nf3 d6 d4"))).toBe(false);
+            // Nor does a mistake take a chapter out: this start is reached by nothing else.
+            const refuted = black(2, line("d4", "cxd4"), fenAfter("e4 c5 a3 d6"));
+            const marked = black(3, [
+                {
+                    san: "e4",
+                    children: [
+                        { san: "c5", nags: [2], children: [{ san: "a3", children: line("d6") }] },
+                    ],
+                },
+            ]);
+            expect(build(refuted, marked).positions.has(at("e4 c5 a3 d6 d4"))).toBe(true);
+        });
+
+        test("do not hold each other in the training", () => {
+            // Each of the two starts at a position the other one comes to.
+            const there = black(2, line("Nc6", "Ng1", "Nb8", "Nf3"), fenAfter("e4 c5 Nf3"));
+            const back = black(3, line("Nb8", "Nf3", "Nc6"), fenAfter("e4 c5 Nf3 Nc6 Ng1"));
+            expect(build(there, back).positions.size).toBe(3);
+        });
+
+        test("a start no other chapter reaches stays, and every one without a choice", () => {
+            const own = black(2, line("Nf3", "d5"), fenAfter("d4 Nf6 c4 e6"));
+            expect(build(own).positions.has(at("d4 Nf6 c4 e6 Nf3"))).toBe(true);
+            const all = buildPreparationGraph([makeFile("Black", [...defences, najdorf])], "white");
+            expect(all.positions.has(at("e4 c5 Nf3 d6 d4"))).toBe(true);
+        });
+    });
+
     test("a return to the starting position is the repetition, also when a later chapter comes first", () => {
         const { root } = buildChapter({ moves: line("Nf3") });
         const files = [
@@ -245,6 +305,93 @@ describe("preparationLikelihood", () => {
         // Only 10 of 2000 games reach the Sicilian, but the user plays it whenever he plays 1. e4.
         expect(reach.get(at("e4 c5 Nf3"))).toBeCloseTo(0.5, 2);
         expect(reach.get(at("e4 c5 Nf3 d6"))).toBe(reach.get(at("e4 c5 Nf3")));
+    });
+
+    test("of the user's ways to a position only the likeliest counts", () => {
+        const { reach } = preparationLikelihood(
+            buildPreparationGraph(
+                [
+                    blackFile(
+                        line("d4", "Nf6", "c4", "e6", "Nc3", "d5"),
+                        line("d4", "d5", "c4", "e6", "Nc3", "Nf6"),
+                    ),
+                ],
+                "white",
+            ),
+            statsOfGames([
+                { moves: "d4 Nf6 c4 e6 Nc3", year: 2026, count: 30 },
+                { moves: "d4 Nf6 Nf3", year: 2026, count: 30 },
+                { moves: "d4 d5 c4 e6 Nc3", year: 2026, count: 20 },
+                { moves: "d4 d5 Nf3", year: 2026, count: 30 },
+            ]),
+            null,
+        );
+        const meeting = reach.get(at("d4 Nf6 c4 e6 Nc3 d5"))!;
+        expect(meeting).toBe(reach.get(at("d4 Nf6 c4 e6 Nc3")));
+        expect(meeting).toBeCloseTo(0.5, 1);
+        expect(reach.get(at("d4 d5 c4 e6 Nc3"))).toBeLessThan(meeting);
+    });
+
+    test("the user's ways count once also where they meet behind a move of the opponent", () => {
+        const { reach } = preparationLikelihood(
+            buildPreparationGraph(
+                [
+                    blackFile(
+                        line("d4", "Nf6", "c4", "c5", "d5", "e6"),
+                        line("d4", "c5", "d5", "Nf6", "c4", "e6"),
+                    ),
+                ],
+                "white",
+            ),
+            statsOfGames([
+                { moves: "d4 Nf6 c4 c5 d5", year: 2026, count: 30 },
+                { moves: "d4 Nf6 Nf3", year: 2026, count: 30 },
+                { moves: "d4 c5 d5 Nf6 c4", year: 2026, count: 20 },
+                { moves: "d4 c5 d5 Nf6 Nc3", year: 2026, count: 30 },
+            ]),
+            null,
+        );
+        // Half by 1...Nf6, two in five by 1...c5; added up they would come to nine in ten.
+        expect(reach.get(at("d4 Nf6 c4 c5 d5"))).toBeCloseTo(0.5, 1);
+    });
+
+    test("the user's first moves into one position do not add up", () => {
+        const white = buildPreparationGraph(
+            [
+                makeFile("White", [
+                    buildChapter({ moves: line("d4", "Nf6", "c4", "e6", "Nc3") }).chapter,
+                    buildChapter({ chapter: 1, moves: line("c4", "Nf6", "d4", "e6") }).chapter,
+                ]),
+            ],
+            "black",
+        );
+        const { reach } = preparationLikelihood(
+            white,
+            statsOfGames([
+                { moves: "d4 Nf6 c4 e6", year: 2026, count: 60 },
+                { moves: "d4 d5", year: 2026, count: 40 },
+                { moves: "c4 Nf6 d4 e6", year: 2026, count: 40 },
+                { moves: "c4 e5", year: 2026, count: 60 },
+            ]),
+            null,
+        );
+        expect(reach.get(at("d4 Nf6 c4"))).toBeCloseTo(0.6, 1);
+    });
+
+    test("ways that part at his move add up, also behind a move of the user", () => {
+        const { reach } = preparationLikelihood(
+            buildPreparationGraph(
+                [blackFile(line("d4", "Nf6", "c4", "e6"), line("c4", "Nf6", "d4", "e6"))],
+                "white",
+            ),
+            statsOfGames([
+                { moves: "d4 Nf6 c4 e6", year: 2026, count: 30 },
+                { moves: "c4 Nf6 d4 e6", year: 2026, count: 20 },
+                { moves: "e4", year: 2026, count: 50 },
+            ]),
+            null,
+        );
+        expect(reach.get(at("d4 Nf6 c4"))).toBeCloseTo(0.5, 1);
     });
 
     test("newer games count more; undated ones like ten years old", () => {

@@ -4,8 +4,13 @@ import type { Position } from "@/utils/practicePosition";
 import { buildFromTree } from "@/components/files/opening";
 import { buildDocument } from "@/state/repertoireDocument";
 import { createTreeStore } from "@/state/store/tree";
-import { getBoardState, type TreeState } from "@/utils/treeReducer";
-import { cardTrainingGames, dueTrainingTarget, trainablePositions } from "./fileDeckSources";
+import { defaultTree, getBoardState, type TreeState } from "@/utils/treeReducer";
+import {
+    cardTargetsByGame,
+    cardTrainingGames,
+    dueTrainingTarget,
+    trainablePositions,
+} from "./fileDeckSources";
 import {
     collectRunCandidates,
     trainingGameChapters,
@@ -421,8 +426,8 @@ describe("candidate removal", () => {
 });
 
 describe("routing a file deck's cards to their training targets (A10, C6)", () => {
-    function game(moves: string[], orientation: "white" | "black"): TreeState {
-        const store = createTreeStore();
+    function game(moves: string[], orientation: "white" | "black", fen?: string): TreeState {
+        const store = createTreeStore(undefined, defaultTree(fen));
         expect(store.getState().makeMoves({ payload: moves }).success).toBe(true);
         const state = store.getState();
         return { ...state, headers: { ...state.headers, orientation } };
@@ -489,6 +494,41 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
         const shared = buildFromTree(first.root, "white", [])[0];
         const games = cardTrainingGames(document);
         expect(games.get(getBoardState(shared.fen))).toBe("tree");
+    });
+
+    it("names for each game that asks a card the place it is trained: the tree, or its own tab", () => {
+        const read = (trees: TreeState[]) => {
+            const document = buildDocument(
+                "r1",
+                trees.map((tree, index) => ({
+                    index,
+                    stamp: `s${index}`,
+                    parsed: { tree, losses: [] },
+                })),
+                null,
+            );
+            if (document.status !== "ready") throw new Error("not ready");
+            return document;
+        };
+        const sicilian = game(["e4", "c5", "Nf3", "d6"], "black");
+        const open = game(["e4", "c5", "Nf3", "e6"], "black");
+        // The same position as a chapter of its own start, which the merged tree leaves out.
+        const own = game(["Nf3", "Nc6"], "black", sicilian.root.children[0].children[0].fen);
+        const paused = game(["d4", "d5"], "black");
+        paused.headers = { ...paused.headers, other: { Training: "paused" } };
+        const [, afterNf3] = buildFromTree(sicilian.root, "black", []);
+        const key = getBoardState(afterNf3.fen);
+        expect([...cardTargetsByGame(read([sicilian, open, own])).get(key)!]).toEqual([
+            [0, "tree"],
+            [1, "tree"],
+            [2, 2],
+        ]);
+        const withPause = cardTargetsByGame(read([sicilian, open, paused]));
+        expect([...withPause.get(key)!]).toEqual([
+            [0, 0],
+            [1, 1],
+        ]);
+        expect(withPause.has(getBoardState(paused.root.children[0].fen))).toBe(false);
     });
 
     it("with a chapter paused no card goes to the tree, a shared card trains in the unpaused chapter and the paused chapter's own cards in none", () => {

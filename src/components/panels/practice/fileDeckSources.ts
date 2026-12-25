@@ -198,6 +198,23 @@ export function otherGameSources(
     });
 }
 
+/** The cards each usable, unpaused game of the file asks, in file order (only the `picked` games). */
+function* trainedGameCards(document: ReadyDocument, picked?: ReadonlySet<number>) {
+    for (const game of document.games) {
+        if (!game.usable || !game.tree || game.trainingPaused) continue;
+        if (picked && !picked.has(game.index)) continue;
+        const cards = buildFromSources([
+            { root: game.tree.root, color: game.color, start: game.start, stable: true },
+        ]);
+        for (const card of cards) yield { game, boardState: getBoardState(card.fen) };
+    }
+}
+
+/** The cards trained in the tree tab: none while a game is paused, or without a merged tree. */
+function treeTrainedCards(document: ReadyDocument): ReadonlySet<string> | null {
+    return document.games.some((game) => game.trainingPaused) ? null : mergedTreeCardKeys(document);
+}
+
 export type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
 
 /**
@@ -213,21 +230,32 @@ export function cardTrainingGames(
     picked?: ReadonlySet<number>,
 ): Map<string, TrainingTarget> {
     const games = new Map<string, TrainingTarget>();
-    if (!picked && !document.games.some((game) => game.trainingPaused)) {
-        for (const boardState of mergedTreeCardKeys(document) ?? []) games.set(boardState, "tree");
+    if (!picked) {
+        for (const boardState of treeTrainedCards(document) ?? []) games.set(boardState, "tree");
     }
-    for (const game of document.games) {
-        if (!game.usable || !game.tree || game.trainingPaused) continue;
-        if (picked && !picked.has(game.index)) continue;
-        const cards = buildFromSources([
-            { root: game.tree.root, color: game.color, start: game.start, stable: true },
-        ]);
-        for (const card of cards) {
-            const boardState = getBoardState(card.fen);
-            if (!games.has(boardState)) games.set(boardState, game.index);
-        }
+    for (const { game, boardState } of trainedGameCards(document, picked)) {
+        if (!games.has(boardState)) games.set(boardState, game.index);
     }
     return games;
+}
+
+/** Per board state and game that asks it: where that game's card is trained. */
+export type CardTargets = ReadonlyMap<string, ReadonlyMap<number, TrainingTarget>>;
+
+/**
+ * Where each game's own cards are trained, per position and game: in the tree tab when the merged
+ * tree holds the game and asks the position, else in the game's tab. `cardTrainingGames` names one
+ * place per position whatever its reply; a preparation needs a place that holds the reply it asks.
+ */
+export function cardTargetsByGame(document: ReadyDocument): CardTargets {
+    const targets = new Map<string, Map<number, TrainingTarget>>();
+    const treeCards = treeTrainedCards(document);
+    for (const { game, boardState } of trainedGameCards(document)) {
+        let ofPosition = targets.get(boardState);
+        if (!ofPosition) targets.set(boardState, (ofPosition = new Map()));
+        ofPosition.set(game.index, game.inTree && treeCards?.has(boardState) ? "tree" : game.index);
+    }
+    return targets;
 }
 
 /**
