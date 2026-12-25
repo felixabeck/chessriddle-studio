@@ -23031,3 +23031,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261225-02.
 * **Decided by:** Claude Code (Opus 5.6) next-finding drain session dd28dc23-edd1-4c9b-80ce-f2c50da27a3c, full auto, 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"f0c109838b6d1ae730cbd55f48b03a6e6bcf997ea31706ddee751341b05edb2f","input_sha256":"1cf26a94f2051af0cbd3db42f980fcbd75be35048c4434d03ae037d2bdfd9496","kind":"mutation-receipt","operation":"477b7c47e73b6b556284dba80015e074da9e263491162f0177521c547e51ac3b","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-04"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-05 — Which total bundle ceiling holds the training log of open trainer sessions?
+
+* **Question:** f-20261224-49 passes the total ceiling of d-20261225-04 by 1,999 B. The published base has 1,236 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 829,000 B; the total becomes 5,312,000 B. Base `65bd733d6`, built in a detached worktree: 770,722 B Entry, 828,724 B largest lazy (`src/routes/index.lazy.tsx`), 5,306,764 B total; candidate before its review: 770,887 B Entry, 828,863 B largest lazy (same route), 5,309,999 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +165 B Entry, +139 B largest lazy, +3,235 B total. No library was added.
+* **Rejected:** Cutting the dialog's texts: the question, what a yes does and the two answers are what the player decides on, and the title is what a screen reader announces. Writing them in English only: a language ships complete (`docs/localization.md`).
+* **Reason:** The growth is the dialog that asks whether logged training belongs to a ticked task, with 5 strings in each of the 20 catalogues (Felix accepted the question on 2026-12-24), and the rule that starts a new session on another day. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-04.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"38adf9db5abe0c2852e1f00daa1ccfb17a91876b86bbfcc6bd9cd8040de82a97","input_sha256":"3aa61738d706f8b61e090fb65b2307276b7deb6cbcac28f0b8228e6501c459d1","kind":"mutation-receipt","operation":"0a89de35b975522c5eaba8194e01427705fc86e60e40cf839b60533b9928fb61","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-05"],"target":"decisions-ledger","v":1} -->
