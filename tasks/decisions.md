@@ -23084,3 +23084,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Playwright splits by test count and the slow specs come first. Projected from the test times of that run, a slow one: three shards 29.0, 12.6 and 13.3 minutes of tests, five shards 17.6, 14.7, 7.3, 9.0 and 6.3. Reversal path: change the count in the job's name, matrix and `E2E_SHARD` and in the routing test.
 * **Decided by:** Claude Code (Opus 5.6), drain session f9ff55cc, 2026-12-25; it changes only the count of d-20261129-36 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4130145d38158bc79066cfd9c1bb36aa1ea1156295edd39d79363209b141059d","input_sha256":"3e0201d80b95a44389dce3552d6b3d5fcb3bf4a86d63c77eaab5400db8f71a43","kind":"mutation-receipt","operation":"2d262853699ee9778887694beb1e141d2ee6f7c879fd645aaa0e78be4fbfdf92","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-09"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-10 — Which total bundle ceiling holds the notices for text and rows the tracking-sheet import leaves out?
+
+* **Question:** f-20261224-75 passes the total ceiling of d-20261225-05 by 1,126 B. The published base has 861 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 829,000 B; the total becomes 5,315,000 B. Base `7adbd0f9d`, built in a detached worktree: 771,113 B Entry, 828,817 B largest lazy (`src/routes/index.lazy.tsx`), 5,311,139 B total; candidate before its review: 771,245 B Entry, 828,884 B largest lazy (same route), 5,313,126 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +132 B Entry, +67 B largest lazy, +1,987 B total. No library was added.
+* **Rejected:** One text for both cases: a row that was left out has no card in the review to carry the text of a shortened one. Leaving the numbers out: the review then looks complete while the player's words are missing, which is the defect. Writing them in English only: a language ships complete (`docs/localization.md`).
+* **Reason:** The growth is two strings in each of the 20 catalogues and the three places that show them. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-05.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"23620d7dd96d48edea630008c20262dd466848aeff1d6973416094fab5b21b31","input_sha256":"6947ac6398b1df3d251b4892b7e16f1bd2d3db2fe0a7fb48ccae12c8b4fe3283","kind":"mutation-receipt","operation":"a4f5d2d3df6551a2a049529351afa6a5d3facb38b00fc57e8a0404f824d726f8","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-10"],"target":"decisions-ledger","v":1} -->
