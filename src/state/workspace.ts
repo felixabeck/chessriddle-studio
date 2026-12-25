@@ -703,8 +703,8 @@ function withRestoredTreeTabs(workspace: Workspace): Workspace {
         if (
             tab.type !== "analysis" ||
             origin.kind !== "file" ||
-            origin.gameNumber !== 0 ||
             origin.file.numGames !== 1 ||
+            origin.gameNumber !== 0 ||
             origin.file.metadata.type !== "repertoire"
         )
             return tab;
