@@ -40802,3 +40802,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Handled:** 2026-12-25, Claude Code (Opus 5.6), drain, commit `25947042a`. Entries after the eighth wait in the observer until the cancellation is set, so the bound counts only what the validators do after it.
 * **Proof run:** with a pause of 50 ms before the cancellation the old test fails at 4,121 of 8,209 entries, the symptom of the CI run, and the new one stops at 9 and passes. All `db::search_index` tests are green.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"d68f7a07d62021070521f227c80120bca91f1ab86d4832cdc9231b211510f12c","header_sha256":"f8a858dcb1dfe94990e2ae7f19d1e5f465e23addc894da197bb3d8c7f30b2bab","header_status":"handled","input_sha256":"2d54ba7dc1cec7672ddfc69cfdf1f2256443da386882215412ca799b49f1f3e8","kind":"mutation-receipt","operation":"01862260f6c82eac02c4acddf297dc0a024d94f10821c737e2214266a50af8bd","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-46"],"target":"f-20261225-46","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### Renaming a linked file to the name of one that was deleted outside Studio makes every linked collection unreadable at the next start
+
+* **ID:** f-20261225-47 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** e449eb89-99f2-40b2-b84a-91a0f9e14159
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, drain session e449eb89, while f-20261224-101 was fixed. Reproduced with a temporary native test.
+* **Where:** `src-tauri/src/db/linked_collections.rs`: `plan_listed_records` (a listed file that a record already holds is matched first), `reconcile_owned` (writes the new `locator`), `load` (refuses two live records with one `locator`)
+* **Defect:** the record of a file that is gone keeps its place in the Library. When another linked file is renamed or moved to that place in Studio, its record gets the same place, and the registry is saved with two live records there. Loading refuses such a registry as a whole.
+* **Failure scenario:** `games.pgn` and `other.pgn` are linked collections. The player deletes `games.pgn` in the file manager and renames `other.pgn` to `games` in Studio. Until Studio is closed everything works. After the next start every use of a linked collection fails with `Conflict: collection registry is unavailable and has not been overwritten`, with the accounts and the download state of all collections behind it.
+* **Observed:** remove the file and its `.info`, list, rename the other one, list, restart, list: the last listing fails with that message.
+* **Prior art:** `outside_move_onto_another_linked_file_keeps_the_registry_loadable` covers the same end state for a move outside Studio, where the record named like the file keeps it.
+* **Open question:** what becomes of the record whose file is gone: does it stay as missing without a place of its own (so that its account and download state can still be bound to a file with "Select source"), or does it go like a trashed one? And how are registries read that were already saved with two such records?
+* **Proof:** the steps under Observed end in a readable registry in which the renamed file keeps its collection (red today). A registry already saved with two live records at one place loads.
