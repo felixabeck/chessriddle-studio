@@ -40046,3 +40046,5 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Expected:** the check accepts two digits, or more without a leading zero. The lookup in the ledger right after it already proves that the finding exists.
 * **Proof:** a unit case with an allowlist entry and a ledger entry ending in `-100` passes, and one ending in `-012` is still refused.
 * **Found by:** Claude Code (Opus 5.6), agent-kit session for agent-kit:f-20261225-01, 2026-12-25.
+* **Correction:** the agent-kit finding named under "Found by" was renumbered. It is now `agent-kit:f-20261225-10`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"649730f29c9d94cdf62d583c28ee48a91d9fa950461df2468a717471b7e598dd","input_sha256":"c292d3a136af125f18688bbe5a92d8d1f3252d8f90c718ea662fb41809a1e972","kind":"mutation-receipt","operation":"0186dd2a4df9d0c3da0e537348d825b11b0701a55af453d08d6f7befe057da66","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-01"],"target":"f-20261225-01","v":1} -->
