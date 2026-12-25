@@ -1102,13 +1102,14 @@ function ciWorkflowContracts(texts) {
     texts.test,
     /uses:\s*["']?actions\/cache(?:\/save)?@[^\n]*\n(?!\s+with:\n\s+path: (?:~\/\.github-actionlint\/bin|~\/\.cargo\/bin\/cargo-nextest\.exe)\n)/u,
   );
-  // The hosted e2e run is split into three shard jobs (f-20261129-05, d-20261129-36); a green run
+  // The hosted e2e run is split into five shard jobs (d-20261129-36, d-20261225-09); a green run
   // cannot show a dropped fail-fast or a shard that silently runs the whole suite.
   const e2e = testJobs.get("e2e");
   for (const value of [
+    "name: e2e (${{ matrix.shard }}/5)",
     "fail-fast: false",
-    "shard: [1, 2, 3]",
-    "E2E_SHARD: ${{ matrix.shard }}/3",
+    "shard: [1, 2, 3, 4, 5]",
+    "E2E_SHARD: ${{ matrix.shard }}/5",
     "run: pnpm test:e2e:container",
     "name: frontend-browser-audit-${{ matrix.shard }}",
   ])
@@ -2095,9 +2096,16 @@ test("CI workflow wiring rejects removed selectors, checkout, freshness, publica
     [
       "e2e shard env dropped",
       "test",
-      "          E2E_SHARD: ${{ matrix.shard }}/3\n",
+      "          E2E_SHARD: ${{ matrix.shard }}/5\n",
       "",
-      "e2e E2E_SHARD: ${{ matrix.shard }}/3",
+      "e2e E2E_SHARD: ${{ matrix.shard }}/5",
+    ],
+    [
+      "e2e job name of another split",
+      "test",
+      "name: e2e (${{ matrix.shard }}/5)",
+      "name: e2e (${{ matrix.shard }}/3)",
+      "e2e name: e2e (${{ matrix.shard }}/5)",
     ],
     [
       "e2e fail-fast dropped",
@@ -2106,7 +2114,13 @@ test("CI workflow wiring rejects removed selectors, checkout, freshness, publica
       "      matrix:\n        shard:",
       "e2e fail-fast: false",
     ],
-    ["e2e matrix narrowed", "test", "shard: [1, 2, 3]", "shard: [1, 2]", "e2e shard: [1, 2, 3]"],
+    [
+      "e2e matrix narrowed",
+      "test",
+      "shard: [1, 2, 3, 4, 5]",
+      "shard: [1, 2, 3]",
+      "e2e shard: [1, 2, 3, 4, 5]",
+    ],
     [
       "e2e shared artifact name",
       "test",

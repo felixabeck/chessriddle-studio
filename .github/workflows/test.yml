@@ -259,16 +259,17 @@ jobs:
           if-no-files-found: warn
 
   e2e:
-    # Three shards (f-20261129-05, d-20261129-36): one 736-test job took 20-29 min against the
-    # 30-min bound on hosted runners. Each shard repeats setup, build and upload but runs a third
-    # of the tests, so the bound stays a per-shard hang guard with room for the suite to grow.
-    name: e2e (${{ matrix.shard }}/3)
+    # Five shards (d-20261129-36, d-20261225-09): Playwright splits by test count, and the first
+    # tests of the suite are the slow ones, so the first of three shards reached the 30-min bound
+    # (29 min of tests, run 51750057518). Each shard repeats setup, build and upload, and the bound
+    # stays a per-shard hang guard with room for the suite to grow.
+    name: e2e (${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -297,7 +298,7 @@ jobs:
         # browsers, so no separate `playwright install` step is needed.
         # `scripts/run-e2e-container.mjs` turns E2E_SHARD into Playwright's `--shard`.
         env:
-          E2E_SHARD: ${{ matrix.shard }}/3
+          E2E_SHARD: ${{ matrix.shard }}/5
         run: pnpm test:e2e:container
 
       - name: Upload browser audit artifacts
