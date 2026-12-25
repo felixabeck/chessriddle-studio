@@ -40307,7 +40307,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Gaps in your repertoire" says there are none where the repertoire ends on the opponent's move without a reply
 
-* **ID:** f-20261225-13 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-13 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/utils/opponentPreparation.ts:428-434`; `src/utils/preparationGraph.ts:446`, `:458-465`, `:504-512`; `src/components/databases/PlayerPreparation.tsx:756-812`; `src/utils/coach/personalToolHandlers.ts:516`; the rule elsewhere `src/utils/repertoire.ts:438-448`, `:626-637`
@@ -40316,6 +40316,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in the same loop, for a played position with the player to move, nothing in `position.covered` and the game not over, add a gap of a second kind ("no reply") with the moves up to and including his. Test `covered`, not the outgoing moves, or a repetition becomes a false gap. Keep the row under "Lines he plays", because the training selection works back from it. The new kind needs its own wording in all languages and in the Coach's text.
 * **Proof:** `computePreparationView`: one "no reply" gap with 30 games after 3.Bb5+, the same with only 3...Nd7?? (red: none). Controls: a reply in the file or in another chapter, mate and repetition: none; the trained positions stay the same.
 * **Prior art:** f-20261224-10 (handled) gave the panel and Practice this rule, f-20261224-33 (open) is the panel's start position; neither covers the preparation.
+* **Handled:** 2026-12-25, commit `37bf0c5e4`, drain session. `preparationViewOf` adds a gap of kind `noReply` where a line he plays ends at the player's turn with nothing in `covered`, a move of his leads there and the game is not over (`endsGame`, shared with the coverage). The row stays under "Lines he plays"; the trained positions are the same. It names the move of his own order where his games transpose.
+* **Wording:** the row says "No answer to 3. Bb5+" with the Repertoire panel's existing string (`Board.Repertoire.Gaps.NoAnswer`, all 20 languages) instead of a new one, so both places name the case alike; the Coach's text says "in the repertoire, but without a reply".
+* **Proof:** `opponentPreparation.test.ts` and `preparationTranspositions.test.ts` (gap kept after 3.Bb5+, only a marked mistake, reply in another chapter or move order, mate, repetition, empty chapter, minimum), `PlayerPreparation.test.tsx`, e2e `opponent-preparation` with a new snapshot; 16 tests red without the fix.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"3fbadb4e706330df7e998a2ffcd62997c4568c1f5061474e8fdc84d864d86b82","header_sha256":"bcb0492a7da7f57d8fe46333f9879f8b672e9d8967ac39d3992309c664422435","header_status":"handled","input_sha256":"a87ed8fcc1217a3a77c7aa19161fc1f9e5fa2ef0009356d4498a61f75772a14c","kind":"mutation-receipt","operation":"70068193b1333b6e89ad20e655dced51d105896977d87bdf4c1019af3b91bba9","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-13"],"target":"f-20261225-13","v":1} -->
 
 ### "Prepare for an opponent" trains from a partly read repertoire without saying so
 
