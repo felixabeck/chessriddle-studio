@@ -40449,7 +40449,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Progressive puzzles overwrite the player's own rating range and get stuck where no harder puzzle exists
 
-* **ID:** f-20261225-23 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-23 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/puzzles/Puzzles.tsx:516-541`, `:555-560`; `src/components/puzzles/PuzzleSettingsPanel.tsx:66-78`; `src/state/atoms/puzzles.ts:29-33`; `src-tauri/src/puzzle.rs:347-364`; `src-tauri/src/error.rs:937`
@@ -40458,6 +40458,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** do not write the range; the level already comes from the selected puzzle. On an empty band ask once more with a wider one and say when the top is reached. For that `NoPuzzles` needs its own error category, because today it looks like a missing file. Each progressive request also draws 20 puzzles and uses one, and with a broad theme it reads the whole theme again (0.5 to 1 s, measured on a public export): ask for one puzzle, or keep a pool.
 * **Proof:** `src/components/puzzles/Puzzles.test.tsx`: after a progressive run the stored range is unchanged (red); an empty band is followed by a wider request (red: the same). Control: after a solved puzzle rated 1200 the request is 1250 to 1300.
 * **Prior art:** f-20261111-80 (handled) mentions the written band as the reason for a wide schema, not as a choice. What a missed puzzle does to the level is asked in the entry beside this one.
+* **Handled:** 2026-12-25, Claude Code (Opus 5.6), drain session, commit 31f7059c6, d-20261225-27. Progressive never writes the range. An empty step is followed by the easiest puzzle above the last one, and an empty answer to that says the top is reached. `NoPuzzles` has the category `no-puzzles`, with a translated message outside Progressive too. A Progressive request draws one puzzle and starts at the rating index. A range that Progressive had overwritten before this fix stays as stored: the old value is not known. f-20261225-24 (a missed puzzle) stays open for Felix.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c69ee13d0081ec1ab3b9ccacd5cd8559af101b052233bb3e37f6e76e022115b8","header_sha256":"96c7984d88562574e501dc473ed39a284317289d5ec60b6897f477340d8d2342","header_status":"handled","input_sha256":"0f9282c6ca5f88f60af0450bbc4454f1b15ae54c5ae133dc8291d88cb26d85b4","kind":"mutation-receipt","operation":"88740fda764edcfbe78e382c71066a5269fb0dd5aea004aea21995f05babd420","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-23"],"target":"f-20261225-23","v":1} -->
 
 ### With Progressive on, offline puzzles also get harder after a missed or skipped puzzle
 
