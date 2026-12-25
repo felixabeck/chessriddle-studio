@@ -40938,3 +40938,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** then one native command, sent when an aid is shown on a puzzle whose choice is fixed as rated, and confirmed before the next submission, with Retry when it fails. After it `ratedPin` and `rated` are false. An older website answers 403 (`updateRequired`): the attempt stays shown as rated and goes on. The hint route is no substitute.
 * **Proof:** store test: a rated too short verdict, then Show pieces: the report is sent once, the label turns to Unrated after its answer, and a submission waits for it (red today). Controls: 403 leaves Rated; pieces shown before the first submission send no report.
 * **Prior art:** f-20261225-15, d-20261225-25; the website's f-20261222-12.
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### The test compile of the main crate reaches the gate scope's 18 GiB cap and is killed, while the gate sizes it at 8 GiB
+
+* **ID:** f-20261225-50 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 99047c30-8b51-4775-a716-4c37c26bf2cf
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, drain session 99047c30, `push-gate` attempt QecNke on 6f3c56dd0 (tuxedo-atlas or its sibling clone; the host was not recorded).
+* **Where:** `scripts/gate-parallelism.mjs:67-70` (largest compiler process measured at 6.24 GiB, 8 GiB charged); the `related-tests` lane's `cargo test --bins`.
+* **Defect:** the charge per compiler process rests on an old measurement. The scope `agent-gate-289533-1798232280846720.scope` (`memory.max` 18 GiB, `memory.swap.max` 4 GiB) recorded `oom_kill 1`, and the lane's log says "sccache: Compile terminated by signal 9". The compile that followed stood at 14.0 GiB RSS and 0.8 GiB swap when it was looked at, with `memory.events` `max 4080`.
+* **Failure scenario:** a push whose range touches `main.rs` compiles the whole test binary. Here the first compile was killed and the second one finished, so the lane was green after 1,198 s. When the second one is killed too, the gate is red without a defect in the code, and the drain spends a repair on it.
+* **Not known:** the peak of a compile that is not killed, and why it grew. The sibling checkout's compile of the same crate stood at 8.9 GiB RSS after 94 s, unfinished.
+* **Fix direction:** measure `memory.peak` of a cold `cargo test --bins --no-run` first. Then reduce it (`CARGO_PROFILE_TEST_DEBUG=line-tables-only` is known to work for runs in a session scope) or correct the charge and the cap to what was measured.
+* **Proof:** a cold build of the test binary in the gate scope with `oom_kill 0`, its `memory.peak` recorded beside the constant.
