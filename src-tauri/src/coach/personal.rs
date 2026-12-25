@@ -14462,10 +14462,10 @@ pub(crate) mod tests {
         )
         .await;
         assert!(created.contains("\"created\""), "{created}");
-        let id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+        let changes = store.list_coach_changes(None).await.unwrap();
+        assert_eq!(created["change_id"], changes[0].id.as_str());
+        let id = created["id"].as_str().unwrap().to_owned();
         let parts = files.parts(id).await.unwrap();
         let text: String = parts.iter().map(|part| part.text.as_str()).collect();
         assert_eq!(text, third);
@@ -14597,6 +14597,69 @@ pub(crate) mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    /// f-20261224-47: every write names its change, and undoing that id takes back this write alone.
+    #[tokio::test]
+    async fn each_notebook_write_returns_the_change_id_that_takes_it_back() {
+        use crate::coach::personal_tools::{
+            ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
+        };
+        let (store, _dir) = test_notebook();
+        let mut entries = Vec::new();
+        for title in ["To change", "To archive"] {
+            let input = CoachWriteEntryInput {
+                turn_id: "t-0".into(),
+                kind: NotebookEntryKind::CoachNote,
+                title: title.into(),
+                body: "Body".into(),
+                ..CoachWriteEntryInput::default()
+            };
+            entries.push(store.coach_write_entry(input).await.unwrap().entry.id);
+        }
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-1".into(),
+        );
+        let mut ids = Vec::new();
+        for (name, arguments) in [
+            (
+                WRITE_NOTE,
+                json!({ "kind": "coachNote", "title": "New", "body": "b" }),
+            ),
+            (
+                CHANGE_NOTE,
+                json!({ "id": entries[0], "title": "Changed", "body": "b" }),
+            ),
+            (ARCHIVE_NOTE, json!({ "id": entries[1] })),
+            (UPDATE_PROFILE, json!({ "field": "style", "text": "Sharp" })),
+            (
+                SAVE_BACKGROUND,
+                json!({ "mode": "append", "text": "composed", "body": "Since 1998." }),
+            ),
+            (CREATE_MATERIAL, json!({ "title": "A book" })),
+        ] {
+            let out = tools
+                .execute(&memory_call(name, arguments), &mut |_| {})
+                .await
+                .unwrap();
+            let result: serde_json::Value = serde_json::from_str(&out).unwrap();
+            let id = result["change_id"].as_str();
+            ids.push(id.unwrap_or_else(|| panic!("{name}: {out}")).to_owned());
+        }
+        let open = || async {
+            let changes = store.list_coach_changes(Some("t-1".into())).await.unwrap();
+            changes.iter().filter(|change| !change.undone).count()
+        };
+        assert_eq!(open().await, ids.len());
+        for (done, id) in ids.iter().enumerate() {
+            let undone = store.undo_coach_changes(vec![id.clone()]).await.unwrap();
+            assert_eq!(undone.undone(), 1, "{undone:?}");
+            assert_eq!(open().await, ids.len() - done - 1);
+        }
+        let first = store.get_entry(entries[0].clone()).await.unwrap().unwrap();
+        assert_eq!(first.title, "To change");
     }
 
     /// Step 21, D: through the tools the Coach changes and archives the player's entries, a

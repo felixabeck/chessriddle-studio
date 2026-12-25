@@ -845,11 +845,19 @@ pub(crate) struct CoachMaterialSort {
     pub(crate) status: Patch<TrainingMaterialStatus>,
 }
 
-/// What sorting did: how many materials changed or already were as asked, and the ids no
+/// A material that sorting changed, with the change that records it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachSortedMaterial {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) change_id: String,
+}
+
+/// What sorting did: the materials it changed, how many already were as asked, and the ids no
 /// material has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CoachMaterialsSorted {
-    pub(crate) changed: usize,
+    pub(crate) changed: Vec<CoachSortedMaterial>,
     pub(crate) unchanged: usize,
     pub(crate) unknown: Vec<String>,
 }
@@ -1718,10 +1726,14 @@ impl NotebookStore {
                         Some(&to_json(&snapshot)),
                     )?;
                     set_coach_mark(tx, OwnedTable::Materials, &id, &change_id, false)?;
-                    sorted.changed += 1;
+                    sorted.changed.push(CoachSortedMaterial {
+                        id,
+                        title: current.title,
+                        change_id,
+                    });
                 }
             }
-            if sorted.changed == 0 && sorted.unchanged == 0 {
+            if sorted.changed.is_empty() && sorted.unchanged == 0 {
                 return Ok(Err(CoachTrainingRefusal::NotFound));
             }
             Ok(Ok(sorted))

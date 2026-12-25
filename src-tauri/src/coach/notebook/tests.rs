@@ -6755,7 +6755,8 @@ async fn coach_write_change_archive_and_turn_limit() {
             },
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(lesson.writer, NotebookEntryWriter::Coach);
     assert_eq!(lesson.kind, NotebookEntryKind::Lesson);
     assert_eq!(
@@ -6779,7 +6780,8 @@ async fn coach_write_change_archive_and_turn_limit() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(p.writer, NotebookEntryWriter::Coach);
     assert_eq!(p.kind, NotebookEntryKind::Principle);
 
@@ -6795,7 +6797,8 @@ async fn coach_write_change_archive_and_turn_limit() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(n.writer, NotebookEntryWriter::Coach);
 
     let cn = store
@@ -6810,7 +6813,8 @@ async fn coach_write_change_archive_and_turn_limit() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(cn.writer, NotebookEntryWriter::Coach);
     assert_eq!(cn.kind, NotebookEntryKind::CoachNote);
 
@@ -7203,7 +7207,8 @@ async fn user_actions_claim_coach_entries_and_block_the_coachs_undo() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     let e1_edited = store
         .update_entry(edit_input(&e1, "Edited by user"), EditBase::Replace)
         .await
@@ -7229,7 +7234,8 @@ async fn user_actions_claim_coach_entries_and_block_the_coachs_undo() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     let e2_archived = store.set_entry_archived(e2.id.clone(), true).await.unwrap();
     assert_eq!(e2_archived.writer, NotebookEntryWriter::User);
 
@@ -7247,7 +7253,8 @@ async fn user_actions_claim_coach_entries_and_block_the_coachs_undo() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     store
         .coach_archive_entry("t4".into(), e3.id.clone())
         .await
@@ -7281,7 +7288,8 @@ async fn user_actions_claim_coach_entries_and_block_the_coachs_undo() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     let p1_focused = store
         .set_principle_focus(p1.id.clone(), true)
         .await
@@ -7315,7 +7323,8 @@ async fn coach_change_undo_all_actions_ordering_idempotency_and_not_found() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     store
         .coach_change_entry(CoachChangeEntryInput {
             turn_id: "turn-a".into(),
@@ -7439,7 +7448,8 @@ async fn coach_change_undo_all_actions_ordering_idempotency_and_not_found() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     let rec_del = store
         .list_coach_changes(Some("turn-b".into()))
         .await
@@ -7483,7 +7493,8 @@ async fn coach_change_log_prunes_at_500_and_list_returns_newest_50() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     let oldest_change_id = store
         .list_coach_changes(Some("turn-0".into()))
         .await
@@ -7568,7 +7579,8 @@ async fn search_finds_coach_notes_and_export_includes_section_and_writers() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
 
     // Search finds the Coach's note and counts it.
     let search_res = store
@@ -7618,7 +7630,8 @@ async fn coach_change_log_orders_and_prunes_by_monotonic_seq_even_when_clock_ste
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     let first_id = store
         .list_coach_changes(Some("turn-back".into()))
         .await
@@ -7702,7 +7715,8 @@ async fn coach_change_log_failure_rolls_back_write_change_and_archive() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
 
     // 2) Change rolled back when log insert fails.
     store.set_coach_change_log_fault(true);
@@ -9942,7 +9956,8 @@ async fn undoing_a_turn_reverts_every_kind_newest_first_and_skips_the_overtaken(
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     store
         .coach_update_profile("t1".into(), ProfileField::Style, "Positional".into())
         .await
@@ -10521,7 +10536,8 @@ async fn coach_write_change_and_undo_of_a_procedure_restores_when_to_use() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(written.kind, NotebookEntryKind::Procedure);
     assert_eq!(
         written.when_to_use.as_deref(),
@@ -10985,7 +11001,8 @@ async fn coach_lesson_origin_round_trips_through_change_and_restore() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(written.source_id.as_deref(), Some("database:club.db3"));
     assert_eq!(written.content_id.as_deref(), Some(content_id.as_str()));
     assert_eq!(written.row_number_hint, Some(7));
@@ -11055,7 +11072,8 @@ async fn coach_lesson_origin_round_trips_through_change_and_restore() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(positionless.orientation, None);
     store
         .coach_change_entry(CoachChangeEntryInput {
@@ -11109,7 +11127,8 @@ async fn restoring_a_schema14_lesson_change_keeps_lesson_fields_and_fails_closed
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     store
         .coach_change_entry(CoachChangeEntryInput {
             turn_id: "turn-v14".into(),
@@ -11157,7 +11176,8 @@ async fn restoring_a_schema14_lesson_change_keeps_lesson_fields_and_fails_closed
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     store
         .coach_change_entry(CoachChangeEntryInput {
             turn_id: "turn-bad".into(),
@@ -11245,7 +11265,8 @@ async fn migrates_a_v14_notebook_dropping_lesson_writer_check_and_adding_origin(
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(written.kind, NotebookEntryKind::Lesson);
     assert_eq!(written.writer, NotebookEntryWriter::Coach);
     let backup = coach_dir
@@ -11499,7 +11520,8 @@ async fn undoing_a_coach_written_lesson_deletes_its_schedule() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     store
         .record_lesson_review(review_input(&lesson.id, 1), EditBase::Nothing)
         .await

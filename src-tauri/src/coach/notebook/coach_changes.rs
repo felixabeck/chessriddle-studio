@@ -316,10 +316,17 @@ pub(crate) enum CoachEntryRefusal {
     Archived,
 }
 
+/// An entry a Coach write left, with the change that records it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CoachWrittenEntry {
+    pub(crate) entry: NotebookEntry,
+    pub(crate) change_id: String,
+}
+
 /// The answer to a Coach change or archive of an entry (step 21, D).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CoachEntryOutcome {
-    Done(Box<NotebookEntry>),
+    Done(Box<CoachWrittenEntry>),
     Refused(CoachEntryRefusal),
 }
 
@@ -328,7 +335,7 @@ impl CoachEntryOutcome {
     /// The entry of a change the store did; panics on a refusal.
     pub(crate) fn done(self) -> NotebookEntry {
         match self {
-            Self::Done(entry) => *entry,
+            Self::Done(written) => written.entry,
             Self::Refused(refusal) => panic!("refused: {refusal:?}"),
         }
     }
@@ -481,7 +488,7 @@ impl NotebookStore {
     pub(crate) async fn coach_write_entry(
         self: &Arc<Self>,
         input: CoachWriteEntryInput,
-    ) -> Result<NotebookEntry, NotebookError> {
+    ) -> Result<CoachWrittenEntry, NotebookError> {
         validate_id(&input.turn_id)?;
         let title = validate_title(&input.title)?;
         validate_body(&input.body)?;
@@ -619,7 +626,7 @@ impl NotebookStore {
                 let _ = entered.send(());
                 let _ = release.recv();
             }
-            Ok(entry)
+            Ok(CoachWrittenEntry { entry, change_id })
         })
         .await
     }
@@ -754,10 +761,13 @@ impl NotebookStore {
                 fail_log_insert,
             )?;
 
-            let updated = fetch_entry_by_id(&tx, &id)?
+            let entry = fetch_entry_by_id(&tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
-            Ok(CoachEntryOutcome::Done(Box::new(updated)))
+            Ok(CoachEntryOutcome::Done(Box::new(CoachWrittenEntry {
+                entry,
+                change_id,
+            })))
         })
         .await
     }
@@ -819,10 +829,13 @@ impl NotebookStore {
                 fail_log_insert,
             )?;
 
-            let updated = fetch_entry_by_id(&tx, &id)?
+            let entry = fetch_entry_by_id(&tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
-            Ok(CoachEntryOutcome::Done(Box::new(updated)))
+            Ok(CoachEntryOutcome::Done(Box::new(CoachWrittenEntry {
+                entry,
+                change_id,
+            })))
         })
         .await
     }

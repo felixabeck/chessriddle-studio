@@ -1396,7 +1396,8 @@ async fn only_a_live_change_of_a_stored_game_is_updated_voided_or_marked() {
             ..CoachWriteEntryInput::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     assert_eq!(other.title, "Note");
     let note_change = notebook
         .list_coach_changes(Some(TURN.into()))

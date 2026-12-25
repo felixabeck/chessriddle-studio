@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
+    game_note_tools::short_title,
     material_file::{
         parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError, TextReplacement,
     },
@@ -53,6 +54,8 @@ pub(crate) const SORT_MATERIALS: &str = "sort_materials";
 pub(crate) const WRITE_PUZZLE_NOTES: &str = "write_puzzle_notes";
 /// Most ids without a material that a `sort_materials` result names.
 const MAX_UNKNOWN_IDS_NAMED: usize = 20;
+/// Most changes a `sort_materials` result names one by one.
+const MAX_SORT_CHANGES_LISTED: usize = 40;
 /// Most notes on puzzles one call writes.
 const MAX_PUZZLE_NOTES_PER_CALL: usize = 20;
 /// The operations one `write_calendar` call makes at most: six weeks of one task a day.
@@ -444,7 +447,8 @@ fn sort_spec() -> ToolSpec {
                       left out stays as it is. First tell the player in words how you would sort \
                       them; call this only after the player agreed, and then with player_agreed. \
                       One call takes a whole collection, up to 200 changed materials per answer. \
-                      A refusal changes nothing. undo_changes takes the whole sorting back.",
+                      A refusal changes nothing. undo_changes takes the whole sorting back, or \
+                      single materials by the change_id the result lists for the first ones.",
         parameters: json!({
             "type": "object",
             "properties": {
@@ -1624,9 +1628,23 @@ impl TrainingWriteTools {
             Ok(Ok(sorted)) => {
                 let mut value = json!({
                     "outcome": "done",
-                    "changed": sorted.changed,
+                    "changed": sorted.changed.len(),
                     "already_so": sorted.unchanged,
+                    "changes": sorted
+                        .changed
+                        .iter()
+                        .take(MAX_SORT_CHANGES_LISTED)
+                        .map(|material| json!({
+                            "id": material.id,
+                            "title": short_title(&material.title),
+                            "change_id": material.change_id,
+                        }))
+                        .collect::<Vec<_>>(),
                 });
+                let not_listed = sorted.changed.len().saturating_sub(MAX_SORT_CHANGES_LISTED);
+                if not_listed > 0 {
+                    value["changes_not_listed"] = json!(not_listed);
+                }
                 if !sorted.unknown.is_empty() {
                     value["no_such_material"] = json!({
                         "count": sorted.unknown.len(),
@@ -3621,6 +3639,15 @@ mod tests {
 
         let first = call(&on, SORT_MATERIALS, sort(&ids[..199], "A")).await;
         assert_eq!(first["changed"], 199);
+        // The first changes are listed by id, so one material can be taken back alone.
+        let listed = first["changes"].as_array().unwrap();
+        assert_eq!(listed.len(), MAX_SORT_CHANGES_LISTED);
+        assert_eq!(
+            first["changes_not_listed"],
+            199 - MAX_SORT_CHANGES_LISTED,
+            "{first}"
+        );
+        assert_eq!(listed[2]["id"], ids[2].as_str());
         // Materials that are so already cost nothing of the cap.
         let again = call(&on, SORT_MATERIALS, sort(&ids[..200], "A")).await;
         assert_eq!(
@@ -3630,7 +3657,18 @@ mod tests {
         let over = call(&on, SORT_MATERIALS, sort(&ids[..1], "")).await;
         assert_eq!(over["outcome"], "refused");
 
-        // The whole answer is undone by ids too, more than 160 at once.
+        let third = listed[2]["change_id"].as_str().unwrap().to_owned();
+        let undone = fx.notebook.undo_coach_changes(vec![third]).await.unwrap();
+        assert_eq!(undone.undone(), 1);
+        let unsorted: Vec<String> = materials(&fx)
+            .await
+            .into_iter()
+            .filter(|m| ids[..199].contains(&m.id) && m.source.is_none())
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(unsorted, [ids[2].clone()]);
+
+        // The rest of the answer is undone by ids too, more than 160 at once.
         let changes = fx
             .notebook
             .list_coach_changes(Some(TURN.into()))
@@ -3639,10 +3677,16 @@ mod tests {
         assert_eq!(changes.len(), 200);
         let undone = fx
             .notebook
-            .undo_coach_changes(changes.into_iter().map(|change| change.id).collect())
+            .undo_coach_changes(
+                changes
+                    .into_iter()
+                    .filter(|change| !change.undone)
+                    .map(|change| change.id)
+                    .collect(),
+            )
             .await
             .unwrap();
-        assert_eq!(undone.undone(), 200);
+        assert_eq!(undone.undone(), 199);
         assert!(materials(&fx).await.iter().all(|m| m.source.is_none()));
     }
 

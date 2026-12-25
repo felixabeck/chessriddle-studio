@@ -42,17 +42,17 @@ use super::{
         },
         replay_lesson_line, truncate_chars, validate_lesson_position_fen, CoachChangeEntryInput,
         CoachCreateMaterialInput, CoachEntryOutcome, CoachEntryRefusal, CoachLessonFields,
-        CoachLessonOrigin, CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind,
-        NotebookEntryWriter, NotebookError, NotebookStore, PersonalReadItem, PersonalSearchHit,
-        PersonalSearchKind, PersonalSearchPage, TrainingMaterial, TrainingMaterialStatus,
-        TrainingMinutesSummaryQuery, TrainingPlanState, TrainingReviewPeriodKind,
-        TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_CHANGES_PER_TURN,
-        MAX_COACH_LESSONS_PER_TURN, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS,
-        MAX_LINE_MOVES, MAX_LINE_MOVE_CHARS, MAX_PAGE_LIMIT, MAX_PLAN_GOAL_BYTES,
-        MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS,
-        MAX_SEARCH_CHARS, MAX_SOURCE_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS,
-        MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
-        MAX_WHEN_TO_USE_CHARS,
+        CoachLessonOrigin, CoachWriteEntryInput, CoachWrittenEntry, GameNote, NotebookEntry,
+        NotebookEntryKind, NotebookEntryWriter, NotebookError, NotebookStore, PersonalReadItem,
+        PersonalSearchHit, PersonalSearchKind, PersonalSearchPage, TrainingMaterial,
+        TrainingMaterialStatus, TrainingMinutesSummaryQuery, TrainingPlanState,
+        TrainingReviewPeriodKind, TrainingSessionNoteListQuery, MAX_BODY_BYTES,
+        MAX_COACH_CHANGES_PER_TURN, MAX_COACH_LESSONS_PER_TURN, MAX_COACH_READ_IDS,
+        MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_LINE_MOVES, MAX_LINE_MOVE_CHARS, MAX_PAGE_LIMIT,
+        MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
+        MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_SOURCE_CHARS, MAX_TITLE_CHARS,
+        MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS,
+        MAX_WEEKLY_TARGET_MINUTES, MAX_WHEN_TO_USE_CHARS,
     },
     personal::{
         PersonalActivity, PersonalPlanProposal, PersonalTasksProposal, ProposedTask,
@@ -2207,19 +2207,21 @@ fn map_write_store_error(
 /// The tool's answer to a change or archive the store did or refused (step 21, D).
 fn entry_outcome_result(status: &str, outcome: CoachEntryOutcome) -> String {
     match outcome {
-        CoachEntryOutcome::Done(entry) => write_result(status, &entry),
+        CoachEntryOutcome::Done(written) => write_result(status, &written),
         CoachEntryOutcome::Refused(CoachEntryRefusal::Archived) => {
             error_result("Refused: the entry is archived. Bring it back with restore_note first.")
         }
     }
 }
 
-fn write_result(status: &str, entry: &NotebookEntry) -> String {
+fn write_result(status: &str, written: &CoachWrittenEntry) -> String {
+    let entry = &written.entry;
     json!({
         "status": status,
         "id": entry.id,
         "kind": entry.kind.as_str(),
         "title": entry.title,
+        "change_id": written.change_id,
     })
     .to_string()
 }
@@ -3246,7 +3248,7 @@ impl PersonalTools {
             })
             .await
         {
-            Ok(entry) => Ok(write_result("written", &entry)),
+            Ok(written) => Ok(write_result("written", &written)),
             Err(err) => map_write_store_error(err, WriteOp::Create, &self.turn_id, WRITE_NOTE),
         }
     }
@@ -3441,7 +3443,10 @@ impl PersonalTools {
             .coach_update_profile(self.turn_id.clone(), field, args.text)
             .await
         {
-            Ok(()) => Ok(json!({ "status": "changed", "field": field.as_str() }).to_string()),
+            Ok(change_id) => Ok(json!({
+                "status": "changed", "field": field.as_str(), "change_id": change_id,
+            })
+            .to_string()),
             Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, UPDATE_PROFILE),
         }
     }
@@ -3467,11 +3472,16 @@ impl PersonalTools {
             .coach_save_background(self.turn_id.clone(), write)
             .await
         {
-            Ok(BackgroundSave::Saved { chars, version }) => Ok(json!({
+            Ok(BackgroundSave::Saved {
+                chars,
+                version,
+                change_id,
+            }) => Ok(json!({
                 "status": "saved",
                 "field": field.as_str(),
                 "characters": chars,
                 "version": version,
+                "change_id": change_id,
             })
             .to_string()),
             Ok(BackgroundSave::AlreadyThere) => Ok(error_result(
@@ -3653,16 +3663,20 @@ impl PersonalTools {
         };
         let material = created.material;
         let Some(text) = text else {
-            return Ok(
-                json!({ "status": "created", "id": material.id, "title": material.title })
-                    .to_string(),
-            );
+            return Ok(json!({
+                "status": "created",
+                "id": material.id,
+                "title": material.title,
+                "change_id": created.change_id,
+            })
+            .to_string());
         };
         // The file store and, on its failure, the take-back run in their own task, so a turn that
         // is cancelled meanwhile cannot leave a material without its text (step 21, C).
         let files = Arc::clone(&self.files);
         let notebook = Arc::clone(&self.notebook);
         let turn_id = self.turn_id.clone();
+        let change_id = created.change_id.clone();
         let material_id = material.id.clone();
         let name = format!("{}.txt", material.title);
         let logged_material = material.id.clone();
@@ -3673,7 +3687,7 @@ impl PersonalTools {
                 Ok(info) => Ok(info),
                 Err(error) => {
                     let taken_back = notebook
-                        .coach_discard_material(created.change_id, material_id.clone())
+                        .coach_discard_material(change_id, material_id.clone())
                         .await;
                     if let Err(discard) = &taken_back {
                         log::warn!(
@@ -3691,6 +3705,7 @@ impl PersonalTools {
                 "id": material.id,
                 "title": material.title,
                 "file_parts": info.parts,
+                "change_id": created.change_id,
             })
             .to_string()),
             Ok(Err((MaterialStoreError::Cancelled, true))) => Err(CoachError::Cancelled),
@@ -3704,19 +3719,23 @@ impl PersonalTools {
                     "The material's text could not be stored, so no material was created.",
                 ))
             }
-            Ok(Err((_, false))) => Ok(error_result(
-                "The material was created, but its text could not be stored. Tell the player; \
-                 they can undo the material or attach the text as a file.",
-            )),
+            Ok(Err((_, false))) => Ok(json!({
+                "error": "The material was created, but its text could not be stored. Tell the \
+                          player; the material can be undone, or they attach the text as a file.",
+                "change_id": created.change_id,
+            })
+            .to_string()),
             Err(join) => {
                 log::error!(
                     "personal_coach: material {logged_material} store task failed (turn_id={}): {join}",
                     self.turn_id
                 );
-                Ok(error_result(
-                    "The material's text could not be stored. Tell the player; they can undo \
-                     the material.",
-                ))
+                Ok(json!({
+                    "error": "The material's text could not be stored. Tell the player; the \
+                              material can be undone.",
+                    "change_id": created.change_id,
+                })
+                .to_string())
             }
         }
     }
@@ -5298,7 +5317,8 @@ mod tests {
                     lesson: CoachLessonFields::default(),
                 })
                 .await
-                .unwrap();
+                .unwrap()
+                .entry;
             ids.push(entry.id);
         }
         let mut tools = tools_of(&store, "turn-1");

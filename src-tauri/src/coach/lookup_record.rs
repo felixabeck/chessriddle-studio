@@ -4,29 +4,42 @@
 //! Reading tools leave their result as the model received it, when it is small enough. The three
 //! tools over attached files never leave their result: each carries text of the file, which exists
 //! only in the request of the turn that read it (step 6). Most writing and proposing tools leave
-//! one line with the status they returned; the writes that answer item by item (game notes, game
-//! comments, game details, repertoire lines, plans, calendars, reviews, materials), undos and
-//! `studio_settings` leave their answer as a look-up does. Nothing is executed again: the record is text.
+//! one line with the status they returned; the writes that read back what they stored (game notes,
+//! game comments, game details, repertoire lines, plans, calendars, reviews, materials, notes on
+//! puzzles), undos and `studio_settings` leave their answer as a look-up does. Nothing is executed
+//! again: the record is text.
+//!
+//! The next question may be about one of the changes ("take back the third one"), so the line of a
+//! write is never cut in the middle of its answer: it lists what became of each item, with its
+//! change id, as many whole items as fit ([`WrittenItems`]).
 //!
 //! Each record has a short form besides its full text (step 7b, T1): its heading and one line per
 //! call, without results. A conversation keeps only its newest records in full; an older one is
 //! replaced by its short form (`conversation.rs`).
 
+use serde_json::{Map, Value};
+
 use super::{
     backend::ToolCall,
-    game_detail_tools::CREATE_GAME,
+    game_comment_tools::WRITE_GAME_COMMENTS,
+    game_detail_tools::{CREATE_GAME, WRITE_GAME_DETAILS},
+    game_note_tools::WRITE_GAME_NOTES,
     notebook_access_tools::{DELETE_ITEMS, RESTORE_NOTE, SET_FOCUS, WRITE_MISTAKE_KINDS},
+    personal_briefing::pack_counted_items,
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
         read_background_version, ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, PROPOSE_PLAN,
-        PROPOSE_TASKS, READ_BACKGROUND, SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
+        PROPOSE_TASKS, READ_BACKGROUND, READ_BACK_LEFT_OUT, SAVE_BACKGROUND, UPDATE_PROFILE,
+        WRITE_NOTE,
     },
     picture_lessons::WRITE_LESSONS,
     prompt,
-    repertoire_tools::CREATE_REPERTOIRE,
+    repertoire_tools::{CREATE_REPERTOIRE, WRITE_REPERTOIRE},
     studio_tools::OPEN_IN_STUDIO,
     tools::{ANALYSE, OPENING_STATS},
-    training_write_tools::SORT_MATERIALS,
+    training_write_tools::{
+        EDIT_MATERIAL, SORT_MATERIALS, WRITE_CALENDAR, WRITE_PLAN, WRITE_PUZZLE_NOTES, WRITE_REVIEW,
+    },
 };
 
 /// The heading of the record at the head of the next question's message.
@@ -37,12 +50,21 @@ pub(crate) const LOOKUP_HEADING: &str =
 pub(crate) const MAX_KEPT_RESULT_BYTES: usize = 20 * 1024;
 /// The largest record of one question (24 KiB), heading included.
 pub(crate) const MAX_LOOKUP_RECORD_BYTES: usize = 24 * 1024;
-/// The arguments of a call as the record shows them, and a status line's text, are cut here.
+/// The arguments of a call as the record shows them, and a status line's text, are cut here. A
+/// write's answer up to this size stands whole; a longer one is shown by its items.
 const MAX_LINE_PART_BYTES: usize = 512;
+/// The list of what a write did, item by item, in the full record (8 KiB: the 42 operations of a
+/// `write_calendar` call with their change ids).
+const MAX_WRITTEN_ITEMS_BYTES: usize = 8 * 1024;
+/// A text of one item in that list, such as a title or a reason, is cut here.
+const MAX_ITEM_TEXT_BYTES: usize = 160;
+/// What the list takes from the stored item a write read back or deleted, to name an item without a
+/// title of its own.
+const READ_BACK_NAMES: [&str; 5] = ["title", "players", "deleted", "date", "start_date"];
 /// The heading of a record's short form.
 pub(crate) const SHORT_LOOKUP_HEADING: &str = "What you looked up for an earlier question \
 (results no longer kept; look them up again if you need them):";
-/// A line of the short form is cut here.
+/// A line of the short form is cut here; the items of a write may use what the other lines leave.
 const MAX_SHORT_LINE_BYTES: usize = 256;
 /// The largest short form (1 KiB), heading included: at least three calls always fit.
 pub(crate) const MAX_SHORT_RECORD_BYTES: usize = 1024;
@@ -56,14 +78,17 @@ may already be saved: check before you do it again)";
 /// The fence the board tools' JSON results are put into.
 const BOARD_RESULT_TAG: &str = "lookup_result";
 
-/// `text` on one line (control characters become spaces), cut to [`MAX_LINE_PART_BYTES`].
-fn one_line(text: &str) -> String {
-    let line: String = text
-        .trim()
+/// `text` on one line: control characters become spaces.
+fn joined_lines(text: &str) -> String {
+    text.trim()
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    cut(line, MAX_LINE_PART_BYTES)
+        .collect()
+}
+
+/// `text` on one line, cut to [`MAX_LINE_PART_BYTES`].
+fn one_line(text: &str) -> String {
+    cut(joined_lines(text), MAX_LINE_PART_BYTES)
 }
 
 /// `line` cut to at most `max` bytes at a character boundary, ending in "…" when it was cut.
@@ -89,13 +114,159 @@ fn is_error_result(result: &str) -> bool {
         .is_ok_and(|value| value.get("error").is_some())
 }
 
+/// The tag and the text of a result that is fenced as a whole (`prompt::fenced`).
+fn unfenced(result: &str) -> Option<(&str, &str)> {
+    let (tag, rest) = result.trim().strip_prefix('<')?.split_once(">\n")?;
+    let body = rest.strip_suffix('>')?.strip_suffix(tag)?;
+    Some((tag, body.strip_suffix("\n</")?))
+}
+
+/// What a write did, for the line that stands for its answer: a short answer whole, a longer one
+/// item by item with the outcome, the change id and what names the item, without the stored texts
+/// it read back.
+struct WrittenItems {
+    /// The answer on one line, when it is short enough to stand there.
+    whole: Option<String>,
+    /// The fence of the answer, opened and closed again around whatever part of it is shown.
+    tag: Option<String>,
+    /// What the answer says of the whole call, if anything, and then its items.
+    items: Vec<String>,
+}
+
+impl WrittenItems {
+    /// The items of `result`; `None` when it is neither JSON nor a fenced list of lines.
+    fn of(result: &str) -> Option<Self> {
+        let (tag, body) = match unfenced(result) {
+            Some((tag, body)) => (Some(tag), body),
+            None => (None, result),
+        };
+        let items = match serde_json::from_str::<Map<String, Value>>(body) {
+            Ok(answer) => items_of(&answer),
+            Err(_) if tag.is_some() => body
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| cut(joined_lines(line), MAX_ITEM_TEXT_BYTES))
+                .collect(),
+            Err(_) => return None,
+        };
+        Some(Self {
+            whole: Some(joined_lines(result)).filter(|line| line.len() <= MAX_LINE_PART_BYTES),
+            tag: tag.map(str::to_owned),
+            items,
+        })
+    }
+
+    /// As many whole items as fit in `max` bytes, and how many more there are. The fence goes
+    /// around them last, so it is closed however few they are.
+    fn within(&self, max: usize) -> String {
+        if let Some(whole) = self.whole.as_ref().filter(|whole| whole.len() <= max) {
+            return whole.clone();
+        }
+        let rest = |left: usize| match left {
+            0 => String::new(),
+            1 => " … and 1 more item".to_owned(),
+            _ => format!(" … and {left} more items"),
+        };
+        let tag = self.tag.as_deref();
+        let fence = tag.map_or(0, |tag| prompt::fenced(tag, "").len());
+        let reserved = fence + rest(self.items.len().saturating_sub(1)).len();
+        let (items, shown) = pack_counted_items(
+            tag.unwrap_or_default(),
+            &self.items,
+            max.saturating_sub(reserved),
+            "",
+            false,
+        );
+        let text = format!("{}{}", joined_lines(&items), rest(self.items.len() - shown));
+        match tag {
+            Some(tag) => joined_lines(&prompt::fenced(tag, &text)),
+            None => text,
+        }
+    }
+}
+
+/// The items of a write's JSON answer: those of its list, after what the answer says beside it, or
+/// the answer itself when it is about one item.
+fn items_of(answer: &Map<String, Value>) -> Vec<String> {
+    let list = answer.values().filter_map(Value::as_array).find(|list| {
+        !list.is_empty()
+            && list
+                .iter()
+                .all(|item| item.get("outcome").is_some() || item.get("change_id").is_some())
+    });
+    let Some(list) = list else {
+        return vec![item_line(answer, MAX_LINE_PART_BYTES)];
+    };
+    Some(item_line(answer, MAX_LINE_PART_BYTES))
+        .filter(|line| line != "{}")
+        .into_iter()
+        .chain(
+            list.iter()
+                .filter_map(Value::as_object)
+                .map(|item| item_line(item, MAX_ITEM_TEXT_BYTES)),
+        )
+        .collect()
+}
+
+/// One item without the texts read back: its own fields, each text cut to `max_text` bytes, and the
+/// name of the stored item where it has none.
+fn item_line(item: &Map<String, Value>, max_text: usize) -> String {
+    let mut line = Map::new();
+    for (key, value) in item {
+        match value {
+            // The mark of a reviewed game repeats the identifier in `game`, and the texts read
+            // back are not in the list anyway.
+            Value::String(text) if key == "link" || text == READ_BACK_LEFT_OUT => {}
+            Value::String(text) => {
+                line.insert(key.clone(), cut(joined_lines(text), max_text).into());
+            }
+            Value::Object(stored) => {
+                for name in READ_BACK_NAMES {
+                    if let Some(Value::String(text)) = stored.get(name) {
+                        line.entry(name)
+                            .or_insert_with(|| cut(joined_lines(text), max_text).into());
+                    }
+                }
+            }
+            Value::Array(_) | Value::Null => {}
+            Value::Bool(_) | Value::Number(_) => {
+                line.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Value::Object(line).to_string()
+}
+
+/// The line that stands for a call whose result is not (or no longer) kept.
+enum Line {
+    Text(String),
+    Written(WrittenItems),
+}
+
+impl Line {
+    /// The status a write or a proposal returned.
+    fn status(result: &str) -> Self {
+        match WrittenItems::of(result) {
+            Some(items) => Self::Written(items),
+            None => Self::Text(one_line(result)),
+        }
+    }
+
+    /// The line within `max` bytes.
+    fn within(&self, max: usize) -> String {
+        match self {
+            Self::Text(text) => cut(text.clone(), max),
+            Self::Written(items) => items.within(max),
+        }
+    }
+}
+
 struct Noted {
     /// The call as the record names it: the tool and its arguments.
     call: String,
     /// The kept result, fenced; `None` when the call leaves only its line.
     result: Option<String>,
-    /// The line that stands for the call when its result is not (or no longer) kept.
-    line: String,
+    line: Line,
     /// The line says what happened (a write's or a proposal's status, an error), so the short
     /// form keeps it; for every other call the short form names the call alone.
     keeps_status: bool,
@@ -110,17 +281,26 @@ impl Noted {
     }
 
     fn without_result(&self) -> String {
-        format!("{} → {}", self.call, self.line)
+        format!(
+            "{} → {}",
+            self.call,
+            self.line.within(MAX_WRITTEN_ITEMS_BYTES)
+        )
     }
 
-    /// The call's line in the short form, cut to [`MAX_SHORT_LINE_BYTES`].
-    fn short(&self) -> String {
-        let line = if self.keeps_status {
-            self.without_result()
-        } else {
-            self.call.clone()
-        };
-        cut(line, MAX_SHORT_LINE_BYTES)
+    /// The call's line in the short form, within `max` bytes. A write is named without its
+    /// arguments, which would take the room of its items.
+    fn short(&self, max: usize) -> String {
+        match &self.line {
+            Line::Written(items) => {
+                let name = self.call.split(' ').next().unwrap_or_default();
+                let head = format!("{name} → ");
+                let items = items.within(max.saturating_sub(head.len()));
+                format!("{head}{items}")
+            }
+            _ if self.keeps_status => cut(self.without_result(), max),
+            _ => cut(self.call.clone(), max),
+        }
     }
 }
 
@@ -159,10 +339,14 @@ impl KeptRecord {
 }
 
 /// The short form of the calls `noted`, oldest first, within [`MAX_SHORT_RECORD_BYTES`]: the
-/// oldest calls are left out first, and one line says how many.
+/// oldest calls are left out first, and one line says how many. Room the lines leave goes to the
+/// items of the writes, the newest first.
 fn short_form(noted: &[Noted]) -> String {
-    let lines: Vec<String> = noted.iter().map(Noted::short).collect();
-    let size = |left_out: usize| {
+    let mut lines: Vec<String> = noted
+        .iter()
+        .map(|noted| noted.short(MAX_SHORT_LINE_BYTES))
+        .collect();
+    let size = |lines: &[String], left_out: usize| {
         let more = if left_out > 0 {
             left_out_line(left_out).len() + 1
         } else {
@@ -176,8 +360,17 @@ fn short_form(noted: &[Noted]) -> String {
                 .sum::<usize>()
     };
     let mut left_out = 0;
-    while size(left_out) > MAX_SHORT_RECORD_BYTES {
+    while size(&lines, left_out) > MAX_SHORT_RECORD_BYTES {
         left_out += 1;
+    }
+    for index in (left_out..lines.len()).rev() {
+        if let Line::Written(_) = noted[index].line {
+            let spare = MAX_SHORT_RECORD_BYTES.saturating_sub(size(&lines, left_out));
+            let longer = noted[index].short(lines[index].len() + spare);
+            if longer.len() > lines[index].len() {
+                lines[index] = longer;
+            }
+        }
     }
     let mut short = String::from(SHORT_LOOKUP_HEADING);
     if left_out > 0 {
@@ -211,7 +404,7 @@ impl LookupRecord {
             MATERIAL_CONTENTS | READ_MATERIAL | SEARCH_MATERIALS => Noted {
                 call: call_text,
                 result: None,
-                line: FILE_TEXT_NOT_KEPT.to_owned(),
+                line: Line::Text(FILE_TEXT_NOT_KEPT.to_owned()),
                 keeps_status: false,
             },
             // The background is long and can be read again (step 21, B).
@@ -222,50 +415,59 @@ impl LookupRecord {
                 Noted {
                     call: call_text,
                     result: None,
-                    line: match version {
+                    line: Line::Text(match version {
                         Some(version) => format!("version {version} {BACKGROUND_NOT_KEPT}"),
                         None => BACKGROUND_NOT_KEPT.to_owned(),
-                    },
+                    }),
                     keeps_status: version.is_some(),
                 }
             }
             // What was noted or proposed, by its status: the arguments may be long and are in the
-            // answer's own words anyway. The writes that answer item by item
-            // (`write_game_notes`, `write_game_comments`, `write_game_details`, `write_repertoire`, `write_plan`,
-            // `write_calendar`, `write_review`, `edit_material`), `undo_changes`, whose ids the
-            // player's next answer is about, and `studio_settings`, which also reads, keep their
-            // answer whole below, like a look-up.
+            // answer's own words anyway. `undo_changes`, whose ids the player's next answer is
+            // about, and `studio_settings`, which also reads, keep their answer whole below, like
+            // a look-up.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
             | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | SORT_MATERIALS | WRITE_LESSONS
             | SET_FOCUS | RESTORE_NOTE | WRITE_MISTAKE_KINDS | DELETE_ITEMS | CREATE_GAME
             | CREATE_REPERTOIRE | OPEN_IN_STUDIO => Noted {
                 call: name,
                 result: None,
-                line: one_line(result),
+                line: Line::status(result),
                 keeps_status: true,
             },
             _ if is_error_result(result) => Noted {
                 call: call_text,
                 result: None,
-                line: one_line(result),
+                line: Line::Text(one_line(result)),
                 keeps_status: true,
             },
+            // The writes that read back what they stored keep their answer whole, and leave its
+            // items once it is too long or gives way to newer ones.
+            WRITE_GAME_NOTES | WRITE_GAME_COMMENTS | WRITE_GAME_DETAILS | WRITE_REPERTOIRE
+            | WRITE_PLAN | WRITE_CALENDAR | WRITE_REVIEW | EDIT_MATERIAL | WRITE_PUZZLE_NOTES => {
+                Noted {
+                    call: call_text,
+                    result: (result.len() <= MAX_KEPT_RESULT_BYTES).then(|| result.to_owned()),
+                    line: Line::status(result),
+                    keeps_status: true,
+                }
+            }
             _ if result.len() > MAX_KEPT_RESULT_BYTES => Noted {
                 call: call_text,
                 result: None,
-                line: not_kept_line(result.len()),
+                line: Line::Text(not_kept_line(result.len())),
                 keeps_status: false,
             },
             ANALYSE | OPENING_STATS => Noted {
                 call: call_text,
                 result: Some(prompt::fenced(BOARD_RESULT_TAG, result)),
-                line: not_kept_line(result.len()),
+                line: Line::Text(not_kept_line(result.len())),
                 keeps_status: false,
             },
             _ => Noted {
                 call: call_text,
                 result: Some(result.to_owned()),
-                line: not_kept_line(result.len()),
+                line: Line::Text(not_kept_line(result.len())),
                 keeps_status: false,
             },
         };
@@ -277,7 +479,7 @@ impl LookupRecord {
         self.0.push(Noted {
             call: format!("{} {}", one_line(&call.name), one_line(&call.arguments)),
             result: None,
-            line: INTERRUPTED.to_owned(),
+            line: Line::Text(INTERRUPTED.to_owned()),
             keeps_status: true,
         });
     }
@@ -299,8 +501,8 @@ impl LookupRecord {
             oldest += 1;
         }
         // Lines alone can still be over the bound: a turn runs at most 24 calls, and a line with
-        // long arguments and a long status is up to about 1 KiB. Then the oldest calls are left
-        // out.
+        // long arguments and a long status is up to about 1 KiB, one with a write's items up to
+        // MAX_WRITTEN_ITEMS_BYTES. Then the oldest calls are left out.
         while size(&self.0) > MAX_LOOKUP_RECORD_BYTES {
             self.0.remove(0);
         }
@@ -697,7 +899,244 @@ mod tests {
         );
         let mut record = LookupRecord::default();
         record.note(&call(UNDO_CHANGES, r#"{"last_answer":true}"#), &answer);
-        assert!(full(record).contains(&answer));
+        let (full, short) = forms(record);
+        assert!(full.contains(&answer));
+        assert!(
+            short.ends_with(r#"undo_changes {"last_answer":true}"#),
+            "{short}"
+        );
+    }
+
+    /// The change ids of a batch, as `write_game_notes` and its siblings answer.
+    fn change(n: usize) -> String {
+        format!("{n:08}-0000-4000-8000-000000000000")
+    }
+
+    /// A batch's answer: item `refused` was not written, the others read back a long text.
+    fn batch(tag: &str, key: &str, count: usize, refused: usize) -> String {
+        let items: Vec<Value> = (0..count)
+            .map(|n| {
+                if n == refused {
+                    serde_json::json!({ "game": format!("g{n}"), "outcome": "refused",
+                        "reason": "No such game." })
+                } else {
+                    serde_json::json!({ "game": format!("g{n}"), "outcome": "created",
+                        "change_id": change(n), "link": format!("[[game:g{n}]]"),
+                        "note": { "conclusion": "TEXT-MARKER ".repeat(20) } })
+                }
+            })
+            .collect();
+        let answer = serde_json::json!({ key: items });
+        prompt::fenced(tag, &serde_json::to_string_pretty(&answer).unwrap())
+    }
+
+    /// Every fence the record opens is closed.
+    fn assert_closed(text: &str, tag: &str) {
+        let count = |mark: String| text.matches(&mark).count();
+        assert_eq!(count(format!("<{tag}>")), 1, "{text}");
+        assert_eq!(count(format!("</{tag}>")), 1, "{text}");
+    }
+
+    /// f-20261224-47: "take back the one for the third game" in the next question, or later.
+    #[test]
+    fn a_batch_of_writes_leaves_every_change_id_in_both_forms() {
+        let tag = "write_game_notes_result";
+        let answer = batch(tag, "notes", 6, 1);
+        let mut record = LookupRecord::default();
+        record.note(
+            &call(WRITE_GAME_NOTES, r#"{"notes": "ARGS-MARKER"}"#),
+            &answer,
+        );
+        let (full, short) = forms(record);
+        assert!(full.contains(&answer), "{full}");
+        let listed = Line::status(&answer).within(MAX_WRITTEN_ITEMS_BYTES);
+        for text in [&listed, &short] {
+            for n in [0, 2, 3, 4, 5] {
+                assert!(text.contains(&change(n)), "{n}: {text}");
+            }
+            assert!(text.contains("No such game."), "{text}");
+            assert!(!text.contains("MARKER"), "{text}");
+            assert_closed(text, tag);
+        }
+        assert!(short.len() <= MAX_SHORT_RECORD_BYTES);
+
+        // More items than the short form has room for: whole items, and how many are missing.
+        let mut large = LookupRecord::default();
+        large.note(&call(WRITE_GAME_NOTES, "{}"), &batch(tag, "notes", 20, 1));
+        let (_, short) = forms(large);
+        assert!(short.len() <= MAX_SHORT_RECORD_BYTES, "{}", short.len());
+        assert_closed(&short, tag);
+        let shown = (0..20).filter(|n| short.contains(&change(*n))).count();
+        assert!(shown >= 5, "{short}");
+        // The refused item stands too, without a change.
+        let left = 20 - shown - 1;
+        assert!(
+            short.contains(&format!("… and {left} more items")),
+            "{short}"
+        );
+
+        // Two such batches share the room, and the record keeps its bound.
+        let mut two = LookupRecord::default();
+        two.note(&call(WRITE_GAME_NOTES, "{}"), &batch(tag, "notes", 20, 1));
+        two.note(
+            &call(WRITE_GAME_COMMENTS, "{}"),
+            &batch("write_game_comments_result", "games", 20, 1),
+        );
+        let (_, short) = forms(two);
+        assert!(short.len() <= MAX_SHORT_RECORD_BYTES, "{}", short.len());
+        assert_eq!(short.matches(&change(0)).count(), 2, "{short}");
+        assert_closed(&short, tag);
+        assert_closed(&short, "write_game_comments_result");
+    }
+
+    /// A write's answer that gives way to newer ones, or is too long to keep, leaves its items.
+    #[test]
+    fn a_kept_write_leaves_its_items_when_its_answer_goes() {
+        let tag = "write_game_comments_result";
+        let comments = |answer: &str| {
+            let mut record = LookupRecord::default();
+            record.note(
+                &call(WRITE_GAME_COMMENTS, r#"{"games": "ARGS-MARKER"}"#),
+                answer,
+            );
+            record
+        };
+        let mut gives_way = comments(&batch(tag, "games", 5, 4));
+        gives_way.note(
+            &call(READ_GAME, r#"{"id": "g1"}"#),
+            &"y".repeat(MAX_KEPT_RESULT_BYTES),
+        );
+        gives_way.note(&call(READ_GAME, r#"{"id": "g2"}"#), &"z".repeat(3 * 1024));
+        // The same five games, each reading back so much that the answer is over the bound.
+        let long = batch(tag, "games", 5, 4).replace("TEXT-MARKER", &"TEXT-MARKER".repeat(30));
+        assert!(long.len() > MAX_KEPT_RESULT_BYTES);
+        for record in [gives_way, comments(&long)] {
+            let (full, short) = forms(record);
+            for text in [&full, &short] {
+                assert!((0..4).all(|n| text.contains(&change(n))), "{text}");
+                assert!(text.contains("No such game."), "{text}");
+                assert!(!text.contains("TEXT-MARKER"), "{text}");
+                assert_closed(text, tag);
+            }
+            assert!(!short.contains("ARGS-MARKER"), "{short}");
+        }
+
+        // A batch in which everything was refused leaves its reasons too.
+        let (_, short) = forms(comments(&batch(tag, "games", 1, 0)));
+        assert!(short.contains("No such game."), "{short}");
+    }
+
+    /// The room the other lines leave never costs a write an item it already showed.
+    #[test]
+    fn a_nearly_full_short_form_keeps_the_items_of_a_write() {
+        // From 221 on the oldest call, the write, is left out.
+        for filler in 0..=220 {
+            let mut record = LookupRecord::default();
+            record.note(&call(WRITE_GAME_NOTES, "{}"), &batch("t", "notes", 2, 1));
+            for length in [250, 250, filler] {
+                record.note(&call(READ_GAME, &"q".repeat(length)), "result");
+            }
+            let (_, short) = forms(record);
+            assert!(short.len() <= MAX_SHORT_RECORD_BYTES, "{filler}: {short}");
+            assert!(short.contains(&change(0)), "{filler}: {short}");
+            assert!(short.contains("No such game."), "{filler}: {short}");
+        }
+    }
+
+    #[test]
+    fn every_write_that_reads_back_keeps_its_answer_or_leaves_its_items() {
+        let kept = batch("t", "items", 5, 4);
+        let answer = batch("t", "items", 5, 4).replace("TEXT-MARKER", &"TEXT-MARKER".repeat(30));
+        assert!(answer.len() > MAX_KEPT_RESULT_BYTES);
+        for name in [
+            WRITE_GAME_NOTES,
+            WRITE_GAME_COMMENTS,
+            WRITE_GAME_DETAILS,
+            WRITE_REPERTOIRE,
+            WRITE_PLAN,
+            WRITE_CALENDAR,
+            WRITE_REVIEW,
+            EDIT_MATERIAL,
+            WRITE_PUZZLE_NOTES,
+        ] {
+            let mut record = LookupRecord::default();
+            record.note(&call(name, "{}"), &answer);
+            let (full, short) = forms(record);
+            for text in [&full, &short] {
+                assert!((0..4).all(|n| text.contains(&change(n))), "{name}: {text}");
+            }
+            let mut record = LookupRecord::default();
+            record.note(&call(name, "{}"), &kept);
+            assert!(super::tests::full(record).contains(&kept), "{name}");
+        }
+    }
+
+    /// An item is named by what was stored or deleted, never by the texts read back.
+    #[test]
+    fn an_items_line_names_the_stored_or_deleted_item() {
+        let line = |outcome: Value| {
+            let long = "TEXT-MARKER ".repeat(60);
+            let answer = serde_json::json!({ "items": [outcome], "said": long });
+            let text = Line::status(&prompt::fenced("t", &answer.to_string()))
+                .within(MAX_WRITTEN_ITEMS_BYTES);
+            let (_, item) = text.rsplit_once("} {").unwrap();
+            format!("{{{}", item.strip_suffix(" </t>").unwrap())
+        };
+        let text = "TEXT-MARKER";
+        for (outcome, expected) in [
+            (
+                serde_json::json!({ "outcome": "done", "op": "add_task", "change_id": "c1",
+                    "item": { "title": "Rook endings", "date": "2026-12-28", "text": text } }),
+                r#"{"change_id":"c1","date":"2026-12-28","op":"add_task","outcome":"done","title":"Rook endings"}"#,
+            ),
+            (
+                serde_json::json!({ "outcome": "done", "op": "delete_task", "change_id": "c2",
+                    "item": { "deleted": "Tactics", "removed": { "text": text } } }),
+                r#"{"change_id":"c2","deleted":"Tactics","op":"delete_task","outcome":"done"}"#,
+            ),
+            (
+                serde_json::json!({ "outcome": "updated", "game": "g1", "change_id": "c4",
+                    "link": "[[game:g1]]", "note": READ_BACK_LEFT_OUT }),
+                r#"{"change_id":"c4","game":"g1","outcome":"updated"}"#,
+            ),
+            (
+                serde_json::json!({ "outcome": "created", "game": "board", "change_id": "c3",
+                    "note": { "players": "Beck – Müller", "date": "2026.12.20", "conclusion": text } }),
+                r#"{"change_id":"c3","date":"2026.12.20","game":"board","outcome":"created","players":"Beck – Müller"}"#,
+            ),
+        ] {
+            assert_eq!(line(outcome), expected);
+        }
+    }
+
+    /// `write_lessons` answers in lines; each saved one keeps its change id, and the fence closes.
+    #[test]
+    fn the_lines_of_saved_lessons_keep_their_change_ids() {
+        let tag = "write_lessons_result";
+        let lines: Vec<String> = (0..20)
+            .map(|n| {
+                let change = change(n);
+                format!(
+                    "{}. Saved, change_id {change}: [{change}] \"{}\", position 8/8.",
+                    n + 1,
+                    "T".repeat(200)
+                )
+            })
+            .collect();
+        let answer = prompt::fenced(
+            tag,
+            &format!("Saved 20 of 20 lessons.\n{}", lines.join("\n")),
+        );
+        let mut record = LookupRecord::default();
+        record.note(&call(WRITE_LESSONS, "{}"), &answer);
+        let (full, short) = forms(record);
+        assert!(
+            (0..20).all(|n| full.contains(&format!("change_id {}", change(n)))),
+            "{full}"
+        );
+        assert_closed(&full, tag);
+        assert_closed(&short, tag);
+        assert!(short.contains(&change(0)) && short.len() <= MAX_SHORT_RECORD_BYTES);
     }
 
     /// Step 21: the background a look-up read is not kept, and a created material keeps only

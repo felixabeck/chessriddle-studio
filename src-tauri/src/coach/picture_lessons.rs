@@ -24,8 +24,8 @@ use super::{
     material_file::{MaterialFileStore, MaterialPicture, MaterialStoreError},
     notebook::{
         lesson_line_positions, lesson_positions_after_a_move, replay_lesson_line,
-        validate_lesson_position_fen, CoachLessonFields, CoachWriteEntryInput, LessonBoards,
-        NotebookEntryKind, NotebookError, NotebookStore, MAX_COACH_LESSONS_PER_TURN,
+        validate_lesson_position_fen, CoachLessonFields, CoachWriteEntryInput, CoachWrittenEntry,
+        LessonBoards, NotebookEntryKind, NotebookError, NotebookStore, MAX_COACH_LESSONS_PER_TURN,
         MAX_LINE_MOVES,
     },
     personal::{PersonalActivity, PersonalActivitySource},
@@ -769,7 +769,7 @@ impl<'a> PictureLessonTools<'a> {
             {
                 ItemOutcome::Saved(line) => {
                     saved += 1;
-                    lines.push(format!("{name}. Saved: {line}"));
+                    lines.push(format!("{name}. Saved, {line}"));
                 }
                 ItemOutcome::Refused(reason) => lines.push(format!("{name}. Refused: {reason}")),
                 ItemOutcome::Stopped(reason) => {
@@ -858,7 +858,7 @@ impl<'a> PictureLessonTools<'a> {
             })
             .await
         {
-            Ok(entry) => {
+            Ok(CoachWrittenEntry { entry, change_id }) => {
                 let from = match &entry.position_fen {
                     Some(fen) => format!("position {fen}"),
                     None => format!(
@@ -866,7 +866,10 @@ impl<'a> PictureLessonTools<'a> {
                         checked.picture.number
                     ),
                 };
-                let line = format!("[{}] \"{}\", {from}.", entry.id, entry.title);
+                let line = format!(
+                    "change_id {change_id}: [{}] \"{}\", {from}.",
+                    entry.id, entry.title
+                );
                 lessons.push(LessonBoards {
                     positions: entry
                         .position_fen
@@ -1610,6 +1613,12 @@ mod tests {
         assert!(written.contains("4. Refused: picture 2 shows no board."));
         assert!(written.contains("Boards still without a lesson: 3."));
         assert!(written.contains("Done, with a lesson for every board: 1, 4."));
+        let changes = f.notebook.list_coach_changes(None).await.unwrap();
+        for (line, title) in [("1. Saved", "Develop"), ("3. Saved", "Unclear")] {
+            let change = changes.iter().find(|c| c.entry_title == title).unwrap();
+            let saved = format!("{line}, change_id {}: [{}] ", change.id, change.entry_id);
+            assert!(written.contains(&saved), "{written}");
+        }
         // One request each for the two boards and the chart, three for the refused replies.
         assert_eq!(f.backend.sent(), 6);
 

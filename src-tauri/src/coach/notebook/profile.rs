@@ -136,7 +136,11 @@ pub(crate) enum BackgroundWrite {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BackgroundSave {
     /// Saved; the background now holds this many characters and has this version.
-    Saved { chars: usize, version: i64 },
+    Saved {
+        chars: usize,
+        version: i64,
+        change_id: String,
+    },
     /// The background already holds the text to append: nothing written.
     AlreadyThere,
     /// The write would replace or remove saved text the player did not agree to lose: nothing
@@ -442,13 +446,14 @@ impl NotebookStore {
 
     /// The Coach sets a field (`update_profile`), counted in the turn's change limit and recorded
     /// with the field's previous text and writer so the change can be undone. Empty text clears the
-    /// field (kept as an empty row the Coach owns, so the clearing can be undone too).
+    /// field (kept as an empty row the Coach owns, so the clearing can be undone too). Returns the
+    /// change's id.
     pub(crate) async fn coach_update_profile(
         self: &Arc<Self>,
         turn_id: String,
         field: ProfileField,
         text: String,
-    ) -> Result<(), NotebookError> {
+    ) -> Result<String, NotebookError> {
         validate_id(&turn_id)?;
         let text = validate_profile_text(field, &text)?;
         let change_id = Uuid::new_v4().to_string();
@@ -457,7 +462,8 @@ impl NotebookStore {
         self.run_db("coach_update_profile", move |open, _max_entries, cancel| {
             ensure_coach_turn_change_capacity(&open.connection, &turn_id)?;
             maybe_run_daily_backup(open, today, cancel);
-            coach_write_field(&open.connection, &turn_id, &change_id, field, &text, now)
+            coach_write_field(&open.connection, &turn_id, &change_id, field, &text, now)?;
+            Ok(change_id)
         })
         .await
     }
@@ -494,6 +500,7 @@ impl NotebookStore {
                 Ok(BackgroundSave::Saved {
                     chars: text.chars().count(),
                     version: now,
+                    change_id,
                 })
             },
         )

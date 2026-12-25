@@ -21,7 +21,8 @@ async fn principle(store: &Arc<NotebookStore>, title: &str, in_focus: bool) -> N
             ..CoachWriteEntryInput::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+        .entry;
     // The player's own focus click, which makes the entry theirs.
     store
         .set_principle_focus(entry.id.clone(), in_focus)

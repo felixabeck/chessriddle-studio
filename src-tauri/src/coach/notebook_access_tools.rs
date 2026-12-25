@@ -513,6 +513,7 @@ mod tests {
             })
             .await
             .unwrap()
+            .entry
             .id
     }
 
