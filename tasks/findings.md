@@ -39489,7 +39489,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach can skip parts of a long attached file, and its file search does not say that pages are missing
 
-* **ID:** f-20261224-66 · **Status:** open · **Area:** native-fs · **Root:** coach-result-cut · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-66 · **Status:** handled · **Area:** native-fs · **Root:** coach-result-cut · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Root evidence:** `bound_tool_result` (`src-tauri/src/coach/personal_tools.rs:1562-1578`) cuts a tool's text at its end at 24 KiB, whatever stands there, and adds one general line. Each tool with this root puts what matters most last or offers no way to the rest.
@@ -39499,6 +39499,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) As the `materials` tool does: whole lines, the last shown number computed from what was written, always "Showing a to b of n. Go on from offset b." Share that code. (2) One function for the two sentences, used by contents and search; for a search over all files "n of the files are only partly readable".
 * **Proof:** 300 parts with labels of 80 characters: the result ends with "Showing 1 to k of n" and `offset: k` starts at k+1. A PDF with three unreadable pages and a search without a hit names them (both red today). Controls: `contents_stop_at_three_hundred_lines`; a complete file gives today's text.
 * **Prior art:** the book search counts unread pages on purpose (`src-tauri/src/book/search.rs:225-234`).
+* **Fixed 2026-12-25:** 886571ed3. (1) `material_contents` uses `paged_tool_result` like the `materials` tool: whole lines, always "Showing a–b of n." and the next offset. (2) `missing_text` holds the two sentences for contents and search; a search over all files names up to five that are only partly readable, with and without hits.
+* **Proof:** 300 parts with labels of 80 characters are all reached by following the offsets; a cut file and one with unreadable pages are named by a search with and without a hit (red without the change). A complete file answers as before.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"040406032bebc8b9a26b5013463c7b0d6d41c694c0bb34404e26c4e50d6f825f","header_sha256":"eb95c908e720fabdd868118014cbed4e89c26b167abd9065e44d1adb9b0b46e7","header_status":"handled","input_sha256":"ec9fadb5b9eb7881f5ecc086f5b8c6622c1654e0c7c25a21313d44419b261234","kind":"mutation-receipt","operation":"35315f27eba315be8b20f5320000b5a1cfcd2753d69ae202e939fbf50357f172","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-66"],"target":"f-20261224-66","v":1} -->
 
 ### The Coach is invited to add 20 repertoire lines but refused above 8, and cannot tell how to read a large chapter to its end
 
