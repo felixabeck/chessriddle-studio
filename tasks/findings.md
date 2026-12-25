@@ -39792,7 +39792,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### On the Coach page a finished answer shows `[[Nf3 Nc6]]` where the running text showed plain moves
 
-* **ID:** f-20261224-84 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-84 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/answer.rs:202-236`; `src-tauri/src/coach/personal_game_links.rs:248-250`; `src-tauri/src/coach/repertoire_links.rs`; `src/components/assistant/personalCoachMarks.ts:79-135`; `docs/coach.md:471`
@@ -39801,6 +39801,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** leave `parse` and the stored text as they are, because the history needs the model's own notation. After all marks are resolved, one last pass over the shown text segments applies `line_words` to every bracket left.
 * **Proof:** a page answer with `[[Nf3]]` and `[[at:2. Nc3]]`: the stored text is unchanged, the segments read "Nf3" and "2. Nc3" (red today; `src-tauri/src/coach/personal.rs:12369` and `:12537` change). Control: a game mark stays a link.
 * **Prior art:** the behaviour came with a plan of 2026-12-02, when page answers had no line notation; no decision gives a reason. f-20261215-16 aligned running and finished text at the board only.
+* **Closed 2026-12-25** (Claude Code, Opus 5.6, drain, with f-20261224-53 and f-20261224-87): after every mark is resolved, a last pass over the shown segments turns the brackets left into their words (`answer::line_words` through `rewrite_marks`). `[[Nf3]]` reads "Nf3" and `[[at:2. Nc3 Nf6 | Bb5]]` reads "2. Nc3 Nf6 Bb5"; the stored text keeps the brackets for the history.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4e6fa87c53446755c183fde541c9d399f1601eb8d18a0029b849a64d3a93f7b0","header_sha256":"1458919bce66c985ebc92b67c0eb9f1b5d3cad9820088089d901cc7496298519","header_status":"handled","input_sha256":"f08099fdb6266f5947de7bf4417005b551781e5a134a04c11ecbb9397ed4ffd5","kind":"mutation-receipt","operation":"d8b2d69effff7363d714ca31a9e345b7ebeefea03cecd258c9a2b79b6ea49bfb","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-84"],"target":"f-20261224-84","v":1} -->
 
 ### The Coach is not told how to name a game move for a lesson, who wrote an entry, or that correcting a position turns the board
 
