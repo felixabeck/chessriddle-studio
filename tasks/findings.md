@@ -40565,3 +40565,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a file that cannot be counted becomes an unusable entry with its name and a reason (not a puzzle database, damaged, busy, unreadable), and the others go on. Show it disabled in the list; do not skip it silently. Cancellation and a failing folder still end the command. Make the type a union, so that an unusable entry can never be the selected database, and keep it out of the catalog card's "installed" check.
 * **Proof:** a folder with one puzzle and one game database: the valid entry plus one unusable one (red: an error); the same for an empty and a cut-off file. Controls: cancellation and an unreadable folder still fail as today. Interface: the valid database stays selectable beside the unusable one.
 * **Prior art:** d-20261018-13 says "Puzzle listings stay fail-fast", with scope as its only reason; supersede that clause. d-20261113-02 already replaced another one on the same argument.
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### The Coach replaces a session's text and a profile field whole although it saw only their beginning
+
+* **ID:** f-20261224-100 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** d4588c60-2bd1-4f66-9cd5-68d1b88da903
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, root-cause lens on the repair of f-20261224-68. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/coach/personal_tools.rs` (`MAX_SESSION_NOTE_CHARS`, `run_training_log`, `run_update_profile`); `src-tauri/src/coach/training_write_tools.rs` (`change_session`); `src-tauri/src/coach/personal_briefing.rs` (`MAX_PROFILE_BYTES`, `format_profile_part`)
+* **Defect:** the cause f-20261224-68 removed for the plan's note, in two other places. A session's text holds 2 KiB, `training_log` shows 300 characters and the briefing 200, no tool reads the rest, and `change_session` replaces all of it. The six profile fields hold 600 characters each; in Cyrillic that is about 7.2 KB, the briefing cuts the part at 4 KiB with "…", no tool reads a field, and `update_profile` replaces it.
+* **Failure scenario:** "Add to yesterday's session that I also did endgames", with a session text of 800 characters: the Coach sends the 300 it saw plus the addition, and 500 characters are gone. A player who fills the profile in Russian: the last fields are missing in every briefing, and the next `update_profile` of one overwrites text the Coach never saw. Undo restores both.
+* **Fix direction:** `change_session` takes `mode` 'add' as `comment_task` does (`text_mode`), and the cut line of `training_log` says that the text goes on. For the profile either a part that holds all six fields at their bounds in any script (the whole-turn ceilings in `personal.rs` and `docs/coach.md` move with it) or a read of the fields; d-20261203-18 set the 4 KiB for Latin text.
+* **Proof:** a session text of 800 characters keeps its end after an addition; six full Cyrillic fields are all readable by the Coach (both red today). Controls: a short text and a short profile read as now.
+* **Prior art:** f-20261224-68 (`note_add`, `read_training_plan`), d-20261203-18.
