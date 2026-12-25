@@ -48,6 +48,7 @@ import {
   type PracticeFolderRequest,
   type PracticeWholeRequest,
 } from "@/state/atoms";
+import { useFileFreshness } from "@/state/fileFreshness";
 import { practiceColorOf } from "@/state/repertoireDocument";
 import { selectStripTab } from "@/state/stripTab";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
@@ -139,8 +140,15 @@ function PracticePanel() {
   const timedRun = useAtomValue(timedRunAtom);
   const runSummary = useAtomValue(useTabAtom(practiceRunSummaryFamily));
   const deckIdentity = tabDeckIdentity(currentTab);
-  // The tab trains its file's deck, built from every game of the file (its document).
-  const repertoireDocument = useTabRepertoireDocument(tabFile?.handle, store, root);
+  // The tab trains its file's deck, built from every game of the file (its document), read again
+  // when another chapter changed on disk.
+  const { verifiedRevision } = useFileFreshness(currentTab?.value ?? "");
+  const repertoireDocument = useTabRepertoireDocument(
+    tabFile?.handle,
+    store,
+    root,
+    verifiedRevision,
+  );
   const repertoireColor = practiceColorOf(undefined, repertoireDocument);
   // A paused chapter or repertoire still trains here; the note says where it is left out.
   const filePause = filePauseState(repertoireDocument);
@@ -261,7 +269,7 @@ function PracticePanel() {
     clearSyncMessageTimer,
     syncedWithTreeAndScope,
     fileName: tabFile?.name,
-    repertoireColor,
+    repertoireDocument,
   });
   const answerCommented = answerComment !== "" || answerCoachComment !== "";
 

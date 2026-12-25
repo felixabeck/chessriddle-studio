@@ -5,7 +5,11 @@ import {
     type PracticeSource,
 } from "@/components/files/opening";
 import type { Position } from "@/utils/practicePosition";
-import { practiceColorOf, type RepertoireDocument } from "@/state/repertoireDocument";
+import {
+    gamesWithPosition,
+    practiceColorOf,
+    type RepertoireDocument,
+} from "@/state/repertoireDocument";
 import { computeReachWeights, type TreeStatistics } from "@/utils/repertoire";
 import type { TrainingTarget } from "./runPlanner";
 import { tabStorage } from "@/state/store/tabStorage";
@@ -170,6 +174,28 @@ export function fileDeckSources({
             document.complete &&
             document.games.every((game) => game.usable),
     };
+}
+
+/**
+ * The file's games that hold the position of `fen` and are not shown by the tab of `game`: where
+ * practice looks for a reply the tab's tree does not hold, paused games included. The tab's own
+ * game, for the tree tab every game of the merged tree, is left out: its copy on disk would still
+ * hold a reply just deleted in the tab. None without a ready document, nor for the tree tab while
+ * the document has no merged tree to tell which games it shows.
+ */
+export function otherGameSources(
+    document: RepertoireDocument | null,
+    game: number,
+    fen: string,
+): PracticeSource[] {
+    if (document?.status !== "ready" || (game === TREE_TAB_GAME && !document.tree)) return [];
+    const holding = new Set(gamesWithPosition(document, fen));
+    return document.games.flatMap(({ index, usable, inTree, tree, color, start }) => {
+        const shown = game === TREE_TAB_GAME ? inTree : index === game;
+        return usable && tree && !shown && holding.has(index)
+            ? [{ root: tree.root, color, start }]
+            : [];
+    });
 }
 
 export type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;

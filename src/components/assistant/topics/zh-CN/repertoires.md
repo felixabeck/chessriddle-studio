@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、将章节显示为单棵树或列表、将变化归入分组、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: e30ed500ff0a4d5f
+source: 66f49d0f8dd7584a
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库文件中的对局称为章节，例如每个变例一章。打开开局库文件时，所有章节会合并为一棵树显示（见下文）。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -20,7 +20,7 @@ source: e30ed500ff0a4d5f
 - 点击 {{label:Board.Practice.StartPractice}} 通过间隔重复练习待复习和新局面，或点击 {{label:Board.Practice.PracticeFullRepertoire}} 练习开局库中的所有局面。
 - 章节的标签页只练习该章节：{{label:Board.Practice.PracticeWholeChapter}} 练习其中所有局面，{{label:Board.Practice.TrainWholeRepertoire}} 训练所有章节中待复习和新的局面。
 - 在 [[page:library]] 中，开局库的 {{label:Files.Folder.Train}} 和文件夹的 {{label:Files.Folder.TrainFolder}} 会立即开始限时训练，时长为上次在 {{label:Home.Card.TrainOpenings.Title}} 中选择的时间。
-- 若只想训练一部分，请在 [[page:library]] 的列表中右键单击某一章节并选择 {{label:Files.Folder.Train}}；在已命名分节的第一个章节上，{{label:Files.LineSection.Train}} 会训练整个分节。在 {{label:Home.Card.TrainOpenings.Title}} 中选定一个开局库后，也可以这样选择。在棋谱中右键单击某一着并选择 {{label:Notation.TrainFromHere}}，即可训练其后的所有着法。训练先出现到期的和新的局面，然后是该部分的其余局面，直到时间用完或每个局面都出现过一次。
+- 若只想训练一部分，请在 [[page:library]] 的列表中右键单击某一章节并选择 {{label:Files.Folder.Train}}；在已命名分节的第一个章节上，{{label:Files.LineSection.Train}} 会训练整个分节。在 {{label:Home.Card.TrainOpenings.Title}} 中选定一个开局库后，也可以这样选择。在棋谱中右键单击某一着并选择 {{label:Notation.TrainFromHere}}，即可训练其后的所有着法。在树中更早出现过的局面，会在那里提问。训练先出现到期的和新的局面，然后是该部分的其余局面，直到时间用完或每个局面都出现过一次。
 - 在棋盘上走出您准备好的着法。走错后如果卡住，请点击 {{label:Board.Practice.ShowMove}}。
 - 使用 {{label:Board.Practice.ShowAll}} 查看所有卡片，使用 {{label:Board.Practice.ShowLogs}} 回顾记录，或使用 {{label:Common.Reset}} 重置进度。
 - 练习进度属于整个开局库文件：文件中的所有章节共用一套卡片。树练习并统计整棵树的卡片；某个章节的标签页练习并统计该章节的卡片，使用章节自己的颜色；章节没有颜色时，使用开局库的颜色。{{label:Common.Reset}} 会让文件中的所有章节重新开始，{{label:Board.Practice.ShowLogs}} 显示整个文件的复习记录。
@@ -36,7 +36,7 @@ source: e30ed500ff0a4d5f
 - 在某个变例的末尾，如果该局面在另一分支中继续，按右方向键会在那里继续。只要你留在那个分支中，按左方向键就会回到你来时那个变例的末尾；在别处点击后，它会沿另一分支后退。
 
 多个己方应着：
-开局库在同一局面下往往会包含不止一个己方应着，例如准备两套应对，让对手无法只针对一种做准备。这很正常：练习时，开局库在该局面下包含的每一个己方应着都算正确，练习会从您走的那步继续。第一次见到的局面会教您第一个应着。若想把某步棋作为您不走的变化保留在开局库中，请把它标为错着（?、?? 或 ?!）：练习会把它算作错误，并且从不考它。
+开局库在同一局面下往往会包含不止一个己方应着，例如准备两套应对，让对手无法只针对一种做准备。这很正常：练习时，开局库在该局面下包含的每一个己方应着都算正确，练习会从您走的那步继续。在章节自己的标签页中，只有其他章节包含的应着也不算错误：练习会提示这步棋在您的开局库中，并要求走主线着法。第一次见到的局面会教您第一个应着。若想把某步棋作为您不走的变化保留在开局库中，请把它标为错着（?、?? 或 ?!）：练习会把它算作错误，并且从不考它。
 
 树上的列表：
 - 单个章节的 {{label:Board.Tabs.Repertoire}} 标签页中，表格下方的 {{label:Board.Repertoire.Lines.Open}} 会列出当前局面下的每个变化，每行一个：从此处编号的着法、其中最深的名称以及着法数。换序标志表示该变化以另一种着法顺序保存，或在树的其他位置继续。双击某个变化或按 Enter，可在新的分析棋盘中打开它；在那里的更改不会改变开局库。

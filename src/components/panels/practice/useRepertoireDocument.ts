@@ -70,8 +70,8 @@ export function useRepertoireDocument(
 /**
  * The document of a board tab's file, asked again after every edit of the tab's tree (`root`) and
  * after every save (the tab's source stamp), when the file on disk may have changed. A caller that
- * pairs the document with rows read at the tab's `verifiedRevision` passes it: another tab's save
- * moves it on while this tab's own tree and stamp stay the same.
+ * needs the file's other games as they are now passes the tab's `verifiedRevision`: a change of
+ * another game moves it on while this tab's own tree and stamp stay the same.
  */
 export function useTabRepertoireDocument(
     handle: FileWorkspaceHandle | undefined,

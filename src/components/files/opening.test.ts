@@ -913,6 +913,35 @@ test("a Black-to-move root anchors card colour to its move number", () => {
     expect(buildFromTree(root, "white", []).map(({ answer }) => answer)).toEqual(["Nf3", "Bb5"]);
 });
 
+test("a reply this tree does not hold is looked up in the file's other games, each under its colour and Start", () => {
+    const root = openingLine(["e4", "e5", "Nf3"]);
+    const frame = root.children[0].children[0];
+    const card = { fen: frame.fen, answer: "Nf3", node: frame };
+    const holding = (move: string, nags: number[] = []) => {
+        const other = openingLine(["e4", "e5", move]);
+        other.children[0].children[0].children[0].nags = nags;
+        return { root: other, color: "white" as const, start: [] as number[] };
+    };
+    const classify = (san: string, others: Parameters<typeof classifyPracticeAnswer>[4]) =>
+        classifyPracticeAnswer(card, san, root, [], others);
+
+    expect(classify("Bc4", [holding("d4"), holding("Bc4")])).toBe("alternative");
+    expect(classify("Bc4", [holding("Bc4", [2])])).toBe("mistake");
+    expect(classify("Bc4", [holding("Bc4", [2]), holding("Bc4")])).toBe("alternative");
+    expect(classify("Bc4", [holding("d4")])).toBe("wrong");
+    expect(classify("Bc4", [{ ...holding("Bc4"), color: "black" }])).toBe("wrong");
+    expect(classify("Bc4", [{ ...holding("Bc4"), start: [0, 0, 0] }])).toBe("wrong");
+    // A mark at the card's own node decides; one in another branch of this tree does not outweigh a
+    // plain reply in another game.
+    frame.children.push(...holding("d4", [2]).root.children[0].children[0].children);
+    expect(classify("d4", [holding("d4")])).toBe("mistake");
+    const branch = openingLine(["e4", "e5", "Bc4"]).children[0];
+    branch.children[0].children[0].nags = [2];
+    root.children.push(branch);
+    expect(classify("Bc4", [])).toBe("mistake");
+    expect(classify("Bc4", [holding("Bc4")])).toBe("alternative");
+});
+
 /**
  * 1. e4 e5 2. Nf3 Nc6 3. Bc4 and 1. Nf3 Nc6 2. e4 e5 3. Bb5: the position after four half-moves
  * occurs twice, first under 1. e4 (the card's own node, answer Bc4).

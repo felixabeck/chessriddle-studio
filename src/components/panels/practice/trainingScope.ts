@@ -6,7 +6,8 @@ import { lineSectionOf } from "@/components/files/lineSection";
 import { lineTitleOf } from "@/utils/lineTitle";
 import { isPrefix } from "@/utils/misc";
 import type { Position } from "@/utils/practicePosition";
-import { getBoardState, type TreeNode } from "@/utils/treeReducer";
+import { isInPracticeScope } from "@/utils/practiceScope";
+import { getBoardState, repertoireNodes, type TreeNode } from "@/utils/treeReducer";
 import { cardTrainingGames, type ReadyDocument } from "./fileDeckSources";
 import {
     trainingGameChapters,
@@ -72,8 +73,10 @@ export function chapterCards({ kind, index, stamp }: ChapterScope): PickedCards 
 }
 
 /**
- * The cards at and below the move at `path` of a board tab, in tree order, trained in that tab
- * (`target`), also when its chapter is paused.
+ * The cards of the positions at and below the move at `path` of a board tab, in tree order,
+ * trained in that tab (`target`), also when its chapter is paused. A position that comes earlier in
+ * the tree too has its card there and is asked there (d-20261201-15), as for a group
+ * (`lineCardPositions`).
  */
 export function partCards({
     root,
@@ -90,14 +93,15 @@ export function partCards({
     target: TrainingTarget;
 }): PickedCards {
     return (file, document, positions) => {
+        const color = orientation ?? document.color;
+        const partStates = new Set<string>();
+        for (const { node, position } of repertoireNodes(root, color)) {
+            if (isPrefix(path, position) && isInPracticeScope(position, start))
+                partStates.add(getBoardState(node.fen));
+        }
         const cards: Position[] = [];
-        for (const { frame, fen, answer } of firstPracticeCards(
-            root,
-            orientation ?? document.color,
-            start,
-        )) {
-            if (isPrefix(path, frame.position))
-                cards.push({ fen, answer, card: createEmptyCard() });
+        for (const { fen, answer, boardState } of firstPracticeCards(root, color, start)) {
+            if (partStates.has(boardState)) cards.push({ fen, answer, card: createEmptyCard() });
         }
         return [{ file, game: target, positions: withSchedules(cards, positions) }];
     };

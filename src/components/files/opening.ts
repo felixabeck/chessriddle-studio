@@ -213,10 +213,11 @@ export function getStats(positions: Position[], now: Date = new Date()) {
  * How a move played at a card's position counts. At the card's own node: the card's answer; any
  * other reply of the player held there (`"own"`), which counts like the answer; or a reply marked
  * as a mistake (`?`, `??`, `?!`), which counts as wrong. Elsewhere at the same position in the
- * practice scope (another branch, d-20261201-16): a reply held there that is not a mistake is an
- * `"alternative"` the session cannot continue from; one held only as a mistake is a `"mistake"`.
- * Anything else is wrong, also a reply that only stands below an own move marked as a mistake
- * (`repertoireNodes`).
+ * practice scope (another branch, d-20261201-16, or one of `others`, the file's games outside this
+ * tree, each under its own colour and Start: the card is the whole file's): a reply held there that
+ * is not a mistake is an `"alternative"` the session cannot continue from; one held only as a
+ * mistake is a `"mistake"`. Anything else is wrong, also a reply that only stands below an own move
+ * marked as a mistake (`repertoireNodes`).
  */
 export type PracticeAnswer = "answer" | "own" | "mistake" | "alternative" | "wrong";
 
@@ -225,6 +226,7 @@ export function classifyPracticeAnswer(
     san: string,
     root: TreeNode,
     start: number[],
+    others: readonly PracticeSource[] = [],
 ): PracticeAnswer {
     if (san === card.answer) return "answer";
     const played = card.node.children.find((child) => child.san === san);
@@ -233,16 +235,20 @@ export function classifyPracticeAnswer(
     // A card stands where its own side is to move.
     const color = isUserToMove(card.node.halfMoves, "white") ? "white" : "black";
     let mistake = false;
-    for (const frame of repertoireNodes(root, color)) {
-        if (
-            !isInPracticeScope(frame.position, start) ||
-            getBoardState(frame.node.fen) !== boardState
-        )
-            continue;
-        const held = frame.node.children.find((child) => child.san === san);
-        if (!held) continue;
-        if (!hasMistakeNag(held.nags)) return "alternative";
-        mistake = true;
+    for (const source of [{ root, color, start }, ...others]) {
+        if (source.color !== color) continue;
+        const startPath = [...source.start];
+        for (const frame of repertoireNodes(source.root, color)) {
+            if (
+                !isInPracticeScope(frame.position, startPath) ||
+                getBoardState(frame.node.fen) !== boardState
+            )
+                continue;
+            const held = frame.node.children.find((child) => child.san === san);
+            if (!held) continue;
+            if (!hasMistakeNag(held.nags)) return "alternative";
+            mistake = true;
+        }
     }
     return mistake ? "mistake" : "wrong";
 }

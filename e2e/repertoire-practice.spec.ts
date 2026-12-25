@@ -385,3 +385,33 @@ test("repertoire-practice: one chapter trains from the Library, from Train openi
     await expect(newMove("3. Nxe5")).toBeVisible();
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
+
+test("repertoire-practice: a reply only another chapter holds gets a hint in a chapter's tab", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: chapterCommands([
+            plainChapter("Open games", "Knight", ["e4", "e5", "Nf3"]),
+            plainChapter("Open games", "Bishop", ["e4", "e5", "Bc4"]),
+        ]),
+    });
+    await openRepertoirePanel(page);
+    await page.locator("#topRight").getByRole("tab", { name: "Practice", exact: true }).click();
+    // The full run asks the chapter's one card, after 1... e5, straight away.
+    await page.getByRole("button", { name: /Practice whole chapter/ }).click();
+    await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
+    const board = page.locator("cg-board").first();
+    await playBoardMove(page, board, "f1", "c4");
+    await expect(
+        page.getByText("That move is in your repertoire. Play the main move.", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/Not this move/)).toHaveCount(0);
+    // A move no chapter holds is wrong, and the hint goes.
+    await playBoardMove(page, board, "d2", "d4");
+    await expect(page.getByText(/Not this move/)).toBeVisible();
+    await expect(page.getByText("That move is in your repertoire", { exact: false })).toHaveCount(
+        0,
+    );
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});

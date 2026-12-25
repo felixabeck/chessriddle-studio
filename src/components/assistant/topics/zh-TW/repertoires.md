@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將章節顯示為單一樹狀結構或清單、將變化歸入分組、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: e30ed500ff0a4d5f
+source: 66f49d0f8dd7584a
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫檔案中的對局稱為章節，例如每個變例一章。開啟開局庫檔案時，其所有章節會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -20,7 +20,7 @@ source: e30ed500ff0a4d5f
 - 點擊 {{label:Board.Practice.StartPractice}} 透過間隔重複練習到期與新局面，或點擊 {{label:Board.Practice.PracticeFullRepertoire}} 練習開局庫中的所有局面。
 - 章節的分頁只練習該章節：{{label:Board.Practice.PracticeWholeChapter}} 練習其中所有局面，{{label:Board.Practice.TrainWholeRepertoire}} 訓練所有章節中到期和新的局面。
 - 在 [[page:library]] 中，開局庫的 {{label:Files.Folder.Train}} 和資料夾的 {{label:Files.Folder.TrainFolder}} 會立即開始限時訓練，時長為上次在 {{label:Home.Card.TrainOpenings.Title}} 中選擇的時間。
-- 若只想訓練一部分，請在 [[page:library]] 的清單中以右鍵點選某一章節並選擇 {{label:Files.Folder.Train}}；在已命名分節的第一個章節上，{{label:Files.LineSection.Train}} 會訓練整個分節。在 {{label:Home.Card.TrainOpenings.Title}} 中選定一個開局庫後，也可以這樣選擇。在棋譜中以右鍵點選某一著並選擇 {{label:Notation.TrainFromHere}}，即可訓練其後的所有著法。訓練先出現到期的和新的局面，然後是該部分的其餘局面，直到時間用完或每個局面都出現過一次。
+- 若只想訓練一部分，請在 [[page:library]] 的清單中以右鍵點選某一章節並選擇 {{label:Files.Folder.Train}}；在已命名分節的第一個章節上，{{label:Files.LineSection.Train}} 會訓練整個分節。在 {{label:Home.Card.TrainOpenings.Title}} 中選定一個開局庫後，也可以這樣選擇。在棋譜中以右鍵點選某一著並選擇 {{label:Notation.TrainFromHere}}，即可訓練其後的所有著法。在樹中更早出現過的局面，會在那裡提問。訓練先出現到期的和新的局面，然後是該部分的其餘局面，直到時間用完或每個局面都出現過一次。
 - 在棋盤上走出您準備好的著法。若走錯後卡住，請點擊 {{label:Board.Practice.ShowMove}}。
 - 使用 {{label:Board.Practice.ShowAll}} 檢視所有卡片、使用 {{label:Board.Practice.ShowLogs}} 檢視紀錄，或使用 {{label:Common.Reset}} 重設進度。
 - 練習進度屬於整個開局庫檔案：檔案中的所有章節共用一套卡片。樹狀結構會練習並統計整棵樹的卡片；某個章節的分頁會練習並統計該章節的卡片，使用章節自己的顏色；章節沒有顏色時，使用開局庫的顏色。{{label:Common.Reset}} 會讓檔案中的所有章節重新開始，{{label:Board.Practice.ShowLogs}} 顯示整個檔案的複習記錄。
@@ -36,7 +36,7 @@ source: e30ed500ff0a4d5f
 - 在某個變例的末尾，如果該局面在另一個分支中繼續，按右方向鍵會在那裡繼續。只要你留在那個分支中，按左方向鍵就會回到你來時那個變例的末尾；在別處點擊後，它會沿另一個分支後退。
 
 多個己方應著：
-開局庫在同一局面下往往會包含不只一個己方應著，例如準備兩套應對，讓對手無法只針對一種做準備。這很正常：練習時，開局庫在該局面下包含的每一個己方應著都算正確，練習會從您走的那步繼續。第一次見到的局面會教您第一個應著。若想把某步棋作為您不走的變化保留在開局庫中，請把它標為錯著（?、?? 或 ?!）：練習會把它算作錯誤，並且從不考它。
+開局庫在同一局面下往往會包含不只一個己方應著，例如準備兩套應對，讓對手無法只針對一種做準備。這很正常：練習時，開局庫在該局面下包含的每一個己方應著都算正確，練習會從您走的那步繼續。在章節自己的分頁中，只有其他章節包含的應著也不算錯誤：練習會提示這步棋在您的開局庫中，並要求走主線著法。第一次見到的局面會教您第一個應著。若想把某步棋作為您不走的變化保留在開局庫中，請把它標為錯著（?、?? 或 ?!）：練習會把它算作錯誤，並且從不考它。
 
 樹上的清單：
 - 單一章節的 {{label:Board.Tabs.Repertoire}} 分頁中，表格下方的 {{label:Board.Repertoire.Lines.Open}} 會列出目前局面下的每個變化，每列一個：從此處編號的著法、其中最深的名稱以及著法數。換序標誌表示該變化以另一種著法順序儲存，或在樹的其他位置繼續。按兩下某個變化或按 Enter，可在新的分析棋盤中開啟它；在那裡的變更不會改變開局庫。

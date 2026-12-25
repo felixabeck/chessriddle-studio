@@ -25,12 +25,14 @@ import {
     type PracticeSessionStats,
 } from "@/state/atoms";
 import { emptyPracticeStats } from "@/state/practiceSessionStats";
+import { practiceColorOf, type RepertoireDocument } from "@/state/repertoireDocument";
 import type { TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
 import { autoBoardPracticeFeedback } from "@/utils/coach/practiceFeedback";
 import { MAX_RECORDED_MOVES, practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
+import { otherGameSources } from "./fileDeckSources";
 import {
     advancePracticeQueue,
     buildPracticeQueue,
@@ -99,8 +101,11 @@ export type UsePracticeSessionParams = {
     syncedWithTreeAndScope?: boolean;
     /** The repertoire file's name, for the stored session's subject. */
     fileName?: string;
-    /** The colour a game without its own `Orientation` is trained in (the repertoire's). */
-    repertoireColor?: "white" | "black";
+    /**
+     * The repertoire file's document: the colour a game without its own `Orientation` is trained
+     * in, and the replies the file's other games hold.
+     */
+    repertoireDocument?: RepertoireDocument | null;
 };
 
 export function usePracticeSession({
@@ -116,8 +121,11 @@ export function usePracticeSession({
     clearSyncMessageTimer,
     syncedWithTreeAndScope = false,
     fileName = "",
-    repertoireColor = "white",
+    repertoireDocument = null,
 }: UsePracticeSessionParams) {
+    const repertoireColor = practiceColorOf(undefined, repertoireDocument);
+    const repertoireDocumentRef = useRef(repertoireDocument);
+    repertoireDocumentRef.current = repertoireDocument;
     const repertoireColorRef = useRef(repertoireColor);
     repertoireColorRef.current = repertoireColor;
     const atoms = useAtomStore();
@@ -560,6 +568,11 @@ export function usePracticeSession({
                 san,
                 live.root,
                 live.headers.start || [],
+                otherGameSources(
+                    repertoireDocumentRef.current,
+                    deckIdentityRef.current.game,
+                    card.fen,
+                ),
             );
             if (
                 (session.phase === "learning" || session.phase === "revealed") &&

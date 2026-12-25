@@ -5,7 +5,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { buildFromTree } from "@/components/files/opening";
-import { activeTabAtom, deckAtomFamily, practiceSessionStatsFamily, tabsAtom } from "@/state/atoms";
+import {
+  activeTabAtom,
+  deckAtomFamily,
+  practiceMoveControllerFamily,
+  practiceSessionStatsFamily,
+  practiceStateFamily,
+  tabsAtom,
+} from "@/state/atoms";
+import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceStorage";
 import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
@@ -29,6 +37,8 @@ const mocks = vi.hoisted(() => ({
     collectionForDatabase: vi.fn(async () => null),
   },
   document: null as RepertoireDocument | null,
+  /** The checked revision the panel last asked the document at. */
+  documentRevision: undefined as unknown,
 }));
 
 vi.mock("@/platform/tauri", async (original) => {
@@ -44,7 +54,12 @@ vi.mock("@/platform/tauri", async (original) => {
     }),
   };
 });
-vi.mock("./useRepertoireDocument", () => ({ useTabRepertoireDocument: () => mocks.document }));
+vi.mock("./useRepertoireDocument", () => ({
+  useTabRepertoireDocument: (...args: unknown[]) => {
+    mocks.documentRevision = args[3];
+    return mocks.document;
+  },
+}));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: vi.fn() } }));
 vi.mock("react-i18next", () => ({
@@ -94,6 +109,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  removeFileFreshness(TAB);
   host.remove();
   sessionStorage.clear();
   localStorage.clear();
@@ -129,10 +145,13 @@ async function mount({
   games,
   gameNumber,
   stored,
+  open = games[gameNumber],
 }: {
   games: TreeState[];
   gameNumber: number;
   stored: Position[];
+  /** The tab's own tree; the game on disk by default. */
+  open?: TreeState;
 }) {
   mocks.document = documentOf(games);
   mocks.native.loadPracticeDeck.mockResolvedValue({
@@ -147,8 +166,7 @@ async function mount({
     },
   });
   tabTree = createTreeStore(undefined, defaultTree());
-  const own = games[gameNumber];
-  tabTree.getState().setState({ ...tabTree.getState(), root: own.root, headers: own.headers });
+  tabTree.getState().setState({ ...tabTree.getState(), root: open.root, headers: open.headers });
   atoms = createStore();
   const owner = {
     name: "Practice",
@@ -200,6 +218,18 @@ async function click(label: string) {
   await act(async () => button!.click());
 }
 
+/** Starts practice once the deck's pending write has settled and the panel shows it. */
+async function startPractice() {
+  await vi.waitFor(
+    () =>
+      expect(atoms.get(deckAtomFamily(fileDeckKey(fileWorkspaceKey(HANDLE)))).status).toBe("ready"),
+    { timeout: 3_000 },
+  );
+  // The deck settles outside act: without this flush the click could meet the panel before it.
+  await act(async () => {});
+  await click("Board.Practice.StartPractice");
+}
+
 const keys = (cards: readonly { fen: string }[]) => cards.map((card) => getBoardState(card.fen));
 
 const FILE = () => [
@@ -214,13 +244,7 @@ test("a game tab's queue and due figure leave out cards only another game asks",
   await mount({ games, gameNumber: 1, stored: all });
 
   expect(countOf("Board.Practice.Due")).toBe("1");
-  // The session starts once the deck's pending write has settled.
-  await vi.waitFor(
-    () =>
-      expect(atoms.get(deckAtomFamily(fileDeckKey(fileWorkspaceKey(HANDLE)))).status).toBe("ready"),
-    { timeout: 3_000 },
-  );
-  await click("Board.Practice.StartPractice");
+  await startPractice();
   expect(atoms.get(practiceSessionStatsFamily(TAB)).remainingPositionKeys).toEqual(
     keys(cardsOf(games[1], "white")),
   );
@@ -273,14 +297,91 @@ test("a game without a colour in a black file asks black's moves", async () => {
   await mount({ games, gameNumber: 1, stored: due(cardsOf(games[1], "black")) });
 
   expect(countOf("Board.Practice.Due")).toBe("1");
-  // The sync added game 0's card to the file deck; the session starts once it is written.
-  await vi.waitFor(
-    () =>
-      expect(atoms.get(deckAtomFamily(fileDeckKey(fileWorkspaceKey(HANDLE)))).status).toBe("ready"),
-    { timeout: 3_000 },
-  );
-  await click("Board.Practice.StartPractice");
+  await startPractice();
   expect(atoms.get(practiceSessionStatsFamily(TAB)).remainingPositionKeys).toEqual(
     keys(cardsOf(games[1], "black")),
   );
+});
+
+/** Black chapters after 1. e4, one per list of `replies`. */
+const defences = (...replies: string[][]) =>
+  replies.map((moves) => {
+    const tree = structuredClone(game(["e4", moves[0]], "black"));
+    const [afterE4] = tree.root.children;
+    for (const move of moves.slice(1)) {
+      afterE4.children.push(...game(["e4", move], "black").root.children[0].children);
+    }
+    return tree;
+  });
+
+/** Answers `san` after 1. e4 in the tab of the second chapter, whose card is well known and due. */
+async function answerInSecondChapter(san: string, games: TreeState[], open = games[1]) {
+  await mount({ games, gameNumber: 1, stored: due(cardsOf(open, "black")), open });
+  mocks.native.recordPracticeReview.mockImplementation(
+    async (_file, _deck, _epoch, write) => write.revision + 1,
+  );
+  await startPractice();
+  await vi.waitFor(() => expect(atoms.get(practiceStateFamily(TAB)).phase).toBe("waiting"), {
+    timeout: 3_000,
+  });
+  return submit(san);
+}
+
+async function submit(san: string) {
+  await act(async () => atoms.get(practiceMoveControllerFamily(TAB))!.submitMove(san));
+  return {
+    phase: atoms.get(practiceStateFamily(TAB)).phase,
+    wrong: atoms.get(practiceSessionStatsFamily(TAB)).incorrect,
+    ratings: mocks.native.recordPracticeReview.mock.calls.map(
+      ([, , , write]) => JSON.parse(write.entry).rating,
+    ),
+  };
+}
+
+const HINTED = { phase: "waiting", wrong: 0, ratings: [] };
+/** 1 is Again. */
+const FAILED = { phase: "retry", wrong: 1, ratings: [1] };
+
+test("a reply only another chapter holds gets the hint and no rating", async () => {
+  expect(await answerInSecondChapter("c5", defences(["c5"], ["e6"]))).toEqual(HINTED);
+  expect(host.textContent).toContain("Board.Practice.Alternative");
+});
+
+test("a paused chapter's reply is a repertoire move too", async () => {
+  const games = defences(["c5"], ["e6"]);
+  games[0].headers.other = { Training: "paused" };
+  expect(await answerInSecondChapter("c5", games)).toEqual(HINTED);
+});
+
+test("the file's chapters as they are now decide, not as they were when practice started", async () => {
+  expect(await answerInSecondChapter("c5", defences(["c5"], ["e6"]))).toEqual(HINTED);
+  mocks.document = documentOf(defences(["d5"], ["e6"]));
+  await act(async () =>
+    tabTree.getState().setState({ ...tabTree.getState(), root: { ...tabTree.getState().root } }),
+  );
+  expect(await submit("d5")).toEqual(HINTED);
+  expect(await submit("c5")).toEqual(FAILED);
+});
+
+test("a change of another chapter on disk asks for the document again", async () => {
+  await mount({ games: defences(["c5"], ["e6"]), gameNumber: 1, stored: [] });
+  await act(async () => setFileFreshness(TAB, "verified", { verifiedRevision: "r2" }));
+  expect(mocks.documentRevision).toBe("r2");
+});
+
+test("a move no chapter holds is wrong and rates the card Again", async () => {
+  expect(await answerInSecondChapter("d5", defences(["c5"], ["e6"]))).toEqual(FAILED);
+  expect(host.textContent).not.toContain("Board.Practice.Alternative");
+});
+
+test("a reply another chapter holds only as a mistake is one", async () => {
+  const games = defences(["c5"], ["e6"]);
+  games[0].root.children[0].children[0].nags = [2];
+  expect(await answerInSecondChapter("c5", games)).toEqual(FAILED);
+  expect(host.textContent).toContain("Board.Practice.MistakeMove");
+});
+
+test("a reply deleted in the tab is wrong while the chapter on disk still holds it", async () => {
+  const [open] = defences(["e6"]);
+  expect(await answerInSecondChapter("d5", defences(["c5"], ["e6", "d5"]), open)).toEqual(FAILED);
 });

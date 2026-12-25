@@ -23,6 +23,7 @@ import {
     collectOpenTabTrees,
     currentTabTree,
     fileDeckSources,
+    otherGameSources,
     TREE_TAB_GAME,
     type OpenTabTree,
 } from "./fileDeckSources";
@@ -463,4 +464,59 @@ test("the current tab's tree says whether a tree tab is unsaved, never for a gam
     // An unknown state counts as unsaved: its additions stay cards until the save.
     expect(currentTabTree(TREE_TAB_GAME, { root, headers }).tree).toEqual({ dirty: true });
     expect(currentTabTree(2, { root, headers, dirty: true })).toEqual({ game: 2, root, headers });
+});
+
+describe("otherGameSources", () => {
+    const fen = lineTree(["e4"]).children[0].fen;
+    const roots = (document: RepertoireDocument | null, game: number) =>
+        otherGameSources(document, game, fen).map((source) => source.root);
+
+    test("the tab's own game, unusable games and games without the position are left out", () => {
+        const own = lineTree(["e4", "e5"]);
+        const other = lineTree(["e4", "c5"]);
+        const document = documentOf([
+            { root: own },
+            { root: other },
+            { root: lineTree(["e4", "e6"]), reason: "lossy" },
+            { root: lineTree(["d4", "d5"]) },
+        ]);
+        expect(roots(document, 0)).toEqual([other]);
+        expect(roots(document, 1)).toEqual([own]);
+        expect(roots(documentOf([{ root: own }, { root: other }], "games"), 0)).toEqual([other]);
+        expect(roots(null, 0)).toEqual([]);
+    });
+
+    test("each game comes under its own colour and Start", () => {
+        const other = state(lineTree(["e4", "c5"]), "black");
+        other.headers.start = [0];
+        const white = state(lineTree(["e4", "e5"]), "white");
+        const document = buildDocument(
+            "r1",
+            [white, white, other].map((tree, index) => ({
+                index,
+                stamp: `s${index}`,
+                parsed: { tree, losses: [] },
+            })),
+            null,
+        );
+        expect(
+            otherGameSources(document, 0, fen).map(({ color, start }) => ({ color, start })),
+        ).toEqual([
+            { color: "white", start: [] },
+            { color: "black", start: [0] },
+        ]);
+    });
+
+    test("the tree tab shows every game of the tree, so only games outside it are left", () => {
+        const white = lineTree(["e4", "e5"]);
+        const black = lineTree(["e4", "c5"]);
+        const document = documentOf([
+            { root: white, orientation: "white" },
+            { root: lineTree(["e4", "e6"]), orientation: "white" },
+            { root: black, orientation: "black" },
+        ]);
+        expect(roots(document, TREE_TAB_GAME)).toEqual([black]);
+        // Without a merged tree nobody can tell which games the tab shows.
+        expect(roots(documentOf([{ root: white }], "games"), TREE_TAB_GAME)).toEqual([]);
+    });
 });

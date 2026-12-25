@@ -148,6 +148,41 @@ test("a part keeps the deck's schedules and takes a line the deck does not know 
     expect(answers(pick("file", paused, []))).toEqual([[0, ["Nf3", "Bc4"]]]);
 });
 
+test("a part keeps the positions an earlier branch of the tree reaches first", () => {
+    const line = ["d4", "Nf6", "c4", "e6", "Nc3", "d5", "Nf3", "Be7", "Bg5", "O-O", "e3"];
+    const otherOrder = ["c4", "Nf6", "d4", "e6", "Nc3", "d5"];
+    const document = documentOf([
+        chapter([...line]),
+        chapter([...otherOrder, "Nf3", "Be7", "Bg5", "O-O", "e3"]),
+    ]);
+    const { root } = document.tree!;
+    const from = (path: number[]) =>
+        answers(
+            partCards({ root, orientation: undefined, start: [], path, target: "tree" })(
+                "file",
+                document,
+                [],
+            ),
+        );
+    // After 3...d5 in both branches: the cards stand in the first one.
+    const first = [0, 0, 0, 0, 0, 0];
+    const second = [1, 0, 0, 0, 0, 0];
+    expect(from(first)).toEqual([["tree", ["Nf3", "Bg5", "e3"]]]);
+    expect(from(second)).toEqual([["tree", ["Nf3", "Bg5", "e3"]]]);
+    // With a Start in the first branch, the other one lies outside what practice asks.
+    const startInFirst = partCards({
+        root,
+        orientation: undefined,
+        start: first,
+        path: second,
+        target: "tree",
+    });
+    expect(answers(startInFirst("file", document, []))).toEqual([["tree", []]]);
+    // A shared position the player reaches below an own mistake is not part of it.
+    root.children[1].children[0].children[0].children[0].children[0].nags = [2];
+    expect(from([1, 0, 0, 0])).toEqual([["tree", ["Nc3"]]]);
+});
+
 test("the choice lists sections and numbered chapters, without paused ones", () => {
     const document = documentOf([
         chapter(italian, { white: "Italian", black: "3.Bc4", Section: "Open" }),
