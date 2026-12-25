@@ -1146,7 +1146,7 @@ pub(crate) fn copyable_messages(this_turn: &str, exchanges: &[Exchange]) -> Vec<
     for exchange in exchanges.iter().rev() {
         messages.push(CopyableMessage {
             speaker: CopySpeaker::Coach,
-            text: super::strip_stopped_note(&exchange.answer).to_owned(),
+            text: super::strip_answer_note(&exchange.answer).to_owned(),
         });
         messages.push(CopyableMessage {
             speaker: CopySpeaker::Player,
@@ -4343,6 +4343,8 @@ mod tests {
             &[
                 exchange(pictured, "c-old"),
                 exchange("newest-done", &crate::coach::with_stopped_note("c-new")),
+                exchange("failed", &crate::coach::with_failed_note("c-failed")),
+                exchange("wordless", &crate::coach::with_failed_note("")),
             ],
         );
         assert_eq!(
@@ -4352,6 +4354,10 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 (CopySpeaker::Player, "now"),
+                (CopySpeaker::Coach, ""),
+                (CopySpeaker::Player, "wordless"),
+                (CopySpeaker::Coach, "c-failed"),
+                (CopySpeaker::Player, "failed"),
                 (CopySpeaker::Coach, "c-new"),
                 (CopySpeaker::Player, "newest-done"),
                 (CopySpeaker::Coach, "c-old"),

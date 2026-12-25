@@ -67,15 +67,23 @@ pub(crate) const SHORT_LOOKUP_HEADING: &str = "What you looked up for an earlier
 (results no longer kept; look them up again if you need them):";
 /// A line of the short form is cut here; the items of a write may use what the other lines leave.
 const MAX_SHORT_LINE_BYTES: usize = 256;
-/// The largest short form (1 KiB), heading included: at least three calls always fit.
+/// The largest short form of one question's calls (1 KiB), heading included: at least three calls
+/// always fit. A failed question's record may hold several ([`KeptRecord::after_failure`]).
 pub(crate) const MAX_SHORT_RECORD_BYTES: usize = 1024;
+/// The short forms a failed question's record carries of the records before it (4 KiB), so a row
+/// of failures keeps at least the newest three.
+pub(crate) const MAX_EARLIER_RECORDS_BYTES: usize = 4 * 1024;
+/// Between two records at the head of one message. No short form holds an empty line.
+const RECORD_BREAK: &str = "\n\n";
 const BACKGROUND_NOT_KEPT: &str =
     "(the result is the player's chess background and is not kept; read it again if you need it)";
 const FILE_TEXT_NOT_KEPT: &str =
     "(the result is text of an attached file and is not kept; look it up again if you need it)";
-/// The line of a call the player's stop interrupted: a write may have saved some of its work.
-const INTERRUPTED: &str = "(stopped while it ran, so there is no result; if it writes, some of it \
-may already be saved: check before you do it again)";
+/// The line of a call that never returned a result, because a stop, the deadline or its own error
+/// ended the turn: a write may have saved some of its work.
+const INTERRUPTED: &str =
+    "(the answer ended while it ran, so there is no result; if it writes, some of \
+it may already be saved: check before you do it again)";
 /// The fence the board tools' JSON results are put into.
 const BOARD_RESULT_TAG: &str = "lookup_result";
 
@@ -332,6 +340,34 @@ impl KeptRecord {
         }
     }
 
+    fn short(&self) -> &str {
+        match self {
+            Self::Full { short, .. } | Self::Short(short) => short,
+        }
+    }
+
+    /// What a failed question leaves for the next one: its `own` record after the one its message
+    /// `carried`, which no request holds any more. The carried one gives way to its short form,
+    /// unless the question looked nothing up.
+    pub(crate) fn after_failure(carried: Option<Self>, own: Option<Self>) -> Option<Self> {
+        let (carried, own) = match (carried, own) {
+            (Some(carried), Some(own)) => (carried, own),
+            (carried, own) => return own.or(carried),
+        };
+        let mut earlier = String::new();
+        for record in carried.short().rsplit(RECORD_BREAK) {
+            let with_record = record.len() + RECORD_BREAK.len() + earlier.len();
+            if with_record > MAX_EARLIER_RECORDS_BYTES {
+                break;
+            }
+            earlier = format!("{record}{RECORD_BREAK}{earlier}");
+        }
+        Some(Self::Full {
+            full: format!("{earlier}{}", own.text()),
+            short: format!("{earlier}{}", own.short()),
+        })
+    }
+
     /// Replaces the record by its short form for good.
     pub(crate) fn shorten(&mut self) {
         if let Self::Full { short, .. } = self {
@@ -395,11 +431,21 @@ fn left_out_line(left_out: usize) -> String {
 
 /// The calls of one turn, in the order they were executed.
 #[derive(Default)]
-pub(crate) struct LookupRecord(Vec<Noted>);
+pub(crate) struct LookupRecord {
+    noted: Vec<Noted>,
+    /// The call that runs now. One that is still here when the turn is over left no result.
+    running: Option<ToolCall>,
+}
 
 impl LookupRecord {
+    /// A call starts: it stays in the record even if the turn ends before its result.
+    pub(crate) fn start(&mut self, call: &ToolCall) {
+        self.running = Some(call.clone());
+    }
+
     /// Notes one executed call and the result the model received.
     pub(crate) fn note(&mut self, call: &ToolCall, result: &str) {
+        self.running = None;
         let name = one_line(&call.name);
         let call_text = format!("{name} {}", one_line(&call.arguments));
         let noted = match call.name.as_str() {
@@ -473,49 +519,46 @@ impl LookupRecord {
                 keeps_status: false,
             },
         };
-        self.0.push(noted);
-    }
-
-    /// Notes a call the player's stop interrupted, which left no result.
-    pub(crate) fn note_interrupted(&mut self, call: &ToolCall) {
-        self.0.push(Noted {
-            call: format!("{} {}", one_line(&call.name), one_line(&call.arguments)),
-            result: None,
-            line: Line::Text(INTERRUPTED.to_owned()),
-            keeps_status: true,
-        });
+        self.noted.push(noted);
     }
 
     /// The record for the head of the next question's message, within
     /// [`MAX_LOOKUP_RECORD_BYTES`]: the oldest kept results give way to their lines first. It
     /// carries its short form, of the same calls, for when the conversation shortens it later.
     /// `None` when the turn looked nothing up.
-    pub(crate) fn finish(mut self) -> Option<KeptRecord> {
-        if self.0.is_empty() {
+    pub(crate) fn finish(self) -> Option<KeptRecord> {
+        let mut noted = self.noted;
+        noted.extend(self.running.map(|call| Noted {
+            call: format!("{} {}", one_line(&call.name), one_line(&call.arguments)),
+            result: None,
+            line: Line::Text(INTERRUPTED.to_owned()),
+            keeps_status: true,
+        }));
+        if noted.is_empty() {
             return None;
         }
         let size = |noted: &[Noted]| {
             LOOKUP_HEADING.len() + noted.iter().map(|n| n.text().len() + 1).sum::<usize>()
         };
         let mut oldest = 0;
-        while size(&self.0) > MAX_LOOKUP_RECORD_BYTES && oldest < self.0.len() {
-            self.0[oldest].result = None;
+        while size(&noted) > MAX_LOOKUP_RECORD_BYTES && oldest < noted.len() {
+            noted[oldest].result = None;
             oldest += 1;
         }
         // Lines alone can still be over the bound: a turn runs at most 24 calls, and a line with
         // long arguments and a long status is up to about 1 KiB, one with a write's items up to
         // MAX_WRITTEN_ITEMS_BYTES. Then the oldest calls are left out.
-        while size(&self.0) > MAX_LOOKUP_RECORD_BYTES {
-            self.0.remove(0);
+        while size(&noted) > MAX_LOOKUP_RECORD_BYTES {
+            noted.remove(0);
         }
         let mut record = String::from(LOOKUP_HEADING);
-        for noted in &self.0 {
+        for call in &noted {
             record.push('\n');
-            record.push_str(&noted.text());
+            record.push_str(&call.text());
         }
         Some(KeptRecord::Full {
             full: record,
-            short: short_form(&self.0),
+            short: short_form(&noted),
         })
     }
 }
@@ -571,16 +614,59 @@ mod tests {
     }
 
     #[test]
-    fn a_call_the_stop_interrupted_says_in_both_forms_that_it_may_have_saved_something() {
+    fn a_call_without_a_result_says_in_both_forms_that_it_may_have_saved_something() {
         let mut record = LookupRecord::default();
-        record.note_interrupted(&call("write_calendar", r#"{"tasks": []}"#));
-        let (full, short) = forms(record);
-        for form in [full, short] {
+        record.start(&call("write_calendar", r#"{"tasks": []}"#));
+        let (whole, short) = forms(record);
+        for form in [whole, short] {
             assert!(
-                form.contains(r#"write_calendar {"tasks": []} → (stopped while it ran"#),
+                form.contains(r#"write_calendar {"tasks": []} → (the answer ended while it ran"#),
                 "{form}"
             );
         }
+    }
+
+    #[test]
+    fn a_call_that_returned_is_noted_once_by_its_result() {
+        let mut record = LookupRecord::default();
+        let finished = call("write_calendar", r#"{"tasks": []}"#);
+        record.start(&finished);
+        record.note(&finished, "Saved.");
+        let record = full(record);
+        assert!(!record.contains("the answer ended"), "{record}");
+        assert_eq!(record.matches("write_calendar").count(), 1, "{record}");
+    }
+
+    #[test]
+    fn a_failed_question_s_record_keeps_the_ones_before_it_in_short_within_the_bound() {
+        let record = |number: usize| {
+            let mut record = LookupRecord::default();
+            record.note(
+                &call(WRITE_NOTE, "{}"),
+                &format!("saved-{number} {}", "x".repeat(400)),
+            );
+            record.finish()
+        };
+        assert_eq!(KeptRecord::after_failure(None, None), None);
+        assert_eq!(KeptRecord::after_failure(record(1), None), record(1));
+        assert_eq!(KeptRecord::after_failure(None, record(1)), record(1));
+
+        let two = KeptRecord::after_failure(record(1), record(2)).unwrap();
+        let (one_short, own) = (record(1).unwrap().short().to_owned(), record(2).unwrap());
+        assert_eq!(two.text(), format!("{one_short}\n\n{}", own.text()));
+        assert_eq!(two.short(), format!("{one_short}\n\n{}", own.short()));
+
+        // A row of failures drops the oldest records, never a part of one.
+        let many = (1..=40)
+            .map(record)
+            .reduce(KeptRecord::after_failure)
+            .flatten()
+            .unwrap();
+        assert!(many.text().len() <= MAX_EARLIER_RECORDS_BYTES + record(40).unwrap().text().len());
+        assert!(!many.text().contains("saved-1 ") && many.text().contains("saved-37 "));
+        assert!(many.text().starts_with(SHORT_LOOKUP_HEADING));
+        assert!(many.text().contains(&format!("\n\n{LOOKUP_HEADING}\n")));
+        assert!(many.text().contains("saved-40 "));
     }
 
     #[test]

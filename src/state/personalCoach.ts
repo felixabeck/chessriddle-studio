@@ -493,21 +493,76 @@ export function boundPersonalConversation(
     );
 }
 
+/** Errors that refuse the question itself, its words or its pictures: it is not sent again. */
+const REFUSED_QUESTION_ERRORS: ReadonlySet<CoachError> = new Set([
+    "contentFiltered",
+    "imagesUnsupported",
+    "invalidInput",
+]);
+
+/**
+ * Errors a request may get because of any question it holds: an unknown refusal is
+ * `providerFailure`, like an outage.
+ */
+const MAYBE_REFUSED_ERRORS: ReadonlySet<CoachError> = new Set([
+    "contentFiltered",
+    "providerFailure",
+]);
+
+/**
+ * Whether the failed answer at `index` is left out of the history with its question: at once when
+ * the question itself was refused, else from the second request on that may have been refused
+ * because of it, its own included, with none in between that the provider took. One such failure
+ * is more often an outage, after which "try again" must still refer to the question. Out is final:
+ * later requests do not hold the question, so their answers say nothing about it, and a question
+ * the provider never takes cannot make every later one fail.
+ *
+ * Two such failures also drop a question that was taken before them: a conversation stored by a
+ * build that never sent failed questions looks the same, and there it may be one never taken. A
+ * failure counts also after some words: a stream can break off mid-answer every time, and taking that
+ * for accepted would keep the question for good.
+ */
+function isFailedExchangeLeftOut(messages: PersonalMessage[], index: number): boolean {
+    const failed = messages[index];
+    if (failed.role !== "assistant" || failed.state !== "failed") return false;
+    if (failed.error && REFUSED_QUESTION_ERRORS.has(failed.error)) return true;
+    let maybeRefused = 0;
+    for (const message of messages.slice(index)) {
+        if (message.role !== "assistant") continue;
+        const taken =
+            message.state === "completed" ||
+            (message.state === "cancelled" && message.text.trim() !== "");
+        if (taken) {
+            maybeRefused = 0;
+        } else if (message.error && MAYBE_REFUSED_ERRORS.has(message.error)) {
+            maybeRefused += 1;
+            if (maybeRefused === 2) return true;
+        }
+    }
+    return false;
+}
+
 /**
  * The exchanges sent back to the model, oldest first: the completed ones, and the ones the player
- * stopped, marked as such, so the next question can build on them (2026-12-22). Exchanges whose
- * turn failed are omitted.
+ * stopped or an error ended, marked as such, so the next question can build on them (2026-12-22,
+ * f-20261224-53). A failed one may be left out (`isFailedExchangeLeftOut`).
  */
 export function personalHistory(conversation: PersonalConversation): PersonalHistoryMessage[] {
+    const leftOut = new Set(
+        conversation.messages.filter((_, index) =>
+            isFailedExchangeLeftOut(conversation.messages, index),
+        ),
+    );
     return keptAiHistory<PersonalAnswerMessage, PersonalHistoryMessage>(
         conversation,
         (message): message is PersonalAnswerMessage =>
-            message.role === "assistant" && message.state !== "failed",
+            message.role === "assistant" && !leftOut.has(message),
         userHistoryItem,
         (answer) => ({
             role: "assistant",
             text: answer.text,
             ...(answer.state === "cancelled" ? { stopped: true } : {}),
+            ...(answer.state === "failed" ? { failed: true } : {}),
         }),
     );
 }

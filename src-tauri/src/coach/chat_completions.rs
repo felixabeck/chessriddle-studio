@@ -14,7 +14,10 @@ use super::{
         MAX_TOOL_CALL_EXTRA_BYTES,
     },
     error::CoachError,
-    http::{classify_refusal, diagnostic, error_text, transport_error, MAX_ERROR_BODY_BYTES},
+    http::{
+        classify_refusal, diagnostic, error_text, input_flagged, transport_error,
+        MAX_ERROR_BODY_BYTES,
+    },
     sse::{event_json, SseStream},
 };
 use crate::infra::net::read_bounded_body;
@@ -355,12 +358,16 @@ impl ModelBackend for ChatCompletions {
                 body = read_bounded_body(response, MAX_ERROR_BODY_BYTES) => body.unwrap_or_default(),
             };
             let message = error_text(&refusal);
-            let error = classify_refusal(
-                status.as_u16(),
-                &message,
-                request.effort.is_some(),
-                request.has_images(),
-            );
+            let error = if input_flagged(&refusal) {
+                CoachError::ContentFiltered
+            } else {
+                classify_refusal(
+                    status.as_u16(),
+                    &message,
+                    request.effort.is_some(),
+                    request.has_images(),
+                )
+            };
             log::warn!(
                 "coach: chat completions refused with HTTP {}: {}",
                 status.as_u16(),
@@ -992,6 +999,24 @@ mod tests {
                 message("no access"),
                 None,
                 CoachError::KeyRejected,
+            ),
+            // OpenRouter answers flagged input with the same status; other metadata says nothing.
+            (
+                StatusCode::FORBIDDEN,
+                json!({ "error": { "code": 403, "message": "no access", "metadata": {
+                    "provider_name": "OpenAI"
+                } } }),
+                None,
+                CoachError::KeyRejected,
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                json!({ "error": { "code": 403, "message": "flagged", "metadata": {
+                    "reasons": ["violence"], "flagged_input": "take...king",
+                    "provider_name": "OpenAI", "model_slug": "openai/x"
+                } } }),
+                None,
+                CoachError::ContentFiltered,
             ),
             // Gemini answers a wrong or missing key with 400, and wraps the error in a list.
             (

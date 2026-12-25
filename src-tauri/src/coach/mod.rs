@@ -361,16 +361,30 @@ pub(crate) const STOPPED_NOTE: &str = "(The player stopped this answer before it
 /// [`STOPPED_NOTE`], or the note alone. A conversation's history is matched by the same text, so a
 /// stopped answer is always noted the same way.
 pub(crate) fn with_stopped_note(answer: &str) -> String {
+    noted_answer(answer, STOPPED_NOTE)
+}
+
+fn noted_answer(answer: &str, note: &str) -> String {
     match answer.trim() {
-        "" => STOPPED_NOTE.to_owned(),
-        answer => format!("{answer}\n\n{STOPPED_NOTE}"),
+        "" => note.to_owned(),
+        answer => format!("{answer}\n\n{note}"),
     }
 }
 
-/// The Coach's own words of a stored answer: Studio's note of a stop left out.
-pub(crate) fn strip_stopped_note(answer: &str) -> &str {
-    answer
-        .strip_suffix(STOPPED_NOTE)
+/// The last line of an answer that ended with an error, as the provider reads it.
+pub(crate) const FAILED_NOTE: &str = "(This answer failed before it was finished.)";
+
+/// A failed answer's text as the provider reads it, noted like a stopped one
+/// ([`with_stopped_note`]).
+pub(crate) fn with_failed_note(answer: &str) -> String {
+    noted_answer(answer, FAILED_NOTE)
+}
+
+/// The Coach's own words of a stored answer: Studio's note of a stop or a failure left out.
+pub(crate) fn strip_answer_note(answer: &str) -> &str {
+    [STOPPED_NOTE, FAILED_NOTE]
+        .into_iter()
+        .find_map(|note| answer.strip_suffix(note))
         .map_or(answer, str::trim_end)
 }
 

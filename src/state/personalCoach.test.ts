@@ -3,6 +3,7 @@ import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type {
     CoachChangeRecord,
+    CoachError,
     NotebookListResult,
     PersonalGameLink,
     PersonalPlanProposal,
@@ -10,6 +11,7 @@ import type {
     PersonalTurnUpdate,
 } from "@/bindings";
 import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
+import type { PersonalMessage } from "./personalCoach";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 
 const mocks = vi.hoisted(() => ({
@@ -170,7 +172,7 @@ describe("personalCoach availability & persistence", () => {
         expect(store4.get(personalCoachIntroDismissedAtom)).toBe(true);
     });
 
-    test("boundPersonalConversation enforces message count and 192 KiB byte cap, and personalHistory keeps completed and stopped exchanges", () => {
+    test("boundPersonalConversation enforces message count and 192 KiB byte cap, and personalHistory keeps completed, stopped and failed exchanges", () => {
         const many = Array.from({ length: MAX_PERSONAL_MESSAGES + 10 }, (_, i) => ({
             id: `m-${i}`,
             role: "user" as const,
@@ -214,7 +216,141 @@ describe("personalCoach availability & persistence", () => {
             { role: "assistant", text: "ans1" },
             { role: "user", text: "q2" },
             { role: "assistant", text: "partial", stopped: true },
+            { role: "user", text: "q3" },
+            { role: "assistant", text: "", failed: true },
         ]);
+    });
+
+    describe("a failed exchange in personalHistory (f-20261224-53)", () => {
+        type End = CoachError | "answered" | "stopped" | "stopped with words";
+        const answerFields = (end: End) =>
+            end === "answered"
+                ? { text: "ok", state: "completed" as const }
+                : end === "stopped" || end === "stopped with words"
+                  ? { text: end === "stopped" ? "" : "Half an", state: "cancelled" as const }
+                  : { text: "", state: "failed" as const, error: end };
+        /** The questions the next request carries after `asked`, each question with its end. */
+        const questionsAfter = (...asked: [string, End][]) =>
+            personalHistory({
+                id: "c",
+                messages: asked.flatMap(([text, end], index): PersonalMessage[] => [
+                    { id: `u${index}`, role: "user", text },
+                    { id: `a${index}`, role: "assistant", ...answerFields(end) },
+                ]),
+            })
+                .filter((message) => message.role === "user")
+                .map((message) => message.text);
+
+        test.each(["contentFiltered", "imagesUnsupported", "invalidInput"] as const)(
+            "a question refused with %s is not sent again",
+            (error) => {
+                expect(questionsAfter(["q1", "answered"], ["q2", error])).toEqual(["q1"]);
+            },
+        );
+
+        test("a question stays while others fail for reasons of their own", () => {
+            expect(
+                questionsAfter(
+                    ["plan", "rateLimited"],
+                    ["try again", "network"],
+                    ["now?", "answered"],
+                ),
+            ).toEqual(["plan", "try again", "now?"]);
+        });
+
+        test("a question survives one failure that may be an outage, also of its retry", () => {
+            expect(questionsAfter(["plan", "providerFailure"])).toEqual(["plan"]);
+            expect(
+                questionsAfter(["plan", "rateLimited"], ["try again", "providerFailure"]),
+            ).toEqual(["plan", "try again"]);
+        });
+
+        test("a question the provider never takes is left out, whatever failed between", () => {
+            expect(questionsAfter(["long", "providerFailure"], ["b", "providerFailure"])).toEqual([
+                "b",
+            ]);
+            expect(
+                questionsAfter(
+                    ["long", "providerFailure"],
+                    ["b", "rateLimited"],
+                    ["c", "providerFailure"],
+                ),
+            ).toEqual(["b", "c"]);
+            // It first failed for another reason, so its refusal shows only in the later ones.
+            expect(
+                questionsAfter(
+                    ["long", "rateLimited"],
+                    ["b", "providerFailure"],
+                    ["c", "providerFailure"],
+                ),
+            ).toEqual(["c"]);
+            expect(
+                questionsAfter(["long", "providerFailure"], ["short", "contentFiltered"]),
+            ).toEqual([]);
+        });
+
+        test("a failure counts also when its answer broke off after some words", () => {
+            const brokenOff = (id: string, text: string): PersonalMessage[] => [
+                { id: `u-${id}`, role: "user", text },
+                {
+                    id: `a-${id}`,
+                    role: "assistant",
+                    text: "Half an",
+                    state: "failed",
+                    error: "providerFailure",
+                },
+            ];
+            const history = personalHistory({
+                id: "c",
+                messages: [...brokenOff("1", "long"), ...brokenOff("2", "b")],
+            });
+            expect(history).toEqual([
+                { role: "user", text: "b" },
+                { role: "assistant", text: "Half an", failed: true },
+            ]);
+        });
+
+        test("a request the provider took starts the count again", () => {
+            for (const end of ["answered", "stopped with words"] as const) {
+                expect(
+                    questionsAfter(
+                        ["plan", "providerFailure"],
+                        ["b", end],
+                        ["c", "providerFailure"],
+                    ),
+                ).toEqual(["plan", "b", "c"]);
+            }
+            expect(
+                questionsAfter(
+                    ["plan", "providerFailure"],
+                    ["b", "stopped"],
+                    ["c", "providerFailure"],
+                ),
+            ).toEqual(["b", "c"]);
+        });
+
+        test("a question left out stays out after later answers, which never held it", () => {
+            const refused: [string, End][] = [
+                ["long", "providerFailure"],
+                ["b", "providerFailure"],
+                ["c", "answered"],
+            ];
+            expect(questionsAfter(...refused)).toEqual(["b", "c"]);
+            expect(questionsAfter(...refused, ["d", "providerFailure"], ["e", "answered"])).toEqual(
+                ["b", "c", "d", "e"],
+            );
+            // A conversation stored by a build that did not send failed questions: the answer to
+            // "b" says nothing about "long", which goes after two new failures.
+            expect(
+                questionsAfter(
+                    ["long", "providerFailure"],
+                    ["b", "answered"],
+                    ["c", "providerFailure"],
+                    ["d", "providerFailure"],
+                    ["e", "answered"],
+                ),
+            ).toEqual(["b", "d", "e"]);
+        });
     });
 });
 

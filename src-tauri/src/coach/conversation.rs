@@ -11,14 +11,19 @@
 //! the disk, web storage, an event or a command result. It holds what the provider of the
 //! conversation already received. Its use is validated against the renderer's history on every
 //! turn and never assumed: a turn whose history does not match starts a new epoch, which sends
-//! today's request. Bounds: [`MAX_CONVERSATIONS`] entries, [`MAX_TRANSCRIPT_BYTES`] per entry.
+//! today's request with the newest look-up record at its head. After a failed turn an entry holds
+//! that record alone, because the provider may have refused the transcript itself (f-20261224-53).
+//! Bounds: [`MAX_CONVERSATIONS`] entries, [`MAX_TRANSCRIPT_BYTES`] per entry.
 
 use std::{
     collections::HashMap,
     sync::{Mutex, PoisonError},
 };
 
-use super::{backend::Message, lookup_record::KeptRecord};
+use super::{
+    backend::Message,
+    lookup_record::{KeptRecord, MAX_EARLIER_RECORDS_BYTES, MAX_LOOKUP_RECORD_BYTES},
+};
 use crate::credentials::CoachConnectionHandle;
 
 /// Conversations kept at once; the least recently used is dropped when another is committed.
@@ -28,9 +33,11 @@ pub(crate) const MAX_CONVERSATIONS: usize = 8;
 /// up to 125 KiB in UTF-8 but about 32 KiB for most languages) and follow-ups with long answers
 /// (step 19, C). A commit beyond it drops the conversation's entry; 8 entries make 3 MiB at most.
 pub(crate) const MAX_TRANSCRIPT_BYTES: usize = 384 * 1024;
-/// The look-up records of one conversation kept in full together (24 KiB), newest first; the
-/// newest is always kept in full (it is within `MAX_LOOKUP_RECORD_BYTES`).
-pub(crate) const MAX_KEPT_LOOKUPS_BYTES: usize = 24 * 1024;
+/// The look-up records of one conversation kept in full together (28 KiB), newest first; the
+/// newest is always kept in full (it is within this bound, also with the short forms a failed
+/// question's record carries before it).
+pub(crate) const MAX_KEPT_LOOKUPS_BYTES: usize =
+    MAX_LOOKUP_RECORD_BYTES + MAX_EARLIER_RECORDS_BYTES;
 
 /// A personal turn's user message: the look-up record at its head, if any, and the rest.
 pub(crate) fn turn_message(lookups: Option<&KeptRecord>, body: &str) -> String {
@@ -50,7 +57,8 @@ pub(crate) struct Exchange {
     /// The user message after the record, exactly as it was sent.
     pub body: String,
     /// The answer as the turn's `Completed` update carried it, or a stopped turn's text with
-    /// [`super::STOPPED_NOTE`].
+    /// [`super::STOPPED_NOTE`]; a failed one of a new epoch's history ends with
+    /// [`super::FAILED_NOTE`].
     pub answer: String,
 }
 
@@ -137,7 +145,8 @@ impl Block {
     }
 }
 
-/// What a turn that matched its conversation continues from.
+/// What a turn that matched its conversation continues from. One without turns matches no
+/// history: it is what a failed turn leaves, and only its record is used.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Transcript {
     pub turns: Vec<Exchange>,
@@ -148,6 +157,39 @@ pub(crate) struct Transcript {
 }
 
 impl Transcript {
+    /// What a failed turn leaves: its record, and nothing of what was sent.
+    fn record_only(record: KeptRecord) -> Self {
+        Self {
+            lookups: Some(record),
+            ..Self::default()
+        }
+    }
+
+    /// The transcript of a new epoch's first commit, or `None` when it is over the bound.
+    fn new_epoch(commit: TurnCommit) -> Option<Self> {
+        let mut transcript = Self {
+            turns: new_epoch_turns(commit.seed, commit.exchange)?,
+            lookups: commit.lookups,
+            blocks: commit.blocks.into_iter().collect(),
+        };
+        transcript.keep_newest_lookups();
+        Some(transcript)
+    }
+
+    /// The transcript with one more exchange, or `None` when that takes it over the bound.
+    fn continued(mut self, commit: TurnCommit) -> Option<Self> {
+        self.turns.push(commit.exchange);
+        self.lookups = commit.lookups;
+        // Shortening comes first: a conversation that fits once its older records are shortened is
+        // kept.
+        self.keep_newest_lookups();
+        if self.turns.iter().map(Exchange::bytes).sum::<usize>() > MAX_TRANSCRIPT_BYTES {
+            return None;
+        }
+        self.blocks.extend(commit.blocks);
+        Some(self)
+    }
+
     /// The transcript as the messages of the next request, oldest first.
     pub(crate) fn messages(&self) -> Vec<Message> {
         self.turns
@@ -211,10 +253,11 @@ pub(crate) struct TurnCommit {
 pub(crate) enum TurnResult {
     /// Answered, or stopped by the player with what it had so far.
     Committed(Box<TurnCommit>),
-    /// Any failure but a cancel, the deadline included.
-    Failed,
-    /// Stopped before its message was composed: it leaves nothing.
-    Cancelled,
+    /// Any failure but a cancel after its message was composed, the deadline included: it leaves
+    /// the record of what was looked up and saved, never its message ([`KeptRecord::after_failure`]).
+    Failed(Option<KeptRecord>),
+    /// Ended before its message was composed: it leaves the conversation as it was.
+    Unsent,
 }
 
 /// Where a turn started in its conversation, taken under the store's lock.
@@ -225,6 +268,9 @@ pub(crate) struct TurnStart {
     continues: bool,
     /// The transcript, until the turn takes it.
     transcript: Option<Transcript>,
+    /// The newest look-up record of an entry the turn does not continue, for the head of its
+    /// message.
+    carried: Option<KeptRecord>,
     /// The entry's revision when the turn started; `None` when there was no entry.
     revision: Option<u64>,
     generation: u64,
@@ -241,6 +287,11 @@ impl TurnStart {
         self.transcript.take()
     }
 
+    /// The look-up record a new epoch carries from the conversation, handed to the turn once.
+    pub(crate) fn take_carried_record(&mut self) -> Option<KeptRecord> {
+        self.carried.take()
+    }
+
     #[cfg(test)]
     pub(crate) fn transcript(&self) -> Option<&Transcript> {
         self.transcript.as_ref()
@@ -250,7 +301,8 @@ impl TurnStart {
 struct Entry {
     transcript: Transcript,
     revision: u64,
-    /// The connections whose turns committed to the entry: a removal of one drops the entry.
+    /// The connections whose turns left something in the conversation, in this entry or one it
+    /// replaced: a removal of one drops the entry.
     connections: Vec<CoachConnectionHandle>,
     /// When the entry was last used, for dropping the least recently used.
     used: u64,
@@ -299,7 +351,8 @@ impl ConversationStore {
 
     /// Takes the conversation's state for a turn. The entry is used only when it and the
     /// renderer's `history` both hold exchanges and the shorter equals the newest of the longer;
-    /// otherwise the turn starts a new epoch.
+    /// otherwise the turn starts a new epoch, with the entry's newest look-up record: what was
+    /// saved is saved, whatever became of the messages.
     pub(crate) fn begin(
         &self,
         conversation: &str,
@@ -309,7 +362,7 @@ impl ConversationStore {
         let mut entries = self.entries();
         let used = entries.tick();
         let generation = entries.generation;
-        let (transcript, revision) = match entries.by_conversation.get_mut(conversation) {
+        let (transcript, carried, revision) = match entries.by_conversation.get_mut(conversation) {
             Some(entry) => {
                 entry.used = used;
                 let matches = exchanges_of(history).is_some_and(|exchanges| {
@@ -317,105 +370,78 @@ impl ConversationStore {
                         && !entry.transcript.turns.is_empty()
                         && newest_agree(&entry.transcript.turns, &exchanges)
                 });
-                (
-                    matches.then(|| entry.transcript.clone()),
-                    Some(entry.revision),
-                )
+                let (transcript, carried) = if matches {
+                    (Some(entry.transcript.clone()), None)
+                } else {
+                    (None, entry.transcript.lookups.clone())
+                };
+                (transcript, carried, Some(entry.revision))
             }
-            None => (None, None),
+            None => (None, None, None),
         };
         TurnStart {
             conversation: conversation.to_owned(),
             connection: connection.clone(),
             continues: transcript.is_some(),
             transcript,
+            carried,
             revision,
             generation,
         }
     }
 
-    /// Ends a turn in its conversation. A turn with a commit (answered, or stopped after
-    /// its message was composed) commits if and only if nothing was
-    /// committed for the conversation and no connection was removed since it started; otherwise
-    /// it commits nothing and drops the conversation's entry. A failed turn that used the entry
-    /// drops it; a turn cancelled before its message was composed leaves it as it was.
+    /// Ends a turn in its conversation. One that ended before its message was composed leaves the
+    /// entry as it was. Any other replaces the entry if and only if nothing was committed for the
+    /// conversation and no connection was removed since it started; otherwise it leaves nothing
+    /// and drops the conversation's entry. A turn with a commit (answered, or stopped after its
+    /// message was composed) leaves its transcript, a failed one its look-up record alone.
     pub(crate) fn finish(&self, start: &TurnStart, result: TurnResult) {
+        if matches!(result, TurnResult::Unsent) {
+            return;
+        }
         let mut entries = self.entries();
-        match result {
-            TurnResult::Cancelled => {}
-            TurnResult::Failed => {
-                if start.continues {
-                    entries.by_conversation.remove(&start.conversation);
-                }
-            }
-            TurnResult::Committed(commit) => {
-                let commit = *commit;
-                let current = entries
-                    .by_conversation
-                    .get(&start.conversation)
-                    .map(|entry| entry.revision);
-                if current != start.revision || entries.generation != start.generation {
-                    entries.by_conversation.remove(&start.conversation);
-                    return;
-                }
-                let revision = entries.revision();
-                let used = entries.tick();
-                let entry = match (
-                    start.continues,
-                    entries.by_conversation.remove(&start.conversation),
-                ) {
-                    (true, Some(mut entry)) => {
-                        let transcript = &mut entry.transcript;
-                        transcript.turns.push(commit.exchange);
-                        transcript.lookups = commit.lookups;
-                        // Shortening comes first: a conversation that fits once its older records
-                        // are shortened is kept.
-                        transcript.keep_newest_lookups();
-                        if transcript.turns.iter().map(Exchange::bytes).sum::<usize>()
-                            > MAX_TRANSCRIPT_BYTES
-                        {
-                            return;
-                        }
-                        transcript.blocks.extend(commit.blocks);
-                        if !entry.connections.contains(&start.connection) {
-                            entry.connections.push(start.connection.clone());
-                        }
-                        entry
-                    }
-                    _ => {
-                        let Some(turns) = new_epoch_turns(commit.seed, commit.exchange) else {
-                            return;
-                        };
-                        Entry {
-                            transcript: Transcript {
-                                turns,
-                                lookups: commit.lookups,
-                                blocks: commit.blocks.into_iter().collect(),
-                            },
-                            revision,
-                            connections: vec![start.connection.clone()],
-                            used,
-                        }
-                    }
-                };
-                entries.by_conversation.insert(
-                    start.conversation.clone(),
-                    Entry {
-                        revision,
-                        used,
-                        ..entry
-                    },
-                );
-                if entries.by_conversation.len() > MAX_CONVERSATIONS {
-                    let oldest = entries
-                        .by_conversation
-                        .iter()
-                        .min_by_key(|(_, entry)| entry.used)
-                        .map(|(conversation, _)| conversation.clone());
-                    if let Some(oldest) = oldest {
-                        entries.by_conversation.remove(&oldest);
-                    }
-                }
+        let previous = entries.by_conversation.remove(&start.conversation);
+        if previous.as_ref().map(|entry| entry.revision) != start.revision
+            || entries.generation != start.generation
+        {
+            return;
+        }
+        // What an entry carries on, the record of a new epoch included, came from its connections.
+        let (previous, mut connections) = match previous {
+            Some(entry) => (Some(entry.transcript), entry.connections),
+            None => (None, Vec::new()),
+        };
+        let transcript = match result {
+            TurnResult::Unsent => return,
+            TurnResult::Failed(record) => record.map(Transcript::record_only),
+            TurnResult::Committed(commit) => match previous.filter(|_| start.continues) {
+                Some(transcript) => transcript.continued(*commit),
+                None => Transcript::new_epoch(*commit),
+            },
+        };
+        let Some(transcript) = transcript else {
+            return;
+        };
+        if !connections.contains(&start.connection) {
+            connections.push(start.connection.clone());
+        }
+        let entry = Entry {
+            transcript,
+            revision: entries.revision(),
+            connections,
+            used: entries.tick(),
+        };
+        entries
+            .by_conversation
+            .insert(start.conversation.clone(), entry);
+        if entries.by_conversation.len() > MAX_CONVERSATIONS {
+            let oldest = entries
+                .by_conversation
+                .iter()
+                .min_by_key(|(_, entry)| entry.used)
+                .map(|(conversation, _)| conversation.clone());
+            if let Some(oldest) = oldest {
+                entries.by_conversation.remove(&oldest);
             }
         }
     }
@@ -914,20 +940,88 @@ mod tests {
         );
         assert_eq!(store.conversations(), 0);
 
-        // A cancelled turn commits nothing and leaves the entry usable.
+        // A turn that ended before it was sent leaves the entry usable.
         assert!(!answered(&store, &[], "q1", "a1"));
         let cancelled = store.begin(CONVERSATION, &connection("a"), &history(&pairs));
-        store.finish(&cancelled, TurnResult::Cancelled);
+        store.finish(&cancelled, TurnResult::Unsent);
         let start = store.begin(CONVERSATION, &connection("a"), &history(&pairs));
         assert_eq!(start.transcript().unwrap().turns.len(), 1);
 
-        // A failed turn drops the entry it used; one that used none changes nothing.
-        let unmatched = store.begin(CONVERSATION, &connection("a"), &history(&[("other", "x")]));
-        assert!(unmatched.transcript().is_none());
-        store.finish(&unmatched, TurnResult::Failed);
-        assert_eq!(store.conversations(), 1);
-        store.finish(&start, TurnResult::Failed);
+        // A failed turn that looked nothing up leaves nothing.
+        store.finish(&start, TurnResult::Failed(None));
         assert_eq!(store.conversations(), 0);
+    }
+
+    /// f-20261224-53: a failed turn leaves its look-up record and nothing that was sent, and the
+    /// next turn carries it, also over a turn that never got as far as being sent.
+    #[test]
+    fn a_failed_turn_leaves_its_record_alone_for_the_next_new_epoch() {
+        let store = ConversationStore::default();
+        assert!(!answered(&store, &[], "q1", "a1"));
+        let start = store.begin(CONVERSATION, &connection("a"), &history(&[("q1", "a1")]));
+        store.finish(&start, TurnResult::Failed(Some(full_record("saved"))));
+
+        for pairs in [vec![], vec![("q1", "a1")], vec![("q1", "a1"), ("q2", "")]] {
+            let mut next = store.begin(CONVERSATION, &connection("b"), &history(&pairs));
+            assert!(!next.continues() && next.transcript().is_none());
+            assert_eq!(next.take_carried_record(), Some(full_record("saved")));
+            store.finish(&next, TurnResult::Unsent);
+        }
+        // The turn that carried it is an ordinary first commit, and a removal of either connection
+        // drops the entry, because the record came from the first one.
+        let pairs = [("q1", "a1"), ("q2", "")];
+        let start = store.begin(CONVERSATION, &connection("b"), &history(&pairs));
+        let mut third = commit("q3", "m3", "a3");
+        third.exchange.lookups = Some(full_record("saved"));
+        store.finish(&start, TurnResult::Committed(Box::new(third)));
+        let mut next = store.begin(CONVERSATION, &connection("b"), &history(&[("q3", "a3")]));
+        assert_eq!(next.take_carried_record(), None);
+        assert!(next.continues());
+        store.remove_connection(&connection("a"));
+        assert_eq!(store.conversations(), 0);
+
+        // A failed turn that ran across a removal leaves nothing either.
+        assert!(!answered(&store, &[], "q1", "a1"));
+        let running = store.begin(CONVERSATION, &connection("a"), &[]);
+        store.remove_connection(&connection("a"));
+        store.finish(&running, TurnResult::Failed(Some(full_record("saved"))));
+        assert_eq!(store.conversations(), 0);
+    }
+
+    /// The record a new epoch carried counts with the one it leaves: the newest stays in full.
+    #[test]
+    fn a_new_epoch_keeps_its_records_within_the_bound() {
+        let store = ConversationStore::default();
+        let start = store.begin(CONVERSATION, &connection("a"), &[]);
+        let own = sized_record("own", MAX_LOOKUP_RECORD_BYTES);
+        let mut first = commit("q1", "m1", "a1");
+        first.exchange.lookups = Some(sized_record("carried", MAX_LOOKUP_RECORD_BYTES));
+        first.lookups = Some(own.clone());
+        store.finish(&start, TurnResult::Committed(Box::new(first)));
+        let transcript = current(&store, &[("q1", "a1")]);
+        assert_eq!(transcript.lookups, Some(own));
+        assert!(matches!(
+            transcript.turns[0].lookups,
+            Some(KeptRecord::Short(_))
+        ));
+    }
+
+    /// A history the entry does not match starts a new epoch, but what the Coach saved for the
+    /// newest question is still known.
+    #[test]
+    fn a_new_epoch_carries_the_newest_record_of_an_entry_it_does_not_match() {
+        let store = ConversationStore::default();
+        let start = store.begin(CONVERSATION, &connection("a"), &[]);
+        let mut first = commit("q1", "m1", "a1");
+        first.lookups = Some(full_record("saved"));
+        store.finish(&start, TurnResult::Committed(Box::new(first)));
+        let mut next = store.begin(
+            CONVERSATION,
+            &connection("a"),
+            &history(&[("q1", "a1"), ("q2", "failed before it was sent")]),
+        );
+        assert!(!next.continues());
+        assert_eq!(next.take_carried_record(), Some(full_record("saved")));
     }
 
     #[test]

@@ -5914,7 +5914,12 @@ pictures?: number | null;
  * The player stopped this answer: `text` is what was written until then, and the native side
  * notes the stop in it ([`super::with_stopped_note`]).
  */
-stopped?: boolean | null }
+stopped?: boolean | null; 
+/**
+ * This answer ended with an error: `text` is what was written until then, and the native
+ * side notes the failure in it ([`super::with_failed_note`]).
+ */
+failed?: boolean | null }
 export type PersonalHistoryRole = "user" | "assistant"
 /**
  * The look-up databases as the renderer sends them (step 18, E).
@@ -6152,7 +6157,7 @@ export type PersonalTurnInput = { connection: CoachConnectionHandle;
  */
 conversation: string; model: string; effort?: string | null; 
 /**
- * Earlier exchanges of this window's conversation, answered or stopped, oldest first.
+ * Earlier exchanges of this window's conversation, answered, stopped or failed, oldest first.
  */
 history: PersonalHistoryMessage[]; question: string; 
 /**

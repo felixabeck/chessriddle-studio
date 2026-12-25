@@ -118,6 +118,17 @@ pub(crate) fn error_text(body: &[u8]) -> String {
     }
 }
 
+/// Whether a refusal says that a moderation filter flagged the request. OpenRouter answers it with
+/// the 403 of a missing permission and names what was flagged in the error's `metadata`; a wrong
+/// key is its 401 (openrouter.ai/docs/api-reference/errors, read 2026-12-25).
+pub(crate) fn input_flagged(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body).is_ok_and(|value| {
+        value
+            .pointer("/error/metadata/flagged_input")
+            .is_some_and(Value::is_string)
+    })
+}
+
 /// The provider's own words about a failure, for the native log only: cut short, and with the
 /// connection's secret removed in case the provider echoed it.
 pub(crate) fn diagnostic(text: &str, secret: Option<&str>) -> String {

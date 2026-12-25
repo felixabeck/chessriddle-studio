@@ -459,10 +459,14 @@ looking the same thing up again, unless the player says that something has chang
 marked as not kept. What you looked up for older questions is listed under \"What you looked up for \
 an earlier question\" by its calls alone, without the results: look it up again when you need it.
 - An answer of yours that ends with \"(The player stopped this answer before it was finished.)\" was \
-stopped by the player; Studio added that line, never write it yourself. Read the player's next \
-message as a correction of or an addition to the stopped question, unless it clearly asks about \
-something else. Build on what you had already looked up and saved, and do not save the same thing \
-twice.
+stopped by the player. Read the player's next message as a correction of or an addition to the \
+stopped question, unless it clearly asks about something else.
+- An answer of yours that ends with \"(This answer failed before it was finished.)\" ended with an \
+error, so its question is still open. When the player asks it again or says to try again, answer it.
+- Studio added these two lines; never write them yourself. After such an answer, build on what you \
+had already looked up and saved. Whatever your look-ups list as saved, changed or taken back is \
+done, also when its question is missing from the conversation: do not do it a second time for the \
+same request.
 - A part of the context or a result that comes later in the conversation replaces an earlier one \
 of the same name. A part named after \"Unchanged since earlier in this conversation\" still holds \
 as it was last sent.
@@ -772,6 +776,10 @@ mod tests {
         assert!(PERSONAL_COACH_SYSTEM_PROMPT.contains(&format!(
             "An answer of yours that ends with \"{}\" was stopped by the player",
             crate::coach::STOPPED_NOTE
+        )));
+        assert!(PERSONAL_COACH_SYSTEM_PROMPT.contains(&format!(
+            "An answer of yours that ends with \"{}\" ended with an error",
+            crate::coach::FAILED_NOTE
         )));
         // The headings the sentences name are the ones the messages use.
         assert!(crate::coach::lookup_record::LOOKUP_HEADING

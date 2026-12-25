@@ -212,13 +212,21 @@ pub(crate) struct PersonalHistoryMessage {
     #[serde(default)]
     #[specta(optional)]
     pub stopped: Option<bool>,
+    /// This answer ended with an error: `text` is what was written until then, and the native
+    /// side notes the failure in it ([`super::with_failed_note`]).
+    #[serde(default)]
+    #[specta(optional)]
+    pub failed: Option<bool>,
 }
 
 impl PersonalHistoryMessage {
-    /// The message as the provider reads it, with its pictures or its stop noted.
+    /// The message as the provider reads it, with its pictures, its stop or its failure noted.
     fn noted_text(&self) -> std::borrow::Cow<'_, str> {
         if !self.is_user() && self.stopped == Some(true) {
             return super::with_stopped_note(&self.text).into();
+        }
+        if !self.is_user() && self.failed == Some(true) {
+            return super::with_failed_note(&self.text).into();
         }
         super::noted_history_text(&self.text, self.is_user(), self.pictures)
     }
@@ -249,7 +257,7 @@ pub(crate) struct PersonalTurnInput {
     pub model: String,
     #[specta(optional)]
     pub effort: Option<String>,
-    /// Earlier exchanges of this window's conversation, answered or stopped, oldest first.
+    /// Earlier exchanges of this window's conversation, answered, stopped or failed, oldest first.
     pub history: Vec<PersonalHistoryMessage>,
     pub question: String,
     /// The question's pictures: at most three JPEG data URLs from the picture intake. They are
@@ -1503,11 +1511,16 @@ struct PersonalExecutor<'a, 'b> {
     training: TrainingWriteTools,
     /// Counts the executed calls for the turn's log line (step 7, S5).
     usage: &'a TurnUsage,
-    record: LookupRecord,
+    /// The turn's record, which the turn's context keeps beyond the deadline.
+    record: &'a Mutex<LookupRecord>,
     resolved_games: personal_game_links::ResolvedTurnGames,
 }
 
 impl PersonalExecutor<'_, '_> {
+    fn record(&self) -> std::sync::MutexGuard<'_, LookupRecord> {
+        self.record.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     async fn dispatch(
         &mut self,
         call: &ToolCall,
@@ -1574,13 +1587,12 @@ impl ToolExecutor<PersonalActivity> for PersonalExecutor<'_, '_> {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         self.usage.tool_call();
+        // A call without a result ends the turn and stays in the record as started: the next
+        // question's turn must know that it may have written.
+        self.record().start(call);
         let result = self.dispatch(call, on_activity).await;
-        // A failed tool ends the turn, so only a result the model receives is noted, and the call
-        // a stop interrupted: the next question's turn must know that it may have written.
-        match &result {
-            Ok(content) => self.record.note(call, content),
-            Err(CoachError::Cancelled) => self.record.note_interrupted(call),
-            Err(_) => {}
+        if let Ok(content) = &result {
+            self.record().note(call, content);
         }
         result
     }
@@ -1591,13 +1603,17 @@ impl ToolExecutor<PersonalActivity> for PersonalExecutor<'_, '_> {
 }
 
 /// What a personal turn starts from in its conversation, and what it leaves there (step 7): the
-/// turn's counts, the transcript it continues when that matched, and an answered or stopped turn's
-/// commit.
+/// turn's counts, the transcript it continues when that matched, what it looked up, and its commit.
 #[derive(Default)]
 pub(crate) struct TurnContext {
     pub(crate) usage: TurnUsage,
     /// `None` starts a new epoch: today's bounded history and today's message.
     transcript: Option<Transcript>,
+    /// The look-up record a new epoch carries from its conversation, for the head of its message.
+    carried: Option<KeptRecord>,
+    /// What the turn has looked up and saved so far; kept here, so a turn dropped at its deadline
+    /// still leaves it.
+    record: Mutex<LookupRecord>,
     /// Set when the turn's message is composed, without its look-ups and answer, which follow.
     commit: Mutex<Option<TurnCommit>>,
     /// How the turn reads the player's databases; `None` answers every database look-up with
@@ -1624,6 +1640,12 @@ impl TurnContext {
             transcript,
             ..Self::default()
         }
+    }
+
+    /// The turn starts a new epoch whose message carries `record` at its head.
+    pub(crate) fn with_carried_record(mut self, record: Option<KeptRecord>) -> Self {
+        self.carried = record;
+        self
     }
 
     /// The turn reads the player's databases through `access`.
@@ -1669,30 +1691,34 @@ impl TurnContext {
     /// How the turn ended for its conversation, from its terminal error with the text written
     /// until then, if any. Takes the turn's commit, so it is asked once. A turn the player stopped
     /// after its message was composed leaves its exchange like an answered one, the answer noted
-    /// as stopped, so the next question can build on it.
+    /// as stopped, so the next question can build on it. A failed one leaves only its look-ups:
+    /// the renderer's history carries its question, unless that itself was refused.
     fn take_result(&self, error: Option<(CoachError, &str)>) -> TurnResult {
-        match (error, self.commit_slot().take()) {
-            (None, Some(commit)) => TurnResult::Committed(Box::new(commit)),
-            (Some((CoachError::Cancelled, text)), Some(mut commit)) => {
+        let Some(mut commit) = self.commit_slot().take() else {
+            return TurnResult::Unsent;
+        };
+        let record =
+            std::mem::take(&mut *self.record.lock().unwrap_or_else(PoisonError::into_inner));
+        commit.lookups = record.finish();
+        match error {
+            None => {}
+            Some((CoachError::Cancelled, text)) => {
                 commit.exchange.answer = super::with_stopped_note(text);
-                TurnResult::Committed(Box::new(commit))
             }
-            (Some((CoachError::Cancelled, _)), None) => TurnResult::Cancelled,
-            // An answer without a commit cannot happen; it keeps nothing, as a failure does.
-            _ => TurnResult::Failed,
+            Some(_) => {
+                return TurnResult::Failed(KeptRecord::after_failure(
+                    commit.exchange.lookups,
+                    commit.lookups,
+                ))
+            }
         }
+        TurnResult::Committed(Box::new(commit))
     }
 
-    /// The turn's message is composed: from here on a stop leaves its exchange.
+    /// The turn's message is composed: from here on a stop leaves its exchange, a failure its
+    /// look-ups.
     fn begin_commit(&self, commit: TurnCommit) {
         *self.commit_slot() = Some(commit);
-    }
-
-    /// What the turn looked up, for the next question, however the turn ends.
-    fn commit_lookups(&self, lookups: Option<KeptRecord>) {
-        if let Some(commit) = self.commit_slot().as_mut() {
-            commit.lookups = lookups;
-        }
     }
 
     /// The whole answer the turn completed with.
@@ -1932,15 +1958,15 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         return cancelled_outcome();
     }
 
-    // A new epoch sends today's bounded history and, with every block new and no record, today's
-    // message byte for byte (D10).
+    // A new epoch sends today's bounded history and, with every block new, today's message byte for
+    // byte (D10), after the record its conversation still holds, if any.
     let (mut messages, last_sent, lookups) = match transcript {
         Some(transcript) => (
             transcript.messages(),
             Some(&transcript.blocks),
             transcript.lookups.clone(),
         ),
-        None => (request.history.clone(), None, None),
+        None => (request.history.clone(), None, context.carried.clone()),
     };
     // The question's pictures go with this message only; the conversation store keeps its text.
     let noted_question = request.noted_question();
@@ -2149,12 +2175,11 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         .with_practice(context.practice_sessions.clone()),
         board,
         usage: &context.usage,
-        record: LookupRecord::default(),
+        record: &context.record,
         resolved_games,
     };
 
     let looped = model_loop::run(&rounds, messages, &mut executor, sink).await;
-    context.commit_lookups(executor.record.finish());
     let (text, messages) = match looped {
         LoopOutcome::Answered { text, messages } => (text, messages),
         LoopOutcome::Failed { error, text } => return TurnOutcome::Failed { error, text },
@@ -2545,7 +2570,8 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
         ConversationContext::NewEpoch
     };
     // Owned here, outside the deadline, so a turn dropped at its deadline is still counted.
-    let context = native_context(app, turn_id, start.take_transcript(), tool_bridge);
+    let context = native_context(app, turn_id, start.take_transcript(), tool_bridge)
+        .with_carried_record(start.take_carried_record());
     let context = Arc::new(context);
     let turn = PersonalTurn {
         turn_id,
@@ -3391,6 +3417,7 @@ pub(crate) mod tests {
                 text: format!("msg {i}"),
                 pictures: None,
                 stopped: None,
+                failed: None,
             })
             .collect();
         let valid = PersonalTurnInput {
@@ -9850,6 +9877,20 @@ pub(crate) mod tests {
         }
     }
 
+    fn write_note_call(id: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: personal_tools::WRITE_NOTE.into(),
+            arguments: json!({
+                "kind": "coachNote",
+                "title": "Endgames",
+                "body": "The player asks about endgames.",
+            })
+            .to_string(),
+            extra_content: None,
+        }
+    }
+
     /// Drives one personal turn for the counting test, with the turn's counts kept.
     async fn count_turn(
         app: &tauri::App<tauri::test::MockRuntime>,
@@ -10208,6 +10249,8 @@ pub(crate) mod tests {
         lookup_access: Option<Arc<dyn LookupDatabases>>,
         /// How the turns ask a window for the renderer-served tools (step 18, G), when set.
         tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
+        /// The turns so far: each has an id of its own, as in the app.
+        turns: std::sync::atomic::AtomicUsize,
         _dir: tempfile::TempDir,
     }
 
@@ -10225,6 +10268,7 @@ pub(crate) mod tests {
                 cache: unavailable_review_cache(),
                 lookup_access: None,
                 tool_bridge: None,
+                turns: std::sync::atomic::AtomicUsize::new(0),
                 _dir: dir,
             }
         }
@@ -10239,15 +10283,19 @@ pub(crate) mod tests {
             let mut start =
                 self.store
                     .begin(&request.conversation, &talk_connection(), &request.history);
-            let mut context = TurnContext::new(start.take_transcript());
+            let mut context = TurnContext::new(start.take_transcript())
+                .with_carried_record(start.take_carried_record());
             if let Some(access) = &self.lookup_access {
                 context = context.with_lookup_access(Arc::clone(access));
             }
             if let Some(bridge) = &self.tool_bridge {
                 context = context.with_tool_bridge(Arc::clone(bridge));
             }
+            let turn = self
+                .turns
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let outcome = run_turn_with_board_tools(
-                "turn-talk",
+                &format!("turn-talk-{turn}"),
                 backend,
                 &self.notebook,
                 &self.cache,
@@ -10404,12 +10452,14 @@ pub(crate) mod tests {
                 text: "What is on this board?".into(),
                 pictures: Some(2),
                 stopped: None,
+                failed: None,
             },
             PersonalHistoryMessage {
                 role: PersonalHistoryRole::Assistant,
                 text: "A rook ending.".into(),
                 pictures: None,
                 stopped: None,
+                failed: None,
             },
         ]);
         let backend = ScriptedBackend::new(vec![answer("Activate the rook.")]);
@@ -10474,12 +10524,14 @@ pub(crate) mod tests {
                 text: String::new(),
                 pictures: Some(1),
                 stopped: None,
+                failed: None,
             },
             PersonalHistoryMessage {
                 role: PersonalHistoryRole::Assistant,
                 text: "A rook ending.".into(),
                 pictures: None,
                 stopped: None,
+                failed: None,
             },
         ]);
         let backend = ScriptedBackend::new(vec![answer("Activate the rook.")]);
@@ -10513,6 +10565,7 @@ pub(crate) mod tests {
                 text: "Earlier".into(),
                 pictures: Some(pictures),
                 stopped: None,
+                failed: None,
             }],
             ..board_turn_input(None)
         };
@@ -10535,20 +10588,7 @@ pub(crate) mod tests {
         let first = page_request("Which endgames should I study?");
         let backend = ScriptedBackend::new(vec![
             Ok(Round {
-                tool_calls: vec![
-                    search_call("s1"),
-                    ToolCall {
-                        id: "w1".into(),
-                        name: personal_tools::WRITE_NOTE.into(),
-                        arguments: json!({
-                            "kind": "coachNote",
-                            "title": "Endgames",
-                            "body": "The player asks about endgames.",
-                        })
-                        .to_string(),
-                        extra_content: None,
-                    },
-                ],
+                tool_calls: vec![search_call("s1"), write_note_call("w1")],
                 ..Round::default()
             }),
             Err(RoundFailure {
@@ -10573,12 +10613,14 @@ pub(crate) mod tests {
                 text: "Which endgames should I study?".into(),
                 pictures: None,
                 stopped: None,
+                failed: None,
             },
             PersonalHistoryMessage {
                 role: PersonalHistoryRole::Assistant,
                 text: "Rook endings, bec".into(),
                 pictures: None,
                 stopped: Some(true),
+                failed: None,
             },
         ]);
         let backend = ScriptedBackend::new(vec![answer("Then start with the opposition.")]);
@@ -10647,7 +10689,7 @@ pub(crate) mod tests {
         let message = user_text(&request[2]);
         assert!(
             message.contains(&format!("{STUDIO_SETTINGS} "))
-                && message.contains("(stopped while it ran"),
+                && message.contains("(the answer ended while it ran"),
             "{message}"
         );
     }
@@ -10659,7 +10701,7 @@ pub(crate) mod tests {
         let stopped = Some((CoachError::Cancelled, ""));
         assert!(matches!(
             TurnContext::default().take_result(stopped),
-            TurnResult::Cancelled
+            TurnResult::Unsent
         ));
         let context = TurnContext::default();
         context.begin_commit(TurnCommit {
@@ -10675,7 +10717,7 @@ pub(crate) mod tests {
         });
         assert!(matches!(
             context.take_result(Some((CoachError::LimitExceeded, "half"))),
-            TurnResult::Failed
+            TurnResult::Failed(None)
         ));
 
         let history = crate::coach::bounded_history(vec![PersonalHistoryMessage {
@@ -10683,6 +10725,7 @@ pub(crate) mod tests {
             text: String::new(),
             pictures: None,
             stopped: Some(true),
+            failed: None,
         }]);
         assert!(matches!(
             &history[..],
@@ -12274,16 +12317,251 @@ pub(crate) mod tests {
         assert!(user_text(&request[2]).starts_with("The player's profile, in their own words"));
         assert!(user_text(&request[2]).contains("Today: 2026-12-01"));
         assert!(user_text(request.last().unwrap()).starts_with("Unchanged since earlier"));
-        // A failing turn that used no transcript changes nothing.
-        let failing =
-            ScriptedBackend::new(vec![Err(RoundFailure::new(CoachError::ProviderFailure))]);
-        talk.turn(
-            &failing,
-            &with_history(page_request("Other?"), &[("unknown", "x")]),
-            None,
+    }
+
+    /// The renderer's history after one failed exchange, as the native side reads it.
+    fn failed_history(question: &str, text: &str) -> Vec<Message> {
+        crate::coach::bounded_history(vec![
+            PersonalHistoryMessage {
+                role: PersonalHistoryRole::User,
+                text: question.into(),
+                pictures: None,
+                stopped: None,
+                failed: None,
+            },
+            PersonalHistoryMessage {
+                role: PersonalHistoryRole::Assistant,
+                text: text.into(),
+                pictures: None,
+                stopped: None,
+                failed: Some(true),
+            },
+        ])
+    }
+
+    /// f-20261224-53: a turn that saved something and then failed.
+    async fn write_then_fail(talk: &Talk, request: &PersonalTurnRequest, error: CoachError) {
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![write_note_call("w1")],
+                ..Round::default()
+            }),
+            Err(RoundFailure {
+                error,
+                text: "I noted".into(),
+            }),
+        ]);
+        assert_eq!(
+            talk.turn(&backend, request, None).await,
+            TurnOutcome::Failed {
+                error,
+                text: "I noted".into(),
+            }
+        );
+    }
+
+    /// The messages of the request `request` is answered with.
+    async fn answered_request(talk: &Talk, request: &PersonalTurnRequest) -> Vec<Message> {
+        let backend = ScriptedBackend::new(vec![answer("Done.")]);
+        assert!(matches!(
+            talk.turn(&backend, request, None).await,
+            TurnOutcome::Completed(_)
+        ));
+        let seen = backend.seen_messages.lock().unwrap()[0].clone();
+        seen
+    }
+
+    #[tokio::test]
+    async fn the_question_after_a_failed_answer_knows_what_was_asked_and_saved() {
+        let talk = Talk::new();
+        let first = page_request("Note my endgames.");
+        write_then_fail(&talk, &first, CoachError::RateLimited).await;
+
+        // "Try again" is answered from a new epoch: the failed question with its noted answer, and
+        // today's message after the record of what was saved.
+        let mut second = page_request("Try again.");
+        second.history = failed_history("Note my endgames.", "I noted");
+        let request = answered_request(&talk, &second).await;
+        assert_eq!(request.len(), 3);
+        assert_eq!(request[0], Message::User("Note my endgames.".into()));
+        assert_eq!(
+            request[1],
+            Message::Assistant {
+                text: format!("I noted\n\n{}", crate::coach::FAILED_NOTE),
+                tool_calls: Vec::new(),
+                extra: serde_json::Map::new(),
+            }
+        );
+        let message = user_text(&request[2]).to_owned();
+        assert!(
+            message.starts_with(&format!(
+                "{}\nwrite_note → ",
+                crate::coach::lookup_record::LOOKUP_HEADING
+            )),
+            "{message}"
+        );
+        assert!(message.contains("change_id"), "{message}");
+        assert!(message.contains("Today: 2026-12-01"));
+        assert!(message.ends_with("Player's question:\nTry again."));
+
+        // From there the transcript is used again.
+        let mut third = page_request("Thanks.");
+        third.history = second.history.clone();
+        third
+            .history
+            .extend(with_history(page_request(""), &[("Try again.", "Done.")]).history);
+        let request = answered_request(&talk, &third).await;
+        assert_eq!(request.len(), 5);
+        assert_eq!(user_text(&request[2]), message);
+        assert!(user_text(&request[4]).starts_with("Unchanged since earlier"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_question_does_not_come_back_but_what_it_saved_is_known() {
+        let talk = Talk::new();
+        write_then_fail(
+            &talk,
+            &page_request("Note my endgames."),
+            CoachError::ContentFiltered,
         )
         .await;
-        assert_eq!(talk.store.conversations(), 1);
+        // The renderer leaves the refused exchange out of the history.
+        let request = answered_request(&talk, &page_request("What did you save?")).await;
+        assert_eq!(request.len(), 1);
+        let message = user_text(&request[0]);
+        assert!(message.contains("\nwrite_note → "), "{message}");
+        assert!(!message.contains("Note my endgames."), "{message}");
+    }
+
+    /// The failed question's own record stands after the one its message carried, also when the
+    /// turn only took changes back and then said nothing.
+    #[tokio::test]
+    async fn a_failed_undo_is_known_with_the_change_it_took_back() {
+        let talk = Talk::new();
+        let asked = "Note my endgames.";
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![write_note_call("w1")],
+                ..Round::default()
+            }),
+            answer("Noted."),
+        ]);
+        talk.turn(&backend, &page_request(asked), None).await;
+
+        let undo = with_history(page_request("Undo that."), &[(asked, "Noted.")]);
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "u1".into(),
+                    name: game_note_tools::UNDO_CHANGES.into(),
+                    arguments: r#"{"last_answer": true}"#.into(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            }),
+            answer(""),
+            answer(""),
+        ]);
+        assert!(matches!(
+            talk.turn(&backend, &undo, None).await,
+            TurnOutcome::Failed {
+                error: CoachError::EmptyAnswer,
+                ..
+            }
+        ));
+
+        let mut again = page_request("Undo that.");
+        again.history = undo.history.clone();
+        again.history.extend(failed_history("Undo that.", ""));
+        let request = answered_request(&talk, &again).await;
+        assert_eq!(request.len(), 5);
+        let message = user_text(&request[4]);
+        let written = message.find("\nwrite_note → ").expect("the earlier write");
+        let undone = message.find("\nundo_changes {").expect("the undo");
+        assert!(written < undone, "{message}");
+        assert!(message[undone..].contains("Endgames"), "{message}");
+    }
+
+    /// The deadline drops the running turn: its look-ups are kept outside of it, and a call that
+    /// was still running is named as one that may have saved something.
+    #[tokio::test]
+    async fn a_turn_past_its_deadline_leaves_its_finished_and_its_running_call() {
+        struct StallingBridge;
+
+        #[async_trait]
+        impl PersonalToolBridge for StallingBridge {
+            async fn ask(
+                &self,
+                _call: crate::coach::personal_bridge::PersonalToolCall,
+                _cancellation: &CancellationToken,
+            ) -> Result<
+                crate::coach::personal_bridge::PersonalToolOutcome,
+                crate::coach::personal_bridge::BridgeFailure,
+            > {
+                std::future::pending().await
+            }
+        }
+
+        let app = personal_app();
+        let talk = Talk::new();
+        let backend = ScriptedBackend::new(vec![Ok(Round {
+            tool_calls: vec![
+                write_note_call("w1"),
+                ToolCall {
+                    id: "s1".into(),
+                    name: crate::coach::studio_tools::STUDIO_SETTINGS.into(),
+                    arguments: r#"{"action": "read"}"#.into(),
+                    extra_content: None,
+                },
+            ],
+            ..Round::default()
+        })]);
+        let driven = drive_counted_turn(
+            app.handle(),
+            "turn-deadline-write",
+            &backend,
+            &talk.notebook,
+            &talk.cache,
+            &talk.files,
+            &page_request("Note my endgames."),
+            None,
+            &talk.store,
+            &talk_connection(),
+            Some(Arc::new(StallingBridge)),
+            &CancellationToken::new(),
+            Duration::from_secs(3),
+        )
+        .await;
+        assert_eq!(driven.ending, TurnEnding::PastDeadline);
+
+        let mut second = page_request("Try again.");
+        second.history = failed_history("Note my endgames.", "");
+        let backend = ScriptedBackend::new(vec![answer("Done.")]);
+        let driven = drive_counted_turn(
+            app.handle(),
+            "turn-after-deadline",
+            &backend,
+            &talk.notebook,
+            &talk.cache,
+            &talk.files,
+            &second,
+            None,
+            &talk.store,
+            &talk_connection(),
+            None,
+            &CancellationToken::new(),
+            Duration::from_secs(60),
+        )
+        .await;
+        assert_eq!(driven.ending, TurnEnding::Answered);
+        let request = backend.seen_messages.lock().unwrap()[0].clone();
+        let message = user_text(&request[2]);
+        assert!(message.contains("\nwrite_note → "), "{message}");
+        assert!(
+            message.contains("\nstudio_settings {")
+                && message.contains("(the answer ended while it ran"),
+            "{message}"
+        );
     }
 
     #[tokio::test]
