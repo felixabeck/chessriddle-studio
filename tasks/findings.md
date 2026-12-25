@@ -40174,7 +40174,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### After the computer has slept, Practice, New Tab and Library go on saying that nothing is due
 
-* **ID:** f-20261225-06 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-06 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The hook was run in jsdom with a moved clock; a real suspend was not measured.
 * **Where:** `src/components/panels/practice/useDueFigures.ts:7-35`; `src/components/panels/practice/PracticePanel.tsx:215-229`, `:365-366`, `:571`; `src/components/panels/practice/RepertoireInfo.tsx:360`; `src/components/library/useLibraryDueCounts.ts:236-240`; pattern `src/components/coach/useLocalToday.ts:41-42`
@@ -40183,6 +40183,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in `useDueTimer` look at the clock on `focus` and on `visibilitychange`, and cap each wait at 60 s, because waking does not always change the focus. Advance only when the due time has passed. Take the listeners out of `useLocalToday` so that both hooks share them.
 * **Proof:** `useDueFigures.test.tsx`: move only the system time past the due time, dispatch `focus`: due (red: waiting). A second case without an event after 60 s. Controls: the same event before the due time changes nothing; no timer or listener is left after unmount.
 * **Prior art:** f-20261106-36 (handled) asked for this "on resume as appropriate" and closed with the timer only; f-20261215-01 (handled) fixed the same class for the Coach's date.
+* **Done (2026-12-25, Claude Code Opus 5.6, drain session c545fd7d, joined to f-20261225-04):** 360941395. `useDueTimer` looks at the clock on `focus` and when the window becomes visible, and waits at most 60 s; it advances only once the due time has passed. `useLocalToday` shares the listeners and the 60 s cap (`src/hooks/windowReturn.ts`), because its midnight timer could oversleep the same way.
+* **Proof:** `useDueFigures.test.tsx` moves only the system time: due after `focus`, after `visibilitychange` and within a minute without an event (red before); nothing is computed again before the due time, and no timer or listener is left after unmount. `useLocalToday.test.tsx` has the case without an event. A real suspend was not measured.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"f84842540a586c011b1ecc19ee4c5cbfd39f1eef727b740ea1d443c6379fe914","header_sha256":"cfbc082e162d3446d4500cc7a07899527de53c14fc38a9cc99dff92b5a808cb6","header_status":"handled","input_sha256":"58c2b4843434b3285d374c1b35320fbdcb48e77c6936c65a7a7ace5decbbf7cb","kind":"mutation-receipt","operation":"685f5057a86682737f93f78d9a0b3a5affef8674854f8a7ddfef6c3440ff9a4b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-06"],"target":"f-20261225-06","v":1} -->
 
 ### A repertoire card is due only from the minute it was last answered, so training a little earlier than yesterday finds nothing
 
