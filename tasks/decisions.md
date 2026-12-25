@@ -23235,3 +23235,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261225-22.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"a627f3a0d31228d115c6cb230ad1c22400dd07613146ebc68426bf7ac55bf3e9","input_sha256":"b6a40d84b4e8ef2470c03933c877cf9869d2dfafe7e518983a4dc70840483a7c","kind":"mutation-receipt","operation":"cb47a8ebbedc9048723bd123c5c5e7ec3595e16db73195fc72ea68e831f29169","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-23"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-24 — Which total bundle ceiling holds the five training repairs?
+
+* **Question:** f-20261225-15, -16, -17, -39 and -40 pass the total ceiling of d-20261225-22 by 203 B. The base has 126 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 832,000 B; total becomes 5,323,000 B. Base `b661d705d`: 771,523 B Entry, 830,647 B largest lazy (`src/routes/index.lazy.tsx`), 5,321,874 B total; candidate on the same base, before its review: 771,513 B Entry, 831,003 B largest lazy (same route), 5,322,203 B total (gzip, vite production build, `buildBundleReport`, same installed dependencies). Deltas: -10 B Entry, +356 B largest lazy, +329 B total. No library and no text was added.
+* **Rejected:** A tooltip of its own, in 20 languages, for a rated choice the website has fixed: measured at 5,322,859 B total, 656 B more, for an occasional case whose existing text ("You can change this only before your first move and before a hint") stays true.
+* **Reason:** The growth is the fixed rated choice, the repeated settings read, the order of the rating sources and the repeated submission after a new sign-in. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-22.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"73ff70f146c72fd9baed7a075c95a30538d2673a5a64371fa3797351623ec240","input_sha256":"6a3d6915ff2204a0116e57809d569fb23504605413bab03c942e93ab4dc58fc9","kind":"mutation-receipt","operation":"4936b95fb1652221433978aeb0c44dd1298179082464aad5680576193283b42f","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-24"],"target":"decisions-ledger","v":1} -->
