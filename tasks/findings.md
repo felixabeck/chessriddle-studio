@@ -40230,7 +40230,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Show all positions" freezes Studio for seconds on a large repertoire
 
-* **ID:** f-20261225-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-09 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The lookups were timed in node with generated trees; not measured in the running app.
 * **Where:** `src/components/panels/practice/PracticeModals.tsx:23-35`, `:84-95`, `:194-220`; `src/components/files/opening.ts:72-84`; `src/components/panels/practice/PracticePanel.tsx:858-873`
@@ -40239,6 +40239,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one `Map` from `firstPracticeCards`, computed only while a dialog is open and used by both; mount the Logs dialog only while it is open; a virtual list as in `src/components/panels/practice/RepertoireLinesList.tsx`. `resolvePracticeCard` stays for the session's single lookups.
 * **Proof:** count the tree walks: one for N cards, none after an edit while the logs are closed (red); with 3,000 cards only a window of them is in the DOM. Controls: the dialog cases in `src/components/panels/practice/PracticePanel.gameplay.test.tsx`.
 * **Prior art:** f-20261201-06 (handled) removed the idle lookup per render, not the dialogs.
+* **Handled:** 2026-12-25 in 083bc6913. Both dialogs look their entries up in one `Map` from `firstPracticeCards`, and mount their lists only while open. "Show all positions" draws a window of rows (`useVirtualizer`); the logs stay paged. Both share one card component. The largest-lazy bundle ceiling rose for it (d-20261225-22).
+* **Proof:** `PracticeModals.test.tsx`: one tree walk per opening, none after an edit while closed, fewer than 40 of 3,000 cards drawn, scrolling reaches the last one; all red on the old dialogs. Layout looked at in the Playwright container with 119 cards at 1440 and 480 px width. The time on a large repertoire was not measured again.
+* **Rejected:** loading the lists on first opening; splitting the shared chunks put Entry and total over their ceilings.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"c7b4baab9b5abb78d0d5c2a58d50effaf3590ed8fa517f9e64608702b9e333c5","header_sha256":"a06f6382ee2c80d5e535e0d7aa9031e3e6b3ee10da7fe4578c2840cd34adbff6","header_status":"handled","input_sha256":"122d6b9210326466cb20ce4a3269b7a4f70d68af9e3da011b161c7eb892acf4f","kind":"mutation-receipt","operation":"e0aa973a706c82b52d9cd143d1828373b38f95f25a4918e9da98ca6982041cc0","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-09"],"target":"f-20261225-09","v":1} -->
 
 ### Ending practice switches moves, comments and the evaluation bar on, also when the player had them off
 
