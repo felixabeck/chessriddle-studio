@@ -39859,7 +39859,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### With a large White repertoire the Coach is not told about the Black one and hears that files could not be read
 
-* **ID:** f-20261224-86 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-86 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source; the sizes were computed from the real line format.
 * **Where:** `src/utils/coach/personalToolHandlers.ts:258-321`; `src/utils/coach/personalToolAnswer.ts:22-32`; `src-tauri/src/coach/personal_overview.rs:15`, `:27-29`, `:68-81`
@@ -39867,6 +39867,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** a player with more than about 50 different White lines asks "What is due in my Black repertoire?". The overview has no Black part. The files are still named elsewhere, and a tool can answer. Every question of players with a large repertoire.
 * **Fix direction:** one line per file for both colours first, then chapter lines shared between the files, then "n more in <file>". Send "cut" apart from "partial" and word it as "shortened to fit; look the rest up with repertoire_lookup or read_repertoire".
 * **Proof:** 80 different White chapters and 5 Black: every file has its line; a cut overview does not say "could not be read" (both red today). Control: a small repertoire is unchanged. `src/utils/coach/personalToolHandlers.test.ts:406-421` pins `partial` for a cut and changes.
+* **Handled 2026-12-25 (drain, lens):** commit 422cc9b96. `src/utils/coach/overviewText.ts` fits the overview: when not everything fits, every file's own line comes first, both colours in turn, then the chapter lines, the files in turn. What is left out is counted under its file or colour. `PersonalOverviewInput::Text` carries `cut` beside `partial`, and the Coach reads "shortened to fit" and the tools to look further with. In a shortened overview many paused chapters are counted instead of named, so their names cannot push a file out. With more files than fit, each colour counts the rest.
+* **Also fixed (review finding, same cause):** `repertoireContextWith` in `src/state/repertoireIndex.ts` set `partial` for a mere cut, so `repertoire_lookup` and the board turn said that files could not be read. The text now says itself that it was shortened, the line of further chapters counts the ones it does not name, and later arrows no longer take the room of the notes at the position.
+* **Rejected:** a second flag for the look-up across the native boundary (the text can say it itself, as it does for left-out arrows); naming paused chapters in a shortened overview.
+* **Proof:** `overviewText.test.ts`, `personalToolHandlers.test.ts`, `repertoireIndex.test.ts`, `personal_overview.rs`; the new cases fail on the old handlers, an overview that fits is unchanged.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"3e9b0e3e44e96493db5a0e09a2e9620d2822952fd496a0bc46e3dc7bd62a55ea","header_sha256":"f1dedd4996fdc9ee64f9cefb343d9c89af5abbe12fad1731c9f1f246b2fea5db","header_status":"handled","input_sha256":"2a55d455c3952b59fb20a21a6d243f57d6a8ca53f9cdd461184be904e2d81782","kind":"mutation-receipt","operation":"cbac52d8ca9d827c71d10bc1f8e9ac98321f2272b97339ec091541a988e7cf00","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-86"],"target":"f-20261224-86","v":1} -->
 
 ### Asking the Coach at several positions of one repertoire chapter sends the whole chapter again each time
 
