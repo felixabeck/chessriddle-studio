@@ -40352,7 +40352,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### After one failed settings read Studio trains with its own defaults: puzzles count as Rated although the account says Unrated
 
-* **ID:** f-20261225-16 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-16 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/state/chessRiddleTrainingSettings.ts:87-94`, `:121-123`, `:156-160`, `:188-190`, `:206-216`, `:229`; `src/state/chessRiddleTraining.ts:756-774`, `:819`, `:1041-1053`; `src/components/chessriddle/ChessRiddleTraining.tsx:160-165`, `:308-315`, `:444`, `:615`
@@ -40361,6 +40361,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `load()` reads again when the state is `unavailable` with an error; `next` waits for it and, if the settings still cannot be read, fails with that error and its normal Retry instead of serving a puzzle with invented settings. `refresh()` also starts from `unavailable`. A failed save keeps the last confirmed values. Keep the defaults for `updateRequired`, and keep dropping the values when the account is gone.
 * **Proof:** session test: the settings read fails once with `network`, then answers Unrated and difficulty 250; next, retry: difficulty 250 and unrated (red). Control: `updateRequired` still runs at defaults. `chessRiddleTrainingSettings.test.ts:48-60`, `:108-132` and `:256-264` pin parts of today's behaviour and change.
 * **Prior art:** d-20261110-08 allows defaults only while the website does not open these routes to Studio, not for a network failure; its "a failed save is followed by a fresh read" dates from saves of the whole body (since d-20261208-02 only changed fields are sent). Record it as a narrowing.
+* **Done (2026-12-25, 95d90bc45, d-20261225-25):** `load` and the window's return read again after a failed read, `next` fails with that error and its normal Retry instead of serving a puzzle with built-in settings, and a failed save followed by a failed read keeps the last confirmed values. The defaults stay for `updateRequired` and after the account is gone. The panel shows such an error once.
+* **Proof:** session test with two failed reads, then Unrated and difficulty 250 (red on the old stores); control `updateRequired` runs at defaults.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"9f8a7d6257ef81d69a19704a1b8fe36565f5443c945d57abb24adeff400113c5","header_sha256":"d7a82724dff2efce0dc883f0e8c2cbba6cf08c15f6b3a0d8d96ddfa2131818fa","header_status":"handled","input_sha256":"bde3024e8f259e90afb2341c073fb3564f1ef6cb8ce1e0b51593f97ebe5e9cc8","kind":"mutation-receipt","operation":"a4b7929ff11b6cb0d9f1b206a8738b22d9b276af7f6af0ab925c821fa087d5f1","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-16"],"target":"f-20261225-16","v":1} -->
 
 ### The "You" rating in the training bar jumps back to an old value after every unrated answer
 
