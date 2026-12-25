@@ -39628,7 +39628,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach cannot add a game to a linked collection, although "New game" can
 
-* **ID:** f-20261224-72 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-72 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/game_comments.rs:723-753`; `src-tauri/src/coach/game_detail_tools.rs:128-133`, `:389-394`; `src-tauri/src/coach/personal_databases.rs:252-269`; `src/utils/tabs.ts:1172-1191`; `src-tauri/src/db/coach_repertoire.rs:117-135`; `docs/coach.md:749`, `:757-772`
@@ -39637,6 +39637,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** find the collection's file and append there. All present ways end in `pgn::write_game_with_state`, so the write needs nothing new. To do: the busy check for that file, undo through `delete_added_chapter`, and the game's id, which is known only after the index has read the file again; without it the promised link does not work.
 * **Proof:** `create_game` on a linked fixture adds the game at the end, the answer names it, undo removes it, and a file changed since is left alone (red today). Control: a plain database.
 * **Prior art:** Felix decided the access in d-20261220-20 ("create everything, edit everything"); f-20261223-26 was the same kind of gap for opening books.
+* **Handled:** Claude Code (Opus 5.6), drain run, 2026-12-25, commit "fix(coach): store a new game in a linked collection too". `create_game` on a linked collection appends the game to the collection's PGN file (`collection_end`, `append_to_collection` in `src-tauri/src/db/coach_game_details.rs`) under the file's revision, refuses while a tab of that file has unsaved work, reads the game's id back from the refreshed index and names it in the answer. The change is recorded with the source `collection:<id>`, so a later Coach comment or a later added game is named when it stands in the undo's way.
+* **Also fixed:** the undo of an added game or repertoire chapter trusted the place it was added at. When an earlier game was deleted it reported "undone" while the game was still in the file. It now looks at the file's last game and deletes it only when it reads as the Coach wrote it. Accepted cost: a game the player deleted by hand reads as changed since. `CoachGameChanged` names a linked file's index too, so open game lists of the collection refresh after a Coach write or undo.
+* **Not marked in the list of databases:** the Coach can now store in a linked collection like in any other database, so there is nothing to warn about.
+* **Proof:** `coach::game_comments_tests::tool::linked` runs the tools over the real stores on a linked fixture: added at the end, named and linkable, undone, and a changed, followed, moved, trashed or deleted file. Control: the plain-database tests.
+* **Rejected:** finding the added game through the index's stamps for the undo: only the file's last game is ever deleted, so reading that one game answers it for collections and repertoires alike.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"1965731269fecce5db696b051325ab5bb75153d8c47d06262b3a9a9e204fd96a","header_sha256":"8a4fa5f1ace274b885b23cea63d1b25c3e4f1ee8d514271011f2b90a5cd77d08","header_status":"handled","input_sha256":"05350b083eab2ab71e340ddce48f1a4032e36d36a43b7238109e92d35579cb6a","kind":"mutation-receipt","operation":"ef9c3c8f7650ed5baf1cb198e2ff0b2994b3819b184b090ddc28a6f54345d8eb","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-72"],"target":"f-20261224-72","v":1} -->
 
 ### "Show me my game against X" can open another game and say "The game is shown"
 
