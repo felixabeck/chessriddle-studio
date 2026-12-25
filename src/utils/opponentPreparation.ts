@@ -47,7 +47,12 @@ import {
     selectPreparation,
 } from "@/utils/preparationGraph";
 import { fetchOpponentGames, type OpponentGame } from "@/utils/preparationGames";
-import { fetchBatchStatistics, mergePositionStats, type TreeStatistics } from "@/utils/repertoire";
+import {
+    endsGame,
+    fetchBatchStatistics,
+    mergePositionStats,
+    type TreeStatistics,
+} from "@/utils/repertoire";
 import {
     chapterOrientation,
     type MoveKey,
@@ -109,17 +114,23 @@ export type PreparationLine = {
 };
 
 export type PreparationGap = {
+    /**
+     * `uncovered`: no indexed chapter of the user's colour holds the opponent's move.
+     * `noReply`: chapters hold it, and none holds a reply the user plays.
+     */
+    kind: "uncovered" | "noReply";
     workspaceKey: string;
     file: FileMetadata;
     chapter: number;
     chapterTitle: LineTitle;
+    /** Where the gap is opened: the position before the opponent's move, for `noReply` after it. */
     path: number[];
     boardState: string;
-    /** SAN moves to the position, from the start of the line shown for it (empty there). */
+    /** SAN moves before the opponent's move, from the start of the line shown (empty there). */
     moves: readonly string[];
     /** Half-move count at that start, so `moves[0]` completes ply `startHalfMoves + 1`. */
     startHalfMoves: number;
-    /** Opponent's SAN move that no indexed chapter of the user's colour covers. */
+    /** The opponent's SAN move that is not covered or has no reply. */
     move: string;
     games: number;
     lastPlayed: string | null;
@@ -339,8 +350,8 @@ const NO_PREPARATION_GAMES: PreparationGames = { otb: [], online: null };
 /**
  * Computes one preparation view (lines, groups, gaps, total, played positions) from the indexed
  * repertoire files and one batch statistics map. A position counts as played, and an uncovered
- * move as a gap, only when at least `minGames` selected games reached it; `total` always counts
- * every selected game.
+ * move or a line without a reply as a gap, only when at least `minGames` selected games reached it;
+ * `total` always counts every selected game.
  */
 export function computePreparationView(
     files: readonly IndexedRepertoireFile[],
@@ -413,7 +424,8 @@ function preparationViewOf(
     };
 
     const rankedLines: Ranked[] = [];
-    const rankedGaps: (Ranked & { move: string })[] = [];
+    /** A `noReply` gap names no move here: it is the last one of the line shown for it. */
+    const rankedGaps: (Ranked & ({ kind: "uncovered"; move: string } | { kind: "noReply" }))[] = [];
     const transposed = new Map<string, MoveOrder>();
     for (const boardState of graph.order) {
         const games = positionGames.get(boardState);
@@ -427,7 +439,18 @@ function preparationViewOf(
         const chance = reach.get(boardState)!;
         if (!outgoing(position).some(({ child }) => playedPositions.has(child))) {
             const lastPlayed = positionStatsLastPlayed(stats.get(boardState));
-            rankedLines.push({ group, place, games, lastPlayed, chance });
+            const line = { group, place, games, lastPlayed, chance };
+            rankedLines.push(line);
+            // A line that ends on his move is a gap too. Where nothing leads to the position, no
+            // move of his waits for a reply.
+            if (
+                position.userToMove &&
+                position.covered.size === 0 &&
+                position.predecessors.size > 0 &&
+                !endsGame(boardState)
+            ) {
+                rankedGaps.push({ kind: "noReply", ...line });
+            }
         }
         if (position.userToMove) continue;
         for (const row of stats.get(boardState) ?? []) {
@@ -437,6 +460,7 @@ function preparationViewOf(
             const moveGames = Math.round(rowGames(row) * kept);
             if (moveGames < minGames) continue;
             rankedGaps.push({
+                kind: "uncovered",
                 move: row.move,
                 group,
                 place,
@@ -542,15 +566,21 @@ function preparationViewOf(
         reach,
         lines,
         groups,
-        gaps: rankedGaps.map(
-            ({ group, place, move, games, lastPlayed, chance }): PreparationGap => ({
-                ...shownPlace(graph, place, group),
-                move,
-                games,
-                lastPlayed,
-                chance,
-            }),
-        ),
+        gaps: rankedGaps.map((gap): PreparationGap => {
+            const { kind, games, lastPlayed, chance } = gap;
+            const shown = shownPlace(graph, gap.place, gap.group);
+            const figures = { games, lastPlayed, chance };
+            if (kind === "uncovered") return { kind, ...shown, move: gap.move, ...figures };
+            // His own move order, so the move named is one he played.
+            const line = { ...shown, ...transposed.get(shown.boardState) };
+            return {
+                kind,
+                ...line,
+                moves: line.moves.slice(0, -1),
+                move: line.moves[line.moves.length - 1],
+                ...figures,
+            };
+        }),
         total: positionStatsGames(stats.get(INITIAL_BOARD_STATE)),
         playedPositions,
         oldGroups,

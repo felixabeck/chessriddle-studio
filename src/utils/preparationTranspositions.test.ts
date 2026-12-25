@@ -428,3 +428,18 @@ describe("a first move he gave up", () => {
         expect(moveShare(at("e4 c5"), "Nf3")).toBeCloseTo((nf3 + 0.25) / (nf3 + c3 + 0.5), 10);
     });
 });
+
+test("a line without a reply names the last move of his own order (f-20261225-13)", () => {
+    // The file reaches the position by 1. d4 and 2. c4, his games by 1. c4 and 2. d4.
+    const his = "c4 Nf6 d4";
+    const view = computePreparationView(
+        [blackFile(line("d4", "Nf6", "c4"))],
+        "white",
+        statsOfGames([{ moves: his, year: 2026, count: 3 }]),
+        1,
+        { games: [game(his)] },
+    );
+    expect(view.gaps.map(({ kind, moves, move }) => [kind, ...moves, move].join(" "))).toEqual([
+        `noReply ${his}`,
+    ]);
+});

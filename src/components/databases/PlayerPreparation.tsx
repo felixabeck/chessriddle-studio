@@ -772,34 +772,38 @@ export default function PlayerPreparation({
                     disabled={opening}
                     onOpen={(gap) => void openRow(gap)}
                     moveColumnHeader={t("Databases.Preparation.ColumnMove")}
-                    renderMoves={(gap) => (
-                      <>
-                        {gap.moves.length > 0 ? (
-                          <span className={classes.moves}>
-                            <MoveTokens
-                              text={formatNumberedLine(
-                                gap.moves,
-                                gap.startHalfMoves,
-                                formatSan,
-                                MOVE_NUMBER_NO_BREAK,
-                              )}
-                            />{" "}
-                          </span>
-                        ) : null}
-                        <span className={classes.gapMove}>
-                          {formatNumberedMove(
-                            {
-                              moveNumber: formatMoveNumber(
-                                gap.startHalfMoves + gap.moves.length + 1,
-                              ),
-                              san: gap.move,
-                            },
-                            formatSan,
-                            MOVE_NUMBER_NO_BREAK,
+                    renderMoves={(gap) => {
+                      const move = formatNumberedMove(
+                        {
+                          moveNumber: formatMoveNumber(gap.startHalfMoves + gap.moves.length + 1),
+                          san: gap.move,
+                        },
+                        formatSan,
+                        MOVE_NUMBER_NO_BREAK,
+                      );
+                      return (
+                        <>
+                          {gap.moves.length > 0 ? (
+                            <span className={classes.moves}>
+                              <MoveTokens
+                                text={formatNumberedLine(
+                                  gap.moves,
+                                  gap.startHalfMoves,
+                                  formatSan,
+                                  MOVE_NUMBER_NO_BREAK,
+                                )}
+                              />{" "}
+                            </span>
+                          ) : null}
+                          <span className={classes.gapMove}>{move}</span>
+                          {gap.kind === "noReply" && (
+                            <div className={classes.gapNote}>
+                              {t("Board.Repertoire.Gaps.NoAnswer", { move })}
+                            </div>
                           )}
-                        </span>
-                      </>
-                    )}
+                        </>
+                      );
+                    }}
                     chapterLabelOf={(gap) =>
                       gap.boardState === INITIAL_BOARD_STATE
                         ? t("Databases.OpeningTree.Start")

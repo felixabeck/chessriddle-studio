@@ -741,9 +741,12 @@ describe("answerPersonalTool", () => {
         );
         expect(textOf(black)).not.toContain("Practice:");
 
-        // An out-of-scope card (kept after its chapter's start changed) is no practice card.
+        // A card kept after its chapter's start changed is no practice card.
+        mocks.readRepertoireIndex.mockReturnValueOnce(
+            snapshot([chapter(0, ["e4", "c5", "Nf3"], { start: [0, 0, 0] })]),
+        );
         mocks.readPracticeDeckPositions.mockResolvedValueOnce([
-            { ...card(fens[2], 3, new Date().toISOString()), outOfScope: true },
+            card(fens[2], 3, new Date().toISOString()),
         ]);
         const outOfScope = await answerPersonalTool(
             atoms(),
@@ -801,6 +804,101 @@ describe("answerPersonalTool", () => {
         ).toEqual({ kind: "error", code: "unavailable" });
         // A look-up tells every card, paused or not: it reads no document for the pause.
         expect(mocks.document).not.toHaveBeenCalled();
+    });
+
+    describe("the look-ups take the cards from the file, not from its deck (f-20261225-48)", () => {
+        const fens = fensAfter(["e4", "c5", "Nf3"]);
+        const due = () => new Date(Date.now() - 1000).toISOString();
+        const lookup = async (
+            chapters: IndexedRepertoireChapter[],
+            partial = false,
+            fen = fens[2],
+        ) => {
+            mocks.readRepertoireIndex.mockReturnValue(snapshot(chapters, partial));
+            mocks.repertoireContextWith.mockResolvedValue({ text: "line", partial: false });
+            return textOf(
+                await answerPersonalTool(atoms(), { kind: "repertoireLookup", fen }, signal()),
+            );
+        };
+        const results = async (chapters: IndexedRepertoireChapter[], partial = false) => {
+            mocks.readRepertoireIndex.mockReturnValue(snapshot(chapters, partial));
+            return textOf(
+                await answerPersonalTool(atoms(), { kind: "practiceResults", days: 30 }, signal()),
+            );
+        };
+        test("a line the deck does not hold yet is a card never practised", async () => {
+            const chapters = [chapter(0, ["e4", "c5", "Nf3"])];
+            expect(await lookup(chapters)).toContain(
+                "this position is a practice card (never practised); practice: 0 due, 0 practised at least once, 1 never practised",
+            );
+            expect(await results(chapters)).toContain("1 never practised");
+        });
+
+        test("a due card no chapter asks any more is not counted", async () => {
+            mocks.readPracticeDeckPositions.mockResolvedValue([
+                card(fens[2], 3, due()),
+                card(fensAfter(["d4", "d5"])[2], 3, due()),
+            ]);
+            expect(await results([chapter(0, ["e4", "c5", "Nf3"])])).toContain("practice: 1 due");
+            expect(await results([chapter(0, ["e4", "c5"])])).toContain("not practised");
+            // A file read in part cannot tell that a card is gone.
+            expect(await results([chapter(0, ["e4", "c5", "Nf3"])], true)).toContain(
+                "practice: 2 due",
+            );
+        });
+
+        test("a paused chapter's card is still told", async () => {
+            mocks.readPracticeDeckPositions.mockResolvedValue([card(fens[2], 3, due())]);
+            const paused = { ...chapter(0, ["e4", "c5", "Nf3"]), trainingPaused: true as const };
+            expect(await lookup([paused])).toContain("this position is a practice card (due");
+            expect(await results([paused])).toContain("practice: 1 due");
+            // The pause is in the document, which would have to be read for each file.
+            expect(mocks.document).not.toHaveBeenCalled();
+        });
+
+        test("below the player's own marked mistake nothing is a card, below the opponent's it is", async () => {
+            const sans = ["e4", "c5", "Nf3", "d6", "d4"];
+            const asked = fensAfter(sans)[4];
+            const marked = (san: string) => {
+                const whole = chapter(0, sans);
+                const nodes = whole.nodes.map((node) =>
+                    node.san === san ? { ...node, mistake: true as const } : node,
+                );
+                return [{ ...whole, nodes }];
+            };
+            expect(await lookup(marked("Nf3"), false, asked)).toContain("no practice card");
+            expect(await lookup(marked("c5"), false, asked)).toContain("is a practice card");
+        });
+
+        test("an index read in part neither drops the deck's card nor invents one", async () => {
+            // The index ends before the reply to 1... c5, or after a first one that is a mistake.
+            const cut = (sans: string[]) => {
+                const read = chapter(0, sans);
+                const nodes = read.nodes.map((node) => ({
+                    ...node,
+                    ...(node.san === "c5" ? { hasContinuation: true } : {}),
+                    ...(node.san === "Qg4" ? { mistake: true as const } : {}),
+                }));
+                return [{ ...read, nodes }];
+            };
+            for (const sans of [
+                ["e4", "c5"],
+                ["e4", "c5", "Qg4", "d5"],
+            ]) {
+                expect(await lookup(cut(sans), true)).toContain("no practice card");
+                mocks.readPracticeDeckPositions.mockResolvedValueOnce([card(fens[2], 3, due())]);
+                expect(await lookup(cut(sans), true)).toContain("is a practice card (due");
+            }
+        });
+
+        test("a position whose only reply is a marked mistake, or in an unusable game, is no card", async () => {
+            const usable = chapter(0, ["e4", "c5", "Nf3"]);
+            const nodes = usable.nodes.map((node) =>
+                node.san === "Nf3" ? { ...node, mistake: true as const } : node,
+            );
+            expect(await lookup([{ ...usable, nodes }])).toContain("no practice card");
+            expect(await lookup([{ ...usable, usable: false }])).toContain("no practice card");
+        });
     });
 
     test("repertoire_lookup names a future card's due day in the player's local day, not UTC", async () => {
@@ -1060,7 +1158,7 @@ describe("answerPersonalTool", () => {
         ]);
         mocks.runOpponentPreparation.mockResolvedValue({
             kind: "ready",
-            files: snapshot([chapter(0, ["e4", "c5"])]).files,
+            files: snapshot([chapter(0, ["e4", "c5", "Nf3"])]).files,
             partial: false,
             otbStats: new Map(),
             onlineStats: null,
@@ -1069,8 +1167,9 @@ describe("answerPersonalTool", () => {
                 otb: {
                     lines: [line, rare],
                     gaps: [
-                        { ...line, move: "c3", games: 2, chance: 0.1 },
-                        { ...line, move: "b3", games: 8, chance: 0.02 },
+                        { ...line, kind: "uncovered", move: "c3", games: 2, chance: 0.1 },
+                        { ...line, kind: "uncovered", move: "b3", games: 8, chance: 0.02 },
+                        { ...line, kind: "noReply", moves: ["e4"], move: "d6", chance: 0.01 },
                     ],
                     total: 9,
                 },
@@ -1094,8 +1193,13 @@ describe("answerPersonalTool", () => {
             '"Sicilian.pgn", Najdorf – 6. Bg5: 1. e4 c5 — chance 42 %, 7 games, last 2025; practice card: never practised',
         );
         expect(text).toContain("after 1. e4 c5: c3 — chance 10 %, 2 games");
+        expect(text).toContain(
+            "after 1. e4: d6 (in the repertoire, but without a reply) — chance 1 %",
+        );
         expect(text).toContain("chance below 1 %, 30 games");
-        expect(text).toContain("notes or arrows at the position before may still cover one");
+        expect(text).toContain(
+            "notes or arrows at the position before, or after a move without a reply, may still cover one",
+        );
         expect(text.indexOf("Najdorf")).toBeLessThan(text.indexOf("Rare"));
         expect(text.indexOf(": c3")).toBeLessThan(text.indexOf(": b3"));
         expect(text).toContain("starting position: 9");

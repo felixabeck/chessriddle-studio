@@ -63,7 +63,8 @@
   white-space: nowrap;
 }
 
-.chapterTitle {
+.chapterTitle,
+.gapNote {
   color: var(--mantine-color-dimmed);
 }
 

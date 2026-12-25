@@ -17,6 +17,7 @@ import {
     computePreparationViews,
     nearestPositionName,
     parsePreparationMinGames,
+    preparationSelection,
 } from "@/utils/opponentPreparation";
 import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 import {
@@ -26,7 +27,7 @@ import {
     type PreparationColor,
     preparationViewForSource,
 } from "@/utils/preparationNotation";
-import { INITIAL_BOARD_STATE } from "@/utils/preparationGraph";
+import { INITIAL_BOARD_STATE, NO_TICKS } from "@/utils/preparationGraph";
 
 describe("node classification (table-driven)", () => {
     const blackToMoveFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
@@ -322,9 +323,11 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
                 lastPlayed: "2026.04.01",
             },
         ]);
-        // Only e6 is a gap at posAfterE4 (c5 is covered by ch2, "*" is never a gap), plus a6 at posAfterBb5.
+        // Only e6 is uncovered at posAfterE4 (c5 is covered by ch2, "*" is never a gap), plus a6 at
+        // posAfterBb5. After 1. e4 c5 chapter 2 ends without a reply.
         expect(
             view.gaps.map((g) => ({
+                kind: g.kind,
                 chapter: g.chapter,
                 moves: g.moves,
                 move: g.move,
@@ -333,6 +336,15 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
             })),
         ).toEqual([
             {
+                kind: "noReply",
+                chapter: 2,
+                moves: ["e4"],
+                move: "c5",
+                games: 3,
+                lastPlayed: "2026.04.01",
+            },
+            {
+                kind: "uncovered",
                 chapter: 1,
                 moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"],
                 move: "a6",
@@ -340,6 +352,7 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
                 lastPlayed: "2026.03.01",
             },
             {
+                kind: "uncovered",
                 chapter: 0,
                 moves: ["e4"],
                 move: "e6",
@@ -421,7 +434,11 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
             "Alpha:e4 c5", // one of several replies: 5 games, 2026.01.10
             "Alpha:e4 e5", // 5 games, 2025.05.01
         ]);
-        expect(view.gaps.map((g) => g.move)).toEqual(["d6", "g6", "b6"]);
+        // The lines without a reply are ranked as in the list above, the likelier ones first.
+        const movesOf = (kind: string) =>
+            view.gaps.filter((g) => g.kind === kind).map((g) => g.move);
+        expect(movesOf("uncovered")).toEqual(["d6", "g6", "b6"]);
+        expect(movesOf("noReply")).toEqual(["d5", "e5", "c5", "e5"]);
     });
 });
 
@@ -514,11 +531,10 @@ describe("sources: OTB, Online, and Both", () => {
             games: 5,
             lastPlayed: "2026.02.01",
         });
-        expect(views.both?.gaps[0]).toMatchObject({
-            move: "c5",
-            games: 3,
-            lastPlayed: "2026.03.15",
-        });
+        expect(views.both?.gaps).toMatchObject([
+            { kind: "noReply", move: "e5", games: 5, lastPlayed: "2026.02.01" },
+            { kind: "uncovered", move: "c5", games: 3, lastPlayed: "2026.03.15" },
+        ]);
 
         const otbOnly = computePreparationViews(files, "black", otbStats, null, 1);
         expect(otbOnly.otb.total).toBe(3);
@@ -593,7 +609,11 @@ describe("sources: OTB, Online, and Both", () => {
             { moves: ["d4"], games: 3, lastPlayed: "2026.07.01" },
             { moves: ["e4", "e5"], games: 2, lastPlayed: "2026.08.01" },
         ]);
-        expect(views.both?.gaps.map((gap) => gap.move)).toEqual(["c5", "d6"]);
+        expect(views.both?.gaps.map((gap) => [gap.kind, gap.move])).toEqual([
+            ["noReply", "e5"],
+            ["uncovered", "c5"],
+            ["uncovered", "d6"],
+        ]);
     });
 });
 
@@ -895,7 +915,10 @@ describe("move numbering anchor", () => {
 
         expect(
             view.gaps.map((g) => ({ moves: g.moves, move: g.move, start: g.startHalfMoves })),
-        ).toEqual([{ moves: [], move: "c4", start: 0 }]);
+        ).toEqual([
+            { moves: [], move: "e4", start: 0 },
+            { moves: [], move: "c4", start: 0 },
+        ]);
     });
 });
 
@@ -931,6 +954,7 @@ describe("line titles", () => {
             ["e4 e5 Nf3", { name: "Open" }],
         ]);
         expect(view.gaps.map((gap) => [gap.move, gap.chapterTitle])).toEqual([
+            ["d5", expect.objectContaining({ name: "Chapter header" })],
             ["e6", { name: "King pawn" }],
         ]);
     });
@@ -1091,5 +1115,78 @@ describe("groups and likelihood order", () => {
             "d4",
             "e4 c5 c3",
         ]);
+    });
+});
+
+describe("a line that ends on his move without a reply (f-20261225-13)", () => {
+    const TO_D6 = ["e4", "c5", "Nf3", "d6"];
+    const TO_BB5 = [...TO_D6, "Bb5+"];
+    const chapterOf = (moves: MoveSpec[], headers = {}) =>
+        buildChapter({ headers: { orientation: "black", ...headers }, moves }).chapter;
+    /** `line`, whose last move has `children`. */
+    const lineTo = (sans: string[], children: MoveSpec[]): MoveSpec[] =>
+        sans.reduceRight<MoveSpec[]>((below, san) => [{ san, children: below }], children);
+    const stats = statsOfGames([{ moves: TO_BB5.join(" "), year: 2026, count: 30 }]);
+    const viewOf = (...chapters: ReturnType<typeof chapterOf>[]) =>
+        computePreparationView([makeFile("Black", chapters)], "white", stats, 1);
+    const gapsOf = (view: ReturnType<typeof viewOf>) =>
+        view.gaps.map((gap) => `${gap.kind} ${[...gap.moves, gap.move].join(" ")}: ${gap.games}`);
+    const NO_REPLY = "noReply e4 c5 Nf3 d6 Bb5+: 30";
+
+    test("adding his move to the file keeps the gap until a reply stands there", () => {
+        expect(gapsOf(viewOf(chapterOf(line(...TO_D6))))).toEqual([
+            "uncovered e4 c5 Nf3 d6 Bb5+: 30",
+        ]);
+        const open = viewOf(chapterOf(line(...TO_BB5)));
+        expect(gapsOf(open)).toEqual([NO_REPLY]);
+        // The gap opens at the position where the reply is missing.
+        expect(open.gaps[0]).toMatchObject({
+            boardState: boardAfter(TO_BB5),
+            path: [0, 0, 0, 0, 0],
+            chance: open.reach.get(boardAfter(TO_BB5)),
+        });
+        // It stays a line he plays: the training is worked back from there.
+        const trained = (view: typeof open) => [...preparationSelection(view, NO_TICKS).his].sort();
+        expect(open.lines.map((entry) => entry.moves.join(" "))).toEqual([TO_BB5.join(" ")]);
+        expect(trained(open)).toEqual([boardAfter(["e4"]), boardAfter(["e4", "c5", "Nf3"])].sort());
+        expect(gapsOf(viewOf(chapterOf(line(...TO_BB5, "Bd7"))))).toEqual([]);
+    });
+
+    test("a reply marked as a mistake is none, a reply in another chapter or move order is one", () => {
+        const mistake = chapterOf(lineTo(TO_BB5, [{ san: "Nd7", nags: [4], children: [] }]));
+        expect(gapsOf(viewOf(mistake))).toEqual([NO_REPLY]);
+        expect(gapsOf(viewOf(mistake, chapterOf(line(...TO_BB5, "Bd7"))))).toEqual([]);
+        const otherOrder = chapterOf(line("Nf3", "d6", "e4", "c5", "Bb5+", "Bd7"));
+        expect(gapsOf(viewOf(mistake, otherOrder))).toEqual([]);
+    });
+
+    test("a mate and a repetition need no reply", () => {
+        const gaps = (moves: string[]) =>
+            gapsOf(
+                computePreparationView(
+                    [makeFile("Black", [chapterOf(line(...moves))])],
+                    "white",
+                    statsOfGames([{ moves: moves.join(" "), year: 2026, count: 3 }]),
+                    1,
+                ),
+            );
+        expect(gaps(["e4", "e5", "Bc4", "Nc6", "Qh5", "Nf6", "Qxf7#"])).toEqual([]);
+        // 3. Nf3 stands where 1... Nf6 already answers 1. Nf3, and 2... Ng8 goes back to the start.
+        expect(gaps(["Nf3", "Nf6", "Ng1", "Ng8", "Nf3"])).toEqual([]);
+    });
+
+    test("a chapter that starts at the player's turn without a move waits for no reply", () => {
+        const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        const empty = buildChapter({ fen, headers: { orientation: "black" } }).chapter;
+        expect(gapsOf(viewOf(empty))).toEqual([]);
+        // Another chapter leads there: his move has no reply.
+        expect(gapsOf(viewOf(empty, chapterOf(line("e4"))))).toEqual(["noReply e4: 30"]);
+    });
+
+    test("the minimum counts the games that reached the line", () => {
+        const files = [makeFile("Black", [chapterOf(line("e4"))])];
+        const rare = statsOfGames([{ moves: "e4", year: 2026, count: 2 }]);
+        expect(computePreparationView(files, "white", rare, 2).gaps).toHaveLength(1);
+        expect(computePreparationView(files, "white", rare, 3).gaps).toHaveLength(0);
     });
 });

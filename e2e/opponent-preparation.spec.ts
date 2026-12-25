@@ -1,8 +1,10 @@
+import type { Locator, Page } from "@playwright/test";
 import {
     activeWorkspaceTab,
     expect,
     gameOpeningFixture,
     gotoPreservingStorage,
+    type MockScenario,
     seedBoardLayouts,
     test,
     toggleNotationViewOption,
@@ -10,11 +12,13 @@ import {
 } from "./fixtures";
 import { dutchPreparationCommands, preparationCommands } from "./opponentPreparationFixtures";
 
-test("opponent-preparation: lists lines and gaps and opens a line at its position", async ({
-    page,
-    mockScenario,
-    assertNoHorizontalOverflow,
-}) => {
+/** Seeds the page, answers native calls with `commands` and opens the Library's folder. */
+async function openLibrary(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+    commands: MockScenario["commands"],
+    fileName = "Black vs e4",
+) {
     await seedBoardLayouts(page);
     await page.addInitScript(() => {
         localStorage.setItem("mantine-color-scheme", "light");
@@ -22,15 +26,14 @@ test("opponent-preparation: lists lines and gaps and opens a line at its positio
         localStorage.setItem("auto-save", "false");
     });
     await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
-
-    await mockScenario({ commands: preparationCommands() });
-
-    // Establish the library workspace through the normal Library flow.
+    await mockScenario({ commands });
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect(page.getByText("Black vs e4")).toBeVisible();
+    await expect(page.getByText(fileName)).toBeVisible();
+}
 
-    // Open the database player card and switch to the Preparation tab.
+/** Opens the opponent's card in the database and its Preparation tab; returns the card. */
+async function openPreparationTab(page: Page): Promise<Locator> {
     await gotoPreservingStorage(page, `/databases/${gameOpeningFixture.databaseId}`);
     await page.getByRole("tab", { name: "Players", exact: true }).click();
     const players = page.getByRole("tabpanel", { name: "Players", exact: true });
@@ -40,6 +43,17 @@ test("opponent-preparation: lists lines and gaps and opens a line at its positio
         .click();
     const preview = players.locator('[data-database-pane="preview"]');
     await preview.getByRole("tab", { name: "Preparation", exact: true }).click();
+    return preview;
+}
+
+test("opponent-preparation: lists lines and gaps and opens a line at its position", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await openLibrary(page, mockScenario, preparationCommands());
+
+    const preview = await openPreparationTab(page);
 
     const prep = preview.locator("[data-player-preparation]");
     await expect(prep.locator("[data-preparation-summary]")).toContainText("26 games");
@@ -171,29 +185,10 @@ test("opponent-preparation: narrow card stacks Since and Minimum games controls 
     mockScenario,
     assertNoHorizontalOverflow,
 }) => {
-    await seedBoardLayouts(page);
-    await page.addInitScript(() => {
-        localStorage.setItem("mantine-color-scheme", "light");
-        localStorage.setItem("font-size", "100");
-        localStorage.setItem("auto-save", "false");
-    });
     await page.setViewportSize({ width: 320, height: 720 });
-    await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
-    await mockScenario({ commands: preparationCommands() });
+    await openLibrary(page, mockScenario, preparationCommands());
 
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect(page.getByText("Black vs e4")).toBeVisible();
-
-    await gotoPreservingStorage(page, `/databases/${gameOpeningFixture.databaseId}`);
-    await page.getByRole("tab", { name: "Players", exact: true }).click();
-    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
-    await players
-        .locator('[data-database-pane="table"] tbody tr')
-        .filter({ hasText: "First White" })
-        .click();
-    const preview = players.locator('[data-database-pane="preview"]');
-    await preview.getByRole("tab", { name: "Preparation", exact: true }).click();
+    const preview = await openPreparationTab(page);
 
     const prep = preview.locator("[data-player-preparation]");
     await expect(prep.locator("[data-preparation-lines]")).toContainText("Sicilian Najdorf");
@@ -240,29 +235,9 @@ test("opponent-preparation: follows his games through another move order into th
     mockScenario,
     assertNoHorizontalOverflow,
 }) => {
-    await seedBoardLayouts(page);
-    await page.addInitScript(() => {
-        localStorage.setItem("mantine-color-scheme", "light");
-        localStorage.setItem("font-size", "100");
-        localStorage.setItem("auto-save", "false");
-    });
-    await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
+    await openLibrary(page, mockScenario, dutchPreparationCommands(), "Dutch vs c4");
 
-    await mockScenario({ commands: dutchPreparationCommands() });
-
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect(page.getByText("Dutch vs c4")).toBeVisible();
-
-    await gotoPreservingStorage(page, `/databases/${gameOpeningFixture.databaseId}`);
-    await page.getByRole("tab", { name: "Players", exact: true }).click();
-    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
-    await players
-        .locator('[data-database-pane="table"] tbody tr')
-        .filter({ hasText: "First White" })
-        .click();
-    const preview = players.locator('[data-database-pane="preview"]');
-    await preview.getByRole("tab", { name: "Preparation", exact: true }).click();
+    const preview = await openPreparationTab(page);
 
     const prep = preview.locator("[data-player-preparation]");
     const lines = prep.locator("[data-preparation-lines]");
@@ -287,36 +262,54 @@ test("opponent-preparation: follows his games through another move order into th
     await expect(lines).toHaveScreenshot("opponent-preparation-transposition.png");
 });
 
+test("opponent-preparation: a line that ends on his move is a gap that says the reply is missing", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await openLibrary(
+        page,
+        mockScenario,
+        preparationCommands("e2e-opponent-prep-open-end-1", { openEnd: true }),
+    );
+
+    const preview = await openPreparationTab(page);
+
+    const gaps = preview.locator("[data-preparation-gaps]");
+    const open = gaps.locator("[data-preparation-gap-row]").filter({ hasText: "♗b5+" });
+    await expect(open).toContainText("No answer to 3.");
+    await expect(open).toContainText("6 of 26 games");
+    // The moves the file lacks, 1. d4 and 2. Nc3, have no such note.
+    await expect(gaps.getByText("No answer to")).toHaveCount(1);
+
+    await assertNoHorizontalOverflow();
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await gaps.scrollIntoViewIfNeeded();
+    await expect(gaps).toHaveScreenshot("opponent-preparation-gap-without-reply.png");
+
+    // The row opens the repertoire after his move, where the reply belongs.
+    await open.click();
+    await expect(page).toHaveURL("/");
+    const notation = page.locator("#bottomRight");
+    await expect(notation.getByRole("button", { name: /b5\+$/ })).toHaveAttribute(
+        "aria-current",
+        "true",
+    );
+});
+
 test("opponent-preparation: names a repertoire without a color and opens its color choice", async ({
     page,
     mockScenario,
     assertNoHorizontalOverflow,
 }) => {
-    await seedBoardLayouts(page);
-    await page.addInitScript(() => {
-        localStorage.setItem("mantine-color-scheme", "light");
-        localStorage.setItem("font-size", "100");
-        localStorage.setItem("auto-save", "false");
-    });
-    await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
+    await openLibrary(
+        page,
+        mockScenario,
+        preparationCommands("e2e-opponent-prep-rev-1", { uncolored: true }),
+    );
 
-    await mockScenario({
-        commands: preparationCommands("e2e-opponent-prep-rev-1", { uncolored: true }),
-    });
-
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect(page.getByText("Black vs e4")).toBeVisible();
-
-    await gotoPreservingStorage(page, `/databases/${gameOpeningFixture.databaseId}`);
-    await page.getByRole("tab", { name: "Players", exact: true }).click();
-    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
-    await players
-        .locator('[data-database-pane="table"] tbody tr')
-        .filter({ hasText: "First White" })
-        .click();
-    const preview = players.locator('[data-database-pane="preview"]');
-    await preview.getByRole("tab", { name: "Preparation", exact: true }).click();
+    const preview = await openPreparationTab(page);
 
     // The only Black chapter has no color, so it counts as White: no Black chapters, and the
     // file is named with a way to set its color.
@@ -346,28 +339,12 @@ test("opponent-preparation: the defence chosen under You play is the one the tra
     page,
     mockScenario,
 }, testInfo) => {
-    await seedBoardLayouts(page);
-    await page.addInitScript(() => {
-        localStorage.setItem("mantine-color-scheme", "light");
-        localStorage.setItem("font-size", "100");
-        localStorage.setItem("auto-save", "false");
-    });
-    await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
-    await mockScenario({
-        commands: preparationCommands("e2e-opponent-prep-defences", { secondDefence: true }),
-    });
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect(page.getByText("Black vs e4")).toBeVisible();
-    await gotoPreservingStorage(page, `/databases/${gameOpeningFixture.databaseId}`);
-    await page.getByRole("tab", { name: "Players", exact: true }).click();
-    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
-    await players
-        .locator('[data-database-pane="table"] tbody tr')
-        .filter({ hasText: "First White" })
-        .click();
-    const preview = players.locator('[data-database-pane="preview"]');
-    await preview.getByRole("tab", { name: "Preparation", exact: true }).click();
+    await openLibrary(
+        page,
+        mockScenario,
+        preparationCommands("e2e-opponent-prep-defences", { secondDefence: true }),
+    );
+    const preview = await openPreparationTab(page);
     const prep = preview.locator("[data-player-preparation]");
 
     // The file holds 1...c5 first; the player prepares with 1...e5.
@@ -384,17 +361,7 @@ test("opponent-preparation: a name on the New Tab page leads to the training and
     mockScenario,
     assertNoHorizontalOverflow,
 }) => {
-    await seedBoardLayouts(page);
-    await page.addInitScript(() => {
-        localStorage.setItem("mantine-color-scheme", "light");
-        localStorage.setItem("font-size", "100");
-        localStorage.setItem("auto-save", "false");
-    });
-    await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
-    await mockScenario({ commands: preparationCommands() });
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect(page.getByText("Black vs e4")).toBeVisible();
+    await openLibrary(page, mockScenario, preparationCommands());
 
     await gotoPreservingStorage(page, "/");
     const newTab = page.getByRole("button", { name: /^New tab/i }).first();

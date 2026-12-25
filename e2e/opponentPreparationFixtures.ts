@@ -63,11 +63,22 @@ const openGameTokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
+/** A course that ends on White's move: the reply to 3. Bb5+ is missing. */
+const openEndPgn =
+    '[Event "?"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "Sicilian Najdorf"]\n[Black "Mainline"]\n[Orientation "black"]\n[Result "*"]\n\n1. e4 c5 2. Nf3 d6 3. Bb5+ *';
+
+const openEndTokens: Token[] = [
+    ...chapter0Tokens.slice(0, 4),
+    ...["e4", "c5", "Nf3", "d6", "Bb5+"].map((san): Token => ({ type: "San", value: san })),
+    { type: "Outcome", value: "*" },
+];
+
 export const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
 export const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -";
 export const AFTER_E4_C5 = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -";
 export const AFTER_NF3 = "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -";
 export const AFTER_D6 = "rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -";
+const AFTER_BB5 = "rnbqkbnr/pp2pppp/3p4/1Bp5/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -";
 
 export function stat(
     move: string,
@@ -94,9 +105,14 @@ export function preparationCommands(
     {
         uncolored = false,
         secondDefence = false,
-    }: { uncolored?: boolean; secondDefence?: boolean } = {},
+        openEnd = false,
+    }: { uncolored?: boolean; secondDefence?: boolean; openEnd?: boolean } = {},
 ): NonNullable<MockScenario["commands"]> {
-    const pgn = uncolored ? uncoloredChapter0Pgn : chapter0Pgn;
+    const [pgn, tokens] = openEnd
+        ? [openEndPgn, openEndTokens]
+        : uncolored
+          ? [uncoloredChapter0Pgn, uncoloredChapter0Tokens]
+          : [chapter0Pgn, chapter0Tokens];
     const chapters = [{ pgn, stamp: "a".repeat(64), revision, present: true }];
     if (secondDefence) {
         chapters.push({ pgn: openGamePgn, stamp: "c".repeat(64), revision, present: true });
@@ -122,6 +138,7 @@ export function preparationCommands(
             fen: AFTER_D6,
             openings: [stat("Bb5+", 4, 1, 1, "2026.09.10")],
         },
+        ...(openEnd ? [{ fen: AFTER_BB5, openings: [stat("Bd7", 4, 1, 1, "2026.09.10")] }] : []),
     ];
     return {
         ...databaseLayoutCommands,
@@ -133,7 +150,7 @@ export function preparationCommands(
             file_revision: { result: revision },
             lex_pgn: {
                 pgnTokens: {
-                    [pgn]: uncolored ? uncoloredChapter0Tokens : chapter0Tokens,
+                    [pgn]: tokens,
                     [openGamePgn]: openGameTokens,
                 },
             },

@@ -1,4 +1,4 @@
-import { Rating } from "ts-fsrs";
+import { createEmptyCard, Rating } from "ts-fsrs";
 import type {
     FileWorkspaceHandle,
     PersonalOverviewInput,
@@ -31,12 +31,13 @@ import {
     type IndexedRepertoireChapter,
     type IndexedRepertoireFile,
     type RepertoireSnapshot,
+    onOwnMistakeLine,
     repertoireContextWith,
     indexedRepertoireColor,
 } from "@/state/repertoireIndex";
 import { currentRepertoireDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { settledRepertoire } from "@/state/settledRepertoire";
-import { trainablePositions } from "@/components/panels/practice/fileDeckSources";
+import { trainablePositions, withSchedules } from "@/components/panels/practice/fileDeckSources";
 import { filePauseState, type FilePauseState } from "@/utils/trainingPause";
 import { localTodayCalendarDate } from "@/utils/coach/week";
 import {
@@ -125,41 +126,82 @@ type FilePractice = {
     total: number;
     /** The file's deck could not be read (its step failed). */
     unreadable: boolean;
-    /** In-scope cards by position (`getBoardState`). */
+    /**
+     * In-scope cards by position (`getBoardState`), for their schedule only: a card taken from the
+     * index has the board state for its FEN and no answer.
+     */
     cards: Map<string, Position>;
     /** With `documents`: whether its chapters' training is paused, as automatic training reads it. */
     pause?: FilePauseState;
 };
 
 /**
- * A chapter's own practice cards: user to move under the chapter's colour, a continuation, inside
- * its Start (A11). A subset of chapters counts these, not every position those chapters hold.
+ * The positions `chapters` of the file ask as practice cards, as `practiceCardNodes` places them:
+ * the player to move under the chapter's colour, inside its Start (A11), with a reply that is no
+ * marked mistake. Paused chapters ask theirs too; an unusable one asks none. `continued` are the
+ * same positions whatever their replies: an index read in part may lack the reply that counts.
  */
-function chapterCardStates(
-    chapter: IndexedRepertoireChapter,
+function askedPositions(
+    chapters: readonly IndexedRepertoireChapter[],
     file: Pick<IndexedRepertoireFile, "chapters">,
-): Set<string> {
-    const color = colorOf(chapter, file);
-    const start = chapter.headers.start ?? [];
-    const states = new Set<string>();
-    for (const node of chapter.nodes) {
-        if (
-            isUserToMove(node.halfMoves, color) &&
-            node.hasContinuation &&
-            isInPracticeScope(node.path, start)
-        ) {
-            states.add(node.boardState);
+): { asked: Set<string>; continued: Set<string> } {
+    const asked = new Set<string>();
+    const continued = new Set<string>();
+    for (const chapter of chapters) {
+        if (chapter.usable === false) continue;
+        const { nodes } = chapter;
+        const color = colorOf(chapter, file);
+        const start = chapter.headers.start ?? [];
+        const mistakeLine = onOwnMistakeLine(nodes, color);
+        const continues = nodes.map(
+            (node, index) =>
+                node.hasContinuation &&
+                !mistakeLine[index] &&
+                isUserToMove(node.halfMoves, color) &&
+                isInPracticeScope(node.path, start),
+        );
+        for (const [index, { boardState, parent }] of nodes.entries()) {
+            if (continues[index]) continued.add(boardState);
+            if (continues[parent] && !mistakeLine[index]) asked.add(nodes[parent].boardState);
         }
     }
-    return states;
+    return { asked, continued };
 }
 
 /**
- * The practice of one repertoire file from its file deck, read once through its deck step (A8).
- * With `chapters` (a colour split, a lookup) only those chapters' own cards count. With
- * `documents` (the overview) what automatic training offers counts (`trainablePositions`): also
- * lines the deck does not hold yet, without paused or deleted chapters. Look-ups and results count
- * the stored deck.
+ * The cards the file's indexed chapters ask (only those of `chapters`, when given) with the
+ * schedules of the stored deck: the deck follows the file only while its Practice panel is shown.
+ * An index read in part cannot tell that a card is gone, so the deck's cards then stay: all of them
+ * for the whole file, for `chapters` those at a position these continue.
+ */
+function indexedCards(
+    file: IndexedRepertoireFile,
+    deck: readonly Position[],
+    chapters?: readonly IndexedRepertoireChapter[],
+): Position[] {
+    const { asked, continued } = askedPositions(chapters ?? file.chapters, file);
+    const cards = withSchedules(
+        Array.from(asked, (boardState) => ({
+            fen: boardState,
+            answer: "",
+            card: createEmptyCard(),
+        })),
+        deck,
+    );
+    if (!file.partial) return cards;
+    const kept = deck.filter(({ fen }) => {
+        const boardState = getBoardState(fen);
+        return !asked.has(boardState) && (!chapters || continued.has(boardState));
+    });
+    return [...cards, ...kept];
+}
+
+/**
+ * The practice of one repertoire file: the cards the file asks now, with the schedules of its deck,
+ * read once through its deck step (A8). With `chapters` (a colour split, a lookup) only those
+ * chapters' own cards count. With `documents` (the overview) the cards are what automatic training
+ * offers (`trainablePositions`), without paused chapters. Look-ups and results tell paused cards
+ * too and read no document: their cards come from the index (`indexedCards`).
  */
 async function readFilePractice(
     file: IndexedRepertoireFile,
@@ -195,12 +237,12 @@ async function readFilePractice(
         const loaded = await document;
         practice.pause = filePauseState(loaded);
         positions = trainablePositions(loaded, positions);
-    }
-    if (chapters) {
-        const states = new Set(
-            chapters.flatMap((chapter) => [...chapterCardStates(chapter, file)]),
-        );
-        positions = positions.filter((position) => states.has(getBoardState(position.fen)));
+        if (chapters) {
+            const { asked } = askedPositions(chapters, file);
+            positions = positions.filter((position) => asked.has(getBoardState(position.fen)));
+        }
+    } else {
+        positions = indexedCards(file, positions, chapters);
     }
     const stats = getStats(positions);
     practice.due = stats.due;
@@ -541,11 +583,11 @@ function preparationText(
         ...(lines.length > 0
             ? lines.map((line) => preparationLineText(line, cards))
             : ["- none reached"]),
-        `Gaps, most likely first${cutText(view.gaps.length)} (the opponent's moves the repertoire has no line for; notes or arrows at the position before may still cover one):`,
+        `Gaps, most likely first${cutText(view.gaps.length)} (the opponent's moves the repertoire has no line for or, where it says so, no reply to; notes or arrows at the position before, or after a move without a reply, may still cover one):`,
         ...(gaps.length > 0
             ? gaps.map(
                   (gap) =>
-                      `- "${clean(gap.file.name)}" after ${formatNumberedLine(gap.moves, gap.startHalfMoves) || "the start"}: ${gap.move} — chance ${chanceText(gap.chance)}, ${gap.games} games, last ${gap.lastPlayed ?? "unknown"}`,
+                      `- "${clean(gap.file.name)}" after ${formatNumberedLine(gap.moves, gap.startHalfMoves) || "the start"}: ${gap.move}${gap.kind === "noReply" ? " (in the repertoire, but without a reply)" : ""} — chance ${chanceText(gap.chance)}, ${gap.games} games, last ${gap.lastPlayed ?? "unknown"}`,
               )
             : ["- none"]),
     ];

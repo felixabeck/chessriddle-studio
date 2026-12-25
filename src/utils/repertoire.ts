@@ -401,6 +401,12 @@ export type PositionGap = {
     missingMove?: string;
 };
 
+/** Whether the game is over at a position (mate, stalemate): a line that ends there needs no reply. */
+export function endsGame(boardState: string): boolean {
+    const [position] = positionFromFen(boardState);
+    return position?.isEnd() === true;
+}
+
 /**
  * Compute coverage and missing games for a single `getBoardState` key.
  * Recurses into child keys (which must already be in dbCache and stateMoves).
@@ -438,9 +444,7 @@ function computeCoverageForFen(
     if (isUserTurn) {
         const childFenMap = stateMoves.get(boardFen);
         if (!childFenMap || childFenMap.size === 0) {
-            // A line that ends the game (mate, stalemate) needs no reply.
-            const [position] = positionFromFen(boardFen);
-            const res = position?.isEnd()
+            const res = endsGame(boardFen)
                 ? { coverage: 1, missing: 0 }
                 : { coverage: 0, missing: total };
             memo.set(boardFen, res);

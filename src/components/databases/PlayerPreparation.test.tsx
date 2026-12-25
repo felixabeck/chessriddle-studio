@@ -1177,6 +1177,34 @@ describe("PlayerPreparation", () => {
     ).toBe("1...\u00a0e5 2.\u00a0♘f3");
   });
 
+  test("a line that ends on his move is a gap that says the reply is missing (f-20261225-13)", async () => {
+    const snapshot = makeSnapshot();
+    const [chapter] = snapshot.files[0].chapters;
+    const [start, e4] = chapter.nodes;
+    mocks.readRepertoireIndex.mockReturnValue(
+      makeSnapshot({
+        files: [
+          {
+            ...snapshot.files[0],
+            chapters: [{ ...chapter, nodes: [start, { ...e4, hasContinuation: false }] }],
+          },
+        ],
+      }),
+    );
+    await renderTab();
+    await vi.waitFor(() => {
+      expect(container.querySelectorAll("[data-preparation-gap-row]")).toHaveLength(2);
+    });
+    const cells = [...container.querySelectorAll("[data-preparation-gap-row] td:nth-child(2)")];
+    const cellOf = (move: string) =>
+      cells.find((cell) => cell.querySelector(`.${classes.gapMove}`)?.textContent === move)!;
+    expect(cellOf("1.\u00a0e4").querySelector(`.${classes.gapNote}`)?.textContent).toBe(
+      "Board.Repertoire.Gaps.NoAnswer(move=1.\u00a0e4)",
+    );
+    // A move the file lacks has no such note.
+    expect(cellOf("1.\u00a0d4").querySelector(`.${classes.gapNote}`)).toBeNull();
+  });
+
   test("raising the minimum games filters lines and gaps without a new search and carries into the next run", async () => {
     await renderTab();
     await vi.waitFor(() => {
@@ -1666,7 +1694,8 @@ describe("PlayerPreparation", () => {
       "[data-preparation-show-all-gaps]",
     )!;
     await act(async () => showAllGapsBtn.click());
-    expect(container.querySelectorAll("[data-preparation-gap-row]").length).toBe(35);
+    // 35 moves the file lacks, and its 35 lines end without a reply.
+    expect(container.querySelectorAll("[data-preparation-gap-row]").length).toBe(70);
 
     // Caller-initiated abort (Refresh while first run is in flight) never shows a search failure.
     const abortedRun = deferred<Map<string, PositionStats[]>>();
