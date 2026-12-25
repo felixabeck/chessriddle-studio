@@ -8,7 +8,8 @@ export const MAX_TOOL_ANSWER_BYTES = 24 * 1024;
 const CUT_NOTE_BYTES = 64;
 
 const encoder = new TextEncoder();
-const bytes = (text: string) => encoder.encode(text).length;
+/** The length of `text` in UTF-8, as native code counts it. */
+export const bytes = (text: string) => encoder.encode(text).length;
 
 /**
  * A name from the player's files as one line of text: control characters (which native code
@@ -19,7 +20,7 @@ export function clean(text: string): string {
 }
 
 /** Lines joined until `budget` bytes; `cut` when a line did not fit. */
-export function within(lines: readonly string[], budget: number): { text: string; cut: boolean } {
+function within(lines: readonly string[], budget: number): { text: string; cut: boolean } {
     const kept: string[] = [];
     let used = 0;
     for (const line of lines) {

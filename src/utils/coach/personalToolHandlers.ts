@@ -45,8 +45,8 @@ import {
     fittingLinks,
     MAX_TOOL_ANSWER_BYTES,
     ok,
-    within,
 } from "@/utils/coach/personalToolAnswer";
+import { type OverviewFile, type OverviewSection, overviewText } from "@/utils/coach/overviewText";
 import {
     chapterLabel,
     movesToNode,
@@ -237,7 +237,7 @@ function unreadable(snapshot: RepertoireSnapshot | null): boolean {
 /**
  * The overview the Coach knows without a look-up (step 18, C): per colour each repertoire file
  * with its chapters' main lines (or its named positions), its number of positions and its
- * practice state, within [`MAX_OVERVIEW_BYTES`].
+ * practice state, within [`MAX_OVERVIEW_BYTES`]; `cut` when it had to be shortened to fit.
  */
 export async function buildCoachOverview(
     workspace: FileWorkspaceHandle | null,
@@ -251,7 +251,7 @@ export async function buildCoachOverview(
     }
     if (unreadable(snapshot)) return { kind: "unavailable", reason: "repertoire" };
     if (!snapshot || snapshot.files.length === 0) return { kind: "none" };
-    const lines: string[] = [];
+    const sections: OverviewSection[] = [];
     // Each file's deck and document are read once, then counted per colour.
     const reads = new Map<string, Promise<Position[] | null>>();
     const documents = new Map<string, Promise<RepertoireDocument | null>>();
@@ -260,7 +260,7 @@ export async function buildCoachOverview(
             file.chapters.some((chapter) => colorOf(chapter, file) === color),
         );
         if (files.length === 0) continue;
-        lines.push(`${color === "white" ? "White" : "Black"} repertoire:`);
+        const entries: OverviewFile[] = [];
         for (const file of files) {
             const chapters = file.chapters.filter((chapter) => colorOf(chapter, file) === color);
             // Games of one repertoire share their openings: a position counts once (O12).
@@ -285,10 +285,11 @@ export async function buildCoachOverview(
             const practiceState =
                 pause === "all"
                     ? "training paused: left out of Train openings and preparations"
-                    : `${practiceText(practice)}${pausedNames.length > 0 ? `; training paused for ${pausedNames.map((name) => `"${clean(name)}"`).join(", ")}` : ""}`;
-            lines.push(
-                `- "${clean(file.file.name)}" ${repertoireMark(file.workspaceKey)}: ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceState}`,
-            );
+                    : practiceText(practice);
+            const fileLine = `- "${clean(file.file.name)}" ${repertoireMark(file.workspaceKey)}: ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceState}`;
+            const chapterLines: string[] = [];
+            const withPaused = (paused: string) =>
+                pausedNames.length > 0 ? `${fileLine}; training paused for ${paused}` : fileLine;
             const namedStates = new Set<string>();
             // The board states the lines listed so far reach.
             const reached = new Set<string>();
@@ -301,24 +302,38 @@ export async function buildCoachOverview(
                         if (namedStates.has(node.boardState)) continue;
                         namedStates.add(node.boardState);
                         for (const state of statesToNode(chapter, index)) reached.add(state);
-                        lines.push(`  · ${clean(node.name ?? "")}: ${lineText(chapter, index)}`);
+                        chapterLines.push(
+                            `  · ${clean(node.name ?? "")}: ${lineText(chapter, index)}`,
+                        );
                     }
                 } else {
                     const end = mainLineEnd(chapter, OVERVIEW_LINE_PLIES);
                     const states = end >= 0 ? statesToNode(chapter, end) : [];
                     if (states.length > 0 && states.every((state) => reached.has(state))) continue;
                     for (const state of states) reached.add(state);
-                    lines.push(
+                    chapterLines.push(
                         `  · ${clean(chapterLabel(chapter))} ${repertoireMark(file.workspaceKey, chapter)}: ${end >= 0 ? lineText(chapter, end) : ""}`,
                     );
                 }
             }
+            entries.push({
+                line: withPaused(pausedNames.map((name) => `"${clean(name)}"`).join(", ")),
+                shortLine: withPaused(`${pausedNames.length} of these chapter(s)`),
+                chapterLines,
+            });
         }
+        sections.push({
+            heading: `${color === "white" ? "White" : "Black"} repertoire:`,
+            files: entries,
+        });
     }
     // Repertoire files without a chapter: nothing to tell, as without files.
-    if (lines.length === 0) return { kind: "none" };
-    const { text, cut } = within(lines, MAX_OVERVIEW_BYTES);
-    return { kind: "text", text, partial: cut || snapshot.partial };
+    if (sections.length === 0) return { kind: "none" };
+    return {
+        kind: "text",
+        ...overviewText(sections, MAX_OVERVIEW_BYTES),
+        partial: snapshot.partial,
+    };
 }
 
 /** The most repertoire files a turn names, as native code bounds them. */
@@ -508,6 +523,11 @@ function preparationLineText(
     return `- "${clean(line.file.name)}", ${title}: ${formatNumberedLine(line.moves, line.startHalfMoves)} — chance ${chanceText(line.chance)}, ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
 }
 
+/** Behind the heading of a list, how many of its entries are shown when it is cut. */
+function cutText(total: number): string {
+    return total > MAX_LISTED ? `, only the first ${MAX_LISTED} of ${total}` : "";
+}
+
 function preparationText(
     view: PreparationView,
     cards: ReadonlyMap<string, FilePractice["cards"]>,
@@ -516,11 +536,11 @@ function preparationText(
     const gaps = view.gaps.slice(0, MAX_LISTED);
     return [
         `The opponent's games from the starting position: ${view.total}.`,
-        "The player's repertoire lines, most likely first (the chance assumes the player plays the repertoire; newer games count more):",
+        `The player's repertoire lines, most likely first${cutText(view.lines.length)} (the chance assumes the player plays the repertoire; newer games count more):`,
         ...(lines.length > 0
             ? lines.map((line) => preparationLineText(line, cards))
             : ["- none reached"]),
-        "Gaps (the opponent's moves the repertoire has no line for; notes or arrows at the position before may still cover one):",
+        `Gaps, most likely first${cutText(view.gaps.length)} (the opponent's moves the repertoire has no line for; notes or arrows at the position before may still cover one):`,
         ...(gaps.length > 0
             ? gaps.map(
                   (gap) =>
@@ -678,6 +698,9 @@ async function practiceResults(
                 }
             }
             out.push(`  · wrong ${count}×: ${line}`);
+        }
+        if (wrong.size > worst.length) {
+            out.push(`  · ${wrong.size - worst.length} more position(s) answered wrong`);
         }
     }
     return ok(out.join("\n"));

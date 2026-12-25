@@ -309,6 +309,7 @@ describe("buildCoachOverview", () => {
         if (partial.kind !== "text") throw new Error(partial.kind);
         expect(withoutCodes(partial.text)).toContain("practice: 1 due");
         expect(partial.text).not.toContain("paused");
+        expect(partial).toMatchObject({ partial: true, cut: false });
     });
 
     test("games sharing their opening count each position once and list a shared line once (f-20261212-07, O12)", async () => {
@@ -414,11 +415,17 @@ describe("buildCoachOverview", () => {
         );
         const overview = await buildCoachOverview(workspace);
         if (overview.kind !== "text") throw new Error(overview.kind);
-        expect(overview.partial).toBe(true);
+        // Shortened only: every file was read in full.
+        expect(overview).toMatchObject({ partial: false, cut: true });
         const bytes = new TextEncoder().encode(overview.text).length;
         expect(bytes).toBeLessThanOrEqual(MAX_OVERVIEW_BYTES);
         // The next line, shorter than 128 bytes, would not fit.
         expect(bytes).toBeGreaterThan(MAX_OVERVIEW_BYTES - 128);
+
+        const listed = overview.text.match(/· Chapter title number/g)?.length ?? 0;
+        expect(overview.text).toContain(
+            `\n  · ${300 - listed} more line(s) of this file not shown`,
+        );
 
         expect(await buildCoachOverview(null)).toEqual({ kind: "none" });
         mocks.readRepertoireIndex.mockReturnValue({
@@ -450,6 +457,140 @@ describe("buildCoachOverview", () => {
             kind: "unavailable",
             reason: "repertoire",
         });
+    });
+});
+
+describe("an overview that does not fit (f-20261224-86)", () => {
+    /** `count` chapters of one colour, none repeating another's positions. */
+    const chapters = (
+        count: number,
+        orientation: "white" | "black",
+        extra: Partial<IndexedRepertoireChapter> = {},
+    ) =>
+        Array.from({ length: count }, (_, index) => ({
+            ...chapter(
+                index,
+                ["e4", "c5", "Nf3", "d6"],
+                { orientation, event: `${orientation} line ${index}` },
+                10,
+            ),
+            ...extra,
+        }));
+    const files = (
+        ...entries: [name: string, chapters: IndexedRepertoireChapter[]][]
+    ): RepertoireSnapshot => ({
+        ...snapshot([]),
+        files: entries.map(([name, held], index) => ({
+            workspaceKey: `file-${index}`,
+            file: { name } as never,
+            chapters: held,
+            partial: false,
+        })),
+    });
+    const overviewOf = async (indexed: RepertoireSnapshot) => {
+        mocks.readRepertoireIndex.mockReturnValue(indexed);
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        expect(new TextEncoder().encode(overview.text).length).toBeLessThanOrEqual(
+            MAX_OVERVIEW_BYTES,
+        );
+        return { ...overview, text: withoutCodes(overview.text) };
+    };
+
+    test("names every file of both colours and shares the room between them", async () => {
+        const { text, partial, cut } = await overviewOf(
+            files(
+                ["Open.pgn", chapters(80, "white")],
+                ["Closed.pgn", chapters(80, "white")],
+                ["Defence.pgn", chapters(5, "black")],
+            ),
+        );
+        expect({ partial, cut }).toEqual({ partial: false, cut: true });
+        expect(text).toContain('- "Open.pgn": 80 chapter(s)');
+        expect(text).toContain('- "Closed.pgn": 80 chapter(s)');
+        const black = text.slice(text.indexOf("Black repertoire:"));
+        expect(black).toContain('- "Defence.pgn": 5 chapter(s)');
+        // The short file is whole; the two long ones share the rest evenly and count what is left.
+        expect(black.match(/· black line/g)).toHaveLength(5);
+        expect(black).not.toContain("more line(s)");
+        const shown = text.match(/· white line/g)?.length ?? 0;
+        const more = [...text.matchAll(/· (\d+) more line\(s\)/g)].map(([, count]) =>
+            Number(count),
+        );
+        expect(more).toHaveLength(2);
+        expect(more[0] + more[1] + shown).toBe(160);
+        expect(Math.abs(more[0] - more[1])).toBeLessThanOrEqual(1);
+    });
+
+    test("an overview that fits is sent whole and is not called cut", async () => {
+        const { text, partial, cut } = await overviewOf(
+            files(["Open.pgn", chapters(3, "white")], ["Defence.pgn", chapters(2, "black")]),
+        );
+        expect({ partial, cut }).toEqual({ partial: false, cut: false });
+        expect(text).toBe(
+            [
+                "White repertoire:",
+                '- "Open.pgn": 3 chapter(s), 15 positions; not practised',
+                "  · white line 0: 6. e4 c5 7. Nf3 d6",
+                "  · white line 1: 6. e4 c5 7. Nf3 d6",
+                "  · white line 2: 6. e4 c5 7. Nf3 d6",
+                "Black repertoire:",
+                '- "Defence.pgn": 2 chapter(s), 10 positions; not practised',
+                "  · black line 0: 6. e4 c5 7. Nf3 d6",
+                "  · black line 1: 6. e4 c5 7. Nf3 d6",
+            ].join("\n"),
+        );
+    });
+
+    test("more files than fit are counted per colour, and both colours name some", async () => {
+        const name = (color: string, index: number) => `${color} ${index} ${"x".repeat(100)}.pgn`;
+        const { text } = await overviewOf(
+            files(
+                ...Array.from({ length: 40 }, (_, index): [string, IndexedRepertoireChapter[]] => [
+                    name("w", index),
+                    chapters(1, "white"),
+                ]),
+                ...Array.from({ length: 10 }, (_, index): [string, IndexedRepertoireChapter[]] => [
+                    name("b", index),
+                    chapters(1, "black"),
+                ]),
+            ),
+        );
+        const [white, black] = text.split("Black repertoire:");
+        for (const [part, letter, total] of [
+            [white, "w", 40],
+            [black, "b", 10],
+        ] as const) {
+            const named = part.match(new RegExp(`- "${letter} `, "g"))?.length ?? 0;
+            const more = Number(/- (\d+) more file\(s\) not listed here/.exec(part)?.[1] ?? 0);
+            expect(named).toBeGreaterThan(5);
+            expect(named + more).toBe(total);
+        }
+    });
+
+    test("many paused chapters are counted, so their names do not push the file out", async () => {
+        mocks.document.mockResolvedValue({
+            status: "ready",
+            complete: true,
+            games: [
+                { tree: {}, trainingPaused: false },
+                { tree: {}, trainingPaused: true },
+            ],
+        });
+        const { text } = await overviewOf(
+            files(
+                [
+                    "Open.pgn",
+                    [
+                        ...chapters(400, "white", { trainingPaused: true }),
+                        chapter(400, ["d4"], { event: "Trained" }),
+                    ],
+                ],
+                ["Defence.pgn", chapters(5, "black")],
+            ),
+        );
+        expect(text).toContain("training paused for 400 of these chapter(s)");
+        expect(text).toContain('- "Defence.pgn": 5 chapter(s)');
     });
 });
 
@@ -961,6 +1102,57 @@ describe("answerPersonalTool", () => {
         expect(text).toContain("The online games could not be searched.");
     });
 
+    test.each([
+        [12, 13, "", ", only the first 12 of 13"],
+        [15, 12, ", only the first 12 of 15", ""],
+    ])(
+        "opponent_preparation with %i lines and %i gaps says which list is cut",
+        async (lines, gaps, linesCut, gapsCut) => {
+            mocks.getPlayers.mockResolvedValue({ data: [{ id: 42 }] });
+            const entry = {
+                workspaceKey: "file-1",
+                file: { name: "Sicilian.pgn" },
+                chapter: 0,
+                chapterTitle: { name: "Najdorf" },
+                path: [0],
+                boardState: "s",
+                moves: ["e4"],
+                startHalfMoves: 0,
+                games: 7,
+                lastPlayed: "2025",
+                chance: 0.1,
+                move: "c5",
+            };
+            const view = {
+                lines: Array(lines).fill(entry),
+                gaps: Array(gaps).fill(entry),
+                total: 99,
+            };
+            mocks.runOpponentPreparation.mockResolvedValue({
+                kind: "ready",
+                files: snapshot([chapter(0, ["e4"])]).files,
+                partial: false,
+                onlineFailed: false,
+                views: { otb: view, online: null, both: null },
+            });
+            const text = textOf(
+                await answerPersonalTool(
+                    atoms(),
+                    {
+                        kind: "opponentPreparation",
+                        database,
+                        player: "Doe, Jane",
+                        opponentColor: "black",
+                    },
+                    signal(),
+                ),
+            );
+            expect(text.match(/^- "Sicilian/gm)).toHaveLength(24);
+            expect(text).toContain(`repertoire lines, most likely first${linesCut} (`);
+            expect(text).toContain(`Gaps, most likely first${gapsCut} (`);
+        },
+    );
+
     describe("practice_results", () => {
         const fens = fensAfter(["e4", "c5"]);
         const recent = () => new Date().toISOString();
@@ -995,6 +1187,31 @@ describe("answerPersonalTool", () => {
             // Results count every card, paused or not: no document is read for the pause.
             expect(mocks.document).not.toHaveBeenCalled();
         });
+
+        test.each([
+            [12, []],
+            [14, ["  · 2 more position(s) answered wrong"]],
+        ])(
+            "names at most twelve of %i positions answered wrong and counts the rest",
+            async (count, more) => {
+                const line = fensAfter(
+                    "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3".split(" "),
+                );
+                mocks.loadPracticeReviews.mockResolvedValue({
+                    // Each a position of its own, the first one wrong twice.
+                    entries: [0, ...Array(count).keys()].map((index) =>
+                        review(line[index], 1, recent()),
+                    ),
+                    nextCursor: null,
+                });
+                const text = textOf(await run());
+                expect(text.match(/· wrong 2×/g)).toHaveLength(1);
+                expect(text.match(/· wrong 1×/g)).toHaveLength(11);
+                expect(text.split("\n").filter((line) => line.includes("more position"))).toEqual(
+                    more,
+                );
+            },
+        );
 
         test("pages through the log and stops at the newest 500 reviews of the file", async () => {
             let page = 0;

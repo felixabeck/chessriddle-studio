@@ -3486,6 +3486,7 @@ pub(crate) mod tests {
             Some(PersonalOverviewInput::Text {
                 text: text.into(),
                 partial: false,
+                cut: false,
             })
         };
         let with_overview = PersonalTurnInput {

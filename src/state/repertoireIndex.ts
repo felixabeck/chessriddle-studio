@@ -49,6 +49,9 @@ const ENTRY_SEPARATOR = "\n\n";
 const LATER_DRAWINGS_LEFT_OUT =
     "(Arrows and square marks of the later moves are left out here; look up a later position to read them.)";
 
+const SHORTENED =
+    "(Shortened to fit: the repertoire holds more from this position than is shown here.)";
+
 /** Why a settled repertoire index is incomplete. */
 export type RepertoirePartialReason = "listing-failed" | "read-failed" | "bound-reached";
 
@@ -611,7 +614,10 @@ function notesLine(notes: string): string {
 }
 
 export type RepertoireContext = {
-    /** What the repertoire plays from the position, as text; `null` if it does not occur. */
+    /**
+     * What the repertoire plays from the position, as text; `null` if it does not occur. A text
+     * that leaves some of it out says so itself.
+     */
     text: string | null;
     /** The repertoire was only partly read, so "not found" is not "not in the repertoire". */
     partial: boolean;
@@ -659,7 +665,8 @@ function placeHeading(
  * `maxGames` too; with `lineEnds` a line's end is also told without notes. When the arrows below the
  * position do not fit, they are left out and the text says so. Every place comes with the code that
  * links to it; chapters that hold the position but are not told, because they only repeat another or
- * are over `maxGames`, are named on one line.
+ * are over `maxGames`, are named on one line. What `maxGames` or `budget` leaves out makes the text
+ * say that it was shortened; `partial` stays for what could not be read.
  * The games are read again now, so the text is what the files hold at this moment. The promise
  * never rejects.
  */
@@ -746,7 +753,6 @@ export async function repertoireContextWith(
                     samePath(place.occurrence.path, occurrence.path),
             ),
     );
-    if (games.length > written.length || notedOnly.length > options.maxGames) partial = true;
 
     /**
      * The place as its game holds it now, or `null` when it cannot be read or is gone. Its `path` is
@@ -825,13 +831,18 @@ export async function repertoireContextWith(
         held.filter((place) => !accounted.has(chapterKey(place))),
         options.budget * OTHER_PLACES_SHARE,
     );
-    const total = options.budget - (others ? size(others) : 0);
-
     const sum = (texts: string[]) => texts.reduce((total, text) => total + size(text), 0);
+    const available = options.budget - (others ? size(others) : 0);
+    const shortened =
+        games.length > written.length ||
+        notedOnly.length > options.maxGames ||
+        sum(entries.map((entry) => entry.plain)) + sum(atPosition) > available;
+    const total = available - (shortened ? size(SHORTENED) : 0);
     // What stands at the position itself keeps its room before the moves below it, up to half.
     const reserved = Math.min(sum(atPosition), Math.floor(total / 2));
-    // Every game's moves and comments come before any game's later arrows.
-    let spare = total - reserved - sum(entries.map((entry) => entry.plain));
+    // Every game's moves and comments, and what stands at the position, come before any game's
+    // later arrows.
+    let spare = total - sum(atPosition) - sum(entries.map((entry) => entry.plain));
     const texts = entries.map(({ plain, drawn }) => {
         const extra = size(drawn) - size(plain);
         if (extra > spare) return plain;
@@ -843,7 +854,6 @@ export async function repertoireContextWith(
     /** Adds the entry whole, or cut where enough room is left for a useful part of it. */
     const tell = (text: string, room: number): boolean => {
         const fits = size(text) <= room;
-        if (!fits) partial = true;
         if (!fits && room < MIN_ENTRY_BYTES) return false;
         const shown = fits ? text : cut(text, room - ENTRY_SEPARATOR.length);
         parts.push(shown);
@@ -853,6 +863,7 @@ export async function repertoireContextWith(
     for (const text of texts) if (!tell(text, budget - reserved)) break;
     for (const text of atPosition) if (!tell(text, budget)) break;
     if (others) parts.push(others);
+    if (shortened) parts.push(SHORTENED);
     return { text: parts.length > 0 ? parts.join(ENTRY_SEPARATOR) : null, partial };
 }
 
@@ -860,17 +871,21 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
     return a.length === b.length && a.every((step, i) => step === b[i]);
 }
 
-/** The line naming `places` within `bytes`, as many as fit; `null` without any. */
+/** The line naming `places` within `bytes`, as many as fit, and counting the rest; `null` without any. */
 function otherPlaces(places: readonly FoundPlace[], bytes: number): string | null {
-    let line = "";
-    for (const { file, occurrence } of places.slice(0, MAX_OTHER_PLACES)) {
+    const headings = places.flatMap(({ file, occurrence }) => {
         const chapter = file.chapters.find((item) => item.chapter === occurrence.game);
-        if (!chapter) continue;
-        const next = `${line || "The position is also in: "}${line ? "; " : ""}${placeHeading(file, chapter, occurrence.path)}`;
-        if (encoder.encode(next).length + 1 > bytes) break;
+        return chapter ? [placeHeading(file, chapter, occurrence.path)] : [];
+    });
+    let line: string | null = null;
+    for (let named = 1; named <= Math.min(headings.length, MAX_OTHER_PLACES); named += 1) {
+        const left = headings.length - named;
+        const rest = left > 0 ? `; and ${left} more chapter(s)` : "";
+        const next = `The position is also in: ${headings.slice(0, named).join("; ")}${rest}.`;
+        if (encoder.encode(next).length > bytes) break;
         line = next;
     }
-    return line ? `${line}.` : null;
+    return line;
 }
 
 /** The index of the chapter's node at `path`, or `-1` when the index has none there. */

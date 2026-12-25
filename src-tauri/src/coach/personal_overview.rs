@@ -24,9 +24,14 @@ pub(crate) enum OverviewUnavailable {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
 #[serde(rename_all = "camelCase", tag = "kind", deny_unknown_fields)]
 pub(crate) enum PersonalOverviewInput {
-    /// The overview; `partial` when the repertoire index was cut or a file was read only in part.
+    /// The overview; `partial` when the repertoire index was cut or a file was read only in part,
+    /// `cut` when it was shortened to fit [`MAX_OVERVIEW_BYTES`] (the text counts what is missing).
     #[serde(rename_all = "camelCase")]
-    Text { text: String, partial: bool },
+    Text {
+        text: String,
+        partial: bool,
+        cut: bool,
+    },
     /// The player has no repertoire files.
     None,
     #[serde(rename_all = "camelCase")]
@@ -66,11 +71,17 @@ pub(crate) fn format_overview_block(overview: Option<&PersonalOverviewInput>) ->
             "{HEADING}: the repertoire files could not be read. Say so when it matters; do not \
              read it as empty."
         ),
-        Some(PersonalOverviewInput::Text { text, partial }) => format!(
-            "{HEADING} (computed by Studio{}; look deeper with repertoire_lookup and \
+        Some(PersonalOverviewInput::Text { text, partial, cut }) => format!(
+            "{HEADING} (computed by Studio{}{}; look deeper with repertoire_lookup and \
              practice_results):\n{}",
             if *partial {
                 "; partial: not every file could be read in full"
+            } else {
+                ""
+            },
+            if *cut {
+                "; shortened to fit: the text counts what it leaves out, look lines and files up \
+                 with repertoire_lookup or read_repertoire"
             } else {
                 ""
             },
@@ -89,6 +100,7 @@ mod tests {
             Some(PersonalOverviewInput::Text {
                 text: text.into(),
                 partial,
+                cut: false,
             })
         };
         assert!(validate_overview(text(&"a".repeat(MAX_OVERVIEW_BYTES), false)).is_ok());
@@ -104,8 +116,23 @@ mod tests {
 
         let block = format_overview_block(text("White: Sicilian file", true).as_ref());
         assert!(block.contains("partial") && block.contains("<overview>"));
+        assert!(!block.contains("shortened"));
         assert!(block.contains("White: Sicilian file"));
-        assert!(!format_overview_block(text("x", false).as_ref()).contains("partial"));
+        let whole = format_overview_block(text("x", false).as_ref());
+        assert!(!whole.contains("partial") && !whole.contains("shortened"));
+        // Shortened only to fit: no file is called unreadable.
+        let shortened = |partial| {
+            format_overview_block(Some(&PersonalOverviewInput::Text {
+                text: "x".into(),
+                partial,
+                cut: true,
+            }))
+        };
+        let cut = shortened(false);
+        assert!(cut.contains("shortened to fit") && cut.contains("read_repertoire"));
+        assert!(!cut.contains("could be read"));
+        let both = shortened(true);
+        assert!(both.contains("could be read in full") && both.contains("shortened to fit"));
         assert!(format_overview_block(Some(&PersonalOverviewInput::None)).contains("no repertoire"));
         assert!(
             format_overview_block(Some(&PersonalOverviewInput::Unavailable {

@@ -5943,9 +5943,10 @@ export type PersonalLookupInput =
  */
 export type PersonalOverviewInput = 
 /**
- * The overview; `partial` when the repertoire index was cut or a file was read only in part.
+ * The overview; `partial` when the repertoire index was cut or a file was read only in part,
+ * `cut` when it was shortened to fit [`MAX_OVERVIEW_BYTES`] (the text counts what is missing).
  */
-{ kind: "text"; text: string; partial: boolean } | 
+{ kind: "text"; text: string; partial: boolean; cut: boolean } | 
 /**
  * The player has no repertoire files.
  */

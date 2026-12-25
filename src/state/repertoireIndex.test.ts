@@ -237,6 +237,9 @@ test("a question asked while the index is still being built says so", async () =
     expect((await repertoireContext(AFTER_E4_E5)).partial).toBe(false);
 });
 
+const SHORTENED =
+    "(Shortened to fit: the repertoire holds more from this position than is shown here.)";
+
 test("the text stays within its bound and says when it was cut", async () => {
     const long = Array.from(
         { length: 400 },
@@ -249,8 +252,9 @@ test("the text stays within its bound and says when it was cut", async () => {
     expect(new TextEncoder().encode(context.text!).length).toBeLessThanOrEqual(
         MAX_COACH_REPERTOIRE_BYTES,
     );
-    expect(context.text!.endsWith(" …")).toBe(true);
-    expect(context.partial).toBe(true);
+    expect(context.text!.endsWith(` …\n\n${SHORTENED}`)).toBe(true);
+    // Cut to fit only: everything was read.
+    expect(context.partial).toBe(false);
 });
 
 test("a game the native side left out or reports as absent is skipped as unread", async () => {
@@ -290,7 +294,7 @@ test("another workspace starts a new index and the old build stops writing", asy
     expect(context.partial).toBe(false);
 });
 
-test("more than three games with the position are named as partly told", async () => {
+test("more than three games with the position are told in part, and the text says so", async () => {
     // Five games that each play on differently: none repeats another (O12).
     games.Vienna = ["a3", "a4", "h3", "h4", "b3"].map((move) => `1. e4 e5 2. Nc3 Nf6 3. ${move} *`);
     serve([file("Vienna", "repertoire", 5)]);
@@ -299,7 +303,8 @@ test("more than three games with the position are named as partly told", async (
     // The other two are only named.
     expect(context.text!.match(/^Repertoire file/gm)).toHaveLength(3);
     expect(context.text!.match(/Repertoire file/g)).toHaveLength(5);
-    expect(context.partial).toBe(true);
+    expect(context.text).toContain(SHORTENED);
+    expect(context.partial).toBe(false);
 });
 
 test("the end of one line does not hide the same position where another line goes on", async () => {
@@ -775,11 +780,14 @@ describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
         };
         serve([file("Lines", "repertoire", 2)]);
         await refreshRepertoireIndex(workspace);
-        // Two games to read, one allowed: the answer is partial.
-        expect((await repertoireContextWith(AFTER_E4_E5, options)).partial).toBe(true);
+        // Two games to read, one allowed: the text says so.
+        const one = await repertoireContextWith(AFTER_E4_E5, options);
+        expect(one.text).toContain(SHORTENED);
+        expect(one.partial).toBe(false);
         const both = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
         expect(both.text).toContain('chapter "First"');
         expect(both.text).toContain('chapter "Second"');
+        expect(both.text).not.toContain("Shortened");
         expect(both.partial).toBe(false);
     });
 
@@ -893,9 +901,9 @@ describe("codes that link into the repertoire", () => {
         expect(withoutCodes(text)).toBe(
             'Repertoire file "Lines", chapter "Read":\n2. Nf3\n\n' +
                 'Repertoire file "Lines", chapter "Over": this chapter reaches the position too.\n' +
-                "Notes at this position: {[%cal Yd2d4]}",
+                `Notes at this position: {[%cal Yd2d4]}\n\n${SHORTENED}`,
         );
-        expect(partial).toBe(true);
+        expect(partial).toBe(false);
     });
 
     test.each([
@@ -957,9 +965,12 @@ describe("codes that link into the repertoire", () => {
         const line = text!.split("\n").at(-1)!;
         expect(line).toMatch(/^The position is also in: /);
         expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(512);
-        expect(line.endsWith("]].")).toBe(true);
+        // The chapters not named are counted.
+        const named = line.match(/Repertoire file/g)!.length;
+        expect(line.endsWith(`]]; and ${39 - named} more chapter(s).`)).toBe(true);
         const wide = await repertoireContextWith(AFTER_E4_E5, { ...options, budget: 16_384 });
         expect(placesOf(wide.text)).toHaveLength(13);
+        expect(wide.text!.endsWith("; and 27 more chapter(s).")).toBe(true);
     });
 });
 
@@ -1048,6 +1059,22 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
         expect(partial).toBe(false);
     });
 
+    test("later arrows never take the room of the notes at the position", async () => {
+        // The moves and the notes fit, with the arrows too they would not.
+        const { text, partial } = await look(
+            [
+                `[Event "Arrows"]\n\n1. e4 e5 2. Nf3 {${"[%cal Ga1a2,Ga1a3,Ga1a4]".repeat(50)} Keep.} *`,
+                `[Event "End"]\n\n1. e4 e5 {${"note ".repeat(600)}last} *`,
+            ],
+            AFTER_E4_E5,
+        );
+        expect(text).toContain("Keep.");
+        expect(text).toContain("note last}");
+        expect(text).toContain("Arrows and square marks of the later moves are left out here");
+        expect(text).not.toContain("Shortened");
+        expect(partial).toBe(false);
+    });
+
     test("notes keep room beside a long continuation", async () => {
         const { text, partial } = await look(
             [
@@ -1059,7 +1086,8 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
         expect(withoutCodes(text)).toContain(
             'chapter "End": the line ends here.\nNotes at this position: {[%cal Yd2d4]}',
         );
-        expect(partial).toBe(true);
+        expect(text).toContain(SHORTENED);
+        expect(partial).toBe(false);
         expect(new TextEncoder().encode(text!).length).toBeLessThanOrEqual(4096);
     });
 
@@ -1080,14 +1108,16 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
         );
     });
 
-    test("more places with notes than may be read again make the answer partial", async () => {
+    test("more places with notes than may be read again shorten the text, which says so", async () => {
         const ends = ["One.", "Two.", "Three."].map(
             (note) => `[Event "${note}"]\n\n1. e4 e5 {${note}} *`,
         );
         const { text, partial } = await look(ends, AFTER_E4_E5, { maxGames: 2 });
         expect(text!.match(/the line ends here/g)).toHaveLength(2);
-        expect(partial).toBe(true);
-        expect((await look(ends, AFTER_E4_E5, { maxGames: 3 })).partial).toBe(false);
+        expect(text).toContain(SHORTENED);
+        expect(partial).toBe(false);
+        const all = await look(ends, AFTER_E4_E5, { maxGames: 3 });
+        expect(all.text).not.toContain("Shortened");
     });
 
     test("notes of other chapters leave half the room to the moves, and nothing claims missing arrows", async () => {
@@ -1116,6 +1146,7 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
         expect(text).toContain("[%cal Gc3d5]");
         expect(text).not.toContain("left out here");
         expect(text).not.toContain("…");
+        expect(text).not.toContain("Shortened");
         expect(partial).toBe(false);
     });
 
