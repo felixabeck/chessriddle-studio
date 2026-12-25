@@ -11,7 +11,8 @@
 //!
 //! The next question may be about one of the changes ("take back the third one"), so the line of a
 //! write is never cut in the middle of its answer: it lists what became of each item, with its
-//! change id, as many whole items as fit ([`WrittenItems`]).
+//! change id, as many whole items as fit ([`WrittenItems`]); only a first item that is too long by
+//! itself is cut, after its change id.
 //!
 //! Each record has a short form besides its full text (step 7b, T1): its heading and one line per
 //! call, without results. A conversation keeps only its newest records in full; an older one is
@@ -53,9 +54,9 @@ pub(crate) const MAX_LOOKUP_RECORD_BYTES: usize = 24 * 1024;
 /// The arguments of a call as the record shows them, and a status line's text, are cut here. A
 /// write's answer up to this size stands whole; a longer one is shown by its items.
 const MAX_LINE_PART_BYTES: usize = 512;
-/// The list of what a write did, item by item, in the full record (8 KiB: the 42 operations of a
-/// `write_calendar` call with their change ids).
-const MAX_WRITTEN_ITEMS_BYTES: usize = 8 * 1024;
+/// The list of what a write did, item by item, in the full record (12 KiB: the 42 operations of a
+/// `write_calendar` call with their change ids and titles of about 100 bytes).
+const MAX_WRITTEN_ITEMS_BYTES: usize = 12 * 1024;
 /// A text of one item in that list, such as a title or a reason, is cut here.
 const MAX_ITEM_TEXT_BYTES: usize = 160;
 /// What the list takes from the stored item a write read back or deleted, to name an item without a
@@ -156,8 +157,9 @@ impl WrittenItems {
         })
     }
 
-    /// As many whole items as fit in `max` bytes, and how many more there are. The fence goes
-    /// around them last, so it is closed however few they are.
+    /// As many whole items as fit in `max` bytes, and how many more there are; a first item that is
+    /// too long by itself is cut. The fence goes around them last, so it is closed however few they
+    /// are.
     fn within(&self, max: usize) -> String {
         if let Some(whole) = self.whole.as_ref().filter(|whole| whole.len() <= max) {
             return whole.clone();
@@ -1061,13 +1063,13 @@ mod tests {
         ] {
             let mut record = LookupRecord::default();
             record.note(&call(name, "{}"), &answer);
-            let (full, short) = forms(record);
-            for text in [&full, &short] {
+            let (long_form, short_form) = forms(record);
+            for text in [&long_form, &short_form] {
                 assert!((0..4).all(|n| text.contains(&change(n))), "{name}: {text}");
             }
             let mut record = LookupRecord::default();
             record.note(&call(name, "{}"), &kept);
-            assert!(super::tests::full(record).contains(&kept), "{name}");
+            assert!(full(record).contains(&kept), "{name}");
         }
     }
 
@@ -1107,6 +1109,51 @@ mod tests {
         ] {
             assert_eq!(line(outcome), expected);
         }
+    }
+
+    /// `sort_materials` lists changes without an outcome of their own, after what it says of all.
+    #[test]
+    fn a_sorting_leaves_its_change_ids_and_what_it_skipped() {
+        let changes: Vec<Value> = (0..5)
+            .map(|n| {
+                serde_json::json!({ "id": format!("m{n}"), "title": "T".repeat(45),
+                    "change_id": change(n) })
+            })
+            .collect();
+        let answer = serde_json::json!({ "outcome": "done", "changed": 5, "already_so": 0,
+            "changes": changes, "no_such_material": 1, "no_such_ids": ["gone"] });
+        let mut record = LookupRecord::default();
+        record.note(
+            &call(SORT_MATERIALS, "{}"),
+            &prompt::fenced("sort_materials_result", &answer.to_string()),
+        );
+        let (full, short) = forms(record);
+        for text in [&full, &short] {
+            assert!((0..5).all(|n| text.contains(&change(n))), "{text}");
+            assert!(text.contains(r#""no_such_material":1"#), "{text}");
+            assert_closed(text, "sort_materials_result");
+        }
+    }
+
+    /// An answer about one item, too long to stand whole, leaves that item's line.
+    #[test]
+    fn a_long_answer_about_one_item_leaves_its_change_id() {
+        let answer = serde_json::json!({ "outcome": "done", "change_id": change(7),
+            "item": { "start_date": "2026-12-21", "answers": ["TEXT-MARKER ".repeat(60)] } });
+        let mut record = LookupRecord::default();
+        record.note(
+            &call(WRITE_REVIEW, "{}"),
+            &prompt::fenced("write_review_result", &answer.to_string()),
+        );
+        let (_, short) = forms(record);
+        assert!(
+            short.ends_with(&format!(
+                "write_review → <write_review_result> {{\"change_id\":\"{}\",\"outcome\":\"done\",\
+             \"start_date\":\"2026-12-21\"}} </write_review_result>",
+                change(7)
+            )),
+            "{short}"
+        );
     }
 
     /// `write_lessons` answers in lines; each saved one keeps its change id, and the fence closes.

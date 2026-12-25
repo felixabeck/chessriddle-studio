@@ -183,8 +183,9 @@ fn undo_spec() -> ToolSpec {
                       notes, profile, materials, training plan, calendar, training log and reviews, notes on puzzles, \
                       game comments and details, games you created, repertoire lines and chapters. \
                       last_answer takes your most recent earlier answer with a change that is not \
-                      undone yet, and only that one; change_ids takes the changes you name, also \
-                      single items of a batch, by the change_id in the write results. Give exactly one of the two. The result says for each change \
+                      undone yet, and only that one; change_ids takes the changes you name, \
+                      also single items of a batch, by the change_id in the write results. Give \
+                      exactly one of the two. The result says for each change \
                       whether it was undone, and if not, why: tell the player that reason, and say \
                       that they changed the item only when the reason says so. When it names an \
                       earlier answer, that one was not touched: ask the player before you undo it \
@@ -758,13 +759,13 @@ const MAX_UNDO_CHANGES_LISTED: usize = 30;
 /// The most changes of an earlier answer the undo's result names.
 const MAX_EARLIER_CHANGES_NAMED: usize = 20;
 /// A title in a list of changes is cut to this many characters.
-const MAX_CHANGE_TITLE_CHARS: usize = 45;
+const MAX_LISTED_TITLE_CHARS: usize = 45;
 
-/// A title on one line, cut to [`MAX_CHANGE_TITLE_CHARS`].
+/// A title on one line, cut to [`MAX_LISTED_TITLE_CHARS`].
 pub(super) fn short_title(title: &str) -> String {
     truncate_chars(
         &title.replace(char::is_control, " "),
-        MAX_CHANGE_TITLE_CHARS,
+        MAX_LISTED_TITLE_CHARS,
     )
 }
 

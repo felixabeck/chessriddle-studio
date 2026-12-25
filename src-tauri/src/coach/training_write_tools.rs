@@ -1646,15 +1646,14 @@ impl TrainingWriteTools {
                     value["changes_not_listed"] = json!(not_listed);
                 }
                 if !sorted.unknown.is_empty() {
-                    value["no_such_material"] = json!({
-                        "count": sorted.unknown.len(),
-                        "ids": sorted
-                            .unknown
-                            .iter()
-                            .take(MAX_UNKNOWN_IDS_NAMED)
-                            .map(|id| truncate_chars(id, MAX_ID_CHARS))
-                            .collect::<Vec<_>>(),
-                    });
+                    // The count stands on its own: the look-up record keeps no lists of ids.
+                    value["no_such_material"] = json!(sorted.unknown.len());
+                    value["no_such_ids"] = json!(sorted
+                        .unknown
+                        .iter()
+                        .take(MAX_UNKNOWN_IDS_NAMED)
+                        .map(|id| truncate_chars(id, MAX_ID_CHARS))
+                        .collect::<Vec<_>>());
                 }
                 Written::Value(value)
             }
@@ -3519,7 +3518,8 @@ mod tests {
         assert_eq!(sorted["outcome"], "done");
         assert_eq!(sorted["changed"], 99);
         assert_eq!(sorted["already_so"], 0);
-        assert_eq!(sorted["no_such_material"]["ids"], json!(["no-such-id"]));
+        assert_eq!(sorted["no_such_material"], 1);
+        assert_eq!(sorted["no_such_ids"], json!(["no-such-id"]));
         let after = materials(&fx).await;
         let count = |source: Option<&str>, series: Option<&str>, status| {
             after
