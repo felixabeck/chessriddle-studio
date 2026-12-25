@@ -314,3 +314,8 @@ export function matchUserSide(
     const sides = classifyOwnSides(white, black, ownNames);
     return sides === "white" || sides === "black" ? sides : null;
 }
+
+/** The words of a name search, which match in any order; `name_words` in `same_game.rs`. */
+export function nameSearchWords(query: string): string[] {
+    return query.split(/[,\p{White_Space}]+/u).filter((word) => word !== "");
+}

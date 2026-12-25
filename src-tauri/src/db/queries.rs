@@ -99,13 +99,6 @@ pub(super) fn like_contains_pattern(normalized: &str) -> String {
 pub(super) const MAX_PLAYER_NAME_TOKENS: usize = 16;
 pub(super) const MAX_PLAYER_NAME_TOKEN_CHARS: usize = 128;
 
-/// The words of a name search, which match in any order.
-fn name_words(query: &str) -> impl Iterator<Item = &str> {
-    query
-        .split(|character: char| character.is_whitespace() || character == ',')
-        .filter(|token| !token.is_empty())
-}
-
 /// One word of a player-name search as a condition on `Players`.
 struct PlayerNameWord {
     /// The SQL text compared with `pattern`.
@@ -153,18 +146,24 @@ impl PlayerNameWord {
 
 /// The words a player's name must all contain, in any order.
 fn player_name_words(query: &str) -> Vec<PlayerNameWord> {
-    name_words(query).map(PlayerNameWord::new).collect()
+    same_game::name_words(query)
+        .map(PlayerNameWord::new)
+        .collect()
 }
 
 /// `player_name_words` for the game list's player filter: refuses more than
 /// `MAX_PLAYER_NAME_TOKENS` words or a word over `MAX_PLAYER_NAME_TOKEN_CHARS`.
 fn bounded_player_name_words(query: &str) -> Result<Vec<PlayerNameWord>, Error> {
-    if name_words(query).take(MAX_PLAYER_NAME_TOKENS + 1).count() > MAX_PLAYER_NAME_TOKENS {
+    if same_game::name_words(query)
+        .take(MAX_PLAYER_NAME_TOKENS + 1)
+        .count()
+        > MAX_PLAYER_NAME_TOKENS
+    {
         return Err(Error::InvalidInput(format!(
             "player name query must contain at most {MAX_PLAYER_NAME_TOKENS} tokens"
         )));
     }
-    if name_words(query).any(|word| {
+    if same_game::name_words(query).any(|word| {
         word.chars().take(MAX_PLAYER_NAME_TOKEN_CHARS + 1).count() > MAX_PLAYER_NAME_TOKEN_CHARS
     }) {
         return Err(Error::InvalidInput(format!(
@@ -1480,7 +1479,7 @@ fn content_filters(query: &GameQuery) -> Result<ContentFilters, Error> {
         annotator: query
             .annotator
             .iter()
-            .flat_map(|text| name_words(text))
+            .flat_map(|text| same_game::name_words(text))
             .map(|word| like_contains_pattern(&name_identity::normalize_name(word)))
             .collect(),
         comment: query

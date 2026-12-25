@@ -8,7 +8,7 @@ import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
 import { useDatabaseWritesRevision } from "@/platform/databaseWrites";
 import { errorUnlessCancelled, failureUnlessCancelled } from "@/platform/errors";
 import { effectiveOwnNamesAtom, ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
-import { normalizeOwnName } from "@/state/ownGamesIdentity";
+import { nameSearchWords, normalizeOwnName } from "@/state/ownGamesIdentity";
 import { resolveGameSourceCatalog } from "@/utils/coach/gameSources";
 import { databaseHandleKey, query_players } from "@/utils/db";
 import type { PlayerTournamentSource, TournamentsTabView } from "./usePlayerTournamentRows";
@@ -29,10 +29,10 @@ type Candidate = { file: DatabaseHandle; title: string; writable: boolean };
 
 /** The search text for one own name: its longest word, so "Beck, Felix" and "Felix Beck" meet. */
 export function ownNameSearchToken(name: string): string {
-    return name
-        .split(/[\s,]+/)
-        .filter(Boolean)
-        .reduce((longest, word) => (word.length > longest.length ? word : longest), "");
+    return nameSearchWords(name).reduce(
+        (longest, word) => (word.length > longest.length ? word : longest),
+        "",
+    );
 }
 
 /**

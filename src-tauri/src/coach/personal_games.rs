@@ -24,7 +24,7 @@ use super::{
         ReviewCache, ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult,
         GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
     },
-    search_text::FoldedSearchText,
+    search_text::{FoldedSearchText, NameSearchText},
 };
 
 pub(crate) const FIND_GAMES: &str = "find_games";
@@ -80,7 +80,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "opponent": {
                         "type": "string",
                         "description": "Part of the opponent's name (up to 64 characters, any case, \
-                                        with or without accents)."
+                                        with or without accents), or its words in any order."
                     },
                     "color": {
                         "type": "string",
@@ -262,9 +262,9 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
     }
     let opponent = match args.opponent.as_deref() {
         None => None,
-        Some(raw) => Some(FoldedSearchText::new(search_text(raw).ok_or_else(
-            || error_result("Invalid arguments: opponent must be 1 to 64 characters."),
-        )?)),
+        Some(raw) => Some(NameSearchText::new(search_text(raw).ok_or_else(|| {
+            error_result("Invalid arguments: opponent must be 1 to 64 characters.")
+        })?)),
     };
     let user_side = match args.color.as_deref() {
         None => None,
@@ -816,6 +816,10 @@ mod tests {
             (json!({ "opponent": "Muller Hans" }), vec!['1']),
             (json!({ "opponent": "muller, hans" }), vec!['1']),
             (json!({ "opponent": "Mu\u{0308}ller" }), vec!['1']),
+            // The words of the name in another order, every one of them.
+            (json!({ "opponent": "Hans Müller" }), vec!['1']),
+            (json!({ "opponent": "hans muller" }), vec!['1']),
+            (json!({ "opponent": "Hans Smith" }), vec![]),
             (json!({ "opponent": "Smíth" }), vec!['2']),
             (json!({ "opening": "Sicílian Defense: Najdorf" }), vec!['1']),
             // A text of punctuation alone matches as written, not every game.
@@ -911,6 +915,54 @@ mod tests {
             let res = res.unwrap();
             assert!(res.contains("\"error\""), "{args}: {res}");
             assert!(activities.is_empty(), "{args}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_game_known_only_by_year_or_month_matches_when_all_of_it_lies_in_the_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+        let (nb, _nb_dir) = notebook();
+        let mut undated = game('5', "", "Undated");
+        undated.date_key = None;
+        for g in [
+            game('1', "20240000", "Year"),
+            game('2', "20240500", "Month"),
+            game('3', "20240512", "Day"),
+            game('4', "20230200", "February"),
+            undated,
+        ] {
+            put(&cache, &g).await;
+        }
+        let tools = tools_for(&cache, &nb);
+        for (start, end, expected) in [
+            (Some("2024-01-01"), Some("2024-12-31"), vec!['3', '2', '1']),
+            (Some("2024-05-01"), Some("2024-05-31"), vec!['3', '2']),
+            (Some("2023-06-01"), Some("2024-01-31"), vec![]),
+            (Some("2024-05-12"), Some("2024-05-12"), vec!['3']),
+            (Some("2024-01-01"), None, vec!['3', '2', '1']),
+            (Some("2024-01-02"), None, vec!['3', '2']),
+            (Some("2024-05-02"), None, vec!['3']),
+            (None, Some("2024-12-30"), vec!['3', '2', '4']),
+            (None, Some("2024-05-30"), vec!['3', '4']),
+            // The month's real last day.
+            (None, Some("2023-02-28"), vec!['4']),
+            (None, Some("2023-02-27"), vec![]),
+        ] {
+            let mut args = json!({});
+            if let Some(start) = start {
+                args["start_date"] = start.into();
+            }
+            if let Some(end) = end {
+                args["end_date"] = end.into();
+            }
+            let (res, _) = call(&tools, FIND_GAMES, args.clone()).await;
+            let res = res.unwrap();
+            assert_eq!(
+                listed(&res),
+                expected.into_iter().map(id).collect::<Vec<_>>(),
+                "{args}: {res}"
+            );
         }
     }
 

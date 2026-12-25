@@ -7,7 +7,7 @@ use std::ops::Range;
 use rusqlite::{functions::FunctionFlags, types::ValueRef, Connection};
 use unicode_normalization::char::is_combining_mark;
 
-use crate::db::same_game::{fold_without_apostrophes, is_apostrophe};
+use crate::db::same_game::{fold_without_apostrophes, is_apostrophe, name_words};
 
 /// A text searched for in stored lower-case text ([`Self::is_in`]) or in a text in its original
 /// spelling ([`Self::find_in`]).
@@ -62,6 +62,32 @@ impl FoldedSearchText {
                 first_match(text, |piece| fold_case(piece).contains(&lower))
             }
         }
+    }
+}
+
+/// A player's name searched for in stored lower-case names: found as one text, or by its words in
+/// any order, so `Hans Müller` finds `Müller, Hans`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NameSearchText {
+    text: FoldedSearchText,
+    /// Empty for a text of commas alone, which then matches as written only.
+    words: Vec<FoldedSearchText>,
+}
+
+impl NameSearchText {
+    /// `lower` is already in lower case (`to_lowercase`).
+    pub(crate) fn new(lower: String) -> Self {
+        Self {
+            words: name_words(&lower)
+                .map(|word| FoldedSearchText::new(word.to_owned()))
+                .collect(),
+            text: FoldedSearchText::new(lower),
+        }
+    }
+
+    pub(crate) fn is_in(&self, stored_lower: &str) -> bool {
+        self.text.is_in(stored_lower)
+            || (!self.words.is_empty() && self.words.iter().all(|word| word.is_in(stored_lower)))
     }
 }
 

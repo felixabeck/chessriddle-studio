@@ -9,6 +9,7 @@ import {
     focusLandingFamily,
     tabsAtom,
 } from "@/state/atoms";
+import { nameSearchWords } from "@/state/ownGamesIdentity";
 import type { RecentEntryInput } from "@/state/recentFiles";
 import { selectStripTab } from "@/state/stripTab";
 import type { Tab } from "@/state/workspaceTypes";
@@ -105,7 +106,7 @@ export type OpenReviewedGameResult =
     | { status: "cancelled" }
     | { status: "failed"; error: unknown; tabOpened?: boolean };
 
-/** Mirrors `player_name_patterns` in `src-tauri/src/db/queries.rs`. */
+/** Mirrors `bounded_player_name_words` in `src-tauri/src/db/queries.rs`. */
 export const MAX_PLAYER_NAME_TOKENS = 16;
 export const MAX_PLAYER_NAME_TOKEN_CHARS = 128;
 
@@ -114,7 +115,7 @@ export const MAX_PLAYER_NAME_TOKEN_CHARS = 128;
  * split on whitespace and commas. An empty name uses the default walk.
  */
 export function playerNameWithinQueryBounds(name: string): boolean {
-    const tokens = name.split(/[\s,]+/).filter((token) => token.length > 0);
+    const tokens = nameSearchWords(name);
     if (tokens.length === 0 || tokens.length > MAX_PLAYER_NAME_TOKENS) return false;
     return tokens.every((token) => Array.from(token).length <= MAX_PLAYER_NAME_TOKEN_CHARS);
 }

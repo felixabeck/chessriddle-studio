@@ -299,6 +299,13 @@ pub(crate) fn fold_without_apostrophes(text: &str) -> String {
     fold_characters(text.chars().filter(|&character| !is_apostrophe(character)))
 }
 
+/// The words of a name search, which match in any order.
+pub(crate) fn name_words(query: &str) -> impl Iterator<Item = &str> {
+    query
+        .split(|character: char| character.is_whitespace() || character == ',')
+        .filter(|token| !token.is_empty())
+}
+
 /// The order-independent key of a normalised name: its distinct words, sorted.
 pub(super) fn player_name_key(normalized: &str) -> String {
     let mut tokens: Vec<&str> = normalized.split_whitespace().collect();

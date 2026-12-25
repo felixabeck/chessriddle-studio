@@ -5,6 +5,7 @@ import type {
     NormalizedGame,
     QueryResponse,
 } from "@/bindings";
+import { nameSearchWords } from "@/state/ownGamesIdentity";
 import { createConcurrencyLimit } from "@/utils/concurrency";
 import { dateOrderKey } from "@/utils/pgnDate";
 
@@ -30,9 +31,7 @@ export type OwnGamesPageLoader = (
 
 /** Rust splits on commas and Unicode whitespace, and counts Unicode scalar values. */
 export function boundPlayerQuery(query: string): string {
-    return query
-        .split(/[,\p{White_Space}]+/u)
-        .filter(Boolean)
+    return nameSearchWords(query)
         .slice(0, PLAYER_QUERY_MAX_TOKENS)
         .map((token) => Array.from(token).slice(0, PLAYER_QUERY_MAX_TOKEN_CHARS).join(""))
         .join(" ");

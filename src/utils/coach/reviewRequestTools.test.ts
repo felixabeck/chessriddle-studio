@@ -218,12 +218,49 @@ describe("unreviewed_games", () => {
         ["ostergaard", "Østergaard, Jens"],
         ["lukasz", "Łukasz Kowalski"],
         ["%", "100% Club"],
+        ["hans müller", "Müller, Hans"],
+        ["hans muller", "Müller, Hans"],
+        ["hans,müller", "Müller, Hans"],
+        [",", "Müller, Hans"],
+        ["pat obrien", "O'Brien, Pat"],
+        ["o’brien", "O'Brien, Pat"],
+        ["jean-pierre", "Dupont, Jean Pierre"],
     ])("finds the opponent %s in %s and no other", async (opponentLower, black) => {
         const wanted = game(1, { black });
-        const atoms = setup([wanted, game(2, { black: "Smith, John" })]);
+        const atoms = setup([wanted, game(2, { black: "Smith Hans" })]);
         await answer(atoms, list({ opponentLower }));
         expect(mocks.settled.mock.calls[0][2]).toEqual([await computeGameContentId(wanted)]);
     });
+
+    test("a sign no spelling of a name explains is searched as written", async () => {
+        const atoms = setup([game(1, { black: "100 Club" })]);
+        const text = await answer(atoms, list({ opponentLower: "100%" }));
+        expect(text).toContain("0 of the player's own games match");
+    });
+
+    test.each([
+        ["20240101", "20241231", ["2024.??.??", "2024.05.??", "2024.05.12"]],
+        ["20240501", "20240531", ["2024.05.??", "2024.05.12"]],
+        ["20230601", "20240131", []],
+        ["20240102", undefined, ["2024.05.??", "2024.05.12"]],
+        ["20240502", undefined, ["2024.05.12"]],
+        [undefined, "20241230", ["2024.05.??", "2024.05.12", "2023.02.??"]],
+        [undefined, "20240530", ["2024.05.12", "2023.02.??"]],
+        [undefined, "20230228", ["2023.02.??"]],
+        [undefined, "20230227", []],
+    ])(
+        "from %s to %s it finds a game known by year or month only when all of it lies inside",
+        async (startDateKey, endDateKey, dates) => {
+            const games = ["2024.??.??", "2024.05.??", "2024.05.12", "2023.02.??", null].map(
+                (date, n) => game(n, { date }),
+            );
+            const atoms = setup(games);
+            const text = await answer(atoms, list({ startDateKey, endDateKey }));
+            expect(text).toContain(`${dates.length} of the player's own games match`);
+            const listed = [...text.matchAll(/^- \[\w+\] (\S+), /gm)].map(([, date]) => date);
+            expect(listed.sort()).toEqual([...dates].sort());
+        },
+    );
 
     test("says that automatic review is off, and what keeps every review from running", async () => {
         const atoms = setup([game(1)]);

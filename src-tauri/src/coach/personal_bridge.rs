@@ -628,7 +628,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "properties": {
                     "start_date": { "type": "string", "description": "First date of the games, YYYY-MM-DD." },
                     "end_date": { "type": "string", "description": "Last date of the games, YYYY-MM-DD." },
-                    "opponent": { "type": "string", "description": "Part of the opponent's name (up to 64 characters, any case, with or without accents)." },
+                    "opponent": { "type": "string", "description": "Part of the opponent's name (up to 64 characters, any case, with or without accents), or its words in any order." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": MAX_FOUND_GAMES, "description": format!("How many games to answer (1 to {MAX_FOUND_GAMES}, default {DEFAULT_FOUND_GAMES}).") }
                 },
                 "additionalProperties": false

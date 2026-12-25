@@ -15,7 +15,7 @@ import {
     reviewRequestsAtom,
     sessionsAtom,
 } from "@/state/atoms";
-import { effectiveOwnNames } from "@/state/ownGamesIdentity";
+import { effectiveOwnNames, nameSearchWords } from "@/state/ownGamesIdentity";
 import {
     MAX_REVIEW_REQUESTS,
     type ReviewRequest,
@@ -35,6 +35,7 @@ import {
 } from "./reviewDocuments";
 import { type ListedOwnGame, listOwnGames } from "./sourceListing";
 import { comparableName } from "./trackingSheet";
+import { daysInMonth } from "./week";
 
 type ReviewAtoms = Pick<Atoms, "get" | "set">;
 type UnreviewedGamesCall = Extract<PersonalToolCall, { kind: "unreviewedGames" }>;
@@ -212,21 +213,79 @@ function openReason(atoms: ReviewAtoms, game: OwnGame, now: Date): string {
 const FAILED_REASON = "its review failed several times";
 const SKIPPED_REASON = "it is too short or too long to be reviewed";
 
+/** `is_apostrophe` in `same_game.rs`. */
+const APOSTROPHES = "'’‘ʼ`´";
+const APOSTROPHE = new RegExp(`[${APOSTROPHES}]`, "g");
+const SPELLABLE = new RegExp(`^[\\p{L}\\p{N}\\s${APOSTROPHES},:-]*$`, "u");
+
+/** A comparable name without apostrophes and with one space for every other sign. */
+const withoutSigns = (name: string) =>
+    name
+        .replace(APOSTROPHE, "")
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim();
+
+/**
+ * Whether a name holds `query` as one text, or all its words in any order; apostrophes and
+ * punctuation count only when `query` has a sign no spelling of a name explains (`%`). The rule of
+ * `NameSearchText` in `search_text.rs`.
+ */
+function nameSearch(query: string): (name: string) => boolean {
+    const wanted = comparableName(query);
+    const texts = [wanted, ...nameSearchWords(wanted)].map((text) => ({
+        text,
+        plain: SPELLABLE.test(text) ? withoutSigns(text) : "",
+    }));
+    return (name) => {
+        const stored = comparableName(name);
+        const storedPlain = withoutSigns(stored);
+        const [whole, ...words] = texts.map(
+            ({ text, plain }) =>
+                stored.includes(text) || (plain !== "" && storedPlain.includes(plain)),
+        );
+        return whole || (words.length > 0 && words.every(Boolean));
+    };
+}
+
+/**
+ * Whether the day, month or year `dateKey` names lies wholly inside the inclusive full-date bounds;
+ * without a date key only when there is no bound. The rule of `SHEET_FILTER_SQL` in
+ * `review_cache.rs`.
+ */
+function isDateKeyInRange(
+    dateKey: string | null,
+    startDateKey: string | null | undefined,
+    endDateKey: string | null | undefined,
+): boolean {
+    if (!startDateKey && !endDateKey) return true;
+    if (dateKey === null) return false;
+    const year = dateKey.slice(0, 4);
+    const month = dateKey.slice(4, 6);
+    let first = dateKey;
+    let last = dateKey;
+    if (month === "00") {
+        first = `${year}0101`;
+        last = `${year}1231`;
+    } else if (dateKey.endsWith("00")) {
+        first = `${year}${month}01`;
+        last = `${year}${month}${daysInMonth(Number(year), Number(month))}`;
+    }
+    return (!startDateKey || first >= startDateKey) && (!endDateKey || last <= endDateKey);
+}
+
 async function unreviewedGames(
     atoms: ReviewAtoms,
     request: UnreviewedGamesCall,
     signal: AbortSignal,
 ): Promise<PersonalToolOutcome> {
     const { startDateKey, endDateKey, opponentLower } = request;
-    const wantedOpponent = comparableName(opponentLower ?? "");
+    const isOpponent = nameSearch(opponentLower ?? "");
     const listing = await ownGamesOfSources(
         atoms,
         (game, side) => {
-            const dateKey = computeReviewDateKey(game.date);
-            if (startDateKey && (dateKey === null || dateKey < startDateKey)) return false;
-            if (endDateKey && (dateKey === null || dateKey > endDateKey)) return false;
-            const opponent = side === "white" ? game.black : game.white;
-            return comparableName(opponent).includes(wantedOpponent);
+            if (!isDateKeyInRange(computeReviewDateKey(game.date), startDateKey, endDateKey))
+                return false;
+            return isOpponent(side === "white" ? game.black : game.white);
         },
         signal,
     );

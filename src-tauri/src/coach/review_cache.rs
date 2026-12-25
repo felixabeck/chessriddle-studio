@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use crate::coach::sqlite_store::StoreLifecycle;
 use crate::{
     coach::personal_game_links::PersonalGameLink,
-    coach::search_text::FoldedSearchText,
+    coach::search_text::{FoldedSearchText, NameSearchText},
     coach::sqlite_store::{
         create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
         remove_database_files, validate_schema_and_integrity, CoachSqliteStore, OpenExistingError,
@@ -651,11 +651,11 @@ pub(crate) const MAX_NEWEST_COUNTED: u32 = 500;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GameSheetFilter {
     pub(crate) rules_version: u32,
-    /// Inclusive `YYYYMMDD` bounds; a game without a date key matches no date bound.
+    /// Inclusive `YYYYMMDD` bounds; a game known only by year or month matches when all of that
+    /// year or month lies inside them, a game without a date key matches no date bound.
     pub(crate) start_date_key: Option<String>,
     pub(crate) end_date_key: Option<String>,
-    /// Found anywhere in the opponent's name.
-    pub(crate) opponent: Option<FoldedSearchText>,
+    pub(crate) opponent: Option<NameSearchText>,
     pub(crate) user_side: Option<ReviewUserSide>,
     pub(crate) user_result: Option<SheetUserResult>,
     /// Time classes a game must have one of; empty matches every game, including games without a
@@ -846,9 +846,19 @@ const VISIBLE_SHEETS_SQL: &str = "FROM GameSummaries g \
      WHERE g.State = 'reviewed' AND g.RulesVersion = ?1 AND g.UnseenPasses = 0 \
        AND s.Sheet IS NOT NULL";
 /// The conditions of a [`GameSheetFilter`] that SQL checks over [`VISIBLE_SHEETS_SQL`], with the
-/// parameters [`for_each_filtered_sheet`] binds; [`SheetNames::fit`] checks the names.
-const SHEET_FILTER_SQL: &str = "AND (?2 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey >= ?2)) \
-     AND (?3 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey <= ?3)) \
+/// parameters [`for_each_filtered_sheet`] binds; [`SheetNames::fit`] checks the names. The dates
+/// compare the first and the last day a key can mean (`00` is an unknown month or day), as
+/// `matches_date` in `db/search.rs` does for databases and `isDateKeyInRange` in the renderer. A
+/// game without a key compares as NULL and matches no bound.
+const SHEET_FILTER_SQL: &str = "AND (?2 IS NULL OR ?2 <= CASE \
+         WHEN substr(g.DateKey, 5) = '0000' THEN substr(g.DateKey, 1, 4) || '0101' \
+         WHEN substr(g.DateKey, 7) = '00' THEN substr(g.DateKey, 1, 6) || '01' \
+         ELSE g.DateKey END) \
+     AND (?3 IS NULL OR ?3 >= CASE \
+         WHEN substr(g.DateKey, 5) = '0000' THEN substr(g.DateKey, 1, 4) || '1231' \
+         WHEN substr(g.DateKey, 7) = '00' THEN strftime('%Y%m%d', substr(g.DateKey, 1, 4) || '-' \
+             || substr(g.DateKey, 5, 2) || '-01', '+1 month', '-1 day') \
+         ELSE g.DateKey END) \
      AND (?4 IS NULL OR g.UserSide = ?4) \
      AND (?5 IS NULL OR s.UserResult = ?5) \
      AND (?6 = 0 OR g.TimeClass IN (?7, ?8, ?9, ?10))";
@@ -2306,13 +2316,16 @@ struct SheetNames {
 
 impl SheetNames {
     fn fit(&self, filter: &GameSheetFilter) -> bool {
-        let found = |text: &FoldedSearchText, stored: &Option<String>| {
-            stored.as_deref().is_some_and(|stored| text.is_in(stored))
+        let opponent_fits = filter.opponent.as_ref().is_none_or(|name| {
+            self.opponent_lower
+                .as_deref()
+                .is_some_and(|stored| name.is_in(stored))
+        });
+        let has_opening = |text: &FoldedSearchText| {
+            self.opening_lower
+                .as_deref()
+                .is_some_and(|stored| text.is_in(stored))
         };
-        let opponent_fits = filter
-            .opponent
-            .as_ref()
-            .is_none_or(|text| found(text, &self.opponent_lower));
         let has_eco_prefix = || match (&filter.eco_prefix, &self.eco) {
             (Some(prefix), Some(eco)) => eco.starts_with(prefix.as_str()),
             _ => false,
@@ -2321,7 +2334,7 @@ impl SheetNames {
             && filter
                 .opening
                 .as_ref()
-                .is_none_or(|text| found(text, &self.opening_lower) || has_eco_prefix())
+                .is_none_or(|text| has_opening(text) || has_eco_prefix())
     }
 }
 
