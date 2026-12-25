@@ -342,11 +342,35 @@ pub(crate) fn terminal(position: &Chess) -> Option<Terminal> {
     }
 }
 
+/// Annotation and list punctuation a model may leave at the end of a move or a result.
+const TRAILING_PUNCTUATION: [char; 4] = ['!', '?', ',', ';'];
+
+/// The PGN result a piece of text stands for, also as people write it by hand ("1:0", "0 – 1",
+/// "½-½", "½"), or `None` for any other text.
+pub(crate) fn result_marker(text: &str) -> Option<&'static str> {
+    let plain: String = text
+        .trim_end_matches(TRAILING_PUNCTUATION)
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .map(|ch| match ch {
+            ':' | '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
+            other => other,
+        })
+        .collect();
+    match plain.replace('½', "1/2").as_str() {
+        "1-0" => Some("1-0"),
+        "0-1" => Some("0-1"),
+        "1/2-1/2" | "1/2" => Some("1/2-1/2"),
+        "*" => Some("*"),
+        _ => None,
+    }
+}
+
 /// Normalises a single raw move token: strips trailing annotation punctuation, drops result
 /// markers and leading move numbers/ellipses, and converts digit-zero castling to letter-O.
 pub(crate) fn normalize_move_token(word: &str) -> Option<String> {
-    let word = word.trim_end_matches(['!', '?', ',', ';']);
-    if matches!(word, "1-0" | "0-1" | "1/2-1/2" | "*") {
+    let word = word.trim_end_matches(TRAILING_PUNCTUATION);
+    if result_marker(word).is_some() {
         return None;
     }
     // A move number is digits followed by a dot; "0-0" is not one.
@@ -445,6 +469,36 @@ mod tests {
         assert_eq!(tokens("12...Nf6, 13. Bg5;"), ["Nf6", "Bg5"]);
         assert_eq!(tokens("… a8=Q# *"), ["a8=Q#"]);
         assert!(tokens("  1.  2... ").is_empty());
+    }
+
+    #[test]
+    fn a_result_is_read_in_its_written_forms_and_nothing_else_is_one() {
+        for (text, expected) in [
+            ("1-0", Some("1-0")),
+            (" 1 : 0 ", Some("1-0")),
+            ("0–1", Some("0-1")),
+            ("0—1", Some("0-1")),
+            ("1−0", Some("1-0")),
+            ("1/2-1/2", Some("1/2-1/2")),
+            ("½:½", Some("1/2-1/2")),
+            ("1/2", Some("1/2-1/2")),
+            ("*", Some("*")),
+            ("1-0!", Some("1-0")),
+            ("1-0;", Some("1-0")),
+            ("0-0", None),
+            ("0-0-0", None),
+            ("1", None),
+            ("0", None),
+            ("10", None),
+            ("-", None),
+            ("?", None),
+            ("", None),
+            ("1-0 e4", None),
+        ] {
+            assert_eq!(result_marker(text), expected, "{text:?}");
+        }
+        assert_eq!(tokens("1. e4 e5 ½-½"), ["e4", "e5"]);
+        assert_eq!(tokens("1. e4 e5 1:0"), ["e4", "e5"]);
     }
 
     #[test]

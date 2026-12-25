@@ -19,7 +19,9 @@ use super::{
     backend::Message,
     coach, effort_is_plain,
     error::CoachError,
-    lines::{normalize_move_token, position_fen, resolve_move_token, MAX_MOVE_TOKEN_CHARS},
+    lines::{
+        normalize_move_token, position_fen, resolve_move_token, result_marker, MAX_MOVE_TOKEN_CHARS,
+    },
     model_call::{ask_round, extract_first_json_object, run_model_call, CallPrompt, CallTarget},
     model_loop::ModelRounds,
     plain,
@@ -78,13 +80,14 @@ Rules:\n\
 - \"timeControl\" is the time control written on the sheet, converted to PGN TimeControl form: seconds, then \"+\" and the increment in seconds; a control with a move count is \"moves/seconds+increment\" followed by \":\" and the next period (for example 90 min + 30 s is \"5400+30\", 40 moves in 90 min then 30 min, + 30 s per move is \"40/5400+30:1800+30\"). Leave it empty if no time control is written on the sheet; never guess one from the clock times.\n\
 - In each row, \"n\" is the 1-based move number, \"white\" and \"black\" are the SAN moves, \"whiteClock\" and \"blackClock\" are optional remaining clock times written next to the move, exactly as written (e.g. \"86\" or \"1:26\"; empty if none), and \"unsure\" lists any of \"white\" or \"black\" that you could not read with confidence.\n\
 - Put \"?\" for any cell on the sheet that is unreadable.\n\
+- Write the game's result only in \"result\", never in a move cell.\n\
 - \"layout\" says where the move table is printed: one entry per column block of moves on each photo. A block has a move-number column, a White column and a Black column; the next block continues the numbering. \"page\" is the 1-based photo number, \"firstMove\" the move number printed on the block's first row, \"rows\" its number of move rows. The four corners outline the block's White and Black columns together, without the move-number column, from the top of its first row to the bottom of its last row, as [x, y] from 0 to 1000 of the photo's width and height, origin top-left. Include empty blocks. Leave \"layout\" out if you cannot locate the move table.";
 
 const INITIAL_USER_PROMPT: &str = "Transcribe this chess scoresheet into the required JSON object.";
 
 const RETRY_MALFORMED_PROMPT: &str = "\
 Your previous reply was not a valid JSON object matching the schema and bounds \
-(status, headers up to 120 chars, up to 300 rows with ascending move numbers 1..300 and move tokens up to 12 chars). \
+(status, headers up to 120 chars, up to 300 rows with ascending move numbers 1..300). \
 Please reply with ONLY that one JSON object.";
 
 #[derive(Deserialize, Type)]
@@ -255,12 +258,9 @@ fn clean_date(raw: &str) -> String {
 }
 
 fn clean_result(raw: &str) -> String {
-    match clean_header_value(raw).as_str() {
-        "1-0" => "1-0".into(),
-        "0-1" => "0-1".into(),
-        "1/2-1/2" => "1/2-1/2".into(),
-        _ => "*".into(),
-    }
+    result_marker(&clean_header_value(raw))
+        .unwrap_or("*")
+        .into()
 }
 
 fn clean_elo(raw: &str) -> String {
@@ -400,19 +400,24 @@ fn parse_clock_cell(value: Option<&Value>) -> Option<u32> {
     }
 }
 
+/// One move cell's text: a written result in its PGN form, and a text too long for a move as the
+/// unreadable token. Only a value that is no text at all refuses the reply.
 fn parse_cell(value: Option<&Value>) -> Option<Option<String>> {
     match value {
         None | Some(Value::Null) => Some(None),
         Some(Value::String(raw)) => {
             let trimmed = raw.trim();
-            if trimmed.chars().count() > MAX_MOVE_TOKEN_CHARS {
-                return None;
-            }
             if trimmed.is_empty() {
-                Some(None)
-            } else {
-                Some(Some(trimmed.to_owned()))
+                return Some(None);
             }
+            let text = if let Some(result) = result_marker(trimmed) {
+                result
+            } else if trimmed.chars().count() > MAX_MOVE_TOKEN_CHARS {
+                UNREADABLE_TOKEN
+            } else {
+                trimmed
+            };
+            Some(Some(text.to_owned()))
         }
         _ => None,
     }
@@ -588,66 +593,120 @@ fn cell_token(raw: &str) -> String {
     normalize_move_token(raw).unwrap_or_else(|| UNREADABLE_TOKEN.into())
 }
 
-/// Converts parsed rows into `(start_ply, cells)` covering every ply up to the last filled cell.
-/// When `start_at_zero` is true (initial reading), `start_ply` is 0 and skipped/leading empty
-/// cells become `?`. When false (correction reply), `start_ply` is the first filled cell so an
-/// empty cell at the start of the first returned row leaves that ply's existing token in place.
-fn rows_to_ply_slice(rows: &[ParsedRow], start_at_zero: bool) -> Option<(usize, Vec<SheetCell>)> {
-    let mut first_filled_ply: Option<usize> = None;
-    let mut last_filled_ply: Option<usize> = None;
-    for row in rows {
-        let base = 2 * (row.n - 1);
-        if row.white.is_some() {
-            first_filled_ply.get_or_insert(base);
-            last_filled_ply = Some(base);
+/// Puts `cell` at `ply`; plies nobody filled before it become the unreadable token.
+fn put_cell(cells: &mut Vec<SheetCell>, ply: usize, cell: SheetCell) {
+    if cells.len() <= ply {
+        cells.resize(
+            ply + 1,
+            SheetCell {
+                token: UNREADABLE_TOKEN.into(),
+                unsure: false,
+                clock: None,
+            },
+        );
+    }
+    cells[ply] = cell;
+}
+
+/// Fills an empty result header with a result written among the moves.
+fn fill_result(headers: &mut ScoresheetHeaders, written: Option<&'static str>) {
+    if let (Some(result), "*") = (written, headers.result.as_str()) {
+        headers.result = result.into();
+    }
+}
+
+/// The rows of one reply as plies.
+struct SheetReading {
+    /// The filled move cells, ascending by ply.
+    filled: Vec<(usize, SheetCell)>,
+    /// Two plies for every move number up to the last returned row.
+    covered_plies: usize,
+    /// A result written after the last move, with the ply it stands at.
+    result: Option<(usize, &'static str)>,
+}
+
+impl SheetReading {
+    fn from_rows(rows: &[ParsedRow]) -> Self {
+        let mut written: Vec<(usize, &String, bool, Option<u32>)> = Vec::new();
+        for row in rows {
+            let ply = 2 * (row.n - 1);
+            if let Some(white) = &row.white {
+                written.push((ply, white, row.unsure_white, row.white_clock));
+            }
+            if let Some(black) = &row.black {
+                written.push((ply + 1, black, row.unsure_black, row.black_clock));
+            }
         }
-        if row.black.is_some() {
-            first_filled_ply.get_or_insert(base + 1);
-            last_filled_ply = Some(base + 1);
+        let mut result = None;
+        while let Some(&(ply, text, ..)) = written.last() {
+            let Some(marker) = result_marker(text) else {
+                break;
+            };
+            result = Some((ply, marker));
+            written.pop();
+        }
+        Self {
+            filled: written
+                .into_iter()
+                .map(|(ply, text, unsure, clock)| {
+                    let token = cell_token(text);
+                    (
+                        ply,
+                        SheetCell {
+                            token,
+                            unsure,
+                            clock,
+                        },
+                    )
+                })
+                .collect(),
+            covered_plies: rows.last().map_or(0, |row| 2 * row.n),
+            result,
         }
     }
-    let start_ply = if start_at_zero { 0 } else { first_filled_ply? };
-    let last_ply = last_filled_ply?;
-    let mut slice = vec![
-        SheetCell {
-            token: UNREADABLE_TOKEN.into(),
-            unsure: false,
-            clock: None,
+
+    /// The cells of an initial reading; skipped and empty cells before the last move become `?`.
+    fn into_cells(self) -> Vec<SheetCell> {
+        let mut cells = Vec::new();
+        for (ply, cell) in self.filled {
+            put_cell(&mut cells, ply, cell);
+        }
+        cells
+    }
+
+    /// `previous` with this correction's filled cells laid over it, and the result when it ends the
+    /// game; `None` when the reply holds neither a move nor a result. A row the reply left out and
+    /// a cell it left empty keep their earlier reading. Only when no earlier row follows does the
+    /// reply decide where the game ends: before its result, or else before the empty cells at the end
+    /// of its last row.
+    fn correct(
+        self,
+        previous: &[SheetCell],
+        failed_ply: usize,
+    ) -> Option<(Vec<SheetCell>, Option<&'static str>)> {
+        let end = match (self.result, self.filled.last()) {
+            (Some((ply, _)), _) => ply,
+            (None, Some((last, _))) => (last + 1).max(self.covered_plies - 2),
+            (None, None) => return None,
         };
-        last_ply - start_ply + 1
-    ];
-    for row in rows {
-        let base = 2 * (row.n - 1);
-        if let Some(white) = &row.white {
-            if base >= start_ply && base <= last_ply {
-                slice[base - start_ply] = SheetCell {
-                    token: cell_token(white),
-                    unsure: row.unsure_white,
-                    clock: row.white_clock,
-                };
+        let mut cells = previous.to_vec();
+        for (ply, mut cell) in self.filled {
+            let old = previous.get(ply);
+            let changed = old.is_some_and(|old| old.token != cell.token);
+            if !changed && cell.clock.is_none() {
+                cell.clock = old.and_then(|old| old.clock);
             }
-        }
-        if let Some(black) = &row.black {
-            if base + 1 >= start_ply && base < last_ply {
-                slice[base + 1 - start_ply] = SheetCell {
-                    token: cell_token(black),
-                    unsure: row.unsure_black,
-                    clock: row.black_clock,
-                };
+            if ply == failed_ply || changed || old.is_some_and(|old| old.unsure) {
+                cell.unsure = true;
             }
+            put_cell(&mut cells, ply, cell);
         }
+        if self.covered_plies < previous.len() {
+            return Some((cells, None));
+        }
+        cells.truncate(end);
+        Some((cells, self.result.map(|(_, result)| result)))
     }
-    Some((start_ply, slice))
-}
-
-fn rows_to_initial_cells(rows: &[ParsedRow]) -> Vec<SheetCell> {
-    rows_to_ply_slice(rows, true)
-        .map(|(_, cells)| cells)
-        .unwrap_or_default()
-}
-
-fn rows_to_correction_slice(rows: &[ParsedRow]) -> Option<(usize, Vec<SheetCell>)> {
-    rows_to_ply_slice(rows, false)
 }
 
 struct ReplayResult {
@@ -719,7 +778,8 @@ fn correction_prompt(failed_ply: usize, failed_token: &str, position: &Chess) ->
          Legal moves: {}\n\
          Look at the scoresheet photos again and return ONE JSON object {{\"status\":\"ok\",\"moves\":[...]}} \
          with the same row shape (including \"whiteClock\" and \"blackClock\" if written) \
-         starting from move {move_number} (or an earlier row if the misreading was earlier). \
+         and every row from move {move_number} (or an earlier row if the misreading was earlier) \
+         to the end of the sheet, also the rows that stay as they are. \
          If the first returned row starts on Black's move, leave \"white\" empty.",
         legal_moves.join(", ")
     )
@@ -769,7 +829,7 @@ async fn run_scoresheet_rounds(
 
     // Initial reading (retrying malformed/out-of-bound replies within the 4-round budget). Only this
     // reply's layout is used; correction replies never change it.
-    let (headers, mut cells, layout) = loop {
+    let (mut headers, mut cells, layout) = loop {
         rounds_used += 1;
         let reply_text = ask_round(rounds, &messages).await?;
         messages.push(Message::Assistant {
@@ -778,15 +838,20 @@ async fn run_scoresheet_rounds(
             extra: serde_json::Map::new(),
         });
         match parse_reply(&reply_text, true) {
-            Some(parsed) => match parsed.status {
+            Some(mut parsed) => match parsed.status {
                 ReplyStatus::NoImage => return Err(CoachError::ImagesUnsupported),
                 ReplyStatus::NotAScoresheet => return Err(CoachError::ScoresheetUnreadable),
                 ReplyStatus::Ok => {
+                    let reading = SheetReading::from_rows(&parsed.rows);
+                    fill_result(
+                        &mut parsed.headers,
+                        reading.result.map(|(_, result)| result),
+                    );
                     break (
                         parsed.headers,
-                        rows_to_initial_cells(&parsed.rows),
+                        reading.into_cells(),
                         layout_for_photos(parsed.layout, photo_count),
-                    )
+                    );
                 }
             },
             None => {
@@ -877,36 +942,11 @@ async fn run_scoresheet_rounds(
         if parsed.status == ReplyStatus::NotAScoresheet {
             return Err(CoachError::ScoresheetUnreadable);
         }
-        let Some((first_ply, replacement)) = rows_to_correction_slice(&parsed.rows) else {
+        let reading = SheetReading::from_rows(&parsed.rows);
+        let Some((corrected, result)) = reading.correct(&cells, failed_ply) else {
             return build_stopped(replay.moves, &cells);
         };
-
-        let prev_cells = cells.clone();
-        // Keep everything before `first_ply`, pad any gap with `?`, and replace from `first_ply`
-        // to the end with the correction's cells.
-        cells.truncate(first_ply);
-        while cells.len() < first_ply {
-            cells.push(SheetCell {
-                token: UNREADABLE_TOKEN.into(),
-                unsure: false,
-                clock: None,
-            });
-        }
-        for (offset, mut cell) in replacement.into_iter().enumerate() {
-            let ply = first_ply + offset;
-            let prev = prev_cells.get(ply);
-            let changed = prev.is_some_and(|old| old.token != cell.token);
-            let prev_unsure = prev.is_some_and(|old| old.unsure);
-            if !changed && cell.clock.is_none() {
-                if let Some(old) = prev {
-                    cell.clock = old.clock;
-                }
-            }
-            if ply == failed_ply || changed || prev_unsure {
-                cell.unsure = true;
-            }
-            cells.push(cell);
-        }
+        let prev_cells = std::mem::replace(&mut cells, corrected);
 
         // Stop if the correction left every token up to and including `failed_ply` unchanged
         // (including returning the exact same token at `failed_ply` without fixing an earlier move).
@@ -920,6 +960,7 @@ async fn run_scoresheet_rounds(
         if same_at_failed && same_prefix {
             return build_stopped(replay.moves, &prev_cells);
         }
+        fill_result(&mut headers, result);
     }
 }
 
@@ -1009,12 +1050,14 @@ mod tests {
             true
         )
         .is_none());
-        // Overlong move token (> 12 chars) is malformed.
-        assert!(parse_reply(
+        // Overlong move token (> 12 chars) is one unreadable cell of a valid reply.
+        let overlong = parse_reply(
             r#"{"status":"ok","moves":[{"n":1,"white":"1234567890123","black":"e5"}]}"#,
-            true
+            true,
         )
-        .is_none());
+        .expect("valid reply");
+        assert_eq!(overlong.rows[0].white.as_deref(), Some("?"));
+        assert_eq!(overlong.rows[0].black.as_deref(), Some("e5"));
 
         // Skipped row 2 produces two unreadable `?` cells at plies 2 and 3.
         let parsed = parse_reply(
@@ -1022,7 +1065,7 @@ mod tests {
             true,
         )
         .expect("valid reply");
-        let cells = rows_to_initial_cells(&parsed.rows);
+        let cells = SheetReading::from_rows(&parsed.rows).into_cells();
         let tokens: Vec<&str> = cells.iter().map(|c| c.token.as_str()).collect();
         assert_eq!(tokens, ["e4", "e5", "?", "?", "Bb5", "a6"]);
     }
@@ -1053,6 +1096,12 @@ mod tests {
         assert_eq!(parsed.headers.white_elo, "2835");
         // 5-digit Elo is dropped.
         assert_eq!(parsed.headers.black_elo, "");
+
+        for (written, result) in [("1:0", "1-0"), ("0–1", "0-1"), ("½-½", "1/2-1/2")] {
+            let reply = json!({ "status": "ok", "headers": { "result": written } }).to_string();
+            let parsed = parse_reply(&reply, true).expect("valid reply");
+            assert_eq!(parsed.headers.result, result, "{written}");
+        }
 
         // Bad date and bad result fall back to "" and "*".
         let bad = json!({
@@ -1209,8 +1258,7 @@ mod tests {
         .await
         .expect("repaired game");
 
-        let sans: Vec<&str> = game.moves.iter().map(|m| m.san.as_str()).collect();
-        assert_eq!(sans, ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
+        assert_eq!(sans(&game), ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
         assert!(!game.moves[2].unsure);
         assert!(game.moves[3].unsure);
     }
@@ -1248,8 +1296,7 @@ mod tests {
         .await
         .expect("partial game");
 
-        let sans: Vec<&str> = game.moves.iter().map(|m| m.san.as_str()).collect();
-        assert_eq!(sans, ["e4", "e5"]);
+        assert_eq!(sans(&game), ["e4", "e5"]);
         assert_eq!(
             game.stopped,
             Some(ScoresheetStop {
@@ -1477,7 +1524,7 @@ mod tests {
             true,
         )
         .expect("valid reply");
-        let cells = rows_to_initial_cells(&parsed.rows);
+        let cells = SheetReading::from_rows(&parsed.rows).into_cells();
         let replay = replay_cells(&cells);
         assert!(replay.failed.is_none());
         let sans: Vec<&str> = replay.moves.iter().map(|m| m.san.as_str()).collect();
@@ -1656,7 +1703,7 @@ mod tests {
             })
         );
 
-        // Unusable correction reply (empty moves -> rows_to_correction_slice None) -> legal prefix + stopped.
+        // Unusable correction reply (empty moves) -> legal prefix + stopped.
         let backend =
             ScriptedBackend::new(vec![text(&r("Ke3")), text(r#"{"status":"ok","moves":[]}"#)]);
         let game = run_scoresheet_read(
@@ -2079,7 +2126,11 @@ mod tests {
             let parsed = parse_reply(&reply_with_layout(layout), true)
                 .unwrap_or_else(|| panic!("{label}: the reply itself must still parse"));
             assert_eq!(parsed.layout, None, "{label}");
-            assert_eq!(rows_to_initial_cells(&parsed.rows).len(), 2, "{label}");
+            assert_eq!(
+                SheetReading::from_rows(&parsed.rows).into_cells().len(),
+                2,
+                "{label}"
+            );
         }
         // No layout at all reads exactly as before.
         let plain = parse_reply(
@@ -2176,5 +2227,221 @@ mod tests {
         let game = read_scripted(&[round1.clone(), round1], 2).await;
         assert!(game.stopped.is_some());
         assert_eq!(game.layout, Some(vec![expected_block(0, 1, 20)]));
+    }
+
+    fn sheet_reply(moves: Value) -> String {
+        json!({ "status": "ok", "moves": moves }).to_string()
+    }
+
+    fn sans(game: &ScoresheetGame) -> Vec<&str> {
+        game.moves.iter().map(|mv| mv.san.as_str()).collect()
+    }
+
+    const FIVE_ROWS: [&str; 10] = [
+        "e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7",
+    ];
+
+    fn five_rows_with_an_illegal_second_move() -> String {
+        sheet_reply(json!([
+            { "n": 1, "white": "e4", "black": "e5" },
+            { "n": 2, "white": "Ke3", "black": "Nc6" },
+            { "n": 3, "white": "Bb5", "black": "a6" },
+            { "n": 4, "white": "Ba4", "black": "Nf6" },
+            { "n": 5, "white": "O-O", "black": "Be7", "unsure": ["black"] }
+        ]))
+    }
+
+    #[tokio::test]
+    async fn a_correction_keeps_every_row_it_does_not_return() {
+        let round1 = five_rows_with_an_illegal_second_move();
+        for (label, correction) in [
+            (
+                "the corrected row alone",
+                json!([{ "n": 2, "white": "Nf3", "black": "Nc6" }]),
+            ),
+            (
+                "the corrected cell alone",
+                json!([{ "n": 2, "white": "Nf3", "black": "" }]),
+            ),
+            (
+                "a row missing in the middle",
+                json!([
+                    { "n": 2, "white": "Nf3", "black": "Nc6" },
+                    { "n": 5, "white": "O-O", "black": "Be7" }
+                ]),
+            ),
+            (
+                "a result although rows follow",
+                json!([{ "n": 2, "white": "Nf3", "black": "1-0" }]),
+            ),
+            (
+                "the corrected row and a blank last row's move",
+                json!([
+                    { "n": 2, "white": "Nf3", "black": "Nc6" },
+                    { "n": 5, "white": "", "black": "Be7" }
+                ]),
+            ),
+            (
+                "every row to the end",
+                json!([
+                    { "n": 2, "white": "Nf3", "black": "Nc6" },
+                    { "n": 3, "white": "Bb5", "black": "a6" },
+                    { "n": 4, "white": "Ba4", "black": "Nf6" },
+                    { "n": 5, "white": "O-O", "black": "Be7" }
+                ]),
+            ),
+        ] {
+            let game = read_scripted(&[round1.clone(), sheet_reply(correction)], 1).await;
+            assert_eq!(sans(&game), FIVE_ROWS, "{label}");
+            assert!(game.stopped.is_none(), "{label}");
+            let unsure: Vec<usize> = (0..10).filter(|&ply| game.moves[ply].unsure).collect();
+            assert_eq!(unsure, [2, 9], "{label}");
+            assert_eq!(game.headers.result, "*", "{label}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_correction_that_reaches_the_last_row_decides_where_the_game_ends() {
+        let round1 = sheet_reply(json!([
+            { "n": 1, "white": "e4", "black": "e5" },
+            { "n": 2, "white": "Ke3", "black": "Nc6" }
+        ]));
+        for correction in [
+            json!([{ "n": 2, "white": "Nf3", "black": "" }]),
+            json!([{ "n": 2, "white": "Nf3", "black": "1-0" }]),
+        ] {
+            let game = read_scripted(&[round1.clone(), sheet_reply(correction)], 1).await;
+            assert_eq!(sans(&game), ["e4", "e5", "Nf3"]);
+            assert!(game.stopped.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sparse_correction_that_reaches_the_end_keeps_the_rows_between() {
+        let round1 = five_rows_with_an_illegal_second_move();
+        for (last_row, half_moves, result) in [
+            // The result stands after every earlier row.
+            (json!({ "n": 6, "white": "1-0" }), 10, "1-0"),
+            // The result takes Black's cell of the last row; the empty White cell keeps its move.
+            (json!({ "n": 5, "white": "", "black": "1-0" }), 9, "1-0"),
+            // An empty last row takes back that row alone.
+            (json!({ "n": 5, "white": "", "black": "" }), 8, "*"),
+        ] {
+            let correction = json!([{ "n": 2, "white": "Nf3", "black": "Nc6" }, last_row]);
+            let game = read_scripted(&[round1.clone(), sheet_reply(correction)], 1).await;
+            assert_eq!(sans(&game), FIVE_ROWS[..half_moves], "{last_row}");
+            assert!(game.stopped.is_none(), "{last_row}");
+            assert_eq!(game.headers.result, result, "{last_row}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_result_above_empty_rows_ends_the_game_there() {
+        let correction = sheet_reply(json!([
+            { "n": 2, "white": "Nf3", "black": "Nc6" },
+            { "n": 3, "white": "Bb5", "black": "a6" },
+            { "n": 4, "white": "Ba4", "black": "1-0" },
+            { "n": 5, "white": "", "black": "" }
+        ]));
+        let round1 = five_rows_with_an_illegal_second_move();
+        let game = read_scripted(&[round1, correction], 1).await;
+        assert_eq!(sans(&game), FIVE_ROWS[..7]);
+        assert!(game.stopped.is_none());
+        assert_eq!(game.headers.result, "1-0");
+    }
+
+    #[tokio::test]
+    async fn a_correction_that_repairs_nothing_leaves_the_result_alone() {
+        let round1 = sheet_reply(json!([
+            { "n": 1, "white": "e4", "black": "e5" },
+            { "n": 2, "white": "Ke3", "black": "Nc6" }
+        ]));
+        let round2 = sheet_reply(json!([{ "n": 2, "white": "Ke3", "black": "1-0" }]));
+        let game = read_scripted(&[round1, round2], 1).await;
+        let stopped = game.stopped.expect("the illegal move came back");
+        assert_eq!(stopped.tokens, ["Ke3", "Nc6"]);
+        assert_eq!(game.headers.result, "*");
+    }
+
+    #[tokio::test]
+    async fn a_correction_asks_for_every_row_to_the_end_of_the_sheet() {
+        let round1 = five_rows_with_an_illegal_second_move();
+        let backend = ScriptedBackend::new(vec![text(&round1), text(&round1)]);
+        run_scoresheet_read(
+            &backend,
+            "m",
+            None,
+            vec![valid_jpeg_data_url()],
+            &CancellationToken::new(),
+            Duration::from_secs(10),
+        )
+        .await
+        .expect("stopped game");
+        let seen = backend.seen_round(1);
+        let Some(Message::User(asked)) = seen.messages.last() else {
+            panic!("the correction round ends with a user message");
+        };
+        assert!(asked.contains("every row from move 2 "), "{asked}");
+        assert!(asked.contains("to the end of the sheet"), "{asked}");
+    }
+
+    #[tokio::test]
+    async fn a_result_after_the_last_move_ends_the_game_in_one_round() {
+        for (written, result) in [
+            ("1-0", "1-0"),
+            ("1:0", "1-0"),
+            ("0 – 1", "0-1"),
+            ("½-½", "1/2-1/2"),
+            ("½ : ½", "1/2-1/2"),
+            ("½", "1/2-1/2"),
+            ("1/2  -  1/2  ", "1/2-1/2"),
+            ("*", "*"),
+        ] {
+            for last_row in [
+                json!([{ "n": 1, "white": "e4", "black": "e5" }, { "n": 2, "white": "Nf3", "black": written }]),
+                json!([{ "n": 1, "white": "e4", "black": "e5" }, { "n": 2, "white": "Nf3" }, { "n": 3, "white": written, "black": written }]),
+            ] {
+                let game = read_scripted(&[sheet_reply(last_row)], 1).await;
+                assert_eq!(sans(&game), ["e4", "e5", "Nf3"], "{written:?}");
+                assert!(game.stopped.is_none(), "{written:?}");
+                assert_eq!(game.headers.result, result, "{written:?}");
+            }
+        }
+
+        // The result field of the sheet wins over the one in a move cell.
+        let both = json!({
+            "status": "ok",
+            "headers": { "result": "0-1" },
+            "moves": [{ "n": 1, "white": "e4", "black": "1-0" }]
+        })
+        .to_string();
+        assert_eq!(read_scripted(&[both], 1).await.headers.result, "0-1");
+    }
+
+    #[tokio::test]
+    async fn a_correction_may_read_the_failed_cell_as_the_result() {
+        let round1 = sheet_reply(json!([
+            { "n": 1, "white": "e4", "black": "e5" },
+            { "n": 2, "white": "Nf3", "black": "l-O" }
+        ]));
+        let round2 = sheet_reply(json!([{ "n": 2, "white": "", "black": "1-0" }]));
+        let game = read_scripted(&[round1, round2], 1).await;
+        assert_eq!(sans(&game), ["e4", "e5", "Nf3"]);
+        assert!(game.stopped.is_none());
+        assert_eq!(game.headers.result, "1-0");
+    }
+
+    #[tokio::test]
+    async fn an_overlong_cell_is_unreadable_and_text_after_the_last_move_stays_visible() {
+        for (written, token) in [("Nc6 (0:45:12)", "?"), ("resigns", "resigns")] {
+            let reply = sheet_reply(json!([
+                { "n": 1, "white": "e4", "black": "e5" },
+                { "n": 2, "white": "Nf3", "black": written }
+            ]));
+            let game = read_scripted(&[reply.clone(), reply], 1).await;
+            assert_eq!(sans(&game), ["e4", "e5", "Nf3"], "{written}");
+            let stopped = game.stopped.expect("the last cell stays visible");
+            assert_eq!((stopped.ply, stopped.tokens), (3, vec![token.to_owned()]));
+        }
     }
 }
