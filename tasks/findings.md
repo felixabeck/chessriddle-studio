@@ -39775,7 +39775,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach is told that a move called "*" was played, and not that moves beyond the twelfth are missing
 
-* **ID:** f-20261224-83 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-83 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/stats.rs:10`, `:51-75`; `src-tauri/src/coach/tools.rs:86-96`, `:333-343`; `src-tauri/src/coach/personal_databases.rs:641-646`, `:1170-1182`; `src-tauri/src/db/search.rs:1227-1234`
@@ -39783,6 +39783,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** "Has anybody in my database played 1.Na3?" with more than twelve first moves: the move is missing and the Coach may say no. Late in a known game the list holds `*` with three games. Rare or mostly harmless.
 * **Fix direction:** in `stats_document` take `*` out as `games_ended_here`, and give `moves_not_listed` (moves and games) when the list is cut. `src-tauri/src/coach/tools.rs:340-342` copies single fields and must pass them on. Name the limit in the description.
 * **Proof:** 15 moves and a `*` row, also through `src-tauri/src/coach/tools.rs`: both new fields are there (red today). Control: twelve or fewer moves carry no such field, the total is unchanged.
+* **Handled 2026-12-25 (drain, inline, with f-20261224-71):** commit 6254b01db. `stats_document` takes the `*` row out as `games_ended_here` and gives `moves_not_listed` (`moves`, `games`) when more than twelve moves were played. `tools.rs` passes every field of the document on instead of copying two, and both tool descriptions name the limit. The marker is one constant, `GAME_ENDED_MOVE` in `src-tauri/src/db/search.rs`. The total is unchanged.
+* **Proof:** `stats.rs` and `tools.rs` tests with 15 moves and a `*` row; twelve or fewer moves carry neither field.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"d05aa2571a853c405b9fbb8c48f0e0143fcca8ce91b48f1724fc598b75445ad1","header_sha256":"85ff36f2add765d2a7eb43f19bee332ccf3ebb5625dd3a4565c0f6269d56def7","header_status":"handled","input_sha256":"af535a237bc916be2ac791c4034f2c997a1fa4963cd71da8ddbbe81fab026b0e","kind":"mutation-receipt","operation":"2b7c35955368c48dc3f256779122a97d65f3d4b44447aec0c18e0c042aaaa81b","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-83"],"target":"f-20261224-83","v":1} -->
 
 ### On the Coach page a finished answer shows `[[Nf3 Nc6]]` where the running text showed plain moves
 
