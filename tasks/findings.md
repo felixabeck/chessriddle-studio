@@ -40261,7 +40261,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### With manual grading, "Again" does not bring the card back in the session
 
-* **ID:** f-20261225-11 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-11 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/panels/practice/usePracticeSession.ts:520-532`, `:661-665`; `src/components/panels/practice/session.ts:65-79`; `src/state/lessonTraining.ts:31-32`, `:413-417`; `src/translation/en-US.json:481`
@@ -40270,6 +40270,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a flag on the presentation that `advancePresentation` passes on beside `failed` and `learning`. Do not reuse `failed`: the Coach's record would say "wrong". The limit of one extra asking per session stays.
 * **Proof:** a session of three cards, the first right and graded Again: it comes back once (red). `src/components/panels/practice/PracticePanel.gameplay.test.tsx:1188-1210` expects the end for all four grades of a one-card session and needs its own expectation for Again. Control: Hard, Good and Easy end the card.
 * **Prior art:** d-20261110-06 (4) asks wrongly answered cards again and does not mention this case; the rule extends it.
+* **Handled:** 2026-12-25 in 083bc6913. `Presentation.again` is set for a right move rated Again by hand and passed on by `advancePresentation`; the Coach's record stays "right" and the limit of one extra asking per session stays.
+* **Proof:** `PracticePanel.gameplay.test.tsx`: three cards, the first rated Again, comes back once at the end; rated Again a second time the session ends; Hard, Good and Easy end the card. Red without the flag.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ada5e8ca7268590cb4f252caf0fc100055f6cf65db5b9f833a1a94fe6b6422b5","header_sha256":"8dea95a8f194e979ec7741ea543b78b071d9e5cb35df96973acb9c3d53b5d5f9","header_status":"handled","input_sha256":"e0e78257aaf4c35d8c3fd9834a75178e65f0cb23d699c84b7798279b5d345c9f","kind":"mutation-receipt","operation":"774b74faf1f8257bb9c3dcd1d80f1f2f059da6fd7657597afab7a028dd4a4972","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-11"],"target":"f-20261225-11","v":1} -->
 
 ### The "Chance" in an opponent preparation adds up the player's own alternatives, so a position can show double its real chance and is trained too early
 
