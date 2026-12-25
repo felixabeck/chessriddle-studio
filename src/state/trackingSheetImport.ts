@@ -8,7 +8,7 @@ import type {
     TrackingSheetPart,
 } from "@/bindings";
 import { batchFailure, itemErrors } from "@/utils/coach/batchRuns";
-import { mergeProposal, resolveProposal } from "@/utils/coach/gameNoteProposal";
+import { mergeNotes, resolveProposal } from "@/utils/coach/gameNoteProposal";
 import type { ImportPart } from "@/utils/coach/importParts";
 import {
     type GameNoteMainlineMoveOption,
@@ -89,6 +89,8 @@ export type SheetRun = {
     entries: { part: number; entry: TrackingSheetEntry }[];
     /** Entries beyond a part's bound, which the model's answers dropped. */
     dropped: number;
+    /** Entries left out because they name no opponent or could not be used. */
+    unusable: number;
     notRead: { part: number; error: CoachError }[];
     failuresInARow: number;
     stop: SheetRunStop | null;
@@ -102,6 +104,7 @@ export function startSheetRun(parts: ImportPart[]): SheetRun {
         stage: parts.length === 0 ? "review" : "reading",
         entries: [],
         dropped: 0,
+        unusable: 0,
         notRead: [],
         failuresInARow: 0,
         stop: null,
@@ -126,6 +129,7 @@ export function sheetPartAnswered(
         ...run,
         entries,
         dropped: run.dropped + answer.dropped,
+        unusable: run.unusable + answer.unusable,
         failuresInARow: 0,
     });
 }
@@ -195,11 +199,7 @@ function draftFor(
     entry: TrackingSheetEntry,
     game: SheetGame,
 ): Pick<SheetItem, "conclusion" | "takeaways"> {
-    const resolved = resolveProposal(
-        { conclusion: entry.conclusion, takeaways: entry.takeaways, principleMarks: [] },
-        game.snapshot.startFen,
-        game.snapshot.mainlineMoves,
-    );
+    const resolved = resolveProposal(entry, game.snapshot.startFen, game.snapshot.mainlineMoves);
     return {
         conclusion: resolved.conclusion,
         takeaways: resolved.takeaways.map((takeaway) => ({
@@ -295,7 +295,7 @@ export function updateSheetItem(
     };
 }
 
-/** What a merge reads and writes of a takeaway (`mergeProposal`). */
+/** What a merge reads and writes of a takeaway (`mergeNotes`). */
 type MergeTakeaway = {
     text: string;
     categoryId: string | null;
@@ -313,41 +313,12 @@ function asMerge(takeaways: readonly SheetTakeaway[]): MergeTakeaway[] {
     }));
 }
 
-/** Lays `later`'s conclusion and takeaways under `first`'s by the notes' merge rule. */
-function joinDrafts(
-    first: { conclusion: string; takeaways: MergeTakeaway[] },
-    later: { conclusion: string; takeaways: MergeTakeaway[] },
-) {
-    return mergeProposal<MergeTakeaway>({
-        existingConclusion: first.conclusion,
-        existingTakeaways: first.takeaways,
-        existingRatings: {},
-        proposal: {
-            conclusion: later.conclusion,
-            takeaways: later.takeaways.map((takeaway) => ({
-                move: takeaway.move,
-                categoryName: null,
-                text: takeaway.text,
-            })),
-            principleMarks: [],
-        },
-        categories: [],
-        focusedPrincipleIds: new Set(),
-        makeTakeaway: (takeaway) => ({
-            text: takeaway.text,
-            categoryId: null,
-            movesBefore: takeaway.move?.movesBefore ?? null,
-            move: takeaway.move,
-        }),
-    });
-}
-
 /** `draft` laid under a stored note, as the notebook merges it. */
 function underStored(
     stored: StoredNote,
     draft: { conclusion: string; takeaways: MergeTakeaway[] },
 ) {
-    return joinDrafts(
+    return mergeNotes<MergeTakeaway>(
         {
             conclusion: stored.conclusion,
             takeaways: stored.takeaways.map((takeaway) => ({
@@ -397,7 +368,7 @@ function joinedByGame(run: SheetRun): JoinedItems[] {
             groups.set(key, { entries: [item.entry], game, existing, cut: false, ...own });
             continue;
         }
-        const joined = joinDrafts(group, own);
+        const joined = mergeNotes(group, own);
         groups.set(key, {
             ...group,
             entries: [...group.entries, item.entry],

@@ -37,6 +37,7 @@ function entry(opponent: string, fields: Partial<TrackingSheetEntry> = {}): Trac
         event: "",
         conclusion: `${opponent} conclusion`,
         takeaways: [],
+        shortened: false,
         ...fields,
     };
 }
@@ -77,7 +78,7 @@ function stored(conclusion: string): GameNote {
 function readRun(answers: TrackingSheetEntry[][]): SheetRun {
     let run = startSheetRun(parts.slice(0, answers.length));
     answers.forEach((entries, part) => {
-        run = sheetPartAnswered(run, part, { entries, dropped: 0 });
+        run = sheetPartAnswered(run, part, { entries, dropped: 0, unusable: 0 });
     });
     return run;
 }
@@ -85,11 +86,15 @@ function readRun(answers: TrackingSheetEntry[][]): SheetRun {
 describe("reading the parts (O2 run policy)", () => {
     test("answers are kept in the document's order and an answer for another part changes nothing", () => {
         let run = startSheetRun(parts);
-        expect(sheetPartAnswered(run, 2, { entries: [entry("X")], dropped: 0 })).toBe(run);
-        run = sheetPartAnswered(run, 0, { entries: [entry("A")], dropped: 1 });
+        expect(sheetPartAnswered(run, 2, { entries: [entry("X")], dropped: 0, unusable: 1 })).toBe(
+            run,
+        );
+        run = sheetPartAnswered(run, 0, { entries: [entry("A")], dropped: 1, unusable: 2 });
         expect(run.queue).toEqual([1, 2, 3]);
         expect(run.dropped).toBe(1);
         expect(run.stage).toBe("reading");
+        run = sheetPartAnswered(run, 1, { entries: [], dropped: 0, unusable: 3 });
+        expect([run.dropped, run.unusable]).toEqual([1, 5]);
     });
 
     test("part failures go on until three in a row; another code stops at once", () => {
@@ -112,7 +117,7 @@ describe("reading the parts (O2 run policy)", () => {
         let run = startSheetRun(parts);
         run = sheetPartFailed(run, 0, "network");
         run = sheetPartFailed(run, 1, "network");
-        run = sheetPartAnswered(run, 2, { entries: [], dropped: 0 });
+        run = sheetPartAnswered(run, 2, { entries: [], dropped: 0, unusable: 0 });
         run = sheetPartFailed(run, 3, "network");
         expect(run.failuresInARow).toBe(1);
         expect(run.stage).toBe("matching");
@@ -121,7 +126,7 @@ describe("reading the parts (O2 run policy)", () => {
 
     test("read again reads exactly the failed parts and those a stop left, keeping the review", () => {
         let run = startSheetRun(parts);
-        run = sheetPartAnswered(run, 0, { entries: [entry("A")], dropped: 0 });
+        run = sheetPartAnswered(run, 0, { entries: [entry("A")], dropped: 0, unusable: 0 });
         run = sheetPartFailed(run, 1, "network");
         run = stopSheetRun(run);
         run = sheetMatched(run, [0], [{ kind: "none" }]);
@@ -131,7 +136,11 @@ describe("reading the parts (O2 run policy)", () => {
         expect(again.queue).toEqual([1, 2, 3]);
         expect(again.stage).toBe("reading");
         expect(again.items).toHaveLength(1);
-        const read = sheetPartAnswered(again, 1, { entries: [entry("B")], dropped: 0 });
+        const read = sheetPartAnswered(again, 1, {
+            entries: [entry("B")],
+            dropped: 0,
+            unusable: 0,
+        });
         expect(unmatchedEntries(read)).toEqual([1]);
     });
 });
@@ -321,9 +330,9 @@ describe("the review and the save (O3, O4)", () => {
 describe("the order of the entries and the chunked save (CR1 repairs)", () => {
     test("reading a failed part again never re-points an item to another entry", () => {
         let run = startSheetRun(parts.slice(0, 3));
-        run = sheetPartAnswered(run, 0, { entries: [entry("A")], dropped: 0 });
+        run = sheetPartAnswered(run, 0, { entries: [entry("A")], dropped: 0, unusable: 0 });
         run = sheetPartFailed(run, 1, "network");
-        run = sheetPartAnswered(run, 2, { entries: [entry("C")], dropped: 0 });
+        run = sheetPartAnswered(run, 2, { entries: [entry("C")], dropped: 0, unusable: 0 });
         run = sheetMatched(
             run,
             [0, 1],
@@ -331,7 +340,7 @@ describe("the order of the entries and the chunked save (CR1 repairs)", () => {
         );
         run = updateSheetItem(run, 1, { conclusion: "C edited" });
         run = readPartsAgain(run);
-        run = sheetPartAnswered(run, 1, { entries: [entry("B")], dropped: 0 });
+        run = sheetPartAnswered(run, 1, { entries: [entry("B")], dropped: 0, unusable: 0 });
         expect(unmatchedEntries(run)).toEqual([2]);
         run = sheetMatched(run, unmatchedEntries(run), [{ kind: "none" }]);
         // Each item still belongs to its own entry: C keeps its game and its edit, and the review

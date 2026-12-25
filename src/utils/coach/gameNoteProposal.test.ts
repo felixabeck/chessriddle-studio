@@ -2,14 +2,13 @@ import { describe, expect, test } from "vitest";
 import type { PersonalGameNoteProposal } from "@/bindings";
 import {
     GAME_NOTE_MAX_CONCLUSION_BYTES,
-    GAME_NOTE_MAX_PRINCIPLE_MARKS,
     GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES,
     GAME_NOTE_MAX_TAKEAWAYS,
 } from "./notebook";
 import {
-    type GameNoteProposalOverlay,
+    type MergeableNote,
     mergeConclusion,
-    mergeProposal,
+    mergeNotes,
     proposalMoveIndex,
     resolveProposal,
 } from "./gameNoteProposal";
@@ -51,51 +50,31 @@ describe("resolveProposal", () => {
                 { moveNumber: 1, side: "black", category: "Calculation", text: "a" },
                 { moveNumber: 30, side: "white", category: null, text: "b" },
             ],
-            principleMarks: [{ principleId: "p1", kept: false }],
+            shortened: false,
         };
         const overlay = resolveProposal(proposal, START, [option(0), option(1)]);
         expect(overlay.takeaways[0].move).toEqual(option(1));
         expect(overlay.takeaways[0].categoryName).toBe("Calculation");
         expect(overlay.takeaways[1].move).toBeNull();
-        expect(overlay.principleMarks).toEqual([{ principleId: "p1", kept: false }]);
     });
 });
 
 type Draft = { text: string; categoryId: string | null; movesBefore: number | null };
 
-function merge(
-    proposal: Partial<GameNoteProposalOverlay>,
-    existing: {
-        conclusion?: string;
-        takeaways?: Draft[];
-        ratings?: Record<string, "kept" | "broken" | "none">;
-    } = {},
-    focused: string[] = ["p1", "p2"],
-) {
-    return mergeProposal<Draft, "kept" | "broken" | "none">({
-        existingConclusion: existing.conclusion ?? "",
-        existingTakeaways: existing.takeaways ?? [],
-        existingRatings: existing.ratings ?? {},
-        proposal: { conclusion: "", takeaways: [], principleMarks: [], ...proposal },
-        categories: [{ id: "cat-calc", name: "Calculation" }],
-        focusedPrincipleIds: new Set(focused),
-        makeTakeaway: (takeaway, categoryId) => ({
-            text: takeaway.text,
-            categoryId,
-            movesBefore: takeaway.move?.movesBefore ?? null,
-        }),
-    });
+function merge(later: Partial<MergeableNote<Draft>>, first: Partial<MergeableNote<Draft>> = {}) {
+    const empty = { conclusion: "", takeaways: [] };
+    return mergeNotes<Draft>({ ...empty, ...first }, { ...empty, ...later });
 }
 
-const atMove = (movesBefore: number, text: string, categoryName: string | null = null) => ({
-    move: option(movesBefore),
-    categoryName,
-    text,
-});
+const takeaway = (
+    movesBefore: number | null,
+    text: string,
+    categoryId: string | null = null,
+): Draft => ({ text, categoryId, movesBefore });
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
-describe("mergeProposal (K4)", () => {
+describe("mergeNotes (K4)", () => {
     test("puts the proposed conclusion below an existing one", () => {
         const merged = merge({ conclusion: "New." }, { conclusion: "Old." });
         expect(merged.conclusion).toBe("Old.\n\nNew.");
@@ -126,7 +105,7 @@ describe("mergeProposal (K4)", () => {
 
     test("a whole-game takeaway the note already holds adds nothing", () => {
         const merged = merge(
-            { takeaways: [{ move: null, categoryName: null, text: "Druck aufgebaut" }] },
+            { takeaways: [takeaway(null, "Druck aufgebaut")] },
             {
                 takeaways: [
                     { text: "Gut: Druck aufgebaut", categoryId: "cat-calc", movesBefore: null },
@@ -151,7 +130,7 @@ describe("mergeProposal (K4)", () => {
         expect(merged.cut).toBe(true);
     });
 
-    test("adds whole-game takeaways after the existing ones up to the bound and matches categories by name", () => {
+    test("adds whole-game takeaways after the existing ones up to the bound", () => {
         const existing = Array.from({ length: GAME_NOTE_MAX_TAKEAWAYS - 1 }, () => ({
             text: "x",
             categoryId: null,
@@ -159,10 +138,7 @@ describe("mergeProposal (K4)", () => {
         }));
         const merged = merge(
             {
-                takeaways: [
-                    { move: null, categoryName: "calculation", text: "first" },
-                    { move: null, categoryName: "Unknown kind", text: "second" },
-                ],
+                takeaways: [takeaway(null, "first", "cat-calc"), takeaway(null, "second")],
             },
             { takeaways: existing },
         );
@@ -173,39 +149,16 @@ describe("mergeProposal (K4)", () => {
             movesBefore: null,
         });
         expect(merged.cut).toBe(true);
-
-        const unmatched = merge({
-            takeaways: [{ move: null, categoryName: "Unknown kind", text: "t" }],
-        });
-        expect(unmatched.takeaways[0].categoryId).toBeNull();
-        expect(unmatched.cut).toBe(false);
     });
 
     test("merges a proposed takeaway into the note's takeaway of the same move by the shared cases", () => {
         expect(mergeCases.length).toBeGreaterThanOrEqual(9);
         for (const sample of mergeCases) {
-            // The note's takeaway at 22.b4 and the Coach's for the same move; categories are
-            // named alike in the player's list so the kind of mistake maps to an id.
-            const categories = [sample.first.category, sample.later.category].filter(
-                (name): name is string => name !== null,
+            // The note's takeaway at 22.b4 and the later one for the same move.
+            const merged = merge(
+                { takeaways: [takeaway(42, sample.later.text, sample.later.category)] },
+                { takeaways: [takeaway(42, sample.first.text, sample.first.category)] },
             );
-            const merged = mergeProposal<Draft, "kept">({
-                existingConclusion: "",
-                existingTakeaways: [
-                    { text: sample.first.text, categoryId: sample.first.category, movesBefore: 42 },
-                ],
-                existingRatings: {},
-                proposal: {
-                    conclusion: "",
-                    takeaways: [atMove(42, sample.later.text, sample.later.category)],
-                    principleMarks: [],
-                },
-                categories: categories.map((name) => ({ id: name, name })),
-                focusedPrincipleIds: new Set(),
-                makeTakeaway: () => {
-                    throw new Error(`${sample.name}: a takeaway of the same move is never added`);
-                },
-            });
             // The case's name goes with each comparison, so a failure names its case.
             expect({ name: sample.name, takeaways: merged.takeaways, cut: merged.cut }).toEqual({
                 name: sample.name,
@@ -232,9 +185,9 @@ describe("mergeProposal (K4)", () => {
         const merged = merge(
             {
                 takeaways: [
-                    atMove(42, "Bh6 was the answer.", "Calculation"),
-                    atMove(43, "Black's reply.", "Calculation"),
-                    atMove(10, "An early idea.", "Calculation"),
+                    takeaway(42, "Bh6 was the answer.", "cat-calc"),
+                    takeaway(43, "Black's reply.", "cat-calc"),
+                    takeaway(10, "An early idea.", "cat-calc"),
                 ],
             },
             {
@@ -258,7 +211,7 @@ describe("mergeProposal (K4)", () => {
 
     test("never merges whole-game takeaways", () => {
         const merged = merge(
-            { takeaways: [{ move: null, categoryName: null, text: "About the game." }] },
+            { takeaways: [takeaway(null, "About the game.")] },
             { takeaways: [{ text: "About the game too.", categoryId: null, movesBefore: null }] },
         );
         expect(merged.takeaways.map((takeaway) => takeaway.text)).toEqual([
@@ -276,10 +229,10 @@ describe("mergeProposal (K4)", () => {
         const merged = merge(
             {
                 takeaways: [
-                    atMove(3, "More about move 3."),
+                    takeaway(3, "More about move 3."),
                     // A new move does not fit, and the merges after it still happen.
-                    atMove(99, "A new move does not fit."),
-                    atMove(7, "This does not fit after the player's long text."),
+                    takeaway(99, "A new move does not fit."),
+                    takeaway(7, "This does not fit after the player's long text."),
                 ],
             },
             { takeaways: full },
@@ -290,38 +243,6 @@ describe("mergeProposal (K4)", () => {
         expect(merged.takeaways[7].text.startsWith(full[7].text)).toBe(true);
         expect(merged.takeaways[7].text).toBe(`${full[7].text}\nThis`);
         expect(merged.takeaways.some((takeaway) => takeaway.movesBefore === 99)).toBe(false);
-        expect(merged.cut).toBe(true);
-    });
-
-    test("marks fill only principles in focus the note does not mark yet", () => {
-        const merged = merge(
-            {
-                principleMarks: [
-                    { principleId: "p1", kept: true },
-                    { principleId: "p2", kept: false },
-                    { principleId: "not-in-focus", kept: true },
-                ],
-            },
-            { ratings: { p1: "broken", p2: "none" } },
-        );
-        expect(merged.ratings).toEqual({ p1: "broken", p2: "broken" });
-        expect(merged.cut).toBe(false);
-    });
-
-    test("marks beyond the bound are cut and said", () => {
-        const focused = Array.from(
-            { length: GAME_NOTE_MAX_PRINCIPLE_MARKS + 1 },
-            (_, i) => `p${i}`,
-        );
-        const ratings = Object.fromEntries(
-            focused.slice(0, GAME_NOTE_MAX_PRINCIPLE_MARKS).map((id) => [id, "kept" as const]),
-        );
-        const merged = merge(
-            { principleMarks: [{ principleId: focused.at(-1)!, kept: false }] },
-            { ratings },
-            focused,
-        );
-        expect(Object.keys(merged.ratings)).toHaveLength(GAME_NOTE_MAX_PRINCIPLE_MARKS);
         expect(merged.cut).toBe(true);
     });
 });

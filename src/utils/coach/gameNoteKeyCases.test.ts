@@ -22,7 +22,6 @@ describe("game note identity cases", () => {
         const overlay = resolveProposal(
             {
                 conclusion: "",
-                principleMarks: [],
                 takeaways: c.takeaways.map((t) => ({
                     moveNumber: t.moveNumber,
                     side: t.side as "white" | "black",

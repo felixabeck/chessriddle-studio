@@ -139,6 +139,11 @@ function ProposalCard({
             data-testid="game-import-include"
           />
         </Group>
+        {draft.shortened && (
+          <Text size="xs" c="danger" data-testid="game-import-shortened">
+            {t("Coach.GameImport.Review.Shortened")}
+          </Text>
+        )}
         {editing ? (
           <ProposalEditor
             game={game}

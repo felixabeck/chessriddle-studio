@@ -204,7 +204,7 @@ function untilCancelled(signal: AbortSignal | undefined): Promise<never> {
 const proposal = (text: string): PersonalGameNoteProposal => ({
   conclusion: `Conclusion: ${text}`,
   takeaways: [{ moveNumber: 99, side: "white", category: "Missed tactic", text }],
-  principleMarks: [],
+  shortened: false,
 });
 
 async function show() {
@@ -659,7 +659,7 @@ describe("the review (H3)", () => {
   async function review() {
     mocks.readGame
       .mockResolvedValueOnce(proposal("first"))
-      .mockResolvedValueOnce({ conclusion: "", takeaways: [], principleMarks: [] });
+      .mockResolvedValueOnce({ conclusion: "", takeaways: [], shortened: false });
     await show();
     await waitFor("game-import-read");
     await click("game-import-read");
@@ -677,6 +677,21 @@ describe("the review (H3)", () => {
       'Coach.GameImport.Review.Nothing:{"count":1}',
     );
     expect(query("game-import-counts")).not.toBeNull();
+  });
+
+  test("a proposal that lost text to a bound says so, a whole one does not (f-20261224-75)", async () => {
+    mocks.readGame
+      .mockResolvedValueOnce({ ...proposal("first"), shortened: true })
+      .mockResolvedValueOnce(proposal("second"));
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await waitFor("game-import-review");
+    expect(
+      queryAll("game-import-proposal").map(
+        (card) => card.querySelector('[data-testid="game-import-shortened"]')?.textContent,
+      ),
+    ).toEqual(["Coach.GameImport.Review.Shortened", undefined]);
   });
 
   test("the editor refuses a text over its bound with the reason beside the field", async () => {
@@ -809,7 +824,7 @@ describe("saving (H3)", () => {
   });
 
   test("a review without a proposal has no save bar", async () => {
-    const nothing = { conclusion: "", takeaways: [], principleMarks: [] };
+    const nothing = { conclusion: "", takeaways: [], shortened: false };
     mocks.readGame.mockResolvedValueOnce(nothing).mockResolvedValueOnce(nothing);
     await show();
     await waitFor("game-import-read");

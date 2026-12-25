@@ -61,6 +61,7 @@ function entry(fields: Partial<TrackingSheetEntry> = {}): TrackingSheetEntry {
         event: "Vereinsm FOR",
         conclusion: "Zeiteinteilung mittel.",
         takeaways: [],
+        shortened: false,
         ...fields,
     };
 }

@@ -77,6 +77,8 @@ export type GameNoteProposalDraft = {
     include: boolean;
     conclusion: string;
     takeaways: ReviewTakeaway[];
+    /** Some of the answered text is missing: it goes beyond a note's bounds. */
+    shortened: boolean;
 };
 
 /** Why a run ended before its last game. */
@@ -163,6 +165,7 @@ export function draftFromProposal(
                 : null,
             text: takeaway.text,
         })),
+        shortened: proposal.shortened,
     };
 }
 

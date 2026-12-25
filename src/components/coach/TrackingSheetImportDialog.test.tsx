@@ -162,11 +162,16 @@ function entry(fields: Partial<TrackingSheetEntry> = {}): TrackingSheetEntry {
     event: "Vereinsm FOR",
     conclusion: "Zeiteinteilung mittel.",
     takeaways: [{ moveNumber: 3, side: "black", category: null, text: "dxe4 sofort spielen" }],
+    shortened: false,
     ...fields,
   };
 }
 
-const part = (entries: TrackingSheetEntry[]): TrackingSheetPart => ({ entries, dropped: 0 });
+const part = (entries: TrackingSheetEntry[]): TrackingSheetPart => ({
+  entries,
+  dropped: 0,
+  unusable: 0,
+});
 
 /** A native call that runs until its reservation is cancelled, then rejects as cancelled. */
 function untilCancelled(signal: AbortSignal | undefined): Promise<never> {
@@ -338,6 +343,31 @@ describe("the review and the save", () => {
     expect(store.get(coachNotebookRevisionAtom)).toBe(1);
     expect(query("sheet-import-item-saved")).not.toBeNull();
     expect(query("sheet-import-saved")?.textContent).toContain('"created":1');
+  });
+
+  test("shortened entries and entries left out are named in the review (f-20261224-75)", async () => {
+    mocks.readPart.mockResolvedValue({
+      ...part([entry({ shortened: true }), entry({ opponent: "Niemand" })]),
+      unusable: 2,
+    });
+    await readSheet();
+    await waitFor("sheet-import-review");
+    expect(query("sheet-import-unusable")?.textContent).toBe(
+      'Coach.SheetImport.Unusable:{"unusable":2}',
+    );
+    const items = [...document.querySelectorAll('[data-testid="sheet-import-item"]')];
+    expect(
+      items.map(
+        (item) => item.querySelector('[data-testid="sheet-import-item-shortened"]')?.textContent,
+      ),
+    ).toEqual(["Coach.GameImport.Review.Shortened", undefined]);
+  });
+
+  test("a sheet read whole names nothing left out", async () => {
+    await readSheet();
+    await waitFor("sheet-import-review");
+    expect(query("sheet-import-unusable")).toBeNull();
+    expect(query("sheet-import-item-shortened")).toBeNull();
   });
 
   test("a game that has a note shows the merge; the save sends only the sheet's content", async () => {

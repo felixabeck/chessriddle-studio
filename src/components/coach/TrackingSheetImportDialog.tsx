@@ -523,6 +523,11 @@ function ReviewHeader({
           {t("Coach.SheetImport.Dropped", { dropped: run.dropped })}
         </Text>
       )}
+      {run.unusable > 0 && (
+        <Text size="xs" c="dimmed" data-testid="sheet-import-unusable">
+          {t("Coach.SheetImport.Unusable", { unusable: run.unusable })}
+        </Text>
+      )}
       {run.stop?.kind === "error" && (
         <Text size="sm" c="danger" role="alert" data-testid="sheet-import-stopped">
           {errors[run.stop.error]}
@@ -687,6 +692,11 @@ function ItemCard({
               {preview.conclusion}
             </Text>
           </Paper>
+        )}
+        {entry.shortened && (
+          <Text size="xs" c="danger" data-testid="sheet-import-item-shortened">
+            {t("Coach.GameImport.Review.Shortened")}
+          </Text>
         )}
         {cut && (
           <Text size="xs" c="danger" role="status" data-testid="sheet-import-item-cut">

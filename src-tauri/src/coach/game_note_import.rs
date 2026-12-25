@@ -4,18 +4,19 @@
 //! player, never shortened by dropping them) and asks for one game at a time with
 //! [`read_game_note`]: one model call outside a conversation through [`run_model_call`] with this
 //! import's own slot pool (one call per window) and step 5a's bounded loop. The reply is data: it
-//! must be one JSON object in the shape `parse_with` reads, checked under
-//! [`HISTORY_LIMITS`] (no principle marks, at most eight takeaways, long texts cut, "nothing to
-//! note" accepted). A reply that is not such an object after three rounds is
+//! must be one JSON object in the shape [`read_note`] reads (at most eight takeaways, long texts
+//! cut, "nothing to note" accepted) in which every takeaway can be used: its words stand nowhere
+//! else in the reply. A reply that is not such an object after three rounds is
 //! `proposalsUnreadable`. Nothing is stored here; the player reviews every proposal first.
 
 use serde::Deserialize;
+use serde_json::{Map, Value};
 use specta::Type;
 
 use super::{
     error::CoachError,
     game_note_proposal::{
-        parse_with, PersonalGameNoteProposal, ProposedSide, HISTORY_LIMITS, MAX_HISTORY_TAKEAWAYS,
+        read_note, PersonalGameNoteProposal, ProposedSide, ReadNote, MAX_HISTORY_TAKEAWAYS,
     },
     model_call::{run_model_call, Attempt, CallPrompt, CallTarget},
     note_import::{import_rounds, require_coach_and_ticket, validate_call_target},
@@ -116,10 +117,14 @@ pub(crate) fn read_prompt(input: &GameNoteReadInput) -> CallPrompt {
     }
 }
 
-/// One reply: a proposal under the import's limits, or the retry text.
+/// One reply: a proposal under the import's bounds, or the retry text.
 pub(crate) fn parse_read_reply(json: Option<&str>) -> Attempt<PersonalGameNoteProposal> {
-    match json.map(|text| parse_with(text, &HISTORY_LIMITS)) {
-        Some(Ok(proposal)) => Attempt::Accept(proposal),
+    let read = json
+        .and_then(|text| serde_json::from_str::<Map<String, Value>>(text).ok())
+        .filter(|object| object.contains_key("conclusion") || object.contains_key("takeaways"))
+        .and_then(|object| read_note(&object));
+    match read {
+        Some(ReadNote { note, unusable }) if unusable.is_empty() => Attempt::Accept(note),
         _ => Attempt::Refuse(READ_RETRY.into()),
     }
 }
@@ -213,7 +218,7 @@ mod tests {
             proposal.takeaways[0].category.as_deref(),
             Some("Time trouble")
         );
-        assert!(proposal.principle_marks.is_empty());
+        assert!(!proposal.shortened);
         let seen = backend.seen_round(0);
         assert_eq!(seen.system, READ_SYSTEM_PROMPT);
         assert!(seen.tools.is_empty());
@@ -243,7 +248,7 @@ mod tests {
         );
 
         let backend = ScriptedBackend::new(vec![
-            text("{\"conclusion\": [], \"takeaways\": []}"),
+            text("{\"notes\": \"another shape\"}"),
             text("{\"conclusion\": \"x\", \"takeaways\": [{\"move_number\": 0, \"side\": \"white\", \"text\": \"t\"}]}"),
             text("[1, 2]"),
             text("{\"conclusion\": \"never asked\", \"takeaways\": []}"),

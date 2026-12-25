@@ -71,9 +71,9 @@ const PROPOSAL: PersonalGameNoteProposal = {
         { moveNumber: 1, side: "black", category: "time trouble", text: "Two minutes left." },
         { moveNumber: 30, side: "white", category: "Unknown kind", text: "For the whole game." },
     ],
-    principleMarks: [],
+    shortened: false,
 };
-const NOTHING: PersonalGameNoteProposal = { conclusion: "", takeaways: [], principleMarks: [] };
+const NOTHING: PersonalGameNoteProposal = { conclusion: "", takeaways: [], shortened: false };
 
 describe("a run of game notes", () => {
     test("an answer is laid onto its game with step 4's mapping; nothing to note makes no proposal", () => {

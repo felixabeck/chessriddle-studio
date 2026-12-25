@@ -3,7 +3,6 @@ import { rootHalfMoves } from "@/utils/treeReducer";
 import { truncateUtf8CodePoints } from "./reviewDocuments";
 import {
     GAME_NOTE_MAX_CONCLUSION_BYTES,
-    GAME_NOTE_MAX_PRINCIPLE_MARKS,
     GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES,
     GAME_NOTE_MAX_TAKEAWAYS,
 } from "./notebook";
@@ -37,16 +36,15 @@ export type ResolvedProposalTakeaway = {
     text: string;
 };
 
-/** What the game note dialog lays over the note that exists for the game (K4). */
-export type GameNoteProposalOverlay = {
+/** A proposal laid onto its game: each takeaway with its move of the main line. */
+export type ResolvedProposal = {
     conclusion: string;
     takeaways: ResolvedProposalTakeaway[];
-    principleMarks: { principleId: string; kept: boolean }[];
 };
 
 /** Resolves a proposal's takeaways against the main line's move options (`movesBefore` order). */
 export function resolveProposal(
-    proposal: PersonalGameNoteProposal,
+    proposal: Pick<PersonalGameNoteProposal, "conclusion" | "takeaways">,
     rootFen: string,
     mainlineMoves: readonly {
         movesBefore: number;
@@ -54,7 +52,7 @@ export function resolveProposal(
         moveSan: string;
         moveLabel: string;
     }[],
-): GameNoteProposalOverlay {
+): ResolvedProposal {
     return {
         conclusion: proposal.conclusion,
         takeaways: proposal.takeaways.map((takeaway) => {
@@ -73,14 +71,8 @@ export function resolveProposal(
                 text: takeaway.text,
             };
         }),
-        principleMarks: proposal.principleMarks.map((mark) => ({
-            principleId: mark.principleId,
-            kept: mark.kept,
-        })),
     };
 }
-
-export type ProposalRating = "kept" | "broken";
 
 /** A takeaway's text and kind of mistake, as one merge of a later takeaway reads and writes them. */
 type TakeawayTextAndKind = { text: string; categoryId: string | null };
@@ -125,65 +117,37 @@ export function mergeConclusion(first: string, later: string): { text: string; c
     return { text, cut: text !== merged };
 }
 
-/** What `mergeProposal` reads of a takeaway: its main-line move (`null` for the whole game). */
+/** What `mergeNotes` reads of a takeaway: its main-line move (`null` for the whole game). */
 type MergeableTakeaway = TakeawayTextAndKind & { movesBefore: number | null };
 
-/** The note the dialog starts from once the proposal is laid over the existing note. */
-export type MergedGameNoteDraft<TTakeaway, TRating extends string> = {
+/** A note's conclusion and takeaways, as a merge reads and writes them. */
+export type MergeableNote<TTakeaway> = {
     conclusion: string;
-    takeaways: TTakeaway[];
-    ratings: Record<string, TRating | ProposalRating>;
-    /** Something of the proposal was cut or did not fit; the dialog says so before saving. */
-    cut: boolean;
+    takeaways: readonly TTakeaway[];
 };
 
 /**
- * Lays a proposal over the note that exists for the game (K4): the proposed conclusion goes below
- * the existing one paragraph by paragraph, a paragraph the note already holds adding nothing
- * (`mergeConclusion`); a proposed takeaway for a move
- * the note already has a takeaway for is merged into it by `mergeTakeaway` (step 11b, T5;
- * whole-game takeaways are never merged, and one a whole-game takeaway of the note already holds
- * adds nothing), any other follows the existing ones up to the takeaways' bound, each kind of mistake matched to the player's
- * categories by name without regard to case (otherwise none); proposed marks fill only principles
- * in focus that the note does not mark yet (a rating other than kept or broken is no mark), up to
- * the marks' bound. A mark for a principle that is
- * not in focus is dropped without counting as cut.
+ * Lays the note `later` under `first` (K4), the rule of the native import: the later conclusion
+ * goes below the first one paragraph by paragraph, a paragraph it already holds adding nothing
+ * (`mergeConclusion`); a later takeaway for a move `first` already has a takeaway for is merged
+ * into it by `mergeTakeaway` (step 11b, T5; whole-game takeaways are never merged, and one a
+ * whole-game takeaway of `first` already holds adds nothing), any other follows the first ones up
+ * to the takeaways' bound. `cut` says that something of `later` was cut or did not fit.
  */
-export function mergeProposal<
-    TTakeaway extends MergeableTakeaway,
-    TRating extends string = ProposalRating,
->({
-    existingConclusion,
-    existingTakeaways,
-    existingRatings,
-    proposal,
-    categories,
-    focusedPrincipleIds,
-    makeTakeaway,
-}: {
-    existingConclusion: string;
-    existingTakeaways: readonly TTakeaway[];
-    existingRatings: Readonly<Record<string, TRating>>;
-    proposal: GameNoteProposalOverlay;
-    categories: readonly { id: string; name: string }[];
-    focusedPrincipleIds: ReadonlySet<string>;
-    makeTakeaway: (takeaway: ResolvedProposalTakeaway, categoryId: string | null) => TTakeaway;
-}): MergedGameNoteDraft<TTakeaway, TRating> {
-    const merged = mergeConclusion(existingConclusion, proposal.conclusion);
-    let cut = merged.cut;
-    const conclusion = merged.text;
-
-    const categoryByName = new Map(
-        categories.map((category) => [category.name.toLowerCase(), category.id]),
+export function mergeNotes<TTakeaway extends MergeableTakeaway>(
+    first: MergeableNote<TTakeaway>,
+    later: MergeableNote<TTakeaway>,
+): { conclusion: string; takeaways: TTakeaway[]; cut: boolean } {
+    const { text: conclusion, cut: conclusionCut } = mergeConclusion(
+        first.conclusion,
+        later.conclusion,
     );
-    const takeaways = [...existingTakeaways];
-    for (const takeaway of proposal.takeaways) {
-        const categoryId = takeaway.categoryName
-            ? (categoryByName.get(takeaway.categoryName.toLowerCase()) ?? null)
-            : null;
+    let cut = conclusionCut;
+    const takeaways = [...first.takeaways];
+    for (const takeaway of later.takeaways) {
         // The takeaway this move already has is looked for before the bound applies, so a merge
         // into a full note is not lost.
-        const movesBefore = takeaway.move?.movesBefore ?? null;
+        const { movesBefore } = takeaway;
         // A whole-game takeaway is never merged into another, but one that a whole-game
         // takeaway of the note already holds adds nothing (the native import's rule).
         const index =
@@ -195,7 +159,7 @@ export function mergeProposal<
                 : takeaways.findIndex((existing) => existing.movesBefore === movesBefore);
         if (index >= 0) {
             const existing = takeaways[index];
-            const merged = mergeTakeaway(existing, { text: takeaway.text, categoryId });
+            const merged = mergeTakeaway(existing, takeaway);
             if (merged.cut) cut = true;
             // The row keeps its identity; only its text and kind of mistake change.
             takeaways[index] = { ...existing, text: merged.text, categoryId: merged.categoryId };
@@ -205,20 +169,7 @@ export function mergeProposal<
             cut = true;
             continue;
         }
-        takeaways.push(makeTakeaway(takeaway, categoryId));
+        takeaways.push(takeaway);
     }
-
-    const isMark = (rating: string | undefined) => rating === "kept" || rating === "broken";
-    const ratings: Record<string, TRating | ProposalRating> = { ...existingRatings };
-    for (const mark of proposal.principleMarks) {
-        if (!focusedPrincipleIds.has(mark.principleId) || isMark(ratings[mark.principleId])) {
-            continue;
-        }
-        if (Object.values(ratings).filter(isMark).length >= GAME_NOTE_MAX_PRINCIPLE_MARKS) {
-            cut = true;
-            break;
-        }
-        ratings[mark.principleId] = mark.kept ? "kept" : "broken";
-    }
-    return { conclusion, takeaways, ratings, cut };
+    return { conclusion, takeaways, cut };
 }

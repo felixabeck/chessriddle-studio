@@ -5893,7 +5893,12 @@ analysisKey: string | null }
  * A game note a model read out of the player's text for one game; the import stores it after the
  * player's review.
  */
-export type PersonalGameNoteProposal = { conclusion: string; takeaways: ProposedTakeaway[]; principleMarks: ProposedPrincipleMark[] }
+export type PersonalGameNoteProposal = { conclusion: string; takeaways: ProposedTakeaway[]; 
+/**
+ * Some of the answered text is missing: a text was cut at its bound, or a takeaway for a move
+ * beyond the bound was left out.
+ */
+shortened: boolean }
 /**
  * The renderer-built games digest sent with a personal turn (C3 part 8), or, for a pattern
  * review, the games packet in its place (step 4, K5): the digest's second level of detail for
@@ -6752,10 +6757,6 @@ shortened: boolean;
  */
 picture: number | null }
 /**
- * One proposed mark for a principle in focus: kept or broken in this game.
- */
-export type ProposedPrincipleMark = { principleId: string; kept: boolean }
-/**
  * The side that played a takeaway's move.
  */
 export type ProposedSide = "white" | "black"
@@ -7387,12 +7388,17 @@ conclusion: string;
 /**
  * One takeaway per move the text names; never a kind of mistake.
  */
-takeaways: ProposedTakeaway[] }
+takeaways: ProposedTakeaway[]; 
 /**
- * What one part answered: its entries in document order, and how many were dropped over the
- * part's bound.
+ * Some of the player's text for the game is in neither the conclusion nor a takeaway: it was
+ * cut at a bound, or stood only in a takeaway that could not be used.
  */
-export type TrackingSheetPart = { entries: TrackingSheetEntry[]; dropped: number }
+shortened: boolean }
+/**
+ * What one part answered: its entries in document order, how many were dropped over the part's
+ * bound, and how many were left out because they name no opponent or could not be used.
+ */
+export type TrackingSheetPart = { entries: TrackingSheetEntry[]; dropped: number; unusable: number }
 /**
  * What one part of a tracking sheet is read with. Unknown fields are refused.
  */

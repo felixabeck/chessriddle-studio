@@ -7113,7 +7113,7 @@ const HISTORY_PROPOSALS = [
                 text: "I missed that d5 hits my bishop.",
             },
         ],
-        principleMarks: [],
+        shortened: false,
     },
     {
         conclusion: "With two minutes left I simplified and held the draw.",
@@ -7125,7 +7125,7 @@ const HISTORY_PROPOSALS = [
                 text: "I took twenty minutes for a normal move.",
             },
         ],
-        principleMarks: [],
+        shortened: false,
     },
 ];
 
@@ -7212,6 +7212,70 @@ test("Coach Notebook Game notes toolbar buttons keep Inter cap height when the l
     };
     await squeezeLabel(gameImport);
     await squeezeLabel(sheetImport);
+});
+
+test("Coach Game notes from a tracking sheet: the review names what was left out", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-320"].includes(testInfo.project.name),
+        "The review's notices are proven wide and at 320 px",
+    );
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v28", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "own-games-identity",
+            JSON.stringify({
+                names: ["Felix"],
+                sources: [{ kind: "database", fileName: "my-games.db3" }],
+            }),
+        );
+    });
+    const entry = (opponent: string, shortened: boolean) => ({
+        day: "2026-10-29",
+        dateText: "29.10.26",
+        opponent,
+        color: null,
+        result: null,
+        event: "Club",
+        conclusion: "Too fast in the opening. Move 35 was the mistake.",
+        takeaways: [],
+        shortened,
+    });
+    await mockScenario({
+        commands: {
+            ...historyCommands(),
+            coach_read_tracking_sheet_part: {
+                result: {
+                    entries: [entry("Nobody", true), entry("Somebody", false)],
+                    dropped: 0,
+                    unusable: 3,
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=notebook&kind=gameNote");
+    await page.getByTestId("notebook-sheet-import-button").click();
+    await page.getByTestId("sheet-import-paste-text").click();
+    await page.getByTestId("sheet-import-paste-field").fill("29.10.26 | Nobody | Too fast.");
+    await page.getByTestId("sheet-import-read").click();
+    const review = page.getByTestId("sheet-import-review");
+    await expect(review.getByTestId("sheet-import-unusable")).toHaveText(
+        "Entries left out because they name no opponent or could not be read: 3.",
+    );
+    await expect(review.getByTestId("sheet-import-item")).toHaveCount(2);
+    await expect(review.getByTestId("sheet-import-item-shortened")).toHaveText([
+        "Some of what you wrote about this game is missing here: it is longer than a game note can hold, or it could not be read.",
+    ]);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
 });
 
 test("Coach Game notes from annotated games: the counts before the button that names the provider, a scripted reading and the review", async ({
