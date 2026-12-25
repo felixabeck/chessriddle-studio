@@ -2200,6 +2200,7 @@
     "Databases.Opponent.Failure.Other": "無法下載 {{username}} 在 {{site}} 上的對局。",
     "Databases.Opponent.Failure.RateLimited": "{{site}} 正在限制請求。請一分鐘後再試。",
     "Databases.Opponent.Failure.SignIn": "Lichess 拒絕了你的登入。請在「帳戶」頁面重新登入。",
+    "Databases.Opponent.Failure.TooMany": "{{username}} 在 {{site}} 上的對局太多，無法一次下載。請選擇更短的時間範圍或更少的時限。",
     "Databases.Opponent.FilterHint": "兩者都在下次下載時生效。",
     "Databases.Opponent.Games_other": "{{count}} 盤線上對局",
     "Databases.Opponent.InvalidUsername": "請依網站顯示的樣子輸入使用者名稱。",

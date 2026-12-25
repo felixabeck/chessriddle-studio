@@ -2,7 +2,7 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
@@ -37,7 +37,7 @@ Nella scheda di un giocatore, apri {{label:Home.Personal.Preparation}} per confr
 - Le linee sono raggruppate per la prima mossa dell'avversario, le più probabili per prime. {{label:Databases.Preparation.ColumnChance}} indica quanto è probabile che una posizione si presenti se giochi il tuo repertorio; le partite più recenti contano di più. Il periodo {{label:Databases.Preparation.PeriodAuto}} prende gli ultimi 3 anni. Con meno di 20 partite prende 5 anni e poi tutte le partite.
 - Togli la spunta a una prima mossa o a una linea che non vuoi allenare. Una prima mossa che l'avversario ha abbandonato da anni parte senza spunta. Se il tuo repertorio contiene più risposte, scegli la tua in {{label:Databases.Preparation.YourMove}}.
 - Imposta i minuti e cosa allenare in {{label:Databases.Preparation.Scope}}, poi avvia. L'allenamento chiede la tua mossa nelle posizioni raggiunte dalle partite dell'avversario, le più probabili per prime. Il tempo rimasto va alle risposte più comuni del tuo database di riferimento. Le tue risposte aggiornano il normale calendario di ripetizione dilazionata.
-- Per prepararti contro un avversario che ha solo un account Lichess o Chess.com, fai clic su {{label:Library.OnlineOpponent}} in [[page:library]] per cercare il suo account, scaricare le sue partite e aprire la sua scheda direttamente nella scheda {{label:Home.Personal.Preparation}} (inserendo di nuovo lo stesso account si riapre senza scaricare nuovamente).
+- Per prepararti contro un avversario che ha solo un account Lichess o Chess.com, fai clic su {{label:Library.OnlineOpponent}} in [[page:library]] per cercare il suo account, scegliere il periodo e le cadenze, scaricare le sue partite e aprire la sua scheda direttamente nella scheda {{label:Home.Personal.Preparation}} (inserendo di nuovo lo stesso account si riapre senza scaricare nuovamente).
 
 Sulla scacchiera di analisi, apri {{label:Board.Tabs.Database}} per usare l’esploratore delle aperture:
 - Scegli {{label:Board.Database.LichessAll}} o {{label:Board.Database.LichessMaster}} nel menu delle fonti e in {{label:Board.Database.CompareWith}} (gli esploratori online di Lichess richiedono un account Lichess connesso su [[page:accounts]]).

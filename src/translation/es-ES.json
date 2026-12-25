@@ -2394,6 +2394,7 @@
     "Databases.Opponent.Failure.Other": "No se pudieron descargar las partidas de {{username}} en {{site}}.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} está limitando las solicitudes. Inténtalo de nuevo en un minuto.",
     "Databases.Opponent.Failure.SignIn": "Lichess rechazó tu inicio de sesión. Vuelve a iniciar sesión en la página Cuentas.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} tiene demasiadas partidas en {{site}} para una sola descarga. Elige un periodo más corto o menos controles de tiempo.",
     "Databases.Opponent.FilterHint": "Ambos se aplican a la próxima descarga.",
     "Databases.Opponent.Games_one": "{{count}} partida en línea",
     "Databases.Opponent.Games_many": "{{count}} partidas en línea",

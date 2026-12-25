@@ -2200,6 +2200,7 @@
     "Databases.Opponent.Failure.Other": "Partai {{username}} di {{site}} tidak dapat diunduh.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} sedang membatasi permintaan. Coba lagi sebentar lagi.",
     "Databases.Opponent.Failure.SignIn": "Lichess menolak sesi masuk Anda. Masuk lagi di halaman Akun.",
+    "Databases.Opponent.Failure.TooMany": "Partai {{username}} di {{site}} terlalu banyak untuk satu unduhan. Pilih periode yang lebih pendek atau lebih sedikit kontrol waktu.",
     "Databases.Opponent.FilterHint": "Keduanya berlaku untuk unduhan berikutnya.",
     "Databases.Opponent.Games_other": "{{count}} partai daring",
     "Databases.Opponent.InvalidUsername": "Masukkan nama pengguna seperti yang ditampilkan situsnya.",

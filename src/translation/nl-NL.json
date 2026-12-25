@@ -2297,6 +2297,7 @@
     "Databases.Opponent.Failure.Other": "De partijen van {{username}} op {{site}} konden niet worden gedownload.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} beperkt het aantal verzoeken. Probeer het over een minuut opnieuw.",
     "Databases.Opponent.Failure.SignIn": "Lichess weigerde je aanmelding. Meld je opnieuw aan op de pagina Accounts.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} heeft te veel partijen op {{site}} voor één download. Kies een kortere periode of minder speeltempo's.",
     "Databases.Opponent.FilterHint": "Beide gelden voor de volgende download.",
     "Databases.Opponent.Games_one": "{{count}} onlinepartij",
     "Databases.Opponent.Games_other": "{{count}} onlinepartijen",

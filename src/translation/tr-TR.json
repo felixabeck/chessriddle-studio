@@ -2297,6 +2297,7 @@
     "Databases.Opponent.Failure.Other": "{{username}} kullanıcısının {{site}} üzerindeki oyunları indirilemedi.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} istekleri sınırlıyor. Bir dakika sonra tekrar deneyin.",
     "Databases.Opponent.Failure.SignIn": "Lichess girişinizi reddetti. Hesaplar sayfasında yeniden giriş yapın.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} kullanıcısının {{site}} üzerinde tek indirme için çok fazla oyunu var. Daha kısa bir dönem veya daha az zaman kontrolü seçin.",
     "Databases.Opponent.FilterHint": "İkisi de bir sonraki indirmede uygulanır.",
     "Databases.Opponent.Games_one": "{{count}} çevrimiçi oyun",
     "Databases.Opponent.Games_other": "{{count}} çevrimiçi oyun",

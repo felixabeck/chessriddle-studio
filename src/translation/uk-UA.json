@@ -2491,6 +2491,7 @@
     "Databases.Opponent.Failure.Other": "Не вдалося завантажити партії {{username}} з {{site}}.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} обмежує запити. Спробуйте ще раз за хвилину.",
     "Databases.Opponent.Failure.SignIn": "Lichess відхилив ваш вхід. Увійдіть знову на сторінці «Облікові записи».",
+    "Databases.Opponent.Failure.TooMany": "{{username}} має забагато партій на {{site}} для одного завантаження. Виберіть коротший період або менше контролів часу.",
     "Databases.Opponent.FilterHint": "Обидва параметри діють під час наступного завантаження.",
     "Databases.Opponent.Games_one": "{{count}} онлайн-партія",
     "Databases.Opponent.Games_few": "{{count}} онлайн-партії",

@@ -37,7 +37,7 @@ type Store = ReturnType<typeof createStore>;
 /** What the flow needs from the place that starts it; both outlive the starting component. */
 export type OpponentFlowDeps = { store: Store; mutateCache: ScopedMutator };
 
-export type OpponentAccountFailure = "notFound" | "rateLimited" | "signIn" | "other";
+export type OpponentAccountFailure = "notFound" | "rateLimited" | "signIn" | "tooMany" | "other";
 
 type OpponentRunOutcome =
     | { kind: "imported"; games: number; merged: boolean }
@@ -68,6 +68,7 @@ export function importOpponentGames(
 
 /** Which message an account's export failure gets. */
 export function opponentAccountFailure(error: ErrorPayload): OpponentAccountFailure {
+    if (error.category === "resource-limit") return "tooMany";
     const rejection = error.remoteHttpRejection;
     if (rejection?.status === 404) return "notFound";
     if (rejection?.status === 429) return "rateLimited";

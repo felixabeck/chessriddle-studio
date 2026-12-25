@@ -2,7 +2,7 @@
 id: databases
 title: Databases, verkenner, zoeken op stelling, spelers en toernooien
 summary: Voeg partijdatabases toe of download ze, kies een referentiedatabase, zoek stellingen in de verkenner en blader door partijen, spelers en toernooien.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 Databases staan in [[page:library]] ({{label:SideBar.Library}}) naast je PGN-bestanden en worden bewaard in [[setting:databases-directory]].
@@ -37,7 +37,7 @@ Vergelijk in de tab {{label:Home.Personal.Preparation}} van een speler zijn of h
 - De varianten zijn gegroepeerd op de eerste zet van de tegenstander, de waarschijnlijkste eerst. {{label:Databases.Preparation.ColumnChance}} geeft aan hoe waarschijnlijk een stelling op het bord komt als je je repertoire speelt; nieuwere partijen tellen zwaarder. De periode {{label:Databases.Preparation.PeriodAuto}} neemt de laatste 3 jaar. Bij minder dan 20 partijen neemt die 5 jaar en daarna alle partijen.
 - Haal het vinkje weg bij een eerste zet of een variant die je niet wilt trainen. Een eerste zet die de tegenstander jaren geleden heeft opgegeven, begint zonder vinkje. Bevat je repertoire meerdere antwoorden, kies dan het jouwe onder {{label:Databases.Preparation.YourMove}}.
 - Stel de minuten in en kies onder {{label:Databases.Preparation.Scope}} wat je wilt trainen, en start. De training vraagt je zet in de stellingen die in de partijen van de tegenstander voorkwamen, de waarschijnlijkste eerst. Resterende tijd gaat naar de meest gespeelde antwoorden uit je referentiedatabase. Je antwoorden tellen mee voor het normale herhalingsschema.
-- Heeft een tegenstander alleen een Lichess- of Chess.com-account, klik dan op {{label:Library.OnlineOpponent}} in [[page:library]] om het account op te zoeken, de partijen te downloaden en de kaart meteen op de tab {{label:Home.Personal.Preparation}} te openen (voer je hetzelfde account nogmaals in, dan opent de kaart zonder opnieuw te downloaden).
+- Heeft een tegenstander alleen een Lichess- of Chess.com-account, klik dan op {{label:Library.OnlineOpponent}} in [[page:library]] om het account op te zoeken, de periode en de speeltempo's te kiezen, de partijen te downloaden en de kaart meteen op de tab {{label:Home.Personal.Preparation}} te openen (voer je hetzelfde account nogmaals in, dan opent de kaart zonder opnieuw te downloaden).
 
 Open op het analysebord {{label:Board.Tabs.Database}} om de openingsverkenner te gebruiken:
 - Kies {{label:Board.Database.LichessAll}} of {{label:Board.Database.LichessMaster}} in de keuzelijst met bronnen en in {{label:Board.Database.CompareWith}} (voor de onlineverkenners van Lichess moet je op [[page:accounts]] met een Lichess-account zijn aangemeld).

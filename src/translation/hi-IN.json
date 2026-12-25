@@ -2297,6 +2297,7 @@
     "Databases.Opponent.Failure.Other": "{{site}} पर {{username}} की बाजियाँ डाउनलोड नहीं हो सकीं।",
     "Databases.Opponent.Failure.RateLimited": "{{site}} अनुरोधों को सीमित कर रहा है। एक मिनट बाद फिर कोशिश करें।",
     "Databases.Opponent.Failure.SignIn": "Lichess ने आपका साइन-इन अस्वीकार कर दिया। खाते वाले पेज पर फिर से साइन इन करें।",
+    "Databases.Opponent.Failure.TooMany": "{{site}} पर {{username}} की बाजियाँ एक डाउनलोड के लिए बहुत अधिक हैं। छोटी अवधि या कम समय नियंत्रण चुनें।",
     "Databases.Opponent.FilterHint": "दोनों अगले डाउनलोड पर लागू होते हैं।",
     "Databases.Opponent.Games_one": "{{count}} ऑनलाइन बाजी",
     "Databases.Opponent.Games_other": "{{count}} ऑनलाइन बाजियाँ",

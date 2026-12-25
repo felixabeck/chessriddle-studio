@@ -1,11 +1,15 @@
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OpponentAccount } from "@/bindings";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installInlineComputedStyleStub } from "@/tests/computedStyle";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { defaultOpponentFilter, type OpponentFilter } from "@/state/opponentLinks";
+import { installResizeObserverStub } from "@/tests/resizeObserver";
+import { chooseSelectOption } from "@/tests/select";
+import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import type { OpponentLookup } from "./opponentLookup";
 
 const mocks = vi.hoisted(() => ({ lookup: vi.fn() }));
@@ -28,17 +32,29 @@ import AddOpponentAccount from "./AddOpponentAccount";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub({ matches: () => false });
 installInlineComputedStyleStub();
+installResizeObserverStub();
+const restoreScrollIntoView = stubScrollIntoView();
+afterAll(() => restoreScrollIntoView());
 
 let root: Root;
 let container: HTMLDivElement;
 const onLink = vi.fn();
 const onClose = vi.fn();
 
-async function render(linked: OpponentAccount[] = []) {
+async function render(
+  linked: OpponentAccount[] = [],
+  filterFor?: (account: OpponentAccount) => OpponentFilter | null,
+) {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
-        <AddOpponentAccount opened onClose={onClose} linked={linked} onLink={onLink} />
+        <AddOpponentAccount
+          opened
+          onClose={onClose}
+          linked={linked}
+          filterFor={filterFor}
+          onLink={onLink}
+        />
       </MantineProvider>,
     ),
   );
@@ -128,10 +144,10 @@ test("shows what the site says about the account and links it in the site's spel
 
   await click("Link account");
 
-  expect(onLink).toHaveBeenCalledExactlyOnceWith({
-    provider: "lichess",
-    username: "DrNykterstein",
-  });
+  expect(onLink).toHaveBeenCalledExactlyOnceWith(
+    { provider: "lichess", username: "DrNykterstein" },
+    null,
+  );
   expect(onClose).toHaveBeenCalledOnce();
 });
 
@@ -161,7 +177,10 @@ test("the chosen site is the one asked, and a closed Chess.com account can still
 
   await click("Link account");
 
-  expect(onLink).toHaveBeenCalledExactlyOnceWith({ provider: "chesscom", username: "OldAccount" });
+  expect(onLink).toHaveBeenCalledExactlyOnceWith(
+    { provider: "chesscom", username: "OldAccount" },
+    null,
+  );
 });
 
 test.each([
@@ -226,4 +245,47 @@ test("cancel closes without linking and clears what was entered", async () => {
   expect(onClose).toHaveBeenCalledOnce();
   expect(onLink).not.toHaveBeenCalled();
   expect(usernameInput().value).toBe("");
+});
+
+const filterControls = () => document.body.querySelector("[data-opponent-filter]");
+
+function timeControl(value: string) {
+  return document.body.querySelector<HTMLInputElement>(`input[type="checkbox"][value="${value}"]`)!;
+}
+
+test("a confirmation that starts a download asks for the period and time controls", async () => {
+  const filterFor = vi.fn(() => defaultOpponentFilter());
+  await render([], filterFor);
+  expect(filterControls()).toBeNull();
+  await lookUp("drnykterstein", found());
+
+  expect(filterFor).toHaveBeenCalledWith(expect.objectContaining({ username: "DrNykterstein" }));
+  expect(timeControl("bullet").checked).toBe(false);
+  await act(async () => timeControl("bullet").click());
+  for (const control of ["blitz", "rapid", "classical", "correspondence"]) {
+    await act(async () => timeControl(control).click());
+  }
+  // The last time control stays: a download without one has nothing to ask for.
+  await act(async () => timeControl("bullet").click());
+  expect(timeControl("bullet").checked).toBe(true);
+  const since = filterControls()!.querySelector<HTMLInputElement>("input.mantine-Select-input")!;
+  await chooseSelectOption(since, "all");
+  await click("Link account");
+
+  expect(onLink).toHaveBeenCalledExactlyOnceWith(
+    { provider: "lichess", username: "DrNykterstein" },
+    { years: null, timeControls: ["bullet"] },
+  );
+});
+
+test("a confirmation that downloads nothing asks for nothing", async () => {
+  await render([], () => null);
+  await lookUp("drnykterstein", found());
+  expect(filterControls()).toBeNull();
+  await click("Link account");
+
+  expect(onLink).toHaveBeenCalledExactlyOnceWith(
+    { provider: "lichess", username: "DrNykterstein" },
+    null,
+  );
 });

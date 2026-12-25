@@ -106,11 +106,18 @@ function announce(t: TFunction, result: OpponentImportResult, onOpen?: () => voi
             ? t("Databases.Opponent.Failure.SignIn", {
                 defaultValue: "Lichess rejected your sign-in. Sign in again on the Accounts page.",
               })
-            : t("Databases.Opponent.Failure.Other", {
-                defaultValue: "The games of {{username}} on {{site}} could not be downloaded.",
-                site,
-                username,
-              }),
+            : result.reason === "tooMany"
+              ? t("Databases.Opponent.Failure.TooMany", {
+                  defaultValue:
+                    "{{username}} has too many games on {{site}} for one download. Choose a shorter period or fewer time controls.",
+                  site,
+                  username,
+                })
+              : t("Databases.Opponent.Failure.Other", {
+                  defaultValue: "The games of {{username}} on {{site}} could not be downloaded.",
+                  site,
+                  username,
+                }),
   });
 }
 

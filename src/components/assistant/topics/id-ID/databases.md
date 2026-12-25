@@ -2,7 +2,7 @@
 id: databases
 title: Basis data, penjelajah, pencarian posisi, pemain, dan turnamen
 summary: Tambahkan atau unduh basis data partai, pilih basis data referensi, cari posisi di penjelajah, dan jelajahi partai, pemain, dan turnamen.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 Basis data berada di [[page:library]] ({{label:SideBar.Library}}) bersama berkas PGN Anda, dan disimpan di [[setting:databases-directory]].
@@ -37,7 +37,7 @@ Di tab {{label:Home.Personal.Preparation}} seorang pemain, bandingkan partainya 
 - Varian dikelompokkan menurut langkah pertama lawan, yang paling mungkin lebih dulu. {{label:Databases.Preparation.ColumnChance}} menunjukkan seberapa besar kemungkinan suatu posisi muncul jika Anda memainkan repertoar Anda; partai yang lebih baru berbobot lebih besar. Periode {{label:Databases.Preparation.PeriodAuto}} mengambil 3 tahun terakhir. Jika ada kurang dari 20 partai, periode ini mengambil 5 tahun, lalu semua partai.
 - Hilangkan centang pada langkah pertama atau varian yang tidak ingin Anda latih. Langkah pertama yang sudah lama ditinggalkan lawan awalnya tidak dicentang. Jika repertoar Anda memiliki beberapa balasan, pilih balasan Anda di {{label:Databases.Preparation.YourMove}}.
 - Atur menit dan cakupan latihan di {{label:Databases.Preparation.Scope}}, lalu mulai. Latihan menanyakan langkah Anda di posisi yang dicapai partai lawan, yang paling mungkin lebih dulu. Sisa waktu dipakai untuk balasan yang paling umum dari basis data referensi Anda. Jawaban Anda memperbarui jadwal pengulangan berjarak yang biasa.
-- Untuk bersiap menghadapi lawan yang hanya memiliki akun Lichess atau Chess.com, klik {{label:Library.OnlineOpponent}} di [[page:library]] untuk mencari akunnya, mengunduh partainya, dan membuka kartunya langsung di tab {{label:Home.Personal.Preparation}} (memasukkan akun yang sama lagi membukanya tanpa mengunduh ulang).
+- Untuk bersiap menghadapi lawan yang hanya memiliki akun Lichess atau Chess.com, klik {{label:Library.OnlineOpponent}} di [[page:library]] untuk mencari akunnya, memilih periode dan kontrol waktu, mengunduh partainya, dan membuka kartunya langsung di tab {{label:Home.Personal.Preparation}} (memasukkan akun yang sama lagi membukanya tanpa mengunduh ulang).
 
 Di papan analisis, buka {{label:Board.Tabs.Database}} untuk menggunakan penjelajah pembukaan:
 - Pilih {{label:Board.Database.LichessAll}} atau {{label:Board.Database.LichessMaster}} di menu pilihan sumber dan di {{label:Board.Database.CompareWith}} (penjelajah daring Lichess memerlukan akun Lichess yang sudah masuk di [[page:accounts]]).

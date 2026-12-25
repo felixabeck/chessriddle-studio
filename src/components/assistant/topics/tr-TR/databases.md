@@ -2,7 +2,7 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
@@ -37,7 +37,7 @@ Bir oyuncunun kartında oyunlarını repertuvar dosyalarınızla karşılaştır
 - Varyantlar rakibin ilk hamlesine göre gruplanır, en olası olanlar önce gelir. {{label:Databases.Preparation.ColumnChance}}, repertuvarını oynadığında bir konumun ne kadar olası olduğunu gösterir; yeni oyunlar daha çok sayılır. {{label:Databases.Preparation.PeriodAuto}} dönemi son 3 yılı alır. 20 oyundan az varsa 5 yılı, sonra tüm oyunları alır.
 - Çalışmak istemediğin bir ilk hamlenin ya da varyantın işaretini kaldır. Rakibin yıllar önce bıraktığı bir ilk hamle başta işaretsizdir. Repertuvarında birden çok yanıt varsa seninkini {{label:Databases.Preparation.YourMove}} altında seç.
 - Dakikaları ve {{label:Databases.Preparation.Scope}} altında neyi çalışacağını belirle, sonra başlat. Antrenman, rakibin oyunlarının ulaştığı konumlarda senin hamleni sorar, en olası olanlar önce gelir. Kalan süre referans veritabanındaki en yaygın yanıtlara gider. Yanıtların normal aralıklı tekrar takvimini günceller.
-- Yalnızca Lichess veya Chess.com hesabı olan bir rakibe hazırlanmak için [[page:library]] içinde {{label:Library.OnlineOpponent}} düğmesine tıklayarak hesabını arayın, oyunlarını indirin ve kartını doğrudan {{label:Home.Personal.Preparation}} sekmesinde açın (aynı hesabı tekrar girdiğinizde yeniden indirmeden açılır).
+- Yalnızca Lichess veya Chess.com hesabı olan bir rakibe hazırlanmak için [[page:library]] içinde {{label:Library.OnlineOpponent}} düğmesine tıklayarak hesabını arayın, dönemi ve zaman kontrollerini seçin, oyunlarını indirin ve kartını doğrudan {{label:Home.Personal.Preparation}} sekmesinde açın (aynı hesabı tekrar girdiğinizde yeniden indirmeden açılır).
 
 Analiz tahtasında açılış gezginini kullanmak için {{label:Board.Tabs.Database}} sekmesini açın:
 - Kaynak menüsünde ve {{label:Board.Database.CompareWith}} içinde {{label:Board.Database.LichessAll}} veya {{label:Board.Database.LichessMaster}} seçin (Lichess çevrimiçi gezginleri için [[page:accounts]] sayfasında oturum açılmış bir Lichess hesabı gerekir).

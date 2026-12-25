@@ -2,7 +2,7 @@
 id: databases
 title: Datenbanken, Explorer, Stellungssuche, Spieler und Turniere
 summary: Partiedatenbanken hinzufügen oder herunterladen, Referenzdatenbank wählen, Stellungen im Explorer suchen sowie Partien, Spieler und Turniere durchsuchen.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 Datenbanken befinden sich neben deinen PGN-Dateien in [[page:library]] ({{label:SideBar.Library}}) und werden unter [[setting:databases-directory]] gespeichert.
@@ -37,7 +37,7 @@ Wechsle in der Tabellenansicht der Datenbank zwischen {{label:Common.Games}}, {{
 - Die Varianten sind nach dem ersten Zug des Gegners gruppiert, die wahrscheinlichsten zuerst. {{label:Databases.Preparation.ColumnChance}} sagt, wie wahrscheinlich eine Stellung aufs Brett kommt, wenn du dein Repertoire spielst; neuere Partien zählen mehr. Der Zeitraum {{label:Databases.Preparation.PeriodAuto}} nimmt die letzten 3 Jahre. Bei weniger als 20 Partien nimmt er 5 Jahre und dann alle Partien.
 - Entferne das Häkchen bei einem ersten Zug oder einer Variante, die du nicht üben möchtest. Ein erster Zug, den der Gegner vor Jahren aufgegeben hat, ist anfangs ohne Häkchen. Enthält dein Repertoire mehrere Antworten, wählst du deine unter {{label:Databases.Preparation.YourMove}}.
 - Lege die Minuten und unter {{label:Databases.Preparation.Scope}} den Umfang fest und starte. Das Training fragt deinen Zug in den Stellungen ab, die in den Partien des Gegners vorkamen, die wahrscheinlichsten zuerst. Die übrige Zeit geht an die häufigsten Antworten aus deiner Referenzdatenbank. Deine Antworten zählen für den normalen Lernplan.
-- Um dich auf einen Gegner vorzubereiten, der nur ein Lichess- oder Chess.com-Konto hat, klicke in [[page:library]] auf {{label:Library.OnlineOpponent}}, suche sein Konto, lade seine Partien herunter und öffne seine Karte direkt im Tab {{label:Home.Personal.Preparation}} (bei erneuter Eingabe desselben Kontos öffnet sich die Karte ohne erneuten Download).
+- Um dich auf einen Gegner vorzubereiten, der nur ein Lichess- oder Chess.com-Konto hat, klicke in [[page:library]] auf {{label:Library.OnlineOpponent}}, suche sein Konto, wähle Zeitraum und Bedenkzeiten, lade seine Partien herunter und öffne seine Karte direkt im Tab {{label:Home.Personal.Preparation}} (bei erneuter Eingabe desselben Kontos öffnet sich die Karte ohne erneuten Download).
 
 Öffne auf dem Analysebrett {{label:Board.Tabs.Database}}, um den Eröffnungs-Explorer zu nutzen:
 - Wähle {{label:Board.Database.LichessAll}} oder {{label:Board.Database.LichessMaster}} im Quellenmenü und unter {{label:Board.Database.CompareWith}} (die Online-Explorer von Lichess erfordern ein angemeldetes Lichess-Konto unter [[page:accounts]]).

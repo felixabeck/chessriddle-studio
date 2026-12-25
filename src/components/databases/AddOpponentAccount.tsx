@@ -2,28 +2,37 @@ import { Badge, Button, Group, InputWrapper, Paper, Stack, Text, TextInput } fro
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { OpponentAccount, OpponentProvider } from "@/bindings";
-import { opponentProviderName, sameOpponentAccount } from "@/state/opponentLinks";
+import {
+  type OpponentFilter,
+  opponentProviderName,
+  sameOpponentAccount,
+} from "@/state/opponentLinks";
 import AppModal from "../common/AppModal";
 import GenericCard from "../common/GenericCard";
 import { SiteLogo } from "../home/SiteLogo";
+import { OpponentFilterControls } from "./OpponentFilterControls";
 import { isOpponentUsername, lookupOpponentAccount, type OpponentLookup } from "./opponentLookup";
 
 const PROVIDERS: OpponentProvider[] = ["lichess", "chesscom"];
 
 /**
  * Asks for a site and a username, shows what the site says about that account, and links it only
- * once the user confirms that this is the opponent.
+ * once the user confirms that this is the opponent. Where the confirmation starts a download,
+ * `filterFor` gives the period and time controls it starts from, or `null` for an account whose
+ * games are not downloaded now; the user may change them before confirming.
  */
 function AddOpponentAccount({
   opened,
   onClose,
   linked,
+  filterFor,
   onLink,
 }: {
   opened: boolean;
   onClose: () => void;
   linked: readonly OpponentAccount[];
-  onLink: (account: OpponentAccount) => void;
+  filterFor?: (account: OpponentAccount) => OpponentFilter | null;
+  onLink: (account: OpponentAccount, filter: OpponentFilter | null) => void;
 }) {
   const { t } = useTranslation();
   const [provider, setProvider] = useState<OpponentProvider>("lichess");
@@ -31,6 +40,7 @@ function AddOpponentAccount({
   const [invalid, setInvalid] = useState(false);
   const [pending, setPending] = useState(false);
   const [lookup, setLookup] = useState<OpponentLookup | null>(null);
+  const [filter, setFilter] = useState<OpponentFilter | null>(null);
   // A lookup answers the question it was asked: a changed site or name discards its answer.
   const question = useRef(0);
 
@@ -41,6 +51,7 @@ function AddOpponentAccount({
     setInvalid(false);
     setPending(false);
     setLookup(null);
+    setFilter(null);
   }
 
   function close() {
@@ -60,6 +71,7 @@ function AddOpponentAccount({
     if (asked !== question.current) return;
     setPending(false);
     setLookup(answer);
+    setFilter(answer.kind === "found" ? (filterFor?.(answer.profile) ?? null) : null);
   }
 
   const profile = lookup?.kind === "found" ? lookup.profile : null;
@@ -183,6 +195,7 @@ function AddOpponentAccount({
               </Stack>
             </Paper>
           )}
+          {filter !== null && <OpponentFilterControls filter={filter} onChange={setFilter} />}
           <Group justify="right">
             <Button variant="default" className="wrap-button" disabled={pending} onClick={close}>
               {t("Common.Cancel")}
@@ -192,7 +205,7 @@ function AddOpponentAccount({
                 className="wrap-button"
                 disabled={alreadyLinked}
                 onClick={() => {
-                  onLink({ provider: profile.provider, username: profile.username });
+                  onLink({ provider: profile.provider, username: profile.username }, filter);
                   close();
                 }}
               >

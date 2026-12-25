@@ -2394,6 +2394,7 @@
     "Databases.Opponent.Failure.Other": "Não foi possível transferir as partidas de {{username}} no {{site}}.",
     "Databases.Opponent.Failure.RateLimited": "O {{site}} está a limitar os pedidos. Tenta novamente dentro de um minuto.",
     "Databases.Opponent.Failure.SignIn": "O Lichess rejeitou o teu início de sessão. Inicia sessão novamente na página Contas.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} tem demasiadas partidas no {{site}} para uma só transferência. Escolhe um período mais curto ou menos controlos de tempo.",
     "Databases.Opponent.FilterHint": "Ambos se aplicam à próxima transferência.",
     "Databases.Opponent.Games_one": "{{count}} partida em linha",
     "Databases.Opponent.Games_many": "{{count}} partidas em linha",

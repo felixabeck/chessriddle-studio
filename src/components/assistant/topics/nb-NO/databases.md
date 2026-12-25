@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -37,7 +37,7 @@ På spillerkortet åpner du fanen {{label:Home.Personal.Preparation}} for å sam
 - Variantene er gruppert etter motstanderens første trekk, de mest sannsynlige først. {{label:Databases.Preparation.ColumnChance}} viser hvor sannsynlig det er at en stilling oppstår når du spiller repertoaret ditt; nyere partier teller mer. Perioden {{label:Databases.Preparation.PeriodAuto}} tar de siste 3 årene. Med færre enn 20 partier tar den 5 år, og deretter alle partier.
 - Fjern haken ved et første trekk eller en variant du ikke vil trene på. Et første trekk motstanderen sluttet med for flere år siden, er uten hake fra start. Har repertoaret ditt flere svar, velger du ditt under {{label:Databases.Preparation.YourMove}}.
 - Velg minutter og hva du vil trene på under {{label:Databases.Preparation.Scope}}, og start. Treningen spør etter trekket ditt i stillingene som motstanderens partier nådde, de mest sannsynlige først. Tiden som er igjen, går til de vanligste svarene fra referansedatabasen din. Svarene dine oppdaterer den vanlige repetisjonsplanen.
-- For å forberede deg mot en motstander som bare har en Lichess- eller Chess.com-konto, klikker du {{label:Library.OnlineOpponent}} i [[page:library]] for å slå opp kontoen, laste ned partiene og åpne kortet direkte på fanen {{label:Home.Personal.Preparation}} (skriver du inn den samme kontoen igjen, åpnes det på nytt uten ny nedlasting).
+- For å forberede deg mot en motstander som bare har en Lichess- eller Chess.com-konto, klikker du {{label:Library.OnlineOpponent}} i [[page:library]] for å slå opp kontoen, velge periode og tidskontroller, laste ned partiene og åpne kortet direkte på fanen {{label:Home.Personal.Preparation}} (skriver du inn den samme kontoen igjen, åpnes det på nytt uten ny nedlasting).
 
 På analysebrettet åpner du {{label:Board.Tabs.Database}} for å bruke åpningsutforskeren:
 - Velg {{label:Board.Database.LichessAll}} eller {{label:Board.Database.LichessMaster}} i kildemenyen og i {{label:Board.Database.CompareWith}} (nettutforskerne for Lichess krever en innlogget Lichess-konto på [[page:accounts]]).

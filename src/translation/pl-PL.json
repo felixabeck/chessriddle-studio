@@ -2491,6 +2491,7 @@
     "Databases.Opponent.Failure.Other": "Nie udało się pobrać partii użytkownika {{username}} z serwisu {{site}}.",
     "Databases.Opponent.Failure.RateLimited": "Serwis {{site}} ogranicza liczbę żądań. Spróbuj ponownie za minutę.",
     "Databases.Opponent.Failure.SignIn": "Lichess odrzucił Twoje logowanie. Zaloguj się ponownie na stronie Konta.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} ma w serwisie {{site}} zbyt wiele partii na jedno pobranie. Wybierz krótszy okres lub mniej rodzajów kontroli czasu.",
     "Databases.Opponent.FilterHint": "Oba ustawienia dotyczą następnego pobierania.",
     "Databases.Opponent.Games_one": "{{count}} partia online",
     "Databases.Opponent.Games_few": "{{count}} partie online",

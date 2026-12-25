@@ -2200,6 +2200,7 @@
     "Databases.Opponent.Failure.Other": "{{site}}에서 {{username}}의 대국을 다운로드할 수 없습니다.",
     "Databases.Opponent.Failure.RateLimited": "{{site}}에서 요청을 제한하고 있습니다. 1분 후에 다시 시도하세요.",
     "Databases.Opponent.Failure.SignIn": "Lichess가 로그인을 거부했습니다. 계정 페이지에서 다시 로그인하세요.",
+    "Databases.Opponent.Failure.TooMany": "{{site}}에 있는 {{username}}의 대국이 한 번에 다운로드하기에 너무 많습니다. 더 짧은 기간이나 더 적은 타임 컨트롤을 선택하세요.",
     "Databases.Opponent.FilterHint": "둘 다 다음 다운로드부터 적용됩니다.",
     "Databases.Opponent.Games_other": "온라인 대국 {{count}}국",
     "Databases.Opponent.InvalidUsername": "사이트에 표시된 대로 사용자 이름을 입력하세요.",

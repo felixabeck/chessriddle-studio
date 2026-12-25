@@ -90,6 +90,7 @@ import {
     closeOnlineOpponentModal,
     enterOnlineOpponent,
     onlineOpponentDownloadAtom,
+    onlineOpponentFilter,
 } from "./onlineOpponent";
 import OnlineOpponentDownload from "./OnlineOpponentDownload";
 import * as opponentImport from "./opponentImport";
@@ -230,7 +231,84 @@ function deferredImport() {
     return { resolve, reject };
 }
 
+describe("onlineOpponentFilter", () => {
+    const chosen = { years: 1 as const, timeControls: ["rapid" as const] };
+    const listed = [{ filename: DB_FILENAME }];
+
+    test("starts from the opponent the account belongs or will be added to, else the default", () => {
+        expect(onlineOpponentFilter(store, [], LICHESS)).toEqual(defaultOpponentFilter());
+        store.set(opponentLinksAtom, [makeLink({ filter: chosen, database: DB_FILENAME })]);
+        // The games of this account are gone; the other account joins the opponent of its name.
+        expect(onlineOpponentFilter(store, [], LICHESS)).toEqual(chosen);
+        expect(onlineOpponentFilter(store, listed, CHESSCOM)).toEqual(chosen);
+    });
+
+    test("is not asked for when the games are there to open or are being downloaded", async () => {
+        store.set(opponentLinksAtom, [makeLink({ database: DB_FILENAME })]);
+        expect(onlineOpponentFilter(store, listed, LICHESS)).toBeNull();
+
+        store.set(opponentLinksAtom, [makeLink()]);
+        deferredImport();
+        void runOpponentImport(deps(), ID, "DrNykterstein (online)");
+        expect(onlineOpponentFilter(store, [], LICHESS)).toBeNull();
+        // The opponent of its name takes no account during his download, nor beyond the maximum.
+        expect(onlineOpponentFilter(store, [], CHESSCOM)).toBeNull();
+        const full = Array.from({ length: MAX_OPPONENT_ACCOUNTS }, (_, index) => ({
+            provider: "lichess" as const,
+            username: `account${index}`,
+        }));
+        store.set(opponentLinksAtom, [
+            makeLink({ id: "22222222-2222-4222-8222-222222222222", accounts: full }),
+        ]);
+        expect(onlineOpponentFilter(store, [], CHESSCOM)).toBeNull();
+    });
+});
+
 describe("enterOnlineOpponent", () => {
+    test("a started download uses and keeps the chosen filter; opening a card leaves it alone", async () => {
+        const chosen = { years: null, timeControls: ["bullet" as const] };
+        store.set(opponentLinksAtom, [makeLink()]);
+        deferredImport();
+        await enterOnlineOpponent(deps(), LICHESS, chosen);
+        await vi.waitFor(() =>
+            expect(mocks.importOpponentGames).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ sinceUnixSeconds: null, timeControls: ["bullet"] }),
+                "ticket-1",
+            ),
+        );
+        expect(store.get(opponentLinksAtom)[0].filter).toEqual(chosen);
+
+        // Joining the running download changes nothing about it.
+        await enterOnlineOpponent(deps(), LICHESS, defaultOpponentFilter());
+        expect(store.get(opponentLinksAtom)[0].filter).toEqual(chosen);
+
+        const finished = makeLink({
+            id: "22222222-2222-4222-8222-222222222222",
+            database: "opponent-22222222-2222-4222-8222-222222222222-0a1b2c3d.db3",
+        });
+        store.set(opponentLinksAtom, [finished]);
+        mocks.publishDatabaseList.mockResolvedValue(
+            makeListing({ databases: [successDatabase(finished.database)] }),
+        );
+        await enterOnlineOpponent(deps(), LICHESS, chosen);
+        expect(navigate).toHaveBeenCalledOnce();
+        expect(store.get(opponentLinksAtom)).toEqual([finished]);
+    });
+
+    test("an untouched choice sends the default and nothing else", async () => {
+        deferredImport();
+        await enterOnlineOpponent(deps(), LICHESS, defaultOpponentFilter());
+        await vi.waitFor(() =>
+            expect(mocks.importOpponentGames).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    sinceUnixSeconds: expect.any(Number),
+                    timeControls: ["blitz", "rapid", "classical", "correspondence"],
+                }),
+                "ticket-1",
+            ),
+        );
+    });
+
     test("reports a failing listing and starts nothing; a cancelled listing is silent", async () => {
         const failure = new Error("disk error");
         mocks.publishDatabaseList.mockRejectedValueOnce(failure);

@@ -2,7 +2,7 @@
 id: databases
 title: 데이터베이스, 탐색기, 포지션 검색, 선수 및 토너먼트
 summary: 기보 데이터베이스 추가 또는 다운로드, 참조 데이터베이스 지정, 탐색기에서 포지션 검색, 대국·선수·토너먼트 탐색하기.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 데이터베이스는 PGN 파일과 함께 [[page:library]] ({{label:SideBar.Library}})에 표시되며 [[setting:databases-directory]]에 저장됩니다.
@@ -37,7 +37,7 @@ source: d594bf18968aecb6
 - 라인은 상대의 첫 수에 따라 묶이며 가능성이 높은 것이 먼저 나옵니다. {{label:Databases.Preparation.ColumnChance}}은(는) 내 레퍼토리대로 둘 때 그 포지션이 나올 가능성을 나타내며, 최근 대국일수록 더 많이 반영됩니다. 기간 {{label:Databases.Preparation.PeriodAuto}}은(는) 최근 3년을 사용합니다. 대국이 20개 미만이면 5년, 그래도 부족하면 모든 대국을 사용합니다.
 - 훈련하지 않을 첫 수나 라인은 선택을 해제하세요. 상대가 몇 년 전에 그만둔 첫 수는 처음부터 선택이 해제되어 있습니다. 레퍼토리에 응수가 여러 개 있으면 {{label:Databases.Preparation.YourMove}}에서 내 응수를 고르세요.
 - 시간과 {{label:Databases.Preparation.Scope}}에서 훈련할 범위를 정하고 시작하세요. 상대의 대국이 도달한 포지션에서 내 수를 묻고, 가능성이 높은 것부터 묻습니다. 남는 시간은 참조 데이터베이스에서 가장 흔한 응수에 씁니다. 답은 평소의 간격 반복 일정에 반영됩니다.
-- Lichess 또는 Chess.com 계정만 있는 상대를 대비하려면 [[page:library]]에서 {{label:Library.OnlineOpponent}}을(를) 클릭해 계정을 조회하고 대국을 다운로드한 뒤 {{label:Home.Personal.Preparation}} 탭에서 바로 선수 카드를 여세요(같은 계정을 다시 입력하면 다시 다운로드하지 않고 바로 열립니다).
+- Lichess 또는 Chess.com 계정만 있는 상대를 대비하려면 [[page:library]]에서 {{label:Library.OnlineOpponent}}을(를) 클릭해 계정을 조회하고 기간과 타임 컨트롤을 선택해 대국을 다운로드한 뒤 {{label:Home.Personal.Preparation}} 탭에서 바로 선수 카드를 여세요(같은 계정을 다시 입력하면 다시 다운로드하지 않고 바로 열립니다).
 
 분석 보드에서 오프닝 탐색기를 사용하려면 {{label:Board.Tabs.Database}} 탭을 여세요:
 - 소스 드롭다운과 {{label:Board.Database.CompareWith}}에서 {{label:Board.Database.LichessAll}} 또는 {{label:Board.Database.LichessMaster}}를 선택하세요(Lichess 온라인 탐색기를 사용하려면 [[page:accounts]]에서 Lichess 계정에 로그인해야 합니다).

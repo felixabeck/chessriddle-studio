@@ -71,6 +71,13 @@ async function bootLibrary(page: Page): Promise<Locator> {
     return page.getByRole("group", { name: "Add New" });
 }
 
+/** The period and time controls the confirmation shows when it starts a download. */
+function lookupDialogFilter(page: Page): Locator {
+    return page
+        .getByRole("dialog", { name: "Add online account", exact: true })
+        .locator("[data-opponent-filter]");
+}
+
 async function lookupAndConfirmOpponent(
     page: Page,
     addGroup: Locator,
@@ -178,10 +185,21 @@ test("online-opponent: imports an online-only opponent from the Library and open
 
     const lookupDialog = await lookupAndConfirmOpponent(page, addGroup, {
         assertAccessible,
-        // Override crypto.randomUUID for exactly the next two calls (link id and database nonce)
-        // just before confirming the account.
-        beforeConfirm: () =>
-            page.evaluate(
+        // Choose the filter, then override crypto.randomUUID for exactly the next two calls (link id
+        // and database nonce) just before confirming the account.
+        beforeConfirm: async () => {
+            const filter = lookupDialogFilter(page);
+            await filter.getByRole("checkbox", { name: "Bullet" }).check();
+            await filter.getByRole("checkbox", { name: "Correspondence" }).uncheck();
+            await assertNoHorizontalOverflow();
+            await waitForFontsSettled(page);
+            await waitForTransitionsSettled(page);
+            await page.mouse.move(0, 0);
+            await expect(page.getByRole("dialog", { name: "Add online account" })).toHaveScreenshot(
+                "online-opponent-confirm.png",
+                { animations: "disabled", stylePath: scrollbarFreeScreenshot },
+            );
+            await page.evaluate(
                 ([first, second]) => {
                     const original = crypto.randomUUID.bind(crypto);
                     const queue = [first, second];
@@ -196,7 +214,8 @@ test("online-opponent: imports an online-only opponent from the Library and open
                     }) as typeof crypto.randomUUID;
                 },
                 [LINK_ID, NONCE_UUID] as const,
-            ),
+            );
+        },
     });
     await expect(lookupDialog).toBeHidden();
 
@@ -258,6 +277,7 @@ test("online-opponent: imports an online-only opponent from the Library and open
             filename: OPPONENT_DB_FILENAME,
             title: OPPONENT_DB_TITLE,
             accounts: [{ provider: "lichess", username: "FirstWhite" }],
+            timeControls: ["bullet", "blitz", "rapid", "classical"],
         },
     });
 
@@ -309,7 +329,12 @@ test("online-opponent: entering an already downloaded account opens its card wit
     });
 
     const addGroup = await bootLibrary(page);
-    await lookupAndConfirmOpponent(page, addGroup, { assertAccessible });
+    await lookupAndConfirmOpponent(page, addGroup, {
+        assertAccessible: async () => {
+            await assertAccessible();
+            await expect(lookupDialogFilter(page)).toHaveCount(0);
+        },
+    });
     await expectOpponentPreparationCard(page);
 
     const importInvocations = await page.evaluate(() =>

@@ -2297,6 +2297,7 @@
     "Databases.Opponent.Failure.Other": "Partiene til {{username}} på {{site}} kunne ikke lastes ned.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} begrenser forespørslene. Prøv igjen om et minutt.",
     "Databases.Opponent.Failure.SignIn": "Lichess avviste påloggingen din. Logg på igjen på siden Kontoer.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} har for mange partier på {{site}} til én nedlasting. Velg en kortere periode eller færre tidskontroller.",
     "Databases.Opponent.FilterHint": "Begge gjelder for neste nedlasting.",
     "Databases.Opponent.Games_one": "{{count}} nettparti",
     "Databases.Opponent.Games_other": "{{count}} nettpartier",

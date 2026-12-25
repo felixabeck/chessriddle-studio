@@ -2491,6 +2491,7 @@
     "Databases.Opponent.Failure.Other": "Не удалось скачать партии {{username}} с {{site}}.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} ограничивает запросы. Попробуйте ещё раз через минуту.",
     "Databases.Opponent.Failure.SignIn": "Lichess отклонил ваш вход. Войдите заново на странице «Аккаунты».",
+    "Databases.Opponent.Failure.TooMany": "У {{username}} слишком много партий на {{site}} для одной загрузки. Выберите более короткий период или меньше контролей времени.",
     "Databases.Opponent.FilterHint": "Оба параметра действуют при следующем скачивании.",
     "Databases.Opponent.Games_one": "{{count}} онлайн-партия",
     "Databases.Opponent.Games_few": "{{count}} онлайн-партии",

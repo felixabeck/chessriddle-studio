@@ -30,6 +30,7 @@ import { databaseGameCopiesAtom } from "@/components/databases/copyGameToDatabas
 import { databaseHandleKey } from "@/utils/db";
 import { databaseRowAt } from "./dropTargets";
 
+const CHOSEN_FILTER = vi.hoisted(() => ({ years: 5, timeControls: ["bullet"] }));
 const mocks = vi.hoisted(() => ({
   exportLibraryFile: vi.fn(),
   exportToPgn: vi.fn(async () => undefined),
@@ -183,6 +184,7 @@ vi.mock("@/components/databases/opponentLookup", async (original) => ({
 vi.mock("@/components/databases/onlineOpponent", async (original) => ({
   ...(await original<typeof import("@/components/databases/onlineOpponent")>()),
   enterOnlineOpponent: mocks.enterOnlineOpponent,
+  onlineOpponentFilter: () => CHOSEN_FILTER,
 }));
 vi.mock("@/components/common/AppModal", () => ({
   default: ({ opened, children }: { opened: boolean; children: React.ReactNode }) =>
@@ -1468,6 +1470,7 @@ test("the Online opponent button sits beside Import or download database with th
   expect(mocks.enterOnlineOpponent).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ store, mutateCache: mocks.mutate }),
     { provider: "lichess", username: "DrNykterstein" },
+    CHOSEN_FILTER,
   );
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 

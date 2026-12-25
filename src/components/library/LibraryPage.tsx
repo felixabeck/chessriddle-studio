@@ -53,7 +53,7 @@ import {
 import { DatabaseLibraryDetail } from "@/components/databases/DatabaseLibraryDetail";
 import { DatabaseLibraryDialogs } from "@/components/databases/DatabaseLibraryDialogs";
 import AddOpponentAccount from "@/components/databases/AddOpponentAccount";
-import { enterOnlineOpponent } from "@/components/databases/onlineOpponent";
+import { enterOnlineOpponent, onlineOpponentFilter } from "@/components/databases/onlineOpponent";
 import OnlineOpponentDownload from "@/components/databases/OnlineOpponentDownload";
 import { FileWorkspaceCreation, FileWorkspaceStatus } from "@/components/files/FileWorkspaceStatus";
 import { FileTrashNotice, FileTrashView } from "@/components/files/FileTrash";
@@ -615,8 +615,9 @@ export default function LibraryPage() {
         opened={addingOpponent}
         onClose={() => setAddingOpponent(false)}
         linked={[]}
-        onLink={(account) => {
-          void enterOnlineOpponent({ store, navigate, mutateCache: mutate, t }, account);
+        filterFor={(account) => onlineOpponentFilter(store, databases.databases ?? [], account)}
+        onLink={(account, filter) => {
+          void enterOnlineOpponent({ store, navigate, mutateCache: mutate, t }, account, filter);
         }}
       />
       <OnlineOpponentDownload />

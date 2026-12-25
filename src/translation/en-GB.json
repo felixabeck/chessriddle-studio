@@ -2297,6 +2297,7 @@
     "Databases.Opponent.Failure.Other": "The games of {{username}} on {{site}} could not be downloaded.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} is limiting requests. Try again in a minute.",
     "Databases.Opponent.Failure.SignIn": "Lichess rejected your sign-in. Sign in again on the Accounts page.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} has too many games on {{site}} for one download. Choose a shorter period or fewer time controls.",
     "Databases.Opponent.FilterHint": "Both apply to the next download.",
     "Databases.Opponent.Games_one": "{{count}} online game",
     "Databases.Opponent.Games_other": "{{count}} online games",

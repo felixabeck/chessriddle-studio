@@ -436,6 +436,11 @@ describe("downloading", () => {
       "Lichess rejected your sign-in. Sign in again on the Accounts page.",
     ],
     [
+      { kind: "accountFailed", account: chesscom, reason: "tooMany" },
+      "danger",
+      "MagnusCarlsen has too many games on Chess.com for one download. Choose a shorter period or fewer time controls.",
+    ],
+    [
       { kind: "accountFailed", account: chesscom, reason: "other" },
       "danger",
       "The games of MagnusCarlsen on Chess.com could not be downloaded.",

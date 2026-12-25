@@ -2,7 +2,7 @@
 id: databases
 title: 数据库、开局探索器、局面搜索、棋手与赛事
 summary: 添加或下载棋局数据库、选择参考数据库、在探索器中搜索局面，以及浏览对局、棋手和赛事。
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 数据库与您的 PGN 文件一起位于 [[page:library]] ({{label:SideBar.Library}}) 中，并保存在 [[setting:databases-directory]]。
@@ -37,7 +37,7 @@ source: d594bf18968aecb6
 - 变化按对手的第一步分组，最可能出现的排在最前。{{label:Databases.Preparation.ColumnChance}} 表示你按自己的开局库下棋时某个局面出现的可能性；较新的对局权重更高。时间范围 {{label:Databases.Preparation.PeriodAuto}} 取最近 3 年。不足 20 局时取 5 年，仍不足则取全部对局。
 - 取消勾选你不想训练的第一步或变化。对手多年前已放弃的第一步默认不勾选。如果你的开局库有多种应着，请在 {{label:Databases.Preparation.YourMove}} 中选择你的走法。
 - 设置分钟数，在 {{label:Databases.Preparation.Scope}} 中选择训练内容，然后开始。训练会在对手对局到达过的局面中询问你的着法，最可能出现的排在最前。剩余时间用于参考数据库中最常见的应着。你的回答会更新正常的间隔重复计划。
-- 如需针对仅有 Lichess 或 Chess.com 账户的对手进行准备，请在 [[page:library]] 中点击 {{label:Library.OnlineOpponent}}，查找并确认其账户、下载对局，并直接在 {{label:Home.Personal.Preparation}} 标签页打开棋手卡片（再次输入同一账户时将直接打开而不会重复下载）。
+- 如需针对仅有 Lichess 或 Chess.com 账户的对手进行准备，请在 [[page:library]] 中点击 {{label:Library.OnlineOpponent}}，查找并确认其账户、选择时间范围和时限、下载对局，并直接在 {{label:Home.Personal.Preparation}} 标签页打开棋手卡片（再次输入同一账户时将直接打开而不会重复下载）。
 
 在分析棋盘上，打开 {{label:Board.Tabs.Database}} 标签页以使用开局探索器：
 - 在来源下拉菜单和 {{label:Board.Database.CompareWith}} 中选择 {{label:Board.Database.LichessAll}} 或 {{label:Board.Database.LichessMaster}}（Lichess 在线探索器需要在 [[page:accounts]] 中登录 Lichess 账户）。

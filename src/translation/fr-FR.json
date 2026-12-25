@@ -2394,6 +2394,7 @@
     "Databases.Opponent.Failure.Other": "Les parties de {{username}} sur {{site}} n’ont pas pu être téléchargées.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} limite les requêtes. Réessayez dans une minute.",
     "Databases.Opponent.Failure.SignIn": "Lichess a refusé votre connexion. Reconnectez-vous sur la page Comptes.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} a trop de parties sur {{site}} pour un seul téléchargement. Choisissez une période plus courte ou moins de cadences.",
     "Databases.Opponent.FilterHint": "Les deux s’appliquent au prochain téléchargement.",
     "Databases.Opponent.Games_one": "{{count}} partie en ligne",
     "Databases.Opponent.Games_many": "{{count}} parties en ligne",

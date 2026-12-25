@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -37,7 +37,7 @@ Na karcie gracza otwórz kartę {{label:Home.Personal.Preparation}}, aby porówn
 - Warianty są pogrupowane według pierwszego posunięcia przeciwnika, najbardziej prawdopodobne na początku. {{label:Databases.Preparation.ColumnChance}} mówi, jak prawdopodobna jest dana pozycja, gdy grasz swój repertuar; nowsze partie liczą się bardziej. Okres {{label:Databases.Preparation.PeriodAuto}} obejmuje ostatnie 3 lata. Przy mniej niż 20 partiach obejmuje 5 lat, a potem wszystkie partie.
 - Odznacz pierwsze posunięcie lub wariant, którego nie chcesz trenować. Pierwsze posunięcie, z którego przeciwnik zrezygnował lata temu, jest na początku odznaczone. Jeśli twój repertuar zawiera kilka odpowiedzi, wybierz swoją w polu {{label:Databases.Preparation.YourMove}}.
 - Ustaw minuty i zakres w polu {{label:Databases.Preparation.Scope}}, a potem zacznij. Trening pyta o twoje posunięcie w pozycjach, do których doszły partie przeciwnika, najbardziej prawdopodobne na początku. Pozostały czas przypada najczęstszym odpowiedziom z twojej bazy odniesienia. Twoje odpowiedzi aktualizują zwykły harmonogram powtórek.
-- Aby przygotować się na przeciwnika, który ma tylko konto na Lichess lub Chess.com, kliknij {{label:Library.OnlineOpponent}} w [[page:library]], aby wyszukać jego konto, pobrać partie i otworzyć jego kartę od razu na karcie {{label:Home.Personal.Preparation}} (ponowne wpisanie tego samego konta otwiera ją bez kolejnego pobierania).
+- Aby przygotować się na przeciwnika, który ma tylko konto na Lichess lub Chess.com, kliknij {{label:Library.OnlineOpponent}} w [[page:library]], aby wyszukać jego konto, wybrać okres i kontrolę czasu, pobrać partie i otworzyć jego kartę od razu na karcie {{label:Home.Personal.Preparation}} (ponowne wpisanie tego samego konta otwiera ją bez kolejnego pobierania).
 
 Na tablicy analizy otwórz {{label:Board.Tabs.Database}}, aby korzystać z eksploratora debiutów:
 - Wybierz {{label:Board.Database.LichessAll}} lub {{label:Board.Database.LichessMaster}} w menu źródeł oraz w {{label:Board.Database.CompareWith}} (internetowe eksploratory Lichess wymagają zalogowanego konta Lichess w [[page:accounts]]).

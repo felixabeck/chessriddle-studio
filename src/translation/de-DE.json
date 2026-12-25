@@ -2297,6 +2297,7 @@
     "Databases.Opponent.Failure.Other": "Die Partien von {{username}} auf {{site}} konnten nicht geladen werden.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} begrenzt gerade die Anfragen. Versuche es in einer Minute erneut.",
     "Databases.Opponent.Failure.SignIn": "Lichess hat deine Anmeldung abgelehnt. Melde dich auf der Seite „Konten“ erneut an.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} hat auf {{site}} zu viele Partien für einen Download. Wähle einen kürzeren Zeitraum oder weniger Bedenkzeiten.",
     "Databases.Opponent.FilterHint": "Beides gilt für den nächsten Download.",
     "Databases.Opponent.Games_one": "{{count}} Online-Partie",
     "Databases.Opponent.Games_other": "{{count}} Online-Partien",

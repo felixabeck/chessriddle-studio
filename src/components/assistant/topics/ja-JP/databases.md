@@ -2,7 +2,7 @@
 id: databases
 title: データベース、エクスプローラー、局面検索、プレイヤー、大会
 summary: 対局データベースを追加・ダウンロードし、参照データベースを選び、エクスプローラーで局面を検索し、対局、プレイヤー、大会を見ます。
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 データベースは、PGN ファイルと一緒に [[page:library]]（{{label:SideBar.Library}}）にあり、[[setting:databases-directory]] に保存されます。
@@ -37,7 +37,7 @@ source: d594bf18968aecb6
 - 手順は相手の初手ごとにまとめられ、可能性の高いものから並びます。「{{label:Databases.Preparation.ColumnChance}}」は、自分のレパートリーどおりに指したときにその局面になる可能性を示し、新しい対局ほど重く数えます。期間の「{{label:Databases.Preparation.PeriodAuto}}」は直近 3 年を使います。20 局に満たない場合は 5 年、それでも足りなければすべての対局を使います。
 - 練習しない初手や手順はチェックを外します。相手が何年も前にやめた初手は、最初からチェックが外れています。レパートリーに応手が複数あるときは、「{{label:Databases.Preparation.YourMove}}」で自分の手を選びます。
 - 時間と「{{label:Databases.Preparation.Scope}}」を決めて開始します。相手の対局で現れた局面で自分の手を問い、可能性の高いものから出題します。残った時間は、参照データベースで最もよく指される応手に使います。回答は、通常の間隔反復の予定に反映されます。
-- Lichess または Chess.com のアカウントしかない相手に備えるには、[[page:library]] で「{{label:Library.OnlineOpponent}}」をクリックします。アカウントを探して対局をダウンロードし、カードを「{{label:Home.Personal.Preparation}}」タブで直接開きます（同じアカウントをもう一度入力すると、ダウンロードし直さずに開きます）。
+- Lichess または Chess.com のアカウントしかない相手に備えるには、[[page:library]] で「{{label:Library.OnlineOpponent}}」をクリックします。アカウントを探し、期間と持ち時間を選んで対局をダウンロードし、カードを「{{label:Home.Personal.Preparation}}」タブで直接開きます（同じアカウントをもう一度入力すると、ダウンロードし直さずに開きます）。
 
 分析盤で「{{label:Board.Tabs.Database}}」を開くと、オープニングエクスプローラーを使えます。
 - ソースのドロップダウンと「{{label:Board.Database.CompareWith}}」で、「{{label:Board.Database.LichessAll}}」または「{{label:Board.Database.LichessMaster}}」を選びます（Lichess のオンラインエクスプローラーには、[[page:accounts]] でサインイン済みの Lichess アカウントが必要です）。

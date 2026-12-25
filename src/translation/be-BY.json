@@ -2491,6 +2491,7 @@
     "Databases.Opponent.Failure.Other": "Не ўдалося спампаваць партыі {{username}} з {{site}}.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} абмяжоўвае запыты. Паспрабуйце яшчэ раз праз хвіліну.",
     "Databases.Opponent.Failure.SignIn": "Lichess адхіліў ваш уваход. Увайдзіце зноў на старонцы «Акаўнты».",
+    "Databases.Opponent.Failure.TooMany": "У {{username}} занадта шмат партый на {{site}} для адной спампоўкі. Выберыце карацейшы перыяд або менш кантроляў часу.",
     "Databases.Opponent.FilterHint": "Абодва параметры дзейнічаюць пры наступным спампоўванні.",
     "Databases.Opponent.Games_one": "{{count}} анлайн-партыя",
     "Databases.Opponent.Games_few": "{{count}} анлайн-партыі",

@@ -6,12 +6,15 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import { opponentLinksAtom } from "@/state/atoms";
 import {
+    defaultOpponentFilter,
     findLinkWithAccount,
     findOpponentLink,
     MAX_OPPONENT_ACCOUNTS,
+    type OpponentFilter,
     type OpponentLink,
     sameOpponentAccount,
     withOpponentAccount,
+    withOpponentFilter,
 } from "@/state/opponentLinks";
 import type { DatabaseList } from "@/utils/db";
 import type { DatabaseTabTarget } from "./openDatabaseTab";
@@ -64,8 +67,16 @@ export function closeOnlineOpponentModal(store: Store, linkId: string): void {
     }
 }
 
-function startOrJoinEntryImport(deps: OnlineOpponentDeps, link: OpponentLink): void {
+function startOrJoinEntryImport(
+    deps: OnlineOpponentDeps,
+    link: OpponentLink,
+    filter: OpponentFilter | null,
+): void {
     const startedByEntry = !isOpponentImportRunning(link.id);
+    // A running download keeps the filter it was started with.
+    if (startedByEntry && filter) {
+        deps.store.set(opponentLinksAtom, (links) => withOpponentFilter(links, link.id, filter));
+    }
     const title = deps.t("Databases.Opponent.DatabaseTitle", {
         defaultValue: "{{name}} (online)",
         name: link.playerName,
@@ -107,13 +118,36 @@ function startOrJoinEntryImport(deps: OnlineOpponentDeps, link: OpponentLink): v
 }
 
 /**
+ * The period and time controls the Library entry starts from for an account: those of the opponent
+ * it belongs or will be added to, else the default. `null` when confirming the account starts no
+ * download: its games are there to open or are being downloaded, or the opponent of its name takes
+ * no further account now.
+ */
+export function onlineOpponentFilter(
+    store: Store,
+    databases: readonly { filename: string }[],
+    account: OpponentAccount,
+): OpponentFilter | null {
+    const links = store.get(opponentLinksAtom);
+    const withAccount = findLinkWithAccount(links, account);
+    const link = withAccount ?? findOpponentLink(links, account.username);
+    const settled = withAccount
+        ? databases.some((database) => database.filename === withAccount.database)
+        : link !== undefined && link.accounts.length >= MAX_OPPONENT_ACCOUNTS;
+    if (settled || (link && isOpponentImportRunning(link.id))) return null;
+    return link?.filter ?? defaultOpponentFilter();
+}
+
+/**
  * Handles a confirmed online account from the Library entry: opens an already downloaded card,
  * adds the account to an existing same-named opponent or creates a new online-only opponent, and
- * starts or joins the download.
+ * starts or joins the download. A download it starts uses `filter`, when one is given, and keeps it
+ * on the link.
  */
 export async function enterOnlineOpponent(
     deps: OnlineOpponentDeps,
     account: OpponentAccount,
+    filter: OpponentFilter | null = null,
 ): Promise<void> {
     let listing: DatabaseList | undefined;
     try {
@@ -152,7 +186,7 @@ export async function enterOnlineOpponent(
                 return;
             }
         }
-        startOrJoinEntryImport(deps, existingWithAccount);
+        startOrJoinEntryImport(deps, existingWithAccount, filter);
         return;
     }
 
@@ -194,5 +228,5 @@ export async function enterOnlineOpponent(
     if (!targetLink || !targetLink.accounts.some((other) => sameOpponentAccount(other, account))) {
         return;
     }
-    startOrJoinEntryImport(deps, targetLink);
+    startOrJoinEntryImport(deps, targetLink, filter);
 }

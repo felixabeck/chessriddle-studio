@@ -1,13 +1,11 @@
-import { Button, Checkbox, Group, Paper, Select, Stack, Text, Tooltip } from "@mantine/core";
+import { Button, Group, Paper, Stack, Text, Tooltip } from "@mantine/core";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { Plus, Settings, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
-import { CheckboxRow } from "@/components/common/CheckboxRow";
-import { fitSelectProps } from "@/components/common/fitSelectProps";
-import type { DatabaseHandle, OpponentAccount, OpponentTimeControl } from "@/bindings";
+import type { DatabaseHandle, OpponentAccount } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { useProgress } from "@/hooks/useProgress";
@@ -19,8 +17,6 @@ import {
   isOnlineOnlyLink,
   isOpponentPlayerName,
   MAX_OPPONENT_ACCOUNTS,
-  OPPONENT_PERIODS,
-  OPPONENT_TIME_CONTROLS,
   opponentAccountsChanged,
   type OpponentLink,
   withAccountOnLink,
@@ -38,11 +34,7 @@ import { IconAction } from "../common/IconAction";
 import { SiteLogo } from "../home/SiteLogo";
 import AddOpponentAccount from "./AddOpponentAccount";
 import { openOpponentCard } from "./openOpponentCard";
-import {
-  opponentPeriodOptions,
-  opponentPeriodToValue,
-  valueToOpponentPeriod,
-} from "./opponentPeriod";
+import { OpponentFilterControls } from "./OpponentFilterControls";
 import {
   cancelOpponentImport,
   removeOpponentGames,
@@ -174,7 +166,6 @@ function OpponentAccounts({ accounts }: { accounts: OpponentAccountsState }) {
 
   const games = opponentGames(link, listing, listingError);
   const inFlight = link !== undefined && imports.has(link.id);
-  const periodOptions = opponentPeriodOptions(OPPONENT_PERIODS, t);
   const ticket = link ? (imports.get(link.id) ?? null) : null;
   const gamesFile = games.kind === "games" ? games.file : null;
   // Usernames that met each other stay separate players; the board then follows the first one.
@@ -354,57 +345,13 @@ function OpponentAccounts({ accounts }: { accounts: OpponentAccountsState }) {
       )}
       {expanded && (
         <Stack gap="xs" mt="xs" data-opponent-details>
-          <Group gap="md" align="flex-start" wrap="wrap">
-            <Select
-              size="xs"
-              allowDeselect={false}
-              label={t("Databases.OpeningTree.Since", { defaultValue: "Since" })}
-              disabled={inFlight}
-              value={opponentPeriodToValue(link.filter.years)}
-              onChange={(value) => {
-                if (value == null) return;
-                const years = valueToOpponentPeriod(value, link.filter.years);
-                setLinks((current) =>
-                  withOpponentFilter(current, link.id, { ...link.filter, years }),
-                );
-              }}
-              data={periodOptions}
-              {...fitSelectProps(periodOptions)}
-            />
-            <Checkbox.Group
-              label={t("Databases.Opponent.TimeControls", { defaultValue: "Time controls" })}
-              value={link.filter.timeControls}
-              onChange={(value) =>
-                setLinks((current) =>
-                  withOpponentFilter(current, link.id, {
-                    ...link.filter,
-                    timeControls: value as OpponentTimeControl[],
-                  }),
-                )
-              }
-            >
-              <CheckboxRow mt={4}>
-                {OPPONENT_TIME_CONTROLS.map((control) => (
-                  <CheckboxRow.Item
-                    key={control}
-                    value={control}
-                    disabled={inFlight}
-                    label={
-                      control === "bullet"
-                        ? t("TimeControl.Bullet")
-                        : control === "blitz"
-                          ? t("TimeControl.Blitz")
-                          : control === "rapid"
-                            ? t("TimeControl.Rapid")
-                            : control === "classical"
-                              ? t("TimeControl.Classical")
-                              : t("TimeControl.Correspondence")
-                    }
-                  />
-                ))}
-              </CheckboxRow>
-            </Checkbox.Group>
-          </Group>
+          <OpponentFilterControls
+            filter={link.filter}
+            disabled={inFlight}
+            onChange={(filter) =>
+              setLinks((current) => withOpponentFilter(current, link.id, filter))
+            }
+          />
           <Text size="xs" c="dimmed">
             {t("Databases.Opponent.FilterHint", {
               defaultValue: "Both apply to the next download.",

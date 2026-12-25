@@ -2200,6 +2200,7 @@
     "Databases.Opponent.Failure.Other": "{{site}} の {{username}} の対局をダウンロードできませんでした。",
     "Databases.Opponent.Failure.RateLimited": "{{site}} がリクエストを制限しています。1 分後にもう一度お試しください。",
     "Databases.Opponent.Failure.SignIn": "Lichess がログインを拒否しました。「アカウント」ページでもう一度ログインしてください。",
+    "Databases.Opponent.Failure.TooMany": "{{site}} の {{username}} の対局は、1 回でダウンロードするには多すぎます。期間を短くするか、持ち時間の種類を減らしてください。",
     "Databases.Opponent.FilterHint": "どちらも次回のダウンロードから適用されます。",
     "Databases.Opponent.Games_other": "オンライン対局 {{count}} 局",
     "Databases.Opponent.InvalidUsername": "サイトに表示されているとおりにユーザー名を入力してください。",

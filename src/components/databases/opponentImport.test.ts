@@ -161,6 +161,7 @@ describe("opponentAccountFailure", () => {
         [{ remoteHttpRejection: { status: 403, authorizationSent: false } }, "other"],
         [{ remoteHttpRejection: { status: 500, authorizationSent: true } }, "other"],
         [{ remoteHttpRejection: { status: 503, authorizationSent: true } }, "other"],
+        [{ category: "resource-limit" as const }, "tooMany"],
         [{ category: "invalid-input" as const }, "other"],
         [{}, "other"],
     ])("%j reads as %s", (overrides, reason) => {

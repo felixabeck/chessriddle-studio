@@ -2,7 +2,7 @@
 id: databases
 title: Bases de datos, explorador, búsqueda de posición, jugadores y torneos
 summary: Añade o descarga bases de datos de partidas, elige una base de referencia, busca posiciones en el explorador y consulta partidas, jugadores y torneos.
-source: d594bf18968aecb6
+source: 4ff36d9838c7d846
 ---
 
 Las bases de datos viven en [[page:library]] ({{label:SideBar.Library}}) junto a tus archivos PGN y se guardan en [[setting:databases-directory]].
@@ -37,7 +37,7 @@ En la ficha de un jugador, abre la pestaña {{label:Home.Personal.Preparation}} 
 - Las líneas se agrupan por la primera jugada del rival, las más probables primero. {{label:Databases.Preparation.ColumnChance}} indica la probabilidad de que una posición aparezca si juegas tu repertorio; las partidas recientes cuentan más. El periodo {{label:Databases.Preparation.PeriodAuto}} toma los últimos 3 años. Con menos de 20 partidas toma 5 años y, después, todas las partidas.
 - Desmarca una primera jugada o una línea que no quieras entrenar. Una primera jugada que el rival abandonó hace años empieza desmarcada. Si tu repertorio tiene varias respuestas, elige la tuya en {{label:Databases.Preparation.YourMove}}.
 - Fija los minutos y lo que quieres entrenar en {{label:Databases.Preparation.Scope}}, y empieza. El entrenamiento pide tu jugada en las posiciones a las que llegaron las partidas del rival, las más probables primero. El tiempo restante se dedica a las respuestas más comunes de tu base de datos de referencia. Tus respuestas actualizan el calendario normal de repetición espaciada.
-- Para prepararte contra un rival que solo tiene una cuenta de Lichess o Chess.com, haz clic en {{label:Library.OnlineOpponent}} en [[page:library]] para buscar su cuenta, descargar sus partidas y abrir su ficha directamente en la pestaña {{label:Home.Personal.Preparation}} (al introducir la misma cuenta de nuevo se vuelve a abrir sin descargar otra vez).
+- Para prepararte contra un rival que solo tiene una cuenta de Lichess o Chess.com, haz clic en {{label:Library.OnlineOpponent}} en [[page:library]] para buscar su cuenta, elegir el periodo y los controles de tiempo, descargar sus partidas y abrir su ficha directamente en la pestaña {{label:Home.Personal.Preparation}} (al introducir la misma cuenta de nuevo se vuelve a abrir sin descargar otra vez).
 
 En el tablero de análisis, abre {{label:Board.Tabs.Database}} para usar el explorador de aperturas:
 - Elige {{label:Board.Database.LichessAll}} o {{label:Board.Database.LichessMaster}} en el menú de fuentes y en {{label:Board.Database.CompareWith}} (los exploradores en línea de Lichess requieren una cuenta de Lichess con sesión iniciada en [[page:accounts]]).

@@ -2394,6 +2394,7 @@
     "Databases.Opponent.Failure.Other": "Non è stato possibile scaricare le partite di {{username}} su {{site}}.",
     "Databases.Opponent.Failure.RateLimited": "{{site}} sta limitando le richieste. Riprova tra un minuto.",
     "Databases.Opponent.Failure.SignIn": "Lichess ha rifiutato il tuo accesso. Accedi di nuovo nella pagina Account.",
+    "Databases.Opponent.Failure.TooMany": "{{username}} ha troppe partite su {{site}} per un solo download. Scegli un periodo più breve o meno cadenze.",
     "Databases.Opponent.FilterHint": "Entrambi valgono per il prossimo scaricamento.",
     "Databases.Opponent.Games_one": "{{count}} partita online",
     "Databases.Opponent.Games_many": "{{count}} partite online",
