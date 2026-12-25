@@ -23224,3 +23224,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261225-18.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"d0b49c25b43705b84d63c80d0599421bf9ed58ed804304a60838b313ed03b5a5","input_sha256":"13122586924fa6f4a1e11761143b5eca817dca6ca89d6861c10803e0fee2472f","kind":"mutation-receipt","operation":"c3e1addb7aacc9254b2249d78311867fb5705b8e537750366379ba9b96689757","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-22"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-23 — Which total bundle ceiling holds the gaps without a reply and the Coach's cards from the repertoire index?
+
+* **Question:** f-20261225-13 and f-20261225-48 pass the total ceiling of d-20261225-18 by 208 B. The base has 126 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 832,000 B; the total becomes 5,324,000 B. Base `b1eaa563b`, built in a detached worktree: 771,523 B Entry, 830,647 B largest lazy (`src/routes/index.lazy.tsx`), 5,321,874 B total; candidate on the same base, before its review: 771,515 B Entry, 830,637 B largest lazy (same route), 5,322,208 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: -8 B Entry, -10 B largest lazy, +334 B total. No library and no text was added.
+* **Rejected:** A new string for the row in 20 languages: about 400 B more, while `Board.Repertoire.Gaps.NoAnswer` already says it in the Repertoire panel.
+* **Reason:** The growth is the second kind of gap with its row and the Coach's card placement from the index. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-22.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"a627f3a0d31228d115c6cb230ad1c22400dd07613146ebc68426bf7ac55bf3e9","input_sha256":"b6a40d84b4e8ef2470c03933c877cf9869d2dfafe7e518983a4dc70840483a7c","kind":"mutation-receipt","operation":"cb47a8ebbedc9048723bd123c5c5e7ec3595e16db73195fc72ea68e831f29169","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-23"],"target":"decisions-ledger","v":1} -->
