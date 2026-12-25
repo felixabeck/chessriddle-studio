@@ -40407,7 +40407,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Analyze Position" on an offline puzzle with a promotion opens a line that stops before it, and clicking the chosen puzzle database again deselects it
 
-* **ID:** f-20261225-20 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-20 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** (1) `src/components/puzzles/Puzzles.tsx:1006-1028`; `src/utils/uciLine.ts:47-62`; `src/utils/chess.ts:980-986`; (2) `src/components/puzzles/PuzzleDatabaseToolbar.tsx:45-72`; `src/state/atoms/database.ts:339-346`
@@ -40416,6 +40416,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) pass `initialTree: uciLineTree(...)` as ChessRiddle training and the endgame trainer do for the same button. (2) `allowDeselect={false}` and ignore `null`; drop `clearable={false}`.
 * **Proof:** `src/components/puzzles/Puzzles.test.tsx`: Analyze Position on a puzzle ending in a promotion: the new tab holds every move (red with a lexer stand-in that answers `Unparsed` for `e7e8q`). Click the selected database: the choice is unchanged (red: `null`). Controls: a puzzle without promotion gives the same line and orientation; another database and "Add new" work.
 * **Prior art:** f-20261115-06 fixed the same Select behaviour for engine options.
+* **Handled:** 2026-12-25, Claude Code (Opus 5.6), drain session, commit 31f7059c6. (1) "Analyze Position" passes `initialTree: uciLineTree(...)`, as the two sibling trainers do. (2) `allowDeselect={false}`: a click on the chosen database changes nothing, and `clearable={false}` is gone. Red with the old code: both "Analyze Position opens every move" cases and "choosing the selected puzzle database again keeps it".
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"7fb9c56039b98494d5df6d1934db9d94524bc173d8ed89d94fe5bbfdb71c0fbb","header_sha256":"2f25565bbf886d44603adffe5a0fc1d9f197e8ae0334d18d95a3b8957299124f","header_status":"handled","input_sha256":"292363d00160d88969b550f589ad3216e3b8f9df2020a4d2757d54a01fa5bcb8","kind":"mutation-receipt","operation":"49d5536020aaa779afe6de5714be790252da7697d45641d4626f802c0c1e1207","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-20"],"target":"f-20261225-20","v":1} -->
 
 ### Stepping onto the wrong move and switching tabs makes an offline puzzle lose its selection
 
