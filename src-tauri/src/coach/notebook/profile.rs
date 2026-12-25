@@ -347,7 +347,7 @@ fn shown_field_stamp(conn: &Connection, field: ProfileField) -> rusqlite::Result
     .map(|stamp| stamp.map(|stamp| stamp as f64))
 }
 
-fn read_profile(conn: &Connection) -> rusqlite::Result<PlayerProfile> {
+pub(super) fn read_profile(conn: &Connection) -> rusqlite::Result<PlayerProfile> {
     let mut stmt = conn.prepare("SELECT Field, Text, Writer, UpdatedAt FROM PlayerProfile")?;
     let rows = stmt.query_map([], |row| {
         let field: String = row.get(0)?;

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -65,6 +65,6 @@ Utilisez l'onglet {{label:Coach.Notebook.Tab.GameNotes}} pour relire vos notes e
 - {{label:Coach.Notebook.Tally.Title}} compte les enseignements par catégorie sur {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} ou {{label:Coach.Notebook.Tally.WindowAll}} notes de partie et trace des barres à côté des nombres. Quand tes notes portent sur des parties de cadences différentes, les boutons à côté ne comptent que celles que tu choisis. Ce choix vaut aussi pour l’évaluation des principes et les bilans d’entraînement.
 
 Ouvrez le menu {{label:Coach.Notebook.Menu.Label}} pour exporter ou vérifier les sauvegardes :
-- Choisissez {{label:Coach.Notebook.Menu.Export}} pour enregistrer un document Markdown contenant toutes les entrées actives, une annexe des entrées archivées et vos notes de partie.
+- Choisissez {{label:Coach.Notebook.Menu.Export}} pour enregistrer un document Markdown contenant toutes les entrées actives, une annexe des entrées archivées et vos notes de partie. Il contient aussi votre profil avec votre parcours aux échecs, votre plan et vos données d’entraînement, ainsi que vos notes sur les puzzles.
 - Studio crée automatiquement une sauvegarde quotidienne avant votre première modification du jour et conserve les sept plus récentes. Avant la mise à niveau du format du carnet pour les notes de partie, Studio conserve également une sauvegarde séparée (`notebook-before-v2.db3`) dans le dossier des sauvegardes. Le menu indique la date de la dernière sauvegarde.
 - Si le fichier du carnet est endommagé, Studio le laisse intact et propose deux actions de récupération : restaurer la sauvegarde valide la plus récente ou choisir {{label:Coach.Notebook.Recovery.StartEmpty}}. Les deux actions conservent le fichier endommagé dans une copie séparée.

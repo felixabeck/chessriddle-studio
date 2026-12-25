@@ -362,7 +362,7 @@ pub(crate) struct SessionSummary {
     pub too_short: u32,
     pub hints: u32,
     pub solutions: u32,
-    /// The average response time of the asked attempts, in milliseconds.
+    /// The average response time of the asked attempts whose time was measured, in milliseconds.
     pub average_ms: Option<u32>,
     /// The time spent on the session: the first response (none when its exercise was left open,
     /// `LEFT_OPEN_RESPONSE_MS`) and the time from answer to answer, each counted up to
@@ -932,7 +932,7 @@ static SUMMARY_SELECT: LazyLock<String> = LazyLock::new(|| {
          AND a.Result = 'introduced'), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id AND a.Hint = 1), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id AND a.SolutionShown = 1), \
-     (SELECT AVG(a.ResponseMs) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
+     (SELECT AVG(NULLIF(a.ResponseMs, 0)) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
          AND a.Result NOT IN ('introduced', 'tooShort', 'finished')), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
          AND a.Result = 'tooShort'), \
@@ -1695,7 +1695,8 @@ pub(crate) fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> St
     if attempt.solution_shown {
         line.push_str("; solution shown");
     }
-    if attempt.result != PracticeAttemptResult::Introduced {
+    // 0 is a time nobody measured: an offline puzzle with Track Time off.
+    if attempt.result != PracticeAttemptResult::Introduced && attempt.response_ms > 0 {
         line.push_str(&format!("; response {}", seconds(attempt.response_ms)));
     }
     if let Some(verdict) = &attempt.verdict {

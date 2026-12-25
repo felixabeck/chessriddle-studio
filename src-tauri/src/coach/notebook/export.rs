@@ -1,4 +1,8 @@
 //! Markdown export of the whole notebook (N5) and its command.
+//!
+//! Left out on purpose: the text of a material's file (D9) and an entry's picture, which are not in
+//! the notebook's file; reviews the player skipped; and Studio's own records, which are the log of
+//! the Coach's changes, the review schedule of lessons and the list of sessions logged on their own.
 
 use super::*;
 
@@ -32,6 +36,31 @@ pub(crate) async fn markdown_with_old_notes(
 ) -> Result<String, NotebookError> {
     copy_old_notes(practice, notebook).await?;
     notebook.export_markdown_with_files(files).await
+}
+
+/// The player's profile, the chess background first. Each text is a block of its own list item, so
+/// headings, lists and blank lines in it never become a part of the export's own structure.
+fn append_markdown_profile(
+    out: &mut String,
+    profile: &PlayerProfile,
+    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
+) {
+    if profile.fields.is_empty() {
+        return;
+    }
+    out.push_str("## Player profile\n\n");
+    for value in &profile.fields {
+        out.push_str(&format!(
+            "- **{}** · written by {} · {}\n\n  {}\n\n",
+            value.field.label(),
+            match value.writer {
+                NotebookEntryWriter::User => "the player",
+                NotebookEntryWriter::Coach => "the Coach",
+            },
+            format_local_date(local_day, value.updated_at),
+            indent_list_item_text(value.text.trim())
+        ));
+    }
 }
 
 /// The notes on puzzles, newest first.
@@ -94,6 +123,7 @@ impl NotebookStore {
     ) -> Result<String, NotebookError> {
         let local_day = self.local_day();
         self.run_db("export_markdown", move |open, _max_entries, cancel| {
+            let profile = profile::read_profile(&open.connection)?;
             let mut entries = Vec::new();
             {
                 let sql = format!(
@@ -187,6 +217,7 @@ impl NotebookStore {
 
             let (events, tasks) = calendar::read_all_for_export(&open.connection, cancel)?;
             let mut markdown = build_notebook_markdown(
+                &profile,
                 &entries,
                 &game_notes,
                 &categories,
@@ -902,11 +933,12 @@ pub(super) fn append_markdown_training_review(out: &mut String, review: &ExportT
     }
 }
 
-/// Builds a single Markdown document containing all active entries grouped by kind and group,
-/// followed by an appendix for archived entries (N5), all game notes (G5), and the Training
-/// plan, materials, session notes by month, and written reviews (T7).
+/// Builds a single Markdown document containing the player's profile and all active entries grouped
+/// by kind and group, followed by an appendix for archived entries (N5), all game notes (G5), and
+/// the Training plan, materials, session notes by month, and written reviews (T7).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_notebook_markdown(
+    profile: &PlayerProfile,
     entries: &[NotebookEntry],
     game_notes: &[GameNote],
     categories: &[MistakeCategory],
@@ -918,6 +950,8 @@ pub(super) fn build_notebook_markdown(
     local_day: &dyn Fn(f64) -> Option<NaiveDate>,
 ) -> String {
     let mut out = String::from("# Coach Notebook\n\n");
+
+    append_markdown_profile(&mut out, profile, local_day);
 
     let kind_sections = [
         (NotebookEntryKind::Principle, "Principles"),

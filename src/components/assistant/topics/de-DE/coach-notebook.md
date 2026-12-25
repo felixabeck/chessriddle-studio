@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
@@ -65,6 +65,6 @@ Nutze den Tab {{label:Coach.Notebook.Tab.GameNotes}}, um Notizen durchzusehen un
 - {{label:Coach.Notebook.Tally.Title}} zählt Erkenntnisse je Kategorie über {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} oder {{label:Coach.Notebook.Tally.WindowAll}} Partienotizen hinweg und zeichnet Balken neben den Zahlen. Haben deine Notizen Partien mit verschiedenen Bedenkzeiten, beschränken die Schaltflächen daneben die Zählung auf eine oder mehrere davon. Die Auswahl gilt auch für die Bewertung der Prinzipien und für Trainingsrückblicke.
 
 Öffne das Menü {{label:Coach.Notebook.Menu.Label}} zum Exportieren oder Prüfen der Sicherungen:
-- Wähle {{label:Coach.Notebook.Menu.Export}}, um eine Markdown-Datei mit allen aktiven Einträgen, einem Anhang der archivierten Einträge und deinen Partienotizen zu speichern.
+- Wähle {{label:Coach.Notebook.Menu.Export}}, um eine Markdown-Datei mit allen aktiven Einträgen, einem Anhang der archivierten Einträge und deinen Partienotizen zu speichern. Sie enthält auch dein Profil mit deinem Schach-Hintergrund, deinen Trainingsplan, deine Trainingsaufzeichnungen und deine Notizen zu Aufgaben.
 - Studio legt vor der ersten Änderung eines Tages automatisch eine tägliche Sicherung an und behält die sieben neuesten Sicherungen. Vor der Umstellung des Notizbuchformats für Partienotizen legt Studio zusätzlich eine eigene Sicherung (`notebook-before-v2.db3`) im Sicherungsordner ab. Das Menü zeigt das Datum der letzten Sicherung.
 - Ist die Notizbuchdatei beschädigt, lässt Studio sie unverändert und bietet zwei Wiederherstellungsaktionen: die neueste gültige Sicherung wiederherstellen oder {{label:Coach.Notebook.Recovery.StartEmpty}} wählen. Beide Aktionen bewahren die beschädigte Datei als eigene Kopie auf.

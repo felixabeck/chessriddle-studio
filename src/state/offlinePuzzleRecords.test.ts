@@ -64,22 +64,34 @@ describe("an offline puzzle's stored attempt", () => {
                 undefined,
                 5,
             ),
-        ).toMatchObject({ result: "wrong", moves: ["e5", "d6"], responseMs: 0 });
+        ).toMatchObject({ result: "wrong", expected: "Nc6", moves: ["e5", "d6"], responseMs: 0 });
+    });
+
+    test("a wrong first move: the first move of the solution is expected", () => {
+        expect(offlinePuzzleAttempt(puzzle, { kind: "wrongMove" }, ["d7d6"], 100, 5)).toMatchObject(
+            { result: "wrong", expected: "e5", moves: ["d6"] },
+        );
     });
 
     test("a hint or the solution: the moves played before it, wrong, and which help", () => {
         expect(offlinePuzzleAttempt(puzzle, { kind: "hint" }, [], 100, 5)).toMatchObject({
             result: "wrong",
+            expected: "e5",
             moves: [],
             hint: true,
             solutionShown: false,
         });
         expect(offlinePuzzleAttempt(puzzle, { kind: "solution" }, ["e7e5"], 100, 5)).toMatchObject({
             result: "wrong",
+            expected: "Nc6",
             moves: ["e5"],
             hint: false,
             solutionShown: true,
         });
+        // The hint asked for once the opponent's reply is on the board.
+        expect(
+            offlinePuzzleAttempt(puzzle, { kind: "hint" }, ["e7e5", "g1f3"], 100, 5),
+        ).toMatchObject({ expected: "Nc6", moves: ["e5"], hint: true });
     });
 
     test("a puzzle whose set-up move cannot be played is not stored, and that is logged", () => {

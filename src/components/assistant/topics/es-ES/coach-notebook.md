@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
@@ -65,6 +65,6 @@ Usa la pestaña {{label:Coach.Notebook.Tab.GameNotes}} para revisar tus notas y 
 - {{label:Coach.Notebook.Tally.Title}} cuenta los aprendizajes por categoría en {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} o {{label:Coach.Notebook.Tally.WindowAll}} notas de partida y dibuja barras junto a los números. Cuando tus notas incluyen partidas con distintos controles de tiempo, los botones de al lado cuentan solo los que elijas. La elección también se aplica a la valoración de los principios y a las revisiones de entrenamiento.
 
 Abre el menú {{label:Coach.Notebook.Menu.Label}} para exportar o consultar las copias de seguridad:
-- Elige {{label:Coach.Notebook.Menu.Export}} para guardar un documento Markdown con todas las entradas activas, un apéndice con las archivadas y tus notas de partida.
+- Elige {{label:Coach.Notebook.Menu.Export}} para guardar un documento Markdown con todas las entradas activas, un apéndice con las archivadas y tus notas de partida. También contiene tu perfil con tu trayectoria en el ajedrez, tu plan y tus registros de entrenamiento y tus notas de problemas.
 - Studio guarda automáticamente una copia de seguridad diaria antes del primer cambio de cada día y conserva las siete más recientes. Antes de actualizar el formato del cuaderno para las notas de partida, Studio también guarda una copia aparte (`notebook-before-v2.db3`) en la carpeta de copias de seguridad. El menú muestra la fecha de la última copia.
 - Si el archivo del cuaderno está dañado, Studio lo deja intacto y ofrece dos acciones de recuperación: restaurar la copia de seguridad válida más reciente o elegir {{label:Coach.Notebook.Recovery.StartEmpty}}. Ambas conservan el archivo dañado como una copia aparte.

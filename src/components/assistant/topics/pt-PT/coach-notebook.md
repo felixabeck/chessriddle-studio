@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
@@ -65,6 +65,6 @@ Use o separador {{label:Coach.Notebook.Tab.GameNotes}} para rever notas e identi
 - {{label:Coach.Notebook.Tally.Title}} conta lições por categoria em {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} ou {{label:Coach.Notebook.Tally.WindowAll}} notas de partida e desenha barras junto aos números. Quando as notas incluem partidas com ritmos de jogo diferentes, os botões ao lado contam apenas os que escolheres. A escolha também se aplica às avaliações dos princípios e às revisões de treino.
 
 Abra o menu {{label:Coach.Notebook.Menu.Label}} para exportar ou verificar as cópias de segurança:
-- Escolha {{label:Coach.Notebook.Menu.Export}} para guardar um documento Markdown com todas as entradas ativas, um apêndice das entradas arquivadas e as suas notas de partida.
+- Escolha {{label:Coach.Notebook.Menu.Export}} para guardar um documento Markdown com todas as entradas ativas, um apêndice das entradas arquivadas e as suas notas de partida. Contém também o seu perfil com o seu percurso no xadrez, o seu plano e os seus registos de treino, e as suas notas sobre problemas.
 - O Studio guarda automaticamente uma cópia de segurança diária antes da primeira alteração de cada dia e mantém as sete mais recentes. Antes de atualizar o formato do caderno para as notas de partida, o Studio guarda também uma cópia separada (`notebook-before-v2.db3`) na pasta de cópias de segurança. O menu mostra a data da cópia mais recente.
 - Se o ficheiro do caderno ficar danificado, o Studio deixa-o intacto e oferece duas ações de recuperação: restaurar a cópia de segurança válida mais recente ou escolher {{label:Coach.Notebook.Recovery.StartEmpty}}. Ambas as ações mantêm o ficheiro danificado como cópia separada.

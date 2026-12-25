@@ -936,7 +936,7 @@ test("an offline puzzle stores the moves on the board, a hint or the solution, a
     expect.objectContaining({
       exercise: "puzzle 8, rating 1300",
       result: "wrong",
-      expected: "e5",
+      expected: "Nc6",
       moves: ["e5"],
       hint: true,
       solutionShown: false,

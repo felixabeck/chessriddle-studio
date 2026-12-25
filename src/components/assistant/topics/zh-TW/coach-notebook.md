@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
@@ -65,6 +65,6 @@ source: 72e14980f98a6214
 - {{label:Coach.Notebook.Tally.Title}} 會在 {{label:Coach.Notebook.Tally.WindowLast10}}、{{label:Coach.Notebook.Tally.WindowLast30}} 或 {{label:Coach.Notebook.Tally.WindowAll}} 份對局筆記內依類別統計心得數量，並在數字旁繪製長條。當筆記包含不同用時的對局時，旁邊的按鈕可只統計所選用時。此選擇也適用於原則評分和訓練回顧。
 
 開啟 {{label:Coach.Notebook.Menu.Label}} 選單以匯出或查看備份：
-- 選擇 {{label:Coach.Notebook.Menu.Export}} 可將所有使用中條目、已封存條目附錄與你的對局筆記儲存為單一 Markdown 文件。
+- 選擇 {{label:Coach.Notebook.Menu.Export}} 可將所有使用中條目、已封存條目附錄與你的對局筆記儲存為單一 Markdown 文件。文件也包含你的個人資料（含西洋棋經歷）、訓練計畫和訓練紀錄，以及你的題目備註。
 - Studio 會在每天首次變更前自動建立每日備份，並保留最新的七份。在為對局筆記升級筆記本格式前，Studio 也會在備份資料夾另存一份備份（`notebook-before-v2.db3`）。選單中會顯示最新備份的日期。
 - 若筆記本檔案受損，Studio 會保持原檔不動，並提供兩項復原動作：還原最新的有效備份，或選擇 {{label:Coach.Notebook.Recovery.StartEmpty}}。兩項動作都會將受損檔案保留為獨立複本。

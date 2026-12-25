@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -65,6 +65,6 @@ Korzystaj z karty {{label:Coach.Notebook.Tab.GameNotes}}, aby przeglądać notat
 - {{label:Coach.Notebook.Tally.Title}} zlicza wnioski według kategorii dla {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} lub {{label:Coach.Notebook.Tally.WindowAll}} notatek z partii i rysuje paski obok liczb. Gdy notatki obejmują partie o różnym tempie gry, przyciski obok liczą tylko wybrane. Wybór dotyczy też ocen zasad i podsumowań treningu.
 
 Otwórz menu {{label:Coach.Notebook.Menu.Label}}, aby eksportować lub sprawdzić kopie zapasowe:
-- Wybierz {{label:Coach.Notebook.Menu.Export}}, aby zapisać jeden plik Markdown ze wszystkimi aktywnymi wpisami, dodatkiem ze wpisami zarchiwizowanymi oraz notatkami z partii.
+- Wybierz {{label:Coach.Notebook.Menu.Export}}, aby zapisać jeden plik Markdown ze wszystkimi aktywnymi wpisami, dodatkiem ze wpisami zarchiwizowanymi oraz notatkami z partii. Plik zawiera też Twój profil z Twoją historią szachową, plan i zapisy treningów oraz Twoje notatki do zagadek.
 - Studio automatycznie tworzy codzienną kopię zapasową przed pierwszą zmianą danego dnia i zachowuje siedem najnowszych kopii. Przed uaktualnieniem formatu notatnika pod notatki z partii Studio zapisuje też osobną kopię (`notebook-before-v2.db3`) w folderze kopii zapasowych. Menu pokazuje datę najnowszej kopii.
 - Jeśli plik notatnika zostanie uszkodzony, Studio pozostawia go nietkniętym i oferuje dwie akcje odzyskiwania: przywrócenie najnowszej poprawnej kopii zapasowej albo {{label:Coach.Notebook.Recovery.StartEmpty}}. Obie akcje zachowują uszkodzony plik jako osobną kopię.

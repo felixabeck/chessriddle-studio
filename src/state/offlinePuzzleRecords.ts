@@ -12,6 +12,17 @@ export type PuzzleEnd =
     | { kind: "hint" }
     | { kind: "solution" };
 
+/**
+ * The own move of the solution the puzzle was at when it got its result, in SAN: for a wrong move
+ * the one it stands in for, for a hint or the solution the next one, for a solved puzzle the first.
+ */
+function expectedMove(fen: string, solution: readonly string[], end: PuzzleEnd, ownMoves: number) {
+    const step = { solved: 0, wrongMove: ownMoves - 1, hint: ownMoves, solution: ownMoves }[
+        end.kind
+    ];
+    return ownMovesSan(fen, solution)[step] ?? null;
+}
+
 /** The position after the set-up move `uci` from `fen`; `null` when it cannot be played there. */
 function after(fen: string, uci: string | undefined): string | null {
     if (!uci) return null;
@@ -42,12 +53,13 @@ export function offlinePuzzleAttempt(
         warnSafely(`Offline puzzle ${puzzle.id}: its set-up move cannot be played; not recorded`);
         return null;
     }
+    const moves = ownMovesSan(fen, played);
     return {
         exercise: `puzzle ${puzzle.id}, rating ${Math.round(puzzle.rating)}`,
         fen,
         result: end.kind === "solved" ? "right" : "wrong",
-        expected: ownMovesSan(fen, solution.slice(0, 1))[0] ?? null,
-        moves: ownMovesSan(fen, played),
+        expected: expectedMove(fen, solution, end, moves.length),
+        moves,
         retries: 0,
         hint: end.kind === "hint",
         solutionShown: end.kind === "solution",

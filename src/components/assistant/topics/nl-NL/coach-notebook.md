@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: je notitieboek
 summary: Bewaar je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities met een foutenoverzicht in Studio, met dagelijkse back-ups en export als Markdown.
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 Open [[page:coach]] ({{label:SideBar.Coach}}) en ga naar [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) om je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities op één plek te bewaren. Het notitieboek begint leeg, blijft op deze computer en werkt zonder AI-verbinding.
@@ -65,6 +65,6 @@ Gebruik de tab {{label:Coach.Notebook.Tab.GameNotes}} om notities te bekijken en
 - {{label:Coach.Notebook.Tally.Title}} telt leerpunten per categorie over {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} of {{label:Coach.Notebook.Tally.WindowAll}} partijnotities en tekent balken naast de getallen. Zodra je notities partijen met verschillende speeltempo's bevatten, tellen de knoppen ernaast alleen de tempo's die je kiest. De keuze geldt ook voor de beoordelingen van principes en voor terugblikken op je training.
 
 Open het menu {{label:Coach.Notebook.Menu.Label}} om te exporteren of back-ups te controleren:
-- Kies {{label:Coach.Notebook.Menu.Export}} om één Markdown-document op te slaan met alle actieve items, een bijlage met gearchiveerde items en je partijnotities.
+- Kies {{label:Coach.Notebook.Menu.Export}} om één Markdown-document op te slaan met alle actieve items, een bijlage met gearchiveerde items en je partijnotities. Het bevat ook je profiel met je schaakachtergrond, je trainingsplan en trainingsgegevens, en je notities bij puzzels.
 - Studio maakt elke dag vóór je eerste wijziging een back-up en bewaart de zeven nieuwste. Voordat het formaat van het notitieboek voor partijnotities wordt bijgewerkt, bewaart Studio ook een aparte back-up (`notebook-before-v2.db3`) in de back-upmap. Het menu toont de datum van de laatste back-up.
 - Raakt het notitieboekbestand ooit beschadigd, dan laat Studio het onaangeroerd en biedt het twee manieren om te herstellen: de nieuwste geldige back-up terugzetten, of {{label:Coach.Notebook.Recovery.StartEmpty}}. In beide gevallen blijft het beschadigde bestand als aparte kopie bewaard.

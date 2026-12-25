@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教练：你的笔记本
 summary: 在 Studio 中记录你自己的国际象棋原则、局面课程、学习笔记和带有错误统计的对局笔记，支持每日自动备份与 Markdown 导出。
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。
@@ -65,6 +65,6 @@ source: 72e14980f98a6214
 - {{label:Coach.Notebook.Tally.Title}} 会在 {{label:Coach.Notebook.Tally.WindowLast10}}、{{label:Coach.Notebook.Tally.WindowLast30}} 或 {{label:Coach.Notebook.Tally.WindowAll}} 局对局笔记范围内按类别统计心得数量，并在数字旁绘制柱条。当笔记包含不同用时的对局时，旁边的按钮可只统计所选用时。该选择也适用于原则评分和训练回顾。
 
 打开 {{label:Coach.Notebook.Menu.Label}} 菜单进行导出或查看备份：
-- 选择 {{label:Coach.Notebook.Menu.Export}} 可将所有活跃条目、已归档条目附录以及你的对局笔记保存为单个 Markdown 文档。
+- 选择 {{label:Coach.Notebook.Menu.Export}} 可将所有活跃条目、已归档条目附录以及你的对局笔记保存为单个 Markdown 文档。文档还包含你的个人资料（含国际象棋经历）、训练计划和训练记录，以及你的题目备注。
 - Studio 会在每天首次修改前自动保存每日备份，并保留最新的七份。在为对局笔记升级笔记本格式前，Studio 还会在备份文件夹中单独保存一份备份（`notebook-before-v2.db3`）。菜单中会显示最新备份的日期。
 - 如果笔记本文件损坏，Studio 会保持原文件不动，并提供两项恢复操作：恢复最新的有效备份，或选择 {{label:Coach.Notebook.Recovery.StartEmpty}}。两项操作都会将损坏的文件保留为单独副本。

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -65,6 +65,6 @@ Notları gözden geçirmek ve örüntüleri görmek için {{label:Coach.Notebook
 - {{label:Coach.Notebook.Tally.Title}}, {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} veya {{label:Coach.Notebook.Tally.WindowAll}} oyun notu genelinde kategoriye göre çıkarımları sayar ve sayıların yanında çubuklar çizer. Notların farklı zaman kontrollerindeki oyunları kapsıyorsa yanındaki düğmeler yalnızca seçtiklerini sayar. Seçim, ilke değerlendirmeleri ve antrenman incelemeleri için de geçerlidir.
 
 Dışa aktarmak veya yedekleri görmek için {{label:Coach.Notebook.Menu.Label}} menüsünü açın:
-- Tüm etkin kayıtları, arşivlenen kayıtların bulunduğu bir eki ve oyun notlarınızı tek bir Markdown belgesine kaydetmek için {{label:Coach.Notebook.Menu.Export}} seçeneğini seçin.
+- Tüm etkin kayıtları, arşivlenen kayıtların bulunduğu bir eki ve oyun notlarınızı tek bir Markdown belgesine kaydetmek için {{label:Coach.Notebook.Menu.Export}} seçeneğini seçin. Belge ayrıca satranç geçmişinizle birlikte profilinizi, antrenman planınızı ve antrenman kayıtlarınızı ve bulmaca notlarınızı içerir.
 - Studio her gün ilk değişiklikten önce otomatik olarak günlük yedek alır ve en yeni yedi yedeği saklar. Oyun notları için defter biçimini yükseltmeden önce yedekler klasöründe ayrı bir yedek (`notebook-before-v2.db3`) de tutar. Menüde son yedeğin tarihi görünür.
 - Defter dosyası zarar görürse Studio dosyaya dokunmaz ve iki kurtarma seçeneği sunar: en yeni geçerli yedeği geri yüklemek veya {{label:Coach.Notebook.Recovery.StartEmpty}} seçmek. Her iki işlem de hasarlı dosyayı ayrı bir kopya olarak saklar.

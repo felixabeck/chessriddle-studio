@@ -64,6 +64,6 @@ Use the {{label:Coach.Notebook.Tab.GameNotes}} tab to review notes and spot patt
 - {{label:Coach.Notebook.Tally.Title}} counts takeaways by category across {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, or {{label:Coach.Notebook.Tally.WindowAll}} game notes and draws bars beside the numbers. Once your notes cover games of different time controls, the buttons beside it count only the ones you choose. The choice also applies to the principle ratings and to training reviews.
 
 Open the {{label:Coach.Notebook.Menu.Label}} menu to export or check backups:
-- Choose {{label:Coach.Notebook.Menu.Export}} to save one Markdown document with all active entries, an appendix of archived entries, and your game notes.
+- Choose {{label:Coach.Notebook.Menu.Export}} to save one Markdown document with all active entries, an appendix of archived entries, and your game notes. It also contains your profile with your chess background, your training plan and training records, and your notes on puzzles.
 - Studio saves a daily backup before your first change each day and keeps the seven newest backups. Before upgrading the notebook format for game notes, Studio also saves a separate backup (`notebook-before-v2.db3`) in the backups folder. The menu shows the date of the latest backup.
 - If the notebook file is ever damaged, Studio leaves it untouched and offers two recovery actions: restore the newest valid backup, or choose {{label:Coach.Notebook.Recovery.StartEmpty}}. Both actions keep the damaged file as a separate copy.

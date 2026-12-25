@@ -2,7 +2,7 @@
 id: coach-notebook
 title: コーチ: 自分のノート
 summary: 自分のチェスの原則、局面のレッスン、学習メモ、ミスの集計付きの対局メモを Studio に保存します。毎日のバックアップと Markdown へのエクスポートもあります。
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 [[page:coach]]（{{label:SideBar.Coach}}）を開いて [[page:coach-notebook]]（{{label:Coach.Section.Notebook}}）に切り替えると、自分のチェスの原則、局面のレッスン、学習メモ、対局メモを 1 か所にまとめられます。ノートは最初は空で、このコンピューターに残り、AI 接続なしで使えます。
@@ -65,6 +65,6 @@ AI 接続があれば、1 局 1 行の記録表など、対局についての別
 - 「{{label:Coach.Notebook.Tally.Title}}」は、「{{label:Coach.Notebook.Tally.WindowLast10}}」「{{label:Coach.Notebook.Tally.WindowLast30}}」「{{label:Coach.Notebook.Tally.WindowAll}}」の対局メモについて、学んだ点をカテゴリー別に数え、数字の横に棒を描きます。持ち時間の異なる対局のメモがあるときは、横のボタンで選んだものだけを数えます。この選択は、原則の評価とトレーニングの振り返りにも適用されます。
 
 「{{label:Coach.Notebook.Menu.Label}}」メニューでは、エクスポートとバックアップの確認ができます。
-- 「{{label:Coach.Notebook.Menu.Export}}」を選ぶと、有効なすべての項目、アーカイブした項目の付録、対局メモを含む 1 つの Markdown 文書を保存します。
+- 「{{label:Coach.Notebook.Menu.Export}}」を選ぶと、有効なすべての項目、アーカイブした項目の付録、対局メモを含む 1 つの Markdown 文書を保存します。チェスの経歴を含むプロフィール、トレーニング計画とトレーニングの記録、パズルのメモも含まれます。
 - Studio は、毎日、最初の変更の前にバックアップを保存し、新しい 7 つを残します。対局メモのためにノートの形式を更新する前には、別のバックアップ（`notebook-before-v2.db3`）もバックアップフォルダーに保存します。メニューには最新のバックアップの日付が表示されます。
 - 万一ノートのファイルが壊れたときは、Studio はそれに手を加えず、2 つの復旧方法を示します。最新の有効なバックアップを復元するか、「{{label:Coach.Notebook.Recovery.StartEmpty}}」を選びます。どちらの場合も、壊れたファイルは別のコピーとして残ります。

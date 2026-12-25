@@ -1521,6 +1521,41 @@ fn every_surface_is_stored_and_read_back_by_its_key() {
 }
 
 #[tokio::test]
+async fn a_time_nobody_measured_is_neither_printed_nor_averaged() {
+    // f-20261225-22: with Track Time off an offline puzzle is stored with 0 ms.
+    let (store, _dir) = store();
+    let start = PracticeSessionStart {
+        id: "o1".into(),
+        surface: PracticeSurface::OfflinePuzzles,
+        subject: "Offline puzzles: Lichess".into(),
+    };
+    let timed = |response_ms, at| PracticeAttemptInput {
+        response_ms,
+        ..right(at)
+    };
+    append_session(
+        &store,
+        start,
+        vec![timed(0, T0), timed(9000, T0 + 10_000.0)],
+    )
+    .await
+    .unwrap();
+    let (summary, attempts) = store
+        .read("o1".into(), 0, 10, &CancellationToken::new())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.average_ms, Some(9000));
+    let line = |index: usize| attempt_line(PracticeSurface::OfflinePuzzles, &attempts[index]);
+    assert!(line(0).ends_with("; played e4"), "{}", line(0));
+    assert!(
+        line(1).ends_with("; played e4; response 9.0 s"),
+        "{}",
+        line(1)
+    );
+}
+
+#[tokio::test]
 async fn an_offline_puzzle_and_an_endgame_read_back_with_their_exercise() {
     let (store, _dir) = store();
     let cancel = CancellationToken::new();

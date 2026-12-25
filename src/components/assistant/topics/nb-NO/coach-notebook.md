@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: 72e14980f98a6214
+source: ff29f6d504627967
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -65,6 +65,6 @@ Bruk fanen {{label:Coach.Notebook.Tab.GameNotes}} til å gå gjennom notater og 
 - {{label:Coach.Notebook.Tally.Title}} teller lærdommer per kategori over {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} eller {{label:Coach.Notebook.Tally.WindowAll}} partinotater og tegner stolper ved siden av tallene. Når notatene dekker partier med ulik betenkningstid, teller knappene ved siden av bare dem du velger. Valget gjelder også for vurderingen av prinsipper og for treningsgjennomganger.
 
 Åpne menyen {{label:Coach.Notebook.Menu.Label}} for eksport og sikkerhetskopier:
-- Velg {{label:Coach.Notebook.Menu.Export}} for å lagre én Markdown-fil med alle aktive innlegg, et tillegg for arkiverte innlegg og partinotatene dine.
+- Velg {{label:Coach.Notebook.Menu.Export}} for å lagre én Markdown-fil med alle aktive innlegg, et tillegg for arkiverte innlegg og partinotatene dine. Den inneholder også profilen din med sjakkbakgrunnen din, treningsplanen og treningsdataene dine og notatene dine til oppgaver.
 - Studio lagrer automatisk en daglig sikkerhetskopi før dagens første endring og beholder de sju nyeste kopiene. Før notatbokformatet oppgraderes for partinotater, lagrer Studio også en egen kopi (`notebook-before-v2.db3`) i sikkerhetskopimappen. Menyen viser datoen for nyeste kopi.
 - Hvis notatbokfilen blir skadet, lar Studio den være urørt og tilbyr to gjenopprettingsvalg: gjenopprett nyeste gyldige sikkerhetskopi, eller velg {{label:Coach.Notebook.Recovery.StartEmpty}}. Begge valgene tar vare på den skadede filen som en egen kopi.

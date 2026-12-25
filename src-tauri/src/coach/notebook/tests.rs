@@ -5906,6 +5906,42 @@ async fn export_markdown_dates_entries_by_the_local_day() {
 }
 
 #[tokio::test]
+async fn export_markdown_holds_the_player_profile_and_no_section_for_an_empty_one() {
+    // f-20261224-88: the export left the profile and the chess background out without a word.
+    use super::profile::{BackgroundWrite, ProfileField};
+    let dir = tempfile::tempdir().unwrap();
+    let store = make_store(&dir, true, 100);
+    let empty = store.export_markdown().await.unwrap();
+    assert!(!empty.contains("Player profile"), "{empty}");
+
+    store
+        .set_player_profile_field(ProfileField::Style, "Sharp".into(), EditBase::Nothing)
+        .await
+        .unwrap();
+    store
+        .coach_save_background(
+            Uuid::new_v4().to_string(),
+            BackgroundWrite::Append {
+                text: "a\n\n## b".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let markdown = store.export_markdown().await.unwrap();
+    let written = store.get_player_profile().await.unwrap();
+    let day = format_local_date(store.local_day().as_ref(), written.fields[0].updated_at);
+    assert_eq!(
+        markdown,
+        format!(
+            "# Coach Notebook\n\n## Player profile\n\n\
+             - **Chess background** · written by the Coach · {day}\n\n  a\n\n  ## b\n\n\
+             - **Playing style** · written by the player · {day}\n\n  Sharp\n\n"
+        )
+    );
+}
+
+#[tokio::test]
 async fn export_markdown_keeps_multi_line_session_and_event_notes_inside_their_bullet() {
     // f-20261211-07: a blank line or a "## " line in a note stays inside its list item.
     use super::calendar::{CalendarEventInput, CalendarEventKind};
