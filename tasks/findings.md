@@ -40029,3 +40029,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * Proof: the new `quitGate`, `workspaceSession` and `App` tests are red with the calls removed. `verify:app --workspace-restore` closes over a running puzzle timer: red against a build without the fix (0 ms stored), green with it. The book zoom and the updater's restart are proven by unit tests only.
   * Also fixed: `appProcesses` in `scripts/app-driver.mjs` failed with ENOBUFS above 1 MiB of process list.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"e21a26050b4723eab24862a48f9ba99f08ea8938c45c8f08f8d9625a2515c809","header_sha256":"ad26873995fc8c387f0a8c14ca3a12f04377c370d20170c3cad611b170d8a590","header_status":"handled","input_sha256":"fc20eeb0cea5e8c6daa75b7093b012bcad00d408ae819cd299f9dfa66dc16c1e","kind":"mutation-receipt","operation":"d0c68d94f1ac05be9c7f9b0e378888efc27aad21ff0281731333369323e1499a","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-98"],"target":"f-20261224-98","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### The IPC consumer check rejects an allowlist entry that names a finding past 99
+
+* **ID:** f-20261225-01 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Where:** `scripts/check-ipc-command-consumers.mjs` (`validateAllowlistOwnership`)
+* **Impact class:** tooling
+* **Impact:** `pnpm gates:contract:check` refuses a correct allowlist entry.
+* **Defect:** the check requires `/^f-\d{8}-\d{2}$/u` for the entry's finding. From the next agent-kit release on, the ids of one date grow past 99 without a leading zero, so `-100` is a valid id.
+* **Evidence:** read in the source on 2026-12-25. This ledger holds 99 findings filed on 2026-12-24, so the next one filed on such a day gets a three-digit id.
+* **Failure scenario:** a session adds an unused IPC command to the allowlist and names the finding that ends in `-100`. The check reports C4.1 with an invalid finding id, although the finding exists in the ledger.
+* **Expected:** the check accepts two digits, or more without a leading zero. The lookup in the ledger right after it already proves that the finding exists.
+* **Proof:** a unit case with an allowlist entry and a ledger entry ending in `-100` passes, and one ending in `-012` is still refused.
+* **Found by:** Claude Code (Opus 5.6), agent-kit session for agent-kit:f-20261225-01, 2026-12-25.
