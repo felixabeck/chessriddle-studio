@@ -22986,3 +22986,16 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The acceptance stays per connection, as `d-20261129-53` decided; that decision did not consider a changed address. Reversal path: let `Connections::save_api` update in place again and drop `Coach::save_api`.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20261224-55, full auto, 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8d335af77f96db77a0f69b33dd138997624c393ae44b4b46987ae8d1ab85c303","input_sha256":"f86adc8b07edcb9d0751aee98188110ab6d9c7e0a282b209f2ecca6268932cec","kind":"mutation-receipt","operation":"164afcf1d5fcfca51ce8c2aba8380e51c47ca2cfdb4d3c7ecf44e16ca03ecba4","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-31"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-25 — recorded through the decisions lock
+
+### d-20261225-01 — What does a Coach addition to a game note do that the note has no room for?
+
+* **Question:** f-20261224-74: `write_game_notes` in mode `add` cut the text beyond the note's bounds and left takeaways beyond 30 out, and reported `updated`. Cut and say so, or refuse?
+* **Governs:** f-20261224-74, `src-tauri/src/coach/notebook/game_notes.rs`, `src-tauri/src/coach/notebook/coach_changes.rs`, `src-tauri/src/coach/game_note_tools.rs`, `src/state/trackingSheetImport.ts`
+* **Chosen:** Refuse the whole write with the room there is (`DoesNotFit`), for the conclusion, a takeaway, the number of takeaways and the number of marks. Nothing is stored or recorded. The player's own tracking-sheet import keeps d-20261209-19: it stores what fits, and its review says before the save that the rest is cut (`entriesCutOnSave`).
+* **Rejected:** Cutting and naming the cut in the result (the stored text ends in the middle of a word, and the Coach has to repair it with a second write it may not make). Refusing the import too (the player would lose the whole row for one long sentence, and can shorten the text in the review).
+* **Reason:** The Coach can say the same in fewer words at once, and the player's note never holds a broken sentence. Reversal path: ignore `left_out` in `coach_write_game_note`, as the import does.
+* **Supersedes:** d-20261202-67 in part (its cut at the takeaway bound, for Coach writes; the rest stands)
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"c0227e5320dff5c7c4c4e0390e8bf778f2864ae81fd6e8df614d37c796748c5d","input_sha256":"c7f8fd64b8e647c5d234cd2659763b1b176e34ef76043bba8417c732c9f7e3ef","kind":"mutation-receipt","operation":"4792742ec0925154ac21ac5d53f2ea2ae8079ec5d677019ea42496d6fc508468","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-01"],"target":"decisions-ledger","v":1} -->
