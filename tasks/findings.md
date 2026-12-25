@@ -40809,7 +40809,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Renaming a linked file to the name of one that was deleted outside Studio makes every linked collection unreadable at the next start
 
-* **ID:** f-20261225-47 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-47 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** e449eb89-99f2-40b2-b84a-91a0f9e14159
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, drain session e449eb89, while f-20261224-101 was fixed. Reproduced with a temporary native test.
@@ -40820,3 +40820,5 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Prior art:** `outside_move_onto_another_linked_file_keeps_the_registry_loadable` covers the same end state for a move outside Studio, where the record named like the file keeps it.
 * **Open question:** what becomes of the record whose file is gone: does it stay as missing without a place of its own (so that its account and download state can still be bound to a file with "Select source"), or does it go like a trashed one? And how are registries read that were already saved with two such records?
 * **Proof:** the steps under Observed end in a readable registry in which the renamed file keeps its collection (red today). A registry already saved with two live records at one place loads.
+* **Entry revalidation:** 2026-12-25, `build` → `lens`. d-20261204-03 and `key_released` already settle the open question for a record whose key another file took over: it stays, keeps its account and download state, and only stops claiming. The place gets the same treatment. The change stays inside the linked collection registry, and the steps under Observed are its proof.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"0fb8241df5e2137265db067cb7fe62f7c0e4c261048df5a78dc5cfdf18ac0f68","header_sha256":"9c9faf9033ce63e0af3c42d5529543fdc5b6d18ef9d0044b51cd6383cf7d61b2","header_status":"open","input_sha256":"56a41babbbaaf9b0017997b4632948f1e7b811b327f608f7202c659508d95d90","kind":"mutation-receipt","operation":"755548ab8dea24911758b154bf7245edf5e529836f24815c6f3578b2fed8a03b","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261225-47"],"target":"f-20261225-47","v":1} -->
