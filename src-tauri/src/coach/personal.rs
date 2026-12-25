@@ -34,7 +34,7 @@ use super::{
     lines::{GameLine, TurnPosition},
     lookup_record::{KeptRecord, LookupRecord},
     material_file::MaterialFileStore,
-    model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
+    model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor, WithoutWords},
     notebook::{NotebookError, NotebookStore, PersonalReadItem},
     notebook_access_tools::{self, NotebookAccessTools},
     personal_bridge::{self, BridgeTools, PersonalToolBridge},
@@ -1583,6 +1583,10 @@ impl ToolExecutor<PersonalActivity> for PersonalExecutor<'_, '_> {
             Err(_) => {}
         }
         result
+    }
+
+    async fn without_words(&mut self) -> WithoutWords {
+        self.notes.without_words().await
     }
 }
 
@@ -6685,6 +6689,86 @@ pub(crate) mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_answer_without_words_fails_unless_it_shows_a_proposal_or_a_change() {
+        use crate::coach::personal_tools::{PROPOSE_PLAN, PROPOSE_TASKS, WRITE_NOTE};
+
+        let (store, _dir) = test_notebook();
+        let blank = || {
+            Ok(Round {
+                text: " \n".into(),
+                ..Round::default()
+            })
+        };
+        let called = |name: &str, arguments: serde_json::Value| {
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "call-1".into(),
+                    name: name.into(),
+                    arguments: arguments.to_string(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            })
+        };
+        let ask = |turn: &'static str, rounds| {
+            let store = Arc::clone(&store);
+            async move {
+                let backend = ScriptedBackend::new(rounds);
+                let outcome = run_turn(
+                    turn,
+                    &backend,
+                    &store,
+                    &base_request("Please propose a plan"),
+                    NaiveDate::from_ymd_opt(2026, 11, 29).unwrap(),
+                    &mut RecordedSink::default(),
+                    &CancellationToken::new(),
+                )
+                .await;
+                let asked = backend.seen_messages.lock().unwrap().len();
+                (outcome, asked)
+            }
+        };
+
+        let plan = called(PROPOSE_PLAN, json!({ "areas": [{ "name": "Tactics" }] }));
+        let tasks = called(
+            PROPOSE_TASKS,
+            json!({
+                "reason": "Start small.",
+                "tasks": [{ "date": "2026-11-30", "title": "Ten puzzles", "minutes": 15 }],
+            }),
+        );
+        let note = called(
+            WRITE_NOTE,
+            json!({ "kind": "coachNote", "title": "Time trouble", "body": "Often short of time." }),
+        );
+        // A proposal completes at once: another round that failed would lose it.
+        for (turn, first, rounds) in [
+            ("turn-plan", plan, 2),
+            ("turn-tasks", tasks, 2),
+            ("turn-note", note, 3),
+        ] {
+            let (outcome, asked) = ask(turn, vec![first, blank(), blank()]).await;
+            let TurnOutcome::Completed(answer) = outcome else {
+                panic!("{turn} completes: {outcome:?}");
+            };
+            assert_eq!(answer.plan_proposal.is_some(), turn == "turn-plan");
+            assert_eq!(answer.tasks_proposal.is_some(), turn == "turn-tasks");
+            assert_eq!(asked, rounds, "{turn}");
+        }
+
+        // The change of an earlier turn is not this answer's.
+        let (outcome, asked) = ask("turn-blank", vec![blank(), blank()]).await;
+        assert_eq!(
+            outcome,
+            TurnOutcome::Failed {
+                error: CoachError::EmptyAnswer,
+                text: String::new(),
+            }
+        );
+        assert_eq!(asked, 2);
     }
 
     #[tokio::test]

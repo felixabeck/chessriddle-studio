@@ -845,6 +845,7 @@
     "Coach.Error.DocumentUnreadable": "Dit document kon niet worden gelezen. Het is mogelijk beschadigd of geen gewoon bestand.",
     "Coach.Error.DocumentUnsupported": "Kies een Word-document (.docx), een tekstbestand (.txt) of een Markdown-bestand (.md).",
     "Coach.Error.EffortRejected": "De dienst accepteert dit denkniveau niet voor het model. Kies een ander niveau.",
+    "Coach.Error.EmptyAnswer": "Het model gaf geen antwoord. Stel de vraag opnieuw of kies een ander model.",
     "Coach.Error.EngineFailed": "De engine gaf geen resultaat. Controleer in de instellingen welke engine voor de Coach is gekozen.",
     "Coach.Error.ImagesUnsupported": "Het gekozen model kan geen afbeeldingen lezen. Kies een model dat afbeeldingen ondersteunt of een andere foto.",
     "Coach.Error.InvalidAddressCredentials": "Het adres mag geen gebruikersnaam of wachtwoord bevatten.",

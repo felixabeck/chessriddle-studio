@@ -67,6 +67,7 @@ const coachErrors: Record<CoachError, true> = {
     effortRejected: true,
     answerCutOff: true,
     contentFiltered: true,
+    emptyAnswer: true,
     limitExceeded: true,
     cancelled: true,
     signInAgain: true,

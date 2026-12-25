@@ -4280,6 +4280,10 @@ export type CoachError =
  */
 "answerCutOff" | "contentFiltered" | 
 /**
+ * The model ended its answer without a word, also after another try where one was left.
+ */
+"emptyAnswer" | 
+/**
  * A bound of the turn was exceeded: rounds, text size, argument size or the deadline.
  */
 "limitExceeded" | "cancelled" | 

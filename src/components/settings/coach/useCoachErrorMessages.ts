@@ -30,6 +30,7 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             effortRejected: t("Coach.Error.EffortRejected"),
             answerCutOff: t("Coach.Error.AnswerCutOff"),
             contentFiltered: t("Coach.Error.ContentFiltered"),
+            emptyAnswer: t("Coach.Error.EmptyAnswer"),
             limitExceeded: t("Coach.Error.LimitExceeded"),
             cancelled: t("Coach.Error.Cancelled"),
             signInAgain: t("Coach.Error.SignInAgain"),

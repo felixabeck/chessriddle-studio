@@ -28,7 +28,7 @@ use super::{
     lines::{move_tokens, GameLine, GameMoveError, GameMoveName},
     lookup_record::MAX_KEPT_RESULT_BYTES,
     material_file::{parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError},
-    model_loop::ToolExecutor,
+    model_loop::{ToolExecutor, WithoutWords},
     notebook::{
         all_materials_with_files,
         calendar::{
@@ -2434,6 +2434,29 @@ impl PersonalTools {
     pub(crate) fn with_copy_messages(mut self, messages: Vec<CopyableMessage>) -> Self {
         self.copy_messages = messages;
         self
+    }
+
+    /// What the answer shows besides words: a plan or tasks the Coach proposed, or the list of
+    /// what it changed in this turn.
+    pub(crate) async fn without_words(&self) -> WithoutWords {
+        if self.plan_proposal.is_some() || self.tasks_proposal.is_some() {
+            return WithoutWords::Answer;
+        }
+        match self
+            .notebook
+            .list_coach_changes(Some(self.turn_id.clone()))
+            .await
+        {
+            Ok(changes) if changes.is_empty() => WithoutWords::Nothing,
+            Ok(_) => WithoutWords::Changes,
+            Err(error) => {
+                log::warn!(
+                    "personal_coach: the turn's changes were not read (turn_id={}): {error:?}",
+                    self.turn_id
+                );
+                WithoutWords::Nothing
+            }
+        }
     }
 
     /// The plan and the tasks the Coach proposed in this turn (the last valid call of each).

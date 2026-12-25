@@ -825,6 +825,7 @@
     "Coach.Error.DocumentUnreadable": "이 문서를 읽을 수 없습니다. 손상되었거나 일반 파일이 아닐 수 있습니다.",
     "Coach.Error.DocumentUnsupported": "Word 문서(.docx), 텍스트 파일(.txt) 또는 Markdown 파일(.md)을 선택하세요.",
     "Coach.Error.EffortRejected": "서비스에서 이 모델에 이 추론 강도를 허용하지 않습니다. 다른 단계를 선택하세요.",
+    "Coach.Error.EmptyAnswer": "모델이 답변하지 않았습니다. 다시 질문하거나 다른 모델을 선택하세요.",
     "Coach.Error.EngineFailed": "엔진이 결과를 내지 못했습니다. 설정에서 Coach용으로 선택한 엔진을 확인하세요.",
     "Coach.Error.ImagesUnsupported": "선택한 모델은 이미지를 읽을 수 없습니다. 이미지 지원 모델이나 다른 사진을 선택하세요.",
     "Coach.Error.InvalidAddressCredentials": "주소에 사용자 이름이나 비밀번호가 포함되면 안 됩니다.",

@@ -825,6 +825,7 @@
     "Coach.Error.DocumentUnreadable": "この文書を読み込めませんでした。破損しているか、通常のファイルではない可能性があります。",
     "Coach.Error.DocumentUnsupported": "Word 文書（.docx）、テキストファイル（.txt）、または Markdown ファイル（.md）を選んでください。",
     "Coach.Error.EffortRejected": "このモデルではこの思考レベルを使えません。別のレベルを選んでください。",
+    "Coach.Error.EmptyAnswer": "モデルから回答がありませんでした。もう一度質問するか、別のモデルを選んでください。",
     "Coach.Error.EngineFailed": "エンジンから結果が返されませんでした。設定でコーチ用に選んだエンジンを確認してください。",
     "Coach.Error.ImagesUnsupported": "選択したモデルは画像を読み取れません。画像に対応したモデルか別の写真を選んでください。",
     "Coach.Error.InvalidAddressCredentials": "アドレスにユーザー名やパスワードを含めないでください。",

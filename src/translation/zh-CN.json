@@ -825,6 +825,7 @@
     "Coach.Error.DocumentUnreadable": "无法读取此文档。它可能已损坏，或不是普通文件。",
     "Coach.Error.DocumentUnsupported": "请选择 Word 文档（.docx）、文本文件（.txt）或 Markdown 文件（.md）。",
     "Coach.Error.EffortRejected": "该服务不接受此模型使用这一推理强度。请选择其他级别。",
+    "Coach.Error.EmptyAnswer": "模型没有给出回答。请重新提问，或选择其他模型。",
     "Coach.Error.EngineFailed": "引擎没有给出结果。请在设置中检查为 Coach 选择的引擎。",
     "Coach.Error.ImagesUnsupported": "所选模型无法读取图像。请选择支持视觉的模型或更换其他照片。",
     "Coach.Error.InvalidAddressCredentials": "地址不能包含用户名或密码。",

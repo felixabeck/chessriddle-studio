@@ -9,9 +9,12 @@
 //! Where the providers of this format differ (how tools are declared, what a refusal means) is
 //! decided by [`PlanProvider`].
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+use std::{
+    future::Future,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 use async_trait::async_trait;
@@ -32,7 +35,7 @@ use super::{
     },
     sse::{event_json, SseStream},
 };
-use crate::infra::net::read_bounded_body;
+use crate::infra::{net::read_bounded_body, token_session::Bearer};
 
 /// The key under which a round keeps what the model put out, for the next request of its turn.
 const OUTPUT: &str = "output";
@@ -376,6 +379,7 @@ fn refuses_shape(status: u16, body: &[u8], classified: CoachError) -> bool {
 #[derive(Default)]
 struct Accumulator {
     text: String,
+    refused: bool,
     items: Vec<Value>,
     items_bytes: usize,
     completed: bool,
@@ -416,7 +420,9 @@ impl Accumulator {
             .and_then(Value::as_str)
             .unwrap_or_default()
         {
-            "response.output_text.delta" => {
+            // A model that declines says so in refusal events instead: that is its answer.
+            kind @ ("response.output_text.delta" | "response.refusal.delta") => {
+                self.refused |= kind == "response.refusal.delta";
                 let text = event
                     .get("delta")
                     .and_then(Value::as_str)
@@ -483,16 +489,18 @@ impl Accumulator {
         Ok(())
     }
 
-    /// The text of the message items, for a provider that sent no text deltas.
-    fn listed_text(&self) -> String {
+    /// The parts of the message items: whether each is a refusal, and its text.
+    fn listed_parts(&self) -> impl Iterator<Item = (bool, &str)> {
         self.items
             .iter()
             .filter(|item| item["type"] == "message")
             .filter_map(|item| item.get("content").and_then(Value::as_array))
             .flatten()
-            .filter(|part| part["type"] == "output_text")
-            .filter_map(|part| part.get("text").and_then(Value::as_str))
-            .collect()
+            .filter_map(|part| match part["type"].as_str()? {
+                "output_text" => Some((false, part.get("text")?.as_str()?)),
+                "refusal" => Some((true, part.get("refusal")?.as_str()?)),
+                _ => None,
+            })
     }
 
     /// The round, if the provider said it is complete.
@@ -505,11 +513,13 @@ impl Accumulator {
             });
         }
         if self.text.is_empty() {
-            self.text = self.listed_text();
+            // For a provider that sent no text deltas.
+            self.text = self.listed_parts().map(|(_, text)| text).collect();
             if self.text.len() > MAX_ROUND_TEXT_BYTES {
                 return Err(RoundFailure::new(CoachError::LimitExceeded));
             }
         }
+        let refused = self.refused || self.listed_parts().any(|(refusal, _)| refusal);
         let mut tool_calls = Vec::new();
         for item in self
             .items
@@ -544,10 +554,24 @@ impl Accumulator {
         extra.insert(OUTPUT.into(), self.items.into());
         Ok(Round {
             text: self.text,
+            refused,
             tool_calls,
             extra,
             usage: self.usage,
         })
+    }
+}
+
+/// Waits for a token until the turn is stopped. The account worker finishes a request whose
+/// caller is gone, so a rotated token is still stored.
+async fn unless_cancelled(
+    cancellation: &CancellationToken,
+    token: impl Future<Output = Result<Bearer, CoachError>>,
+) -> Result<Bearer, CoachError> {
+    tokio::select! {
+        biased;
+        () = cancellation.cancelled() => Err(CoachError::Cancelled),
+        bearer = token => bearer,
     }
 }
 
@@ -562,7 +586,7 @@ impl<B: BearerSource> Responses<B> {
         ids: Option<&RequestIds>,
         cancellation: &CancellationToken,
     ) -> Result<(reqwest::Response, String), CoachError> {
-        let mut bearer = self.tokens.bearer().await?;
+        let mut bearer = unless_cancelled(cancellation, self.tokens.bearer()).await?;
         for retry in [false, true] {
             let mut request = self
                 .client
@@ -580,7 +604,8 @@ impl<B: BearerSource> Responses<B> {
                 response = request.send() => response.map_err(transport_error)?,
             };
             if response.status().as_u16() == 401 && !retry {
-                bearer = self.tokens.rejected(bearer.generation).await?;
+                bearer =
+                    unless_cancelled(cancellation, self.tokens.rejected(bearer.generation)).await?;
                 continue;
             }
             return Ok((response, bearer.token));
@@ -719,10 +744,7 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{
-        coach::{backend::ToolSpec, test_server},
-        infra::token_session::Bearer,
-    };
+    use crate::coach::{backend::ToolSpec, test_server};
     use axum::{
         body::StreamBody,
         http::{header::AUTHORIZATION, header::CONTENT_TYPE, HeaderMap, StatusCode},
@@ -867,7 +889,9 @@ pub(crate) mod tests {
         ]);
         let flat = grok(&server);
         let (result, _) = ask(&flat, &question(), None).await;
-        assert_eq!(result.unwrap().text, "Castle.");
+        let round = result.unwrap();
+        assert_eq!(round.text, "Castle.");
+        assert!(!round.refused);
         let (_, body, _) = seen.lock().unwrap()[0].clone();
         assert_eq!(
             body["tools"],
@@ -905,6 +929,101 @@ pub(crate) mod tests {
         };
         assert_eq!(failure.error, CoachError::ProviderFailure);
         assert_eq!(failure.text, "Half an");
+    }
+
+    #[tokio::test]
+    async fn a_refusal_is_the_answer_streamed_or_listed() {
+        let listed = item_done(json!({
+            "type": "message",
+            "content": [{ "type": "refusal", "refusal": "I cannot help with that." }],
+        }));
+        let delta = event(json!({
+            "type": "response.refusal.delta", "delta": "I cannot help with that.",
+        }));
+        let (server, _) = provider(vec![
+            Answer::Stream(vec![delta, completed()]),
+            Answer::Stream(vec![listed, completed()]),
+        ]);
+        let backend = backend(&server, Arc::default());
+        for streams in [true, false] {
+            let (result, streamed) = ask(&backend, &question(), None).await;
+            let round = result.unwrap();
+            assert_eq!(round.text, "I cannot help with that.");
+            assert!(round.refused);
+            assert_eq!(!streamed.is_empty(), streams);
+        }
+    }
+
+    /// A token source that has no answer: for the first token, or only for a refused one.
+    struct SilentTokens {
+        first: bool,
+    }
+
+    #[async_trait]
+    impl BearerSource for SilentTokens {
+        async fn bearer(&self) -> Result<Bearer, CoachError> {
+            if self.first {
+                std::future::pending::<()>().await;
+            }
+            Ok(Bearer {
+                token: "access".into(),
+                generation: 0,
+            })
+        }
+
+        async fn rejected(&self, _generation: u64) -> Result<Bearer, CoachError> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stop_ends_the_wait_for_either_token() {
+        for first in [true, false] {
+            let (server, seen) = provider(vec![Answer::Refusal(
+                StatusCode::UNAUTHORIZED,
+                json!({ "error": "expired" }),
+            )]);
+            let backend = Responses::new(
+                reqwest::Client::builder().no_proxy().build().unwrap(),
+                server.url("/v1/responses"),
+                SilentTokens { first },
+                PlanProvider::ChatGpt,
+            );
+            let cancellation = CancellationToken::new();
+            let messages = question();
+            let mut ignored = |_: &str| {};
+            let round = backend.round(
+                RoundRequest {
+                    model: "gpt-test",
+                    effort: None,
+                    system: "You are the Coach.",
+                    messages: &messages,
+                    tools: &[],
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
+                },
+                &mut ignored,
+                &cancellation,
+            );
+            let stop = async {
+                // The second wait begins once the refused request has arrived.
+                while !first && seen.lock().unwrap().is_empty() {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                cancellation.cancel();
+            };
+            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                tokio::join!(round, stop)
+            })
+            .await
+            .expect("the stop ends the round");
+            assert_eq!(
+                result.unwrap_err(),
+                RoundFailure::new(CoachError::Cancelled),
+                "first token: {first}"
+            );
+        }
     }
 
     fn tool() -> ToolSpec {
@@ -2126,6 +2245,7 @@ pub(crate) mod tests {
         let (result, streamed) = ask(&backend(&server, Arc::default()), &question(), None).await;
         let round = result.unwrap();
         assert_eq!(round.text, "Listed.");
+        assert!(!round.refused);
         assert_eq!(streamed, "", "nothing was streamed");
         assert_eq!(round.tool_calls[0].id, "call_9");
     }

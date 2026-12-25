@@ -119,6 +119,8 @@ impl Usage {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Round {
     pub text: String,
+    /// The provider marked the text, or a part of it, as the model declining to answer.
+    pub refused: bool,
     pub tool_calls: Vec<ToolCall>,
     pub extra: Map<String, Value>,
     /// What the provider said the round cost, when it said so (step 7, S5).
@@ -126,6 +128,11 @@ pub(crate) struct Round {
 }
 
 impl Round {
+    /// Whether the round holds neither words nor a tool call: nothing an answer could be made of.
+    pub(crate) fn says_nothing(&self) -> bool {
+        self.tool_calls.is_empty() && self.text.trim().is_empty()
+    }
+
     pub(crate) fn into_message(self) -> Message {
         Message::Assistant {
             text: self.text,

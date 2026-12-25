@@ -865,6 +865,7 @@
     "Coach.Error.DocumentUnreadable": "Não foi possível ler este documento. Pode estar danificado ou não ser um ficheiro normal.",
     "Coach.Error.DocumentUnsupported": "Escolha um documento Word (.docx), um ficheiro de texto (.txt) ou um ficheiro Markdown (.md).",
     "Coach.Error.EffortRejected": "O serviço não aceita este nível de esforço para o modelo. Escolha outro nível.",
+    "Coach.Error.EmptyAnswer": "O modelo não deu nenhuma resposta. Pergunte novamente ou escolha outro modelo.",
     "Coach.Error.EngineFailed": "O motor não deu nenhum resultado. Verifique nas definições o motor escolhido para o Coach.",
     "Coach.Error.ImagesUnsupported": "O modelo escolhido não consegue ler imagens. Escolha um modelo com visão ou outra foto.",
     "Coach.Error.InvalidAddressCredentials": "O endereço não pode conter nome de utilizador nem palavra-passe.",

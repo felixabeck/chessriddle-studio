@@ -3,10 +3,12 @@
 //! Runs at most [`MAX_ROUNDS`] rounds against a [`ModelBackend`], executes at most
 //! [`MAX_TOOL_CALLS_PER_ROUND`] tool calls per round while answering surplus calls with an error,
 //! resets streamed text between rounds, and observes cancellation between rounds. Before the
-//! last round it tells the model to answer from what it has ([`LAST_STEP_LINE`], step 7b).
+//! last round it tells the model to answer from what it has ([`LAST_STEP_LINE`], step 7b). A round
+//! without words and without a tool call may be asked once more, see [`run`] (f-20261224-54).
 
 use async_trait::async_trait;
 use serde_json::json;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -46,6 +48,11 @@ pub(crate) trait ProgressSink<T>: Send {
     /// The text streamed so far is superseded by what follows.
     fn reset(&mut self);
     fn tool(&mut self, activity: T);
+    /// When the turn is ended from outside, for a step that must leave time for what follows it.
+    /// `None` when nothing ends it.
+    fn ends_at(&self) -> Option<Instant> {
+        None
+    }
 }
 
 /// What every model round of one turn is asked with.
@@ -86,6 +93,17 @@ impl ModelRounds<'_> {
     }
 }
 
+/// What the tools leave for the player to see when the model adds no words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WithoutWords {
+    #[default]
+    Nothing,
+    /// What the turn changed, which the player sees however the turn ends.
+    Changes,
+    /// Something only a completed answer carries, such as a proposed plan.
+    Answer,
+}
+
 /// Executes one tool call for the model loop.
 ///
 /// `Ok(content)` is fed back to the model as a tool result; `Err(error)` ends the loop with the
@@ -97,12 +115,18 @@ pub(crate) trait ToolExecutor<T: Send>: Send {
         call: &ToolCall,
         on_activity: &mut (dyn FnMut(T) + Send),
     ) -> Result<String, CoachError>;
+
+    /// Asked when a round said nothing.
+    async fn without_words(&mut self) -> WithoutWords {
+        WithoutWords::Nothing
+    }
 }
 
 /// Where the bounded model loop ended.
 #[derive(Debug, PartialEq)]
 pub(crate) enum LoopOutcome {
-    /// The model answered without asking for more tools. `messages` is the conversation up to
+    /// The model answered without asking for more tools. The text is blank only when the tools
+    /// leave something to see ([`WithoutWords`]). `messages` is the conversation up to
     /// (but not including) this final assistant message, so a caller that runs a follow-up round
     /// can continue from it.
     Answered {
@@ -116,6 +140,12 @@ pub(crate) enum LoopOutcome {
 /// Runs the bounded model loop until the model answers without tool calls, a round or tool fails,
 /// the turn is cancelled, or [`MAX_ROUNDS`] rounds are spent. The last round's request ends with
 /// [`LAST_STEP_LINE`]; a model that still asks for a tool then ends the loop as `LimitExceeded`.
+///
+/// A round that says nothing is no answer: it is asked once more while rounds are left, and a
+/// model that says nothing again ends the loop as `EmptyAnswer`, unless the turn changed something.
+/// No message is added for a blank round: some runners refuse an empty assistant message or two
+/// user messages in a row. Where the tools hold an answer of their own the loop completes at once,
+/// because another round that fails would lose it.
 pub(crate) async fn run<T: Send>(
     rounds: &ModelRounds<'_>,
     mut messages: Vec<Message>,
@@ -123,6 +153,7 @@ pub(crate) async fn run<T: Send>(
     sink: &mut dyn ProgressSink<T>,
 ) -> LoopOutcome {
     let mut last_text = String::new();
+    let mut asked_again = false;
     for round in 0..MAX_ROUNDS {
         if rounds.cancellation.is_cancelled() {
             return LoopOutcome::Failed {
@@ -133,7 +164,7 @@ pub(crate) async fn run<T: Send>(
         if round > 0 {
             sink.reset();
         }
-        // Every earlier round asked for tools; the last one is told to answer.
+        // No earlier round answered; the last one is told to answer.
         if round == MAX_ROUNDS - 1 {
             messages.push(Message::User(LAST_STEP_LINE.to_owned()));
         }
@@ -146,6 +177,20 @@ pub(crate) async fn run<T: Send>(
                 };
             }
         };
+        if answered.says_nothing() {
+            let left = executor.without_words().await;
+            if left != WithoutWords::Answer && !asked_again && round < MAX_ROUNDS - 1 {
+                log::info!("coach: the model ended a round without words; asking once more");
+                asked_again = true;
+                continue;
+            }
+            if left == WithoutWords::Nothing {
+                return LoopOutcome::Failed {
+                    error: CoachError::EmptyAnswer,
+                    text: last_text,
+                };
+            }
+        }
         if answered.tool_calls.is_empty() {
             return LoopOutcome::Answered {
                 text: answered.text,
@@ -221,6 +266,7 @@ mod tests {
     struct EchoExecutor {
         ran: Vec<String>,
         fail_with: Option<CoachError>,
+        left: WithoutWords,
     }
 
     #[async_trait]
@@ -236,6 +282,10 @@ mod tests {
                 return Err(error);
             }
             Ok(format!("ok:{}", call.id))
+        }
+
+        async fn without_words(&mut self) -> WithoutWords {
+            self.left
         }
     }
 
@@ -299,6 +349,84 @@ mod tests {
                 "text:Done.",
             ]
         );
+    }
+
+    /// Runs the loop over `script` and returns how it ended and the backend.
+    async fn ran(
+        script: Vec<crate::coach::turn::tests::Script>,
+        executor: &mut EchoExecutor,
+    ) -> (LoopOutcome, ScriptedBackend) {
+        let backend = ScriptedBackend::new(script);
+        let cancellation = CancellationToken::new();
+        let outcome = run(
+            &rounds(&backend, &cancellation),
+            vec![Message::User("Hi".into())],
+            executor,
+            &mut RecordedSink::default(),
+        )
+        .await;
+        (outcome, backend)
+    }
+
+    /// The loop's end without words, with the text written beside the last tool call.
+    fn empty_answer(text: &str) -> LoopOutcome {
+        LoopOutcome::Failed {
+            error: CoachError::EmptyAnswer,
+            text: text.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_round_without_words_is_asked_once_more_with_the_same_request() {
+        let mut executor = EchoExecutor::default();
+        let (outcome, backend) = ran(vec![text(" \n"), text("Castle.")], &mut executor).await;
+        assert_eq!(
+            outcome,
+            LoopOutcome::Answered {
+                text: "Castle.".into(),
+                messages: vec![Message::User("Hi".into())],
+            }
+        );
+        assert_eq!(
+            backend.seen_round(0).messages,
+            backend.seen_round(1).messages
+        );
+
+        // Once in a turn: a second round without words ends it, also after a tool call between.
+        let (outcome, backend) = ran(vec![text(""), text("")], &mut executor).await;
+        assert_eq!(outcome, empty_answer(""));
+        assert_eq!(backend.rounds(), 2);
+        let (outcome, backend) = ran(
+            vec![text(""), calls("Let me see.", &["{}"]), text("")],
+            &mut executor,
+        )
+        .await;
+        assert_eq!(outcome, empty_answer("Let me see."));
+        assert_eq!(backend.rounds(), 3);
+    }
+
+    #[tokio::test]
+    async fn no_round_is_asked_again_after_the_last_one() {
+        let mut script: Vec<_> = (0..MAX_ROUNDS - 1).map(|_| calls("", &["{}"])).collect();
+        script.push(text(""));
+        let (outcome, backend) = ran(script, &mut EchoExecutor::default()).await;
+        assert_eq!(outcome, empty_answer(""));
+        assert_eq!(backend.rounds(), MAX_ROUNDS);
+    }
+
+    #[tokio::test]
+    async fn a_model_without_words_has_answered_when_the_tools_leave_something_to_see() {
+        // Changes are asked about once more; an answer of the tools' own completes at once.
+        for (left, rounds) in [(WithoutWords::Changes, 3), (WithoutWords::Answer, 2)] {
+            let mut executor = EchoExecutor {
+                left,
+                ..Default::default()
+            };
+            let script = vec![calls("", &["{}"]), text(""), text("")];
+            let (outcome, backend) = ran(script, &mut executor).await;
+            assert!(matches!(outcome, LoopOutcome::Answered { text, .. } if text.is_empty()));
+            assert_eq!(backend.rounds(), rounds);
+        }
     }
 
     #[tokio::test]

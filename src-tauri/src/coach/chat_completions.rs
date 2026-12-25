@@ -142,6 +142,7 @@ struct PendingCall {
 #[derive(Default)]
 struct Accumulator {
     text: String,
+    refused: bool,
     reasoning: String,
     calls: Vec<PendingCall>,
     finish_reason: Option<String>,
@@ -181,7 +182,12 @@ impl Accumulator {
             return Ok(());
         };
         if let Some(delta) = choice.get("delta") {
-            if let Some(text) = delta.get("content").and_then(Value::as_str) {
+            // A model that declines says so in `refusal` instead of `content`: that is its answer.
+            for (field, text) in ["content", "refusal"]
+                .into_iter()
+                .filter_map(|field| Some((field, delta.get(field)?.as_str()?)))
+            {
+                self.refused |= field == "refusal" && !text.is_empty();
                 if self.text.len() + text.len() > MAX_ROUND_TEXT_BYTES {
                     return Err((CoachError::LimitExceeded, None));
                 }
@@ -301,6 +307,7 @@ impl Accumulator {
         }
         Ok(Round {
             text: self.text,
+            refused: self.refused,
             tool_calls,
             extra,
             usage: self.usage,
@@ -592,11 +599,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refusal_is_the_answer() {
+        let declined = |text: Value| {
+            event(
+                json!({ "choices": [{ "index": 0, "delta": { "content": null, "refusal": text } }] }),
+            )
+        };
+        let (server, _) = provider(vec![
+            declined(Value::Null),
+            declined(json!("I cannot ")),
+            declined(json!("help with that.")),
+            finish("stop"),
+        ]);
+        let (result, streamed) = run(&backend(&server, None), &user(), None, &tools()).await;
+        let round = result.unwrap();
+        assert_eq!(round.text, "I cannot help with that.");
+        assert!(round.refused);
+        assert_eq!(streamed, "I cannot help with that.");
+    }
+
+    #[tokio::test]
     async fn a_text_round_streams_and_completes_on_stop() {
         let (server, seen) = provider(vec![
             ": keep-alive\n\n".into(),
             text_delta("Play "),
-            text_delta("[[Nf3]]."),
+            // An empty refusal beside the words is none.
+            event(
+                json!({ "choices": [{ "index": 0, "delta": { "content": "[[Nf3]].", "refusal": "" } }] }),
+            ),
             event(json!({ "choices": [], "usage": { "total_tokens": 9 } })),
             finish("stop"),
             "data: [DONE]\n\n".into(),
@@ -605,6 +635,7 @@ mod tests {
             run(&backend(&server, Some("sk-test")), &user(), None, &tools()).await;
         let round = result.unwrap();
         assert_eq!(round.text, "Play [[Nf3]].");
+        assert!(!round.refused);
         assert_eq!(streamed, "Play [[Nf3]].");
         assert!(round.tool_calls.is_empty());
 

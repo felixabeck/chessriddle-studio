@@ -825,6 +825,7 @@
     "Coach.Error.DocumentUnreadable": "Dokumen ini tidak dapat dibaca. Mungkin rusak atau bukan berkas biasa.",
     "Coach.Error.DocumentUnsupported": "Pilih dokumen Word (.docx), berkas teks (.txt), atau berkas Markdown (.md).",
     "Coach.Error.EffortRejected": "Layanan tidak menerima tingkat upaya ini untuk model tersebut. Pilih tingkat lain.",
+    "Coach.Error.EmptyAnswer": "Model tidak memberikan jawaban. Tanyakan lagi atau pilih model lain.",
     "Coach.Error.EngineFailed": "Mesin tidak memberi hasil. Periksa mesin yang dipilih untuk Pelatih di pengaturan.",
     "Coach.Error.ImagesUnsupported": "Model yang dipilih tidak dapat membaca gambar. Pilih model yang bisa membaca gambar atau foto lain.",
     "Coach.Error.InvalidAddressCredentials": "Alamat tidak boleh berisi nama pengguna atau kata sandi.",

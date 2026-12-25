@@ -845,6 +845,7 @@
     "Coach.Error.DocumentUnreadable": "Bu belge okunamadı. Bozuk olabilir veya normal bir dosya değildir.",
     "Coach.Error.DocumentUnsupported": "Bir Word belgesi (.docx), metin dosyası (.txt) veya Markdown dosyası (.md) seçin.",
     "Coach.Error.EffortRejected": "Hizmet bu model için bu çaba düzeyini kabul etmiyor. Başka bir düzey seçin.",
+    "Coach.Error.EmptyAnswer": "Model yanıt vermedi. Yeniden sorun veya başka bir model seçin.",
     "Coach.Error.EngineFailed": "Motor sonuç vermedi. Ayarlarda Coach için seçilen motoru kontrol edin.",
     "Coach.Error.ImagesUnsupported": "Seçilen model görüntüleri okuyamıyor. Görüntü destekli bir model veya başka bir fotoğraf seçin.",
     "Coach.Error.InvalidAddressCredentials": "Adres kullanıcı adı veya parola içermemelidir.",

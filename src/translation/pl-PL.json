@@ -885,6 +885,7 @@
     "Coach.Error.DocumentUnreadable": "Nie udało się odczytać tego dokumentu. Może być uszkodzony albo nie jest zwykłym plikiem.",
     "Coach.Error.DocumentUnsupported": "Wybierz dokument Word (.docx), plik tekstowy (.txt) albo plik Markdown (.md).",
     "Coach.Error.EffortRejected": "Usługa nie akceptuje tego poziomu wysiłku dla tego modelu. Wybierz inny poziom.",
+    "Coach.Error.EmptyAnswer": "Model nie udzielił odpowiedzi. Zapytaj ponownie lub wybierz inny model.",
     "Coach.Error.EngineFailed": "Silnik nie zwrócił wyniku. Sprawdź w ustawieniach silnik wybrany dla Coacha.",
     "Coach.Error.ImagesUnsupported": "Wybrany model nie obsługuje obrazów. Wybierz model z obsługą obrazów lub inne zdjęcie.",
     "Coach.Error.InvalidAddressCredentials": "Adres nie może zawierać nazwy użytkownika ani hasła.",

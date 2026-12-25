@@ -47,6 +47,8 @@ pub(crate) enum CoachError {
     /// The provider ended the answer at its length limit.
     AnswerCutOff,
     ContentFiltered,
+    /// The model ended its answer without a word, also after another try where one was left.
+    EmptyAnswer,
     /// A bound of the turn was exceeded: rounds, text size, argument size or the deadline.
     LimitExceeded,
     Cancelled,

@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use tokio::time::Instant as TokioInstant;
 use tokio_util::sync::CancellationToken;
 
 use super::{error::CoachError, model_loop::ProgressSink};
@@ -55,16 +56,18 @@ struct BufferedSink<'a, E: UpdateEmitter> {
     pending: String,
     flushed_at: Instant,
     flush_interval: Duration,
+    ends_at: TokioInstant,
 }
 
 impl<'a, E: UpdateEmitter> BufferedSink<'a, E> {
-    fn new(emitter: &'a E, flush_interval: Duration) -> Self {
+    fn new(emitter: &'a E, flush_interval: Duration, ends_at: TokioInstant) -> Self {
         Self {
             emitter,
             text: String::new(),
             pending: String::new(),
             flushed_at: Instant::now(),
             flush_interval,
+            ends_at,
         }
     }
 
@@ -95,6 +98,10 @@ impl<E: UpdateEmitter> ProgressSink<E::Tool> for BufferedSink<'_, E> {
     fn tool(&mut self, activity: E::Tool) {
         self.flush();
         self.emitter.emit(self.emitter.tool(activity));
+    }
+
+    fn ends_at(&self) -> Option<TokioInstant> {
+        Some(self.ends_at)
     }
 }
 
@@ -148,8 +155,9 @@ where
     E: UpdateEmitter,
     T: DrivenTurn<E::Tool, E::Answer>,
 {
-    let mut sink = BufferedSink::new(emitter, flush_interval);
-    let end = tokio::time::timeout(deadline, turn.run(&mut sink)).await;
+    let ends_at = TokioInstant::now() + deadline;
+    let mut sink = BufferedSink::new(emitter, flush_interval, ends_at);
+    let end = tokio::time::timeout_at(ends_at, turn.run(&mut sink)).await;
     sink.flush();
     let past_deadline = end.is_err();
     let update = match end {
@@ -300,6 +308,29 @@ mod tests {
         assert_eq!(returned, expected);
         assert_eq!(emitter.seen(), [Update::Text("So far".into()), expected]);
         assert!(cancellation.is_cancelled());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_knows_when_the_driver_ends_it() {
+        struct AsksForTheEnd(TokioInstant);
+
+        #[async_trait]
+        impl DrivenTurn<String, String> for AsksForTheEnd {
+            async fn run(self, sink: &mut dyn ProgressSink<String>) -> TurnOutcome<String> {
+                assert_eq!(sink.ends_at(), Some(self.0));
+                TurnOutcome::Completed("Asked".into())
+            }
+        }
+
+        let deadline = Duration::from_secs(600);
+        let returned = drive(
+            &RecordingEmitter::default(),
+            AsksForTheEnd(TokioInstant::now() + deadline),
+            &CancellationToken::new(),
+            deadline,
+        )
+        .await;
+        assert_eq!(returned, Update::Completed("Asked".into()));
     }
 
     #[tokio::test]

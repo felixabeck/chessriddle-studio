@@ -845,6 +845,7 @@
     "Coach.Error.DocumentUnreadable": "Dette dokumentet kunne ikke leses. Det kan være skadet eller ikke en vanlig fil.",
     "Coach.Error.DocumentUnsupported": "Velg et Word-dokument (.docx), en tekstfil (.txt) eller en Markdown-fil (.md).",
     "Coach.Error.EffortRejected": "Tjenesten godtar ikke dette innsatsnivået for modellen. Velg et annet nivå.",
+    "Coach.Error.EmptyAnswer": "Modellen ga ikke noe svar. Spør igjen, eller velg en annen modell.",
     "Coach.Error.EngineFailed": "Motoren ga ikke noe resultat. Kontroller motoren som er valgt for Coach i innstillingene.",
     "Coach.Error.ImagesUnsupported": "Den valgte modellen kan ikke lese bilder. Velg en modell med bildestøtte eller et annet bilde.",
     "Coach.Error.InvalidAddressCredentials": "Adressen kan ikke inneholde brukernavn eller passord.",

@@ -18,7 +18,7 @@ use super::{
     brackets,
     driver::{self, DrivenTurn, TurnOutcome, UpdateEmitter},
     error::CoachError,
-    model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
+    model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor, WithoutWords},
     prompt, HistoryEntry, MAX_ASSISTANT_DESCRIPTION_CHARS, MAX_ASSISTANT_ENGINES,
     MAX_ASSISTANT_ENGINE_NAME_CHARS, MAX_ASSISTANT_ID_CHARS, MAX_ASSISTANT_LANGUAGE_CHARS,
     MAX_ASSISTANT_PAGE_CHARS, MAX_ASSISTANT_SETTINGS, MAX_ASSISTANT_SETTINGS_TOTAL_BYTES,
@@ -33,6 +33,8 @@ use crate::{
 
 pub(crate) const READ_TOPICS: &str = "read_topics";
 pub(crate) const DRAFT_FEEDBACK: &str = "draft_feedback";
+/// The renderer's link target that opens the feedback form, with the answer's draft in it.
+const FEEDBACK_TARGET: &str = "feedback";
 
 #[derive(Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -399,19 +401,27 @@ struct DraftFeedbackArgs {
 
 struct AssistantTools<'a> {
     topics: HashMap<&'a str, &'a AssistantTopic>,
+    /// Whether the turn offers the link that opens a draft.
+    links_feedback: bool,
     feedback_draft: Option<AssistantFeedbackDraft>,
 }
 
 impl<'a> AssistantTools<'a> {
-    fn new(topics: &'a [AssistantTopic]) -> Self {
+    fn new(topics: &'a [AssistantTopic], links_feedback: bool) -> Self {
         let map = topics
             .iter()
             .map(|topic| (topic.id.as_str(), topic))
             .collect();
         Self {
             topics: map,
+            links_feedback,
             feedback_draft: None,
         }
+    }
+
+    /// A draft is reached only through its link.
+    fn has_draft_to_link(&self) -> bool {
+        self.links_feedback && self.feedback_draft.is_some()
     }
 
     fn execute_read_topics(
@@ -499,6 +509,14 @@ impl ToolExecutor<Vec<String>> for AssistantTools<'_> {
             other => tool_error(format!("Unknown tool \"{other}\".")),
         };
         Ok(result)
+    }
+
+    async fn without_words(&mut self) -> WithoutWords {
+        if self.has_draft_to_link() {
+            WithoutWords::Answer
+        } else {
+            WithoutWords::Nothing
+        }
     }
 }
 
@@ -598,16 +616,17 @@ pub(crate) async fn run_turn(
         cache_key: None,
         cancellation,
     };
-    let mut executor = AssistantTools::new(&request.topics);
+    let valid_targets: HashSet<&str> = request
+        .targets
+        .iter()
+        .map(|target| target.id.as_str())
+        .collect();
+    let mut executor =
+        AssistantTools::new(&request.topics, valid_targets.contains(FEEDBACK_TARGET));
     match model_loop::run(&rounds, messages, &mut executor, sink).await {
         LoopOutcome::Answered { text, .. } => {
-            let valid_targets: HashSet<&str> = request
-                .targets
-                .iter()
-                .map(|target| target.id.as_str())
-                .collect();
-            let segments = brackets::split_segments(
-                &text,
+            let mut segments = brackets::split_segments(
+                text.trim_end(),
                 |text| AssistantSegment::Text { text },
                 |written| {
                     if valid_targets.contains(written) {
@@ -619,6 +638,16 @@ pub(crate) async fn run_turn(
                     }
                 },
             );
+            // The model was asked to include the link; without it nothing would open the draft.
+            let link = AssistantSegment::Link {
+                target: FEEDBACK_TARGET.to_owned(),
+            };
+            if executor.has_draft_to_link() && !segments.contains(&link) {
+                if !segments.is_empty() {
+                    segments.push(AssistantSegment::Text { text: "\n".into() });
+                }
+                segments.push(link);
+            }
             TurnOutcome::Completed(AssistantAnswer {
                 segments,
                 feedback_draft: executor.feedback_draft,
@@ -961,6 +990,80 @@ pub(crate) mod tests {
         assert!(results[1].contains("at least one"));
         assert!(results[2].contains(&format!("At most {MAX_ASSISTANT_TOPICS_PER_CALL}")));
         assert!(results[3].contains("Unknown tool"));
+    }
+
+    #[tokio::test]
+    async fn an_answer_always_links_its_draft_and_fails_when_it_has_neither_words_nor_a_draft() {
+        let (app, _events) = assistant_app();
+        let draft = || {
+            round_with_calls(
+                "",
+                vec![assistant_call(
+                    "c0",
+                    DRAFT_FEEDBACK,
+                    r#"{"feedback_type":"bug","message":"The board does not turn."}"#,
+                )],
+            )
+        };
+        let run = |script: Vec<doubles::Script>, linked: bool| {
+            let handle = app.handle().clone();
+            async move {
+                let mut input = sample_input(some_handle());
+                if !linked {
+                    input.targets.retain(|target| target.id != FEEDBACK_TARGET);
+                }
+                let backend = doubles::ScriptedBackend::new(script);
+                drive_turn(
+                    &handle,
+                    "assistant-blank",
+                    &backend,
+                    &input.into_parts().unwrap().request,
+                    &CancellationToken::new(),
+                    TURN_DEADLINE,
+                )
+                .await
+            }
+        };
+        let empty = AssistantTurnUpdate::Failed {
+            error: CoachError::EmptyAnswer,
+            text: String::new(),
+        };
+        assert_eq!(
+            run(vec![doubles::text(""), doubles::text("")], true).await,
+            empty
+        );
+        // The draft is reached only through its link: an answer that leaves it out gets it.
+        let link = || AssistantSegment::Link {
+            target: FEEDBACK_TARGET.into(),
+        };
+        let words = |text: &str| AssistantSegment::Text { text: text.into() };
+        for (rounds, segments) in [
+            (vec![doubles::text("\n")], vec![link()]),
+            (
+                vec![doubles::text("I drafted it.\n")],
+                vec![words("I drafted it."), words("\n"), link()],
+            ),
+            (
+                vec![doubles::text("Send [[feedback]].")],
+                vec![words("Send "), link(), words(".")],
+            ),
+        ] {
+            assert_eq!(
+                run(std::iter::once(draft()).chain(rounds).collect(), true).await,
+                AssistantTurnUpdate::Completed {
+                    segments,
+                    feedback_draft: Some(AssistantFeedbackDraft {
+                        feedback_type: FeedbackType::Bug,
+                        message: "The board does not turn.".into(),
+                    }),
+                }
+            );
+        }
+        // Without the link nothing would show the draft.
+        assert_eq!(
+            run(vec![draft(), doubles::text(""), doubles::text("")], false).await,
+            empty
+        );
     }
 
     #[tokio::test]

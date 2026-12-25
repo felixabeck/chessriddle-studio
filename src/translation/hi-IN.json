@@ -845,6 +845,7 @@
     "Coach.Error.DocumentUnreadable": "यह दस्तावेज़ पढ़ा नहीं जा सका। यह क्षतिग्रस्त हो सकता है या सामान्य फ़ाइल नहीं है।",
     "Coach.Error.DocumentUnsupported": "Word दस्तावेज़ (.docx), टेक्स्ट फ़ाइल (.txt) या Markdown फ़ाइल (.md) चुनें।",
     "Coach.Error.EffortRejected": "सेवा इस मॉडल के लिए सोच का यह स्तर स्वीकार नहीं करती। कोई और स्तर चुनें।",
+    "Coach.Error.EmptyAnswer": "मॉडल ने कोई उत्तर नहीं दिया। फिर से पूछें या कोई और मॉडल चुनें।",
     "Coach.Error.EngineFailed": "इंजन ने कोई परिणाम नहीं दिया। सेटिंग्स में कोच के लिए चुना गया इंजन जाँचें।",
     "Coach.Error.ImagesUnsupported": "चुना गया मॉडल चित्र नहीं पढ़ सकता। चित्र पढ़ सकने वाला मॉडल या कोई और फ़ोटो चुनें।",
     "Coach.Error.InvalidAddressCredentials": "पते में उपयोगकर्ता नाम या पासवर्ड नहीं होना चाहिए।",

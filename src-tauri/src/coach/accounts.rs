@@ -406,6 +406,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refresh_whose_caller_is_gone_is_still_stored() {
+        let fixture = fixture().await;
+        rotation(&fixture.provider, 1);
+        {
+            // Asked once, which hands the request to the worker, then dropped as a stop does.
+            let mut asked = Box::pin(fixture.accounts.bearer(fixture.handle.clone()));
+            assert!(futures_util::poll!(asked.as_mut()).is_pending());
+        }
+        // Nothing asks again: only the dropped request can have stored the rotation.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while stored_refresh(&fixture).as_deref() != Some("refresh-1") {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the worker stores the rotated token");
+        assert_eq!(refreshes(&fixture), 1);
+    }
+
+    #[tokio::test]
     async fn any_number_of_refusals_of_one_token_cause_one_refresh() {
         let fixture = fixture().await;
         rotation(&fixture.provider, 1);
